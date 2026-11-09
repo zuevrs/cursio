@@ -1,4 +1,5 @@
 use super::*;
+use crate::testkit::chords;
 
 #[gpui_kit::test]
 fn what_is_written_stays_in_the_field_with_its_files_while_the_link_to_the_session_server_is_down(cx: &mut TestAppContext) {
@@ -98,7 +99,7 @@ fn what_the_arrow_put_aside_comes_back_with_command_z(cx: &mut TestAppContext) {
             assert_eq!(view.draft(cx), "an older question");
         });
         window.render_frame(cx);
-        window.press("cmd-z", cx);
+        window.press(&chords::secondary("z"), cx);
         assert_eq!(view.read(cx).draft(cx), "my draft", "the draft is in the history of the field");
     })
     .unwrap();

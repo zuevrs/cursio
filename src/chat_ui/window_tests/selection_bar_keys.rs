@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::chat_ui::{BAR_CONTEXT, QuoteSelection};
+use crate::testkit::chords;
 use gpui_kit::KeyContext;
 use gpui_kit::component::input::Copy as CopyKey;
 
@@ -179,15 +180,17 @@ fn quotes_key_is_bound_for_the_bar_and_for_nothing_else_so_a_terminal_and_the_fi
 fn copys_key_is_the_systems_own_and_is_what_the_bar_draws(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, an_answer());
     cx.update(crate::app::bind_keys);
+    // The system's own copy: Command and C on a Mac, Control and C where Control is the main modifier.
+    let copy = gpui_kit::Keystroke::parse(&chords::secondary("c")).expect("the system's copy is a chord");
     cx.update_window(handle, |_, window, _| {
         for name in ["Input", "Root"] {
             let found = window.bindings_for_action_in_context(&CopyKey, context_of(&[name]));
             assert!(
                 found.iter().any(|binding| {
                     let stroke = &binding.keystrokes()[0];
-                    stroke.modifiers().platform && !stroke.modifiers().shift && stroke.key() == "c"
+                    stroke.modifiers() == &copy.modifiers && stroke.key() == copy.key
                 }),
-                "Command-C is Copy in {name}"
+                "the system's own copy ({copy:?}) is Copy in {name}"
             );
         }
     })
@@ -204,7 +207,7 @@ fn copy_puts_the_selected_words_on_the_clipboard_wherever_the_keyboard_is_and_th
             if in_the_field {
                 keyboard_in_the_field(&view, window, cx);
             }
-            window.press("cmd-c", cx);
+            window.press(&chords::secondary("c"), cx);
             assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some(words.as_str()), "the words are on the clipboard (the keyboard in the field: {in_the_field})");
             assert!(view.read(cx).picked.is_some(), "the bar stays, as the selection does: the button is what lets go of both");
             assert!(view.read(cx).draft(cx).is_empty(), "and the field is left alone");
@@ -229,7 +232,7 @@ fn copy_puts_his_words_on_the_clipboard_which_the_windows_own_copy_never_did(cx:
     cx.update_window(handle, |_, window, cx| {
         keyboard_in_the_field(&view, window, cx);
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string()));
-        window.press("cmd-c", cx);
+        window.press(&chords::secondary("c"), cx);
         assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some(words.as_str()), "his words are on the clipboard");
     })
     .unwrap();
@@ -247,7 +250,7 @@ fn copy_is_the_fields_own_when_the_field_has_the_keyboard_and_a_selection_of_its
         assert!(gpui_kit::Focusable::focus_handle(&field, cx).is_focused(window), "the keyboard is in the field");
         assert!(field.read(cx).is_copyable(), "and the field has a selection of its own");
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string()));
-        window.press("cmd-c", cx);
+        window.press(&chords::secondary("c"), cx);
         assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("my own words"), "the field copies what is selected in it");
     })
     .unwrap();
@@ -266,14 +269,14 @@ fn copy_is_left_whole_to_any_other_field_that_has_the_keyboard_the_box_of_the_fi
         assert!(path_of(window).contains("Input"), "a field's path says so: {}", path_of(window));
         assert!(view.read(cx).picked.is_some(), "and the bar is up over the words still");
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string()));
-        window.press("cmd-c", cx);
+        window.press(&chords::secondary("c"), cx);
         assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("before"), "the box has the key and nothing selected: the bar's words are not copied over it");
         // With something selected in the box it is the box's own copy, as it was before the bar had a key.
         view.update(cx, |view, cx| view.find_field.update(cx, |field, cx| field.type_text("forty", window, cx)));
         view.update(cx, |view, cx| view.find_field.update(cx, |field, cx| field.select_all(window, cx)));
         let _ = frames_of(window, cx);
         assert!(view.read(cx).picked.is_some(), "the bar is up still");
-        window.press("cmd-c", cx);
+        window.press(&chords::secondary("c"), cx);
         assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("forty"), "the box copies what is selected in it");
     })
     .unwrap();
@@ -288,7 +291,7 @@ fn with_no_bar_copy_is_not_the_bars_and_leaves_the_clipboard_to_whoever_has_the_
         window.bounds_changed(cx);
         keyboard_in_the_field(&view, window, cx);
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string()));
-        window.press("cmd-c", cx);
+        window.press(&chords::secondary("c"), cx);
         assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("before"), "no bar and nothing selected: nothing was copied");
     })
     .unwrap();

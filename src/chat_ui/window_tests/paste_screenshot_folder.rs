@@ -5,6 +5,7 @@
 //! "a file of the clipboard" has to tell from a paste of a path that a person typed.
 
 use super::*;
+use crate::testkit::chords;
 
 /// The smallest picture there is: a 1 x 1 PNG, so that a chip that is drawn for it has a picture to draw.
 const PNG: [u8; 67] = [
@@ -30,7 +31,7 @@ fn a_screenshot_copied_out_of_the_copied_screenshots_folder_is_a_chip_and_none_o
         view.update(cx, |view, cx| window.focus(&view.focus, cx));
         // What is on the clipboard: the file, and nothing beside it (no name as words, no bytes of the picture).
         cx.write_to_clipboard(ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(vec![picture.clone()].into()))] });
-        window.press("cmd-v", cx);
+        window.press(&chords::secondary("v"), cx);
         let field = view.read(cx);
         assert_eq!(field.attached(), [picture.to_string_lossy().into_owned()], "the screenshot's own file goes along with the message, as a dropped one does");
         let words = field.draft(cx);

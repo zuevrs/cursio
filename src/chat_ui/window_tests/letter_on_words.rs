@@ -3,6 +3,7 @@
 //! after selecting a sentence went nowhere until Escape. Every other meaning that a key has on the words stays, and so does every field's own letters.
 
 use super::*;
+use crate::testkit::chords;
 use gpui_kit::Keystroke;
 
 fn an_answer() -> Vec<Event> {
@@ -97,7 +98,7 @@ fn copy_still_copies_the_selection_and_leaves_the_keyboard_on_the_words(cx: &mut
     cx.update_window(handle, |_, window, cx| {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string()));
         let words = view.read(cx).picked.as_ref().map(|picked| picked.text.clone()).expect("the bar holds words");
-        window.press("cmd-c", cx);
+        window.press(&chords::secondary("c"), cx);
         assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some(words.as_str()));
         assert!(on_the_words(&view, window, cx), "Copy leaves the keyboard on the words: {}", path_of(window));
         assert_eq!(view.read(cx).draft(cx), "", "and writes nothing");
