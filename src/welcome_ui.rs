@@ -491,7 +491,7 @@ impl WelcomeView {
             out.push_str(&format!("  line: {LOOKING}\n"));
             out.push_str("  still asking the programs\n");
         } else if readiness.none_found() {
-            out.push_str(&format!("  line: {} [{}]\n", plan::NONE_FOUND, firstrun::SHOW_HOW_TO_INSTALL));
+            out.push_str(&format!("  line: {} [{}]\n", plan::none_found(), firstrun::SHOW_HOW_TO_INSTALL));
             if self.installing {
                 for (agent, line) in firstrun::install_lines() {
                     out.push_str(&format!("    install: {}: {line} [{}]\n", agent.title(), firstrun::INSTALL_IN_A_TERMINAL));
@@ -993,7 +993,7 @@ impl Render for WelcomeView {
         if !settled {
             parts.push(self.line(LOOKING).text_color(theme.text_dim).into_any_element());
         } else if none {
-            parts.push(self.line(plan::NONE_FOUND).into_any_element());
+            parts.push(self.line(plan::none_found()).into_any_element());
         } else if let Some(line) = plan::ready_line(&readiness.ready) {
             parts.push(self.line(line).into_any_element());
         }

@@ -29,8 +29,10 @@ pub const UPDATE_LINE: &str =
 /// The words of the one switch.
 pub const SWITCH_WORDS: &str = "Let Cursio watch and teach my agents";
 
-/// The line under the marks when no program of an agent is on this Mac.
-pub const NONE_FOUND: &str = "No agent found on this Mac";
+/// The line under the marks when no program of an agent is on this computer: a PC says PC where a Mac says Mac (`os_words`).
+pub fn none_found() -> &'static str {
+    crate::os_words::system_words("No agent found on this Mac")
+}
 
 /// The dot under an agent's mark: green when it is ready, amber when it has to sign in first, grey when it is not installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

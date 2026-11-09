@@ -63,6 +63,8 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         }
         // The row of the menu bar icon is a Mac's alone (`mac_only`), and the line under it does not name the Mac's Option key where the row says that it is not here.
         (true, "\u{2325}-click shows or hides the window") => "A click on it shows or hides the window",
+        // The first screen says that no agent was found on the computer it is on: a PC is no Mac.
+        (true, "No agent found on this Mac") => "No agent found on this PC",
         _ => words,
     }
 }
@@ -102,7 +104,7 @@ mod tests {
     }
 
     /// The lines that go through `system_words`, as a Mac says them and as Windows does.
-    const SETTINGS_LINES: [(&str, &str); 7] = [
+    const SETTINGS_LINES: [(&str, &str); 8] = [
         ("Option as Meta", "Alt as Meta"),
         ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
         (
@@ -118,6 +120,8 @@ mod tests {
         ),
         // The row of the menu bar icon is a Mac's alone (`mac_only`), and the line under it does not name the Mac's Option key where the row says that it is not here.
         ("⌥-click shows or hides the window", "A click on it shows or hides the window"),
+        // The first screen says that no agent was found on the computer it is on: a PC is no Mac.
+        ("No agent found on this Mac", "No agent found on this PC"),
     ];
 
     #[test]
@@ -138,6 +142,8 @@ mod tests {
             ("src/settings_ui.rs", include_str!("settings_ui.rs")),
             ("src/settings_ui/terminal_page.rs", include_str!("settings_ui/terminal_page.rs")),
             ("src/settings_ui/page_words.rs", include_str!("settings_ui/page_words.rs")),
+            ("src/welcome/plan.rs", include_str!("welcome/plan.rs")),
+            ("src/welcome_ui.rs", include_str!("welcome_ui.rs")),
         ];
         // A page writes a letter that is not ASCII as an escape (`\u{2019}`), as the rest of the settings do, so that is how its line is looked for.
         let in_source = |line: &str| line.chars().map(|ch| if ch.is_ascii() { ch.to_string() } else { format!("\\u{{{:x}}}", ch as u32) }).collect::<String>();
