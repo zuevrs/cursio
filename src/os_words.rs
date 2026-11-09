@@ -56,6 +56,13 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         // The click on the icon of the menu bar is a Mac's (the row says that it is not here), and so is the key that shows the window then: the line says what a click does.
         (true, "Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window") => "Opens the Quick Entry bar, or the menu. A right click always opens the menu",
         (true, "The number on the Dock icon, for the states ticked under Badge") => "The number on the icon of the app, for the states ticked under Badge",
+        // The row of Appearance that keeps the computer awake while an agent works does it on a PC too (`prevent_idle_sleep`), and says PC where it said Mac.
+        (true, "Keep the Mac awake") => "Keep this PC awake",
+        (true, "Stops the Mac\u{2019}s idle sleep while any agent is working. Closing the lid still sleeps it.") => {
+            "Stops the PC\u{2019}s idle sleep while any agent is working. Closing the lid may still sleep it."
+        }
+        // The row of the menu bar icon is a Mac's alone (`mac_only`), and the line under it does not name the Mac's Option key where the row says that it is not here.
+        (true, "\u{2325}-click shows or hides the window") => "A click on it shows or hides the window",
         _ => words,
     }
 }
@@ -95,7 +102,7 @@ mod tests {
     }
 
     /// The lines that go through `system_words`, as a Mac says them and as Windows does.
-    const SETTINGS_LINES: [(&str, &str); 4] = [
+    const SETTINGS_LINES: [(&str, &str); 7] = [
         ("Option as Meta", "Alt as Meta"),
         ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
         (
@@ -103,6 +110,14 @@ mod tests {
             "Opens the Quick Entry bar, or the menu. A right click always opens the menu",
         ),
         ("The number on the Dock icon, for the states ticked under Badge", "The number on the icon of the app, for the states ticked under Badge"),
+        // The row of Appearance that keeps the computer awake while an agent works does it on a PC too (`prevent_idle_sleep`), and says PC where it said Mac.
+        ("Keep the Mac awake", "Keep this PC awake"),
+        (
+            "Stops the Mac’s idle sleep while any agent is working. Closing the lid still sleeps it.",
+            "Stops the PC’s idle sleep while any agent is working. Closing the lid may still sleep it.",
+        ),
+        // The row of the menu bar icon is a Mac's alone (`mac_only`), and the line under it does not name the Mac's Option key where the row says that it is not here.
+        ("⌥-click shows or hides the window", "A click on it shows or hides the window"),
     ];
 
     #[test]
@@ -118,14 +133,18 @@ mod tests {
 
     #[test]
     fn the_rows_that_say_a_line_of_the_settings_ask_for_its_form_and_say_none_of_it_twice_by_hand() {
-        // The pages say the three lines (title or words under it, and the entry of the search that finds it) through one call each, and none by hand.
+        // The pages say each line (title or words under it, and the entry of the search that finds it) through one call each, and none by hand.
         let pages = [
             ("src/settings_ui.rs", include_str!("settings_ui.rs")),
             ("src/settings_ui/terminal_page.rs", include_str!("settings_ui/terminal_page.rs")),
+            ("src/settings_ui/page_words.rs", include_str!("settings_ui/page_words.rs")),
         ];
+        // A page writes a letter that is not ASCII as an escape (`\u{2019}`), as the rest of the settings do, so that is how its line is looked for.
+        let in_source = |line: &str| line.chars().map(|ch| if ch.is_ascii() { ch.to_string() } else { format!("\\u{{{:x}}}", ch as u32) }).collect::<String>();
         for (mac, _) in SETTINGS_LINES {
-            let said: usize = pages.iter().map(|(_, text)| text.matches(&format!("\"{mac}\"")).count()).sum();
-            let asked: usize = pages.iter().map(|(_, text)| text.matches(&format!("system_words(\"{mac}\")")).count()).sum();
+            let source = in_source(mac);
+            let said: usize = pages.iter().map(|(_, text)| text.matches(&format!("\"{source}\"")).count()).sum();
+            let asked: usize = pages.iter().map(|(_, text)| text.matches(&format!("system_words(\"{source}\")")).count()).sum();
             assert_eq!(said, asked, "`{mac}` is said {said} times in the pages and {asked} of them go through `os_words::system_words`");
             assert!(asked >= 1, "`{mac}` is not said by any page");
         }

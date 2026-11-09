@@ -292,7 +292,6 @@ impl SettingsView {
                     )
                 }),
         );
-        let menu_bar = self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx);
         let swipe = self.segments(
             "sidebar-swipe",
             &[("Off", config::SidebarSwipe::Off), ("Option", config::SidebarSwipe::WithOption), ("Always", config::SidebarSwipe::Always)],
@@ -405,14 +404,15 @@ impl SettingsView {
             self.row("Model under Threads", MODEL_ROWS_ABOUT, MODEL_ROWS_WORDS, model_rows),
             // What Cursio does when the Mac starts it or while it runs, as three rows of their own and no longer among the icons of the tabs.
             Item::Heading("Startup"),
-            self.row(
-                "Menu bar icon",
-                "\u{2325}-click shows or hides the window",
+            // The icon is the Mac's menu bar's: on Windows the row keeps its title and says that it is not here, in place of a switch that does nothing (`mac_only`).
+            self.row_mac_only(
+                mac_only::MacOnly::MenuBarIcon,
+                Some((SharedString::from(crate::os_words::system_words("\u{2325}-click shows or hides the window")), self.theme.text_dim)),
                 "tray status bar menu list",
-                menu_bar,
+                || self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx),
             ),
             self.login_item_item(cx),
-            self.row(page_words::KEEP_AWAKE, page_words::KEEP_AWAKE_ABOUT, page_words::KEEP_AWAKE_WORDS, keep_awake),
+            self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
             Item::Heading("Window style"),

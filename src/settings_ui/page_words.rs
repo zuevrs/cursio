@@ -67,8 +67,13 @@ pub(super) const LIMIT_GO_ON_WORDS: &str = "limit reset rate usage quota hour we
 /// The row of Appearance that stops the Mac's idle sleep while an agent works: its title, the line under it and the words that find it. The
 /// row and the search's copy of it (`searchable_of`) read them from here. The line says what is held (the idle sleep, not the display) and
 /// what is not (the lid), because those are the two things a person would otherwise have to find out by being surprised.
-pub(super) const KEEP_AWAKE: &str = "Keep the Mac awake";
-pub(super) const KEEP_AWAKE_ABOUT: &str = "Stops the Mac\u{2019}s idle sleep while any agent is working. Closing the lid still sleeps it.";
+/// A PC keeps its idle sleep off the same way (`prevent_idle_sleep`), so the row says PC there (`os_words::system_words`).
+pub(super) fn keep_awake() -> &'static str {
+    crate::os_words::system_words("Keep the Mac awake")
+}
+pub(super) fn keep_awake_about() -> &'static str {
+    crate::os_words::system_words("Stops the Mac\u{2019}s idle sleep while any agent is working. Closing the lid still sleeps it.")
+}
 pub(super) const KEEP_AWAKE_WORDS: &str = "sleep sleeps idle caffeinate amphetamine lid closed battery power stay on prevent";
 
 /// What the row of the theme says under its title: what Auto is. The look follows the light or the dark of the system the window runs on, and the person knows that system

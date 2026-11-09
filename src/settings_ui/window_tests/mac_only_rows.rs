@@ -26,22 +26,28 @@ impl Drop for PretendWindows {
 }
 
 /// Each of them: the page that holds it, and the controls that a Mac draws for it, by the names a script clicks.
-const THEM: [(Page, MacOnly, &[&str]); 9] = [
+const THEM: [(Page, MacOnly, &[&str]); 11] = [
     (Page::Appearance, MacOnly::Glass, &["style-card-glass", "style-card-classic"]),
     (Page::Shortcuts, MacOnly::SummonKey, &["shortcut-0"]),
     (Page::Shortcuts, MacOnly::QuickEntryKey, &["shortcut-5"]),
     (Page::Shortcuts, MacOnly::MenuBarClick, &["menubar-click-quick-entry", "menubar-click-menu"]),
     (Page::Shortcuts, MacOnly::AgentsKey, &["shortcut-2"]),
-    (Page::Shortcuts, MacOnly::RegionKey, &["shortcut-3"]),
+    (Page::Shortcuts, MacOnly::RegionKey, &["shortcut-3", "region-talk"]),
     (Page::Shortcuts, MacOnly::NextWaitingKey, &["shortcut-4"]),
     (Page::Notifications, MacOnly::DockBadge, &["dock-badge"]),
     (Page::Notifications, MacOnly::DockBadgeCounts, &["dock-badge-counts-waiting", "dock-badge-counts-waiting-and-done"]),
+    (Page::Dictation, MacOnly::Dictation, &["dictation", "voice-mode-hold", "voice-mode-toggle", "voice-send", "voice-device", "voice-language-system", "shortcut-1"]),
+    (Page::Appearance, MacOnly::MenuBarIcon, &["menubar-icon"]),
 ];
 
 /// What each page draws of the four, once as the system of the test has the pages and once as Windows does: the controls only where they work, the
 /// line only where they do not.
 fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
     for (page, setting, controls) in THEM {
+        // A build for Windows never draws the cards of the glass look (they are behind `cfg(windows)`), so what a Mac draws of them is for a Mac's build to see.
+        if !windows && cfg!(windows) && setting == MacOnly::Glass {
+            continue;
+        }
         let (_guard, handle, view) = settings_window(cx, page, &Config::default());
         let _windows = windows.then(PretendWindows::on);
         let boxes = narrow(cx, handle, 900.0, 1400.0);
@@ -71,16 +77,35 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
 }
 
 #[gpui_kit::test]
-fn on_windows_the_glass_the_keys_from_any_app_the_menu_bar_click_and_the_dock_badge_have_the_one_line_and_no_control(cx: &mut TestAppContext) {
+fn on_windows_the_glass_the_keys_from_any_app_the_menu_bar_the_dock_badge_and_dictation_have_the_one_line_and_no_control(cx: &mut TestAppContext) {
     each_page_draws(cx, true);
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
-fn on_a_mac_the_same_nine_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
+fn on_a_mac_the_same_eleven_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
     each_page_draws(cx, false);
 }
 
+/// What goes with a key that only a Mac has goes with it: the way to the key of dictation, which sends the person to a page that has no key to set, is not on the
+/// page of the keys on Windows (and is, where dictation is). `Talk after the picture` is a control of the entry above, which is in `THEM`.
+fn the_way_to_the_key_of_dictation(cx: &mut TestAppContext, windows: bool) {
+    let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &Config::default());
+    let _windows = windows.then(PretendWindows::on);
+    let boxes = narrow(cx, handle, 900.0, 1400.0);
+    let shown = boxes.0.keys().collect::<Vec<_>>();
+    assert_eq!(boxes.has("link-dictation-key"), !windows, "the way to the dictation key is drawn only where there is a key to set (windows: {windows}); drawn: {shown:?}");
+    let _ = view;
+}
+
+#[gpui_kit::test]
+fn on_windows_the_page_of_the_keys_has_no_way_to_the_key_of_dictation(cx: &mut TestAppContext) {
+    the_way_to_the_key_of_dictation(cx, true);
+}
+
+#[gpui_kit::test]
+fn on_a_mac_the_page_of_the_keys_has_the_way_to_the_key_of_dictation(cx: &mut TestAppContext) {
+    the_way_to_the_key_of_dictation(cx, false);
+}
 /// The title of the row of a key that works from any app is the name of its shortcut (`shortcut_name`, which the message of a taken key says too), so that the
 /// list of `MacOnly` and the page cannot say two names.
 #[test]
