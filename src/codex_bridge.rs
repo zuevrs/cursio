@@ -577,7 +577,7 @@ fn homes(codex_home: Option<OsString>, home: Option<OsString>) -> Vec<PathBuf> {
     let Some(given) = given.or_else(|| home.filter(|dir| !dir.is_empty()).map(|home| PathBuf::from(home).join(".codex"))) else {
         return Vec::new();
     };
-    let resolved = std::fs::canonicalize(&given).ok().filter(|resolved| *resolved != given);
+    let resolved = crate::os_fs::canonical(&given).ok().filter(|resolved| *resolved != given);
     std::iter::once(given).chain(resolved).collect()
 }
 
@@ -732,7 +732,7 @@ fn proxy_command(target: &Target, socket: &Path) -> Command {
 /// and is not, so on a Mac Computer it is the link `~/.cursio/bin/current` and `program` is the file a link points to, which are never
 /// equal as paths. A path that cannot be made canonical (not there, a link that leads nowhere) claims nothing, and the guard lets it go.
 fn is_this_program(this: &Path, program: &str) -> bool {
-    match (std::fs::canonicalize(this), std::fs::canonicalize(program)) {
+    match (crate::os_fs::canonical(this), crate::os_fs::canonical(program)) {
         (Ok(this), Ok(that)) => this == that,
         _ => false,
     }
@@ -1800,7 +1800,7 @@ mod tests {
         let Some(place) = Place::new() else { return };
         std::fs::create_dir(place.0.join("real")).unwrap();
         crate::os_fs::symlink(place.0.join("real"), place.0.join("link")).unwrap();
-        assert_eq!(homes(Some(place.0.join("link").into()), None), [place.0.join("link"), std::fs::canonicalize(place.0.join("real")).unwrap()]);
+        assert_eq!(homes(Some(place.0.join("link").into()), None), [place.0.join("link"), crate::os_fs::canonical(place.0.join("real")).unwrap()]);
     }
 
     #[cfg(unix)]

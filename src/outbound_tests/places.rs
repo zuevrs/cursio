@@ -222,7 +222,7 @@ fn the_shadow_store_of_a_folder_that_is_no_repository_is_the_persons_alone_whate
     std::fs::create_dir(&shadows).unwrap();
     crate::os_fs::set_mode(&shadows, 0o755).unwrap();
     Repo::open_or_shadow_in(&project, &shadows, &Limits::default()).expect("a store is made for a folder that is no repository");
-    let store = shadow_git_dir_in(&shadows, &project.canonicalize().unwrap());
+    let store = shadow_git_dir_in(&shadows, &crate::os_fs::canonical(&project).unwrap());
     assert!(store.join("objects").is_dir(), "the store is there");
     assert_eq!(mode_of(&store), 0o700, "and its own folder is shut to the other accounts");
 }

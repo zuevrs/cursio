@@ -313,7 +313,7 @@ pub fn standing(listed: Listed, exe: &Path) -> Standing {
         Listed::Yes { command, args } => {
             let same = |path: &str| {
                 let (a, b) = (Path::new(path), exe);
-                a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+                a == b || matches!((crate::os_fs::canonical(a), crate::os_fs::canonical(b)), (Ok(a), Ok(b)) if a == b)
             };
             if same(&command) && args.first().map(String::as_str) == Some("mcp") {
                 Standing::Current(args[1..].to_vec())

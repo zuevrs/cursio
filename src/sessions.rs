@@ -788,13 +788,13 @@ fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep:
     // The agents say where they were as the system tells them (a program's folder never goes through a
     // link), and the shell may say it as it was typed: both are the project.
     let mut roots = vec![root.to_path_buf()];
-    if let Ok(real) = root.canonicalize()
+    if let Ok(real) = crate::os_fs::canonical(root)
         && real != root
     {
         roots.push(real);
     }
     for copy in crate::projects::copies_of(root) {
-        if let Ok(real) = copy.root.canonicalize()
+        if let Ok(real) = crate::os_fs::canonical(&copy.root)
             && real != copy.root
             && !roots.contains(&real)
         {
@@ -1829,7 +1829,7 @@ pub(crate) fn within(roots: &[PathBuf], cwd: &Path) -> bool {
     // out of where it begins is not any place that is said.
     let Some(cwd) = collapsed(cwd) else { return false };
     roots.iter().any(|root| crate::os_fs::is_within(&cwd, root))
-        || cwd.canonicalize().is_ok_and(|real| roots.iter().any(|root| crate::os_fs::is_within(&real, root)))
+        || crate::os_fs::canonical(&cwd).is_ok_and(|real| roots.iter().any(|root| crate::os_fs::is_within(&real, root)))
         || crate::projects::infer_copy_root(&cwd)
             .is_some_and(|(proj, _)| roots.iter().any(|root| crate::projects::same_folder(root, &proj)))
 }
@@ -2364,7 +2364,7 @@ mod tests {
         crate::os_fs::symlink(dir.join("real"), dir.join("link")).unwrap();
         let homes = homes_in(&dir);
         // What the agents were told by the system is the path that has no link in it.
-        let real = real.canonicalize().unwrap();
+        let real = crate::os_fs::canonical(&real).unwrap();
         let line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"through a link"}}}}"#, real.display());
         write(&homes.claude.join("projects").join(claude_folder(&real)).join("aaaa-1111.jsonl"), &[&line], 100, now);
         let asked = dir.join("link").join("app");
@@ -2505,7 +2505,7 @@ mod tests {
         let real = dir.join("real").join("app");
         std::fs::create_dir_all(&real).unwrap();
         crate::os_fs::symlink(dir.join("real"), dir.join("link")).unwrap();
-        let real = real.canonicalize().unwrap();
+        let real = crate::os_fs::canonical(&real).unwrap();
         let homes = homes_in(&dir);
         // The folder is named by the real path, and the session says the one with the link in it.
         let through = dir.join("link").join("app");
@@ -3808,7 +3808,7 @@ mod tests {
     #[test]
     fn earlier_includes_live_and_archived_copies_of_a_project() {
         // The folders of a copy are told as the disk spells them (what an agent's own cwd is), and a temp folder on a Mac is under a link.
-        let dir = folder("copies").canonicalize().unwrap();
+        let dir = crate::os_fs::canonical(folder("copies")).unwrap();
         let now = SystemTime::now();
         let homes = homes_in(&dir);
         let repo = dir.join("app");

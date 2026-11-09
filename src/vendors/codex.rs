@@ -796,7 +796,7 @@ pub fn codex_folder() -> PathBuf {
 }
 
 pub(crate) fn named_folder(folder: PathBuf, given: bool) -> PathBuf {
-    if given { std::fs::canonicalize(&folder).unwrap_or(folder) } else { folder }
+    if given { crate::os_fs::canonical(&folder).unwrap_or(folder) } else { folder }
 }
 
 /// Where Codex keeps its settings.
@@ -1342,7 +1342,7 @@ mod tests {
         std::fs::create_dir_all(&real).unwrap();
         let link = dir.join("link");
         crate::os_fs::symlink(&real, &link).unwrap();
-        let resolved = std::fs::canonicalize(&real).unwrap();
+        let resolved = crate::os_fs::canonical(&real).unwrap();
         // Given in CODEX_HOME: followed to where it is.
         assert_eq!(named_folder(link.clone(), true), resolved);
         assert_eq!(named_folder(real.clone(), true), resolved);

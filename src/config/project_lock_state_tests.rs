@@ -11,7 +11,7 @@ fn folder(name: &str) -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     // The folder as the disk spells it (a Mac's temporary folder is a link, `/var` for `/private/var`): `migrate_projects` reads a project
     // by its real folder, so a lock that is written back by the same name must be given by it too.
-    std::fs::canonicalize(&dir).unwrap()
+    crate::os_fs::canonical(&dir).unwrap()
 }
 
 /// `text` as the layout file of a folder of its own, loaded the way the window loads it.

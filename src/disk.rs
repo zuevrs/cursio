@@ -90,7 +90,7 @@ struct Level {
 
 impl Rules {
     fn of(dir: &Path) -> Rules {
-        let base = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let base = crate::os_fs::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
         let levels = base.ancestors().map(Level::at).collect();
         Rules { base, levels }
     }
@@ -199,8 +199,8 @@ pub(crate) enum GitLookup {
 /// the bare repository folder itself. If the target or common directory is missing on disk (for instance, the main
 /// folder was moved or deleted), `GitLookup::Broken` is returned so the caller reports "no project".
 pub(crate) fn git_project_of(dir: &Path, home: Option<&Path>) -> GitLookup {
-    let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let home = home.map(|h| std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
+    let dir = crate::os_fs::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let home = home.map(|h| crate::os_fs::canonical(h).unwrap_or_else(|_| h.to_path_buf()));
     let mut at = Some(dir.as_path());
     while let Some(here) = at {
         if home.as_deref() == Some(here) || here.parent().is_none() {
@@ -220,7 +220,7 @@ pub(crate) fn git_project_of(dir: &Path, home: Option<&Path>) -> GitLookup {
                 let Some(raw_admin) = gitdir_of(here) else {
                     return GitLookup::Broken;
                 };
-                let Ok(admin) = std::fs::canonicalize(&raw_admin) else {
+                let Ok(admin) = crate::os_fs::canonical(&raw_admin) else {
                     return GitLookup::Broken;
                 };
                 if !admin.is_dir() {
@@ -243,7 +243,7 @@ pub(crate) fn git_project_of(dir: &Path, home: Option<&Path>) -> GitLookup {
                         } else {
                             admin.join(rel)
                         };
-                        let Ok(common) = std::fs::canonicalize(&raw_common) else {
+                        let Ok(common) = crate::os_fs::canonical(&raw_common) else {
                             return GitLookup::Broken;
                         };
                         common
@@ -251,7 +251,7 @@ pub(crate) fn git_project_of(dir: &Path, home: Option<&Path>) -> GitLookup {
                         let Some(common) = admin
                             .parent()
                             .and_then(|p| p.parent())
-                            .and_then(|p| std::fs::canonicalize(p).ok())
+                            .and_then(|p| crate::os_fs::canonical(p).ok())
                         else {
                             return GitLookup::Broken;
                         };
@@ -341,7 +341,7 @@ pub(crate) fn is_main_repo(dir: &Path) -> bool {
 /// directly from the file system without spawning `git`. Prunable entries whose working tree folder no longer exists
 /// on disk are skipped.
 pub(crate) fn copies_of(project: &Path) -> Vec<crate::projects::Copy> {
-    let project = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
+    let project = crate::os_fs::canonical(project).unwrap_or_else(|_| project.to_path_buf());
     let common = if project.join(".git").is_dir() {
         project.join(".git")
     } else if project.join(".bare").is_dir() {
@@ -378,7 +378,7 @@ pub(crate) fn copies_of(project: &Path) -> Vec<crate::projects::Copy> {
         } else {
             raw_gitdir
         };
-        let Ok(root) = std::fs::canonicalize(&raw_root) else {
+        let Ok(root) = crate::os_fs::canonical(&raw_root) else {
             continue;
         };
         if !root.is_dir() || !root.join(".git").exists() {
@@ -940,7 +940,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-disk-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::canonicalize(&dir).unwrap_or(dir)
+        crate::os_fs::canonical(&dir).unwrap_or(dir)
     }
 
     fn names(listing: &Listing) -> Vec<String> {

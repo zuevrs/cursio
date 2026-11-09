@@ -46,7 +46,7 @@ pub(crate) fn throwaway(cwd: &Path) -> bool {
     };
     let temp = std::env::temp_dir();
     let same = |one: &Path, other: &Path| crate::os_fs::same_place(&bare(one), &bare(other));
-    same(parent, &temp) || temp.canonicalize().is_ok_and(|real| same(parent, &real))
+    same(parent, &temp) || crate::os_fs::canonical(&temp).is_ok_and(|real| same(parent, &real))
 }
 
 /// Whether a session is a one-off, by either of the two things that tell it: its first words, or the folder it was in. An agent that names
@@ -80,7 +80,7 @@ fn says_the_mark(file: &Path) -> bool {
 /// whose each was. It is for the end of the question, when the agent has ended: a file that it still writes to would come back.
 pub(crate) fn sweep(folder: &Path, homes: &Homes, began: SystemTime) -> Vec<(Product, PathBuf)> {
     let mut roots = vec![folder.to_path_buf()];
-    if let Ok(real) = folder.canonicalize()
+    if let Ok(real) = crate::os_fs::canonical(folder)
         && real != folder
     {
         roots.push(real);

@@ -15,7 +15,7 @@ fn fixture(name: &str) -> (PathBuf, Folders, Library) {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(".cursor")).unwrap();
     // Spelled the way the files are found, so that paths can be compared (a temp folder is a link on a Mac).
-    let home = home.canonicalize().unwrap();
+    let home = crate::os_fs::canonical(&home).unwrap();
     let library = Library::at(home.join("lib"));
     library.add_server(Server::stdio("docs", "npx", &["-y", "docs-server"]), false).unwrap();
     let mut wiki = Server::remote("wiki", "https://wiki.example.com/mcp");

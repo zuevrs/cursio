@@ -214,7 +214,7 @@ pub(super) fn list(folder: &Path, home: Option<&Path>, scope: Scope, now: System
     let mut found = match scope {
         Scope::Folder => {
             let mut roots = vec![folder.to_path_buf()];
-            if let Ok(real) = folder.canonicalize()
+            if let Ok(real) = crate::os_fs::canonical(folder)
                 && real != folder
             {
                 roots.push(real);

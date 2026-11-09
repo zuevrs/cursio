@@ -30,14 +30,14 @@ fn linked(root: &Path, dot: &Path) -> Vec<PathBuf> {
     let Some(own) = std::fs::read_to_string(dot).ok().and_then(|text| crate::facts::gitdir_of(&text, root)) else {
         return Vec::new();
     };
-    let Some(own) = own.canonicalize().ok().filter(|dir| dir.is_dir()) else {
+    let Some(own) = crate::os_fs::canonical(&own).ok().filter(|dir| dir.is_dir()) else {
         return Vec::new();
     };
     let mut roots = vec![own.clone()];
     // A submodule's `.git` file names its folder in `.git/modules/NAME` and has no `commondir`: that folder is all there is.
     if let Some(common) = std::fs::read_to_string(own.join("commondir"))
         .ok()
-        .and_then(|text| own.join(text.trim()).canonicalize().ok())
+        .and_then(|text| crate::os_fs::canonical(own.join(text.trim())).ok())
         .filter(|dir| dir.is_dir() && *dir != own)
     {
         roots.push(common);
@@ -50,7 +50,7 @@ mod tests {
     use super::*;
 
     fn scene(name: &str) -> PathBuf {
-        let base = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-git-roots-{name}-{}", std::process::id()));
+        let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap().join(format!("cursio-git-roots-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         base

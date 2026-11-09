@@ -61,7 +61,7 @@ struct Unknown;
 /// The Worktree of a folder, from the files alone: its root and the repository's own folder. None for a folder that is not in a linked
 /// worktree (the person's checkout has a `.git` folder), or whose `.git` file does not name one.
 fn linked_worktree(folder: &Path) -> Option<(PathBuf, PathBuf)> {
-    let folder = folder.canonicalize().ok()?;
+    let folder = crate::os_fs::canonical(folder).ok()?;
     for root in folder.ancestors() {
         let dot = root.join(".git");
         let Ok(meta) = std::fs::symlink_metadata(&dot) else { continue };
@@ -69,13 +69,13 @@ fn linked_worktree(folder: &Path) -> Option<(PathBuf, PathBuf)> {
             return None;
         }
         let text = std::fs::read_to_string(&dot).ok()?;
-        let admin = crate::facts::gitdir_of(&text, root)?.canonicalize().ok()?;
+        let admin = crate::os_fs::canonical(&crate::facts::gitdir_of(&text, root)?).ok()?;
         // A submodule's `.git` file names `.git/modules/NAME` and has no `commondir`: only a linked worktree names `.git/worktrees/NAME`.
         if admin.parent()?.file_name()? != "worktrees" {
             return None;
         }
         let common = std::fs::read_to_string(admin.join("commondir")).ok()?;
-        let common = admin.join(common.trim()).canonicalize().ok()?;
+        let common = crate::os_fs::canonical(admin.join(common.trim())).ok()?;
         return Some((root.to_path_buf(), common));
     }
     None

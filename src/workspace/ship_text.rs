@@ -322,7 +322,7 @@ fn scrub(text: &str, facts: &Facts) -> String {
     let mut places: Vec<(String, &str)> = Vec::new();
     let mut add = |place: &Path, said: &'static str| {
         places.push((place.to_string_lossy().into_owned(), said));
-        if let Ok(real) = place.canonicalize()
+        if let Ok(real) = crate::os_fs::canonical(place)
             && real != place
         {
             places.push((real.to_string_lossy().into_owned(), said));

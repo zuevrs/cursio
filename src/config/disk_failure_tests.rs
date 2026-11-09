@@ -124,7 +124,7 @@ fn a_piece_that_a_crash_left_is_taken_away_by_the_first_save_of_the_next_run_and
     // and swept at its SECOND save was true only where the temporary folder was reached through a link (the second save was a file of its own, then)
     // and failed under `/private/tmp` (b592). Here the pieces are in the folder before the first save, as the crash of the run before left them,
     // and the path is the real one from that save on, so the test is the same under either.
-    let path = dir.canonicalize().unwrap().join("state.json");
+    let path = crate::os_fs::canonical(&*dir).unwrap().join("state.json");
     // The piece of a process that is gone (a pid that no machine has), the piece of this process, of process 1 (always running, and not
     // ours to signal), and a name that is no piece's.
     let own = format!("state.json.{}-99999.tmp", std::process::id());

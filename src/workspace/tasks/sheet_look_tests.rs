@@ -51,7 +51,7 @@ fn outer((x, y, w, h): (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
 /// A folder of its own in the temp folder with a repository in it that has a commit, so that the sheet offers a worktree and has its
 /// whole row: the agent, the choice, and Start.
 fn repo(name: &str) -> PathBuf {
-    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let dir = base.join(format!("cursio-sheet-look-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a folder");
@@ -70,7 +70,7 @@ fn repo(name: &str) -> PathBuf {
 
 /// A folder of its own in the temp folder with no git in it: the sheet is for the folder itself, and its row is the agent and Start.
 fn folder(name: &str) -> PathBuf {
-    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let dir = base.join(format!("cursio-sheet-look-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a folder");

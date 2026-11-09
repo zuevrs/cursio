@@ -25,7 +25,7 @@ struct Folders {
 
 impl Folders {
     fn new(name: &str) -> Folders {
-        let root = crate::os_fs::canonical(&std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
+        let root = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
         let base = root.join(format!("cursio-project-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (careful, other) = (base.join("careful"), base.join("other"));

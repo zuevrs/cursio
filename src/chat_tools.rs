@@ -735,8 +735,8 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
     if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(format!("Refused symlink path: {raw}"));
     }
-    let canon_cwd = cwd.canonicalize().map_err(|err| format!("Resolving the folder failed: {}", crate::io_words::why(&err)))?;
-    let canon_target = candidate.canonicalize().map_err(|err| format!("Reading {raw} failed: {}", crate::io_words::why(&err)))?;
+    let canon_cwd = crate::os_fs::canonical(cwd).map_err(|err| format!("Resolving the folder failed: {}", crate::io_words::why(&err)))?;
+    let canon_target = crate::os_fs::canonical(&candidate).map_err(|err| format!("Reading {raw} failed: {}", crate::io_words::why(&err)))?;
     if !canon_target.starts_with(&canon_cwd) {
         return Err(format!("Refused path outside the folder: {raw}"));
     }

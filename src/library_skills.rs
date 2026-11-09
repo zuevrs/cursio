@@ -98,7 +98,7 @@ fn target_of(library: &Library, name: &str) -> PathBuf {
 }
 
 fn same_place(a: &Path, b: &Path) -> bool {
-    a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+    a == b || matches!((crate::os_fs::canonical(a), crate::os_fs::canonical(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// What a skill is given where the system will not make a link to the library's copy: a Windows account that may make neither a symbolic
@@ -206,7 +206,7 @@ pub fn state_in(library: &Library, dir: &Path, name: &str) -> State {
     if !library.is_our_link(&link) {
         return State::Different(format!("{} is a link to somewhere else", shown(&link)));
     }
-    match std::fs::canonicalize(&link) {
+    match crate::os_fs::canonical(&link) {
         Err(_) => State::Different(format!("{} is a link to a skill that is gone from the library", shown(&link))),
         Ok(found) if same_place(&found, &target_of(library, name)) => State::Installed,
         Ok(_) => State::Different(format!("{} is a link to another skill of the library", shown(&link))),

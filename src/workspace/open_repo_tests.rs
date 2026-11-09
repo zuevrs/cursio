@@ -32,7 +32,7 @@ impl Drop for Scene {
 #[cfg(unix)]
 fn scene(cx: &mut TestAppContext, name: &str, ends: &str) -> Scene {
     // The temp folder of a Mac is a link: the folder is told as the system tells it, as a dialog would.
-    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-open-repo-window-{}-{name}", std::process::id()));
+    let base = crate::os_fs::canonical(&std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-open-repo-window-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(base.join("bin")).unwrap();
     fs::create_dir_all(base.join("projects")).unwrap();

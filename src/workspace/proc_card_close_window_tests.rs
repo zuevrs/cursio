@@ -42,7 +42,7 @@ fn a_folder_with_services(tag: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::write(folder.join("package.json"), r#"{"scripts": {"dev": "vite", "build": "vite build"}}"#).expect("a manifest");
-    std::fs::canonicalize(&folder).unwrap_or(folder)
+    crate::os_fs::canonical(&folder).unwrap_or(folder)
 }
 
 fn open_programs(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) {

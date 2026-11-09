@@ -297,7 +297,7 @@ mod tests {
 
     /// A tree of folders of the test's own under the temp folder (the temp folder of a Mac is a link, so it is told as the system tells it).
     fn tree(name: &str, folders: &[&str]) -> PathBuf {
-        let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-open-repo-{}-{name}", std::process::id()));
+        let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-open-repo-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         for folder in folders {

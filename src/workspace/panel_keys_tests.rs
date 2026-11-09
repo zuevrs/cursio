@@ -17,7 +17,7 @@ fn temp_folder(tag: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("cursio-panel-keys-{tag}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(&path).unwrap();
-    fs::canonicalize(&path).unwrap_or(path)
+    crate::os_fs::canonical(&path).unwrap_or(path)
 }
 
 pub(super) fn setup_changes(ws: &mut Workspace, root: &Path) {

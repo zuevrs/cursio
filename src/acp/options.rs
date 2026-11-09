@@ -258,7 +258,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                 let dir = PathBuf::from(value("--cwd")?);
                 // A folder that is not there is no mistake of the line: `command` says it, alone and in words (`folder_line`), so here the
                 // path is only made whole (b438).
-                options.cwd = std::fs::canonicalize(&dir).unwrap_or_else(|_| std::path::absolute(&dir).unwrap_or(dir));
+                options.cwd = crate::os_fs::canonical(&dir).unwrap_or_else(|_| std::path::absolute(&dir).unwrap_or(dir));
             }
             "--approve" => {
                 let word = value("--approve")?;

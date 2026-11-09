@@ -120,7 +120,7 @@ impl Drop for NoGh {
 /// The folder of the temp area with its links resolved: the window finds a folder by the path it is given, and the temp folder of a Mac is a
 /// link. (`os_fs::canonical`: on Windows `canonicalize` puts `\\?\` in front of the drive, which git reads as the name of a host in the place of a remote.)
 fn temp() -> PathBuf {
-    crate::os_fs::canonical(&std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir())
+    crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir())
 }
 
 /// Runs git for a test's own setup, as nobody in particular and with no hooks of whoever runs the tests, and no signing of a commit or of a tag (a

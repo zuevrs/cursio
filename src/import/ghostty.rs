@@ -32,7 +32,7 @@ pub fn find_theme_noting(places: &[PathBuf], name: &str, note: &dyn Fn(String)) 
         return None;
     }
     places.iter().find_map(|folder| {
-        let (folder, path) = (folder.canonicalize().ok()?, folder.join(name).canonicalize().ok()?);
+        let (folder, path) = (crate::os_fs::canonical(folder).ok()?, crate::os_fs::canonical(folder.join(name)).ok()?);
         if !path.starts_with(&folder) {
             return None;
         }

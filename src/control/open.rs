@@ -84,7 +84,7 @@ fn here_now() -> Option<PathBuf> {
     let physical = std::env::current_dir().ok()?;
     let logical = std::env::var_os("PWD").map(PathBuf::from).filter(|pwd| pwd.is_absolute());
     match logical {
-        Some(pwd) if std::fs::canonicalize(&pwd).ok() == std::fs::canonicalize(&physical).ok() => Some(pwd),
+        Some(pwd) if crate::os_fs::canonical(&pwd).ok() == crate::os_fs::canonical(&physical).ok() => Some(pwd),
         _ => Some(physical),
     }
 }
@@ -133,7 +133,7 @@ fn look_at(path: &Path, typed: &str) -> Result<Kind, String> {
 /// The app that a program is the one of (`/Applications/Cursio.app` for `/Applications/Cursio.app/Contents/MacOS/cursio`), when it is in
 /// one. A link on the PATH is followed to the program, so that the link `Install the cursio command` makes finds the app too.
 fn app_around(program: &Path) -> Option<PathBuf> {
-    let real = std::fs::canonicalize(program).ok()?;
+    let real = crate::os_fs::canonical(program).ok()?;
     let macos = real.parent()?;
     let contents = macos.parent()?;
     let app = contents.parent()?;

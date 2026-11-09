@@ -1636,8 +1636,8 @@ mod tests {
         let empty_root = dir.join("empty-proj");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(&empty_root).unwrap();
-        let root = root.canonicalize().unwrap();
-        let empty_root = empty_root.canonicalize().unwrap();
+        let root = crate::os_fs::canonical(&root).unwrap();
+        let empty_root = crate::os_fs::canonical(&empty_root).unwrap();
         let root_str = root.to_str().unwrap().to_string();
         let empty_root_str = empty_root.to_str().unwrap().to_string();
 

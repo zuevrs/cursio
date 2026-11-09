@@ -17,7 +17,7 @@ fn tab_in(ws: &Workspace, dir: &Path, cx: &gpui_kit::App) -> usize {
 
 #[gpui_kit::test]
 fn a_card_of_a_folder_with_no_git_says_no_clean_and_has_no_review_and_no_ship_and_a_repository_keeps_them(cx: &mut TestAppContext) {
-    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let dir = base.join(format!("cursio-board-folders-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (app, notes, plain) = (dir.join("app"), dir.join("Notes"), dir.join("Downloads"));

@@ -35,14 +35,14 @@ fn git(dir: &Path, args: &[&str]) -> String {
 /// in it: `target` with 300 000 bytes in three files, `node_modules` with one, and the source. Gives the project's folder and the task's.
 fn project_with_built_task(base: &Path) -> (PathBuf, PathBuf) {
     git(base, &["init", "-q", "-b", "main", "project"]);
-    let project = base.join("project").canonicalize().expect("the project");
+    let project = crate::os_fs::canonical(base.join("project")).expect("the project");
     fs::write(project.join(".gitignore"), "target/\n.next/\nnode_modules/\n").unwrap();
     fs::write(project.join("main.rs"), "fn main() {}\n").unwrap();
     git(&project, &["add", "."]);
     git(&project, &["commit", "-q", "-m", "start"]);
     let task = base.join("project-worktrees").join("fix");
     git(&project, &["worktree", "add", "-q", "-b", "cursio/fix", &task.display().to_string()]);
-    let task = task.canonicalize().expect("the task");
+    let task = crate::os_fs::canonical(&task).expect("the task");
     fs::create_dir_all(task.join("target/debug")).unwrap();
     for name in ["a", "b", "c"] {
         fs::write(task.join("target/debug").join(name), vec![7u8; 100_000]).unwrap();

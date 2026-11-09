@@ -140,7 +140,7 @@ struct Project {
 
 fn project(name: &str) -> Project {
     let scratch = Scratch::new(name);
-    let root = std::fs::canonicalize(scratch.create()).unwrap().join("proj");
+    let root = crate::os_fs::canonical(scratch.create()).unwrap().join("proj");
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::create_dir_all(root.join("src/deep")).unwrap();
     std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
@@ -166,7 +166,7 @@ fn a_path_of_a_file_that_is_there_is_a_link_while_command_is_held_and_nothing_el
     let link = pane.link(cx).expect("a link under the pointer");
     let file = link.file.clone().expect("it is a file");
     assert_eq!((file.path, file.line, file.column), (project.root.join("src/main.rs"), Some(12), Some(5)));
-    assert_eq!(link.uri, format!("{}:12", project.root.join("src/main.rs").display()), "where it goes is what the pointer's chip says");
+    assert_eq!(link.uri, format!("{}:12", project.root.join("src").join("main.rs").display()), "where it goes is what the pointer's chip says");
     // The same cell with ⌘ up is text; with ⌘ pressed after the pointer came, it is the link again, as an address is.
     pane.hover(cx, on_path, false);
     assert!(pane.link(cx).is_none(), "plain pointing is not offered");
@@ -197,7 +197,7 @@ fn command_click_on_a_path_asks_the_window_to_open_the_file_at_its_line_and_send
     let on_path = pane.centre(cx, 0, 12);
 
     pane.press(cx, on_path, true);
-    assert_eq!(pane.seen(), [format!("open {}:12", project.root.join("src/main.rs").display())], "the file, at its line, and no key");
+    assert_eq!(pane.seen(), [format!("open {}:12", project.root.join("src").join("main.rs").display())], "the file, at its line, and no key");
     cx.update(|cx| {
         let view = pane.view.read(cx);
         assert!(view.reported_button.is_none(), "the press was not reported to the program");

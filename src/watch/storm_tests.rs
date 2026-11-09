@@ -63,13 +63,13 @@ print(made)
 fn project(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-watch-storm-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let root = dir.canonicalize().unwrap_or(dir.clone());
+    let root = crate::os_fs::canonical(&dir).unwrap_or(dir.clone());
     for folder in [".git/info", ".git/objects/ab", ".git/refs/heads", "src/area", "target/debug/deps", "dist/chunks"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
     }
     std::fs::write(root.join(".gitignore"), "*.log\nbuild/\ndist\n").unwrap();
     std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-    root.canonicalize().unwrap()
+    crate::os_fs::canonical(&root).unwrap()
 }
 
 /// What one stretch of a storm cost: the files the writer made, the events and paths that reached the callback, the events that were news, the wakes,

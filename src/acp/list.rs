@@ -201,7 +201,7 @@ impl Lister {
     pub(super) fn new(cwd: &Path) -> Lister {
         let mut roots = vec![cwd.to_path_buf()];
         // The agents say where they were as the system tells them: through a link or not, it is the project.
-        if let Ok(real) = cwd.canonicalize()
+        if let Ok(real) = crate::os_fs::canonical(cwd)
             && real != cwd
         {
             roots.push(real);

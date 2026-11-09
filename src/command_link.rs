@@ -140,7 +140,7 @@ fn resolved(dir: &Path, to: &Path) -> PathBuf {
 
 /// The path with the links in it followed, when it is there; as it is when it is not.
 fn real(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Whether a path is the program of a Cursio app: `.../Cursio.app/Contents/MacOS/cursio`. A copy with more after the name

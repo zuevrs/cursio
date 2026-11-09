@@ -33,7 +33,7 @@ pub const GOES_ON: char = '\u{2026}';
 /// Whether a folder is the project's or a Worktree of it. A session that the card listed for the project is in it already; this is the
 /// second look, so that a list that was mixed up never puts another project's Thread into a message or a reading.
 pub fn in_project(cwd: &Path, root: &Path) -> bool {
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let real = |path: &Path| crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf());
     let (cwd_real, root_real) = (real(cwd), real(root));
     cwd.starts_with(root)
         || cwd_real.starts_with(&root_real)

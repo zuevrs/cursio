@@ -103,7 +103,7 @@ impl Drop for StandIn {
 /// The folder of the temp area with its links resolved: the window finds a folder by the path it is given, and the temp folder of a Mac is a
 /// link.
 fn temp() -> PathBuf {
-    std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir())
+    crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir())
 }
 
 fn git(dir: &Path, args: &[&str]) {

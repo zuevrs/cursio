@@ -146,7 +146,7 @@ fn a_window_that_restores_saved_tabs_gets_no_thread_of_its_own(cx: &mut TestAppC
 
 /// A folder of its own in the temp folder with no git in it, called `Notes`. The folder that holds it is the one to remove (`gone`).
 fn a_folder(name: &str) -> PathBuf {
-    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let notes = base.join(format!("cursio-first-thread-{}-{name}", std::process::id())).join("Notes");
     std::fs::create_dir_all(&notes).expect("a folder");
     notes

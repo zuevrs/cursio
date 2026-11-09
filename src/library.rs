@@ -1448,10 +1448,10 @@ impl Library {
         }
         let Ok(target) = std::fs::read_link(link) else { return false };
         let target = if target.is_absolute() { target } else { link.parent().unwrap_or(Path::new("")).join(target) };
-        let root = std::fs::canonicalize(self.skills_dir()).unwrap_or_else(|_| self.skills_dir());
-        let plugins_root = std::fs::canonicalize(self.plugins_dir()).unwrap_or_else(|_| self.plugins_dir());
-        let found = std::fs::canonicalize(&target).unwrap_or_else(|_| {
-            match (target.parent().and_then(|folder| std::fs::canonicalize(folder).ok()), target.file_name()) {
+        let root = crate::os_fs::canonical(self.skills_dir()).unwrap_or_else(|_| self.skills_dir());
+        let plugins_root = crate::os_fs::canonical(self.plugins_dir()).unwrap_or_else(|_| self.plugins_dir());
+        let found = crate::os_fs::canonical(&target).unwrap_or_else(|_| {
+            match (target.parent().and_then(|folder| crate::os_fs::canonical(folder).ok()), target.file_name()) {
                 (Some(folder), Some(name)) => folder.join(name),
                 _ => target.clone(),
             }
@@ -1467,16 +1467,16 @@ impl Library {
         }
         let Ok(target) = std::fs::read_link(link) else { return false };
         let target = if target.is_absolute() { target } else { link.parent().unwrap_or(Path::new("")).join(target) };
-        let plugins_root = std::fs::canonicalize(self.plugins_dir()).unwrap_or_else(|_| self.plugins_dir());
-        let found = std::fs::canonicalize(&target).unwrap_or_else(|_| {
-            match (target.parent().and_then(|folder| std::fs::canonicalize(folder).ok()), target.file_name()) {
+        let plugins_root = crate::os_fs::canonical(self.plugins_dir()).unwrap_or_else(|_| self.plugins_dir());
+        let found = crate::os_fs::canonical(&target).unwrap_or_else(|_| {
+            match (target.parent().and_then(|folder| crate::os_fs::canonical(folder).ok()), target.file_name()) {
                 (Some(folder), Some(name)) => folder.join(name),
                 _ => target.clone(),
             }
         });
         match plugin_id {
             Some(id) => {
-                let plugin_skills = std::fs::canonicalize(self.plugins_dir().join(id).join("skills"))
+                let plugin_skills = crate::os_fs::canonical(self.plugins_dir().join(id).join("skills"))
                     .unwrap_or_else(|_| plugins_root.join(id).join("skills"));
                 found.starts_with(&plugin_skills)
             }
@@ -1717,7 +1717,7 @@ fn sorted_dir_entries(dir: &Path) -> Vec<std::fs::DirEntry> {
 }
 
 fn mark_seen(path: &Path, seen: &mut BTreeSet<PathBuf>) -> bool {
-    let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let key = crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf());
     seen.insert(key)
 }
 

@@ -22,7 +22,7 @@ pub fn read_import_noting(home: &Path, named: &str, note: &dyn Fn(String)) -> Op
     if !path.is_absolute() || path.components().any(|part| part == std::path::Component::ParentDir) || !path.starts_with(home) {
         return None;
     }
-    let (home, path) = (home.canonicalize().ok()?, path.canonicalize().ok()?);
+    let (home, path) = (crate::os_fs::canonical(home).ok()?, crate::os_fs::canonical(&path).ok()?);
     if !path.starts_with(&home) {
         return None;
     }

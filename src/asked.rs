@@ -331,7 +331,7 @@ const MOST_UP: usize = 16;
 /// and the folders above it (the project was asked about, and a pane may be in a folder of it): a session that was not listed, or
 /// was listed with no title, is not said to have content, which is what was said before there was a lookup.
 pub fn has_content(dir: &Path, agent: &str, cwd: &Path, id: &str) -> bool {
-    let real = cwd.canonicalize().ok();
+    let real = crate::os_fs::canonical(cwd).ok();
     [Some(cwd), real.as_deref()]
         .into_iter()
         .flatten()
@@ -344,7 +344,7 @@ pub fn has_content(dir: &Path, agent: &str, cwd: &Path, id: &str) -> bool {
 /// started in that pane.
 pub fn older_than_pane(dir: &Path, agent: &str, cwd: &Path, program_began: SystemTime) -> bool {
     let began_secs = program_began.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let real = cwd.canonicalize().ok();
+    let real = crate::os_fs::canonical(cwd).ok();
     let newest = [Some(cwd), real.as_deref()]
         .into_iter()
         .flatten()
@@ -373,7 +373,7 @@ pub fn sessions_in(
             }
             let said_cwd = Path::new(&said.cwd);
             if !crate::sessions::within(roots, said_cwd)
-                && !said_cwd.canonicalize().is_ok_and(|real| crate::sessions::within(roots, &real))
+                && !crate::os_fs::canonical(said_cwd).is_ok_and(|real| crate::sessions::within(roots, &real))
             {
                 continue;
             }
@@ -721,7 +721,7 @@ impl Place {
             dsh_listed_times(&dsh_sessions(), &mut listed);
             dsh_listed_without_empty_logs(&dsh_sessions(), &mut listed);
         }
-        if let Ok(real) = root.canonicalize()
+        if let Ok(real) = crate::os_fs::canonical(root)
             && real != root
         {
             for session in &mut listed {
@@ -791,13 +791,13 @@ pub fn earlier(dir: &Path, root: &Path, known: &HashSet<&str>, limit: usize) -> 
         return Vec::new();
     }
     let mut roots = vec![root.to_path_buf()];
-    if let Ok(real) = root.canonicalize()
+    if let Ok(real) = crate::os_fs::canonical(root)
         && real != root
     {
         roots.push(real);
     }
     for copy in crate::projects::copies_of(root) {
-        if let Ok(real) = copy.root.canonicalize()
+        if let Ok(real) = crate::os_fs::canonical(&copy.root)
             && real != copy.root
             && !roots.contains(&real)
         {
@@ -1507,7 +1507,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_computer_asked_about_an_agent_knows_it_by_name_and_runs_nothing_for_what_is_not_there() {
-        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let folder = crate::os_fs::canonical(&std::env::temp_dir()).unwrap();
         let root = folder.to_string_lossy().into_owned();
         let ran = std::env::temp_dir().join(format!("cursio-asked-ran-{}", std::process::id()));
         let _ = std::fs::remove_file(&ran);
@@ -1549,7 +1549,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_computer_tells_the_sessions_the_agent_listed_and_why_when_there_are_none_or_it_is_not_a_list() {
-        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let folder = crate::os_fs::canonical(&std::env::temp_dir()).unwrap();
         let root = folder.to_string_lossy().into_owned();
         let two = stand_in_cursio("two", &TWO.replace("@ROOT@", &root));
         let told = place(&["cursor-agent"], two).ask(&root, "Cursor Agent", false).expect("two sessions");
@@ -1572,8 +1572,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_session_that_the_agent_said_in_a_folder_through_a_link_is_told_in_the_folder_that_was_asked_about() {
-        let real = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-asked-real-{}", std::process::id()));
-        let link = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-asked-link-{}", std::process::id()));
+        let real = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-asked-real-{}", std::process::id()));
+        let link = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-asked-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&real);
         let _ = std::fs::remove_file(&link);
         std::fs::create_dir_all(real.join("src")).unwrap();

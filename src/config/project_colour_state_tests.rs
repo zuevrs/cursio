@@ -11,7 +11,7 @@ fn folder(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // The folder as the disk spells it (a Mac's temporary folder is a link): `migrate_projects` reads a project by its real folder.
-    std::fs::canonicalize(&dir).unwrap()
+    crate::os_fs::canonical(&dir).unwrap()
 }
 
 /// `text` as the layout file of a folder of its own, loaded the way the window loads it.

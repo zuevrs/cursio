@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn a_job_exists_only_where_there_is_somewhere_to_look_and_brings_a_session_both_ways() {
         let root = fresh("cursor-live-job");
-        let folder = fs::canonicalize(&root).unwrap();
+        let folder = crate::os_fs::canonical(&root).unwrap();
         assert!(Job::new(Way::ToScreen, Some(folder.clone()), ID.into(), None).is_none(), "no place named, no job");
         let base = root.join(".cursor");
         let _places = bases_for_test(Bases::one(&base));
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn a_job_for_a_thread_and_a_screen_in_two_bases_goes_between_them() {
         let root = fresh("cursor-live-two");
-        let folder = fs::canonicalize(&root).unwrap();
+        let folder = crate::os_fs::canonical(&root).unwrap();
         let (account, screen) = (root.join("account"), root.join(".cursor"));
         let _places = bases_for_test(Bases { thread: account.clone(), screen: screen.clone() });
         thread_with(&account, Some("T"));

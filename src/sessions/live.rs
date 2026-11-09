@@ -51,7 +51,7 @@ pub(crate) fn choose_live(
     candidates
         .into_iter()
         // In this folder and not in one inside it: that is another place, where another agent may have been.
-        .filter(|past| roots.contains(&past.cwd) || past.cwd.canonicalize().is_ok_and(|real| roots.contains(&real)))
+        .filter(|past| roots.contains(&past.cwd) || crate::os_fs::canonical(&past.cwd).is_ok_and(|real| roots.contains(&real)))
         .filter(|past| past.at > UNIX_EPOCH && past.at >= since && !not.contains(&past.id))
         .max_by(|a, b| a.at.cmp(&b.at).then_with(|| b.id.cmp(&a.id)))
 }
@@ -59,7 +59,7 @@ pub(crate) fn choose_live(
 /// The folder as the agents say it: as the system tells it (never through a link), and as the shell may have said it.
 fn roots_of(cwd: &Path) -> Vec<PathBuf> {
     let mut roots = vec![cwd.to_path_buf()];
-    if let Ok(real) = cwd.canonicalize()
+    if let Ok(real) = crate::os_fs::canonical(cwd)
         && real != cwd
     {
         roots.push(real);

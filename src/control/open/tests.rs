@@ -128,7 +128,7 @@ fn one_folder_or_file_at_a_time_and_a_computers_folder_is_written_in_full() {
 #[test]
 fn the_app_around_a_program_is_found_through_the_links_that_lead_to_it() {
     let scratch = Scratch::new("open-app");
-    let root = std::fs::canonicalize(scratch.create()).unwrap();
+    let root = crate::os_fs::canonical(scratch.create()).unwrap();
     let program = root.join("Cursio.app/Contents/MacOS/cursio");
     std::fs::create_dir_all(program.parent().unwrap()).unwrap();
     stage::executable(&program, "#!/bin/sh\n");

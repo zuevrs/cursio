@@ -34,11 +34,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
 /// that `main` has not, so that nothing is lost and the plain button is the one that is there. Gives the project's folder and the task's.
 fn project_with_task(base: &Path) -> (PathBuf, PathBuf) {
     git(base, &["init", "-q", "-b", "main", "project"]);
-    let project = base.join("project").canonicalize().expect("the project");
+    let project = crate::os_fs::canonical(base.join("project")).expect("the project");
     git(&project, &["commit", "-q", "--allow-empty", "-m", "start"]);
     let task = base.join("project-worktrees").join("fix");
     git(&project, &["worktree", "add", "-q", "-b", "cursio/fix", &task.display().to_string()]);
-    (project, task.canonicalize().expect("the task"))
+    (project, crate::os_fs::canonical(&task).expect("the task"))
 }
 
 /// A window with a tab in the project and a tab in the task (the one in front), and what the window said in a line at its foot.

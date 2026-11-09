@@ -1471,13 +1471,13 @@ impl Workspace {
                     let mut roots = vec![asked_of.clone()];
                     // (Over there a link is for the computer there to say: it tells the folder as it was asked about.)
                     if machine.is_none() {
-                        if let Ok(real) = asked_of.canonicalize()
+                        if let Ok(real) = crate::os_fs::canonical(&asked_of)
                             && real != asked_of
                         {
                             roots.push(real);
                         }
                         for copy in projects::copies_of(&asked_of) {
-                            if let Ok(real) = copy.root.canonicalize()
+                            if let Ok(real) = crate::os_fs::canonical(&copy.root)
                                 && real != copy.root
                                 && !roots.contains(&real)
                             {

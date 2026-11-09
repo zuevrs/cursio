@@ -35,7 +35,7 @@ pub fn read(name: &[u8], offset: u64, size: Option<u64>) -> Result<Taken, String
         return Err("the name of the file is not a whole path".into());
     }
     // Where the name leads, links followed: a link in a quiet folder to `/dev/zero` is `/dev/zero`.
-    let path = std::fs::canonicalize(path).map_err(|error| unreadable(&error))?;
+    let path = crate::os_fs::canonical(path).map_err(|error| unreadable(&error))?;
     if in_the_system(&path) {
         return Err("a file of the system folders (/proc, /sys, /dev) is not read".into());
     }
@@ -73,7 +73,7 @@ pub fn remove_if_made_for_the_terminal(path: &Path) -> bool {
     let named = path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.contains(MADE_FOR_THE_TERMINAL));
     let temporary = [std::env::temp_dir(), PathBuf::from("/tmp"), PathBuf::from("/dev/shm")]
         .iter()
-        .filter_map(|folder| std::fs::canonicalize(folder).ok())
+        .filter_map(|folder| crate::os_fs::canonical(folder).ok())
         .any(|folder| path.starts_with(folder));
     named && temporary && std::fs::remove_file(path).is_ok()
 }

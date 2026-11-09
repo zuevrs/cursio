@@ -411,7 +411,7 @@ fn same_root(a: &Path, b: &Path) -> bool {
     if a == b {
         return true;
     }
-    match (fs::canonicalize(a), fs::canonicalize(b)) {
+    match (crate::os_fs::canonical(a), crate::os_fs::canonical(b)) {
         (Ok(ca), Ok(cb)) => ca == cb,
         _ => false,
     }

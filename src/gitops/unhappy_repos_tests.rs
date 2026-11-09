@@ -2576,7 +2576,7 @@ fn worktree_in(lab: &Lab, state: &str, built: &Built) {
                         return Err(trouble);
                     }
                     let listed = worktree::list(&root).map_err(|words| format!("the Worktree is made and the list of them says {words:?}"))?;
-                    let listed_as_a_task = listed.iter().any(|entry| entry.origin == worktree::Origin::Task && entry.path.canonicalize().ok() == done.path.canonicalize().ok());
+                    let listed_as_a_task = listed.iter().any(|entry| entry.origin == worktree::Origin::Task && crate::os_fs::canonical(&entry.path).ok() == crate::os_fs::canonical(&done.path).ok());
                     if !listed_as_a_task {
                         return Err("the Worktree is made and git does not list it as a task".to_string());
                     }
@@ -2991,10 +2991,10 @@ fn in_a_shell_of_another_repository(project: &Path) {
     let plan = worktree::plan(&looked, "shell-task", None, &options).expect("a task is planned");
     let made = worktree::make_files(&plan).expect("a task is made");
     // (`/tmp` is a link on a Mac: the path that a Worktree is made at is the one that the system gives for it.)
-    assert!(made.path.starts_with(tasks.canonicalize().unwrap()) && made.path.is_dir(), "the task is made where it was planned: {:?}", made.path);
+    assert!(made.path.starts_with(crate::os_fs::canonical(&tasks).unwrap()) && made.path.is_dir(), "the task is made where it was planned: {:?}", made.path);
     let listed = worktree::list(project).expect("the tasks are listed");
     assert!(
-        listed.iter().any(|one| one.origin == worktree::Origin::Task && one.path.canonicalize().ok() == made.path.canonicalize().ok()),
+        listed.iter().any(|one| one.origin == worktree::Origin::Task && crate::os_fs::canonical(&one.path).ok() == crate::os_fs::canonical(&made.path).ok()),
         "the task is in the project's list of them: {listed:?}"
     );
     let done = worktree::archive(project, &made.path, worktree::Mode::Remove).expect("the task is archived");

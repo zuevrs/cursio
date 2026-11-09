@@ -22,7 +22,7 @@ impl Mac {
     fn new(name: &str) -> Mac {
         let root = Scratch::new(name);
         // The home is the path with its links followed, as the program of an app is, so that what the tests compare is one spelling.
-        let home = std::fs::canonicalize(root.create()).unwrap();
+        let home = crate::os_fs::canonical(root.create()).unwrap();
         let binary = home.join("Applications/Cursio.app/Contents/MacOS/cursio");
         std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
         stage::executable(&binary, "#!/bin/sh\n");

@@ -6,7 +6,7 @@ use std::io::Write;
 
 /// A folder of its own for one test, by its real path (a temporary folder on a Mac is behind a link, and an agent says its folder without it).
 pub(super) fn folder(name: &str) -> PathBuf {
-    let dir = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-bound-{name}-{}", std::process::id()));
+    let dir = crate::os_fs::canonical(std::env::temp_dir()).unwrap().join(format!("cursio-bound-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

@@ -137,7 +137,7 @@ fn cases() -> Vec<Case> {
 /// of a test have two names): the file of the one install is compared with the file of two that ran together.
 fn bytes_of(place: &Place, home: &Path) -> Vec<Option<String>> {
     let plain = home.display().to_string();
-    let real = home.canonicalize().map(|path| path.display().to_string()).unwrap_or_else(|_| plain.clone());
+    let real = crate::os_fs::canonical(home).map(|path| path.display().to_string()).unwrap_or_else(|_| plain.clone());
     place.files.iter().map(|file| std::fs::read(file).ok().map(|bytes| String::from_utf8_lossy(&bytes).replace(&real, "<home>").replace(&plain, "<home>"))).collect()
 }
 
