@@ -103,6 +103,7 @@ impl Shell {
                 _ => {}
             }
         }
+        self.flash_if_asked(window);
     }
 
     /// A banner of the system was pressed, on its body or on one of its buttons (`name` is the banner's own, `action_id` the button's, none

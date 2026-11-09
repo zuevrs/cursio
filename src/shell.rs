@@ -110,6 +110,16 @@ fn still_being_written(stamp: Option<Stamp>, now: SystemTime) -> bool {
     stamp.is_some_and(|(written, _)| now.duration_since(written).is_ok_and(|age| age < CONFIG_QUIET))
 }
 
+/// What makes the taskbar button of a window flash, for a window that a person uses: GPUI's own call, which leaves a window that is in front alone.
+#[cfg(windows)]
+fn flash_the_button(window: &Window) {
+    window.request_attention();
+}
+
+/// What stands where the button would be flashed in a script: nothing, as a script has no taskbar to speak of (`Shell::flash`).
+#[cfg(windows)]
+fn leave_alone(_: &Window) {}
+
 fn config_stamp() -> Option<Stamp> {
     let meta = std::fs::metadata(crate::config::config_path()).ok()?;
     if !meta.is_file() {
@@ -215,6 +225,10 @@ pub struct Shell {
     over_fullscreen: bool,
     /// Tells the system what happens while the window is away.
     notifier: Notifier,
+    /// Windows: what makes the taskbar button of the window flash (`flash_if_asked`), which is GPUI's own `Window::request_attention`. It is a field
+    /// so that a test puts a recorder where the system would be called.
+    #[cfg(windows)]
+    flash: fn(&Window),
     /// Dictation: the microphone, the words, and the pill that shows them.
     voice: Voice,
     #[cfg(target_os = "macos")]
@@ -448,6 +462,8 @@ impl Shell {
             hotkey_problem: None,
             over_fullscreen: state.fullscreen.unwrap_or(config_over_fullscreen),
             notifier: Notifier::new(!scripted),
+            #[cfg(windows)]
+            flash: if scripted { leave_alone } else { flash_the_button },
             voice,
             #[cfg(target_os = "macos")]
             voice_hotkey: None,
@@ -971,6 +987,7 @@ impl Shell {
                 } else {
                     self.notifier.deliver(note.clone(), cx);
                 }
+                self.flash_if_asked(window);
             }
             WorkspaceEvent::NextWaiting => self.go_to_next_waiting(window, cx),
             WorkspaceEvent::RailOverFullScreen => self.switch_over_fullscreen(window, cx),
@@ -2453,6 +2470,20 @@ impl Shell {
     }
 
     // ---- being told things ----------------------------------------------------
+
+    /// Windows: the taskbar button flashes once if the notifier says that the Dock would have bounced (`Notifier::take_attention`: an ask or a failure
+    /// while the window is away, no more often than `BOUNCE_COOLDOWN`). It is asked after each thing that was told to the system, and the call is
+    /// GPUI's own, `Window::request_attention`, which leaves a window that is in front alone: nothing here flashes it twice. On a Mac the Dock is
+    /// bounced by the notifier itself (`macos::request_user_attention_once`), and a script that tells nobody has nothing due.
+    #[cfg(windows)]
+    fn flash_if_asked(&mut self, window: &Window) {
+        if self.notifier.take_attention() {
+            (self.flash)(window);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn flash_if_asked(&mut self, _: &Window) {}
 
     /// The Dock icon and the menu bar icon say that something waits for a
     /// look, while the window is away.

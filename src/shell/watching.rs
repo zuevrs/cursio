@@ -370,6 +370,7 @@ impl Shell {
                 }
             }
         }
+        self.flash_if_asked(window);
         // The loop waits for what is next; this answer may have made that sooner.
         self.far.task = None;
         self.wake_watching(window, cx);
