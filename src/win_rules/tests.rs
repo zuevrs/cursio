@@ -124,6 +124,7 @@ const MAC_KEYS: Table = Table {
         ("src/chat_ui/rich.rs", 1, "the tooltip of the Plan button says the Mac's Option and Command and P"),
         ("src/chat_ui/selection.rs", 1, "`COPY_KEYS` says the Mac's Command and C for the copy button of the bar of a selection, which a Mac's key handler of the bar reads as it says"),
         ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone, and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
+        ("src/os_words.rs", 1, "`system_words_as` is the one function that knows the line of the Menu bar icon row that says the Mac's Option, and the form of it on Windows"),
         ("src/palette.rs", 1, "the Mac side of the tab rows says the Mac's Command and the number of the tab; the foot and the keys of the list ask `palette::command_key`, which asks the key map"),
         ("src/quick_entry.rs", 1, "Quick Entry is a Mac's alone, and its refusal tells the person to answer in the Thread with the Mac's Command and Return"),
         ("src/quick_entry_ui.rs", 1, "Quick Entry is a Mac's alone, and its foot says the Mac's Command and Return"),

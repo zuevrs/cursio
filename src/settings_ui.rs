@@ -3471,7 +3471,8 @@ impl SettingsView {
             "hotkey global region screenshot picture capture frame",
             || self.shortcut(Shortcut::Region, cx),
         )];
-        if self.config.region.enabled {
+        // Talking after the picture goes with the key above it, which is a Mac's alone: where the key has a line in place of its control, so has no switch under it.
+        if self.config.region.enabled && !mac_only::windows_here() {
             items.push(self.row(
                 "Talk after the picture",
                 "",
@@ -3519,15 +3520,18 @@ impl SettingsView {
             ),
         ];
         items.extend(self.region_items(cx));
-        // The key of dictation is set where dictation is (it is one setting, on one page): here is the way to it.
-        items.push(self.pointer(
-            shortcut_name(Shortcut::Dictation),
-            "Set on the Dictation page",
-            "link-dictation-key",
-            "Open Dictation",
-            Page::Dictation,
-            cx,
-        ));
+        // The key of dictation is set where dictation is (it is one setting, on one page): here is the way to it. Dictation is a Mac's alone (`mac_only`), and a PC has no
+        // key of it to be sent to.
+        if !mac_only::windows_here() {
+            items.push(self.pointer(
+                shortcut_name(Shortcut::Dictation),
+                "Set on the Dictation page",
+                "link-dictation-key",
+                "Open Dictation",
+                Page::Dictation,
+                cx,
+            ));
+        }
         items.push(self.row_mac_only(
             mac_only::MacOnly::NextWaitingKey,
             self.shortcut_detail(Shortcut::NextWaiting, "Press again for the next"),
@@ -3545,14 +3549,13 @@ impl SettingsView {
 
     fn dictation_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let voice = &self.config.voice;
-        let dictation = self.switch("dictation", voice.enabled, Pick::Dictation, cx);
-        let mut items = vec![self.row(
-            "Dictation",
-            "Hold the key, speak, let go: the words are typed in the pane",
-            "voice talk microphone speech",
-            dictation,
-        )];
-        if voice.enabled {
+        // The words are heard by the Mac's own recogniser, so on Windows the page is the one row with its line in place of the switch, and no key, mode or language
+        // that would do nothing under it (`mac_only`; the entries of the search say the same, `searchable_of`).
+        let told = Some((SharedString::from("Hold the key, speak, let go: the words are typed in the pane"), self.theme.text_dim));
+        let mut items = vec![self.row_mac_only(mac_only::MacOnly::Dictation, told, "voice talk microphone speech", || {
+            self.switch("dictation", voice.enabled, Pick::Dictation, cx)
+        })];
+        if voice.enabled && !mac_only::windows_here() {
             let voice_mode = self.segments(
                 "voice-mode",
                 &[("Hold", config::VoiceMode::Hold), ("Toggle", config::VoiceMode::Toggle)],
@@ -3788,14 +3791,14 @@ impl SettingsView {
                     None,
                 ),
                 ("Model under Threads", terminal_page::MODEL_ROWS_ABOUT.to_string(), terminal_page::MODEL_ROWS_WORDS, None),
-                ("Menu bar icon", "\u{2325}-click shows or hides the window".to_string(), "tray status bar menu list", None),
+                ("Menu bar icon", crate::os_words::system_words("\u{2325}-click shows or hides the window").to_string(), "tray status bar menu list", None),
                 (
                     "Open Cursio at login",
                     self.login_item_row().detail.to_string(),
                     login_item::LOGIN_ITEM_WORDS,
                     None,
                 ),
-                (page_words::KEEP_AWAKE, page_words::KEEP_AWAKE_ABOUT.to_string(), page_words::KEEP_AWAKE_WORDS, None),
+                (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
                 ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
                 ("Buttons", terminal_page::BUTTONS_ABOUT.to_string(), terminal_page::BUTTONS_WORDS, None),
                 // After `Buttons`, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
@@ -3881,7 +3884,7 @@ impl SettingsView {
                         None,
                     ),
                 ];
-                if self.config.region.enabled {
+                if self.config.region.enabled && !mac_only::windows_here() {
                     entries.push(("Talk after the picture", String::new(), "voice microphone region screenshot", None));
                 }
                 entries.push((
@@ -3901,7 +3904,8 @@ impl SettingsView {
                     "voice talk microphone speech",
                     None,
                 )];
-                if self.config.voice.enabled {
+                // Where the page is the one line of `mac_only` it has no other row to be found.
+                if self.config.voice.enabled && !mac_only::windows_here() {
                     entries.push((
                         shortcut_name(Shortcut::Dictation),
                         shortcut_detail(Shortcut::Dictation, ""),

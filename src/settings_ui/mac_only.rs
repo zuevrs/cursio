@@ -1,6 +1,7 @@
 //! The settings that only a Mac can keep (`build177_win_keys_fonts_and_look`, t6): the glass look that lets the desktop show through the window, the keys
 //! that work from any app (Quick Entry's, and since `build199_win_one_row_native`, p4-2, the keys that show the window, answer the agents, point at the
-//! screen and go to the agent that waits), the click on the menu bar icon, and the number on the Dock icon. On Windows a control for one of them does
+//! screen and go to the agent that waits), the menu bar icon and the click on it, the number on the Dock icon, and dictation (the Mac's own recogniser hears the words,
+//! `speech.rs`; its page, with its key, its mode and its language, was drawn on a PC until this line took its place). On Windows a control for one of them does
 //! nothing, and a control that does nothing is worse than none. The row keeps its title and the words under it, so that the search still finds it and
 //! says what it is, and shows one quiet line where the control stood. On a Mac and on Linux the rows are as they were.
 //!
@@ -34,12 +35,16 @@ pub(super) enum MacOnly {
     RegionKey,
     /// `Next agent that waits`: the key that goes to the next agent that waits, from any app.
     NextWaitingKey,
+    /// The page `Dictation`: the words are heard by the Mac's own recogniser (`speech.rs`), and no other system has one here.
+    Dictation,
+    /// `Menu bar icon`: the icon that the app puts in the Mac's menu bar, which Windows does not have.
+    MenuBarIcon,
 }
 
 impl MacOnly {
     /// Every one of them, in the order of the pages that hold them: the list that the tests walk.
     #[cfg(test)]
-    pub(super) const ALL: [MacOnly; 9] = [
+    pub(super) const ALL: [MacOnly; 11] = [
         MacOnly::Glass,
         MacOnly::SummonKey,
         MacOnly::QuickEntryKey,
@@ -49,6 +54,8 @@ impl MacOnly {
         MacOnly::NextWaitingKey,
         MacOnly::DockBadge,
         MacOnly::DockBadgeCounts,
+        MacOnly::Dictation,
+        MacOnly::MenuBarIcon,
     ];
 
     /// The title of its row, as the page says it and as the search is matched against it.
@@ -63,6 +70,8 @@ impl MacOnly {
             MacOnly::AgentsKey => "Answer agents",
             MacOnly::RegionKey => "Point at the screen",
             MacOnly::NextWaitingKey => "Next agent that waits",
+            MacOnly::Dictation => "Dictation",
+            MacOnly::MenuBarIcon => "Menu bar icon",
         }
     }
 
@@ -78,6 +87,8 @@ impl MacOnly {
             MacOnly::AgentsKey => "agents-key",
             MacOnly::RegionKey => "region-key",
             MacOnly::NextWaitingKey => "next-waiting",
+            MacOnly::Dictation => "dictation",
+            MacOnly::MenuBarIcon => "menu-bar-icon",
         }
     }
 
@@ -122,7 +133,9 @@ mod tests {
                 "Point at the screen",
                 "Next agent that waits",
                 "Dock badge",
-                "Dock badge counts"
+                "Dock badge counts",
+                "Dictation",
+                "Menu bar icon"
             ]
         );
         for (at, title) in titles.iter().enumerate() {
