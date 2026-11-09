@@ -532,7 +532,7 @@ pub fn editors() -> &'static [Editor] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Open {
     /// A file is shown in Finder, selected; a folder is opened there, except a folder that runs when the Mac opens it (an app, a workflow),
-    /// which is shown as a file is (`runs_when_opened`).
+    /// which is shown as a file is (`runs_when_opened`). On Windows, Explorer does the same with its own words: a file is selected in its folder and a folder is opened.
     Show,
     /// With the app the Mac has for it, except a file that runs when the Mac opens it, which is opened as `Text` (`runs_when_opened`).
     Default,
@@ -562,7 +562,7 @@ pub fn runs_when_opened(path: &Path) -> bool {
 /// preview's `Open` had none while the Files menu's had it). A file that runs when the Mac opens it is never handed to the Mac to be opened as
 /// it chooses: `Default` becomes `Text`, so that choosing `Open` on a file of a folder never starts it, and `Show` of a folder that runs (an
 /// app, a workflow) reveals it with `-R` as it does a file, since `open` on the folder itself launches it. A person who means to run one does it in
-/// Finder.
+/// Finder. This is the Mac's shape of them; `open_arguments_as` says which system's.
 pub fn open_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
     let runs = runs_when_opened(path);
     let mut arguments: Vec<std::ffi::OsString> = Vec::new();
@@ -580,6 +580,33 @@ pub fn open_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
     arguments
 }
 
+/// What the system is asked to do with a path, for a Windows (`windows`) or for the Mac and the rest: the one place that makes the arguments of either, so that every door passes the same
+/// rule on both. A test reads the Mac's shape on every system (`os_words::windows_words`), and the Windows shape through here.
+pub fn open_arguments_as(windows: bool, path: &Path, how: Open) -> Vec<std::ffi::OsString> {
+    if windows { explorer_arguments(path, how) } else { open_arguments(path, how) }
+}
+
+/// What Explorer is given for a path, as `open_arguments` is what a Mac's `open` is given. A file is shown SELECTED in its folder and is never given to Explorer by itself, which would
+/// run it (a program, a script, a shortcut); a folder is opened. The ways that would open a file have no program on Windows yet, so they start nothing there (the `Open` of the Files menu,
+/// and `Open in` an editor, do nothing on Windows) and say so with no arguments.
+fn explorer_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
+    match how {
+        Open::Show if path.is_dir() => vec![explorer_spelling(path)],
+        Open::Show => vec!["/select,".into(), explorer_spelling(path)],
+        Open::Default | Open::Text | Open::With(_) => Vec::new(),
+    }
+}
+
+/// A path as Explorer takes it: `\` between the names (a path that was joined with `/` has both) and no `\\?\` in front of a drive or a share, which Explorer does not read as a place.
+fn explorer_spelling(path: &Path) -> std::ffi::OsString {
+    let text = path.to_string_lossy();
+    let plain = match text.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_string(),
+    };
+    plain.replace('/', "\\").into()
+}
+
 #[cfg(feature = "offscreen")]
 static OPENED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
@@ -590,23 +617,36 @@ pub fn opened() -> Vec<String> {
     OPENED.lock().map(|list| list.clone()).unwrap_or_default()
 }
 
-/// Has the Mac open a path, as double-clicking it would; it is not waited for.
+/// Has the system open a path, as double-clicking it would; it is not waited for. The Mac's `open` does it there, and Explorer shows a path on Windows, where the ways that open a file
+/// do nothing yet (`explorer_arguments`).
 pub fn open(path: &Path, how: Open) {
-    let arguments = open_arguments(path, how);
+    let windows = crate::os_words::windows_words();
+    let arguments = open_arguments_as(windows, path, how);
     #[cfg(feature = "offscreen")]
-    if let Ok(mut list) = OPENED.lock() {
+    if !arguments.is_empty()
+        && let Ok(mut list) = OPENED.lock()
+    {
         list.push(arguments.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join(" "));
     }
     #[cfg(not(feature = "offscreen"))]
-    {
-        use std::process::{Command, Stdio};
-        let _ = Command::new("/usr/bin/open")
-            .args(arguments)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+    start(windows, arguments);
+}
+
+/// Starts the program that does what `open_arguments_as` made the arguments for: Explorer on Windows, `/usr/bin/open` elsewhere. Nothing is started for no arguments.
+#[cfg(not(feature = "offscreen"))]
+fn start(windows: bool, arguments: Vec<std::ffi::OsString>) {
+    use std::process::Stdio;
+    if arguments.is_empty() {
+        return;
     }
+    let mut command = if windows { crate::os_exec::command(explorer_program()) } else { std::process::Command::new("/usr/bin/open") };
+    let _ = command.args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}
+
+/// Explorer of this Windows by its whole path: it stands in the Windows folder that `SystemRoot` names, and a bare name is looked for in more places than that.
+#[cfg(not(feature = "offscreen"))]
+fn explorer_program() -> PathBuf {
+    std::env::var_os("SystemRoot").map(PathBuf::from).filter(|root| root.is_absolute()).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("explorer.exe")
 }
 
 /// A path as it is reached from a folder: below it, or up from it by `..`
@@ -665,6 +705,10 @@ mod hostile_tests;
 
 #[cfg(test)]
 mod open_guard_tests;
+
+// What Explorer is asked to do with a path on Windows (uild202_win_left_after_build199, x3).
+#[cfg(test)]
+mod explorer_tests;
 
 #[cfg(test)]
 mod tests {

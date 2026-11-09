@@ -196,7 +196,7 @@ impl SettingsView {
             let buttons = match whole {
                 Some(path) => {
                     let show = named(
-                        widgets::button("about-update-show", "Show in Finder", Kind::Primary, theme)
+                        widgets::button("about-update-show", crate::os_words::file_words("Show in Finder"), Kind::Primary, theme)
                             .on_click(cx.listener(move |_, _: &ClickEvent, _, _| crate::files::open(&path, crate::files::Open::Show))),
                         || "about-update-show".to_string(),
                     );

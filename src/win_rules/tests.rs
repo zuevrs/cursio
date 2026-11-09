@@ -39,7 +39,7 @@ const COMMAND: Table = Table {
     rows: &[
         ("src/acp/cli.rs", 1, "`run_login_within` runs the sign-in line of an agent with the console of the person, which a window flag would cut it off from"),
         ("src/config.rs", 1, "`open_settings` runs the opener of a Mac or a Linux (`/usr/bin/open`, `xdg-open`) and a Windows has no branch of its own yet"),
-        ("src/files.rs", 1, "`open` runs `/usr/bin/open` of a Mac to open a file or show it in the Finder, and a Windows has no branch of its own yet"),
+        ("src/files.rs", 1, "`start` runs `/usr/bin/open` of a Mac to open a file or show it in the Finder; a Windows starts Explorer by `os_exec::command`, which is not this call"),
         ("src/harness.rs", 3, "the scripted app runs `/usr/sbin/screencapture` of a Mac, only where `CURSIO_SCRIPT` is set"),
         ("src/import/plist.rs", 1, "`plutil_xml` runs `/usr/bin/plutil` of a Mac to turn a property list into text"),
         ("src/os_exec.rs", 1, "`command` is the one place that starts a helper, and it starts it with no console window"),
@@ -154,7 +154,17 @@ const MAC_KEYS: Table = Table {
     ],
 };
 
-const TABLES: [&Table; 9] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &MAC_KEYS];
+const FILE_MANAGER_WORDS: Table = Table {
+    what: "a string that says Finder, Reveal or Trash (the words of a Mac's file manager and bin) to a person",
+    why: "a Windows window shows a file in Explorer and keeps what is thrown away in the Recycle Bin; give the line to `os_words::file_words`, which says the system's own words, and for a string that is no words for a person (a path, a name) say so in the row",
+    places: mac_file_words,
+    rows: &[
+        ("src/os_words.rs", 4, "`file_words_as` is the one function that knows the lines of a Mac and the form of each on Windows"),
+        ("src/theme/custom/delete.rs", 1, "`system_bin` names `.Trash`, the folder of a Mac's bin, which is a path and no words"),
+    ],
+};
+
+const TABLES: [&Table; 10] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &MAC_KEYS, &FILE_MANAGER_WORDS];
 
 /// The width in bytes of the Mac modifier glyph that starts `rest`, as itself or as the escape `\u{2318}` in program text, or 0 when none does.
 fn mac_glyph_at(rest: &str) -> usize {
@@ -185,6 +195,14 @@ fn asked_of_the_key_map(line: &str, at: usize) -> bool {
 fn given_to_a_call(line: &str, at: usize, calls: &[&str]) -> bool {
     let before = &line[..at];
     calls.iter().any(|call| before.rfind(call).is_some_and(|open| !before[open..].contains(')')))
+}
+
+/// How many words of a Mac's file manager and bin a line says inside a string, and not as the line that is given to `file_words(`, which says them as the system does.
+fn mac_file_words(line: &str, code: &str) -> usize {
+    ["Finder", "Reveal", "Trash"]
+        .iter()
+        .map(|word| line.match_indices(word).filter(|&(at, _)| in_a_string(code, at) && !given_to_a_call(line, at, &["file_words("])).count())
+        .sum()
 }
 
 /// How many runs of a Mac's modifier glyphs a line has inside a string, the glyphs of one key being one run (`\u{21e7}\u{2318}W`), and not the Mac's words of a call that asks the
@@ -1148,4 +1166,25 @@ fn every_chord_that_a_place_gives_chord_or_is_one_the_key_map_can_read() {
         }
     }
     assert!(unread.is_empty(), "a chord that the key map cannot read is left as the Mac's glyphs on a PC:\n{}", unread.join("\n"));
+}
+
+/// A line that a place gives `file_words` has a form for Windows: the function says a line that it does not know as it was, and that would leave the Mac's word in a Windows window.
+#[cfg(feature = "gui")]
+#[test]
+fn every_line_that_a_place_gives_file_words_has_a_form_for_windows() {
+    let (call, mut same) = ("file_words(\"", Vec::new());
+    for source in program_sources(root()) {
+        for (at, (line, code)) in source.text.lines().zip(source.code.lines()).enumerate() {
+            if source.kept.get(at) != Some(&true) {
+                continue;
+            }
+            for (found, _) in line.match_indices(call) {
+                let words = line[found + call.len()..].split('"').next().unwrap_or_default();
+                if code.as_bytes().get(found) == line.as_bytes().get(found) && crate::os_words::file_words_as(true, words) == words {
+                    same.push(format!("{}:{}: `{words}` has no form for Windows (src/os_words.rs, `file_words_as`)", source.name, at + 1));
+                }
+            }
+        }
+    }
+    assert!(same.is_empty(), "a line that goes through `file_words` and has no form there is said as the Mac says it:\n{}", same.join("\n"));
 }
