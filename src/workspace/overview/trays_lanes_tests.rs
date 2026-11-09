@@ -158,13 +158,10 @@ fn page_scrolled(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> f3
     handle.update(cx, |_, _, cx| workspace.read(cx).overview.as_ref().map_or(0.0, |overview| -f32::from(overview.scroll.offset().y))).expect("the window is open")
 }
 
-/// A key of the overview, as the keyboard says it. The card the keys come to opens in the time that a card takes (the motion of the Board
-/// reads the wall clock, and a test is not told that motion is not wanted), so this waits that long before it says the key is pressed:
-/// what is measured next is how things end up.
+/// A key of the overview, as the keyboard says it.
 pub(super) fn press(cx: &mut TestAppContext, (_, handle, workspace): &Opened, key: &str) {
     let event = gpui_kit::KeyDownEvent { keystroke: gpui_kit::Keystroke::parse(key).expect("a key"), is_held: false, prefer_character_input: false };
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.overview_key(&event, window, cx))).expect("the window is open");
-    std::thread::sleep(motion::GROW + std::time::Duration::from_millis(40));
 }
 
 /// What `describe` says of the overview.

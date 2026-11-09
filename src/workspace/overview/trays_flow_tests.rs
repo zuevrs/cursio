@@ -57,9 +57,7 @@ fn point_at(cx: &mut TestAppContext, opened: &Opened, ix: usize) {
         ws.overview.as_ref().expect("the overview is open").inbox.point(id, true);
         cx.notify();
     });
-    // The Board's motion reads the wall clock, and a test is not told that motion is not wanted: wait for the card to have grown.
     all(cx, opened);
-    std::thread::sleep(motion::GROW + std::time::Duration::from_millis(40));
     all(cx, opened);
 }
 

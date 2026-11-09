@@ -57,7 +57,7 @@ fn window_of(cx: &mut TestAppContext, agents: u32) -> Opened {
 /// What the window stands as, read between two frames.
 #[derive(Debug, PartialEq)]
 struct Seen {
-    /// An overview is open and is not on its way out.
+    /// An overview is open.
     overview: bool,
     /// The form of a task is up.
     form: bool,
@@ -78,7 +78,7 @@ fn seen(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> Seen {
             let ws = workspace.read(cx);
             let overview = ws.overview.as_ref();
             Seen {
-                overview: overview.is_some_and(|overview| overview.closing.is_none()),
+                overview: overview.is_some(),
                 form: ws.task.is_some(),
                 cursor: overview.map(|overview| overview.cursor),
                 keyed: overview.is_some_and(|overview| overview.inbox.keyed.get()),

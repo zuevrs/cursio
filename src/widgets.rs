@@ -645,24 +645,6 @@ pub fn lit(on: bool, since: Option<Duration>, fill: Hsla, radius: f32, id: impl 
     Some(eased(true, wash, id, LIGHT, move |wash: Div, done| wash.bg(design::fade(fill, 1.0 - settle(done)))))
 }
 
-/// How far a card of a stagger has come when `done` of the whole is done: the cards start `step` apart, each takes
-/// `each`, and the whole takes `each` plus a `step` for every card after the first `limit` of them (those come
-/// at once with the last of the staggered, so that a long list is not a long wait).
-pub fn stagger(done: f32, index: usize, limit: usize, step: Duration, each: Duration) -> f32 {
-    // The end is the end, to the last bit: a card must come to rest exactly in its place.
-    if done >= 1.0 {
-        return 1.0;
-    }
-    let at = done.max(0.0) * stagger_total(limit, step, each).as_secs_f32();
-    let late = step.as_secs_f32() * index.min(limit.saturating_sub(1)) as f32;
-    ((at - late) / each.as_secs_f32()).clamp(0.0, 1.0)
-}
-
-/// How long a stagger of `limit` cards takes from the first card starting to the last one done.
-pub fn stagger_total(limit: usize, step: Duration, each: Duration) -> Duration {
-    each + step * limit.saturating_sub(1) as u32
-}
-
 /// How big a card is that comes up from `from` of its size to the whole of it, when `done` of the way is done.
 pub fn scaled(size: f32, from: f32, done: f32) -> f32 {
     size * (from + (1.0 - from) * settle(done))
@@ -2760,44 +2742,6 @@ mod tests {
         assert!(MOTION <= Duration::from_millis(250), "Rex takes a quarter of a second at most");
         assert!(FADE >= Duration::from_millis(100));
         assert_eq!(ARRIVAL, crate::design::motion::NORMAL);
-    }
-
-    #[test]
-    fn cards_of_a_stagger_start_a_step_apart_and_the_whole_ends_with_the_last() {
-        let (step, each) = (Duration::from_millis(20), Duration::from_millis(150));
-        let limit = 8;
-        let total = stagger_total(limit, step, each);
-        assert_eq!(total, Duration::from_millis(150 + 7 * 20));
-        // At the start nothing has come; at the end every card is whole.
-        for card in 0..12 {
-            assert_eq!(stagger(0.0, card, limit, step, each), 0.0, "card {card}");
-            assert_eq!(stagger(1.0, card, limit, step, each), 1.0, "card {card}");
-        }
-        // The first begins at once and a later one waits for its turn: 40 ms in, the first has come 40 of 150 and the
-        // third is just starting.
-        let at = 40.0 / total.as_millis() as f32;
-        assert!((stagger(at, 0, limit, step, each) - 40.0 / 150.0).abs() < 1e-4);
-        assert!(stagger(at, 2, limit, step, each).abs() < 1e-4);
-        assert_eq!(stagger(at, 3, limit, step, each), 0.0);
-        // Each card is steady in its time: it never goes back.
-        for card in 0..10 {
-            let mut last = 0.0;
-            for tick in 0..=50 {
-                let way = stagger(tick as f32 / 50.0, card, limit, step, each);
-                assert!(way >= last, "card {card}");
-                last = way;
-            }
-        }
-        // Past the first eight they come with the eighth: forty cards are no longer a wait than eight.
-        for tick in 0..=20 {
-            let done = tick as f32 / 20.0;
-            assert_eq!(stagger(done, 8, limit, step, each), stagger(done, 7, limit, step, each));
-            assert_eq!(stagger(done, 39, limit, step, each), stagger(done, 7, limit, step, each));
-        }
-        // One card, or none, is plainly one fade.
-        assert_eq!(stagger_total(1, step, each), each);
-        assert_eq!(stagger_total(0, step, each), each);
-        assert!((stagger(0.5, 0, 1, step, each) - 0.5).abs() < 1e-6);
     }
 
     #[test]

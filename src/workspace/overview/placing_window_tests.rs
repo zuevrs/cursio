@@ -7,7 +7,7 @@
 //! alone when it is not.
 
 use super::board::{ask_again, reads};
-use super::motion::FLY;
+use super::motion::ARRIVE;
 use super::*;
 use crate::testkit::scratch::Scratch;
 use crate::workspace::door_tests::quiet_workspace;
@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 // ---- what the stand-in gh says ---------------------------------------------------------------------------------------------------------------
 
@@ -291,11 +291,12 @@ fn a_card_goes_where_its_pull_request_puts_it_at_the_first_answer_that_says_so_a
     assert_eq!(scene.gh.looks(), 4);
     assert_eq!(scene.gh.looks_in("fix-parser"), 2);
     assert_eq!(alerts(cx, &scene), Alerts { asking: 0, review: 1 });
-    // The card flew to its new place as any card does, and when that is over nothing moves and the Board asks for no frame.
-    std::thread::sleep(FLY + Duration::from_millis(80));
+    // The card came in at its new place with the one fade that any card makes, and when that is over nothing moves and the Board asks for no frame.
+    let moving = |cx: &mut TestAppContext| cx.update(|cx| scene.workspace.read(cx).overview.as_ref().is_some_and(|overview| overview.inbox.moving(crate::widgets::now())));
+    assert!(moving(cx), "the card is on its way in");
+    std::thread::sleep(ARRIVE + Duration::from_millis(80));
     frames(cx, &scene, 1);
-    let moving = cx.update(|cx| scene.workspace.read(cx).overview.as_ref().is_some_and(|overview| overview.inbox.moving(Instant::now())));
-    assert!(!moving, "the flight is over and nothing else is moving");
+    assert!(!moving(cx), "the fade is over and nothing else is moving");
 
     // Closed, the Board asks nothing and the bar counts by the agents alone; open again, it believes what it kept until the watcher says.
     close(cx, &scene);

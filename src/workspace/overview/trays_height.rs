@@ -47,11 +47,6 @@ impl Build<'_> {
     pub(super) fn rest(&self) -> f32 {
         if self.open_at_rest() { self.open() } else { self.closed() }
     }
-
-    /// How high the card is `grown` of the way from closed to open. A card that is open at rest is as high at every point of it.
-    pub(super) fn at(&self, grown: f32) -> f32 {
-        if self.open_at_rest() { self.open() } else { motion::height_of(self.closed(), self.room(), grown) }
-    }
 }
 
 impl Face {

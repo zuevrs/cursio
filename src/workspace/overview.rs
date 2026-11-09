@@ -71,9 +71,9 @@ const PANEL_PAD: f32 = 24.0;
 const GRID_TOP: f32 = trays::HEADER_H;
 /// The room under the last row, for the line of keys.
 const FOOT_ROOM: f32 = PANEL_PAD + 14.0;
-/// How much of the panes behind the Grid hides once it has come: all of it. The panes are still drawn under it (the panel fades in over
-/// them and out again), but a ground that let five parts in a hundred through showed the head and the first line of the active pane above
-/// the cards, like a layer that did not go away (audit of 2026-10-20, S3-16).
+/// How much of the panes behind the Grid hides: all of it. The panes are still drawn under it, but a ground that let five parts in a hundred
+/// through showed the head and the first line of the active pane above the cards, like a layer that did not go away (audit of 2026-10-20,
+/// S3-16).
 const VEIL: f32 = 1.0;
 /// The row under the picture: the mark, the title, how it stands, the close button.
 const TITLE_HEIGHT: f32 = 34.0;
@@ -84,57 +84,12 @@ const PICTURE_RATIO: f32 = 0.625;
 const CARD_CORNER: f32 = crate::design::card::CORNER_IN;
 /// How often the miniatures are made again while the overview is open.
 const REPAINT_EVERY: Duration = Duration::from_millis(500);
-/// How the cards come up: the first few start this far apart (the rest come with the last of them, so that forty tabs are
-/// no longer a wait than eight), and each starts a little under its size.
-const ENTER_STEP: Duration = Duration::from_millis(20);
-const ENTER_STAGGERED: usize = 8;
-const ENTER_FROM: f32 = 0.96;
-/// How long it takes to go: fast, since a card was just picked and the person wants the tab.
-const EXIT: Duration = widgets::Motion::FAST;
-
-/// How far along its way a card is when the overview was opened `entered` ago, or began to close `leaving` ago: 0 is not
-/// yet, 1 is whole and in its place. They come one after the other, and go all together. Where motion is not wanted (`on`
-/// is false) they are whole from the first frame.
-pub(super) fn card_way(on: bool, entered: Duration, leaving: Option<Duration>, ix: usize) -> f32 {
-    if !on {
-        return 1.0;
-    }
-    match leaving {
-        Some(gone) => 1.0 - (gone.as_secs_f32() / EXIT.as_secs_f32()).min(1.0),
-        None => {
-            let total = widgets::stagger_total(ENTER_STAGGERED, ENTER_STEP, widgets::FADE);
-            let done = (entered.as_secs_f32() / total.as_secs_f32()).min(1.0);
-            widgets::stagger(done, ix, ENTER_STAGGERED, ENTER_STEP, widgets::FADE)
-        }
-    }
-}
-
 /// What the Grid stands on when it is whole: black on a dark window, and on a light one the paper a little greyed so that the cards
 /// stand out of it (dark text on a black veil would stay dark). Opaque, so that no text of the pane under it is among what the Grid shows.
 pub(super) fn grid_ground(theme: &Theme) -> Hsla {
     match theme.appearance {
         Appearance::Dark => gpui_kit::black().opacity(VEIL),
         Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(VEIL),
-    }
-}
-
-/// How much of the veil over the panes there is, by the same clock: it is there as the first card comes, and goes with them.
-pub(super) fn veil_way(on: bool, entered: Duration, leaving: Option<Duration>) -> f32 {
-    if !on {
-        return 1.0;
-    }
-    match leaving {
-        Some(gone) => 1.0 - widgets::settle((gone.as_secs_f32() / EXIT.as_secs_f32()).min(1.0)),
-        None => widgets::settle((entered.as_secs_f32() / widgets::FADE.as_secs_f32()).min(1.0)),
-    }
-}
-
-/// Whether the overview is still coming or going, and so wants another frame: nothing else asks for one, and once it
-/// has stopped asking there is no timer and no animation left running.
-pub(super) fn is_moving(on: bool, entered: Duration, leaving: Option<Duration>) -> bool {
-    on && match leaving {
-        Some(gone) => gone < EXIT,
-        None => entered < widgets::stagger_total(ENTER_STAGGERED, ENTER_STEP, widgets::FADE),
     }
 }
 
@@ -799,9 +754,6 @@ pub(super) struct Overview {
     _tick: Task<()>,
     /// When the miniature grid was last drawn, so the half-second tick repaints only if a visible pane printed since then.
     last_grid_frame: Cell<Instant>,
-    /// When it was opened, and when it began to go (it stays, fading, for the moment that takes).
-    opened: Instant,
-    pub(super) closing: Option<Instant>,
     /// What the Board has going while it is open: what it reads for its cards, and what their buttons are doing.
     board: board::Board,
     /// How the trays of the Board and the rows of the List stand: which card the pointer is on, how far each is open, where each lay.
@@ -888,9 +840,9 @@ impl Workspace {
         self.press_door(Door::Board, window, cx);
     }
 
-    /// The view that is on the screen: none when the overview is closed or is fading away (a door pressed then opens its own).
+    /// The view that is on the screen: none when the overview is closed (a door pressed then opens its own).
     fn open_view(&self) -> Option<ViewMode> {
-        self.overview.as_ref().filter(|overview| overview.closing.is_none()).map(|overview| overview.mode)
+        self.overview.as_ref().map(|overview| overview.mode)
     }
 
     /// Whether the overview is open in the view of `door`: its button in the bar is lit while it is, and a press puts it away.
@@ -953,8 +905,6 @@ impl Workspace {
             painted: Rc::default(),
             _tick: tick,
             last_grid_frame: Cell::new(Instant::now()),
-            opened: widgets::now(),
-            closing: None,
             board: Default::default(),
             inbox: Default::default(),
             timeline: Default::default(),
@@ -982,27 +932,15 @@ impl Workspace {
         })
     }
 
-    /// The overview is over: it goes in a moment, the veil and the cards fading, and at once where motion is not wanted.
-    fn end_overview(&mut self, cx: &mut Context<Self>) {
-        let Some(overview) = self.overview.as_mut() else {
-            return;
-        };
-        if !widgets::moves() {
-            self.overview = None;
-        } else if overview.closing.is_none() {
-            overview.closing = Some(widgets::now());
-            // The frame that finds it gone is drawn though no animation asks for one.
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(EXIT + Duration::from_millis(40)).await;
-                let _ = this.update(cx, |_, cx| cx.notify());
-            })
-            .detach();
-        }
+    /// The overview is over: it is gone in the next frame, with nothing drawn on the way out, since a card was just picked and the person
+    /// wants the tab.
+    fn end_overview(&mut self) {
+        self.overview = None;
     }
 
     pub(super) fn close_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.overview.as_ref().is_some_and(|overview| overview.closing.is_none()) {
-            self.end_overview(cx);
+        if self.overview.is_some() {
+            self.end_overview();
             self.focus_current(window, cx);
             cx.notify();
         }
@@ -1012,7 +950,7 @@ impl Workspace {
     /// overview work at once and the frame that follows does not take the keyboard being in a pane for the person having moved on (the
     /// settling asks before each frame, so this is done in the same step that puts the form away). Whether there was one to go back to.
     pub(super) fn focus_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(overview) = self.overview.as_ref().filter(|overview| overview.closing.is_none()) else {
+        let Some(overview) = self.overview.as_ref() else {
             return false;
         };
         let focus = overview.focus.clone();
@@ -1020,9 +958,9 @@ impl Workspace {
         true
     }
 
-    /// The tab that the overview is open over, while it is open and not on its way out: by its number, which does not change when tabs are put in.
+    /// The tab that the overview is open over, while it is open: by its number, which does not change when tabs are put in.
     pub(super) fn overview_front(&self) -> Option<u64> {
-        self.overview.as_ref().filter(|overview| overview.closing.is_none())?;
+        self.overview.as_ref()?;
         self.tabs.get(self.active).map(|tab| tab.id)
     }
 
@@ -1038,7 +976,7 @@ impl Workspace {
             return false;
         };
         let cards = self.tabs.len() + 1;
-        let Some(overview) = self.overview.as_mut().filter(|overview| overview.closing.is_none()) else {
+        let Some(overview) = self.overview.as_mut() else {
             return false;
         };
         self.active = was;
@@ -1072,6 +1010,8 @@ impl Workspace {
         };
         self.overview_last = mode;
         if overview.mode != mode {
+            // A card that is in another place in another form has not come anywhere: the form that is picked draws every card whole.
+            overview.inbox.forget();
             // All four ways of telling the tabs share one scroll area, so the one that is picked would begin wherever the last was left (a
             // Board of two cards under a Grid that was scrolled to its fifth row shows nothing at all): each begins at its top.
             overview.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -1093,7 +1033,7 @@ impl Workspace {
 
     /// A card is taken: its tab comes to the front, or the "+" card makes a new one; and the overview is over.
     fn pick_card(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_overview(cx);
+        self.end_overview();
         if ix < self.tabs.len() {
             self.select_tab_at(ix, window, cx);
         } else {
@@ -1135,12 +1075,7 @@ impl Workspace {
 
     /// The keys of the overview: the arrows move, Return takes the card, Escape puts it away.
     pub(super) fn overview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((mode, cursor)) = self
-            .overview
-            .as_ref()
-            .filter(|overview| overview.closing.is_none())
-            .map(|overview| (overview.mode, overview.cursor))
-        else {
+        let Some((mode, cursor)) = self.overview.as_ref().map(|overview| (overview.mode, overview.cursor)) else {
             return;
         };
         let way = match event.keystroke.key.as_str() {
@@ -1233,15 +1168,6 @@ impl Workspace {
             return;
         };
         let now = widgets::now();
-        // One that is going stays for the moment that takes; nothing it looked at matters now.
-        if let Some(since) = overview.closing {
-            if now.saturating_duration_since(since) >= EXIT {
-                self.overview = None;
-            } else if !widgets::step_mode() {
-                window.request_animation_frame();
-            }
-            return;
-        }
         // The palette has the keyboard when it is open; the keyboard gone somewhere else, or another tab in front by
         // a click on the strip, means the person has moved on. A form of a task over the overview has the keyboard by right.
         let moved_on = overview_left(self.palette.is_some(), overview.front == self.active, overview.focus.contains_focused(window, cx), self.task.is_some());
@@ -1257,10 +1183,7 @@ impl Workspace {
         let moved = (overview.cols, overview.card_w, overview.room) != (cols, card_w, room);
         (overview.cols, overview.card_w, overview.room) = (cols, card_w, room);
         overview.width = viewport.0;
-        if !widgets::step_mode()
-            && (is_moving(widgets::moves(), now.saturating_duration_since(overview.opened), None)
-                || (overview.mode.inbox() && overview.inbox.moving(now)))
-        {
+        if !widgets::step_mode() && overview.inbox.moving(now) {
             window.request_animation_frame();
         }
         let max_cursor = match overview.mode {
@@ -1431,12 +1354,6 @@ impl Workspace {
         let top = -f32::from(overview.scroll.offset().y) - GRID_TOP;
         let (first, last) = visible_rows(top, room, row_h, rows);
         let began = widgets::now();
-        let on = widgets::moves();
-        let (entered, leaving) = (
-            began.saturating_duration_since(overview.opened),
-            overview.closing.map(|since| began.saturating_duration_since(since)),
-        );
-        let veil = veil_way(on, entered, leaving);
         overview.runs.set(0);
         overview.marks.borrow_mut().clear();
         overview.painted.set(Duration::ZERO);
@@ -1445,37 +1362,23 @@ impl Workspace {
         let (heads, body) = match mode {
             ViewMode::Grid => {
                 overview.last_grid_frame.set(Instant::now());
+                // Every tab has its one place in the Grid, built or not: the rows out of sight are not drawn, and a tab that scrolls into view
+                // was there all along and does not come in.
+                let places: Vec<(u64, usize)> = self.tabs.iter().map(|tab| (tab.id, 0)).collect();
+                overview.inbox.arrive(&places, widgets::moves(), began);
                 let mut drawn = 0;
                 let mut lines: Vec<gpui_kit::AnyElement> = Vec::new();
                 for row in first..last {
                     let cards: Vec<gpui_kit::AnyElement> = (row * cols..((row + 1) * cols).min(count))
                         .map(|ix| {
                             drawn += 1;
-                            // A card that is on its way is a little smaller than its place, and clearer as it comes.
-                            let way = card_way(on, entered, leaving, ix);
-                            let size = widgets::scaled(1.0, ENTER_FROM, way);
-                            let card = if ix < self.tabs.len() {
-                                self.overview_card(ix, card_w * size, overview, &agents, cx)
+                            if ix < self.tabs.len() {
+                                // A tab that was not there in the last frame comes in with the one fade, where it stands.
+                                let card = self.overview_card(ix, card_w, overview, &agents, cx);
+                                trays::fade_in(card, overview.inbox.way(self.tabs[ix].id, began), div().w(px(card_w)).h(px(card_h)).flex_none())
                             } else {
-                                self.new_card(card_w * size, card_h * size, overview.cursor == ix, cx)
-                            };
-                            if way >= 1.0 {
-                                return card;
+                                self.new_card(card_w, card_h, overview.cursor == ix, cx)
                             }
-                            let opacity = widgets::settle(way);
-                            crate::probe::with_opacity(
-                                opacity,
-                                (0.0, 0.0),
-                                div()
-                                    .w(px(card_w))
-                                    .h(px(card_h))
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .opacity(opacity)
-                                    .child(card),
-                            )
                         })
                         .collect();
                     lines.push(div().h(px(row_h)).flex_none().flex().gap(px(CARD_GAP)).children(cards).into_any_element());
@@ -1494,10 +1397,10 @@ impl Workspace {
             ViewMode::Board | ViewMode::List => self.render_inbox(viewport, overview, &agents, cx),
             ViewMode::Timeline => (None, self.render_timeline(viewport, overview, &agents, window, cx)),
         };
-        // A card that has just begun to grow or to fly was given its time in the pass above, and the settling before the frame could not
-        // know it: the next frame is asked for here, until nothing is on its way.
+        // A card that has just begun to fade in was given its time in the pass above, and the settling before the frame could not know
+        // it: the next frame is asked for here, until nothing is on its way.
         let after = widgets::now();
-        if !widgets::step_mode() && mode.inbox() && overview.inbox.moving(after) {
+        if !widgets::step_mode() && overview.inbox.moving(after) {
             window.request_animation_frame();
         }
         overview.built.set(after.saturating_duration_since(began));
@@ -1533,11 +1436,7 @@ impl Workspace {
                 .flex_col()
                 .child(area)
                 // The pill is in the line that the header of the Board has, at its end, and what scrolls goes under it.
-                .child(crate::probe::with_opacity(
-                    veil,
-                    (0.0, 0.0),
-                    trays::head_line(viewport.0, div().justify_end().child(modes)).absolute().top_0().left_0().opacity(veil),
-                ))
+                .child(trays::head_line(viewport.0, div().justify_end().child(modes)).absolute().top_0().left_0())
         };
         let root = div()
             .id("overview")
@@ -1549,23 +1448,17 @@ impl Workspace {
             .left_0()
             .w(px(viewport.0))
             .h(px(room))
-            // One that is going lets what is under it be reached.
-            .when(leaving.is_none(), |this| this.occlude())
+            .occlude()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.overview_key(event, window, cx)));
         let root = if inbox {
             // The Board and the List stand on the ground of the window, and nothing of the panes shows through.
-            root.bg(design::fill(&theme, Tone::Ground)).opacity(veil)
+            root.bg(design::fill(&theme, Tone::Ground))
         } else {
-            // The panes stay under it, so that the panel can fade in over them and out again; once it is whole nothing of them shows,
-            // not in the gaps and not above the cards (it was a shade at 95 percent, and the shade was the pane's head and first line).
-            let ground = grid_ground(&theme);
-            root.bg(Hsla { a: ground.a * veil, ..ground })
+            // The panes stay under it, but nothing of them shows, not in the gaps and not above the cards (it was a shade at 95 percent, and
+            // the shade was the pane's head and first line).
+            root.bg(grid_ground(&theme))
         };
-        if inbox {
-            crate::probe::with_opacity(veil, (0.0, 0.0), root.child(content))
-        } else {
-            root.child(content).into_any_element()
-        }
+        root.child(content).into_any_element()
     }
 
     /// The choice of how the tabs are told: a track with a raised pill on what is chosen.
@@ -2271,69 +2164,6 @@ mod tests {
         // A pane that is under another is at no top corner at all.
         let below = corners_of(&Rect::new(0.0, 62.5, 200.0, 62.5), 200.0);
         assert_eq!((below.top_left, below.top_right), (small, small));
-    }
-
-    #[test]
-    fn the_cards_come_up_one_after_the_other_and_are_whole_when_the_last_is_in() {
-        let total = widgets::stagger_total(ENTER_STAGGERED, ENTER_STEP, widgets::FADE);
-        // At the start none has come; at the end, and after it, all are whole: forty of them as well as eight.
-        for ix in [0, 1, 7, 8, 39] {
-            assert_eq!(card_way(true, Duration::ZERO, None, ix), 0.0, "card {ix}");
-            assert_eq!(card_way(true, total, None, ix), 1.0, "card {ix}");
-            assert_eq!(card_way(true, total * 3, None, ix), 1.0, "card {ix}");
-        }
-        // A card starts a step after the one before it: 30 ms in, the first has gone on and the third has just begun.
-        let at = Duration::from_millis(30);
-        assert!(card_way(true, at, None, 0) > card_way(true, at, None, 1));
-        assert!(card_way(true, at, None, 1) > 0.0);
-        assert_eq!(card_way(true, at, None, 2), 0.0);
-        // It never goes back while it comes, and it is quicker to be whole than the whole is.
-        for ix in 0..10 {
-            let mut last = 0.0;
-            for ms in (0..=total.as_millis() as u64).step_by(5) {
-                let way = card_way(true, Duration::from_millis(ms), None, ix);
-                assert!(way >= last, "card {ix} at {ms} ms");
-                last = way;
-            }
-        }
-        assert!(is_moving(true, total - Duration::from_millis(1), None));
-        assert!(!is_moving(true, total, None));
-    }
-
-    #[test]
-    fn the_overview_goes_all_at_once_in_a_hundred_and_twenty_milliseconds() {
-        for ix in [0, 3, 20] {
-            assert_eq!(card_way(true, Duration::from_secs(5), Some(Duration::ZERO), ix), 1.0);
-            assert_eq!(card_way(true, Duration::from_secs(5), Some(EXIT), ix), 0.0);
-            // All together: the cards of every place are at the same point of the way out.
-            let half = card_way(true, Duration::from_secs(5), Some(EXIT / 2), ix);
-            assert!((half - 0.5).abs() < 1e-5, "{ix}: {half}");
-        }
-        assert_eq!(veil_way(true, Duration::from_secs(5), Some(Duration::ZERO)), 1.0);
-        assert_eq!(veil_way(true, Duration::from_secs(5), Some(EXIT)), 0.0);
-        assert!(is_moving(true, Duration::from_secs(5), Some(EXIT - Duration::from_millis(1))));
-        assert!(!is_moving(true, Duration::from_secs(5), Some(EXIT)));
-        // The veil comes with the first card and is whole before the last is.
-        assert_eq!(veil_way(true, Duration::ZERO, None), 0.0);
-        assert_eq!(veil_way(true, widgets::FADE, None), 1.0);
-        let mut last = 0.0;
-        for ms in 0..=150 {
-            let way = veil_way(true, Duration::from_millis(ms), None);
-            assert!(way >= last);
-            last = way;
-        }
-    }
-
-    #[test]
-    fn where_motion_is_not_wanted_the_overview_is_whole_at_once_and_asks_for_nothing() {
-        for (entered, leaving) in [(Duration::ZERO, None), (Duration::from_millis(40), None), (Duration::ZERO, Some(Duration::from_millis(30)))] {
-            assert_eq!(card_way(false, entered, leaving, 0), 1.0);
-            assert_eq!(card_way(false, entered, leaving, 5), 1.0);
-            assert_eq!(veil_way(false, entered, leaving), 1.0);
-            assert!(!is_moving(false, entered, leaving));
-        }
-        // The size of a card that is whole is its own, so that the plain card is built, not a wrapper round it.
-        assert_eq!(widgets::scaled(1.0, ENTER_FROM, card_way(false, Duration::ZERO, None, 0)), 1.0);
     }
 
     #[test]
