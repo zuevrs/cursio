@@ -60,6 +60,7 @@ mod command_line_row;
 mod project_choice;
 mod rex_rail;
 mod mac_only_rows;
+mod agents_card_doors;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {
