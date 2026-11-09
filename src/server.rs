@@ -2891,6 +2891,7 @@ impl Server {
             // would be echoed twice, raw and then by the shell.
             let target = pane.clone();
             let pane_number = spec.pane;
+            let folder = spec.cwd.clone();
             let server = self.clone();
             std::thread::Builder::new()
                 .name(format!("pane {} input", spec.pane))
@@ -2898,6 +2899,9 @@ impl Server {
                     // (Before the wait: finding out may take a moment, which the
                     // shell uses to start.)
                     let text = typed_to_start(text);
+                    // Every start of Claude Code in a terminal ends here, whoever built its line: it is given the person's own mode, so that its
+                    // one-time question about auto mode is not answered by the prompt that is typed next.
+                    let text = crate::vendors::auto_nudge::guarded(text, folder.as_deref());
                     pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
                     let shell_up = crate::switch_timeline::unix_ms();
                     server.type_start_line(&target, text);

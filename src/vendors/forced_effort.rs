@@ -109,16 +109,21 @@ pub fn forced_effort_in(spec: &super::VendorSpec, cwd: &str) -> Option<Forced> {
     card.read_lately(spec.config_env_vars.first().copied(), spec.default_home_rel, folder)
 }
 
-/// The word that `key` has in the `env` object of the settings file `path`: none where there is no such file, it is no JSON, or it has no such key as a word. The
-/// file is read for that one value and nothing else is kept of it.
-fn env_word_of(path: &Path, key: &str) -> Option<String> {
+/// What a file of the agent's settings or config holds, as JSON: none where there is no such file, it is too large to be the agent's, or it is no JSON. The one
+/// reader of these files, so that none is read twice a different way (`auto_nudge` asks the same files other questions).
+pub(super) fn json_of(path: &Path) -> Option<serde_json::Value> {
     // A settings file is a few hundred bytes; one that is not is none of the agent's.
     if std::fs::metadata(path).ok()?.len() > MOST_FILE {
         return None;
     }
     let text = std::fs::read_to_string(path).ok()?;
-    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
-    json.get("env")?.get(key)?.as_str().map(str::to_string)
+    serde_json::from_str(&text).ok()
+}
+
+/// The word that `key` has in the `env` object of the settings file `path`: none where there is no such file, it is no JSON, or it has no such key as a word. The
+/// file is read for that one value and nothing else is kept of it.
+fn env_word_of(path: &Path, key: &str) -> Option<String> {
+    json_of(path)?.get("env")?.get(key)?.as_str().map(str::to_string)
 }
 
 /// The most that a settings file may be to be read.
@@ -150,7 +155,7 @@ thread_local! {
 /// What the environment says of `name`: the process's own, and in a test only what the test pinned (`pin_environment_in_test`), nothing where it pinned none. A test never reads
 /// the shell it was started from: a shell that Claude Code started has the variable when the person's settings have it in their `env`, and every test that draws Claude's
 /// slider would then find the level forced.
-fn environment(name: &str) -> Option<String> {
+pub(super) fn environment(name: &str) -> Option<String> {
     #[cfg(test)]
     {
         TEST_ENVIRONMENT.with(|slot| slot.borrow().clone()).unwrap_or_default().into_iter().find(|(key, _)| key == name).map(|(_, value)| value)
