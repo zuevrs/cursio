@@ -1,6 +1,7 @@
 //! Git for Windows, which Worktrees and Changes cannot do without (`build183`, t5): where it is looked for besides the PATH, when Cursio
 //! starts looks for it, and the words that say where to get it. A Mac says the same of its own git in `disk::GIT_NOT_INSTALLED`; here the
-//! sentence has a place to go to, written out, since the window that shows it has no link to press (a console shows it, and a log keeps it).
+//! sentence has a place to go to, written out, since the places that show it have no link to press (the terminal that the program runs in, and the
+//! log that keeps it: a start by double-click has no console, so there the log is the only place).
 
 use std::ffi::OsString;
 use std::io::Write as _;
@@ -51,8 +52,9 @@ pub fn standard_git() -> Option<PathBuf> {
     first_in(&folders(|name| std::env::var_os(name)))
 }
 
-/// At start, on Windows: looks for git and, where there is none, says so in words: to standard error, which the console that the program opens
-/// shows, and to the window's log, whose place `cursio doctor` gives. One line to each, and nothing where git is found or on another system.
+/// At start, on Windows: looks for git and, where there is none, says so in words: to standard error, which shows in the terminal that the program
+/// runs in (a start by double-click has no console: the window lets it go, `os_console`, and the words go nowhere there), and to the window's log,
+/// whose place `cursio doctor` gives. One line to each, and nothing where git is found or on another system.
 pub fn look_at_start() {
     if !cfg!(windows) || crate::disk::git().is_some() {
         return;
