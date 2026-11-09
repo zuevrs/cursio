@@ -33,7 +33,10 @@ pub mod draft_frame;
 pub mod customize;
 pub mod terminal_picks;
 pub mod forced_effort;
+pub mod auto_nudge;
 pub mod windows;
+#[cfg(test)]
+mod auto_nudge_tests;
 #[cfg(test)]
 mod effort_look_tests;
 #[cfg(test)]
