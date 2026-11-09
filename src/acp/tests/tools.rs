@@ -1,7 +1,6 @@
 use super::*;
 
 
-#[cfg_attr(windows, ignore = "the address of a file is made from its Windows path as file:// and the percent-coded path, not as file:///C:/..., and the test expects the other")]
 #[test]
 fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_link() {
     let dir = crate::testkit::scratch::fresh("acp-files");
@@ -22,7 +21,9 @@ fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_li
     assert_eq!((&prompt[1]["type"], &prompt[1]["mimeType"]), (&json!("image"), &json!("image/png")));
     assert_eq!(prompt[1]["data"], crate::mcp::base64(&[0x89, b'P', b'N', b'G']));
     assert_eq!((&prompt[2]["type"], &prompt[2]["name"], &prompt[2]["mimeType"]), (&json!("resource_link"), &json!("note.md"), &json!("text/markdown")));
-    assert_eq!(prompt[2]["uri"], format!("file://{}/note.md", dir.display()));
+    // The address of a file in the form of its system: on Windows a slash for each backslash, and one more before the drive.
+    let address = if cfg!(windows) { format!("file:///{}/note.md", dir.display().to_string().replace('\\', "/")) } else { format!("file://{}/note.md", dir.display()) };
+    assert_eq!(prompt[2]["uri"], address);
     // A file that is not there is not sent.
     assert_eq!(prompt.as_array().unwrap().len(), 3, "{prompt}");
     // A window is told of it, files and all.
@@ -296,7 +297,6 @@ fn a_picture_that_cannot_be_kept_is_said_as_it_was() {
     }
 }
 
-#[cfg_attr(windows, ignore = "the address of a file is made from its Windows path as file:// and the percent-coded path, not as file:///C:/..., and the test expects the other")]
 #[test]
 fn extract_pictures_accepts_local_and_file_uri_strips_tokens_caps_at_four_and_downscales_large_png() {
     let base = crate::testkit::scratch::fresh("ask-pic-ok");
@@ -381,7 +381,6 @@ fn extract_pictures_refuses_https_svg_oversize_parent_escape_and_symlink_outside
     }
 }
 
-#[cfg_attr(windows, ignore = "the address of a file is made from its Windows path as file:// and the percent-coded path, not as file:///C:/..., and the test expects the other")]
 #[test]
 fn ask_question_elicit_and_request_permission_carry_pictures_in_ask_event() {
     let scratch = crate::testkit::scratch::Scratch::new("ask-pic-engine");

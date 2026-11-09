@@ -55,6 +55,8 @@ impl Home {
         let folder = self.sessions.join("--a-folder-of-omp--");
         std::fs::create_dir_all(&folder).expect("a folder of omp's sessions");
         let file = folder.join(format!("2026-11-03T10-00-00-000Z_{id}.jsonl"));
+        // Between the quotes of the header: a backslash of a Windows path is written twice.
+        let made_in = crate::testkit::in_json(std::path::Path::new(made_in));
         let rows = [
             format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-11-03T10:00:00.000Z","cwd":"{made_in}"}}"#),
             r#"{"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":[{"type":"text","text":"what is in this folder"}]}}"#.to_string(),
@@ -140,7 +142,6 @@ fn an_agent_that_is_not_omp_is_given_no_flag_at_the_home_folder() {
     assert_eq!(words(&command_to_start(&options)), ["claude-agent-acp"]);
 }
 
-#[cfg_attr(windows, ignore = "the folder given with --cwd is spelled with the verbatim prefix that canonicalize gives on Windows, and the program does not add the flag for it")]
 #[test]
 fn a_thread_that_goes_back_to_a_session_made_in_the_home_folder_is_kept_in_the_home_folder() {
     let home = Home::new("omp-home-back");
@@ -186,7 +187,6 @@ fn a_session_that_is_not_to_be_found_is_left_to_omp_to_say_so() {
     assert!(!failure_notes(&told).is_empty(), "omp does not have the session, and the Thread says so: {told:?}");
 }
 
-#[cfg_attr(windows, ignore = "the folder given with --cwd is spelled with the verbatim prefix that canonicalize gives on Windows, and the program does not add the flag for it")]
 #[test]
 fn the_side_of_a_thread_in_the_home_folder_has_omp_start_there_and_go_to_the_copy_of_the_session() {
     let home = Home::new("omp-home-side");

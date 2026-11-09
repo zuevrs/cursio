@@ -26,12 +26,13 @@ fn a_start_sends_the_pane_it_runs_in_to_this_computer_and_none_to_another() {
     assert_eq!(remote_safe_parent(None, None), None);
 }
 
-#[cfg_attr(windows, ignore = "a path written with a leading slash and no drive is read on Windows as a path on the current drive, so the words carry a drive the test does not expect")]
 #[test]
 fn spawn_sends_no_parent_to_another_computer_and_keeps_it_for_this_one() {
-    let args = Args::read(&words(&["--name", "w", "--cwd", "/work", "--run", "ls", "--idem", "k"]), &[], &["--name", "--cwd", "--run", "--idem"]).unwrap();
+    // A whole folder of the system that runs the test: on Windows a path with no drive is from the folder of here, and is made whole before it is sent.
+    let work = crate::testkit::whole("/work");
+    let args = Args::read(&words(&["--name", "w", "--cwd", &work, "--run", "ls", "--idem", "k"]), &[], &["--name", "--cwd", "--run", "--idem"]).unwrap();
     let sent = |parent_pane, idem: &str| Launch {
-        cwd: Some("/work".into()),
+        cwd: Some(work.clone()),
         name: Some("w".into()),
         input: Some("ls\r".into()),
         parent_pane,
@@ -42,13 +43,13 @@ fn spawn_sends_no_parent_to_another_computer_and_keeps_it_for_this_one() {
     assert_eq!(spawn_launch(&args, None, Some(&devbox())), sent(None, "k"), "a person at a terminal has no pane to put before the key");
 }
 
-#[cfg_attr(windows, ignore = "a path written with a leading slash and no drive is read on Windows as a path on the current drive, so the words carry a drive the test does not expect")]
 #[test]
 fn agent_start_sends_no_parent_to_another_computer_and_keeps_it_for_this_one() {
     let options = ["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model"];
-    let args = Args::read(&words(&["--name", "review", "--cwd", "/work", "--idem", "k"]), &["--wait", "--terminal"], &options).unwrap();
+    let work = crate::testkit::whole("/work");
+    let args = Args::read(&words(&["--name", "review", "--cwd", &work, "--idem", "k"]), &["--wait", "--terminal"], &options).unwrap();
     let sent = |parent_pane, idem: &str| Launch {
-        cwd: Some("/work".into()),
+        cwd: Some(work.clone()),
         name: Some("review".into()),
         input: Some("claude\r".into()),
         parent_pane,

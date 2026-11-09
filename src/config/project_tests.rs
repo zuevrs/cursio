@@ -19,6 +19,11 @@ fn said(folder: &Path) -> String {
     folder.display().to_string()
 }
 
+/// `said` as it is written in the text of the file, between double quotes: a backslash of a Windows path is written twice, and the file reads back `said`.
+fn written(folder: &Path) -> String {
+    crate::testkit::in_toml(folder)
+}
+
 /// Whether a folder's view says anything of its own: what a table with nothing good in it, or none, does not.
 fn says_nothing_of_its_own(view: &project::View, general: &project::View) -> bool {
     (view.default_chat_agent.as_ref(), view.chat_tools, view.checkpoints_in_chats(), view.checkpoints_in_hooks(), &view.notifications)
@@ -30,14 +35,13 @@ fn parsed(text: &str) -> Config {
     Config::parse(text).unwrap_or_else(|error| panic!("{error}\n{text}"))
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_key_in_a_projects_table_wins_in_its_folder_and_below_it_and_the_general_one_holds_elsewhere() {
     let (mine, other) = (place("proj-wins-a"), place("proj-wins-b"));
     std::fs::create_dir_all(mine.join("src/deep")).unwrap();
     let text = format!(
         "default_chat_agent = \"General\"\nchat_tools = \"all\"\n\n[notifications]\nbell = true\nfinished_after = 10\n\n[projects.\"{}\"]\ndefault_chat_agent = \"Mine\"\nchat_tools = \"read\"\ncheckpoints = false\nnotifications = {{ bell = false, finished_after = 60 }}\n",
-        said(&mine)
+        written(&mine)
     );
     let config = parsed(&text);
     assert!(config.projects.problems.is_empty(), "{:?}", config.projects.problems);
@@ -66,11 +70,10 @@ fn a_key_in_a_projects_table_wins_in_its_folder_and_below_it_and_the_general_one
     assert_eq!(Config::default().for_folder(&mine), Config::default().general_view());
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn the_notifications_of_a_project_may_be_written_as_an_inline_table_dotted_keys_or_a_table_of_their_own() {
     let folder = place("proj-spellings");
-    let named = said(&folder);
+    let named = written(&folder);
     let spellings = [
         format!("[projects.\"{named}\"]\nnotifications = {{ bell = false, agent_idle = 0 }}\n"),
         format!("[projects.\"{named}\"]\nnotifications.bell = false\nnotifications.agent_idle = 0\n"),
@@ -83,11 +86,10 @@ fn the_notifications_of_a_project_may_be_written_as_an_inline_table_dotted_keys_
     }
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_key_that_is_not_on_the_list_is_ignored_told_and_kept_in_the_file() {
     let folder = place("proj-unknown");
-    let named = said(&folder);
+    let named = written(&folder);
     let text = format!(
         "# my config\ntheme = \"dark\"\n\n[projects.\"{named}\"]\ntheme = \"light\"      # not for a project\nfont = {{ size = 30 }}\nchat_tools = \"read\"\n\n[projects.\"{named}\".notifications]\nbell = false\ndock_badge = false\n"
     );
@@ -111,23 +113,24 @@ fn a_key_that_is_not_on_the_list_is_ignored_told_and_kept_in_the_file() {
         assert!(after.contains(kept), "{kept}\n{after}");
     }
     // And one for the project does too.
-    let after = config_edit::apply(&text, &Pick::Checkpoints(false).changes_for(&named)).unwrap();
+    let after = config_edit::apply(&text, &Pick::Checkpoints(false).changes_for(&said(&folder))).unwrap();
     assert!(after.contains("theme = \"light\"      # not for a project") && after.contains("dock_badge = false") && after.contains("checkpoints = false"), "{after}");
     assert_eq!(parsed(&after).projects.problems.len(), 3);
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_file_with_a_bad_table_keeps_every_other_key() {
     let (good, bad, worse) = (place("proj-good"), place("proj-bad"), place("proj-worse"));
     let text = format!(
         "theme = \"dark\"\nchat_tools = \"panes\"\n\n[notifications]\nbell = false\n\n[[schedule]]\nname = \"nightly\"\nwhen = \"daily 09:00\"\ncommand = \"true\"\n\n\
-         [projects]\n\"{worse}\" = \"loud\"\n\"relative/folder\" = {{ checkpoints = false }}\n\"/\" = {{ checkpoints = false }}\n\n\
+         [projects]\n\"{worse}\" = \"loud\"\n\"relative/folder\" = {{ checkpoints = false }}\n\"{root}\" = {{ checkpoints = false }}\n\n\
          [projects.\"{good}\"]\nchat_tools = \"read\"\n\n\
          [projects.\"{bad}\"]\nchat_tools = 5\ncheckpoints = \"yes\"\ndefault_chat_agent = \"\"\nnotifications = \"loud\"\n",
-        good = said(&good),
-        bad = said(&bad),
-        worse = said(&worse)
+        good = written(&good),
+        bad = written(&bad),
+        worse = written(&worse),
+        // The whole disk: `/` where a path begins with it, and the root of a drive where it does not.
+        root = written(Path::new(&crate::testkit::whole("/")))
     );
     let config = parsed(&text);
     // Every other key of the file is what it was: a layout is never lost for one bad table.
@@ -143,7 +146,7 @@ fn a_file_with_a_bad_table_keeps_every_other_key() {
         assert!(problems.contains(says), "{says}\n{problems}");
     }
     // A table that has one good key and one bad key keeps the good one.
-    let mixed = parsed(&format!("[projects.\"{}\"]\nchat_tools = \"nonsense\"\ncheckpoints = false\n", said(&good)));
+    let mixed = parsed(&format!("[projects.\"{}\"]\nchat_tools = \"nonsense\"\ncheckpoints = false\n", written(&good)));
     assert_eq!((mixed.for_folder(&good).checkpoints_in_chats(), mixed.projects.problems.len()), (false, 1));
     // `projects` itself may be anything: it is told and leaves none, and the rest of the file is read.
     for odd in ["projects = \"oops\"\n", "projects = [1, 2]\n", "projects = 5\n"] {
@@ -152,7 +155,7 @@ fn a_file_with_a_bad_table_keeps_every_other_key() {
         assert_eq!(config.theme, parsed("theme = \"dark\"\n").theme);
     }
     // What a typed key says wrong is still the whole file's, as it always was.
-    assert!(Config::parse(&format!("glass = \"maybe\"\n[projects.\"{}\"]\nchat_tools = \"read\"\n", said(&good))).is_err());
+    assert!(Config::parse(&format!("glass = \"maybe\"\n[projects.\"{}\"]\nchat_tools = \"read\"\n", written(&good))).is_err());
 }
 
 #[cfg(unix)]
@@ -189,7 +192,6 @@ fn a_folder_is_the_same_folder_through_a_link_a_slash_a_dot_dot_and_the_other_ca
     assert!(!holds(&by_real, Path::new("Real")) && !holds(&by_real, Path::new("")));
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn the_nearest_table_holds_and_tables_are_not_merged() {
     let work = place("proj-deepest");
@@ -198,15 +200,14 @@ fn the_nearest_table_holds_and_tables_are_not_merged() {
     std::fs::create_dir_all(&other).unwrap();
     let config = parsed(&format!(
         "[projects.\"{}\"]\ncheckpoints = false\nchat_tools = \"none\"\n\n[projects.\"{}\"]\nchat_tools = \"read\"\n",
-        said(&work),
-        said(&repo)
+        written(&work),
+        written(&repo)
     ));
     let (inside, beside) = (config.for_folder(&repo.join("sub")), config.for_folder(&other));
     assert_eq!((inside.project_key(), inside.chat_tools, inside.checkpoints_in_chats()), (Some(said(&repo).as_str()), ChatTools::Read, true), "the repo's own table, and not the folder's above");
     assert_eq!((beside.project_key(), beside.chat_tools, beside.checkpoints_in_chats()), (Some(said(&work).as_str()), ChatTools::None, false));
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_linked_copy_of_a_project_has_the_table_of_the_project_and_one_of_its_own_wins() {
     let work = place("proj-copy");
@@ -218,11 +219,11 @@ fn a_linked_copy_of_a_project_has_the_table_of_the_project_and_one_of_its_own_wi
     std::fs::write(admin.join("HEAD"), "ref: refs/heads/task\n").unwrap();
     std::fs::write(admin.join("commondir"), "../..\n").unwrap();
     std::fs::write(copy.join(".git"), format!("gitdir: {}\n", said(&admin))).unwrap();
-    let config = parsed(&format!("[projects.\"{}\"]\nchat_tools = \"read\"\n", said(&repo)));
+    let config = parsed(&format!("[projects.\"{}\"]\nchat_tools = \"read\"\n", written(&repo)));
     assert_eq!(config.for_folder(&copy.join("src")).chat_tools, ChatTools::Read, "a task's worktree is its project's");
     assert_eq!(config.for_folder(&repo).chat_tools, ChatTools::Read);
     // A table of the folder that holds the copies is looser than the project's own, which still wins for the copy.
-    let both = parsed(&format!("[projects.\"{}\"]\nchat_tools = \"none\"\n\n[projects.\"{}\"]\nchat_tools = \"read\"\n", said(&work), said(&repo)));
+    let both = parsed(&format!("[projects.\"{}\"]\nchat_tools = \"none\"\n\n[projects.\"{}\"]\nchat_tools = \"read\"\n", written(&work), written(&repo)));
     assert_eq!(both.for_folder(&copy).chat_tools, ChatTools::Read);
 }
 
@@ -239,11 +240,10 @@ fn a_home_folder_key_is_taken_from_the_home_folder_and_the_home_folder_itself_is
     assert_eq!(config.for_folder_at(&home, Some(&home)).chat_tools, config.general_view().chat_tools, "the home folder is nobody's project");
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_project_never_has_more_tools_than_the_general_level_and_may_have_less() {
     let dir = place("proj-power");
-    let asked = |general: &str, project: &str| parsed(&format!("{general}\n[projects.\"{}\"]\nchat_tools = \"{project}\"\n", said(&dir)));
+    let asked = |general: &str, project: &str| parsed(&format!("{general}\n[projects.\"{}\"]\nchat_tools = \"{project}\"\n", written(&dir)));
     // Less, and as much, hold.
     for (general, project, level) in [("panes", "none", ChatTools::None), ("panes", "read", ChatTools::Read), ("panes", "panes", ChatTools::Panes), ("all", "panes", ChatTools::Panes)] {
         let config = asked(&format!("chat_tools = \"{general}\""), project);
@@ -300,7 +300,6 @@ fn the_list_of_what_a_project_may_say_is_pinned_with_a_reason_for_each() {
     assert!(Config::default().for_folder(Path::new("/")).project_key().is_none());
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_settings_file_in_a_projects_own_folder_is_never_read() {
     let dir = place("proj-dotfile");
@@ -315,16 +314,15 @@ fn a_settings_file_in_a_projects_own_folder_is_never_read() {
     assert_eq!(config.for_folder(&dir).chat_tools, ChatTools::None);
     // A table of the person's own for ANOTHER folder does not take it either.
     let other = place("proj-dotfile-other");
-    let config = parsed(&format!("chat_tools = \"none\"\n[projects.\"{}\"]\ncheckpoints = false\n", said(&other)));
+    let config = parsed(&format!("chat_tools = \"none\"\n[projects.\"{}\"]\ncheckpoints = false\n", written(&other)));
     assert_eq!(config.for_folder(&dir), config.general_view());
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_folder_that_is_gone_keeps_its_table_and_nothing_shows_it() {
     let base = place("proj-gone");
     let gone = base.join("moved-away");
-    let text = format!("# kept\n[projects.\"{}\"]\nchat_tools = \"read\"\n", said(&gone));
+    let text = format!("# kept\n[projects.\"{}\"]\nchat_tools = \"read\"\n", written(&gone));
     let config = parsed(&text);
     assert_eq!(config.projects.keys().collect::<Vec<_>>(), [said(&gone)]);
     // Nothing of it is seen where it is not: another folder, and the folder above.
@@ -332,25 +330,28 @@ fn a_folder_that_is_gone_keeps_its_table_and_nothing_shows_it() {
     assert_eq!(config.for_folder(&base.join("moved-elsewhere")), config.general_view());
     // The table is in the file after a change of something else, and after a change for another project.
     let after = config_edit::apply(&text, &Pick::InterfaceStyle(InterfaceStyle::Glass).changes()).unwrap();
-    assert!(after.contains(&format!("[projects.\"{}\"]\nchat_tools = \"read\"", said(&gone))), "{after}");
+    assert!(after.contains(&format!("[projects.\"{}\"]\nchat_tools = \"read\"", written(&gone))), "{after}");
     let after = config_edit::apply(&after, &Pick::Checkpoints(false).changes_for(&said(&base))).unwrap();
-    assert!(after.contains(&format!("[projects.\"{}\"]\nchat_tools = \"read\"", said(&gone))), "{after}");
+    assert!(after.contains(&format!("[projects.\"{}\"]\nchat_tools = \"read\"", written(&gone))), "{after}");
     assert_eq!(parsed(&after).projects.keys().count(), 2);
     // A pane that is still in the gone folder (its shell has not moved) is in the project it was.
     assert_eq!(config.for_folder(&gone).chat_tools, ChatTools::Read);
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn what_is_written_for_a_project_goes_in_its_own_table_and_a_reset_leaves_the_file_as_it_was() {
     let text = "# my own config\ntheme = \"dark\"   # keep\n\n[notifications]\nbell = true\n";
-    let folder = "/Users/me/code/scratch";
+    let spelled = crate::testkit::whole("/Users/me/code/scratch");
+    let folder = spelled.as_str();
+    // How the file spells the key of a table that is new: between double quotes, and between single quotes, as it stands, where the path has a
+    // backslash in it (the writer of the file keeps what a Windows path says as it says it).
+    let key = if folder.contains('\\') { format!("'{folder}'") } else { format!("\"{folder}\"") };
     let first = config_edit::apply(text, &Pick::Checkpoints(false).changes_for(folder)).unwrap();
-    assert_eq!(first, format!("{text}\n[projects.\"{folder}\"]\ncheckpoints = false\n"), "a table of its own, apart, with no `[projects]` line of its own");
+    assert_eq!(first, format!("{text}\n[projects.{key}]\ncheckpoints = false\n"), "a table of its own, apart, with no `[projects]` line of its own");
     let second = config_edit::apply(&first, &Pick::NotifyBell(false).changes_for(folder)).unwrap();
-    assert_eq!(second, format!("{first}\n[projects.\"{folder}\".notifications]\nbell = false\n"));
+    assert_eq!(second, format!("{first}\n[projects.{key}.notifications]\nbell = false\n"));
     let third = config_edit::apply(&second, &Pick::ChatTools(ChatTools::None).changes_for(folder)).unwrap();
-    assert!(third.contains(&format!("[projects.\"{folder}\"]\ncheckpoints = false\nchat_tools = \"none\"\n")), "{third}");
+    assert!(third.contains(&format!("[projects.{key}]\ncheckpoints = false\nchat_tools = \"none\"\n")), "{third}");
     // What is written reads back as what was meant, and the general settings are what they were.
     let config = parsed(&third);
     let view = config.for_folder_at(Path::new(folder), None);

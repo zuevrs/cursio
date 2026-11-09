@@ -13,7 +13,6 @@ fn node_line() -> Vec<String> {
     vec!["/adapters/node".to_string(), "/adapters/codex-acp/bin.js".to_string()]
 }
 
-#[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
 #[test]
 fn the_adapter_started_from_its_folder_gets_the_cache_and_the_line_that_was_given_does_not() {
     let home = Path::new("/cursio-home/adapters");
@@ -22,7 +21,8 @@ fn the_adapter_started_from_its_folder_gets_the_cache_and_the_line_that_was_give
     let env = [("CURSIO_CODEX_SOCK", OsString::from("/run/codex.sock"))];
     // From its folder: the cache, the bridge's own additions and the folder's `PATH` are all there.
     let direct = adapter_command(&node_line(), Some(folder), &env, home, &nobody);
-    assert_eq!(given(&direct, "NODE_COMPILE_CACHE"), Some(Some("/cursio-home/adapters/.compile-cache".to_string())));
+    // The folder under the home of the adapters, joined as the system joins a folder to a path.
+    assert_eq!(given(&direct, "NODE_COMPILE_CACHE"), Some(Some(home.join(".compile-cache").to_string_lossy().into_owned())));
     assert_eq!(given(&direct, "CURSIO_CODEX_SOCK"), Some(Some("/run/codex.sock".to_string())));
     assert!(given(&direct, "PATH").is_some_and(|path| path.is_some_and(|path| path.starts_with("/adapters/codex-acp/node_modules/.bin"))));
     // The line that was given runs as it always did: nothing of the cache, and the bridge's additions only.

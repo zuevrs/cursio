@@ -34,7 +34,6 @@ const SEVEN: [VendorId; 7] = [VendorId::Claude, VendorId::Codex, VendorId::Curso
 
 // ---- one agent at a time --------------------------------------------------------------------------------------------------------------
 
-#[cfg_attr(windows, ignore = "the labels name a file as ~/.claude, a backslash and the file, with a backslash after the folder, where the test expects a slash")]
 #[test]
 fn claude_code_says_what_its_files_set_and_counts_what_it_does_not_show() {
     let home = Home::new("claude");
@@ -101,7 +100,6 @@ fn one_environment_variable_is_said_in_the_singular() {
     assert!(home.facts(VendorId::Claude).file_notes.is_empty());
 }
 
-#[cfg_attr(windows, ignore = "the labels name a file as ~/.claude, a backslash and the file, with a backslash after the folder, where the test expects a slash")]
 #[test]
 fn codex_reads_its_toml_with_comments_and_the_nested_key_of_the_network() {
     let home = Home::new("codex");
@@ -165,7 +163,6 @@ fn cursor_agent_counts_its_permission_rules_and_never_reads_the_account() {
     assert_eq!(rule(&facts, ".cursor/rules/b-style.mdc").lines, 4);
 }
 
-#[cfg_attr(windows, ignore = "the labels name a file as ~/.claude, a backslash and the file, with a backslash after the folder, where the test expects a slash")]
 #[test]
 fn opencode_reads_a_file_with_comments_and_trailing_commas_and_does_not_change_it() {
     let home = Home::new("opencode");
@@ -191,7 +188,6 @@ fn opencode_reads_a_file_with_comments_and_trailing_commas_and_does_not_change_i
     assert_eq!(std::fs::read(&path).unwrap(), before, "a file with comments is read and never rewritten");
 }
 
-#[cfg_attr(windows, ignore = "the labels name a file as ~/.claude, a backslash and the file, with a backslash after the folder, where the test expects a slash")]
 #[test]
 fn opencode_prefers_the_json_file_that_is_there_and_names_the_one_it_would_have_when_none_is() {
     let home = Home::new("opencode-names");
@@ -200,7 +196,6 @@ fn opencode_prefers_the_json_file_that_is_there_and_names_the_one_it_would_have_
     assert_eq!(home.facts(VendorId::OpenCode).file.unwrap().label, "~/.config/opencode/opencode.jsonc");
 }
 
-#[cfg_attr(windows, ignore = "the labels name a file as ~/.claude, a backslash and the file, with a backslash after the folder, where the test expects a slash")]
 #[test]
 fn pi_and_gemini_say_their_few_keys_and_pi_says_it_has_no_approval() {
     let home = Home::new("pi-gemini");
@@ -363,7 +358,6 @@ fn a_key_that_is_there_and_is_not_one_value_is_set_and_not_shown_and_a_null_is_n
 
 // ---- the rules ------------------------------------------------------------------------------------------------------------------------
 
-#[cfg_attr(windows, ignore = "the labels name a file as ~/.claude, a backslash and the file, with a backslash after the folder, where the test expects a slash")]
 #[test]
 fn claude_code_does_not_read_agents_md_beside_a_claude_md_or_below_one() {
     let home = Home::new("claude-rules");

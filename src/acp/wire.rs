@@ -214,16 +214,45 @@ pub(super) fn mime_of(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Where a file is, as an address: what is not a letter, a digit, or one of a few marks is written as its bytes.
+/// Where a file is, as an address: what is not a letter, a digit, or one of a few marks is written as its bytes. A path of Windows is
+/// written as an address of a file is there (`file:///C:/work/a.png`: slashes for the backslashes, one more before the drive and the
+/// colon of the drive as it is), because the reader of an address looks for that form and not for a drive written as bytes.
 pub(super) fn file_uri(path: &Path) -> String {
+    let (drive, rest) = drive_and_rest(path);
     let mut uri = String::from("file://");
-    for byte in path.as_os_str().as_encoded_bytes() {
+    uri.push_str(&drive);
+    for byte in rest {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => uri.push(*byte as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => uri.push(byte as char),
             other => uri.push_str(&format!("%{other:02X}")),
         }
     }
     uri
+}
+
+/// The drive that an address says first (none on a Unix, where a path has none) and the bytes of the rest of the path.
+#[cfg(not(windows))]
+fn drive_and_rest(path: &Path) -> (String, Vec<u8>) {
+    (String::new(), path.as_os_str().as_encoded_bytes().to_vec())
+}
+
+/// The drive that an address says first (`/C:`) and the bytes of the rest of the path, with a slash for each backslash. The `\\?\` that a
+/// path has when its links were followed is left out, and a share of a network is the host of the address (`file://server/share/a.png`).
+#[cfg(windows)]
+fn drive_and_rest(path: &Path) -> (String, Vec<u8>) {
+    let spelled = path.to_string_lossy().replace('\\', "/");
+    let plain = match spelled.strip_prefix("//?/UNC/") {
+        Some(share) => format!("//{share}"),
+        None => spelled.strip_prefix("//?/").map(str::to_string).unwrap_or(spelled),
+    };
+    if let Some(share) = plain.strip_prefix("//") {
+        return (String::new(), share.as_bytes().to_vec());
+    }
+    let bytes = plain.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return (format!("/{}:", bytes[0] as char), bytes[2..].to_vec());
+    }
+    (String::new(), bytes.to_vec())
 }
 
 pub(super) fn refuse(id: &Value, code: i64, message: &str) -> String {
@@ -373,6 +402,19 @@ mod tests {
         assert_eq!(said("a\tb\nc\r\nd\re\r"), "a\tb\nc\r\nde");
         // Words with none of it in them are not copied.
         assert!(matches!(inert("plain text, \u{fc}n\u{ef}code \u{2713}\n\t"), std::borrow::Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn a_file_is_addressed_in_the_form_its_system_has_and_what_is_not_plain_is_written_as_bytes() {
+        if cfg!(windows) {
+            assert_eq!(file_uri(Path::new(r"C:\work\my app\a.png")), "file:///C:/work/my%20app/a.png");
+            assert_eq!(file_uri(Path::new("\\\\?\\C:\\work\\\u{43a}.png")), "file:///C:/work/%D0%BA.png", "the prefix of a followed path is left out");
+            assert_eq!(file_uri(Path::new(r"\\server\share\a.png")), "file://server/share/a.png");
+            assert_eq!(file_uri(Path::new(r"\\?\UNC\server\share\a.png")), "file://server/share/a.png");
+        } else {
+            assert_eq!(file_uri(Path::new("/work/my app/a.png")), "file:///work/my%20app/a.png");
+            assert_eq!(file_uri(Path::new("/work/\u{43a}.png")), "file:///work/%D0%BA.png");
+        }
     }
 
     #[test]

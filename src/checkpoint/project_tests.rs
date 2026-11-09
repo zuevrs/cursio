@@ -4,13 +4,16 @@
 
 use super::*;
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_hook_keeps_the_files_where_the_project_of_the_folder_says_so_and_stands_aside_where_it_says_no() {
     let wait = Duration::from_secs(60);
     let base = std::env::temp_dir().join(format!("cursio-hook-by-folder-{}", std::process::id()));
     let (yes, no) = (base.join("yes"), base.join("no"));
-    let tables = format!("[projects.\"{}\"]\ncheckpoints = true\n\n[projects.\"{}\"]\ncheckpoints = false\n", yes.display(), no.display());
+    let tables = format!(
+        "[projects.\"{}\"]\ncheckpoints = true\n\n[projects.\"{}\"]\ncheckpoints = false\n",
+        crate::testkit::in_toml(&yes),
+        crate::testkit::in_toml(&no)
+    );
     let went_on = |config: &Config, folder: &Path| hook_with(config, 7, folder.to_str(), Edge::Start, wait).is_some();
     // The general switch is off, as it is unless asked: only the project that says yes goes on.
     let general_off = Config::parse(&tables).unwrap();

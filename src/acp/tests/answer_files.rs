@@ -108,7 +108,6 @@ fn the_files_are_the_last_that_were_said_and_a_question_let_go_of_takes_them_wit
     assert_eq!(the_answer(&talk, 96).unwrap()["result"]["outcome"]["answers"][0]["freeformText"], json!("yes"));
 }
 
-#[cfg_attr(windows, ignore = "the note for a file that is too large names it by its path cut short with an ellipsis, not by the name the test looks for")]
 #[test]
 fn a_file_that_is_gone_or_too_large_or_one_too_many_is_not_kept_and_a_note_says_why() {
     let (mut talk, id) = which_asked(97);

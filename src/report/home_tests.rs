@@ -31,10 +31,10 @@ fn a_windows_home_folder_is_a_tilde_wherever_a_path_begins_with_it_whichever_sla
     assert_eq!(hide_home(r"C:\Windows and C:\", r"C:\"), r"C:\Windows and C:\");
 }
 
-#[cfg_attr(windows, ignore = "the home folder of the person is still in config.toml after the report is written")]
 #[test]
 fn a_report_that_is_written_holds_no_home_folder_of_the_person_who_wrote_it() {
-    let home = crate::config::home_of(std::env::var_os("HOME")).to_string_lossy().into_owned();
+    // The home that the report hides is the one the program reads (`HOME` on a Unix, `USERPROFILE` on Windows), and the text is written with that one.
+    let home = crate::os_paths::home_dir().to_string_lossy().into_owned();
     if home.len() < 4 {
         return;
     }

@@ -187,6 +187,20 @@ const SESSION_TRACES: &[SessionTraceCase] = &[
     },
 ];
 
+/// The folder of a case as a store lists it. The file of a Codex session says its folder itself, and on a system whose whole paths have a drive a session in a
+/// folder written with none is not listed: there the copy of the file is made to say a whole one (the same folder, on the drive of the system), wherever the file
+/// says it. It is written with slashes, which a string of JSON takes as they are at any depth (a backslash would be an escape). Everywhere else the folder is as
+/// the table wrote it, and the file is as it was.
+fn folder_as_listed(case: &SessionTraceCase, copy: &Path) -> PathBuf {
+    if cfg!(windows) && matches!(case.vendor, VendorId::Codex) {
+        let whole = crate::testkit::whole(case.cwd).replace('\\', "/");
+        let text = std::fs::read_to_string(copy).expect("read the copy of the trace");
+        std::fs::write(copy, text.replace(case.cwd, &whole)).expect("write the copy of the trace with a whole folder");
+        return PathBuf::from(whole);
+    }
+    PathBuf::from(case.cwd)
+}
+
 fn run_session_trace_case(case: &SessionTraceCase) {
     let spec = case.vendor.spec();
     let label = format!("[{}: {}]", spec.key, case.trace_file);
@@ -201,6 +215,7 @@ fn run_session_trace_case(case: &SessionTraceCase) {
         std::fs::create_dir_all(parent).expect("create vendor session parent dir");
     }
     std::fs::copy(&src_path, &dest_path).expect("copy session trace into temp store");
+    let root = folder_as_listed(case, &dest_path);
 
     let mtime = UNIX_EPOCH + Duration::from_secs(FIXED_MTIME_SECS);
     if let Ok(file) = std::fs::File::options().write(true).open(&dest_path) {
@@ -219,7 +234,6 @@ fn run_session_trace_case(case: &SessionTraceCase) {
     );
 
     let now: SystemTime = UNIX_EPOCH + Duration::from_secs(FIXED_NOW_SECS);
-    let root = PathBuf::from(case.cwd);
     let rows = store.sessions(std::slice::from_ref(&root), tmp.path(), now, false, Reach::ALL);
     assert_eq!(rows.len(), 1, "{label} expected 1 Past row from store.sessions");
     let past: &Past = &rows[0];
@@ -245,7 +259,7 @@ fn run_session_trace_case(case: &SessionTraceCase) {
     let origin = Origin {
         product: spec.display_name.to_string(),
         session: Some(case.id.to_string()),
-        folder: case.cwd.to_string(),
+        folder: root.to_string_lossy().into_owned(),
         branch: None,
     };
     let brief = handoff::read_file(case.product, &dest_path, origin, &[])
@@ -527,7 +541,6 @@ fn run_acp_wire_trace_case(case: &AcpWireTraceCase) {
 
 // ---- Table tests and per-agent entry points -----------------------------------------------------------
 
-#[cfg_attr(windows, ignore = "a session of Codex is not listed as a past one: the listing keeps a folder only when it is a whole path, and the test writes it with no drive")]
 #[test]
 fn session_traces_replay_past_digest_and_handoff() {
     for case in SESSION_TRACES {
@@ -545,7 +558,6 @@ fn session_trace_claude() {
     run_session_trace_case(&SESSION_TRACES[1]);
 }
 
-#[cfg_attr(windows, ignore = "a session of Codex is not listed as a past one: the listing keeps a folder only when it is a whole path, and the test writes it with no drive")]
 #[test]
 fn session_trace_codex() {
     run_session_trace_case(&SESSION_TRACES[2]);

@@ -1197,7 +1197,6 @@ mod tests {
         }
     }
 
-    #[cfg_attr(windows, ignore = "the line that links the cursio command is told with a backslash before cursio where the test expects a slash")]
     #[test]
     fn the_link_of_the_panes_is_said_where_it_stands_and_is_no_fault_before_the_first_pane() {
         use command_link::panes::Standing;
