@@ -231,8 +231,6 @@ pub(super) struct SidebarState {
     pub(super) numbers: super::tab_numbers::Numbers,
     /// The icons that hop (`tab_bounce`, `tab_bounce.rs`): in memory, never saved.
     pub(super) bounces: super::tab_bounce::Bounces,
-    /// The cards of a stack that swing past each other when the keyboard moves to another pane of the tab (`tab_shuffle.rs`): in memory, never saved.
-    pub(super) shuffles: super::tab_shuffle::Shuffles,
     /// What the window keeps of the drawer while the list hides itself (`tabs_hide = "auto"`, `sidebar_hide.rs`): the one rule that says whether
     /// it is up, the clock that ends it, and the cards of tabs that hold it.
     pub(super) hiding: super::sidebar_hide::Hiding,
@@ -294,7 +292,6 @@ impl SidebarState {
             idle: Default::default(),
             numbers: Default::default(),
             bounces: Default::default(),
-            shuffles: Default::default(),
             hiding: super::sidebar_hide::Hiding::new(),
             one_row: Default::default(),
         }

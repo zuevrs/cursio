@@ -63,7 +63,7 @@ pub(super) fn tile_at(
         return mark::tile_at(place, tint, face, status, theme, colour, move || widgets::dot_grid(12.0, theme.working(), id));
     }
     let plate = widgets::brand_card_in(place, tint, face, None, colour, theme).opacity(opacity(ix, widgets::clock_elapsed()));
-    let working = div().absolute().top(px(-5.0)).right(px(-5.0)).child(widgets::dot_grid(12.0, theme.working(), id));
+    let working = div().absolute().top(px(-mark::WORKING_OUT)).right(px(-mark::WORKING_OUT)).child(widgets::dot_grid(12.0, theme.working(), id));
     div().relative().flex_none().w(px(place.w)).h(px(place.h)).rounded(px(place.radius)).child(plate).child(working)
 }
 
@@ -116,6 +116,18 @@ mod tests {
         // And a level holds for a tenth of a second.
         assert_eq!(opacity(0, ms(10)), opacity(0, ms(90)));
         assert_ne!(opacity(0, ms(90)), opacity(0, ms(110)));
+    }
+
+    #[test]
+    fn the_dots_of_a_tab_at_work_are_whole_in_the_room_the_strip_and_the_list_leave_round_a_card() {
+        // The grid is 12 points with a point of air round its dots, and stands `WORKING_OUT` out of the corner: what is seen of it reaches one point less than that.
+        let reach = mark::WORKING_OUT - 1.0;
+        // The strip: a chip of `tabs::HEIGHT` holds the front card of 24 x 20 in the middle, and its row clips what lies outside the chip.
+        let above_in_strip = (tabs::HEIGHT - mark::stack::STRIP.h) / 2.0;
+        assert!(reach <= above_in_strip, "the dots reach {reach} points over the card and the chip leaves {above_in_strip}: the capsule would cut them");
+        // The list: a row holds the front card of the pile (20 x 20) in the middle; the compact density is the lower row, so the one that is asked.
+        let above_in_list = (crate::config::Density::Compact.row_height(crate::scale::Row::Tab) - mark::stack::LIST.h) / 2.0;
+        assert!(reach <= above_in_list, "the dots reach {reach} points over the card and the row leaves {above_in_list}");
     }
 
     #[test]

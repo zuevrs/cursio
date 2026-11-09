@@ -15,9 +15,9 @@ use super::*;
 use crate::config::FadeInactive;
 use std::time::{Duration, Instant};
 
-/// How long a pane takes to go from clear to faded, or back: about the time of the strip that comes to a pane that gets the keyboard
-/// (`focus_cue`), a little less, so that the one that takes the keyboard is clear before the strip is over.
-pub(super) const FADE_TIME: Duration = Duration::from_millis(180);
+/// How long a pane takes to go from clear to faded, or back: one short fade, about 120 ms (A669, `build201_tabs_calm` t3: a keyboard move inside a tab is quiet; it
+/// was 180 ms beside a strip that is gone). With the settings at their defaults no pane fades at all.
+pub(super) const FADE_TIME: Duration = Duration::from_millis(120);
 
 /// How much of a pane is taken away, from 0 (all of it is drawn) up to the amount of the setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

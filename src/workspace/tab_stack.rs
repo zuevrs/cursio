@@ -52,7 +52,7 @@ impl Workspace {
             (said, bring, mark_at)
         };
         let panes = badges.len();
-        // The door of the card in front: the card itself at rest, and a clear box where the card will be while the cards swing (the swing draws the picture).
+        // The door of the card in front: the card itself.
         let front_door = |place: widgets::Place, badge: &Badge, tile: gpui_kit::AnyElement| {
             let (said, bring, mark_at) = focus_on(badge.pane, badge.said.clone());
             probe::named(
@@ -73,27 +73,18 @@ impl Workspace {
             )
             .into_any_element()
         };
-        let cards = match self.shuffle_of(tab_id, badges) {
-            Some((from, to, part)) => {
-                let cards = self.shuffling_stack(shape, badges, &from, &to, part, status, colour_front, colour_behind);
-                match stack::slots(shape, panes).into_iter().find(|slot| slot.depth == 0).zip(badges.first()) {
-                    Some((slot, badge)) => {
-                        cards.child(div().absolute().left(px(slot.x)).top(px(slot.y)).child(front_door(slot.place, badge, div().into_any_element())))
-                    }
-                    None => cards,
-                }
+        // The cards stand in the order the keyboard gives them on the frame after it moved: they do not swing past each other (`build201_tabs_calm` t3, A669, who did not
+        // like what moved when the keyboard went to another pane of the tab). A tab behind that hops (`tab_bounce`) is the one move left, and it is made for another tab.
+        let cards = stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
+            Some(badge) if slot.depth == 0 => {
+                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colour_front)
+                    .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)));
+                front_door(slot.place, badge, tile.into_any_element())
             }
-            None => stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
-                Some(badge) if slot.depth == 0 => {
-                    let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colour_front)
-                        .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)));
-                    front_door(slot.place, badge, tile.into_any_element())
-                }
-                // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
-                Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colour_behind, theme).into_any_element(),
-                None => div().into_any_element(),
-            }),
-        };
+            // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
+            Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colour_behind, theme).into_any_element(),
+            None => div().into_any_element(),
+        });
         let slivers = stack::slots(shape, panes).into_iter().filter_map(|slot| {
             let (x, y, w, h) = slot.sliver(shape)?;
             let badge = badges.get(slot.depth)?;

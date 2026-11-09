@@ -3,7 +3,7 @@
 //!
 //! Today's line is the pane's own border of `Theme::pane_focus`, one point, drawn in a tab that has more than one pane, and it moves at once. The three
 //! settings at their defaults keep exactly that and the pane's element is not touched. Any other choice is drawn as a sibling of the panes, over them, as the
-//! strip of `focus_cue` and the rings of `pane_ring` are: a stronger line takes no room from what the pane holds (the pane keeps its one point of border,
+//! rings of `pane_ring` are: a stronger line takes no room from what the pane holds (the pane keeps its one point of border,
 //! in the colour of any pane that has not the keyboard), and a line that glides or fades may be on its way between two panes, which no border of one pane
 //! can be. Where motion is not wanted (`widgets::moves`) the line is at the new pane at once, whatever was chosen.
 
@@ -12,9 +12,9 @@ use crate::config::{FocusBorderAnimation, FocusBorderColor, FocusBorderStrength}
 use crate::layout::Rect;
 use std::time::{Duration, Instant};
 
-/// How long the line takes from a pane to the next, whether it glides or fades: shorter than the strip of `focus_cue` (.26 s), as a line that follows the
-/// keyboard is not waited for.
-pub(super) const RUN: Duration = Duration::from_millis(180);
+/// How long the line takes from a pane to the next, whether it glides or fades (a choice of the person's; at the default the line is at the new pane at once): one
+/// short move, about 120 ms, as a line that follows the keyboard is not waited for (A669, `build201_tabs_calm` t3; it was 180 ms).
+pub(super) const RUN: Duration = Duration::from_millis(120);
 
 /// What was chosen, read from the settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

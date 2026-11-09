@@ -314,6 +314,11 @@ impl Status {
     }
 }
 
+/// How far the dots of a tab that is at work stand out of the corner of its card, at the top and at the right, in points (`tile_at`, and `workspace::tab_pulse` where the plate
+/// breathes). The grid is 12 points and its dots take 10 of them, so what is seen of the mark reaches `WORKING_OUT - 1` past the card; a chip or a row that holds a card must
+/// leave that much room round it, or the mark is cut (`workspace::tab_pulse` pins it for the strip's chip and the list's row, `build201_tabs_calm` t3).
+pub const WORKING_OUT: f32 = 5.0;
+
 /// The tile of an agent or a shell, the one component of it in the tabs, the rows, the rail and the cards: a rounded square (6 points
 /// of corner up to 24 across, 10 above) of the agent's colour with its plain glyph on it, no line round it, and how it stands as one
 /// mark at its corner: a dot, or while it is at work a third of a ring that turns (`id` tells that one from the others).
@@ -371,7 +376,7 @@ pub fn tile_at(
     let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
     let tile = crate::widgets::brand_card_in(place, tint, face, dot, colour, theme);
     match status {
-        Some(Status::Working) => tile.child(div().absolute().top(crate::scale::px(-5.0)).right(crate::scale::px(-5.0)).child(working())),
+        Some(Status::Working) => tile.child(div().absolute().top(crate::scale::px(-WORKING_OUT)).right(crate::scale::px(-WORKING_OUT)).child(working())),
         _ => tile,
     }
 }
@@ -963,5 +968,3 @@ pub(crate) mod programs;
 pub(crate) mod stack;
 #[cfg(test)]
 mod stack_tests;
-// How the cards of a stack swing when the keyboard moves from one pane to another: arithmetic only (`build147`, t5).
-pub(crate) mod shuffle;
