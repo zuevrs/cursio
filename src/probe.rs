@@ -12,9 +12,62 @@ use std::collections::BTreeMap;
 #[cfg(all(not(test), feature = "offscreen"))]
 use std::sync::Mutex;
 
-/// Where a named control was drawn: x, y, width, height, opacity, dx, dy, in points from the top left of the window.
+/// Where a named control was drawn: x, y, width, height, opacity, dx, dy, in points from the top left of the window, and the frame that drew it.
 #[cfg(feature = "offscreen")]
-type Seen = (f32, f32, f32, f32, f32, f32, f32);
+type Seen = (f32, f32, f32, f32, f32, f32, f32, Stamp);
+
+/// The frame that a name was painted in: the number of the window and the number of the frame (`begin_frame`), or none for a name that was painted
+/// where no frame was opened (a window test draws by itself and forgets by itself).
+#[cfg(feature = "offscreen")]
+type Stamp = Option<(u64, u64)>;
+
+#[cfg(feature = "offscreen")]
+std::thread_local! {
+    /// The frame that is being drawn on this thread, between `begin_frame` and `end_frame`: a window is drawn, and its canvases painted, on one thread.
+    static OPEN_FRAME: std::cell::Cell<Stamp> = const { std::cell::Cell::new(None) };
+    /// How many frames were opened on this thread: the number that the next one has.
+    static FRAMES_OPENED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The frame of a window is about to be drawn (`window` is its number): what its controls paint from now to `end_frame` is stamped with this frame.
+#[cfg(feature = "offscreen")]
+pub fn begin_frame(window: u64) {
+    let number = FRAMES_OPENED.with(|opened| {
+        opened.set(opened.get() + 1);
+        opened.get()
+    });
+    OPEN_FRAME.with(|open| open.set(Some((window, number))));
+}
+
+/// The frame is drawn: the names of this window that it did not paint are gone. A control that a frame leaves out is not where it was drawn last (a pane that
+/// was closed, a card that was put away, a Thread that a Terminal took the place of), and a script that pressed it by its name would press where nothing is,
+/// or list a box that is not there. The names of another window, and those that no frame stamped, stay as they were.
+#[cfg(feature = "offscreen")]
+pub fn end_frame() {
+    let Some((window, number)) = OPEN_FRAME.with(|open| open.take()) else { return };
+    with_seen(|seen| {
+        seen.retain(|_, at| match at.7 {
+            Some((owner, frame)) => owner != window || frame == number,
+            None => true,
+        });
+    });
+}
+
+/// The frame that a control painted now belongs to.
+#[cfg(feature = "offscreen")]
+fn stamp() -> Stamp {
+    OPEN_FRAME.with(std::cell::Cell::get)
+}
+
+/// A name is painted: where, and in which frame. Painted where no frame is open (a draw that the platform asked for between two frames of a script), a name keeps
+/// the frame it had, so that the next frame that leaves it out still takes it.
+#[cfg(feature = "offscreen")]
+fn put(seen: &mut BTreeMap<String, Seen>, name: String, mut at: Seen) {
+    if at.7.is_none() {
+        at.7 = seen.get(&name).and_then(|before| before.7);
+    }
+    seen.insert(name, at);
+}
 
 /// Where each named control was drawn last. In `cargo test`, each test thread runs its own `TestAppContext` and keeps its own table
 /// so concurrent tests cannot wipe or overwrite one another's controls.
@@ -223,10 +276,9 @@ pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
                     opacity,
                     ox + mdx,
                     oy + mdy,
+                    stamp(),
                 );
-                with_seen(|seen| {
-                    seen.insert(prepaint_name, at);
-                });
+                with_seen(|seen| put(seen, prepaint_name, at));
                 (ox, oy)
             },
             move |bounds, (ox, oy), _, _| {
@@ -239,12 +291,11 @@ pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
                     opacity,
                     ox + mdx,
                     oy + mdy,
+                    stamp(),
                 );
                 #[cfg(test)]
                 painted(&name, at);
-                with_seen(|seen| {
-                    seen.insert(name, at);
-                });
+                with_seen(|seen| put(seen, name, at));
             },
         )
         // At the corner of what it is in, whatever is in front of it: a parent that is not a row or a column would
@@ -272,12 +323,10 @@ pub fn named<E: gpui_kit::ParentElement>(element: E, name: impl FnOnce() -> Stri
 #[cfg(feature = "offscreen")]
 pub fn note(name: &str, bounds: gpui_kit::Bounds<gpui_kit::Pixels>) {
     let (opacity, dx, dy) = current_motion();
-    let at = (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), opacity, dx, dy);
+    let at = (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), opacity, dx, dy, stamp());
     #[cfg(test)]
     painted(name, at);
-    with_seen(|seen| {
-        seen.insert(name.to_string(), at);
-    });
+    with_seen(|seen| put(seen, name.to_string(), at));
 }
 
 #[cfg(not(feature = "offscreen"))]
@@ -342,7 +391,7 @@ pub fn centre(name: &str) -> Option<(f32, f32)> {
 /// The last drawn bounds, opacity and motion offset `(x, y, w, h, opacity, dx, dy)` of `name`.
 #[cfg(feature = "offscreen")]
 pub fn drawn_of(name: &str) -> Option<(f32, f32, f32, f32, f32, f32, f32)> {
-    with_seen(|seen| seen.get(name).copied())
+    with_seen(|seen| seen.get(name).map(|&(x, y, w, h, opacity, dx, dy, _)| (x, y, w, h, opacity, dx, dy)))
 }
 
 #[cfg(not(feature = "offscreen"))]
@@ -581,6 +630,55 @@ mod tests {
             a.join().unwrap();
             b.join().unwrap();
         });
+    }
+
+    /// The frame that a window is drawn in forgets what it did not paint (b1070). After a Thread had been put away for a Terminal, `controls` still listed the boxes of the
+    /// panes that were closed, and `ctl NAME` of one of them pressed where nothing is. The names that a frame leaves out go when the frame ends; the names of another window,
+    /// and those that no frame stamped (a window test draws by itself), stay.
+    #[test]
+    fn a_name_that_the_last_frame_of_its_window_did_not_paint_is_gone_and_the_names_of_other_windows_and_of_no_frame_stay() {
+        let _guard = lock_window();
+        let at = |x: f32| gpui_kit::Bounds {
+            origin: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(8.0)),
+            size: gpui_kit::size(gpui_kit::px(40.0), gpui_kit::px(20.0)),
+        };
+        // A Thread is in window 1: its send button and the head of its pane. The pill of the rail is window 2, with its one dot.
+        begin_frame(1);
+        note("chat-send", at(10.0));
+        note("pane-head-3", at(60.0));
+        end_frame();
+        begin_frame(2);
+        note("pill-dot", at(200.0));
+        end_frame();
+        assert_eq!((centre("chat-send"), centre("pane-head-3"), centre("pill-dot")), (Some((30.0, 18.0)), Some((80.0, 18.0)), Some((220.0, 18.0))));
+        // The pane is a Terminal now: the next frame of window 1 paints the head alone, a little to the right. The send button is gone from the list and from the
+        // places that a script finds a control at; the head is where that frame put it, and the pill, which is not window 1's, is untouched.
+        begin_frame(1);
+        note("pane-head-3", at(70.0));
+        end_frame();
+        assert_eq!(centre("chat-send"), None, "{}", all());
+        assert_eq!(drawn_of("chat-send"), None);
+        assert!(!all().contains("chat-send"), "{}", all());
+        assert_eq!(centre("pane-head-3"), Some((90.0, 18.0)));
+        assert_eq!(centre("pill-dot"), Some((220.0, 18.0)), "a frame of another window does not take the names of this one");
+        // A name that was painted where no frame was open is nobody's to sweep, as it has always been: a frame of any window leaves it.
+        note("outside", at(300.0));
+        begin_frame(1);
+        end_frame();
+        assert_eq!(centre("outside"), Some((320.0, 18.0)));
+        assert_eq!(centre("pane-head-3"), None, "a frame that paints nothing takes every name of its window");
+        // A draw that the platform asked for between two frames paints a name where no frame is open: the name keeps the frame it had, so the next frame that
+        // leaves it out still takes it.
+        begin_frame(1);
+        note("card-close", at(400.0));
+        end_frame();
+        note("card-close", at(400.0));
+        begin_frame(1);
+        end_frame();
+        assert_eq!(centre("card-close"), None);
+        // The end of a frame that was never begun takes nothing.
+        end_frame();
+        assert_eq!(centre("pill-dot"), Some((220.0, 18.0)));
     }
 }
 
