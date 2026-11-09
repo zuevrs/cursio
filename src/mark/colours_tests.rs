@@ -30,14 +30,11 @@ fn the_cards_hold_the_originals_that_were_sampled_and_say_mono_where_there_is_no
     assert_eq!(vendors::codex::SPEC.mark.ink, MarkInk::Gradient(&[0xB6B1FA, 0x7089F7, 0x3731F5]));
     // Old pin: MarkInk::Mono; new pin: MarkInk::Solid(0x4D6BFE) (DeepSeek's blue from DSH Desktop.app).
     assert_eq!(vendors::dsh::SPEC.mark.ink, MarkInk::Solid(0x4D6BFE));
-    for spec in [
-        vendors::cursor::SPEC,
-        vendors::opencode::SPEC,
-        vendors::pi::SPEC,
-        vendors::omp::SPEC,
-        vendors::gemini::SPEC,
-        vendors::grok::SPEC,
-    ] {
+    // m6 of A681 (mended to the NEW fact: Gemini stood in the list below, nothing invented for it): its own blue, the fill of the first path of its sparkle
+    // in the set of marks of Orchestrator.inc's Agent Orchestrator. Claude's stays as above and omp stays one ink.
+    assert_eq!(vendors::gemini::SPEC.mark.ink, MarkInk::Solid(0x3186FF));
+    assert_eq!(auto_rgb("gemini"), 0x3186FF, "the colour of a Gemini pane is its card's");
+    for spec in [vendors::cursor::SPEC, vendors::opencode::SPEC, vendors::pi::SPEC, vendors::omp::SPEC, vendors::grok::SPEC] {
         assert_eq!(spec.mark.ink, MarkInk::Mono, "{}: nothing is invented for it", spec.key);
     }
     // And none of them is a colour of Cursio's own palette, which is what an agent was drawn in before the originals were read.
