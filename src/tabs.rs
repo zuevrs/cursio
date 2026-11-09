@@ -407,6 +407,22 @@ pub fn clean_title(title: &str) -> Option<String> {
     tidy(title, MAX_TITLE)
 }
 
+/// Whether a title is nothing but the path of a program on Windows (`C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe`): the console of a pane says that
+/// as its title from the moment its program starts until the program says one of its own, so it is what the shell is and no name for the pane (a tab called
+/// by it was cut at `C:\windows\System32\Win`). A drive or a share first, then the folders, then a file that ends in `.exe` and nothing after it; a title that
+/// has more than the path in it (`C:\windows\system32\cmd.exe - npm run dev`), a folder, or the bare name of a program is a title.
+pub fn is_program_path(title: &str) -> bool {
+    let title = title.trim();
+    let bytes = title.as_bytes();
+    let drive = bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/');
+    let share = title.starts_with("\\\\");
+    if !(drive || share) || title.chars().any(char::is_control) {
+        return false;
+    }
+    let file = title.rsplit(['\\', '/']).next().unwrap_or("");
+    file.len() > ".exe".len() && file.get(file.len() - ".exe".len()..).is_some_and(|ending| ending.eq_ignore_ascii_case(".exe"))
+}
+
 fn tidy(text: &str, longest: usize) -> Option<String> {
     // What is not for the eye (a zero-width mark, one that turns the text round) is no part of a name that is read, and a word that was only
     // that is no word: it goes before the blanks are counted, or the blanks on both sides of it would stay as two.
