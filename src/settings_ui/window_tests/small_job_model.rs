@@ -72,6 +72,9 @@ fn a_model_that_is_set_and_not_starred_keeps_its_chip_until_it_is_changed(cx: &m
 fn a_model_that_the_agent_no_longer_lists_is_said_so_in_the_row_and_one_that_it_lists_is_not(cx: &mut TestAppContext) {
     let home = home_of("small-job-unlisted");
     let config = Config::parse("[model_stars]\nclaude = [\"sonnet\", \"haiku\"]\n[small_job_model]\nclaude = \"haiku\"\n").unwrap();
+    // The page is opened again below (`open_again`), and it then reads the agents from the computer in place of the list that the test gave it: a card of
+    // Claude Code is here where `npx` is, so the computer is given one that does nothing, and the row is there whether or not it has Node.
+    let _here = crate::testkit::programs_first::with(&["npx"]);
     let (_guard, handle, view) = the_list(cx, &config, agents(&["Claude Code"]), &home);
     // No Thread of the agent has said what it lists: nothing is claimed.
     crate::small_jobs::forget("claude");
