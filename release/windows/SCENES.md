@@ -1,0 +1,29 @@
+# Scenes: a window of Cursio on Windows that a script drives and a picture is taken of
+
+A scene is a script of the harness (`CURSIO_SCRIPT`: one step a line, the steps are listed at the top of `src/harness.rs`). It runs in a world of its own and writes pictures and texts. Nobody is at the keyboard or the mouse.
+
+## Run one
+    cargo build --release --features offscreen --target-dir C:\cp\t\scenes
+    powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\tools\scene.ps1 -Exe C:\cp\t\scenes\release\cursio.exe -Script release\windows\scenes\01_start.txt -Tag start [-Scale 1.0]
+The results are in `C:\cp\logs\scene_TAG\`, one printed line for each file (a PNG with its size). 90 s ends the run: only the process the tool started and its children are ended. One app at a time; the tool refuses to start when a process holds the home of the run.
+`-Scale 1.0` (the default) gives the app a 96 dpi screen: a point is a pixel. `-Scale 0` leaves the display's own scale. The scale is in each picture's name (`start@1.25x.png`) and in `scale.txt`.
+
+## What a scene may touch
+Its world only: `USERPROFILE`, `HOME`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `CURSIO_HOME` and `CURSIO_CONFIG` are folders under `C:\cp\wintest_home`, made for the run and deleted after it, with a small git project in it. Keys and the mouse go through the app's own input path and never to another window. No agent is started. A scene uses only steps that work on Windows (`src/harness/win_steps_tests.rs` has the table). Lines `#@ config KEY = VALUE`, `#@ size W H` and `#@ env NAME=VALUE` are for the tool; `{{OUT}}`, `{{PROJECT}}`, `{{WORLD}}`, `{{AGENT}}` and `{{THREAD}}` (the stand-in agent, `stand_in_agent.ps1`) are filled in.
+
+## A picture is, and is not
+It is the window drawn by the app's own renderer (Direct3D 11 and DirectWrite) into a texture and read back: the drawing of the window on a screen, not a capture of it, so no desktop is in it. Its size is the window's points times the scale in its name. It has no frame of Windows (the shadow, the rounded corners), no backdrop behind it (the `glass` look is not worn on Windows), and the PC's own faces, with ClearType's coloured edges. It is not a Mac's picture: no Menlo or SF, no grey smoothing, no scale of 2. The window is never narrower than 560 points.
+
+## The scenes
+- `01_start`: the window at start, a Terminal in the sample project.
+- `02_terminal_output`: a Terminal with the output of `cmd`, `git` and `dir`.
+- `03_tabs_vertical`: the vertical list of tabs, three tabs.
+- `04_tabs_horizontal`: the tabs along the top, three tabs.
+- `05_palette`: the command palette open, with a word typed.
+- `06_settings`: Settings at its first page, at Appearance lower down, at Shortcuts and at Dictation.
+- `07_sessions_left`: the Sessions panel at the left.
+- `08_files_changes_right`: the Files and Changes panel at the right.
+- `09_narrow`: a window asked to be 520 points wide (it gets 560).
+- `10_light`: a light scheme.
+- `11_glass`: the `glass` setting on.
+- `12_plus_menu`: a menu open, the one of the `+` and then the one of `...`.
