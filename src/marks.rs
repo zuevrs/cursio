@@ -200,6 +200,33 @@ pub fn drive_folder(path: &str) -> Option<String> {
     Some(folder)
 }
 
+/// The folder on a drive of Windows that a shell of Unix on that Windows says it is in (`OSC 7`): `/c/Users/me` in Git Bash (MSYS has the drives under the root) and
+/// `/mnt/c/Users/me` in WSL (where a distribution has them by default), which are `C:\Users\me`. A path with one name only (`/c`, `/a`) is as it says, since it is as
+/// likely a folder of that name as a drive, and a `/mnt/c` is a drive for sure; a path that has an empty name (`//`), a `\` or a control character in it, or whose first
+/// name is not one letter, is none of these and stays as the shell said it (`/home/me`, `/tmp`: WSL's own files, which no folder of Windows is).
+pub fn unix_drive_folder(path: &str) -> Option<String> {
+    let (rest, by_mount) = match path.strip_prefix("/mnt/") {
+        Some(rest) => (rest, true),
+        None => (path.strip_prefix('/')?, false),
+    };
+    let (drive, below) = match rest.split_once('/') {
+        Some((drive, below)) => (drive, Some(below)),
+        None => (rest, None),
+    };
+    let mut letters = drive.chars();
+    let letter = letters.next().filter(|letter| letter.is_ascii_alphabetic()).filter(|_| letters.next().is_none())?;
+    let below = match below {
+        // `/mnt/c` and `/mnt/c/` are the drive; `/c` alone is as likely a folder named `c`, and `/c/` is not asked for.
+        None | Some("") if by_mount => "",
+        Some(below) if !below.is_empty() => below.strip_suffix('/').unwrap_or(below),
+        _ => return None,
+    };
+    if below.split('/').any(|name| name.is_empty() && !below.is_empty()) || below.chars().any(|letter| letter == '\\' || letter.is_control()) {
+        return None;
+    }
+    Some(format!("{}:\\{}", letter.to_ascii_uppercase(), below.replace('/', "\\")))
+}
+
 fn write(grid: &mut Grid<Cell>, mark: &Mark) {
     grid[mark.line][Column(0)].set_hyperlink(Some(Hyperlink::new(Some(mark.id()), URI.to_string())));
 }
@@ -576,6 +603,27 @@ mod tests {
         assert_eq!(drive_folder("/C:/my proj/\u{43f}").as_deref(), Some("C:\\my proj\\\u{43f}"));
         for path in ["/tmp/x", "/", "", "C:/x", "/C/x", "/CD:/x", "/1:/x", "/C:x", "//server/share"] {
             assert_eq!(drive_folder(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_folder_that_a_shell_of_unix_on_windows_says_is_one_of_windows_where_it_is_on_a_drive_and_as_it_says_it_where_it_is_not() {
+        // Git Bash has the drives under the root, WSL under `/mnt`; each is the folder with its drive in front, in upper case, with `\`.
+        assert_eq!(unix_drive_folder("/c/Users/me").as_deref(), Some(r"C:\Users\me"));
+        assert_eq!(unix_drive_folder("/D/work/a b").as_deref(), Some(r"D:\work\a b"));
+        assert_eq!(unix_drive_folder("/c/Users/me/").as_deref(), Some(r"C:\Users\me"));
+        assert_eq!(unix_drive_folder("/c/Users/\u{43f}").as_deref(), Some("C:\\Users\\\u{43f}"));
+        assert_eq!(unix_drive_folder("/mnt/c/Users/me/my proj").as_deref(), Some(r"C:\Users\me\my proj"));
+        assert_eq!(unix_drive_folder("/mnt/e/x").as_deref(), Some(r"E:\x"));
+        // The drive itself: for sure under `/mnt`, and not by `/c` alone, which is as likely a folder of that name.
+        assert_eq!(unix_drive_folder("/mnt/d").as_deref(), Some(r"D:\"));
+        assert_eq!(unix_drive_folder("/mnt/d/").as_deref(), Some(r"D:\"));
+        // WSL's own files are no folder of Windows, and what is not a drive or has an empty name, a `\` or a control character is as the shell said it.
+        for path in [
+            "/", "", "c/x", "/c", "/a", "/c/", "/tmp/x", "/home/me", "/Users/me", "/mnt", "/mnt/", "/mnt/wsl/x", "/mnt/cc/x", "/mnt/1/x", "/1/x", "/\u{43f}/x", "/c//x",
+            "/mnt/c//x", r"/c/a\b", "/c/a\nb", "/mnt/c/a\u{1b}b", "/proc/1/cwd",
+        ] {
+            assert_eq!(unix_drive_folder(path), None, "{path:?}");
         }
     }
 
