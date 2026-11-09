@@ -16,6 +16,15 @@
 //!    keyboard, `ö` on a German one).
 //! 3. A chord that Shift reaches as it is written (`cmd-+`, which is Shift and the `=` key on a US keyboard) is left alone: it works.
 //! 4. Any other is met at the key that has its place on a US keyboard.
+//!
+//! Windows names a press by the same kind of rule and has its own faults (`twin_of` on a layout that `Layout::windows` made). GPUI there takes the key
+//! from the VIRTUAL key (`MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR)`, `gpui-pre-windows` `keyboard.rs`, `get_key_from_vkey`), which for a letter is the Latin
+//! letter on every layout, a Russian one included: Ctrl and the key that types `с` arrives as `ctrl-c`, and no letter needs a twin. The signs and the digits are
+//! another matter. A press with Shift on one of them arrives as the sign it types (`ctrl-}`, never `ctrl-shift-]`), so a chord of the table that has Shift and a
+//! sign (`ctrl-shift-]`, `alt-shift--`) is matched by no press on ANY layout; and a layout that types its own letters or signs there (`х ъ ж э б ю ё` on a
+//! Russian one) makes `ctrl-х` of the key where `ctrl-[` has its place on a US keyboard. The twin of such a chord is the one that the key at its place on a US
+//! keyboard arrives as, the way GPUI's own `use_key_equivalents` reads a chord (`WindowsKeyboardMapper::map_key_equivalent`), except that the place is the SCAN
+//! CODE's (where the key is on every keyboard) and not the virtual key's (which a layout may give to another key).
 
 use super::chord::{Chord, Mods};
 use std::collections::HashMap;
@@ -29,10 +38,32 @@ pub const POSITIONS: [(u16, &str); 48] = [
     (40, "k"), (41, ";"), (42, "\\"), (43, ","), (44, "/"), (45, "n"), (46, "m"), (47, "."), (50, "`"),
 ];
 
+/// The scan code of each key of `POSITIONS`, in the same order: where the key is on every keyboard, which is what a layout on Windows is read by
+/// (`MapVirtualKeyW` with `MAPVK_VSC_TO_VK_EX` says which virtual key the layout gives it). A US keyboard types each key's legend there, which a test says.
+#[cfg(any(windows, test))]
+pub const SCAN_CODES: [u32; 48] = [
+    0x1e, 0x1f, 0x20, 0x21, 0x23, 0x22, 0x2c, 0x2d, 0x2e, 0x2f, 0x56, 0x30, 0x10, 0x11, 0x12, 0x13, 0x15, 0x14, 0x02, 0x03, 0x04, 0x05, 0x07, 0x06, 0x0d, 0x0a, 0x08, 0x0c, 0x09,
+    0x0b, 0x1b, 0x18, 0x16, 0x1a, 0x17, 0x19, 0x26, 0x24, 0x28, 0x25, 0x27, 0x2b, 0x33, 0x35, 0x31, 0x32, 0x34, 0x29,
+];
+
 /// The states of a key that GPUI reads, in the order of a row.
 const PLAIN: usize = 0;
+const SHIFT: usize = 1;
 const CMD: usize = 2;
 const CMD_SHIFT: usize = 3;
+
+/// The signs and the digits of a US keyboard's main block, as `(what the key types, what it types with Shift)`: the words that a chord of the table is written in.
+const US_SIGNS: [(char, char); 21] = [
+    ('`', '~'), ('1', '!'), ('2', '@'), ('3', '#'), ('4', '$'), ('5', '%'), ('6', '^'), ('7', '&'), ('8', '*'), ('9', '('), ('0', ')'), ('-', '_'),
+    ('=', '+'), ('[', '{'), (']', '}'), ('\\', '|'), (';', ':'), ('\'', '"'), (',', '<'), ('.', '>'), ('/', '?'),
+];
+
+/// The place (an index into `POSITIONS`) of the key that types `sign` on a US keyboard, and whether it takes Shift to type it there.
+fn us_place(sign: char) -> Option<(usize, bool)> {
+    let (plain, shifted) = US_SIGNS.iter().find(|(plain, shifted)| *plain == sign || *shifted == sign)?;
+    let place = POSITIONS.iter().position(|(_, legend)| legend.chars().eq([*plain]))?;
+    Some((place, sign == *shifted))
+}
 
 /// How a chord is reached on a layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +94,8 @@ pub struct Layout {
     keys: Vec<[String; 4]>,
     /// Apple's table of the shortcuts that this layout moves: what a shortcut written for a US keyboard is on the key it moves to.
     moved: HashMap<char, char>,
+    /// Whether this is a layout as Windows reads it (`Layout::windows`), whose twins are found by the place of a key and not by the rule of Apple's menus.
+    positional: bool,
 }
 
 impl Layout {
@@ -71,7 +104,26 @@ impl Layout {
     #[cfg(any(not(windows), test))]
     pub fn new(keys: Vec<[String; 4]>, moved: HashMap<char, char>) -> Layout {
         assert_eq!(keys.len(), POSITIONS.len(), "a row for each key of the main block");
-        Layout { keys, moved }
+        Layout { keys, moved, positional: false }
+    }
+
+    /// A layout as Windows gives it, one row of `[what the key types, what it types with Shift]` for each of `POSITIONS` in its order. The first is what GPUI makes of
+    /// the key (`MapVirtualKeyW` with `MAPVK_VK_TO_CHAR`, in small letters), the second what `ToUnicode` makes of it with Shift held. There is no Command row on Windows
+    /// and nothing moves a shortcut there, so the Command cells are the plain ones and the table of moved shortcuts is empty.
+    #[cfg(any(windows, test))]
+    pub fn windows(keys: Vec<[String; 2]>) -> Layout {
+        assert_eq!(keys.len(), POSITIONS.len(), "a row for each key of the main block");
+        let keys = keys.into_iter().map(|[plain, shift]| [plain.clone(), shift.clone(), plain, shift]).collect();
+        Layout { keys, moved: HashMap::new(), positional: true }
+    }
+
+    /// A layout as Windows gives it, written out as in the fixtures (`keymap/win_layout_fixtures_tests.rs`): `(legend, [plain, shift])`.
+    #[cfg(test)]
+    pub fn windows_from_rows(rows: &[(&str, [&str; 2])]) -> Layout {
+        for (row, (_, legend)) in rows.iter().zip(POSITIONS) {
+            assert_eq!(row.0, legend, "a fixture has its keys in the order of POSITIONS");
+        }
+        Layout::windows(rows.iter().map(|(_, cells)| cells.map(str::to_string)).collect())
     }
 
     /// A layout written out as in the fixtures: `(legend, [plain, shift, cmd, cmd+shift])`, in the order of `POSITIONS`.
@@ -193,6 +245,50 @@ impl Layout {
         }
         let twin = self.delivered(place?, chord.mods);
         (twin != *chord).then_some(twin)
+    }
+
+    /// The chords to bind beside `chord`: the one of `twin_of` on a layout as the Mac reads it, and on one as Windows reads it (`Layout::windows`) the ones of
+    /// `windows_twins_of`.
+    pub fn twins_of(&self, chord: &Chord) -> Vec<Chord> {
+        if self.positional { self.windows_twins_of(chord) } else { self.twin_of(chord).into_iter().collect() }
+    }
+
+    /// The twins of a chord on a layout as Windows reads it. A chord with Control or Alt (Win is the system's) and a sign or a digit is met at two keys, and each
+    /// is a chord that a press arrives as: the key that types the sign (`ctrl-shift-]` on a Dvorak keyboard is the key that is labelled `=` on a US one, and arrives
+    /// as `ctrl-}`), and the key at the place of the sign on a US keyboard, found by the scan code (the key of `]` is right of `p` on every keyboard; it arrives as
+    /// `ctrl-}` on a US layout and as `ctrl-Ъ` on a Russian one). Nothing for a letter, which GPUI names by the virtual key and which arrives as written on every
+    /// layout; nothing for a key that arrives as the chord itself, and nothing for a place that a layout has given to a letter (a Dvorak keyboard's, where the
+    /// chord of the letter is another command's).
+    pub fn windows_twins_of(&self, chord: &Chord) -> Vec<Chord> {
+        if !chord.is_char_key() || chord.mods.cmd || !(chord.mods.ctrl || chord.mods.alt) || chord.key.chars().all(|c| c.is_ascii_alphabetic()) {
+            return Vec::new();
+        }
+        let kept = chord.mods.shift;
+        // A key of the ISO board only when no other types the sign.
+        let iso = POSITIONS.iter().position(|(_, legend)| *legend == "iso");
+        let typed = |state: usize| {
+            let types = |position: &usize| self.cell(*position, state) == chord.key;
+            (0..POSITIONS.len()).filter(|position| Some(*position) != iso).find(types).or_else(|| iso.filter(types))
+        };
+        let by_typing = match (typed(PLAIN), typed(SHIFT)) {
+            (Some(position), _) => Some(self.delivered(position, chord.mods)),
+            (None, Some(position)) if !kept => Some(self.delivered(position, chord.mods.with_shift(true))),
+            _ => None,
+        };
+        let by_place = chord
+            .key
+            .chars()
+            .next()
+            .and_then(us_place)
+            .map(|(place, shifted)| self.delivered(place, chord.mods.with_shift(kept || shifted)))
+            .filter(|arrives| !arrives.key.chars().any(|c| c.is_ascii_alphabetic()));
+        let mut found: Vec<Chord> = Vec::new();
+        for arrives in [by_typing, by_place].into_iter().flatten() {
+            if !arrives.key.is_empty() && arrives != *chord && !found.contains(&arrives) {
+                found.push(arrives);
+            }
+        }
+        found
     }
 
     /// How a chord fires here once its twin is bound.

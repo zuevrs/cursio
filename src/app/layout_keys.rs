@@ -13,6 +13,10 @@
 //! A twin is made for every binding of the window itself (not the component library's, which are its text fields' own) that holds Command or
 //! Control with a character key, in the context of the binding it twins, so the palette's quiet keys and the field's are followed too, and a twin
 //! never takes a chord that another binding of the same context already has.
+//!
+//! Windows has the same two faults and gets the same twins by a rule of its own (k3 of `build205`): a chord with Control or Alt, Shift and a sign (`ctrl-shift-]`) is
+//! `ctrl-}` once pressed, on any layout, and a Russian, Greek or Hebrew layout types its own letters on the keys of the signs (`ctrl-ъ` is where `ctrl-]` is on a US
+//! keyboard). The layout is read by `keymap::system::read_windows`, and `Layout::twin_of` knows the difference.
 
 use super::*;
 use crate::keymap::{chord::Chord, layout::Layout};
@@ -32,7 +36,7 @@ thread_local! {
 /// `library` how many of its first bindings are the component library's, and the twins that are in it from before are ignored.
 pub(super) fn twins(bindings: &[KeyBinding], library: usize, layout: &Layout) -> Vec<KeyBinding> {
     let ours: Vec<&KeyBinding> = bindings.iter().skip(library).filter(|binding| binding.meta() != Some(TWIN)).collect();
-    let mut made: Vec<KeyBinding> = Vec::new();
+    let mut wanted: Vec<(&KeyBinding, Vec<Chord>)> = Vec::new();
     for binding in &ours {
         let [stroke] = binding.keystrokes() else { continue };
         // The unbinding of a library key has no twin: there is nothing of the library's on the moved key to take away.
@@ -40,18 +44,26 @@ pub(super) fn twins(bindings: &[KeyBinding], library: usize, layout: &Layout) ->
             continue;
         }
         let Some(chord) = Chord::parse(&stroke.inner().unparse()) else { continue };
-        let Some(twin) = layout.twin_of(&chord) else { continue };
-        let written = twin.unparse();
-        // A chord that another binding of the context has is not taken, and a twin that was made already is made once. The two are compared as chords:
-        // GPUI spells the key of the system itself as the system does (`win` on Windows, `super` on Linux), and the twin is spelled `cmd`.
-        let taken = |other: &KeyBinding| {
-            matches!(other.keystrokes(), [other_stroke] if Chord::parse(&other_stroke.inner().unparse()).as_ref() == Some(&twin)) && other.predicate() == binding.predicate()
-        };
-        if ours.iter().any(|other| taken(other)) || made.iter().any(taken) {
-            continue;
-        }
-        if let Ok(copy) = KeyBinding::load(&written, binding.action().boxed_clone(), binding.predicate(), false, binding.action_input(), &gpui_kit::DummyKeyboardMapper) {
-            made.push(copy.with_meta(TWIN));
+        wanted.push((binding, layout.twins_of(&chord)));
+    }
+    let mut made: Vec<KeyBinding> = Vec::new();
+    // The first twin of every binding is bound before the second of any: a layout that swaps two keys (Hebrew has its brackets the other way round) would give the
+    // second twin of one the first of the other. A Mac's layout has one twin at most, so for it this is the one round that it always was.
+    for round in 0..wanted.iter().map(|(_, twins)| twins.len()).max().unwrap_or(0) {
+        for (binding, twins) in &wanted {
+            let Some(twin) = twins.get(round) else { continue };
+            let written = twin.unparse();
+            // A chord that another binding of the context has is not taken, and a twin that was made already is made once. The two are compared as chords:
+            // GPUI spells the key of the system itself as the system does (`win` on Windows, `super` on Linux), and the twin is spelled `cmd`.
+            let taken = |other: &KeyBinding| {
+                matches!(other.keystrokes(), [other_stroke] if Chord::parse(&other_stroke.inner().unparse()).as_ref() == Some(twin)) && other.predicate() == binding.predicate()
+            };
+            if ours.iter().any(|other| taken(other)) || made.iter().any(taken) {
+                continue;
+            }
+            if let Ok(copy) = KeyBinding::load(&written, binding.action().boxed_clone(), binding.predicate(), false, binding.action_input(), &gpui_kit::DummyKeyboardMapper) {
+                made.push(copy.with_meta(TWIN));
+            }
         }
     }
     made
@@ -94,5 +106,8 @@ pub(crate) fn rebind(cx: &mut App) {
     let layout = in_use(cx);
     // The prefix is compared as it arrives on this layout (`keymap::listen`).
     crate::keymap::live::layout_is(layout.clone());
-    install(cx, LIBRARY.get(), layout.as_ref());
+    // On Windows the layout is read another way (`system::read_windows`) and has its own twins: the key of a sign with Shift, and the key where a Russian, Greek or
+    // Hebrew layout has its own letter in the place of a sign (`Layout::twin_of`, k3 of `build205`). It is for the twins only; the prefix reads the layout above.
+    let twinned = layout.or_else(crate::keymap::system::read_windows);
+    install(cx, LIBRARY.get(), twinned.as_ref());
 }
