@@ -79,7 +79,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/empty_window.rs", "disc 2", "the ring about the terminal mark of the window with no tab, and the ripple that goes out of it"),
     ("src/workspace/file_beside.rs", "dot 1", "a hairline to resize by, 1 point"),
     ("src/workspace/files_view.rs", "dot 1", "a hairline to resize by, 1 point"),
-    ("src/workspace/overview.rs", "state 1, icon 1", "the chip that says a card's state, and the round close face with an icon only"),
+    // MENDED to the new fact (`fix303`, the overview has one form): the Grid card's state chip and its round close face are gone, and with them the
+    // two round things that `workspace/overview.rs` held: it has none left.
     // MENDED to the new fact: the List is gone, and the 4 pt dot that stood in the margin of its rows went with it. The count is the one
     // capsule left in this file.
     ("src/workspace/overview/trays.rs", "count 1", "the count of the cards of a tray, in the head of its lane"),

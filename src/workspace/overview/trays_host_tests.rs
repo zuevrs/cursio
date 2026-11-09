@@ -1,9 +1,8 @@
 //! The Computer that a tab runs on, said quietly (`t4` of `build97_p3_threads_browser_computers`): the foot of a card of the Board says its
-//! name after the project, in the ink of the project, and the card of the grid says it after the folder in the title; a tab of this Mac says nothing. The windows
-//! are of GPUI's test platform, with plain panes that say how they stand (no program starts).
+//! name after the project, in the ink of the project; a tab of this Mac says nothing. The windows are of GPUI's test platform, with plain panes that
+//! say how they stand (no program starts).
 
 use super::names_tests::{Opened, attach_tab, open, pane_info, quiet_workspace, status_of};
-use super::*;
 use crate::wire::AgentState;
 use crate::workspace::popover_kit;
 use gpui_kit::TestAppContext;
@@ -23,16 +22,16 @@ fn window_of(cx: &mut TestAppContext, machine: Option<&str>) -> Opened {
     })
 }
 
-/// The names of the host words that the overview drew in `mode`.
-fn hosts(cx: &mut TestAppContext, opened: &Opened, mode: ViewMode) -> Vec<String> {
-    open(cx, opened, mode);
+/// The names of the host words that the Board drew.
+fn hosts(cx: &mut TestAppContext, opened: &Opened) -> Vec<String> {
+    open(cx, opened);
     popover_kit::drawn(cx, opened.1, "overview-host-")
 }
 
 #[gpui_kit::test]
 fn a_tab_of_a_computer_says_its_name_in_its_card_and_a_tab_of_this_mac_says_none(cx: &mut TestAppContext) {
     let far = window_of(cx, Some("devbox"));
-    assert_eq!(hosts(cx, &far, ViewMode::Board), ["overview-host-0", "overview-host-1"], "one word of the Computer for each tab");
+    assert_eq!(hosts(cx, &far), ["overview-host-0", "overview-host-1"], "one word of the Computer for each tab");
     far.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let (laid, titles) = (ws.board_layout(&agents, cx), ws.tab_titles(&agents, cx));
@@ -43,7 +42,7 @@ fn a_tab_of_a_computer_says_its_name_in_its_card_and_a_tab_of_this_mac_says_none
     });
     drop(far);
     let here = window_of(cx, None);
-    assert!(hosts(cx, &here, ViewMode::Board).is_empty(), "a tab of this Mac has no word of a Computer");
+    assert!(hosts(cx, &here).is_empty(), "a tab of this Mac has no word of a Computer");
     here.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let (laid, titles) = (ws.board_layout(&agents, cx), ws.tab_titles(&agents, cx));
@@ -55,18 +54,9 @@ fn a_tab_of_a_computer_says_its_name_in_its_card_and_a_tab_of_this_mac_says_none
 #[gpui_kit::test]
 fn a_name_of_a_computer_that_is_nothing_but_blanks_is_no_name(cx: &mut TestAppContext) {
     let blank = window_of(cx, Some("   "));
-    assert!(hosts(cx, &blank, ViewMode::Board).is_empty());
+    assert!(hosts(cx, &blank).is_empty());
     blank.2.update(cx, |ws, _| assert_eq!(ws.card_host(), None));
     drop(blank);
     let padded = window_of(cx, Some("  devbox "));
     padded.2.update(cx, |ws, _| assert_eq!(ws.card_host().as_deref(), Some("devbox"), "what is said is the name, trimmed"));
-}
-
-#[test]
-fn the_card_of_the_grid_has_the_name_after_the_folder_and_alone_where_there_is_no_folder() {
-    let label = |name: &str, folder: Option<&str>| (name.to_string(), folder.map(str::to_string));
-    assert_eq!(host_label(label("api", Some("cursio")), Some("devbox".into())), label("api", Some("cursio \u{b7} devbox")));
-    assert_eq!(host_label(label("api", None), Some("devbox".into())), label("api", Some("devbox")));
-    assert_eq!(host_label(label("api", Some("cursio")), None), label("api", Some("cursio")), "this Mac adds nothing");
-    assert_eq!(host_label(label("api", None), None), label("api", None));
 }

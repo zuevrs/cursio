@@ -229,7 +229,7 @@ fn closed_lines(dump: &str, ix: usize) -> Vec<String> {
 #[gpui_kit::test]
 fn the_helpers_that_are_over_stand_under_the_last_card_of_their_managers_family_and_a_family_with_none_says_nothing(cx: &mut TestAppContext) {
     let opened = family(cx, true, vec![gone(7, "writer", End::Done, 300), gone(6, "tester", End::Failed, 4_000)]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let said = dump(cx, &opened);
     assert!(closed_lines(&said, 0).is_empty(), "the Manager's card is not the last of its family:\n{said}");
     assert_eq!(
@@ -245,7 +245,7 @@ fn the_helpers_that_are_over_stand_under_the_last_card_of_their_managers_family_
     // first one is, and a second window would wait for it for ever (and every other window test with it).
     drop(opened);
     let alone = family(cx, false, vec![gone(7, "writer", End::Done, 300)]);
-    open(cx, &alone, ViewMode::Board);
+    open(cx, &alone);
     let said = dump(cx, &alone);
     assert_eq!(closed_lines(&said, 0).len(), 2, "{said}");
     // None to tell: none said, whoever the card is.
@@ -267,7 +267,7 @@ fn a_manager_shows_its_own_helpers_that_are_over_and_never_another_managers(cx: 
         ws.active = 0;
         ws
     });
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let said = dump(cx, &opened);
     assert_eq!(closed_lines(&said, 0).len(), 2, "the Manager that began it:\n{said}");
     assert!(closed_lines(&said, 1).is_empty(), "the other Manager has none of it:\n{said}");
@@ -277,7 +277,7 @@ fn a_manager_shows_its_own_helpers_that_are_over_and_never_another_managers(cx: 
 fn the_block_is_drawn_under_its_card_with_a_button_for_each_row_that_has_a_way_back_and_none_for_the_one_that_has_not(cx: &mut TestAppContext) {
     let over = vec![gone(7, "writer", End::Done, 300), lost(6, "tester", End::Lost, 4_000, NoWay::Session)];
     let opened = family(cx, false, over);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let cards = popover_kit::spots(cx, opened.1, "overview-card-");
     let at = popover_kit::spots(cx, opened.1, "board-");
     let card = cards["overview-card-0"];
@@ -298,7 +298,7 @@ fn the_block_is_drawn_under_its_card_with_a_button_for_each_row_that_has_a_way_b
 #[gpui_kit::test]
 fn a_press_that_cannot_be_sent_says_so_on_its_row_and_the_servers_refusal_is_said_there_in_its_words_and_the_block_goes_when_the_helper_is_back(cx: &mut TestAppContext) {
     let opened = family(cx, false, vec![gone(7, "writer", End::Done, 300)]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     // The window of this test has no server to ask: the press says so on its row, and the button is itself again.
     popover_kit::click(cx, opened.1, "board-", "board-bring-back-0-0");
     let said = dump(cx, &opened);
@@ -330,7 +330,7 @@ fn a_press_that_cannot_be_sent_says_so_on_its_row_and_the_servers_refusal_is_sai
 #[gpui_kit::test]
 fn a_row_with_no_way_back_is_not_pressed_and_a_row_that_is_waiting_is_not_asked_twice(cx: &mut TestAppContext) {
     let opened = family(cx, false, vec![lost(6, "tester", End::Lost, 4_000, NoWay::Agent), gone(7, "writer", End::Done, 300)]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     opened.2.update(cx, |ws, cx| {
         ws.board_bring_back(1, 6, cx);
         ws.board_bring_back(1, 99, cx);
@@ -364,7 +364,7 @@ fn lane_numbers(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> (f32, f3
 #[gpui_kit::test]
 fn the_card_that_carries_a_block_is_that_much_higher_at_rest_and_its_lane_that_much_longer(cx: &mut TestAppContext) {
     let opened = family(cx, false, Vec::new());
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let (bare_cards, bare_lane) = lane_numbers(cx, &opened);
     opened.2.update(cx, |ws, _| ws.session.set_closed_for_test(1, vec![gone(7, "writer", End::Done, 300), gone(6, "tester", End::Failed, 4_000)]));
     let block = opened.2.update(cx, |ws, cx| {

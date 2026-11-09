@@ -26,8 +26,8 @@ fn family_with_a_quiet_helper(cx: &mut TestAppContext) -> Opened {
     })
 }
 
-fn described(cx: &mut TestAppContext, opened: &Opened, mode: ViewMode) -> String {
-    open(cx, opened, mode);
+fn described(cx: &mut TestAppContext, opened: &Opened) -> String {
+    open(cx, opened);
     opened.2.update(cx, |ws, cx| {
         let mut out = String::new();
         ws.overview_describe(&mut out, cx);
@@ -49,7 +49,7 @@ fn line_of(dump: &str, ix: usize, key: &str) -> String {
 #[gpui_kit::test]
 fn a_quiet_helper_says_quiet_for_its_minutes_in_its_foot_and_its_word_and_the_others_say_what_they_did(cx: &mut TestAppContext) {
     let opened = family_with_a_quiet_helper(cx);
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     assert_eq!(line_of(&dump, 1, "word"), "Quiet 17 min", "a kid says it in place of `Working`:\n{dump}");
     assert!(line_of(&dump, 1, "foot").ends_with("| Quiet 17 min"), "{dump}");
     assert!(line_of(&dump, 1, "foot").starts_with("play | "), "the picture stays the one of work");
@@ -62,7 +62,7 @@ fn a_quiet_helper_says_quiet_for_its_minutes_in_its_foot_and_its_word_and_the_ot
 #[gpui_kit::test]
 fn the_words_of_a_quiet_helper_take_the_ink_of_a_state_word_and_the_others_do_not(cx: &mut TestAppContext) {
     let opened = family_with_a_quiet_helper(cx);
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     let ink = |ix| line_of(&dump, ix, "ink");
     assert!(ink(1).starts_with("hush #"), "{dump}");
     assert!(ink(2).starts_with("quiet #"), "{dump}");
@@ -79,7 +79,7 @@ fn the_words_of_a_quiet_helper_take_the_ink_of_a_state_word_and_the_others_do_no
 fn a_helper_that_prints_again_has_no_word_and_a_server_that_never_said_it_has_none(cx: &mut TestAppContext) {
     let opened = family_with_a_quiet_helper(cx);
     opened.2.update(cx, |ws, _| ws.session.set_quiet_for_test(2, None));
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     assert_eq!(line_of(&dump, 1, "word"), "Working", "the word is gone with the spell:\n{dump}");
     assert!(!dump.contains("Quiet"), "{dump}");
 }

@@ -3,7 +3,6 @@
 //! in either, in every state. The cards keep their own shape; what is pinned here is what they SAY. No program starts: the panes say how they stand.
 
 use super::names_tests::{attach_tab, open, pane_info, quiet_workspace, status_of};
-use super::*;
 use crate::agent_row::{self, Row};
 use crate::rail::Look;
 use crate::wire::AgentState;
@@ -27,7 +26,7 @@ fn the_board_and_the_family_bar_say_the_same_words_for_the_same_facts(cx: &mut T
         ws.active = 0;
         ws
     });
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let faces = opened.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let (laid, titles) = (ws.board_layout(&agents, cx), ws.tab_titles(&agents, cx));

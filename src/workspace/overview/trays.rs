@@ -75,10 +75,8 @@ const HEAD_GAP: f32 = 6.0;
 /// is when the cards scroll (`board_heads`); the first card begins `CARD_GAP_Y` under it, as it always did.
 const TRAY_HEAD_H: f32 = TRAY_PAD + HEAD_H - design::XS;
 
-/// The line over every way of telling the tabs, holding `row`: as high as the Board's header, so that the switch of the ways stands in one
-/// place in every form, and in a container that is at most as wide as the row of lanes and centred as it is. In a very wide window "New
-/// task" is then over the first lane and the switch over the last, and not at the two edges of the window, hundreds of points from what
-/// they belong to.
+/// The line over the trays, holding `row`: in a container that is at most as wide as the row of lanes and centred as it is. In a very wide
+/// window "New task" is then over the first lane, and not at the edge of the window, hundreds of points from what it belongs to.
 pub(super) fn head_line(width: f32, row: Div) -> Div {
     div()
         .w_full()
@@ -433,7 +431,7 @@ impl Inbox {
         motion::grown_card(None, self.pointed.get(), cursor.filter(|_| self.keyed.get()))
     }
 
-    /// Takes the cards this frame has, each with the lane it is in (the Grid has one for every tab): one that came to a lane it was not in
+    /// Takes the cards this frame has, each with the lane it is in: one that came to a lane it was not in
     /// or that was not there in the last frame comes in with one fade where it stands, unless this is the first frame or motion is not
     /// wanted (`on`). What is gone is forgotten.
     pub(super) fn arrive(&self, cards: &[(u64, usize)], on: bool, now: Instant) {
@@ -448,11 +446,6 @@ impl Inbox {
     /// Whether a card is still coming in, and so wants another frame: nothing else asks for one.
     pub(super) fn moving(&self, now: Instant) -> bool {
         self.arrivals.borrow().moving(now)
-    }
-
-    /// The overview is laid out another way: what came in before it is forgotten, and the first frame of the new form draws every card whole.
-    pub(super) fn forget(&self) {
-        self.arrivals.borrow_mut().forget();
     }
 }
 
@@ -541,18 +534,6 @@ impl Face {
         row.says = Some(self.glance.said.clone()).filter(|said| !said.trim().is_empty());
         row.how = self.how.clone();
         row
-    }
-}
-
-/// What a card of the grid says of a tab's name and folder, with the Computer after them in the same quiet words when the tab is not on this Mac
-/// (`Workspace::card_host`): `folder · devbox`, or `devbox` alone for a tab with no folder.
-pub(super) fn host_label(label: (String, Option<String>), host: Option<String>) -> (String, Option<String>) {
-    match host {
-        Some(host) => (label.0, Some(match label.1 {
-            Some(folder) => format!("{folder} \u{b7} {host}"),
-            None => host,
-        })),
-        None => label,
     }
 }
 
@@ -839,7 +820,7 @@ impl Workspace {
     fn inbox_card(&self, face: Face, pointed: bool, way: f32, inner_w: f32, overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Face { ix, id, column, .. } = face;
-        let picked = overview.cursor == ix && !overview.on_a_button.get();
+        let picked = overview.cursor == ix;
         let kid = face.kin == Kin::Kid;
         let ink = FootInk::of_card(face.asks, face.failed, face.quiet).colour(&theme);
         // The picture beside the words keeps what the state says: only the WORDS of a quiet helper take the amber of text.
@@ -1132,12 +1113,12 @@ impl Workspace {
             .child(probe::named(nothing, move || format!("overview-nothing-{slug}")))
     }
 
-    /// The line over the trays: the blue button (`New task` in a repository, `New Thread` elsewhere: `board_new_word`), what waits for the
-    /// person in a few words, and how the tabs are told, in a window `width` wide.
-    /// What waits is said in the first of its forms that the room between the button and the switch is wide enough for, and it is not said
-    /// where that room is not wide enough for the last of them (`Alerts::forms`, `fit::Forms`): a hint that is cut to "Nothing waits for..."
-    /// says less than none.
-    pub(super) fn inbox_header(&self, width: f32, agents: &[rail::Agent], modes: Div, inbox: &Inbox, cx: &mut Context<Self>) -> Div {
+    /// The line over the trays: the blue button (`New task` in a repository, `New Thread` elsewhere: `board_new_word`) and what waits for the
+    /// person in a few words, in a window `width` wide.
+    /// What waits is said in the first of its forms that the room after the button is wide enough for, and it is not said where that room
+    /// is not wide enough for the last of them (`Alerts::forms`, `fit::Forms`): a hint that is cut to "Nothing waits for..." says less than
+    /// none.
+    pub(super) fn inbox_header(&self, width: f32, agents: &[rail::Agent], inbox: &Inbox, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let forms = self.board_alerts(agents, cx).forms();
         let makes_a_task = self.board_makes_a_task();
@@ -1156,8 +1137,7 @@ impl Workspace {
             div()
                 .gap(px(design::MD))
                 .child(probe::named(new_task, || "overview-new-task".to_string()))
-                .child(probe::named(hint, || "overview-hint".to_string()))
-                .child(modes),
+                .child(probe::named(hint, || "overview-hint".to_string())),
         )
     }
 }
@@ -1268,8 +1248,7 @@ mod tests {
         let rung = |corner: f32| ladder.iter().position(|rung| *rung == corner).unwrap_or_else(|| panic!("{corner} is not a rung of the ladder {ladder:?}"));
         assert_eq!(rung(TRAY_CORNER), rung(CARD_CORNER) + 1, "the card's corner {CARD_CORNER} is one step inside the tray's {TRAY_CORNER}");
         assert_eq!((TRAY_CORNER, CARD_CORNER), (design::R_PANEL, design::R_CONTROL));
-        // The corner of a card of the Board is the corner of a card of the Grid: the one card of the overview is the same card in every
-        // way of telling the tabs.
+        // The one card of the overview has the corner of a control.
         assert_eq!(CARD_CORNER, design::R_CONTROL, "a card has the corner of a control");
     }
 
@@ -1454,47 +1433,24 @@ mod window_tests {
         (guard, handle, view)
     }
 
-    /// The overview, opened in this way of telling the tabs.
-    fn open(cx: &mut TestAppContext, (_, handle, workspace): &Opened, mode: ViewMode) {
-        handle
-            .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview_in(mode, window, cx)))
-            .expect("the window is open");
+    /// The Board, opened.
+    fn open(cx: &mut TestAppContext, (_, handle, workspace): &Opened) {
+        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview(window, cx))).expect("the window is open");
     }
 
-    /// The scroll area of the overview, taken `down` points from its top, as the wheel would: the page of every way but the Board, and
-    /// the lanes of the Board, which scroll by themselves (three lanes, build6_board_lanes: the page of the Board only goes sideways).
+    /// The lanes of the Board, taken `down` points from their top, as the wheel would: they scroll by themselves (three lanes,
+    /// build6_board_lanes: the page of the Board only goes sideways).
     fn scroll_to(cx: &mut TestAppContext, (_, handle, workspace): &Opened, down: f32) {
         handle
             .update(cx, |_, _, cx| {
                 workspace.update(cx, |ws, cx| {
                     let overview = ws.overview.as_ref().expect("the overview is open");
                     let to = gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-down));
-                    match overview.mode {
-                        ViewMode::Board => overview.inbox.lanes.iter().for_each(|lane| lane.set_offset(to)),
-                        _ => overview.scroll.set_offset(to),
-                    }
+                    overview.inbox.lanes.iter().for_each(|lane| lane.set_offset(to));
                     cx.notify();
                 })
             })
             .expect("the window is open");
-    }
-
-    /// How far the scroll area of the overview is taken from its top, in points: the page, or for the Board its last lane (where the
-    /// agents that have said nothing are told).
-    fn scrolled(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> f32 {
-        handle
-            .update(cx, |_, _, cx| {
-                workspace.read(cx).overview.as_ref().map_or(0.0, |overview| match overview.mode {
-                    ViewMode::Board => -f32::from(overview.inbox.lanes[LANES - 1].offset().y),
-                    _ => -f32::from(overview.scroll.offset().y),
-                })
-            })
-            .expect("the window is open")
-    }
-
-    /// A way of telling the tabs is picked, as the click on its name does.
-    fn pick(cx: &mut TestAppContext, (_, handle, workspace): &Opened, mode: ViewMode) {
-        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_overview_mode(mode, window, cx))).expect("the window is open");
     }
 
     /// What the controls of the overview are named, and where each is drawn: its left and top edge, its width and its height.
@@ -1502,13 +1458,11 @@ mod window_tests {
         popover_kit::spots(cx, *handle, "overview-")
     }
 
-    const SWITCH: [&str; 2] = ["overview-board", "overview-grid"];
-
     #[gpui_kit::test]
     fn the_names_of_the_columns_stay_where_they_are_while_only_the_cards_scroll(cx: &mut TestAppContext) {
         // three lanes (build6_board_lanes): the cards scroll in their lane, which has its own scroll, and the heads of the three lanes stay.
         let opened = window_of(cx, 24);
-        open(cx, &opened, ViewMode::Board);
+        open(cx, &opened);
         let at_rest = drawn(cx, &opened);
         scroll_to(cx, &opened, 240.0);
         let scrolled = drawn(cx, &opened);
@@ -1532,7 +1486,7 @@ mod window_tests {
         // itself; the four wells used to end together, as high as the highest, and the page scrolled them all. What stays is that each head
         // has its lane under it, however far the cards of a lane have scrolled.
         let opened = window_of(cx, 24);
-        open(cx, &opened, ViewMode::Board);
+        open(cx, &opened);
         let boxes = drawn(cx, &opened);
         let heights: Vec<f32> = (0..LANES).map(|lane| boxes[lane_column(lane).probe_name()][3]).collect();
         assert_eq!((heights[0], heights[1]), (0.0, 0.0), "a lane with no card is folded into its head: it has no well: {heights:?}");
@@ -1546,79 +1500,28 @@ mod window_tests {
     }
 
     #[gpui_kit::test]
-    fn the_switch_of_the_ways_to_tell_the_tabs_stands_in_one_place_in_every_form(cx: &mut TestAppContext) {
-        let opened = window_of(cx, 3);
-        open(cx, &opened, ViewMode::Board);
-        let mut first: Option<Vec<[f32; 4]>> = None;
-        for mode in [ViewMode::Board, ViewMode::Grid] {
-            pick(cx, &opened, mode);
-            let boxes = drawn(cx, &opened);
-            let segments: Vec<[f32; 4]> = SWITCH.iter().map(|name| *boxes.get(*name).unwrap_or_else(|| panic!("{name} in {mode:?}: {:?}", boxes.keys()))).collect();
-            let first = first.get_or_insert_with(|| segments.clone());
-            for (at, (was, now)) in first.iter().zip(&segments).enumerate() {
-                assert!(was.iter().zip(now).all(|(a, b)| (a - b).abs() < 0.5), "{} in {mode:?} is at {now:?}, in the Board at {was:?}", SWITCH[at]);
-            }
-        }
-    }
-
-    #[gpui_kit::test]
-    fn the_first_opening_of_each_form_draws_every_card_whole_and_asks_for_no_frame(cx: &mut TestAppContext) {
+    fn the_first_opening_of_the_board_draws_every_card_whole_and_asks_for_no_frame(cx: &mut TestAppContext) {
         let opened = window_of(cx, 6);
         let moving = |cx: &mut TestAppContext| cx.update(|cx| opened.2.read(cx).overview.as_ref().is_some_and(|overview| overview.inbox.moving(crate::widgets::now())));
-        open(cx, &opened, ViewMode::Board);
+        open(cx, &opened);
         drawn(cx, &opened);
         assert!(!moving(cx), "the Board was opened: its cards were there before the person looked");
-        // A form that is picked is a first opening of that form: the cards are where they were all along, whatever lane they are in.
-        for mode in [ViewMode::Grid, ViewMode::Board, ViewMode::Grid] {
-            pick(cx, &opened, mode);
-            drawn(cx, &opened);
-            drawn(cx, &opened);
-            assert!(!moving(cx), "{mode:?} was picked: it draws every card whole and no frame is asked for it");
-        }
+        drawn(cx, &opened);
+        assert!(!moving(cx), "it draws every card whole and no frame is asked for it");
     }
 
     #[gpui_kit::test]
-    fn in_a_very_wide_window_new_task_and_the_switch_stand_over_the_first_tray_and_the_last(cx: &mut TestAppContext) {
+    fn in_a_very_wide_window_new_task_stands_over_the_first_tray(cx: &mut TestAppContext) {
         let opened = window_sized(cx, 3, Some((2560.0, 1000.0)));
-        open(cx, &opened, ViewMode::Board);
+        open(cx, &opened);
         let boxes = drawn(cx, &opened);
-        let (first, last) = (boxes[Column::NeedsInput.head_name()], boxes[Column::IdleDone.head_name()]);
-        let (new_task, switch) = (boxes["overview-new-task"], boxes["overview-grid"]);
+        let first = boxes[Column::NeedsInput.head_name()];
+        let new_task = boxes["overview-new-task"];
         assert!(first[0] > 400.0, "the window is wide and the trays are centred in it: {first:?}");
-        // What a name marks is inside the padding of the control that has it (14 pt of the button, 12 of a word of the pill, 2 of its
-        // track): the controls begin and end at the edges of the first tray and the last, and not at the edges of the window, which are
-        // hundreds of points away.
+        // What a name marks is inside the padding of the control that has it (14 pt of the button): the line over the trays begins at the edge of
+        // the first tray, and not at the edge of the window, which is hundreds of points away.
         let gap = new_task[0] - first[0];
         assert!((0.0..=16.0).contains(&gap), "New task is over the first tray: {new_task:?} and {first:?}");
-        let (tray_end, switch_end) = (last[0] + last[2], switch[0] + switch[2]);
-        assert!((0.0..=24.0).contains(&(tray_end - switch_end)), "the switch ends at {switch_end}, the last tray at {tray_end}");
-    }
-
-    #[gpui_kit::test]
-    fn a_view_that_is_picked_begins_at_its_top_whatever_the_view_before_it_was_scrolled_to(cx: &mut TestAppContext) {
-        let opened = window_of(cx, 24);
-        open(cx, &opened, ViewMode::Board);
-        // Each that has more than a window of cards is left scrolled, and the next one that is picked begins at its top.
-        for (left, picked) in [(ViewMode::Board, ViewMode::Grid), (ViewMode::Grid, ViewMode::Board)] {
-            drawn(cx, &opened);
-            scroll_to(cx, &opened, 300.0);
-            drawn(cx, &opened);
-            let down = scrolled(cx, &opened);
-            assert!(down > 0.0, "{left:?} was left scrolled ({down})");
-            pick(cx, &opened, picked);
-            drawn(cx, &opened);
-            assert_eq!(scrolled(cx, &opened), 0.0, "{picked:?} begins at its top after {left:?} was left {down} down");
-        }
-        // The one that is on is not taken back to its top when it is picked again.
-        pick(cx, &opened, ViewMode::Board);
-        drawn(cx, &opened);
-        scroll_to(cx, &opened, 200.0);
-        drawn(cx, &opened);
-        let down = scrolled(cx, &opened);
-        assert!(down > 0.0, "the Board was scrolled ({down})");
-        pick(cx, &opened, ViewMode::Board);
-        drawn(cx, &opened);
-        assert_eq!(scrolled(cx, &opened), down, "the view the person is in stays where it is");
     }
 
     /// Where the word of a head and the pill beside it are drawn, in the boxes of `drawn`.
@@ -1643,7 +1546,7 @@ mod window_tests {
         // Twenty-four agents that have said nothing are all told in the last tray (plain shells were, before they had no card: S3-12): it has
         // two digits. The other two lanes have no card and are folded into their heads: a word and `nothing`, and no pill to count with.
         let opened = window_of(cx, 24);
-        open(cx, &opened, ViewMode::Board);
+        open(cx, &opened);
         let boxes = drawn(cx, &opened);
         let (word, many) = head_parts(&boxes, Column::IdleDone);
         assert_a_pill_after_its_word(word, many, Column::IdleDone.label());
@@ -1661,7 +1564,7 @@ mod window_tests {
     #[gpui_kit::test]
     fn a_lane_with_no_card_is_one_line_its_word_and_nothing_with_no_well_under_it_and_all_its_corners_round(cx: &mut TestAppContext) {
         let opened = window_of(cx, 3);
-        open(cx, &opened, ViewMode::Board);
+        open(cx, &opened);
         let boxes = drawn(cx, &opened);
         for column in [Column::NeedsInput, Column::Working] {
             let slug = column_slug(column);
@@ -1684,7 +1587,7 @@ mod window_tests {
     fn at_its_narrowest_a_head_holds_its_word_and_its_pill_inside_its_tray(cx: &mut TestAppContext) {
         // three lanes (build6_board_lanes): the lanes are at their least (220) in a window under 732, where they were in one of 760 with four.
         let opened = window_sized(cx, 24, Some((700.0, 836.0)));
-        open(cx, &opened, ViewMode::Board);
+        open(cx, &opened);
         let boxes = drawn(cx, &opened);
         for column in (0..LANES).map(lane_column) {
             let tray = boxes[column.head_name()];
@@ -1792,7 +1695,7 @@ mod quiet_tests;
 #[path = "trays_same_file_tests.rs"]
 mod same_file_tests;
 
-/// The Computer that a tab runs on, in the foot of its card, the line of its row and the title of its card in the grid (`t4`, `build97_p3_threads_browser_computers`).
+/// The Computer that a tab runs on, in the foot of its card, and the line of its row (`t4`, `build97_p3_threads_browser_computers`).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_host_tests.rs"]
 mod host_tests;

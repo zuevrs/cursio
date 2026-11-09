@@ -122,7 +122,7 @@ fn the_card_of_a_terminal_agent_is_titled_by_its_task_and_by_the_tabs_name_when_
         ws.active = 0;
         ws
     });
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let strip = opened.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         ws.strip_tab_words(&agents, cx).1.into_iter().map(|(title, _)| title).collect::<Vec<String>>()
@@ -149,7 +149,7 @@ fn a_card_that_finished_says_what_its_agent_counted_and_one_that_works_says_how_
         ws.active = 0;
         ws
     });
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let faces = opened.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let (laid, titles) = (ws.board_layout(&agents, cx), ws.tab_titles(&agents, cx));
@@ -177,7 +177,7 @@ fn a_card_whose_turn_failed_says_the_error_in_the_agents_own_words_and_has_open_
         ws.active = 0;
         ws
     });
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let (said, buttons, failed) = opened.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let (laid, titles) = (ws.board_layout(&agents, cx), ws.tab_titles(&agents, cx));

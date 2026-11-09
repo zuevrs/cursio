@@ -1,6 +1,6 @@
-//! A screen as a miniature: bars and blocks of colour where the text is, and no text shaped. The overview of the tabs
-//! draws one for every tab every half second, so what is made here is cheap on purpose: a copy of the cells under the
-//! terminal's lock, then runs of alike cells, a few hundred for a whole screen and not ten thousand.
+//! A screen as a miniature: bars and blocks of colour where the text is, and no text shaped. The card that a tab shows when it is
+//! pointed at draws one for each of its panes and redraws it while it is open, so what is made here is cheap on purpose: a copy of the
+//! cells under the terminal's lock, then runs of alike cells, a few hundred for a whole screen and not ten thousand.
 //!
 //! Nothing here knows of a window: the cells go in and rectangles come out, which a test can read.
 
@@ -197,7 +197,8 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// How many runs it takes to paint, all told.
+    /// How many runs it takes to paint, all told: what the tests of the miniature hold to a few hundred.
+    #[cfg(test)]
     pub fn runs(&self) -> usize {
         self.rows.iter().map(Vec::len).sum()
     }

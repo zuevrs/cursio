@@ -129,7 +129,7 @@ pub(in crate::workspace) fn float_rect(area: Rect, corner: Corner, size: Option<
     Rect::new(x, y, w, h)
 }
 
-/// The box of a float in the miniature of its tab (the card of the overview, the card a tab shows when it is pointed at): the same corner and
+/// The box of a float in the miniature of its tab (the card a tab shows when it is pointed at): the same corner and
 /// the same shares of the picture's room as in the tab, with the inset taken in the same proportion (12 points in a tab 1000 wide). The
 /// least size of the live float does not apply: a picture is a third of a tab.
 pub(in crate::workspace) fn miniature(picture: Rect, corner: Corner, size: Option<Size>) -> Rect {

@@ -96,7 +96,7 @@ fn board_on(cx: &mut TestAppContext, opened: &Opened, card: usize) {
     handle
         .update(cx, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
-                ws.open_overview_in(ViewMode::Board, window, cx);
+                ws.open_overview(window, cx);
                 if let Some(overview) = ws.overview.as_mut() {
                     overview.cursor = card;
                     overview.inbox.keyed.set(true);

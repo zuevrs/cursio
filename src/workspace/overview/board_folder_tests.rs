@@ -50,7 +50,7 @@ fn a_card_of_a_folder_with_no_git_says_no_clean_and_has_no_review_and_no_ship_an
                         pane.terminal.update(cx, |terminal, _| terminal.process = Some("claude".to_string()));
                     }
                 }
-                ws.open_overview_in(ViewMode::Board, window, cx);
+                ws.open_overview(window, cx);
             })
         })
         .expect("the window is open");

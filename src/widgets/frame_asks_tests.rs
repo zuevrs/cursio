@@ -262,10 +262,10 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/workspace/overview.rs",
         calls: 2,
-        what: "a card of the Board or the Grid that has just come in fades in where it stands",
+        what: "a card of the Board that has just come in fades in where it stands",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`inbox.moving` is false when the cards stand and at the first opening, which draws every card whole; the Grid at rest asks nothing",
+        reason: "`inbox.moving` is false when the cards stand and at the first opening, which draws every card whole (MENDED to the new fact, `fix303`: the Grid is gone, the Board alone asks)",
     },
     Row {
         file: "src/workspace/pane_fade.rs",

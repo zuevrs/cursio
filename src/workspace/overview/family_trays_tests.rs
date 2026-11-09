@@ -201,7 +201,7 @@ fn words_of(dump: &str) -> Vec<String> {
 #[gpui_kit::test]
 fn the_board_keeps_the_family_in_one_tray_and_each_card_of_it_says_how_it_stands(cx: &mut TestAppContext) {
     let opened = family_window(cx);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let dump = described(cx, &opened);
     // The lanes: the family whole in the first, in its order (the head, then what asks, what failed, what finished), and the other two bare
     // (three lanes, build6_board_lanes: Review is no lane).
@@ -217,7 +217,7 @@ fn the_board_keeps_the_family_in_one_tray_and_each_card_of_it_says_how_it_stands
 #[gpui_kit::test]
 fn the_pill_of_the_head_is_drawn_wide_enough_for_of_four_and_a_plain_number_is_still_a_dot(cx: &mut TestAppContext) {
     let family = family_window(cx);
-    open(cx, &family, ViewMode::Board);
+    open(cx, &family);
     let wide = popover_kit::spots(cx, family.1, "overview-")["overview-count-needs-input"];
     // One window at a time: the lock of the test platform is let go before the next is opened.
     drop(family);
@@ -229,7 +229,7 @@ fn the_pill_of_the_head_is_drawn_wide_enough_for_of_four_and_a_plain_number_is_s
         ws.active = 0;
         ws
     });
-    open(cx, &alone, ViewMode::Board);
+    open(cx, &alone);
     let dot = popover_kit::spots(cx, alone.1, "overview-")["overview-count-needs-input"];
     assert!((dot[2] - CHIP_H).abs() < 0.5, "a single digit is a round pill, {} wide", dot[2]);
     assert!(wide[2] > 1.5 * CHIP_H, "`2 of 4` is drawn in a pill of {} points, not in a dot that cuts it", wide[2]);

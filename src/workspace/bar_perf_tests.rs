@@ -95,7 +95,7 @@ mod window_tests {
         // When the overview covers the window in vertical mode, the sidebar rows under it are not built either.
         handle
             .update(cx, |_, window, cx| {
-                workspace.update(cx, |ws, cx| ws.open_overview_in(overview::ViewMode::Board, window, cx));
+                workspace.update(cx, |ws, cx| ws.open_overview(window, cx));
             })
             .expect("the window is open");
         let covered_side = popover_kit::spots(cx, handle, "side-tab-");

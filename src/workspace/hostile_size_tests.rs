@@ -5,7 +5,6 @@
 //! platform, which draws the real views, and the panes are stand-ins that no server knows.
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::overview::ViewMode;
 use super::popover_kit::{spots, window};
 use super::*;
 use crate::config::{Density, TabsLayout, UiScale};
@@ -123,14 +122,12 @@ fn the_list_of_tabs_and_the_two_panels_draw_at_every_size(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn every_way_of_seeing_all_the_tabs_draws_at_every_size(cx: &mut TestAppContext) {
+fn the_board_draws_at_every_size(cx: &mut TestAppContext) {
     for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
         let (_guard, handle, view) = open(cx, layout, false);
-        for mode in [ViewMode::Grid, ViewMode::Board] {
-            cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.open_overview_in(mode, window, cx))).expect("the window is open");
-            sweep(cx, handle);
-            cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.toggle_overview(window, cx))).expect("the window is open");
-        }
+        cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.open_overview(window, cx))).expect("the window is open");
+        sweep(cx, handle);
+        cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.toggle_overview(window, cx))).expect("the window is open");
         still_draws(cx, handle);
     }
 }

@@ -1,5 +1,5 @@
 //! "No control of the window is under 24 points" (S2-7 of the audit of 2026-10-19): in each panel state of the window (the panes, Sessions,
-//! Files, Changes, the Grid, the Board, a Thread) every control that the window names for the scripts is at least
+//! Files, Changes, the Board, a Thread) every control that the window names for the scripts is at least
 //! `controls::HIT` points wide and high, in the box that the pointer finds it in, or stands on the list of what is not pressed with the
 //! pointer (or is not this round's to mend), with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be
 //! smaller than that. The Settings window has its own walk (`settings_ui::window_tests::agents`), and a Thread's own boxes are walked
@@ -8,7 +8,6 @@
 use crate::chat::Event;
 use crate::workspace::card::View;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
-use crate::workspace::overview::ViewMode;
 use crate::workspace::popover_kit::window;
 use crate::workspace::*;
 use gpui_kit::test::TestWindowExt as _;
@@ -17,8 +16,9 @@ use gpui_kit::TestAppContext;
 /// The boxes of the window that are named for the scripts and are not a control to press, or are pressed by the box round them, or belong to
 /// another round's mend: each with the reason. A name that ends in `*` stands for all that begin so.
 const NOT_PRESSED: &[(&str, &str)] = &[
-    // Another worker's: found by this walk, mended where the control is drawn (`fix2_board_names` owns the Board, the Grid and the Manager's rows).
-    ("overview-close-*", "fix2_board_names: the x on a Grid card is 18 x 18 and closes a tab (overview.rs)"),
+    // MENDED to the new fact (`fix303`, the overview has one form): the rows for the Grid card's close button (`overview-close-*`) and its title
+    // (`overview-title-*`) are out, for the names are no longer drawn. Another worker's: found by this walk, mended where the control is drawn
+    // (`fix2_board_names` owns the Board and the Manager's rows).
     ("board-answer*", "fix2_board_names: the Answer button of a Board card is 51 x 18 (board.rs)"),
     ("session-family-toggle-*", "fix2_board_names: the fold line under a Manager in Sessions is 188 x 13 (card/family_rows.rs)"),
     // Words and pictures that are shown, not pressed.
@@ -27,7 +27,6 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     // MENDED to the new fact (the lane that holds nothing is folded into its head, one line): the word it says and the room it no longer has.
     ("overview-nothing-*", "the word `nothing` after the name of a lane that holds no card: words, never pressed"),
     ("overview-col-*", "the room of a lane under its head, where its cards stand: a card takes the press (`overview-card-*`), and a lane with nothing is folded into its head and has no room (0 high)"),
-    ("overview-title-*", "the name of a card and the folder after it, on one line (`name_and_rest`): words, and the card (`overview-card-*`) takes the press"),
     ("tab-more-*", "the `+N` after a tab's marks (`tabs::more_words` after one tile, `mark::stack::more_words` after a stack of cards, `build133`, `build147`): words to read, and the tab (`tab-N`) takes the press"),
     ("side-more-*", "the `+N` at the end of a list row's title line (`mark::stack::more_words`, b992): words to read, and the row (`side-tab-N`) takes the press"),
     ("overview-more-*", "the `+N` after the stack of an overview card (`mark::stack::more_words`, b992): words to read, and the card (`overview-card-*`) takes the press"),
@@ -39,7 +38,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("peek-title-*", "the file and the folders before it in the head of a change (`name_and_rest`, b42): words"),
     ("preview-title-*", "the file and the folders before it in the head of a file (`name_and_rest`, b42): words"),
     ("change-name-*", "the name of a changed file in the Changes list, named so that the window test of the file icons can hold it whole (`file_icons_window_tests.rs`): words, and the row (`change-N`) takes the press"),
-    ("overview-hint", "the line over the trays (what waits for you): words that are drawn whole in the room the New task button and the switch leave, in the first of two forms that fits, and never pressed (`fix3_timeline_cuts2`)"),
+    ("overview-hint", "the line over the trays (what waits for you): words that are drawn whole in the room the New task button leaves, in the first of two forms that fits, and never pressed (`fix3_timeline_cuts2`)"),
     ("state-*", "the title of an empty or loading block of a panel: words"),
     ("session-title-*", "the title of a session in the list of Sessions: words, which the row takes the press for"),
     ("session-back-*", "the quiet mark that stands for the time on a session that came back (a dot and a word): shown, not pressed; the row takes the press"),
@@ -161,16 +160,14 @@ fn no_control_of_the_window_is_under_24_points_in_any_panel_state(cx: &mut TestA
         });
         look(window, cx, "Changes", &["ship-stage-all"], &mut misses);
 
-        // The overview in each of its views, over the panes.
-        for (mode, state) in [(ViewMode::Grid, "the Grid"), (ViewMode::Board, "the Board")] {
-            view.update(cx, |ws, cx| {
-                ws.open_overview_in(mode, window, cx);
-            });
-            look(window, cx, state, &[], &mut misses);
-            view.update(cx, |ws, cx| ws.close_overview(window, cx));
-            crate::widgets::advance_clock(std::time::Duration::from_millis(600));
-            window.render_frame(cx);
-        }
+        // The Board, over the panes.
+        view.update(cx, |ws, cx| {
+            ws.open_overview(window, cx);
+        });
+        look(window, cx, "the Board", &[], &mut misses);
+        view.update(cx, |ws, cx| ws.close_overview(window, cx));
+        crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+        window.render_frame(cx);
 
         assert!(
             misses.is_empty(),

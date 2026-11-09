@@ -131,7 +131,7 @@ fn bar_of(cx: &mut TestAppContext, (_, _, workspace): &Opened, pane: PaneId) -> 
 /// The Board of the window, opened.
 fn on_the_board(cx: &mut TestAppContext, size: (f32, f32)) -> Opened {
     let opened = world(cx, size);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     opened
 }
 
@@ -202,7 +202,7 @@ fn closing_a_helper_takes_what_it_told_out_of_the_sum_and_the_last_one_takes_the
     let card_of_manager = |cx: &mut TestAppContext| -> Option<String> {
         let mut said = dump(cx, &opened);
         if !said.contains("card 0:") {
-            open(cx, &opened, ViewMode::Board);
+            open(cx, &opened);
             said = dump(cx, &opened);
         }
         let foots = foots_of(&said);

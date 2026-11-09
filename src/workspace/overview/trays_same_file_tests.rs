@@ -3,7 +3,6 @@
 //! word; a card that asks for the person or that failed keeps its own words; the words take `warn` and the picture keeps what the state says.
 
 use super::names_tests::{Opened, attach_tab, open, pane_info, quiet_workspace, status_of};
-use super::*;
 use crate::wire::{AgentState, SameFile};
 use crate::workspace::popover_kit;
 use gpui_kit::TestAppContext;
@@ -34,8 +33,8 @@ fn family_that_clashes(cx: &mut TestAppContext) -> Opened {
     })
 }
 
-fn described(cx: &mut TestAppContext, opened: &Opened, mode: ViewMode) -> String {
-    open(cx, opened, mode);
+fn described(cx: &mut TestAppContext, opened: &Opened) -> String {
+    open(cx, opened);
     opened.2.update(cx, |ws, cx| {
         let mut out = String::new();
         ws.overview_describe(&mut out, cx);
@@ -52,7 +51,7 @@ fn line_of(dump: &str, ix: usize, key: &str) -> Option<String> {
 #[gpui_kit::test]
 fn both_helpers_say_who_they_share_a_file_with_in_the_foot_and_the_word_and_the_detail_says_which(cx: &mut TestAppContext) {
     let opened = family_that_clashes(cx);
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     for (ix, other) in [(1, "tester"), (2, "builder")] {
         let word = line_of(&dump, ix, "word").unwrap();
         assert_eq!(word, format!("Same file as {other}"), "card {ix}:\n{dump}");
@@ -67,7 +66,7 @@ fn both_helpers_say_who_they_share_a_file_with_in_the_foot_and_the_word_and_the_
 #[gpui_kit::test]
 fn a_card_that_asks_for_the_person_keeps_its_own_words(cx: &mut TestAppContext) {
     let opened = family_that_clashes(cx);
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     let word = line_of(&dump, 3, "word").unwrap();
     assert!(!word.contains("Same file"), "a card that asks says what it asks, not a file: {word}\n{dump}");
     assert!(line_of(&dump, 3, "foot").is_some_and(|foot| !foot.contains("Same file")), "{dump}");
@@ -78,11 +77,11 @@ fn a_card_that_asks_for_the_person_keeps_its_own_words(cx: &mut TestAppContext) 
 fn a_clash_is_said_before_a_quiet_word_and_the_quiet_word_comes_back_when_the_clash_is_gone(cx: &mut TestAppContext) {
     let opened = family_that_clashes(cx);
     opened.2.update(cx, |ws, _| ws.session.set_quiet_for_test(2, Some(17)));
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     assert_eq!(line_of(&dump, 1, "word").as_deref(), Some("Same file as tester"), "{dump}");
     assert!(!dump.contains("Quiet"), "{dump}");
     opened.2.update(cx, |ws, _| ws.session.set_same_file_for_test(2, None));
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     assert_eq!(line_of(&dump, 1, "word").as_deref(), Some("Quiet 17 min"), "{dump}");
     assert!(line_of(&dump, 1, "detail").is_none());
     assert_eq!(line_of(&dump, 2, "word").as_deref(), Some("Same file as builder"), "the other card still says it until the server says it is gone");
@@ -91,7 +90,7 @@ fn a_clash_is_said_before_a_quiet_word_and_the_quiet_word_comes_back_when_the_cl
 #[gpui_kit::test]
 fn the_words_take_the_ink_of_a_state_word_and_the_picture_keeps_the_state(cx: &mut TestAppContext) {
     let opened = family_that_clashes(cx);
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     assert!(line_of(&dump, 1, "ink").is_some_and(|ink| ink.starts_with("hush #")), "{dump}");
     assert!(line_of(&dump, 4, "ink").is_some_and(|ink| ink.starts_with("quiet #")), "{dump}");
     assert!(line_of(&dump, 1, "foot").is_some_and(|foot| foot.starts_with("play | ")));
@@ -105,7 +104,7 @@ fn a_helper_that_is_put_back_has_no_word_and_no_detail(cx: &mut TestAppContext) 
         ws.session.set_same_file_for_test(3, None);
         ws.session.set_same_file_for_test(4, None);
     });
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     assert!(!dump.contains("Same file") && !dump.contains("Both changed"), "{dump}");
     assert_eq!(line_of(&dump, 1, "word").as_deref(), Some("Working"));
 }

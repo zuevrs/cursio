@@ -73,7 +73,7 @@ fn board_with_a_dialog(cx: &mut TestAppContext, pane: PaneId) -> Opened {
         ws
     });
     draw(cx, &opened.2, pane, DIALOG);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     super::lanes_tests::boxes(cx, &opened);
     opened
 }
@@ -173,7 +173,7 @@ fn shell_with_a_dialog(cx: &mut TestAppContext, pane: PaneId, undo: f32) -> (cra
                 ws.panes.clear();
                 attach_seen_tab(ws, &waiting_info(pane), Some("terminal agent"), window, cx);
                 ws.active = 0;
-                ws.open_overview_in(ViewMode::Board, window, cx);
+                ws.open_overview(window, cx);
             })
         })
         .expect("the window is open");

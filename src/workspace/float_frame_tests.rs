@@ -301,8 +301,6 @@ fn a_miniature_of_a_tab_has_its_floats_in_their_corners_over_its_panes(cx: &mut 
         assert_eq!(minis[0].0, 2);
         assert!(minis[0].1.right() <= picture.right() && minis[0].1.bottom() <= picture.bottom(), "{:?}", minis[0].1);
         assert!(minis[0].1.x > picture.w / 2.0 && minis[0].1.y > picture.h / 2.0, "the lower right corner of the picture: {:?}", minis[0].1);
-        let arts = ws.tab_arts(&ws.tabs[0], picture, cx);
-        assert_eq!(arts.len(), 3, "the two panes of the split and then the float");
     });
 }
 

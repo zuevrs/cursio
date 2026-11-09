@@ -151,7 +151,7 @@ fn a_card_at_work_offers_a_stop_beside_open_in_the_board_and_no_other_card_offer
     let _clock = widgets::step_clock_in_test();
     // One agent at work, one that asks, one that is done.
     let opened = window_of_agents(cx, (1440.0, 900.0), 600, &[AgentState::Working, AgentState::Waiting, AgentState::Done]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let lanes = lanes_now(cx, &opened);
     assert_eq!(lanes.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1], "one card in each lane: {lanes:?}");
     assert_eq!(card_of(cx, &opened, 0).2, ["Open", "Stop"], "an agent at work: Open and Stop");
@@ -174,7 +174,7 @@ fn a_card_at_work_offers_a_stop_beside_open_in_the_board_and_no_other_card_offer
 fn pressing_stop_tells_a_terminal_agent_as_the_windows_own_stop_does_and_the_card_waits_for_it(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let opened = window_of_agents(cx, (1440.0, 900.0), 610, &[AgentState::Working, AgentState::Working]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     point_at(cx, &opened, 0);
     let other = card_of(cx, &opened, 1);
     let _ = take_interrupted_bytes();
@@ -194,7 +194,7 @@ fn pressing_stop_tells_a_terminal_agent_as_the_windows_own_stop_does_and_the_car
 fn pressing_stop_on_a_thread_cancels_the_turn_as_the_threads_own_stop_does(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let opened = window_with_threads(cx, (1440.0, 900.0), 640, 0, 1);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     assert_eq!(card_of(cx, &opened, 0).2, ["Open", "Stop"], "a Thread that works has one too");
     point_at(cx, &opened, 0);
     let _ = take_interrupted_bytes();
@@ -216,7 +216,7 @@ fn pressing_stop_on_a_thread_cancels_the_turn_as_the_threads_own_stop_does(cx: &
 fn an_agent_that_does_not_stop_is_waited_for_four_seconds_then_the_card_says_so_for_eight_and_stays_in_running(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let opened = window_of_agents(cx, (1440.0, 900.0), 620, &[AgentState::Working]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     point_at(cx, &opened, 0);
     let before = card_of(cx, &opened, 0).0;
     popover_kit::click(cx, opened.1, "board-", "board-stop-0");
@@ -243,7 +243,7 @@ fn an_agent_that_does_not_stop_is_waited_for_four_seconds_then_the_card_says_so_
 fn an_agent_that_stops_ends_the_wait_and_the_card_goes_where_its_state_puts_it(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let opened = window_of_agents(cx, (1440.0, 900.0), 630, &[AgentState::Working]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     point_at(cx, &opened, 0);
     popover_kit::click(cx, opened.1, "board-", "board-stop-0");
     assert_eq!(card_of(cx, &opened, 0).0, "Stopping\u{2026}", "the press was heard");
@@ -263,7 +263,7 @@ fn an_agent_that_stops_ends_the_wait_and_the_card_goes_where_its_state_puts_it(c
 fn stop_on_a_card_of_two_agents_at_work_tells_both_and_the_card_waits_until_neither_works(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let opened = window_of_a_pair(cx, 650, [AgentState::Working, AgentState::Working]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     point_at(cx, &opened, 0);
     let _ = take_interrupted_bytes();
     popover_kit::click(cx, opened.1, "board-", "board-stop-0");
@@ -305,7 +305,7 @@ fn an_agent_that_stopped_because_of_stop_is_not_news_to_the_person_who_pressed_i
     // The first agent asks and the second works. The second is sent Stop, behind the person's back as far as the window is concerned (it is
     // in a tab that is not in front), and says that it is done.
     let opened = window_of_agents(cx, (1440.0, 900.0), 670, &[AgentState::Waiting, AgentState::Working]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     assert!(hint_of(cx, &opened).contains("1 tab needs you"), "{}", hint_of(cx, &opened));
     point_at(cx, &opened, 1);
     popover_kit::click(cx, opened.1, "board-", "board-stop-1");
@@ -320,7 +320,7 @@ fn an_agent_that_stopped_because_of_stop_is_not_news_to_the_person_who_pressed_i
     // the test platform is let go before the next is opened.
     drop(opened);
     let other = window_of_agents(cx, (1440.0, 900.0), 680, &[AgentState::Working, AgentState::Working]);
-    open(cx, &other, ViewMode::Board);
+    open(cx, &other);
     says_done(cx, &other, 680);
     assert!(wants_a_look(cx, &other, 680), "a turn that ended by itself still wants a look");
 }
@@ -329,7 +329,7 @@ fn an_agent_that_stopped_because_of_stop_is_not_news_to_the_person_who_pressed_i
 fn a_managers_card_stops_the_manager_and_the_card_of_a_helper_stops_the_helper(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let opened = window_of_a_family(cx, 700, AgentState::Working);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     assert_eq!(card_of(cx, &opened, 0).2, ["Open", "Stop"], "the Manager's card at work");
     assert_eq!(card_of(cx, &opened, 1).2, ["Open", "Stop"], "and the card of the helper that has a tab of its own");
     let esc = b"\x1b".to_vec();
@@ -347,7 +347,7 @@ fn a_managers_card_stops_the_manager_and_the_card_of_a_helper_stops_the_helper(c
 fn a_manager_that_is_not_at_work_has_nothing_of_its_own_to_stop_when_only_a_helper_beside_it_works(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let opened = window_of_a_family(cx, 710, AgentState::Done);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     assert_eq!(card_of(cx, &opened, 0).2, ["Open"], "the helper beside the Manager is stopped from the Manager's `agent_stop`, and not from this card");
     assert_eq!(card_of(cx, &opened, 1).2, ["Open", "Stop"], "the helper that has a card of its own is stopped from it");
 }
@@ -364,7 +364,7 @@ fn a_button_that_waits_says_its_waiting_word_and_one_that_does_not_says_its_own(
 fn enter_on_a_card_at_work_still_opens_its_tab_and_does_not_press_stop(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let opened = window_of_agents(cx, (1440.0, 900.0), 695, &[AgentState::Working, AgentState::Working]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     press(cx, &opened, "down");
     let _ = take_interrupted_bytes();
     press(cx, &opened, "enter");

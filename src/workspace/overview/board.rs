@@ -872,10 +872,10 @@ impl Workspace {
         )
     }
 
-    /// Whether the Board's reading is in use: it is open in one of its forms, which is when `board_keep` reads and the facts it keeps are kept
-    /// up by the pace of `gitops::watcher`. Closed, nothing reads for it, and what it kept is a thing of the past that nothing refreshes.
+    /// Whether the Board's reading is in use: it is open, which is when `board_keep` reads and the facts it keeps are kept up by the pace of
+    /// `gitops::watcher`. Closed, nothing reads for it, and what it kept is a thing of the past that nothing refreshes.
     pub(super) fn board_reads(&self) -> bool {
-        self.overview.as_ref().is_some_and(|overview| overview.mode.inbox())
+        self.overview.is_some()
     }
 
     /// The pull request that the Board has read for the tab at `ix`, whose facts are `found`, for where its card lies (`placing::place`): the one
@@ -907,7 +907,7 @@ impl Workspace {
     /// none while the window is hidden, at least 15 seconds apart while checks run, two minutes apart otherwise, and longer after a failure.
     /// The one ask that is not held to it is the look that follows a merge a person made here (`merge.rs`), which goes at once.
     pub(super) fn board_keep(&mut self, visible: bool, cx: &mut Context<Self>) {
-        let Some(overview) = self.overview.as_ref().filter(|overview| overview.mode.inbox()) else {
+        let Some(overview) = self.overview.as_ref() else {
             return;
         };
         let local = self.machine.is_none();
