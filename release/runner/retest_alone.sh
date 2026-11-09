@@ -3,9 +3,9 @@
 #
 #   bash release/runner/retest_alone.sh cargo test --locked --release --features offscreen --no-fail-fast
 #
-# Why. Our own Mac runs thirteen thousand tests at once beside the owner's workers, and a test that waits for a clock, a socket or a spawned
-# program fails there when the Mac is loaded and passes alone in seconds. The merge gate settled this on 2026-10-20 (.par/tools/gateretry.py,
-# the owner's `gate_retry`): a test that failed in the whole run is run again alone, and only one that fails alone too is a failure. CI
+# Why. Our own Mac runs thirteen thousand tests at once beside other heavy work, and a test that waits for a clock, a socket or a spawned
+# program fails there when the Mac is loaded and passes alone in seconds. The local check before a merge settled this on 2026-10-20: a
+# test that failed in the whole run is run again alone, and only one that fails alone too is a failure. CI
 # did not do it, so one load-flake turned a run of an hour red and the run was started again by hand. This script is the same rule for CI.
 #
 # What it does. It runs COMMAND and shows its output as it comes. When COMMAND ends well, so does the script. When COMMAND ends red and its

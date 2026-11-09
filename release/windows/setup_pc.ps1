@@ -1,6 +1,6 @@
 # WRITTEN FROM MEMORY AND NOT RUN: read it once before you run it, and take the first run for its test; a second run changes nothing.
 #
-# setup_pc.ps1: what the small Windows 11 PC needs so that a worker or the orchestrator can build and run Cursio on it over ssh.
+# setup_pc.ps1: what the small Windows 11 PC needs so that a person or a script can build and run Cursio on it over ssh.
 # The page docs/WINDOWS_PC.md says what to do before and after. In short, in a PowerShell that was started with "Run as administrator",
 # by the account that will log in over ssh:
 #

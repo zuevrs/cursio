@@ -1,16 +1,16 @@
 #!/bin/bash
-# wait_quiet.sh: what a CI job does first on the Mac mini, the machine that is also home to the owner's workers and to the whole
-# checks of a merge round (release/RUNNER.md). Four rules, and nothing else:
-#   * While the quiet-window marker stands, the job waits. A round writes that marker (/private/tmp/cursio-par-quiet.json) while its
-#     pictures and times are measured, and a build that starts then spoils the measurement. The marker is read as .par/tools/quiet.py
-#     reads it: it needs a tag and a start time; older than six hours, or written more than an hour ahead of this clock, it is ignored.
-#   * While the mini is swapping, the job waits (fix166, b606). A build that starts on a mini whose memory is gone makes it thrash for
-#     an hour, and the owner's workers with it. "Swapping" is the rule of the queue's own hold (.par/tools/swap.py), both halves of it:
+# wait_quiet.sh: what a CI job does first on the Mac mini, a machine that may also run other heavy work, such as the checks of a change
+# before it is merged (release/RUNNER.md). Four rules, and nothing else:
+#   * While the quiet-window marker stands, the job waits. A measurement writes that marker (/private/tmp/cursio-par-quiet.json) while its
+#     pictures and times are taken, and a build that starts then spoils the measurement. The marker needs a tag and a start time; older
+#     than six hours, or written more than an hour ahead of this clock, it is ignored.
+#   * While the Mac is swapping, the job waits (fix166, b606). A build that starts on a Mac whose memory is gone makes it thrash for
+#     an hour, and everything else on it with it. "Swapping" has two halves, and both must hold:
 #     MORE than WAIT_QUIET_SWAP percent of the swap is in use (default 75) AND the free memory is under 50% now. A swap that is full of
 #     old pages while the memory is free is history, and holds nothing. One call of `sysctl -n vm.swapusage kern.memorystatus_level`
-#     a poll tells both, and the shell's own string commands read it. When the mini will not say, nothing is held and the log says so once.
-#   * While the disk of the mini is nearly full, the job waits (fix167, b610). On 2026-11-01 a CI job died of "No space left on device"
-#     (the runner's own log, exit 134) while test folders of the owner's workers had filled the Data volume, whose free space the swap and
+#     a poll tells both, and the shell's own string commands read it. When the Mac will not say, nothing is held and the log says so once.
+#   * While the disk of the Mac is nearly full, the job waits (fix167, b610). On 2026-11-01 a CI job died of "No space left on device"
+#     (the runner's own log, exit 134) while test folders of other jobs had filled the Data volume, whose free space the swap and
 #     everything else share (one APFS container). The job waits while the volume (WAIT_QUIET_DISK_PATH, /System/Volumes/Data) has LESS
 #     than WAIT_QUIET_DISK_GB gigabytes free (default 15; 0 = never look). One call of `df -k` a poll tells it, and the shell's own string
 #     commands read it. When df will not say, nothing is held and the log says so once.
@@ -21,19 +21,19 @@
 # the disk is what holds the job). The window is looked at first, then the swap, then the disk, and only then the lock: a job that waits
 # for the swap or the disk holds nothing.
 #
-#   bash release/runner/wait_quiet.sh            wait until the mini is quiet and free, then take the lock
+#   bash release/runner/wait_quiet.sh            wait until the Mac is quiet and free, then take the lock
 #   bash release/runner/wait_quiet.sh release    let the lock go (the last step of the job; it does nothing to another job's lock)
 #   bash release/runner/wait_quiet.sh status     say what stands; exit 3 when a job would have to wait, 0 when it would not
 #
-# For the tests (test_wait_quiet.sh) and for a machine that is not the mini; each is a plain number of seconds unless it says more:
-#   PAR_QUIET_FILE      the marker's path (as in quiet.py)
-#   PAR_QUIET_NOW       a stand-in clock, in seconds (as in quiet.py): when it is set nothing sleeps, the clock moves by the poll time
+# For the tests (test_wait_quiet.sh) and for a machine that is not the Mac mini; each is a plain number of seconds unless it says more:
+#   PAR_QUIET_FILE      the marker's path
+#   PAR_QUIET_NOW       a stand-in clock, in seconds: when it is set nothing sleeps, the clock moves by the poll time
 #   WAIT_QUIET_LOCK     the lock's path (default /private/tmp/cursio-ci.lock)
 #   WAIT_QUIET_POLL     20      WAIT_QUIET_LIMIT  5400      WAIT_QUIET_SAY  300      WAIT_QUIET_STALE  10800
 #   WAIT_QUIET_SWAP     75      a whole percent of the swap in use, over which (with the memory short) a job waits; 0 = never look
 #   WAIT_QUIET_FREE     50      a whole percent of the memory free, under which the memory is short; 100 = the swap alone decides
 #   WAIT_QUIET_DISK_GB  15      a whole number of gigabytes free on the volume, under which a job waits; 0 = the disk is never looked at
-#   WAIT_QUIET_DISK_PATH        the volume that `df -k` is asked about (default /System/Volumes/Data, the mini's Data volume)
+#   WAIT_QUIET_DISK_PATH        the volume that `df -k` is asked about (default /System/Volumes/Data, the Mac's Data volume)
 #   WAIT_QUIET_HOLDER   the pid that stands for this job; by default the Runner.Worker above this script, else `none`
 #
 # bash 3.2 (the one macOS ships) is enough: no arrays, no mapfile. The waiting loop starts almost no programs: the marker and the
@@ -50,12 +50,12 @@ LIMIT=${WAIT_QUIET_LIMIT:-5400}
 SAY=${WAIT_QUIET_SAY:-300}
 STALE=${WAIT_QUIET_STALE:-10800}
 SWAP_LIMIT=${WAIT_QUIET_SWAP:-75}
-SWAP_FREE=${WAIT_QUIET_FREE:-50} # swap.py's HIGH_FREE: the memory is short now when less than this percent of it is free
+SWAP_FREE=${WAIT_QUIET_FREE:-50} # the memory is short now when less than this percent of it is free
 DISK_GB=${WAIT_QUIET_DISK_GB:-15} # the free space (gigabytes of the Data volume) under which a job waits; the 2026-11-01 incident ended at 12 GB
 DISK_PATH=${WAIT_QUIET_DISK_PATH:-/System/Volumes/Data}
-MARKER_STALE=21600   # quiet.py: a marker older than six hours belongs to a round that died
-MARKER_FUTURE=3600   # quiet.py: one written more than an hour ahead of this clock is a clock gone wrong
-MARKER_PLAN=7200     # quiet.py: a marker that does not say when it is planned to end is planned for 120 minutes
+MARKER_STALE=21600   # a marker older than six hours belongs to a measurement that died
+MARKER_FUTURE=3600   # one written more than an hour ahead of this clock is a clock gone wrong
+MARKER_PLAN=7200     # a marker that does not say when it is planned to end is planned for 120 minutes
 NO_OWNER_AFTER=60    # a lock with no name on it after a minute was left by a job that died at the moment of making it
 
 say() { echo "wait_quiet: $*"; }
@@ -101,7 +101,7 @@ need_gb() {
 need_gb DISK_GB "$DISK_GB"
 DISK_GB=$GBS
 
-# The clock. A stand-in (PAR_QUIET_NOW) is read as quiet.py reads it, and one that is no number is ignored.
+# The clock. A stand-in (PAR_QUIET_NOW) is read as a number of seconds, and one that is no number is ignored.
 FAKE_NOW=${PAR_QUIET_NOW:-}
 FAKE_NOW=${FAKE_NOW%%.*}
 case "$FAKE_NOW" in
@@ -128,7 +128,7 @@ mtime() {
 # ---- the quiet window ------------------------------------------------------------------------------------------------------------
 
 # Sets JV to the value of a key of the JSON text $1: a string without its quotes, or a run of digits. Nothing when the key is not there
-# or its value is neither. The marker is one flat object that quiet.py wrote; this is all of JSON that it needs.
+# or its value is neither. The marker is one flat object that the measurement wrote; this is all of JSON that it needs.
 json_value() {
   local rest=${1#*\"$2\"}
   JV=""
@@ -170,7 +170,7 @@ window_at() {
   W_ON=1
 }
 
-# One sentence for the log, as quiet.py's `words` says it.
+# One sentence for the log.
 window_words() {
   local left=$((W_ENDS - $1)) plan
   if [ "$left" -ge 60 ]; then
@@ -178,7 +178,7 @@ window_words() {
   else
     plan="planned to end $(hhmm "$W_ENDS"), and that time has passed: the checks run long"
   fi
-  echo "the mini is in a quiet window: round $W_TAG's checks run there since $(hhmm "$W_SINCE") ($plan)"
+  echo "the Mac is in a quiet window: the measurement $W_TAG runs there since $(hhmm "$W_SINCE") ($plan)"
 }
 
 # ---- the swap --------------------------------------------------------------------------------------------------------------------
@@ -251,7 +251,7 @@ swap_holds() {
     return 1
   fi
   [ $((SW_USED * 100)) -gt $((SWAP_LIMIT * SW_TOTAL)) ] || return 1
-  SW_WHY="the mini's swap is $SW_PCT% used ($SW_USED of $SW_TOTAL MB, over $SWAP_LIMIT%)"
+  SW_WHY="the Mac's swap is $SW_PCT% used ($SW_USED of $SW_TOTAL MB, over $SWAP_LIMIT%)"
   if [ -n "$SW_FREE" ]; then
     [ "$SW_FREE" -lt "$SWAP_FREE" ] || return 1
     SW_WHY="$SW_WHY and its memory is short now: $SW_FREE% free (under $SWAP_FREE%)"
@@ -301,7 +301,7 @@ disk_holds() {
     return 1
   fi
   [ "$DK_KB" -lt $((DISK_GB * 1048576)) ] || return 1
-  DK_WHY="the mini's disk has only $((DK_TENTHS / 10)).$((DK_TENTHS % 10)) GB free on $DISK_PATH (a job waits under $DISK_GB GB)"
+  DK_WHY="the Mac's disk has only $((DK_TENTHS / 10)).$((DK_TENTHS % 10)) GB free on $DISK_PATH (a job waits under $DISK_GB GB)"
   return 0
 }
 
@@ -414,7 +414,7 @@ write_owner() {
 }
 
 # A stale lock goes by a rename (atomic) and then a delete. Two jobs that find the same lock stale at the same instant can in theory
-# both pass; that needs two runners on the mini, and there is one.
+# both pass; that needs two runners on the Mac, and there is one.
 break_lock() {
   local grave="$LOCK.stale.$$" why
   why=$(lock_words)
@@ -479,9 +479,9 @@ wait_for_the_mini() {
       why=disk
     elif take_lock; then
       if [ "$at" -gt "$started" ]; then
-        say "the mini is quiet and free: going on after $(((at - started) / 60)) min $(((at - started) % 60)) s"
+        say "the Mac is quiet and free: going on after $(((at - started) / 60)) min $(((at - started) % 60)) s"
       else
-        say "the mini is quiet and free: going on"
+        say "the Mac is quiet and free: going on"
       fi
       return 0
     else

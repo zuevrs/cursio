@@ -1,13 +1,13 @@
 # The e2e scripts on the Windows PC
 
-The scripts of the e2e suite (`.par/e2e/*.sh`) drive the offscreen build through `CURSIO_SCRIPT` (see `docs/scripts.md`). This is the list of
+The scripts of the e2e suite (a folder of `*.sh` files that is not in this repository) drive the offscreen build through `CURSIO_SCRIPT` (see `docs/scripts.md`). This is the list of
 what in them is POSIX shell, and so what a Windows PC will not run as it is.
 
 ## The state of the list
 
-**Not made: the scripts are not on the PC.** The fix181 worker looked in the whole checkout and in `C:\cp` for the fifteen named in its task
+**Not made: the scripts are not on the PC.** The fix181 pack looked in the whole checkout and in `C:\cp` for the fifteen named in its task
 (`bars_gui`, `settings_gui`, `goto_gui`, `tabs2_gui`, `panes_move_gui`, `overview_gui`, `welcome_folders_gui`, `files_gui`, `termkeys_gui`,
-`termfonts_gui`, `termsel_gui`, `acp1`, `rail_acp_gui`, `railstatus_gui`, `worktree_gui`) and found none: `.par/e2e` is in none of the 19 refs of the
+`termfonts_gui`, `termsel_gui`, `acp1`, `rail_acp_gui`, `railstatus_gui`, `worktree_gui`) and found none: the suite's folder is in none of the 19 refs of the
 repository on the PC, and no file of that name is under `C:\cp`. Nothing here says what is in them, because nobody here has read them; a list made from the names would be a guess.
 
 What is here is what makes the list quick when they are:
@@ -16,7 +16,7 @@ What is here is what makes the list quick when they are:
 - `scan_scripts.py`, which finds the lines of those kinds in the scripts it is given (text only, nothing is run) and prints the table;
 - `test_scan_scripts.py`, 12 cases of the scanner on made-up scripts.
 
-**The one thing to do:** copy `.par/e2e/*.sh` (at least the fifteen) to the PC, say to `C:\cp\e2e\`, then
+**The one thing to do:** copy the suite's `*.sh` scripts (at least the fifteen) to the PC, say to `C:\cp\e2e\`, then
 
 ```sh
 python3 release/windows/scan_scripts.py /c/cp/e2e/bars_gui.sh /c/cp/e2e/settings_gui.sh ... > /c/cp/e2e-table.md

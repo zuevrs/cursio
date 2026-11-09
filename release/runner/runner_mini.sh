@@ -1,6 +1,6 @@
 #!/bin/bash
 # runner_mini.sh: puts the GitHub Actions runner on the Mac mini, and watches, stops and removes it (release/RUNNER.md says what the
-# runner is and what it can reach). It runs ON the mini, also over ssh, and needs nothing but curl, shasum, tar and launchctl. The
+# runner is and what it can reach). It runs ON the Mac mini, also over ssh, and needs nothing but curl, shasum, tar and launchctl. The
 # registration token is read from STANDARD INPUT only: never an argument, never a file, never printed. `bash runner_mini.sh help`.
 #
 # The version of the runner and the sum of its download are pinned here. A download whose sum differs is never unpacked.

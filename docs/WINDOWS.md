@@ -36,7 +36,7 @@ The third number counts the tests that Windows ignores, each with its reason in 
 - a check that failed with no counted error (a build script, a dependency) is a failure of its own and is never read as 0;
 - an error in the test code is a red job whatever the third number says: it is held at 0.
 
-The file ends at `0 0 0`, and from then on any error for Windows is a red job and no test is ignored there. CI runs this on every push (`.github/workflows/windows.yml`). `release/windows/GATE.md` says how the merge gate and the round are to run it, and which repository variables change what the CI job does.
+The file ends at `0 0 0`, and from then on any error for Windows is a red job and no test is ignored there. CI runs this on every push (`.github/workflows/windows.yml`). `release/windows/GATE.md` says how to run it by hand and how its numbers are lowered, and which repository variables change what the CI job does.
 
 ## The rules for new code
 

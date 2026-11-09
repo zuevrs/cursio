@@ -1,8 +1,8 @@
 # The small Windows PC
 
 One real Windows 11 PC is where the Windows work is tried for real: the compile check on the Mac (`release/windows/check.sh`,
-see [WINDOWS.md](WINDOWS.md)) says what does not build, and only a Windows machine can say what does not run. A worker or the
-orchestrator reaches it over ssh, builds there, runs the tests there, and later the CI job `windows` can run on it as a self-hosted
+see [WINDOWS.md](WINDOWS.md)) says what does not build, and only a Windows machine can say what does not run. A person or a
+script reaches it over ssh, builds there, runs the tests there, and later the CI job `windows` can run on it as a self-hosted
 runner. This page is what to do once, by hand, to make the PC ready. The script that does most of it is
 `release/windows/setup_pc.ps1`.
 
@@ -80,4 +80,4 @@ the file is a secret, and it never prints an environment or a key.
 ## After it
 
 The first thing to do from the Mac is `ssh YOURNAME@THE-PC "git --version; rustc --version; py -3 --version"`. If all three answer,
-the PC can build. The numbers a worker should expect from the check on the Mac are in [WINDOWS.md](WINDOWS.md).
+the PC can build. The numbers to expect from the check on the Mac are in [WINDOWS.md](WINDOWS.md).
