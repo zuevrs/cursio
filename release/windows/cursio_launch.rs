@@ -180,4 +180,13 @@ mod tests {
         let manifest = String::from_utf8(held(24, "manifest")).expect("a manifest is text");
         assert!(manifest.contains("PerMonitorV2") && manifest.contains("longPathAware"), "{manifest}");
     }
+
+    /// Of the window subsystem in the file, and not only in the source: Windows reads that field when it starts a program, and makes no console for one that says
+    /// so, which is what a double-click on this program is there for. The test build is linked as the program is, with the same mark at the top of the source.
+    #[cfg(windows)]
+    #[test]
+    fn this_program_says_in_its_file_that_it_is_of_the_window_subsystem_so_windows_makes_no_console_for_it() {
+        let exe = std::env::current_exe().expect("this program");
+        assert_eq!(pe::Pe::open(&exe).subsystem(), pe::WINDOWS_GUI, "{} is not of the window subsystem", exe.display());
+    }
 }

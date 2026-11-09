@@ -1,6 +1,6 @@
 //! A reader of the resources of a program of Windows, from the bytes of its file (no call of Windows: the headers and the tree of resources, read by
-//! hand), for the tests that look at what `build.rs` put into the program they run in: its icon, its version block and its manifest. The program
-//! is the test build of this package, which is linked as `cursio.exe` is. It reads bytes and calls nothing of Windows, so it is built on every system;
+//! hand), for the tests that look at what `build.rs` put into the program they run in: its icon, its version block and its manifest, and the subsystem
+//! that it says it is of. The program is the test build of this package, which is linked as `cursio.exe` is. It reads bytes and calls nothing of Windows, so it is built on every system;
 //! what a Mac cannot use of it (a program that is a PE file) is used by tests of Windows only.
 
 #![allow(dead_code)]
@@ -22,8 +22,15 @@ struct Entry {
     target: usize,
 }
 
+/// The subsystems that a program can say it is of (`IMAGE_SUBSYSTEM_*` in `winnt.h`): a program of the window subsystem gets no console from Windows, and one of the
+/// console subsystem gets one when it is started apart from a terminal.
+pub const WINDOWS_GUI: u16 = 2;
+pub const WINDOWS_CUI: u16 = 3;
+
 /// A program of Windows, as the file holds it.
 pub struct Pe {
+    /// The subsystem that the optional header names.
+    subsystem: u16,
     data: Vec<u8>,
     /// For each section: its address in memory, its size there, where it begins in the file, and its size there.
     sections: Vec<(u32, u32, u32, u32)>,
@@ -34,13 +41,15 @@ pub struct Pe {
 impl Pe {
     pub fn open(path: &Path) -> Pe {
         let data = std::fs::read(path).unwrap_or_else(|why| panic!("cannot read {}: {why}", path.display()));
-        let mut pe = Pe { data, sections: Vec::new(), tree: None };
+        let mut pe = Pe { subsystem: 0, data, sections: Vec::new(), tree: None };
         assert_eq!(&pe.data[..2], b"MZ", "{} is no program of Windows", path.display());
         let header = pe.u32_at(0x3c) as usize;
         assert_eq!(&pe.data[header..header + 4], b"PE\0\0", "{} has no PE header", path.display());
         let count = pe.u16_at(header + 6) as usize;
         let optional_size = pe.u16_at(header + 20) as usize;
         let optional = header + 24;
+        // The field is at the same place in the optional header of a 32-bit and of a 64-bit program.
+        pe.subsystem = pe.u16_at(optional + 68);
         let directories = match pe.u16_at(optional) {
             0x20b => optional + 112,
             0x10b => optional + 96,
@@ -57,6 +66,11 @@ impl Pe {
             pe.tree = pe.offset_of(resources);
         }
         pe
+    }
+
+    /// The subsystem that the program says it is of: `WINDOWS_GUI` or `WINDOWS_CUI`.
+    pub fn subsystem(&self) -> u16 {
+        self.subsystem
     }
 
     fn u16_at(&self, at: usize) -> u16 {
