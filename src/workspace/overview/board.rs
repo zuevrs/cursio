@@ -1232,6 +1232,32 @@ impl Workspace {
     pub(super) fn board_new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_new_task(window, cx);
     }
+
+    /// Whether the blue button of the Board's header makes a Task: the tab in front is in a git repository on this Mac, which is what a Task
+    /// (a Worktree with an agent in it) is made of. In a folder that is no repository, in no project, or in a window of another computer
+    /// a Task is not what a person who presses it can have, and it makes what a new tab is.
+    pub(super) fn board_makes_a_task(&self) -> bool {
+        self.machine.is_none() && self.card_in_repository(self.active)
+    }
+
+    /// The word on that button: `New task` where it makes a Task, else what the New Tab key opens (`New Thread`, or `New Terminal` where the
+    /// settings say that a new tab is one). A window that a script drives has no such setting and a new tab there is a shell, but the word
+    /// stays `New Thread`: it is the word of a person's window, and the one the pictures show.
+    pub(super) fn board_new_word(&self) -> &'static str {
+        if self.board_makes_a_task() {
+            "New task"
+        } else if self.config.new_tab == Some(crate::config::NewTabOpens::Terminal) {
+            "New Terminal"
+        } else {
+            "New Thread"
+        }
+    }
+
+    /// What the blue button does where it makes no Task: what the New Tab key does (`open_new_tab`). The tab that opens is in front, so the
+    /// Board goes by itself, as it goes for the key.
+    pub(super) fn board_new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_new_tab(window, cx);
+    }
 }
 
 #[cfg(test)]

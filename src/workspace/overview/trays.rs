@@ -1132,17 +1132,24 @@ impl Workspace {
             .child(probe::named(nothing, move || format!("overview-nothing-{slug}")))
     }
 
-    /// The line over the trays: "New task", what waits for the person in a few words, and how the tabs are told, in a window `width` wide.
+    /// The line over the trays: the blue button (`New task` in a repository, `New Thread` elsewhere: `board_new_word`), what waits for the
+    /// person in a few words, and how the tabs are told, in a window `width` wide.
     /// What waits is said in the first of its forms that the room between the button and the switch is wide enough for, and it is not said
     /// where that room is not wide enough for the last of them (`Alerts::forms`, `fit::Forms`): a hint that is cut to "Nothing waits for..."
     /// says less than none.
     pub(super) fn inbox_header(&self, width: f32, agents: &[rail::Agent], modes: Div, inbox: &Inbox, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let forms = self.board_alerts(agents, cx).forms();
-        let new_task = widgets::button("overview-new-task", "New task", widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-            cx.stop_propagation();
-            this.board_new_task(window, cx);
-        }));
+        let makes_a_task = self.board_makes_a_task();
+        let new_task =
+            widgets::button("overview-new-task", self.board_new_word(), widgets::Kind::Primary, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                if makes_a_task {
+                    this.board_new_task(window, cx);
+                } else {
+                    this.board_new_tab(window, cx);
+                }
+            }));
         let hint = div().flex_1().min_w_0().flex().items_center().child(fit::Forms::new(&forms, 12.5, gpui_kit::FontWeight::NORMAL, theme.text_dim, inbox.hint.clone()));
         head_line(
             width,
