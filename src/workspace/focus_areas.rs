@@ -14,7 +14,8 @@
 //! The list of the tabs keeps ONE stop of the Tab key, the row of the tab in front (it had it before F6); the arrow keys move a PICK over the
 //! rows from there (`Areas::pick`), drawn as the same ring on the row, and Return opens the tab that is picked and takes the keyboard into its
 //! pane, Escape gives the keyboard back to the pane. The walk goes on from the last tab into the rows of the list's last group, `Earlier`
-//! (`Areas::earlier`): Return on its word opens or closes it, on a session goes back to it, on `All sessions` opens the one search.
+//! (`Areas::earlier`): Return on its word opens or closes it, on a session goes back to it, on `All sessions` opens the Sessions panel (and, with the panel open,
+//! puts the keyboard in its filter). With the panel open the group lists no session: its rows are the word, `All sessions` and `Archived (N)`.
 
 use super::*;
 use crate::design;

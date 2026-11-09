@@ -200,16 +200,24 @@ fn a_right_press_on_a_session_has_the_panels_menu_for_that_session(cx: &mut Test
     assert!(described(cx, &view).contains("earlier 0: Claude Code | Session menu 2"), "and it is the first of the group: {}", described(cx, &view));
 }
 
+/// Mended to the new fact by `design26_sessions_door` s1 (A682; it was `all_sessions_opens_the_one_search_in_its_sessions_mode`): `All sessions` is the door to the
+/// Sessions panel, it no longer opens the one search (⇧⌘S is that), and a press on it again, with the panel open, puts the keyboard in the panel's filter.
 #[gpui_kit::test]
-fn all_sessions_opens_the_one_search_in_its_sessions_mode(cx: &mut TestAppContext) {
+fn all_sessions_opens_the_sessions_panel_and_a_press_on_it_again_puts_the_keyboard_in_its_filter(cx: &mut TestAppContext) {
     let (_guard, handle, view) = column(cx, 240.0, true, sessions_of("all", 8));
     settle(cx, handle);
-    assert!(cx.update(|cx| view.read(cx).palette.is_none()));
+    assert!(cx.update(|cx| view.read(cx).palette.is_none() && !view.read(cx).files.sessions.open));
     click(cx, handle, "side-earlier-", "side-earlier-all");
-    let found = cx.update(|cx| {
-        view.read(cx).palette.as_ref().map(|palette| (palette.read(cx).is_one(), palette.read(cx).narrowed() == crate::palette::goto::Narrow::Agents))
-    });
-    assert_eq!(found, Some((true, true)), "the one search is open and narrowed to the agents and their sessions");
+    settle(cx, handle);
+    let first = cx.update(|cx| (view.read(cx).palette.is_some(), view.read(cx).files.sessions.open));
+    assert_eq!(first, (false, true), "the door opens the Sessions panel and not the one search");
+    let in_filter = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| view.read(cx).files.card.filter.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))).expect("the window is open")
+    };
+    assert!(!in_filter(cx), "one press opens the panel and leaves the keyboard where it was");
+    click(cx, handle, "side-earlier-", "side-earlier-all");
+    settle(cx, handle);
+    assert!(in_filter(cx), "a press on it again, with the panel open, puts the keyboard in the panel's filter");
 }
 
 #[gpui_kit::test]
@@ -315,7 +323,7 @@ fn the_keys_walk_from_the_last_tab_into_the_group_and_return_opens_it_and_goes_b
 }
 
 #[gpui_kit::test]
-fn return_on_all_sessions_opens_the_search_and_escape_gives_the_keyboard_back_without_doing_anything(cx: &mut TestAppContext) {
+fn return_on_all_sessions_opens_the_panel_and_escape_gives_the_keyboard_back_without_doing_anything(cx: &mut TestAppContext) {
     let (_guard, handle, view) = column(cx, 240.0, true, sessions_of("esc", 8));
     settle(cx, handle);
     to_the_list(cx, handle, &view);
@@ -328,7 +336,8 @@ fn return_on_all_sessions_opens_the_search_and_escape_gives_the_keyboard_back_wi
     to_the_list(cx, handle, &view);
     press(cx, handle, "end");
     press(cx, handle, "enter");
-    assert!(cx.update(|cx| view.read(cx).palette.is_some()), "Return on `All sessions` opens the one search");
+    // Mended to the new fact by `design26_sessions_door` s1: `All sessions` opens the Sessions panel, no longer the one search.
+    assert!(cx.update(|cx| view.read(cx).palette.is_none() && view.read(cx).files.sessions.open), "Return on `All sessions` opens the Sessions panel");
 }
 
 #[gpui_kit::test]
@@ -352,7 +361,18 @@ fn a_session_that_a_pane_is_in_is_no_earlier_row_until_the_pane_has_ended(cx: &m
     let list = sessions_of("held", 3);
     let (_guard, handle, view) = column_and_panel(cx, 240.0, true, true, list.clone());
     settle(cx, handle);
-    let says = |cx: &mut TestAppContext| (described(cx, &view), panel_says(cx, &view));
+    // Mended by `design26_sessions_door` s1 (A682): the group lists its sessions only while the panel is shut, so it is read with the panel put away and the panel with
+    // it open (the two used to be read together, side by side).
+    let panel_open = |cx: &mut TestAppContext, open: bool| {
+        cx.update(|cx| view.update(cx, |ws, cx| { ws.files.sessions.open = open; cx.notify(); }));
+        settle(cx, handle);
+    };
+    let says = |cx: &mut TestAppContext| {
+        panel_open(cx, false);
+        let column = described(cx, &view);
+        panel_open(cx, true);
+        (column, panel_says(cx, &view))
+    };
     let (column, panel) = says(cx);
     assert!(column.contains("earlier: open | 3 sessions"), "{column}");
     assert!(column.contains("Session held 1") && panel.contains("Session held 1"), "{column}{panel}");
@@ -384,6 +404,28 @@ fn a_session_that_a_pane_is_in_is_no_earlier_row_until_the_pane_has_ended(cx: &m
     let (column, panel) = says(cx);
     assert!(column.contains("earlier: open | 3 sessions") && column.contains("Session held 1"), "{column}");
     assert!(panel.contains("sessions listed: 3 ") && panel.contains("Session held 1"), "{panel}");
+}
+
+/// `design26_sessions_door` s1 (his A668 and A682, shot10: the group and the Sessions panel listed the same five sessions side by side): the group is the
+/// panel's DOOR, not a copy of it. With the panel open the sessions are in the panel and a session is never drawn twice on the screen, so the open group keeps
+/// its word (with how many there are), `All sessions` and `Archived (N)`, and no session row.
+#[gpui_kit::test]
+fn with_the_panel_open_the_open_group_lists_no_session_and_its_word_says_how_many_there_are(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = column_and_panel(cx, 240.0, true, true, sessions_of("door", 8));
+    settle(cx, handle);
+    assert_eq!(rows(cx, handle), ["side-earlier-all", "side-earlier-head"], "no session row in the group while the panel lists them");
+    let at = spots(cx, handle, "");
+    assert_eq!(at.keys().filter(|name| name.starts_with("session-earlier-")).count(), 8, "the panel lists all eight, once");
+    assert!(at.contains_key("side-earlier-count"), "the word says how many there are: {:?}", at.keys().filter(|name| name.starts_with("side-earlier")).collect::<Vec<_>>());
+    let text = described(cx, &view);
+    assert!(text.contains("earlier: open | 8 sessions | 2 rows"), "the word and `All sessions`: {text}");
+    assert!(!text.contains("earlier 0:"), "and the report lists no session of the group: {text}");
+
+    // The panel is put away: the group lists its five again, and the count is not drawn (the rows say it).
+    cx.update(|cx| view.update(cx, |ws, cx| { ws.files.sessions.open = false; cx.notify(); }));
+    settle(cx, handle);
+    assert_eq!(rows(cx, handle).len(), 1 + 5 + 1, "the word, five sessions and `All sessions`: {:?}", rows(cx, handle));
+    assert!(!spots(cx, handle, "side-earlier-").contains_key("side-earlier-count"), "no count while the sessions are listed under the word");
 }
 
 /// The age that a session of the group says is read on the clock that the Sessions panel's rows read (`sessions::wall_now`), which a scripted run freezes, and
