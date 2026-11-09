@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::chat::How;
+use crate::testkit::chords;
 
 pub(super) fn answered(text: &str) -> Vec<Event> {
     vec![
@@ -32,7 +33,7 @@ pub(super) fn selected_and_copied(cx: &mut TestAppContext, markdown: &str) -> (S
         assert!(boxes.contains_key("chat-selection-menu"), "the drag brings the bar: {:?}", boxes.keys().collect::<Vec<_>>());
         let held = view.read(cx).picked.as_ref().map(|picked| picked.text.clone()).expect("the bar holds the words that were selected");
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string()));
-        window.press("cmd-c", cx);
+        window.press(&chords::secondary("c"), cx);
         let copied = cx.read_from_clipboard().and_then(|item| item.text()).expect("something was copied");
         (held, copied)
     })

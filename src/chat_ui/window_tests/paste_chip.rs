@@ -8,6 +8,7 @@
 use super::*;
 use crate::chat::Input;
 use crate::chat_ui::paste_chip::{HINT, tip_in_field};
+use crate::testkit::chords;
 
 /// The smallest picture there is: a 1 x 1 PNG.
 const TINY_PNG: [u8; 67] = [
@@ -38,11 +39,11 @@ fn kept_names(view: &Entity<ChatView>, cx: &App) -> Vec<String> {
     view.read(cx).files.iter().map(|file| Path::new(&file.path).file_name().unwrap().to_string_lossy().into_owned()).collect()
 }
 
-/// The keyboard is in the field, `text` is on the clipboard and Command and V are pressed.
+/// The keyboard is in the field, `text` is on the clipboard and the system's paste (Command and V on a Mac) is pressed.
 fn paste(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, text: &str) {
     view.update(cx, |view, cx| window.focus(&view.focus, cx));
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-    window.press("cmd-v", cx);
+    window.press(&chords::secondary("v"), cx);
 }
 
 /// The names of what is drawn that begin with `prefix`, without it.
@@ -153,6 +154,8 @@ fn command_shift_v_pastes_the_words_as_they_are_and_the_next_command_v_is_a_chip
         crate::app::bind_keys(cx);
         view.update(cx, |view, cx| window.focus(&view.focus, cx));
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        // The paste as text is one chord that the field binds the same on every system (`field_keys` in `app.rs`), so it is not the system's secondary
+        // and stays what the app binds; the plain paste after it is the system's.
         window.press("cmd-shift-v", cx);
     })
     .unwrap();
@@ -162,7 +165,7 @@ fn command_shift_v_pastes_the_words_as_they_are_and_the_next_command_v_is_a_chip
         assert!(view.read(cx).files.is_empty(), "and no chip");
         // The key that asked for text asked once: the next paste is the plain one.
         view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("", window, cx)));
-        window.press("cmd-v", cx);
+        window.press(&chords::secondary("v"), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -191,7 +194,7 @@ fn the_key_for_text_leaves_nothing_behind_where_no_field_of_the_thread_took_the_
         assert!(!crate::chat_ui::paste_chip::taken_as_text(), "the key asked for one paste and it is over: nothing waits for the next");
         assert!(view.read(cx).files.is_empty() && view.read(cx).draft(cx).is_empty(), "no field took it");
         view.update(cx, |view, cx| window.focus(&view.focus, cx));
-        window.press("cmd-v", cx);
+        window.press(&chords::secondary("v"), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -269,7 +272,9 @@ fn the_x_of_a_chip_takes_away_that_chip_and_none_other_and_the_names_follow_the_
     .unwrap();
     settle_clocks(cx);
     cx.update_window(handle, |_, window, cx| {
-        let _ = frames_of(window, cx);
+        // The x is where the frame after the pointer came has the chip: on Windows that frame is not the first one (the field is 24 points taller and the
+        // chips stand 13 higher), so the first frame's x is on the body of the chip.
+        let at = x_of(&frames_of(window, cx), "chat-file-2");
         move_to(window, cx, at);
     })
     .unwrap();
@@ -433,7 +438,7 @@ fn a_paste_of_twenty_megabytes_is_a_chip_that_never_goes_through_the_field_and_c
         // The cost of the paste and of the frames is the work of this thread, which is its CPU clock and not the wall's: a load of 100 gives
         // a thread a tenth of a core, and a press that costs 0.1 s of work then takes more than a second of the wall's time.
         let started = crate::testkit::mutate::thread_cpu_time();
-        window.press("cmd-v", cx);
+        window.press(&chords::secondary("v"), cx);
         let paste_took = crate::testkit::mutate::thread_cpu_time().saturating_sub(started);
         view.read(cx).files.iter().for_each(|file| made.add(&file.path));
         assert_eq!(view.read(cx).files.len(), 1, "a chip");
@@ -477,7 +482,7 @@ fn the_box_that_edits_a_message_takes_a_long_paste_as_a_chip_only_where_it_holds
         click_named(window, cx, "msg-box-3");
         let ix = the_edit_of(&view, cx).expect("open").0;
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        window.press("cmd-v", cx);
+        window.press(&chords::secondary("v"), cx);
         assert_eq!(the_edit_of(&view, cx).unwrap().1, format!("words only{text}"), "no chip in a box that holds none: the words go in");
         assert!(view.read(cx).editing.as_ref().unwrap().files.is_empty());
         assert_eq!(ix, 3);
@@ -486,7 +491,7 @@ fn the_box_that_edits_a_message_takes_a_long_paste_as_a_chip_only_where_it_holds
         let _ = frames_of(window, cx);
         click_named(window, cx, "msg-box-0");
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        window.press("cmd-v", cx);
+        window.press(&chords::secondary("v"), cx);
         let edit = view.read(cx).editing.as_ref().unwrap();
         assert_eq!(edit.field.read(cx).value().to_string(), "with a file", "the words of the box are as they were");
         assert_eq!(edit.files.len(), 2);

@@ -17,6 +17,9 @@ pub mod scale;
 pub mod wall;
 pub mod slack;
 pub mod home;
+/// The chord that a window test presses for a shortcut (`secondary`: Command on a Mac, Control elsewhere).
+#[cfg(feature = "gui")]
+pub mod chords;
 
 pub use slack::{slack, slack_below, slack_for};
 

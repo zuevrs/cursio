@@ -7,6 +7,7 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
+use crate::testkit::chords;
 use crate::theme::custom::{self, OwnList, delete};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, WindowOptions};
@@ -137,8 +138,10 @@ fn command_backspace_on_a_custom_look_asks_once_and_the_file_goes_to_the_bin_and
     assert_eq!(worn(cx, &view), id);
     open_picker(cx, handle, &view);
     press(cx, handle, "m i d n i g h t");
-    // Typed words keep the field's own ⌘⌫: it clears them and deletes nothing, and the picker is still the picker.
-    press(cx, handle, "cmd-backspace");
+    // Typed words keep the field's own ⌘⌫: it clears them and deletes nothing, and the picker is still the picker. The field's is the kit's (the system's
+    // chord: Control and Backspace deletes the word before the caret where Control is the main modifier); the picker's own, below, is bound to the Command
+    // key itself on every system (`palette.rs`), so it is pressed as that.
+    press(cx, handle, &chords::secondary("backspace"));
     assert!(in_folder(&dir, "test-del-midnight.toml"), "a ⌘⌫ with words typed deletes no look");
     assert!(words(cx, &view).contains("palette: themes"), "{}", words(cx, &view));
     // Nothing typed, the look of the folder lit (the field's clear put the first row under the keys; one Up wraps to the last, where the looks of the
@@ -367,7 +370,7 @@ fn a_look_of_the_folder_of_looks_wears_the_mark_yours_in_the_picker_and_a_look_o
     let drawn = crate::probe::all();
     assert!(drawn.contains("theme-yours-test-del-midnight"), "the mark is on the row of the look of the folder:\n{drawn}");
     assert!(drawn.contains("theme-delete-test-del-midnight"), "and the bin is beside it, as it was:\n{drawn}");
-    press(cx, handle, "cmd-backspace");
+    press(cx, handle, &chords::secondary("backspace"));
     press(cx, handle, "n o r d");
     draw(cx, handle);
     let drawn = crate::probe::all();

@@ -5,6 +5,7 @@
 //! it, which file is a picture and which words name one, are `tests/paste_file_rules.rs`.
 
 use super::*;
+use crate::testkit::chords;
 
 /// What the person sees of a path in the list of attachments.
 fn text_of(path: &Path) -> String {
@@ -33,11 +34,11 @@ fn copied(paths: &[&Path]) -> ClipboardItem {
     }
 }
 
-/// The keyboard is in the field, `item` is on the clipboard and Command and V are pressed.
+/// The keyboard is in the field, `item` is on the clipboard and the system's paste (Command and V on a Mac) is pressed.
 fn paste_item(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, item: ClipboardItem) {
     view.update(cx, |view, cx| window.focus(&view.focus, cx));
     cx.write_to_clipboard(item);
-    window.press("cmd-v", cx);
+    window.press(&chords::secondary("v"), cx);
 }
 
 #[gpui_kit::test]
@@ -69,7 +70,7 @@ fn a_picture_with_its_own_path_as_words_is_a_chip_and_the_path_is_not_pasted(cx:
         assert_eq!(view.read(cx).attached(), [text_of(&beside)], "the file that the words name is the picture");
         assert_eq!(view.read(cx).draft(cx), "", "and the words are not in the field");
         // The words alone are the same, and so is the address of the file, with the escapes that an address has.
-        let address = format!("file://{}", text_of(&alone).replace(' ', "%20"));
+        let address = crate::testkit::file_address(&alone).replace(' ', "%20");
         paste_item(window, cx, &view, ClipboardItem::new_string(address));
         assert_eq!(view.read(cx).attached(), [text_of(&beside), text_of(&alone)]);
         assert_eq!(view.read(cx).draft(cx), "");
