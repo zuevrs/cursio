@@ -142,7 +142,17 @@ That writes `cursio-VERSION-windows-x64-setup.exe`, unsigned. It has not been bu
 
 What stays, for a person who double-clicks `cursio.cmd` itself, is the console that Windows makes for a batch file: the launcher's own, there for a moment and gone when the launcher ends. That is why the zip and the installer name the stub and not the launcher.
 
-Tried on a Windows 11 PC whose default terminal is Windows Terminal, one start at a time in a throwaway home, counting the console windows that were not there before, 5 seconds after the start (something else on that PC opened a pair of terminal windows every 17 seconds, so each start waited for a pair to go and began in the quiet after it): the launcher started as a double-click does, 0; `cursio.exe` started by `Start-Process` as Explorer does, 0; `cursio.exe` typed into a PowerShell that stays, 1 (that terminal's own). In the first two the window was not minimised and `CloseMainWindow()` left `ended as it should` as the last line of `window.log`. The launcher of the version before, with the same program, left 1.
+Tried on a Windows 11 PC whose default terminal is Windows Terminal, in a throwaway home, one Cursio at a time, from a zip unpacked the way the installer lays it out. A sampler asked Windows every 10 ms, from the call that starts the program to 600 ms after it, for visible windows of class `ConsoleWindowClass` or `CASCADIA_HOSTING_WINDOW_CLASS` that were not there before. It counts them and reads no title. A window that Windows Terminal opens for a console belongs to `WindowsTerminal` and not to the program that asked for it, so every new one counts, whoever owns it. Something else on that PC opens a pair of terminal windows about every 17 seconds, so each start waited for such a pair to come and go and began in the quiet after it, and the "nothing" starts (the same sample with nothing started) saw none. Three starts of each, and four of nothing:
+
+| started as | starts that showed a console window | first one seen | stood, at least |
+|---|---|---|---|
+| nothing | 0 of 4 | | |
+| `cursio.cmd` with no words, by `Start-Process` (what a double-click on it does) | 3 of 3 | 410 to 510 ms | 90 to 190 ms |
+| `cursio.cmd` with no words, typed into a console that stays (`cmd.exe /c`, no console of its own) | 3 of 3 | 160 to 190 ms | 130 ms |
+| `cursio.exe` by `Start-Process` (what Explorer does with the program) | 3 of 3 | 290 to 430 ms | 170 to 280 ms |
+| `cursio-launch.exe` by `Start-Process` (what a double-click on it and the shortcut do) | 0 of 3 | | |
+
+The times are from the start of the sample, and a window that was still there when the 600 ms ended is counted as standing until then, so the last column is a floor. In the typed row the window was a `ConsoleWindowClass` of the program itself, minimised: what `start "" /min` makes. In every start the window of the app came up, not minimised, and `CloseMainWindow()` left `ended as it should` as the last line of `window.log`. Only the stub showed nothing.
 
 
 ### The launcher and the console
