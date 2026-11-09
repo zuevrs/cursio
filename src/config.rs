@@ -1597,7 +1597,7 @@ pub enum TabsLayout {
 /// (`build147`, the look that stands when the file says nothing) a raised card: a gradient ground, a faint sheen at the top, a hairline
 /// rim and, in front, a hand's breadth of lift; a tab of several panes is a stack of such cards (`mark::stack`). A mark that a person
 /// chose in the mark menu (a colour or a picture) is a coloured disc, or a coloured card in the `tile` look, whichever is on: it was
-/// chosen to be seen.
+/// chosen to be seen. Settings shows the `tile` look as `Cards`, so a file may say `cards` too; the word that is written stays `tile`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentIcons {
@@ -1606,6 +1606,7 @@ pub enum AgentIcons {
     #[serde(alias = "color")]
     Colour,
     #[default]
+    #[serde(alias = "cards")]
     Tile,
 }
 
@@ -7552,6 +7553,8 @@ mod tests {
             ("colour", AgentIcons::Colour),
             ("color", AgentIcons::Colour),
             ("tile", AgentIcons::Tile),
+            // The row of Settings calls this look `Cards`: a person who types what the row says gets it.
+            ("cards", AgentIcons::Tile),
         ] {
             assert_eq!(Config::parse(&format!("agent_icons = \"{word}\"")).unwrap().agent_icons, icons, "{word}");
             assert_eq!(Config::parse(&format!("agent_icons = \"{}\"", icons.word())).unwrap().agent_icons, icons, "{word}");
