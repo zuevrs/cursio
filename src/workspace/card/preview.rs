@@ -1345,7 +1345,7 @@ impl Workspace {
             Shown::Binary => card(
                 assets::FILE,
                 name.clone(),
-                format!("Not text \u{b7} {}. Open it in an editor, or show it in Finder.", size_said(preview.size)),
+                format!("Not text \u{b7} {}. {}", size_said(preview.size), crate::os_words::file_words("Open it in an editor, or show it in Finder.")),
             ),
             Shown::Image if local => div()
                 .flex_1()

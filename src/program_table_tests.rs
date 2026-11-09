@@ -61,7 +61,7 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/control/open.rs", 1, "root", "`open_app` runs `/usr/bin/open -a` on the Cursio.app that this copy of `cursio` stands in, when a bare `cursio` or `cursio .` finds no window open"),
     ("src/disk.rs", 1, "git", "`ask_git` runs `disk::git()`, the git that was found, with the arguments that its callers give"),
     ("src/editor.rs", 1, "editor", "`spawn` runs the launcher that `editor::detect` found, in the editor's app or in a PATH folder named from the root"),
-    ("src/files.rs", 1, "root", "`open` runs `/usr/bin/open` to open a file or show it in the Finder"),
+    ("src/files.rs", 2, "root", "`start` runs `/usr/bin/open` to open a file or show it in the Finder, and on Windows Explorer by the whole path that `explorer_program` makes from `SystemRoot`, to show a file selected or open a folder"),
     ("src/firstrun.rs", 1, "find", "`run_within` runs an agent's program that `agents::find` found, for its version and whether it is signed in"),
     ("src/forward.rs", 1, "remote", "`supervise` runs the `remote::program()` that its callers pass, to forward a port over ssh"),
     ("src/gitops.rs", 1, "git+gh", "`run_once` runs the program that its caller gives: `disk::git()` for git, `gh::program()` for the GitHub CLI"),

@@ -728,10 +728,10 @@ impl Workspace {
             items.extend(door_item);
         } else if dir {
             items.push(item("Open a tab here", "tab", FilesDo::Tab));
-            items.push(item("Show in Finder", "show", FilesDo::Show));
+            items.push(item(crate::os_words::file_words("Show in Finder"), "show", FilesDo::Show));
             items.extend(door_item);
         } else {
-            items.push(item("Show in Finder", "show", FilesDo::Show));
+            items.push(item(crate::os_words::file_words("Show in Finder"), "show", FilesDo::Show));
             items.push(item("Open", "open", FilesDo::Open));
             items.extend(door_item);
             for editor in files::editors() {
