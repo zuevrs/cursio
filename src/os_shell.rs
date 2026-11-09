@@ -7,6 +7,10 @@
 
 use std::path::{Path, PathBuf};
 
+// What a person calls the program that a pane runs, and the title that a console gives it before it has said one: only Windows has that title.
+#[cfg(any(windows, test))]
+pub(crate) mod profile;
+
 /// How the line of a shell is written and handed over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Dialect {

@@ -2687,7 +2687,9 @@ impl Terminal {
 
     /// What to call this terminal: what the program says its title is, else the agent that talks over ACP in
     /// it, else the program when it is not just a shell, else the folder it is in. With `tab_title = "generated"` the program's own title is
-    /// not looked at, and the rest is the same: the running program and its folder.
+    /// not looked at, and the rest is the same: the running program and its folder. On Windows the console says the path of a program for its
+    /// title until the program says one, which is no word that the program said: a pane that has only that is called by the name that people know
+    /// its program by (`Windows PowerShell`, `Command Prompt`), after what runs in it and before its folder.
     pub fn heading(&self) -> String {
         let chat_who = self.chat().map(|chat| chat.who.as_str());
         let process = self
@@ -2700,10 +2702,23 @@ impl Terminal {
             crate::config::TabTitle::Shell => self.title.as_deref(),
             crate::config::TabTitle::Generated => None,
         };
-        crate::tabs::first_non_empty(
-            [program_title, chat_who, process, folder.as_deref()],
-            "shell",
-        )
+        #[cfg(windows)]
+        let (program_title, profile) = crate::os_shell::profile::split_title(program_title);
+        #[cfg(windows)]
+        let words = [program_title, chat_who, process, profile.as_deref(), folder.as_deref()];
+        #[cfg(not(windows))]
+        let words = [program_title, chat_who, process, folder.as_deref()];
+        crate::tabs::first_non_empty(words, "shell")
+    }
+
+    /// The path of the program of this pane, when that is all its title says (what the console of Windows says until the program says a word of
+    /// its own): `heading` calls the pane by the name of the program then, and the path is what resting on the name in the head shows.
+    #[cfg(windows)]
+    pub fn program_path(&self) -> Option<&str> {
+        match self.tab_title {
+            crate::config::TabTitle::Shell => self.title.as_deref().and_then(crate::os_shell::profile::program_in),
+            crate::config::TabTitle::Generated => None,
+        }
     }
 
     /// The last part of the working directory; `~` for the home directory.

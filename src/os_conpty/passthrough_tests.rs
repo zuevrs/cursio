@@ -32,19 +32,19 @@ fn run_powershell(script: &str) -> Vec<u8> {
 }
 
 /// The bytes with the two that cannot be seen written out.
-fn shown(raw: &[u8]) -> String {
+pub(super) fn shown(raw: &[u8]) -> String {
     String::from_utf8_lossy(raw).replace('\u{1b}', "<ESC>").replace('\u{7}', "<BEL>")
 }
 
 /// How an operating system command ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum End {
+pub(super) enum End {
     Bell,
     St,
 }
 
 /// Every operating system command in `raw`: the offset it began at, the text between `ESC ]` and its end, and how it ended.
-fn commands(raw: &[u8]) -> Vec<(usize, String, End)> {
+pub(super) fn commands(raw: &[u8]) -> Vec<(usize, String, End)> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(start) = raw[at..].windows(2).position(|pair| pair == b"\x1b]").map(|offset| at + offset) {
