@@ -70,9 +70,9 @@ pub(crate) const NOT_YET: &[NotYet] = &[
         says: "not on Windows yet: a program that Cursio did not start cannot be ended by its number (it can be asked whether it is still there)",
     },
     NotYet {
-        what: "ending a group",
+        what: "asking a group",
         verb: None,
-        says: "not on Windows yet: a group that is named by a number cannot be ended (the programs of a pane are ended together, by its job)",
+        says: "not on Windows yet: a group that is named by a number cannot be asked to end, only ended at once (the program that leads it and every one that runs under it)",
     },
     NotYet {
         what: "hanging up a group",

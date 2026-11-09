@@ -208,7 +208,7 @@ fn sources(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
 const FAILS_IN_WORDS: &[(&str, &str)] = &[
     ("starting the browser on pipes", "cursio browser"),
     ("ending a program by its number", "ending by number"),
-    ("ending a group of programs", "ending a group"),
+    ("asking a group of programs to end", "asking a group"),
     ("hanging up a group of programs", "hanging up a group"),
     ("holding a group of programs to the one that started it", "holding a group"),
     ("a picture sent by shared memory", "pictures in memory"),

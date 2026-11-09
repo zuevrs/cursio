@@ -1,9 +1,10 @@
 //! Ending, asking after and grouping the programs that Cursio starts, in one place so that the rest of the code does not say `kill(2)`.
 //!
 //! macOS and Linux number a process, put the programs of a tree into a group that is signalled by one number, and end them by a signal. Windows has
-//! a process number too (a `DWORD`), but no signals to send by it and no groups to signal: a tree is ended through a job object or a console
-//! event, which is M4 of the Windows port. Until then each function here that cannot do its work on Windows says so with the words of
-//! `os_pty::not_yet`, or, where the caller holds the `Child`, ends that child with `Child::kill`, which is the one thing `std` can do there.
+//! a process number too (a `DWORD`), but no signals to send by it and no groups to signal: the programs under one are found by the parent that the
+//! system lists for each, and each is ended by itself (`kill_hard_group`, `is_group_alive`). Each function here that cannot do its work on Windows
+//! yet (a program ended by its number alone, a group asked to end, a group hung up) says so with the words of `os_pty::not_yet`, or, where the caller
+//! holds the `Child`, ends that child with `Child::kill`, which is the one thing `std` can do there.
 //!
 //! The Unix bodies are the `libc` calls that were written out at each place before, with one addition: a number that is not a process (zero or
 //! less) is refused, because `kill(2)` takes zero for the caller's own group and `-1` for every process it may signal, and a group number of
@@ -112,7 +113,7 @@ pub fn seen(pid: Pid) -> Option<bool> {
     windows_process::seen(pid as u32)
 }
 
-/// What the system is asked to know whether a program runs, by the number it has.
+/// What the system is asked to know whether a program runs, by the number it has, and to end one.
 #[cfg(windows)]
 mod windows_process {
     use std::ffi::c_void;
@@ -121,12 +122,20 @@ mod windows_process {
     unsafe extern "system" {
         fn OpenProcess(access: u32, inherit_handle: i32, pid: u32) -> *mut c_void;
         fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
+        fn TerminateProcess(process: *mut c_void, code: u32) -> i32;
         fn CloseHandle(object: *mut c_void) -> i32;
     }
 
     /// `PROCESS_QUERY_LIMITED_INFORMATION`: the right to ask whether a program runs and how it ended, which the system gives for a program of another
     /// user too, and which the fuller right to query it does not.
     const QUERY_LIMITED: u32 = 0x0000_1000;
+    /// `PROCESS_TERMINATE`: the right to end a program.
+    const TERMINATE: u32 = 0x0000_0001;
+    /// The exit code of a program that is ended here: the one that `Child::kill` gives.
+    const ENDED_WITH: u32 = 1;
+    /// How many times what runs under a program is looked at again while it is being ended: a program that started another between the look and its end
+    /// leaves one that the first look did not have, and the end is over when a look finds none that runs.
+    const LOOKS: usize = 8;
     /// What `GetExitCodeProcess` says of a program that has not ended.
     const STILL_ACTIVE: u32 = 259;
     /// `ERROR_ACCESS_DENIED`: the program is there and is not opened.
@@ -152,6 +161,96 @@ mod windows_process {
         // SAFETY: as above.
         unsafe { CloseHandle(handle) };
         asked.then_some(code == STILL_ACTIVE)
+    }
+
+    /// What became of a program that was to be ended.
+    enum Ended {
+        /// It ran, and it is told to end.
+        Yes,
+        /// It was not there to end: it had ended, or the number is no program's.
+        NotThere,
+        /// It is there, and the system will not let this program end it.
+        Refused(std::io::Error),
+    }
+
+    /// A program opened to be ended: with the right to end it and to ask whether it still runs. It is closed when this is dropped.
+    struct Opened(*mut c_void);
+
+    impl Opened {
+        /// The program `pid`, or what the system said: `INVALID_PARAMETER` for a number that is no program's, `ACCESS_DENIED` for one that it protects.
+        fn to_end(pid: u32) -> std::io::Result<Opened> {
+            // SAFETY: a plain call that is given numbers and no memory of this program's.
+            let handle = unsafe { OpenProcess(TERMINATE | QUERY_LIMITED, 0, pid) };
+            if handle.is_null() { Err(std::io::Error::last_os_error()) } else { Ok(Opened(handle)) }
+        }
+
+        /// Whether it has not ended. One that has, and that someone holds open, says so by its exit code.
+        fn runs(&self) -> bool {
+            let mut code = 0_u32;
+            // SAFETY: the handle is open and `code` can be written.
+            let asked = unsafe { GetExitCodeProcess(self.0, &mut code) } != 0;
+            asked && code == STILL_ACTIVE
+        }
+
+        /// Ends it, and what the system said.
+        fn end(&self) -> std::io::Result<()> {
+            // SAFETY: the handle is open, and it was opened with the right to end the program.
+            if unsafe { TerminateProcess(self.0, ENDED_WITH) } != 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+        }
+    }
+
+    impl Drop for Opened {
+        fn drop(&mut self) {
+            // SAFETY: the handle is closed once, here, and is not used again.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    /// Ends the program `pid` if it runs.
+    fn end(pid: u32) -> Ended {
+        match Opened::to_end(pid) {
+            Err(error) if error.raw_os_error() == Some(INVALID_PARAMETER) => Ended::NotThere,
+            Err(error) => Ended::Refused(error),
+            Ok(program) if !program.runs() => Ended::NotThere,
+            Ok(program) => program.end().map_or_else(Ended::Refused, |()| Ended::Yes),
+        }
+    }
+
+    /// Ends the program `root` and every program that runs under it, the one that leads first, so that none starts more as the others go. What a program
+    /// started between the look at what runs and its end is found by looking again. This program is never one of them. It is an error where none was
+    /// there to end (nobody of the group is left), and where the system would end none of what is there.
+    pub fn end_tree(root: u32) -> std::io::Result<()> {
+        let own = std::process::id();
+        let (mut ended, mut refused) = (0_usize, None);
+        for _ in 0..LOOKS {
+            let mut found_one = false;
+            for pid in std::iter::once(root).chain(crate::procinfo::descendants(root)).filter(|pid| *pid != own) {
+                match end(pid) {
+                    Ended::Yes => {
+                        ended += 1;
+                        found_one = true;
+                    }
+                    Ended::NotThere => {}
+                    Ended::Refused(error) => {
+                        refused.get_or_insert(error);
+                    }
+                }
+            }
+            if !found_one {
+                break;
+            }
+        }
+        match (ended, refused) {
+            (0, Some(error)) => Err(error),
+            (0, None) => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether the program `root` or any program that runs under it is there to be ended: one that the system does not let this program end is not, as a
+    /// signal to a program of another user is refused on a Unix, and a caller that waits for a group to go would wait for one that it can do nothing about.
+    pub fn any_runs(root: u32) -> bool {
+        std::iter::once(root).chain(crate::procinfo::descendants(root)).any(|pid| Opened::to_end(pid).is_ok_and(|program| program.runs()))
     }
 }
 
@@ -180,11 +279,12 @@ pub fn terminate_group(pgid: Pid) -> io::Result<()> {
     signal_to(-pgid, libc::SIGTERM)
 }
 
-/// A group is ended on Windows through a job object (M4); there is none to signal yet, and it says so.
+/// Windows has nothing to ask a group with (a console event reaches the programs that share a console, and these have none of their own), so it says so,
+/// and a caller that has given its grace goes on to `kill_hard_group`, which does end the group there.
 #[cfg(windows)]
 pub fn terminate_group(pgid: Pid) -> io::Result<()> {
     let _ = pgid;
-    Err(crate::os_pty::not_yet("ending a group of programs"))
+    Err(crate::os_pty::not_yet("asking a group of programs to end"))
 }
 
 /// Ends every program of the group `pgid` with no asking (`SIGKILL`).
@@ -194,12 +294,24 @@ pub fn kill_hard_group(pgid: Pid) -> io::Result<()> {
     signal_to(-pgid, libc::SIGKILL)
 }
 
-/// As `terminate_group` on Windows.
+/// Ends the program that leads the group `pgid` (`own_group` and `lead_session` make a program the root of a group of its own, and its number is the group's)
+/// and every program that runs under it, with no asking. Windows has no group to signal, so what runs under a program is found by the parent that the system
+/// lists for each (which it keeps when the parent has ended: a leader that is gone leaves its programs to be ended all the same), and each is ended by
+/// `TerminateProcess`, as `taskkill /T /F` does it, with no program started. A job object would hold a group in the system's own way, but only a program that
+/// was put in one as it began, and what calls this has started its program with `Command`, which puts it in none. As on a Unix, the number is to be of a
+/// program that has not been waited for yet, or another program may have it by now. The numbers of the system's own programs (the idle process and the system
+/// itself) are no group, and this program is never ended. An error says that nobody of the group was there to end, or that the system would end none of them.
 #[cfg(windows)]
 pub fn kill_hard_group(pgid: Pid) -> io::Result<()> {
-    let _ = pgid;
-    Err(crate::os_pty::not_yet("ending a group of programs"))
+    if pgid <= SYSTEM_PROCESSES {
+        return Err(io::Error::from(io::ErrorKind::NotFound));
+    }
+    windows_process::end_tree(pgid as u32)
 }
+
+/// The numbers up to this one are the system's own on Windows (the idle process is 0 and the system itself is 4), and no group.
+#[cfg(windows)]
+const SYSTEM_PROCESSES: Pid = 4;
 
 /// Says to every program of the group `pgid` that its terminal is gone (`SIGHUP`), and lets one that was stopped go on to hear it (`SIGCONT`).
 #[cfg(unix)]
@@ -223,11 +335,12 @@ pub fn is_group_alive(pgid: Pid) -> bool {
     pgid > 1 && signal_to(-pgid, 0).is_ok()
 }
 
-/// Whether anyone of a group is left needs the job object (M4); until then it cannot tell, and says no, as `is_alive` does.
+/// Whether the program that leads the group, or one that runs under it, is there to be ended (`kill_hard_group` says how what runs under a program is found).
+/// The number of a program that no longer runs and has none under it is nobody's, as it is on a Unix, and so is the number of one that the system does not let
+/// this program end, as a Unix says no for a group that it may not signal.
 #[cfg(windows)]
 pub fn is_group_alive(pgid: Pid) -> bool {
-    let _ = pgid;
-    false
+    pgid > SYSTEM_PROCESSES && windows_process::any_runs(pgid as u32)
 }
 
 /// Asks the program that `child` is to end (`SIGTERM`).
@@ -251,8 +364,9 @@ pub fn own_group(command: &mut Command) -> &mut Command {
 }
 
 /// On Windows the program is the root of a new process group (`CREATE_NEW_PROCESS_GROUP`): a console event can then be sent to it alone. It is
-/// not a job object, so what it starts is still not ended with it (M4). It has a console with no window (`CREATE_NO_WINDOW`) too: it is a helper
-/// of a program with no console of its own, and a console program that is started from one opens a window on the screen for as long as it lives.
+/// not in a job object, so what it starts is not ended when it ends, but by `kill_hard_group`, which is given its number. It has a console with no
+/// window (`CREATE_NO_WINDOW`) too: it is a helper of a program with no console of its own, and a console program that is started from one opens a
+/// window on the screen for as long as it lives.
 #[cfg(windows)]
 pub fn own_group(command: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt as _;
@@ -286,7 +400,8 @@ pub fn lead_session(command: &mut Command) -> &mut Command {
 }
 
 /// On Windows the program is the root of a group of its own and has a console with no window (`CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW`): nothing
-/// that it starts opens a window, and none can ask a person on a console. It is not a job object, so what it starts is not ended with it (M4).
+/// that it starts opens a window, and none can ask a person on a console. It is not in a job object, so what it starts is not ended when it ends, but by
+/// `kill_hard_group`, which is given its number.
 #[cfg(windows)]
 pub fn lead_session(command: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt as _;
@@ -582,16 +697,117 @@ mod tests {
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
+    use std::path::Path;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn what_cannot_be_done_by_a_number_says_so_in_the_words_of_the_port() {
-        for result in [terminate(4242), kill_hard(4242), terminate_group(4242), kill_hard_group(4242), hang_up_group(4242)] {
+        for result in [terminate(4242), kill_hard(4242), terminate_group(4242), hang_up_group(4242)] {
             let error = result.unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");
             assert!(error.to_string().ends_with("is not available on Windows yet"), "{error}");
         }
-        assert!(!is_group_alive(4242));
+        assert!(!is_group_alive(NOBODY));
         assert_eq!(parent_id(), 0, "no process has the number 0");
+    }
+
+    /// A number that no program has: the system gives out multiples of four, and none that is near this one. (A small number such as 4242 may be a program of
+    /// the person's, or the system's own, on a machine that runs it, and a test that ends by number must never be given one.)
+    const NOBODY: Pid = 0x7FFF_FFFC;
+
+    /// A stand-in program (a PowerShell script, as the stand-ins of an agent are on Windows) that starts `ping`, a program of the system's that runs for a
+    /// minute and is a program of its own, tells in `told` the number that `ping` has, and then does `then`. The program is the leader of a group of its own.
+    fn starter(dir: &Path, name: &str, then: &str, told: &Path) -> Child {
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+        let body = format!(
+            "$child = Start-Process -FilePath '{system}\\System32\\PING.EXE' -ArgumentList '-n','60','127.0.0.1' -PassThru -WindowStyle Hidden\nSet-Line {} ([string]$child.Id)\n{then}\n",
+            crate::testkit::agent_program::quoted(&told.display().to_string())
+        );
+        let words = crate::testkit::agent_program::staged_powershell(dir, name, &body);
+        let mut command = Command::new(&words[0]);
+        command.args(&words[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        own_group(&mut command).spawn().expect("PowerShell starts")
+    }
+
+    /// The number that the stand-in wrote of the program it started, once it has written the whole line.
+    fn number_told(told: &Path) -> Pid {
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
+        loop {
+            if let Some(number) = std::fs::read_to_string(told).ok().filter(|text| text.ends_with('\n')).and_then(|text| text.trim().parse::<Pid>().ok()) {
+                return number;
+            }
+            assert!(Instant::now() < until, "the stand-in did not say which program it started");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Whether the program is gone within `limit` (stretched on a busy machine): it cannot be opened, or it has ended.
+    fn gone_within(number: Pid, limit: Duration) -> bool {
+        let until = Instant::now() + crate::testkit::slack_for(limit);
+        while Instant::now() < until {
+            if seen(number) == Some(false) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        seen(number) == Some(false)
+    }
+
+    #[test]
+    fn a_group_is_ended_whole_by_its_leaders_number_the_leader_and_the_program_it_started_and_no_other() {
+        let scratch = crate::testkit::scratch::Scratch::new("os-process-group");
+        let told = scratch.create().join("child");
+        let mut leader = starter(scratch.create(), "leader", "Start-Sleep -Seconds 60", &told);
+        let group = leader.id() as Pid;
+        let child = number_told(&told);
+        // A program that is no part of the group: the group is ended by its number, and not by what is there.
+        let mut other = Command::new("cmd");
+        other.args(["/C", "ping -n 60 127.0.0.1 > NUL"]);
+        let mut bystander = own_group(&mut other).spawn().expect("cmd starts");
+        let apart = bystander.id() as Pid;
+        assert_eq!((seen(group), seen(child), seen(apart)), (Some(true), Some(true), Some(true)), "all three run");
+        assert!(is_group_alive(group) && is_group_alive(apart));
+
+        kill_hard_group(group).expect("a group that is there is ended");
+
+        assert!(gone_within(group, Duration::from_secs(5)), "the leader of the group is still there");
+        assert!(gone_within(child, Duration::from_secs(5)), "the program that the leader started outlived it");
+        assert!(!is_group_alive(group), "nobody of the group is left");
+        assert_eq!(leader.wait().unwrap().code(), Some(1), "the leader was ended, and did not end by itself");
+        assert_eq!((seen(apart), bystander.try_wait().unwrap().is_none()), (Some(true), true), "a program of another group is left running");
+        kill_hard_group(apart).expect("the other group is ended the same way");
+        assert!(gone_within(apart, Duration::from_secs(5)));
+        let _ = bystander.wait();
+    }
+
+    #[test]
+    fn what_a_leader_left_running_is_ended_by_its_number_when_the_leader_is_gone_and_a_group_with_nobody_in_it_is_an_error() {
+        let scratch = crate::testkit::scratch::Scratch::new("os-process-orphan");
+        let told = scratch.create().join("child");
+        let mut leader = starter(scratch.create(), "leaves", "exit 0", &told);
+        let group = leader.id() as Pid;
+        let child = number_told(&told);
+        assert_eq!(leader.wait().unwrap().code(), Some(0));
+        // The leader is gone and its number is held (by `leader`), so no program has it: what it started is under it still.
+        assert_eq!((seen(group), seen(child)), (Some(false), Some(true)));
+        assert!(is_group_alive(group), "a program of the group runs, though its leader does not");
+
+        kill_hard_group(group).expect("what is left of a group is ended");
+
+        assert!(gone_within(child, Duration::from_secs(5)), "what the leader left running was not ended");
+        assert!(!is_group_alive(group));
+        assert_eq!(kill_hard_group(group).unwrap_err().kind(), io::ErrorKind::NotFound, "nobody is left to end");
+    }
+
+    #[test]
+    fn a_number_that_is_no_group_is_refused_and_is_not_alive() {
+        for number in [-5, 0, 1, 4] {
+            assert_eq!(kill_hard_group(number).unwrap_err().kind(), io::ErrorKind::NotFound, "{number}");
+            assert!(!is_group_alive(number), "{number}");
+        }
+        assert_eq!(kill_hard_group(NOBODY).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert!(!is_group_alive(NOBODY));
     }
 
     #[test]
