@@ -19,7 +19,7 @@ people who write code are in [../../docs/WINDOWS.md](../../docs/WINDOWS.md).
 | `GATE.md` | The lines that put the check into `par gate` and the round, and what each repository variable of the Windows CI does |
 | `setup_pc.ps1` | Makes the small Windows 11 PC ready; [../../docs/WINDOWS_PC.md](../../docs/WINDOWS_PC.md) says how |
 | `package.ps1` | Makes the unsigned zip of Cursio for Windows: `cursio-VERSION-windows-x64.zip` and its `.sha256` (see "The Windows image" below) |
-| `cursio.cmd` | The launcher in the zip: it runs the build that the file `current` names. `win_install::launcher_text` writes the same text, and a test holds the two together |
+| `cursio.cmd` | The launcher in the zip: it runs the build that the file `current` names, in place when it is given words and apart (so that no console stays beside the window) when it is given none, as "The launcher and the console" says. `win_install::launcher_text` writes the same text, and a test holds the two together |
 | `Read me first.txt` | The short text in the zip: the SmartScreen steps, how to start, what Cursio needs |
 | `cursio.iss` | The Inno Setup script of the installer (one person, no administrator), made from the tree that `package.ps1` leaves in `stage\` |
 
@@ -130,6 +130,18 @@ ISCC.exe /DVersion=0.1.0-alpha.2 /DSource=C:\cp\out\0.1.0-alpha.2\stage /DOutput
 ```
 
 That writes `cursio-VERSION-windows-x64-setup.exe`, unsigned. It has not been built: the computer it was written on has no `ISCC.exe`. Tests hold its names to `src/win_install.rs` and to `package.ps1` (`src/win_image_tests/installer.rs`), and nothing more can be said of it until it is compiled and run.
+
+### The launcher and the console
+
+`cursio.exe` is the window and every verb (`cursio doctor`, `cursio.cmd --kill-server`, the hooks that agents call), so it is a console program, and a verb prints to the console it is run in. Started apart from any terminal (a double-click, the shortcut), Windows makes a console for such a program, or for the launcher that runs it in place, and a console window would stand beside Cursio for as long as it ran: closing that one ends the app, and the log has no line for it. Two things prevent it, and neither changes a verb:
+
+- **The window lets go of its console when it is alone in it.** First thing at its start (`src/os_console.rs`), `GetConsoleProcessList` says how many programs share the console. One means that Windows made it for this program, and `FreeConsole` lets it go. More means that a shell is in it (a PowerShell that stays, a `cmd` window), and it is left as it is: the terminal stays the terminal. After `FreeConsole` the standard handles that pointed into the console are stale, and a child that is given the program's own input and output would not start ("the handle is invalid", error 6; `println!` does not panic, it ignores that error). So the handles that were a console's are set to none, as a program of the window subsystem has them, and a handle that was a file or a pipe is kept.
+- **The launcher starts the window apart.** Given words it runs the program in place, as it always did: the output is in the terminal and the exit code comes back. Given none it runs `start "" /min` of the program and ends at once with 0. A program run in place shares the console of the launcher (two programs, so it keeps it); a program that `start` starts has a console of its own with itself alone in it, which it lets go of. The `/min` is there so that this console is a blink in the taskbar: without it two terminal windows stood on the screen for about 0.7 s under Windows Terminal. It reaches the window too, because the first window that a program shows takes the show command of its start-up information, and the window opened minimised. So the window spends that first call on a window that cannot be seen (`src/os_console.rs`) and opens as it asks.
+
+What stays is the console that Windows makes for a batch file that is double-clicked: the launcher's own, there for a moment and gone when the launcher ends. The shortcut of the installer is `runminimized`, which keeps even that in the taskbar. A program of the window subsystem that starts `cursio.exe` would remove it; that is the next step and is not built.
+
+Tried on a Windows 11 PC whose default terminal is Windows Terminal, one start at a time in a throwaway home, counting the console windows that were not there before, 5 seconds after the start: the launcher started as a double-click does, 0; `cursio.exe` started by `Start-Process` as Explorer does, 0; `cursio.exe` typed into a PowerShell that stays, 1 (that terminal's own). In the first two the window was not minimised and `CloseMainWindow()` left `ended as it should` as the last line of `window.log`. The launcher of the version before, with the same program, left 1.
+
 ## What a clean PC needs
 
 What Cursio asks of a Windows that has nothing else on it, and how each fact is known (checked on the laptop where it could be).
@@ -140,13 +152,13 @@ Windows 10 version 1809 (build 17763) or later, 64-bit: a pane runs its shell on
 
 ### Git for Windows (a hard need)
 
-Worktrees and Changes ask git for everything they show, and nothing of them works without it. Cursio looks for `git.exe` when it starts: on the PATH first, then in the folders of the setup of Git for Windows that stay off the PATH when it was set up for "Git Bash only" (`%ProgramFiles%\Git\cmd`, `%ProgramFiles(x86)%\Git\cmd`, `%LOCALAPPDATA%\Programs\Git\cmd`). Where there is none it says, in the console that opens with it and in `window.log`:
+Worktrees and Changes ask git for everything they show, and nothing of them works without it. Cursio looks for `git.exe` when it starts: on the PATH first, then in the folders of the setup of Git for Windows that stay off the PATH when it was set up for "Git Bash only" (`%ProgramFiles%\Git\cmd`, `%ProgramFiles(x86)%\Git\cmd`, `%LOCALAPPDATA%\Programs\Git\cmd`). Where there is none it says so in `window.log` and, when a terminal started Cursio (a PowerShell that stays, a `cmd` window), in that terminal too. A start by double-click, from the Start menu or by the shortcut has no console of its own (see "The launcher and the console" above), so there the log is the only place:
 
 ```
 Git for Windows was not found, and Worktrees and Changes need it: get it at https://git-scm.com/download/win, then start Cursio again
 ```
 
-`cursio doctor` has the same words on its `git` line, as something to put right, and the sentence of a failed worktree gives the place too. The address is written out and not made a link, since a console has none to press. `src/win_git.rs` and its tests hold this. That a person sees the words in the console of a PC without Git is for a person at a PC to look at.
+`cursio doctor` has the same words on its `git` line, as something to put right, and the sentence of a failed worktree gives the place too. The address is written out and not made a link, since a terminal and a log have none to press. `src/win_git.rs` and its tests hold this. A message box in the window's own place would show the words to a person who started Cursio by double-click: it is the next step and is not built. That the words reach the log of a PC without Git, and the terminal of one that a terminal started, is for a person at a PC to look at.
 
 ### The C runtime: nothing to install
 
