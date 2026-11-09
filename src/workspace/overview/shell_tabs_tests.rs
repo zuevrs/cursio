@@ -163,7 +163,10 @@ fn a_window_with_no_agent_says_so_in_every_tray_of_the_board_and_the_list(cx: &m
         let dump = described(cx, &opened, mode);
         // three lanes (build6_board_lanes): the Board's three lanes say their words.
         // the List in wide rows (build6_board_decide): the List's three sections say the same words (it had a fourth, Review, with its own).
-        let (trays, heads, empty) = ("Needs you [] | Working [] | Done []", "Needs you 0 | Working 0 | Done 0", "Nothing needs you | No agent is working | Nothing is done yet");
+        // MENDED to the new fact (`design23`, o2): the Board's lanes are folded into their heads, and each says `nothing` after its word.
+        let board_empty = "Needs you \u{b7} nothing | Working \u{b7} nothing | Done \u{b7} nothing";
+        let (trays, heads) = ("Needs you [] | Working [] | Done []", "Needs you 0 | Working 0 | Done 0");
+        let empty = if mode == ViewMode::Board { board_empty } else { "Nothing needs you | No agent is working | Nothing is done yet" };
         assert_eq!(line_of(&dump, "overview trays"), trays, "{mode:?}\n{dump}");
         assert_eq!(line_of(&dump, "overview heads"), heads, "{mode:?}");
         assert_eq!(line_of(&dump, "overview hint"), "Nothing waits for you (badge none)", "{mode:?}: the shell that rang asks for nobody");

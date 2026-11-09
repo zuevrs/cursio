@@ -1,4 +1,4 @@
-//! The open part of a card that asks: the command or the file in a well of its own, the offers of the ask as buttons, and how much room
+//! The decision part of a card that asks: the command or the file in a well of its own, the offers of the ask as buttons, and how much room
 //! all of it takes. A card whose agent offers nothing to press (it only says that it waits) has no such part and keeps its `Open`.
 
 use super::says::Asked;
@@ -57,18 +57,12 @@ pub(super) fn ask_layout(asked: &Asked, inner_w: f32) -> Vec<Vec<usize>> {
     rows
 }
 
-/// How much room a card needs under its foot when it is open, for what it has to say: a card that asks with offers has the well of the
-/// command and the rows of buttons that stand in place of the card's own two; any other has the steps, what a finished agent concluded
-/// (`outcome`: whether it says it) and, when `buttons`, the card's own buttons.
-pub(super) fn open_room(steps: usize, outcome: bool, asked: Option<&Asked>, buttons: bool, inner_w: f32) -> f32 {
-    match asked.filter(|asked| asked.decides()) {
-        Some(asked) => {
-            let rows = ask_layout(asked, inner_w).len() as f32;
-            let well = if asked.body.is_empty() { 0.0 } else { design::SM + ask_well_h(asked) };
-            grown_room(steps, false) + well + design::MD + rows * BUTTONS_H + (rows - 1.0).max(0.0) * design::SM
-        }
-        None => grown_room(steps, buttons) + if outcome { design::SM + OUTCOME_H } else { 0.0 },
-    }
+/// How much room a card that asks with offers needs under its foot: the air before it, the well of the command and the rows of buttons that
+/// are the offers. A card whose agent offers nothing to press has no such part.
+pub(super) fn open_room(asked: &Asked, inner_w: f32) -> f32 {
+    let rows = ask_layout(asked, inner_w).len() as f32;
+    let well = if asked.body.is_empty() { 0.0 } else { design::SM + ask_well_h(asked) };
+    ASK_TOP + well + design::MD + rows * BUTTONS_H + (rows - 1.0).max(0.0) * design::SM
 }
 
 impl Workspace {

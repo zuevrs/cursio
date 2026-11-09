@@ -1,6 +1,6 @@
-//! What a card says beyond its sentence (`trays_says.rs`): what it counts, how an ask is worded, what a card is titled, and what a finished
-//! agent concluded. The first four are plain functions; the last two are read through a real window of GPUI's test platform with panes
-//! that say how they stand (no program starts).
+//! What a card says beyond its sentence (`trays_says.rs`): what it counts, how an ask is worded and what a card is titled. The first ones
+//! are plain functions; the last ones are read through a real window of GPUI's test platform with panes that say how they stand (no
+//! program starts).
 
 use super::names_tests::{attach_seen_tab, attach_tab, open, pane_info, quiet_workspace, status_of};
 use super::says::{asked_last, ask_words, card_title_words};
@@ -76,14 +76,6 @@ fn the_words_of_an_ask_are_its_command_its_file_and_its_changed_lines_and_not_wh
 }
 
 #[test]
-fn the_grown_card_says_what_its_thread_runs_on_after_the_agents_name_and_nothing_where_the_thread_knows_none() {
-    assert_eq!(model_line(Some("Claude Code"), Some("Sonnet 5.5 \u{b7} high")), "Claude Code \u{b7} Sonnet 5.5 \u{b7} high");
-    assert_eq!(model_line(Some("Claude Code"), None), "Claude Code", "an agent in a terminal says no model: nothing is made up");
-    assert_eq!(model_line(Some("Claude Code"), Some("  ")), "Claude Code", "a line of blanks is none");
-    assert_eq!(model_line(None, Some("Sonnet 5.5")), "Shell", "a card with no agent has no model");
-}
-
-#[test]
 fn a_thread_is_titled_by_what_it_was_asked_last_and_cut_to_one_line() {
     let said = |text: &str| crate::chat::Item::User { text: text.to_string(), queued: false, files: Vec::new() };
     assert_eq!(asked_last(&[]), None, "a Thread that was asked nothing has nothing to be titled by");
@@ -140,7 +132,7 @@ fn the_card_of_a_terminal_agent_is_titled_by_its_task_and_by_the_tabs_name_when_
 }
 
 #[gpui_kit::test]
-fn a_card_that_finished_says_what_its_agent_counted_and_concluded_and_one_that_works_says_no_conclusion(cx: &mut TestAppContext) {
+fn a_card_that_finished_says_what_its_agent_counted_and_one_that_works_says_how_many_steps(cx: &mut TestAppContext) {
     let reply = "Added six tests.\nAll 31 tests pass; the public API is untouched.";
     let opened = popover_kit::window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -165,15 +157,14 @@ fn a_card_that_finished_says_what_its_agent_counted_and_concluded_and_one_that_w
         (0..2)
             .map(|ix| {
                 let face = ws.inbox_face(ix, &laid, &agents, &titles, overview, false, cx);
-                (card_counts(face.counts, face.column, face.glance.delta), face.outcome)
+                card_counts(face.counts, face.column, face.glance.delta)
             })
             .collect::<Vec<_>>()
     });
     let (finished, working) = (&faces[0], &faces[1]);
-    assert_eq!(finished.0.as_deref(), Some("+52 -2 \u{b7} 2 files"), "its own edits, in how many files");
-    assert_eq!(finished.1, ["Added six tests.", "All 31 tests pass; the public API is untouched."], "what it concluded, in its own lines");
-    assert_eq!(working.0.as_deref(), Some("4 steps"), "an agent that told no sizes says how many steps");
-    assert!(working.1.is_empty(), "a reply that is the last turn's is no conclusion of one that is at work: {:?}", working.1);
+    assert_eq!(finished.as_deref(), Some("+52 -2 \u{b7} 2 files"), "its own edits, in how many files");
+    // What it concluded is the line under the title, as the rail says it; the card has no open part that says it again (`design23` o2).
+    assert_eq!(working.as_deref(), Some("4 steps"), "an agent that told no sizes says how many steps");
 }
 
 #[gpui_kit::test]

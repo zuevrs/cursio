@@ -1,5 +1,5 @@
 //! How high a card is (build6_board_lanes, S6): `Build` says it for the layout of the lanes, the keys and the drawing; a card that asks with
-//! something to press is open at rest with its decision in it, as high as it was counted; and a lane of such cards, longer than the window,
+//! something to press has its decision under its foot, as high as it was counted; and a lane of such cards, longer than the window,
 //! scrolls down and back to where it was. The window tests hold real Threads (stand-in programs that tell what an agent tells, nothing is
 //! started) that ask leave to run a command with three offers.
 
@@ -18,28 +18,25 @@ fn asked(body: &[&str], options: &[&str]) -> Asked {
 }
 
 #[test]
-fn a_card_that_asks_with_something_to_press_is_as_high_at_rest_as_open_and_any_other_is_closed_until_it_is_pointed_at() {
+fn a_card_that_asks_with_something_to_press_has_its_decision_under_its_foot_and_any_other_card_is_one_height() {
     let ask = asked(&["$ cargo test --release"], &["Allow once", "Always allow", "Reject"]);
     let inner = card_inner_w(320.0, false);
-    let deciding = Build { kid: false, steps: 2, outcome: false, asked: Some(&ask), buttons: false, inner_w: inner };
-    assert!(deciding.open_at_rest());
-    assert_eq!(deciding.rest(), deciding.open(), "it is open at rest");
-    assert!(deciding.open() > REST_H + 100.0, "with its steps, its command and its buttons in it: {}", deciding.open());
-    // A card whose agent only says that it waits has nothing to press: it is closed at rest and opens as every card does.
+    let deciding = Build { kid: false, asked: Some(&ask), inner_w: inner };
+    assert!(deciding.decides());
+    assert_eq!(deciding.rest(), REST_H + open_room(&ask, inner), "the card and the room of its decision");
+    assert!(deciding.rest() > REST_H + 100.0, "with its command and its buttons under the foot: {}", deciding.rest());
+    // A card whose agent only says that it waits has nothing to press: it is a card like any other, as high as one is.
     let waits = Asked { options: Vec::new(), ..ask.clone() };
-    let quiet = Build { kid: false, steps: 2, outcome: false, asked: Some(&waits), buttons: true, inner_w: inner };
-    assert!(!quiet.open_at_rest());
+    let quiet = Build { kid: false, asked: Some(&waits), inner_w: inner };
+    assert!(!quiet.decides());
     assert_eq!(quiet.rest(), REST_H);
-    assert!(quiet.open() > REST_H, "and it is higher open");
-    // A card that asks nothing, and a finished one that says what it concluded: the conclusion is room of the open card only.
-    let none = Build { kid: false, steps: 0, outcome: true, asked: None, buttons: true, inner_w: inner };
+    // A card that asks nothing is as high as a card is: there is no other height for the pointer to open it to.
+    let none = Build { kid: false, asked: None, inner_w: inner };
     assert_eq!(none.rest(), REST_H);
-    assert_eq!(none.open(), REST_H + open_room(0, true, None, true, inner));
-    assert!(none.open() > Build { outcome: false, ..none }.open(), "what a finished agent concluded is in the room that is counted");
-    // A card under a head is smaller at rest, and open at rest when it asks.
-    let kid = Build { kid: true, steps: 1, outcome: false, asked: Some(&ask), buttons: false, inner_w: card_inner_w(320.0, true) };
-    assert!(kid.open_at_rest());
-    assert_eq!(kid.rest(), KID_REST_H + open_room(1, false, Some(&ask), false, card_inner_w(320.0, true)));
+    // A card under a head is smaller, and has its decision under it when it asks.
+    let kid = Build { kid: true, asked: Some(&ask), inner_w: card_inner_w(320.0, true) };
+    assert!(kid.decides());
+    assert_eq!(kid.rest(), KID_REST_H + open_room(&ask, card_inner_w(320.0, true)));
     assert_eq!(Build { asked: None, ..kid }.rest(), KID_REST_H);
 }
 
@@ -105,7 +102,7 @@ fn counted(cx: &mut TestAppContext, (_, _, workspace): &Opened, width: f32) -> (
 }
 
 #[gpui_kit::test]
-fn a_card_that_asks_is_open_at_rest_with_its_decision_and_is_as_high_as_the_layout_counted_it(cx: &mut TestAppContext) {
+fn a_card_that_asks_has_its_decision_in_it_and_is_as_high_as_the_layout_counted_it(cx: &mut TestAppContext) {
     // Two Threads ask leave to run a command, and one works.
     let opened = window_with_threads(cx, (1440.0, 900.0), FIRST, 2, 1);
     open(cx, &opened, ViewMode::Board);
@@ -113,15 +110,15 @@ fn a_card_that_asks_is_open_at_rest_with_its_decision_and_is_as_high_as_the_layo
     let buttons = popover_kit::spots(cx, opened.1, "board-choose-");
     let (lanes, heights) = counted(cx, &opened, 1440.0);
     assert_eq!((lanes[0].len(), lanes[1].len(), lanes[2].len()), (2, 1, 0), "two cards ask, one works: {lanes:?}");
-    // Each card is as high as it was counted, the cards that ask open and the card that works closed.
+    // Each card is as high as it was counted, the cards that ask with their decision and the card that works without.
     for (slot, members) in lanes.iter().enumerate() {
         for (at, &ix) in members.iter().enumerate() {
             let card = drawn[&format!("overview-card-{ix}")];
             assert!((card[3] - heights[slot][at]).abs() < 0.5, "card {ix} is {} high and was counted {}", card[3], heights[slot][at]);
         }
     }
-    assert!(heights[0].iter().all(|&height| height > REST_H + 100.0), "the cards that ask are open at rest: {:?}", heights[0]);
-    assert_eq!(heights[1], [REST_H], "the card that works is closed");
+    assert!(heights[0].iter().all(|&height| height > REST_H + 80.0), "the cards that ask have their decision in them: {:?}", heights[0]);
+    assert_eq!(heights[1], [REST_H], "the card that works has none");
     // The decision is in the card, as three buttons inside its padding: Allow once, Always allow and Reject.
     for &ix in &lanes[0] {
         let card = drawn[&format!("overview-card-{ix}")];
@@ -132,7 +129,7 @@ fn a_card_that_asks_is_open_at_rest_with_its_decision_and_is_as_high_as_the_layo
         }
     }
     assert!(buttons.keys().all(|name| !name.starts_with(&format!("board-choose-{}-", lanes[1][0]))), "the card that works has no decision");
-    // The keys count the card as it is drawn: open, so that the top and the bottom of it are the box it has.
+    // The keys count the card as it is drawn, so that the top and the bottom of it are the box it has.
     opened.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let laid = ws.board_layout(&agents, cx);
@@ -155,7 +152,7 @@ fn a_lane_of_five_asks_scrolls_down_and_back_and_the_first_card_is_where_it_was(
     let well = at_rest[needs];
     let total = lane_content_h(&heights[0]);
     assert_eq!(lanes[0].len(), 5);
-    assert!(total > well[3] + 400.0, "five open cards are longer than the window: {total} in {well:?}");
+    assert!(total > well[3] + 300.0, "five cards that ask are longer than the window: {total} in {well:?}");
     let name = |ix: usize| format!("overview-card-{ix}");
     let first = at_rest[&name(lanes[0][0])];
     assert!(!at_rest.contains_key(&name(lanes[0][4])), "the fifth card is far below the window and is not built");
@@ -184,7 +181,7 @@ fn a_lane_of_five_asks_scrolls_down_and_back_and_the_first_card_is_where_it_was(
     let back = boxes(cx, &opened);
     assert_eq!(back[&name(lanes[0][0])], first, "the first card is where it was");
     assert!(!back.contains_key(&name(lanes[0][4])), "the last is out of sight again");
-    // The keys go down the lane through its open cards: the last is in sight when they come to it.
+    // The keys go down the lane through its cards: the last is in sight when they come to it.
     for _ in 0..4 {
         press(cx, &opened, "down");
     }

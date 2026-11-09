@@ -20,7 +20,8 @@ use std::cell::RefCell;
 
 // ---- how much of what is said is kept ----------------------------------------------------------
 
-/// How many letters of what is said are kept: the card shows two lines of it, cut by an ellipsis where they end.
+/// How many letters of what is said are kept: the card shows one line of it, cut by an ellipsis where the line ends, and a row of the List
+/// and a lane of the Timeline say more of it.
 const SAID_CHARS: usize = 110;
 /// How many letters of a branch are kept before it is cut in the middle.
 const BRANCH_CHARS: usize = 28;

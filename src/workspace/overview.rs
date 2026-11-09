@@ -1878,19 +1878,25 @@ impl Workspace {
             out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
             let alerts = Alerts::of(laid);
             out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
-            // A Board or a List with no card at all (no agent in any tab) says it in each tray, in the words of an empty tray.
+            // A Board or a List with no card at all (no agent in any tab) says it in each tray: the Board in its three heads, each folded
+            // to its word and `nothing`, the List in the words of an empty tray.
             if matches!(overview.mode, ViewMode::Board | ViewMode::List) && laid.cards() == 0 {
-                let words: Vec<&str> = (0..trays::LANES).map(|slot| trays::empty_line(trays::lane_column(slot))).collect();
+                let words: Vec<String> = (0..trays::LANES)
+                    .map(|slot| {
+                        let column = trays::lane_column(slot);
+                        if overview.mode == ViewMode::Board { trays::folded_line(column) } else { trays::empty_line(column).to_string() }
+                    })
+                    .collect();
                 out.push_str(&format!("overview empty: {}\n", words.join(" | ")));
             }
-            // A lane of the Board with no card, while the others have some, says its one line too, as it is drawn (a line of its own: the one
-            // above is for a Board with no card at all).
+            // A lane of the Board with no card, while the others have some, is a head with `nothing` after its word and nothing under it, as
+            // it is drawn (a line of its own: the one above is for a Board with no card at all).
             if overview.mode == ViewMode::Board && laid.cards() > 0 {
                 let words: Vec<String> = lanes
                     .iter()
                     .enumerate()
                     .filter(|(_, members)| members.is_empty())
-                    .map(|(slot, _)| format!("{}: {}", trays::lane_column(slot).label(), trays::empty_line(trays::lane_column(slot))))
+                    .map(|(slot, _)| trays::folded_line(trays::lane_column(slot)))
                     .collect();
                 if !words.is_empty() {
                     out.push_str(&format!("overview lane words: {}\n", words.join(" | ")));
