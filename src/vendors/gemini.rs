@@ -70,11 +70,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     acp_quirks: &super::NO_QUIRKS,
     asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
-        ink: super::MarkInk::Mono,
-        source: "no Gemini icon is on this Mac (no app or CLI of it is installed): its gradient was not sampled and none is invented",
+        ink: super::MarkInk::Solid(0x3186FF),
+        source: "the blue of the Gemini sparkle, #3186FF: the fill of the first path of gemini.svg in the set of agent marks of Orchestrator.inc's Agent Orchestrator (Apache-2.0); the green, red and yellow washes that lie over its left side there are not drawn, this logo is one colour",
     },
     settings_sheet: Some(&SHEET),
-    // Gemini: cyan, a choice of this table (no Gemini icon was sampled, see `mark`); stars, for the sparkle of its mark. Gemini has no effort levels today:
+    // Gemini: cyan, a choice of this table and not the blue of its mark (see `mark`); stars, for the sparkle of its mark. Gemini has no effort levels today:
     // the row waits for the day it has.
     effort_look: EffortLook {
         word: None,
