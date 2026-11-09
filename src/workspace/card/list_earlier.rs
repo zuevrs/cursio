@@ -27,6 +27,10 @@ fn earlier_age(item: &Item, now: SystemTime) -> String {
     item.at.map(|at| model::age(now.duration_since(at).map_or(0, |gone| gone.as_secs()))).unwrap_or_default()
 }
 
+/// What `earlier_arranged` reads: the sessions as rows and as items, the order they are listed in, and how many were put away (a type of its own so that the tuple is
+/// no `clippy::type_complexity`, `build201_tabs_calm` t4).
+type EarlierRead = (Vec<Seen>, Vec<Item>, Vec<usize>, usize);
+
 /// What the group `Earlier` is in a frame: whether it is open, how many sessions the project has to list, and the ones it lists.
 pub(in crate::workspace) struct EarlierList {
     open: bool,
@@ -97,7 +101,7 @@ impl Workspace {
     /// The sessions the list can offer in this project, the newest first with the pinned ones over the others and the archived left out: what files
     /// told of, and what the agents said they had once the panel has heard them, and how many were put away. None while they are not read. The panel's filter
     /// does not narrow them (a word typed there is for the panel).
-    fn earlier_arranged(&self, root: &Path, cx: &gpui_kit::App) -> Option<(Vec<Seen>, Vec<Item>, Vec<usize>, usize)> {
+    fn earlier_arranged(&self, root: &Path, cx: &gpui_kit::App) -> Option<EarlierRead> {
         let files = self.earlier_now(root, cx)?;
         let mut rows: Vec<Seen> = files.into_iter().cloned().map(Seen::File).collect();
         if !self.card_askers().is_empty()
