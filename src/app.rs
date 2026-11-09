@@ -432,9 +432,9 @@ fn field_keys() -> Vec<KeyBinding> {
 /// a Windows program calls pasting as plain text. No key of a PC's is Command's, which is the Windows key.
 fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
     use gpui_kit::component::input::{
-        Backspace, Delete, DeleteToBeginningOfLine, DeleteToEndOfLine, DeleteToPreviousWordStart, Indent,
-        IndentInline, MoveDown, MoveLeft, MovePageDown, MovePageUp, MoveRight, MoveUp, Outdent, OutdentInline,
-        Replace, Search,
+        Backspace, Copy as FieldCopy, Cut as FieldCut, Delete, DeleteToBeginningOfLine, DeleteToEndOfLine,
+        DeleteToPreviousWordStart, Indent, IndentInline, MoveDown, MoveLeft, MovePageDown, MovePageUp, MoveRight,
+        MoveUp, Outdent, OutdentInline, Paste as FieldPaste, Redo as FieldRedo, Replace, Search,
     };
     use gpui_kit::{Action, Unbind};
     const IN: Option<&str> = Some("Input");
@@ -451,6 +451,16 @@ fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
     ];
     if !pc {
         all.extend([leave("cmd-]", &Indent), leave("cmd-[", &Outdent), leave("cmd-f", &Search), leave("cmd-shift-f", &Replace)]);
+    }
+    if pc {
+        // What a Windows program has in a text field beside the library's own keys (k6 of `build205_win_native_keys`): Control-Insert copies and Shift-Insert pastes, Shift-Delete cuts (the
+        // library has it as Delete), and Control-Shift-Z is Redo as Control-Y is. The library has no key for a page selected with Shift or for the field's own menu: no action of it does either.
+        all.extend([
+            KeyBinding::new("ctrl-insert", FieldCopy, IN),
+            KeyBinding::new("shift-insert", FieldPaste, IN),
+            KeyBinding::new("shift-delete", FieldCut, IN),
+            KeyBinding::new("ctrl-shift-z", FieldRedo, IN),
+        ]);
     }
     all.extend([
         KeyBinding::new("ctrl-u", DeleteToBeginningOfLine, IN),
