@@ -1653,12 +1653,9 @@ mod window_tests {
             let slug = column_slug(column);
             assert!(!boxes.contains_key(&format!("overview-count-{slug}")), "{}: a lane with nothing has no pill: {:?}", column.label(), boxes.keys());
         }
-        // Three agents are one digit: the pill is a round dot, and 24 is a longer one.
-        let opened = window_of(cx, 3);
-        open(cx, &opened, ViewMode::Board);
-        let one = head_parts(&drawn(cx, &opened), Column::IdleDone).1;
-        assert!((one[2] - CHIP_H).abs() < 0.5, "a count of 3 is a round pill: {one:?}");
-        assert!(many[2] > one[2] + 4.0, "a count of 24 is a longer one: {many:?} against {one:?}");
+        // A count of 24 is a longer pill than the round one of a digit (a test holds one window at a time: the digit is looked at in
+        // `a_lane_with_no_card_is_one_line_...`, with three agents).
+        assert!(many[2] > CHIP_H + 4.0, "a count of 24 is a longer pill than a round one ({CHIP_H} wide): {many:?}");
     }
 
     #[gpui_kit::test]
@@ -1676,9 +1673,11 @@ mod window_tests {
             assert!((on_word - on_nothing).abs() < 1.5, "{}: the two are on one line", column.label());
             assert_eq!(boxes[column.probe_name()][3], 0.0, "{}: nothing stands under a folded head", column.label());
         }
-        // The lane that has the cards keeps its head, its pill and its well.
+        // The lane that has the cards keeps its head, its pill and its well; three agents are one digit: the pill is a round dot.
         assert!(boxes[Column::IdleDone.probe_name()][3] > 0.0);
         assert!(!boxes.contains_key("overview-nothing-idle-done"), "a lane with cards does not say `nothing`");
+        let (_, one) = head_parts(&boxes, Column::IdleDone);
+        assert!((one[2] - CHIP_H).abs() < 0.5, "a count of 3 is a round pill: {one:?}");
     }
 
     #[gpui_kit::test]

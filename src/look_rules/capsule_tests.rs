@@ -80,7 +80,9 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/file_beside.rs", "dot 1", "a hairline to resize by, 1 point"),
     ("src/workspace/files_view.rs", "dot 1", "a hairline to resize by, 1 point"),
     ("src/workspace/overview.rs", "state 1, icon 1", "the chip that says a card's state, and the round close face with an icon only"),
-    ("src/workspace/overview/trays.rs", "count 1, dot 1", "the count of the cards of a tray, and a dot"),
+    // MENDED to the new fact: the List is gone, and the 4 pt dot that stood in the margin of its rows went with it. The count is the one
+    // capsule left in this file.
+    ("src/workspace/overview/trays.rs", "count 1", "the count of the cards of a tray, in the head of its lane"),
     ("src/workspace/park/pile.rs", "disc 1", "the pocket under the pile that a carried pane is dropped on is a disc, half of it below the foot of the panes"),
     // build54 (g_asleep): the chip `Asleep` is a state said in a word, the seventh state of a head.
     ("src/workspace/pane_view.rs", "state 7, count 1", "the chips of a pane's head say a state or how many are running"),
