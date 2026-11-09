@@ -100,6 +100,8 @@ pub enum Incoming {
     /// How far the program says it has got (`OSC 9;4`, `progress.rs`). The window hears it in the output it reads, as it hears a
     /// notification, so no message of the server carries it.
     Progress(crate::progress::Progress),
+    /// The level of effort that the agent in the pane says its last turn ran at, or none where it says none (`Reply::Ran`).
+    Ran(Option<String>),
 }
 
 /// What the window is told that is about no pane it shows.
@@ -2358,6 +2360,11 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Ask { pane, ask }) => {
                 if let Some(sink) = sink(pane) {
                     sink.proxy.send(Incoming::Ask(ask));
+                }
+            }
+            Outgoing::Reply(Reply::Ran { pane, level }) => {
+                if let Some(sink) = sink(pane) {
+                    sink.proxy.send(Incoming::Ran(level));
                 }
             }
             Outgoing::Reply(Reply::Surface { pane, news }) => {

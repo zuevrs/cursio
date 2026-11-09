@@ -1,0 +1,16 @@
+{
+  "_facts": "The input of the Stop hook that claude-agent-acp 0.99.0 ran on Claude Code 2.1.295 after a turn that ran at max although the pick asked for low (session/set_config_option effort=low; the person's own settings file forces max; recorded 2026-11-09 against a stand-in API). Only the two paths are neutralised and this key is added: the rest is as Claude Code wrote it.",
+  "session_id": "ce5e025e-5a08-4352-bd26-9babd3c114b7",
+  "transcript_path": "<the folder of Claude's projects>/ce5e025e-5a08-4352-bd26-9babd3c114b7.jsonl",
+  "cwd": "<the folder of the Thread>",
+  "prompt_id": "bed95f61-13a3-4c8e-87a4-7bcca91cbfac",
+  "permission_mode": "default",
+  "effort": {
+    "level": "max"
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "ok",
+  "background_tasks": [],
+  "session_crons": []
+}

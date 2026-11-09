@@ -119,6 +119,9 @@ mod windows_paths_tests;
 // What the cards know of their agents on Windows (build180, t1).
 #[cfg(test)]
 mod windows_facts_tests;
+// What Claude Code's hook says of the level that its last turn ran at (build203, item 1).
+#[cfg(test)]
+mod claude_level_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -1109,6 +1112,14 @@ pub trait VendorHooks: Send + Sync {
 
     /// Standard-output reply printed on `SessionStart` when running inside a Cursio pane with `tell_agents` enabled.
     fn session_start_reply(&self, _report: &serde_json::Value, _hint: &str) -> Option<String> {
+        None
+    }
+
+    /// What the hook of this agent that ENDS a turn says of the level of effort that turn ran at, as one of the words of the agent's own levels: `Some(Some(level))`, or `Some(None)` where
+    /// the turn ended and the hook said no level that is one of them (no field, or another word: never a guess, and so never the level of an earlier turn). None for a hook that does not end
+    /// a turn and for an agent whose hooks do not tell (the default). `cursio hook` tells it to the pane as a fact of its own (`Request::Ran`) after the words of the agent's state, for a
+    /// report belongs to the turn it was made at.
+    fn level_ran(&self, _report: &serde_json::Value) -> Option<Option<String>> {
         None
     }
 }

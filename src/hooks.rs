@@ -659,6 +659,11 @@ fn tell(target: &Target, told: Told) -> std::io::Result<()> {
     server::tell(&target.socket, status_request(target.pane, told))
 }
 
+/// What a pane is told of the level that the agent's last turn ran at (`VendorHooks::level_ran`): none says that the turn ended and said no level, which takes an earlier report back.
+fn tell_ran(target: &Target, level: Option<String>) -> std::io::Result<()> {
+    server::tell(&target.socket, Request::Ran { pane: target.pane, level })
+}
+
 /// What a pane is told of an agent that said `told`. The message is kept by what the agent says it is in (`wire::tidy_said`): the words of an
 /// answer for one that is done, the one line of what was said for the others.
 pub(crate) fn status_request(pane: u32, told: Told) -> Request {
@@ -899,6 +904,11 @@ pub fn hook_command(args: &[String]) -> i32 {
             }
             Verdict::Clear => tell(target, Told::default()),
             Verdict::Nothing => Ok(()),
+        };
+        // The level that the turn which ended ran at is a fact of the pane's of its own, told after the words of its state (`Request::Ran`): nothing of the state needs it.
+        let told = match (told, vendor_hooks.and_then(|hooks| hooks.level_ran(report))) {
+            (Ok(()), Some(level)) => tell_ran(target, level),
+            (told, _) => told,
         };
         if let Err(error) = told
             && std::env::var_os("CURSIO_DEBUG").is_some() {

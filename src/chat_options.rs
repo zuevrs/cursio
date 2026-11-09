@@ -706,6 +706,32 @@ pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>) -> Fo
     footer
 }
 
+/// What an agent said its last turn RAN at, and the pick that the Thread had when it said so (`Terminal::ran`, from `Reply::Ran`; `build203_claude_level_in_force`): Claude Code's own `Stop`
+/// hook words the level `effort.level` and Cursio's hook for it tells the pane (`Request::Ran`). A report belongs to its turn: it is held against the pick that it was made under
+/// (`footer_ran`), and a pick made since is no verdict on a turn that ran before it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ran {
+    /// The level that the turn ran at, as a word of the agent's own levels (`max`).
+    pub level: String,
+    /// The Thread's pick of effort when the report came (`effort_pick`): none where it was `default`, or the Thread had no option for it.
+    pub pick: Option<String>,
+}
+
+impl Ran {
+    /// A report that came now, to a Thread whose agent has told `settings`.
+    pub fn heard(level: String, settings: &[chat::Setting]) -> Ran {
+        Ran { pick: effort_pick(settings), level }
+    }
+}
+
+/// The Thread's pick of effort as the agent last told it, in the agent's own word (`low`): the current value of its option for the levels (`thought_level`) where that is a level, and none for
+/// `default`, `auto` and the like (which pick no level) and for an agent that has no such option.
+pub fn effort_pick(settings: &[chat::Setting]) -> Option<String> {
+    let effort = settings.iter().find(|setting| setting.category == "thought_level" || setting.id == "thought_level")?;
+    chip_level_of(effort)?;
+    Some(effort.current.trim().to_string())
+}
+
 /// Whether a legacy `modes` list merely repeats the values of the agent's own `thought_level`
 /// option (`pi-acp 0.0.25` `dist/index.js:2735-2791` puts thinking levels in `modes` while also
 /// advertising `thought_level` in `configOptions`).

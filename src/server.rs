@@ -97,6 +97,15 @@ const LINE_PIECE: usize = 4096;
 /// shell (`MOST_HELD` in `terminal.rs`). A shell is up in a few seconds, and what does not fit is dropped whole, as there.
 const MOST_EARLY: usize = 16 * 1024;
 
+/// The longest word that the server keeps as the level that a turn ran at (`Request::Ran`): the longest level of any agent is five letters (`xhigh`), and a word that is not a level is not kept.
+const MOST_LEVEL_WORD: usize = 16;
+
+/// The word that the server keeps of the level that a turn ran at (`Request::Ran`): a short one of lower case letters, as every level of every agent is, or none. A hook sends what an agent
+/// wrote, and nothing of it is shown as it was sent.
+fn level_word(level: Option<String>) -> Option<String> {
+    level.filter(|word| (1..=MOST_LEVEL_WORD).contains(&word.len()) && word.bytes().all(|byte| byte.is_ascii_lowercase()))
+}
+
 /// What a window is owed because it could not keep up with the panes it looks at (b480). Each window has a queue of 1,024 frames that its
 /// writer thread empties into its line. A pane that printed more than the line carried filled it, and the thread that reads the pane (which
 /// holds the pane's lock) then waited for room, frame by frame and up to 10 s: the pane was held up by its slowest window, and with it the
@@ -367,6 +376,8 @@ struct PaneInner {
     tsp: Option<Box<Tsp>>,
     /// The Ask dialog that program has open, as the windows were last told.
     ask: Option<crate::tsp::Ask>,
+    /// The level of effort that the agent in the pane said its last turn ran at, as the windows were last told (`Request::Ran`): none until it says one, and none when its turn said none.
+    ran: Option<String>,
     /// Set once the chat that the pane was started to run has said `chat::Event::Over`: the key of the pane is not told to
     /// any window after that.
     chat_over: bool,
@@ -1630,6 +1641,13 @@ impl PaneInner {
             self.broadcast_reply(&Reply::Ask { pane, ask });
         }
     }
+
+    /// Keeps what the agent says its last turn ran at and tells the windows, each time: the same word again belongs to a later turn, and a window holds a report against the pick that
+    /// the Thread had when it came.
+    fn set_ran(&mut self, pane: u32, level: Option<String>) {
+        self.ran = level.clone();
+        self.broadcast_reply(&Reply::Ran { pane, level });
+    }
 }
 
 // ---- the server ----------------------------------------------------------
@@ -2432,6 +2450,7 @@ impl Server {
                 voice: Default::default(),
                 tsp: None,
                 ask: None,
+                ran: None,
                 chat_over: false,
                 mode: None,
                 thread_heard: None,
@@ -2821,6 +2840,7 @@ impl Server {
                 voice: Default::default(),
                 tsp: spec.tsp.then(|| Box::new(Tsp::new(size, true))),
                 ask: None,
+                ran: None,
                 chat_over: false,
                 mode: None,
                 thread_heard: None,
@@ -2986,6 +3006,9 @@ impl Server {
                 if inner.ask.is_some() {
                     client.reply(&Reply::Ask { pane: id, ask: inner.ask.clone() });
                 }
+                if inner.ran.is_some() {
+                    client.reply(&Reply::Ran { pane: id, level: inner.ran.clone() });
+                }
             }
         }
     }
@@ -3032,6 +3055,17 @@ impl Server {
         let mut inner = lock(&pane.inner);
         inner.last_status_source = Some("hook");
         self.apply_told(&pane, &mut inner, said);
+        client.reply(&Reply::Ok);
+    }
+
+    /// What an agent in a pane says its last turn ran at: kept for the pane, and told to every window that is looking at it. It is a level's word (a short one of lower case letters)
+    /// or none: any other is none, and nothing that a hook sends is shown as it was sent.
+    fn set_ran(&self, client: &Arc<Client>, id: u32, level: Option<String>) {
+        let Some(pane) = self.pane(id) else {
+            client.reply(&Reply::Error { pane: Some(id), message: "no such pane".into() });
+            return;
+        };
+        lock(&pane.inner).set_ran(id, level_word(level));
         client.reply(&Reply::Ok);
     }
 
@@ -4990,6 +5024,7 @@ impl Server {
             Request::Status { pane, state, message, task, activity, agent, subagent, session, act } => {
                 self.set_status(client, pane, Said { state, message, task, activity, agent, subagent, session, act });
             }
+            Request::Ran { pane, level } => self.set_ran(client, pane, level),
             Request::RunSchedule { name } => match crate::scheduler::run_now(&name) {
                 Ok(text) => {
                     client.reply(&Reply::Text { pane: 0, text });
@@ -6821,6 +6856,7 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::Close { .. }
                     | Request::CloseSubtree { .. }
                     | Request::Status { .. }
+                    | Request::Ran { .. }
                     | Request::Manager { .. }
                     | Request::Park { .. }
                     | Request::Float { .. }
@@ -8461,6 +8497,34 @@ sleep 6
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn what_an_agent_says_its_turn_ran_at_is_kept_for_the_pane_as_a_word_and_is_taken_back_by_none() {
+        let dir = folder("status-ran");
+        let Some((_path, server)) = serve_with(&dir, None) else { return };
+        let spec = match spawn(1, None) {
+            Request::Spawn(spec) => spec,
+            _ => unreachable!(),
+        };
+        let (pane, _) = seated_without_pty(&server, &spec);
+        let kept = |pane: &Pane| lock(&pane.inner).ran.clone();
+        assert_eq!(kept(&pane), None, "a pane whose agent said nothing has none");
+        lock(&pane.inner).set_ran(1, Some("max".into()));
+        assert_eq!(kept(&pane).as_deref(), Some("max"));
+        // The same word again is kept as it is (a later turn's), and a turn that said none takes the word back.
+        lock(&pane.inner).set_ran(1, Some("max".into()));
+        assert_eq!(kept(&pane).as_deref(), Some("max"));
+        lock(&pane.inner).set_ran(1, None);
+        assert_eq!(kept(&pane), None);
+        // What is no level's word is not kept: a hook sends what an agent wrote, and the word is shown in a line.
+        let long = "x".repeat(MOST_LEVEL_WORD + 1);
+        for odd in ["", "Max", "max ", "ma\u{0}x", "m4x", "ultra\n", long.as_str()] {
+            assert_eq!(level_word(Some(odd.to_string())), None, "{odd:?}");
+        }
+        assert_eq!(level_word(Some("xhigh".into())).as_deref(), Some("xhigh"));
+        assert_eq!(level_word(None), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A pane in `server` that was prepared from `spec` without opening a pseudo-terminal, and the variables that its program
     /// would be given.
     fn seated_without_pty(server: &Server, spec: &Spawn) -> (Arc<Pane>, Vec<(&'static str, String)>) {
@@ -8498,6 +8562,7 @@ sleep 6
                 voice: Default::default(),
                 tsp: None,
                 ask: None,
+                ran: None,
                 chat_over: false,
                 mode: None,
                 thread_heard: None,
