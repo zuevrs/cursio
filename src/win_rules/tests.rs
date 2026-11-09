@@ -122,7 +122,6 @@ const MAC_KEYS: Table = Table {
         ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone (the Settings of a PC says so in place of their rows: `settings_ui::mac_only`), and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
         ("src/os_words.rs", 1, "`system_words_as` is the one function that knows the line of the Menu bar icon row that says the Mac's Option, and the form of it on Windows"),
         ("src/settings_ui/terminal_page.rs", 1, "`menu_bar_about` says the Mac's Option once, for the Menu bar icon row and for the entry of its search, and asks `os_words::system_words` for the form of it on Windows"),
-        ("src/workspace/browser_view.rs", 3, "the browser says the Mac's Command and the full stop in a tip and in two lines, and its key handler reads the Command key alone (`modifiers.platform`), which is the Windows key on a PC"),
     ],
 };
 

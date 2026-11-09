@@ -22,6 +22,8 @@
 //! table with one or the other. A command that the table gains has to be decided here before that test passes again.
 
 use super::bindings as table_bindings;
+use super::chord::{Chord, Mods};
+use super::layout::Layout;
 use super::table::{Bind, PEEK_CONTEXT, Row};
 use crate::config::KeysConfig;
 use gpui_kit::{KeyBinding, Modifiers};
@@ -238,6 +240,19 @@ pub(crate) fn as_a_pc<R>(body: impl FnOnce() -> R) -> R {
     }
     let _back = Back(AS_A_PC.with(|flag| flag.replace(true)));
     body()
+}
+
+/// Whether the key that arrived (`key`, with `held`) is the key that the table writes as `sign` (`.` for `ctrl-.`), held as it is. On a PC a sign is on another key of another
+/// keyboard: the key at the place of the full stop on a Russian one types `ю` and arrives as `ctrl-ю`, which a handler that compares the key with a `.` never meets. The
+/// layout in use knows the keys that stand for the chord there (`Layout::twins_of`, the chords that the keymap binds beside it), and this asks it, so a key that a handler reads by
+/// hand is as reachable as one that is bound. A Mac, and a window with no layout told, ask nothing of the layout: the key is the sign, or it is not.
+pub fn arrives_as(pc: bool, layout: Option<&Layout>, sign: &str, key: &str, held: &Modifiers) -> bool {
+    if key == sign {
+        return true;
+    }
+    let mods = Mods { ctrl: held.control, alt: held.alt, shift: held.shift, cmd: held.platform };
+    let (want, got) = (Chord::new(mods, sign), Chord::new(mods, key));
+    pc && layout.is_some_and(|layout| layout.twins_of(&want).contains(&got))
 }
 
 /// Whether the secondary modifier of the system is held: the one that a Mac calls Command and a PC calls Control. A handler that is given a key by hand, where the table

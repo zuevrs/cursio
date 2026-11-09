@@ -132,7 +132,7 @@ impl Workspace {
     /// A click on the tab at `ix` with `keys` held: Cmd chooses it with others, Shift chooses a range, and with neither the choice is let go of
     /// and the tab is gone to (a double click renames it), as it always was.
     pub(super) fn click_tab(&mut self, ix: usize, keys: gpui_kit::Modifiers, double: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if keys.platform {
+        if crate::keymap::windows::secondary(&keys) {
             self.choose_tab(ix, false, window, cx);
         } else if keys.shift {
             self.choose_tab(ix, true, window, cx);
