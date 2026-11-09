@@ -9,11 +9,15 @@ if "%~1"=="" goto window
 "%ROOT%%VERSION%\cursio.exe" %*
 exit /b %ERRORLEVEL%
 :window
-start "" /min "%ROOT%%VERSION%\cursio.exe"
+if not exist "%ROOT%cursio-launch.exe" goto nostub
+start "" "%ROOT%cursio-launch.exe"
 exit /b 0
 :none
 echo cursio: no build is current in "%ROOT%" 1>&2
 exit /b 9009
 :missing
 echo cursio: the build "%VERSION%" is not in "%ROOT%" 1>&2
+exit /b 9009
+:nostub
+echo cursio: cursio-launch.exe is not in "%ROOT%" 1>&2
 exit /b 9009
