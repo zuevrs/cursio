@@ -463,8 +463,20 @@ pub fn edge(theme: &Theme, on: Tone) -> Hsla {
 /// The ring round what floats: `share` of the text's colour mixed into the solid fill of `Floating`, one opaque colour (law 3), and `EDGE_STEP_FIRM` where the system asks for
 /// Increase contrast (`firm`). `edge` of `Floating` and `Elevation::edge` are this.
 fn floating_edge(theme: &Theme, share: f32, firm: bool) -> Hsla {
+    ring_of(fill(theme, Tone::Floating), theme.text, share, firm)
+}
+
+/// The ring of what floats from the two colours it is made of: `share` of `text` mixed into `fill`, both taken solid (`EDGE_STEP_FIRM` where `firm`).
+fn ring_of(fill: Hsla, text: Hsla, share: f32, firm: bool) -> Hsla {
     let share = if firm { EDGE_STEP_FIRM } else { share };
-    mix(Hsla { a: 1.0, ..fill(theme, Tone::Floating) }, Hsla { a: 1.0, ..theme.text }, share)
+    mix(Hsla { a: 1.0, ..fill }, Hsla { a: 1.0, ..text }, share)
+}
+
+/// The ring round a menu of the component library, from the two colours that the library keeps for it: its popover fill and its popover ink, which
+/// `theme::apply_component_theme` fills with our `Floating` fill and our text. A menu is drawn where no `Theme` of ours is at hand (`controls::PopupLayer`), and this is
+/// `edge(theme, Tone::Floating)` for it: a test holds the two to the same colour.
+pub fn popover_edge(popover: Hsla, popover_foreground: Hsla) -> Hsla {
+    ring_of(popover, popover_foreground, EDGE_POP, crate::access::increase_contrast())
 }
 
 /// The hairline of a panel of the Glass, the sidebar and the panels beside the panes: the edge of the design (`edge_on`, 7 per cent of the text
