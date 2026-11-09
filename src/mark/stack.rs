@@ -90,21 +90,30 @@ pub fn slots(shape: Shape, panes: usize) -> Vec<Slot> {
             // The right edge of a card is `peek` past the one in front of it, so its left edge is that less its own width; its middle is the stack's.
             let x = shape.w + shape.peek * k - w;
             let y = (shape.h - h) / 2.0;
-            Slot { depth, x, y, place: Place { w, h, radius: radius.min(h / 3.0), depth, lifted: depth == 0 } }
+            Slot { depth, x, y, place: Place { w, h, radius: radius.min(h / 3.0), depth, lifted: depth == 0, in_stack: true } }
         })
         .collect()
 }
 
 /// The place of the card in front of a stack of any size: the one a lone pane's mark has where the strip has a stack (the head of the vertical list, the
-/// picture of a tab that is going).
+/// picture of a tab that is going). It is the front card of a stack, so it has the rim of one (m1).
 pub fn front(shape: Shape) -> Place {
-    Place { w: shape.w, h: shape.h, radius: widgets::tile_corner(shape.h), depth: 0, lifted: true }
+    Place { w: shape.w, h: shape.h, radius: widgets::tile_corner(shape.h), depth: 0, lifted: true, in_stack: true }
 }
 
-/// A card behind where nothing is known of its pane but that it is there (the vertical list counts programs and keeps no faces): a neutral card with no
-/// picture, the shade for its depth, as the bands that stood behind the list's tile were quiet plates.
+/// A card behind where nothing is known of its pane but that it is there (the vertical list counts programs and keeps no faces): a card with no picture and the
+/// quiet plate of the look, flat, with the rim and the shade for its depth that every card of a stack has (m1, `tile_look::flat_card`); the raised tile's is its neutral card.
 pub fn blank(place: Place, theme: crate::theme::Theme) -> Div {
-    widgets::tile_card(place, widgets::tile_look::neutral(theme, theme.text_dim, place.depth), widgets::Face::Initials(String::new()), None)
+    widgets::tile_card(place, blank_paint(place.depth, theme), widgets::Face::Initials(String::new()), None)
+}
+
+/// What `blank` is painted in, for the card with `depth` cards in front of it.
+pub fn blank_paint(depth: usize, theme: crate::theme::Theme) -> widgets::Painted {
+    if widgets::agent_icons() == crate::config::AgentIcons::Tile {
+        widgets::tile_look::neutral(theme, theme.text_dim, depth)
+    } else {
+        widgets::tile_look::flat_card(widgets::Painted::muted(theme), depth, theme)
+    }
 }
 
 /// The box that holds a stack: `width` by the front card's height, its cards laid in it where `slots` says. A card is made by `card` from its slot.

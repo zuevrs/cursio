@@ -237,7 +237,7 @@ fn the_rule_for_the_colour_of_a_tabs_icons_decides_each_card_and_never_is_a_stac
     let theme = cx.update(|cx| scene.view.read(cx).theme);
     let spec = crate::vendors::all().iter().map(|id| id.spec()).find(|spec| spec.key == "claude").expect("Claude has a card");
     let (tint, face) = (widgets::Tint::from(crate::mark::auto_rgb(spec.key)), widgets::Face::Logo(spec.logo));
-    let paint = |depth: usize, colour: bool| widgets::card_painted(depth, tint, &face, colour, theme);
+    let paint = |depth: usize, colour: bool| widgets::card_painted(widgets::Place { depth, ..widgets::Place::square(20.0, 6.0) }, tint, &face, colour, theme);
     let neutral = |depth: usize| widgets::tile_look::neutral(theme, theme.text_dim, depth);
     assert_ne!(paint(0, true).card, neutral(0).card, "shown, the card is Claude's own");
     for depth in 0..3 {

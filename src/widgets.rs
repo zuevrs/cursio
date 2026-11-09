@@ -1504,6 +1504,12 @@ impl Painted {
             None => self.plate.into(),
         }
     }
+
+    /// The quiet plate with the picture in the theme's muted ink: what a mark is where the colour is not to show (`painted_in`), and what a card is that stands for a pane
+    /// that nothing is known of (`mark::stack::blank`).
+    pub fn muted(theme: Theme) -> Painted {
+        Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None, card: None }
+    }
 }
 
 /// The one colour a mark is told by where it can have only one: its colour, the middle of a gradient, and none where the original
@@ -1593,7 +1599,7 @@ pub fn painted_in(look: AgentIcons, ink: MarkInk, theme: Theme, colour: bool) ->
     if colour || look == AgentIcons::Plain || flat_colour(ink).is_none() {
         return painted(look, ink, theme);
     }
-    Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None, card: None }
+    Painted::muted(theme)
 }
 
 /// The plate with a touch of a mark's colour in it: the quiet tile of the theme, a fifth of the way towards the colour.
@@ -1637,7 +1643,8 @@ pub fn brand_tile_in(size: f32, radius: f32, tint: impl Into<Tint>, face: Face, 
 }
 
 /// Where a card stands and how big it is (`build147`): its width and height, its corner, how many cards are in front of it (0 is the front: a card
-/// behind is a shade deeper, `tile_look::DEEPER`) and whether it casts the lift of the card in front (only the front card does).
+/// behind is a shade deeper, `tile_look::DEEPER`), whether it casts the lift of the card in front (only the front card does) and whether it is a card of
+/// a stack (m1): the stack's cards, the front one too, have the rim of `tile_look::flat_card` in every look, a mark that stands for one pane has none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     pub w: f32,
@@ -1645,34 +1652,38 @@ pub struct Place {
     pub radius: f32,
     pub depth: usize,
     pub lifted: bool,
+    pub in_stack: bool,
 }
 
 impl Place {
     /// The square tile of every place that is not a stack: the front card, `size` across.
     pub fn square(size: f32, radius: f32) -> Place {
-        Place { w: size, h: size, radius, depth: 0, lifted: true }
+        Place { w: size, h: size, radius, depth: 0, lifted: true, in_stack: false }
     }
 }
 
 /// `brand_tile_in` for a card that is not a square or is not the one in front: the same paint, from the same rule, on a box of `place`.
 pub fn brand_card_in(place: Place, tint: impl Into<Tint>, face: Face, ring: Option<gpui_kit::Hsla>, colour: bool, theme: Theme) -> Div {
-    let paint = card_painted(place.depth, tint.into(), &face, colour, theme);
+    let paint = card_painted(place, tint.into(), &face, colour, theme);
     tile_card(place, paint, face, ring)
 }
 
-/// The paint `brand_card_in` gives the card at `depth` of a stack (0 is the one in front): the look's own paint of the mark.
-pub fn card_painted(depth: usize, tint: Tint, face: &Face, colour: bool, theme: Theme) -> Painted {
+/// The paint `brand_card_in` gives the card in `place` (`place.depth` is how many cards are in front of it, 0 the one in front): the look's own paint of the mark, and, for a card
+/// of a stack, the flat card with its rim that every look gives it (m1, `tile_look::flat_card`; the raised tile has cards of its own).
+pub fn card_painted(place: Place, tint: Tint, face: &Face, colour: bool, theme: Theme) -> Painted {
     let look = crate::mark::drawn(agent_icons(), tint.chosen);
     let is_shell = matches!(face, Face::Glyph(path) if *path == crate::assets::PROMPT);
     if look == AgentIcons::Tile {
         // The prompt of a shell is a dark card with a bright prompt; a colour that a person chose for the pane makes it a card of that colour.
-        tile_look::painted(crate::mark::ink_of(face, tint), is_shell && !tint.chosen, theme, colour, depth)
-    } else if is_shell && look == AgentIcons::Brand {
+        return tile_look::painted(crate::mark::ink_of(face, tint), is_shell && !tint.chosen, theme, colour, place.depth);
+    }
+    let paint = if is_shell && look == AgentIcons::Brand {
         // The prompt of a shell is nobody's colour, however the grey it is handed is told.
-        Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None, card: None }
+        Painted::muted(theme)
     } else {
         painted_in(look, crate::mark::ink_of(face, tint), theme, colour)
-    }
+    };
+    if place.in_stack { tile_look::flat_card(paint, place.depth, theme) } else { paint }
 }
 
 /// A tile that is drawn in the paint it is given, and not in the one its look would make (`brand_tile` is this with the paint of
@@ -1682,15 +1693,15 @@ pub fn tile_painted(size: f32, radius: f32, paint: Painted, face: Face, ring: Op
 }
 
 /// A card of `place` in the paint it is given. A card of the tile look has its gradient ground, the white of its sheen over the top, a hairline rim (a
-/// point, which takes a point of its box, so the picture stays in the middle) and, in front, the lift under it; every other look is the flat or
-/// shaded plate with no line round it.
+/// point, which takes a point of its box, so the picture stays in the middle) and, in front, the lift under it; a card of a stack in any other look has the rim
+/// and the flat plate and nothing else (no sheen, and a lift only where `tile_look::LIFT` says); every other mark is the flat or shaded plate with no line round it.
 pub fn tile_card(place: Place, paint: Painted, face: Face, ring: Option<gpui_kit::Hsla>) -> Div {
     let Place { w, h, lifted, .. } = place;
     let size = w.min(h);
     let mut card = div().relative().w(px(w)).h(px(h)).flex_none().flex().items_center().justify_center().rounded(px(place.radius)).bg(paint.fill());
     if let Some(look) = paint.card {
         card = card.border_1().border_color(look.rim);
-        if lifted {
+        if lifted && look.lift.a > 0.0 {
             card = card.shadow(vec![gpui_kit::BoxShadow {
                 color: look.lift,
                 offset: point(px(0.0), px(1.0)),
@@ -1700,7 +1711,9 @@ pub fn tile_card(place: Place, paint: Painted, face: Face, ring: Option<gpui_kit
             }]);
         }
         // The glaze lies inside the rim and has the card's own corner: a point under it is lost on the ladder (6, 10, 14).
-        card = card.child(div().absolute().top_0().left_0().size_full().rounded(px(place.radius)).bg(look.glaze()));
+        if look.sheen > 0.0 {
+            card = card.child(div().absolute().top_0().left_0().size_full().rounded(px(place.radius)).bg(look.glaze()));
+        }
     }
     card.child(match face {
         Face::Initials(letters) => div()
