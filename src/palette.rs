@@ -1636,7 +1636,7 @@ impl Entry {
         Entry {
             choice: Choice::Machine(name.to_string()),
             title: format!("{} {shown}", if open { "Switch to" } else { "Connect to" }),
-            detail: Some(host.unwrap_or("this Mac").to_string()),
+            detail: Some(host.unwrap_or(crate::this_computer::in_a_sentence()).to_string()),
             keywords,
             urgent: false,
             tint: None,

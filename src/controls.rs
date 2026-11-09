@@ -2545,7 +2545,7 @@ impl Host<'_> {
     /// Inside a sentence: "this Mac", or the computer's own name.
     pub fn in_a_sentence(&self) -> String {
         match self {
-            Host::ThisMac => "this Mac".to_string(),
+            Host::ThisMac => crate::this_computer::in_a_sentence().to_string(),
             Host::Computer(name) => name.to_string(),
         }
     }
@@ -2553,7 +2553,7 @@ impl Host<'_> {
     /// As the name of a computer in a list: "This Mac", or the computer's own name.
     pub fn in_a_list(&self) -> String {
         match self {
-            Host::ThisMac => "This Mac".to_string(),
+            Host::ThisMac => crate::this_computer::in_a_list().to_string(),
             Host::Computer(name) => name.to_string(),
         }
     }

@@ -1869,7 +1869,7 @@ impl SettingsView {
             Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() },
             // Last, so that nothing above it moves: what this Mac is called in the list of tabs and in the list above (`this_mac_name_row.rs`).
             Item::Block {
-                label: "Name this Mac",
+                label: page_words::name_this_computer(),
                 words: super::this_mac_name_row::THIS_MAC_NAME_WORDS,
                 body: self.this_mac_name_block(window, cx).into_any_element(),
             },

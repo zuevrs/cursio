@@ -17,7 +17,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title("Name this Mac", "What this computer is called in the list of tabs and on this page"))
+            .child(self.block_title(page_words::name_this_computer(), "What this computer is called in the list of tabs and on this page"))
             .child(
                 div()
                     .flex()
@@ -46,7 +46,7 @@ impl SettingsView {
     /// What this Mac is called now, in one line under the field.
     pub(super) fn this_mac_name_words(&self) -> String {
         if self.config.this_mac_name.trim().is_empty() {
-            return "Empty: it is called This Mac.".to_string();
+            return page_words::this_computer_has_no_name().to_string();
         }
         format!("It is called {}.", self.this_mac_shown())
     }

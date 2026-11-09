@@ -6,9 +6,9 @@ use super::*;
 #[test]
 fn no_name_or_a_blank_one_is_this_mac() {
     for named in ["", " ", "   \t ", "\n", "\u{7}\u{1b}"] {
-        assert_eq!(this_mac_label(named), THIS_MAC, "{named:?}");
+        assert_eq!(this_mac_label(named), this_mac(), "{named:?}");
     }
-    assert_eq!(machine_name(None), THIS_MAC, "the model's own name for it is as it was");
+    assert_eq!(machine_name(None), this_mac(), "the model's own name for it is as it was");
 }
 
 #[test]
@@ -22,7 +22,7 @@ fn a_name_is_what_the_person_wrote_trimmed() {
 fn a_name_is_one_line() {
     assert_eq!(this_mac_label("Studio\nupstairs"), "Studioupstairs", "a line break is no part of a heading");
     assert_eq!(this_mac_label("\u{7}\u{1b}[31mred"), "[31mred", "nor is a control character");
-    assert_eq!(this_mac_label("\n\n"), THIS_MAC, "a name of nothing else is no name");
+    assert_eq!(this_mac_label("\n\n"), this_mac(), "a name of nothing else is no name");
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn a_cut_that_ends_in_a_space_is_trimmed() {
 fn a_first_cluster_too_long_to_keep_is_no_name() {
     // One letter with a hundred accents on it is ONE cluster of 101 chars: it does not fit, and a heading is never empty.
     let zalgo = format!("a{}", "\u{301}".repeat(100));
-    assert_eq!(this_mac_label(&zalgo), THIS_MAC);
+    assert_eq!(this_mac_label(&zalgo), this_mac());
 }
 
 #[test]
@@ -63,5 +63,5 @@ fn a_name_of_20_megabytes_is_read_at_its_start_only() {
     assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "cut, not read twice over: {:?}", started.elapsed());
     // A name that begins with 20 MB of blanks is no name: only the start is read, and it holds nothing.
     let blanks = format!("{}Studio", " ".repeat(20 * 1024 * 1024));
-    assert_eq!(this_mac_label(&blanks), THIS_MAC);
+    assert_eq!(this_mac_label(&blanks), this_mac());
 }
