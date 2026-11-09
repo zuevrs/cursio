@@ -968,6 +968,10 @@ impl TerminalView {
 
     /// A key as the program is to read it (`key_down`, with the swap of Control and Command already taken back when the file says so).
     fn key_down_read(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // Alt-F4, Alt-Space, Alt-Escape and Control-Escape are Windows': left alone, the system closes the window, opens its menu, goes to the next window or opens the Start menu.
+        if crate::keymap::windows::left_to_the_system(&event.keystroke.key, &event.keystroke.modifiers) {
+            return;
+        }
         // The list that a block opened has the keyboard: its keys are the list's, and the program does not hear them.
         if self.block_menu.is_some() {
             return;
