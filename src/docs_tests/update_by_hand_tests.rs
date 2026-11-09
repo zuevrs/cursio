@@ -6,7 +6,6 @@
 //! says which text to mend. Only text is read: `keymap` is a window module, and these tests run headless too.
 
 use super::{root, section};
-use crate::win_image_tests::STUB;
 use crate::win_install::{CURRENT, EXE, LAUNCHER, STUB};
 
 fn read(relative: &str) -> String {
