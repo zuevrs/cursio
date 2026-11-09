@@ -339,7 +339,7 @@ impl SettingsView {
             let (name, own) = (format!("catalogue-remove-{id}"), id.clone());
             buttons.push(
                 named(
-                    controls::destructive_button(SharedString::from(name.clone()), if sure { "Sure? It leaves your config" } else { "Remove" }, sure, theme)
+                    controls::destructive_button(SharedString::from(name.clone()), if sure { "Sure? It leaves the list" } else { "Remove" }, sure, theme)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_remove(&own, cx))),
                     move || name,
                 )

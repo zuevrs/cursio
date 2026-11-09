@@ -13,8 +13,9 @@ use crate::acp_registry::{self, How, Look, Row, Source, Why};
 
 /// What the section is called: its row's name, what a search finds it by, and what it says of itself.
 pub(in crate::settings_ui) const FIND_AGENT: &str = "Find an agent";
-pub(in crate::settings_ui) const FIND_AGENT_ABOUT: &str =
-    "Agents of the official registry. Opening the list reads one file from the internet; Cursio downloads and runs nothing, and Add only fills in the form for an agent of your own.";
+pub(in crate::settings_ui) const FIND_AGENT_ABOUT: &str = "Agents from the official list. Opening it reads one file from the internet.";
+/// What the button that opens the list says of it where it is pressed, and not in a paragraph of the card.
+const FIND_AGENT_SAYS: &str = "Cursio downloads and runs nothing, and Add only fills in the form for an agent of your own.";
 pub(in crate::settings_ui) const FIND_AGENT_WORDS: &str =
     "find agent registry official search list add agents available npx uvx client acp internet network read file new more own custom homepage added";
 
@@ -57,8 +58,8 @@ impl Find {
 fn why_words(why: Why) -> &'static str {
     match why {
         Why::NoNetwork => "No network",
-        Why::TooBig => "The registry\u{2019}s file is too big",
-        Why::Unreadable => "The registry\u{2019}s file could not be read",
+        Why::TooBig => "The list is too big to read",
+        Why::Unreadable => "The list could not be read",
     }
 }
 
@@ -185,11 +186,10 @@ impl SettingsView {
             .gap(px(2.0))
             .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(FIND_AGENT))
             .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(FIND_AGENT_ABOUT));
-        let button = named(
-            widgets::button("agents-find-open", if open { "Close" } else { "Open" }, Kind::Secondary, theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.find_toggle(window, cx))),
-            || "agents-find-open".to_string(),
-        );
+        let mut open_button = widgets::button("agents-find-open", if open { "Close" } else { "Open" }, Kind::Secondary, theme)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.find_toggle(window, cx)));
+        open_button.interactivity().tooltip(widgets::tip(if open { "Close the list" } else { "Open the list" }, Some(FIND_AGENT_SAYS), None, theme));
+        let button = named(open_button, || "agents-find-open".to_string());
         let head = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(button);
         let mut rows = vec![head];
         rows.extend(self.find_rows(stacked, window, cx));
@@ -207,7 +207,7 @@ impl SettingsView {
         };
         let look = match &self.catalogue.find.shown {
             Shown::Closed => return Vec::new(),
-            Shown::Reading => return vec![div().child(line("agents-find-says", "Reading the registry\u{2026}".to_string(), theme.text_dim))],
+            Shown::Reading => return vec![div().child(line("agents-find-says", "Reading the list\u{2026}".to_string(), theme.text_dim))],
             Shown::Read(look) => look,
         };
         // Nothing to list: no network, a file that is too big or is no registry, and no old copy to show. The list of agents made by hand above is
@@ -330,5 +330,26 @@ impl SettingsView {
                 out
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The words of the machinery that a person who never used Cursio has not met: the card says list, and keeps the rest for its tooltip and its search words.
+    const MACHINERY: [&str; 6] = ["registry", "adapter", "npx", "uvx", "acp", "protocol"];
+
+    #[test]
+    fn the_card_says_list_where_it_is_read_and_has_the_long_sentence_on_the_button() {
+        for text in [FIND_AGENT, FIND_AGENT_ABOUT, FIND_AGENT_SAYS, why_words(Why::NoNetwork), why_words(Why::TooBig), why_words(Why::Unreadable)] {
+            let low = text.to_lowercase();
+            assert!(MACHINERY.iter().all(|word| !low.contains(word)), "{text}");
+        }
+        // What the card says under its name is one short sentence and one more; what Cursio does and does not do with the list is where the button is pressed.
+        assert!(FIND_AGENT_ABOUT.len() <= 80, "{FIND_AGENT_ABOUT}");
+        assert!(FIND_AGENT_SAYS.contains("downloads and runs nothing"), "{FIND_AGENT_SAYS}");
+        // The search still finds the card by the words a developer types (registry, npx, acp): they are not on the page.
+        assert!(["registry", "npx", "acp"].iter().all(|word| FIND_AGENT_WORDS.contains(word)));
     }
 }
