@@ -3,6 +3,9 @@
 //! took 715 files of one of them into a commit (`fe7e0c62`, found by the pack `pack_round_guards`). The names are asked of git itself, in a repository made for the
 //! test with the real `.gitignore` copied into it, so that a pattern that reads right and does not work (a missing slash, a pattern for folders met by a file) is a
 //! red: `git check-ignore` for the names, and `git add -A --dry-run` for what a commit would take of folders that really have files in them.
+//!
+//! The folder of the workshop is kept out the same way (`fix296_workshop_words_out_of_the_repo`, c3): the workshop stands above the checkout, and a copy that is put inside by hand is never the
+//! repository's. The pattern is for the top of the repository only, so a folder of that name deeper down is still the repository's to keep.
 
 use crate::testkit::scratch::Scratch;
 use std::path::{Path, PathBuf};
@@ -63,8 +66,13 @@ fn the_build_folders_of_every_shape_are_ignored_and_the_names_that_only_look_lik
     for path in ["src/target-notes/x", "docs/target/x", "target-notes.md", "targets.txt"] {
         assert!(!ignored(&binary, &repo, path), "{path} is not a build folder and git must not ignore it");
     }
+    // The folder of the workshop at the top of the repository is not the repository's, and one of its name that lies deeper down is.
+    for path in [".par/tools/x", ".par/wt/y/src/main.rs"] {
+        assert!(ignored(&binary, &repo, path), "{path} is the workshop's and git must ignore it");
+    }
+    assert!(!ignored(&binary, &repo, "docs/.par/x"), "a folder of that name that is not at the top is not the workshop's and git must not ignore it");
     // And as a commit meets it: folders that really have files in them, and `git add -A` taking what is left.
-    for path in ["target/release/a", "target-headless/release/b", "target-default/c", "src/target-notes/d", "target-notes.md"] {
+    for path in ["target/release/a", "target-headless/release/b", "target-default/c", ".par/tools/z", "src/target-notes/d", "target-notes.md"] {
         let file = repo.join(path);
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
         std::fs::write(file, "x").expect("a file");
