@@ -7,10 +7,11 @@
 //! when the program lets it go.
 //!
 //! It is a second program of the same package so that it is built, tested and put in the zip with the app, and it shares no code with it: it is
-//! small, and it has to start whatever is wrong with the app. It stands where `cursio.cmd` stands, beside the file `current`, and does what that
-//! launcher does when it is given no words: the file names the build, the folder of the build has the program, and the program is started with the
-//! words that this one was given. It does not wait for it. A verb is not for this program: its words and its code are for a terminal, where
-//! `cursio.cmd` runs it in place.
+//! small, and it has to start whatever is wrong with the app. It stands where `cursio.cmd` stands, beside the file `current`, and reads it as that
+//! launcher does: the file names the build, the folder of the build has the program, and the program is started with the words that this one was
+//! given. It does not wait for it. The launcher starts this program when it is given no words, so a double-click and `cursio` typed into a terminal
+//! go the same way. A verb is not for this program: its words and its code are for a terminal, where `cursio.cmd` runs it in place. It starts the
+//! program by hand, with the flag that `os_exec` gives every child of the app, because it shares no code with the app.
 //!
 //! It has no console to write to, so what goes wrong is said in a message box, in the words of the launcher, and it ends with 9009, the code that
 //! the system gives for a program that is not there. On any other system it is a plain program with the same steps and says it on the error output.
