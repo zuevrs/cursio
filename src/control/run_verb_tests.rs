@@ -8,7 +8,9 @@
 use super::*;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(unix)]
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 /// The width of a pane that no window has looked at (`server::UNSEEN_SIZE`).

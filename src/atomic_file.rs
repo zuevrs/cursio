@@ -20,7 +20,7 @@
 #[cfg(test)]
 use std::cell::Cell;
 use std::fs::{DirBuilder, File, OpenOptions};
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use std::fs::Permissions;
 use std::io::{Error, ErrorKind, Read as _, Result, Write as _};
 use crate::os_fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
@@ -43,7 +43,7 @@ mod windows_hold_tests;
 mod private;
 pub use private::{append_private, fresh_private_folder, make_private_folders};
 // Only the window's editor door and the tests ask it: the headless server makes its folders through `peer::private_folder`.
-#[cfg(any(feature = "gui", test))]
+#[cfg(any(feature = "gui", all(test, unix)))]
 pub use private::private_folder;
 
 /// Who may use a file that is made.

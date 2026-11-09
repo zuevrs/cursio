@@ -3,7 +3,9 @@
 //! file that it points at: the way that every other file of an agent is written (`install::rewrite`), b55. Every file is in a folder
 //! of the test's own.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 #[cfg(unix)]

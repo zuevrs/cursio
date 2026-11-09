@@ -11,6 +11,7 @@ use crate::control::{agent_start_prompt_from, prompt_agent_from};
 use crate::server::{Line, Server};
 use crate::wire::{PaneInfo, Reply, Request};
 use crate::os_socket::Stream as UnixStream;
+#[cfg(unix)]
 use std::sync::atomic::AtomicBool;
 
 /// What the oldest server says of a pane: the nine words that every build has said from the first, and nothing more. `more` is

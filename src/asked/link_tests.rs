@@ -2,6 +2,7 @@
 //! it is a link after the answer is kept again, and the file that it points at has the answer.
 
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 fn kept(when: u64) -> Cache {

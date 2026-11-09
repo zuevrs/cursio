@@ -12,6 +12,7 @@
 //! pseudo-terminal belong in `.par/pty-tests.txt`, which a Mac that cannot open one in a test skips.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::{scratch, stage};
 use std::path::Path;
 

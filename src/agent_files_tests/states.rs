@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 use std::path::{Path, PathBuf};
 

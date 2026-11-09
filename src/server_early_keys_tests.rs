@@ -16,7 +16,9 @@
 
 #[cfg(unix)]
 use super::slow_shell_tests::{slow_shell, with_shell};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::{scratch, stage};
 
 /// How long the stand-in shell takes to start, in seconds: the keys are typed while it does nothing, as a person types into a pane that has just opened.

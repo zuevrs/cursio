@@ -624,6 +624,7 @@ pub fn exit_code(status: std::process::ExitStatus) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::io::Read as _;
     #[cfg(unix)]
     use std::os::unix::process::ExitStatusExt as _;

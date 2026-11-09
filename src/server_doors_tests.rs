@@ -6,6 +6,7 @@
 
 use super::claim::{Claim, claim_within};
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};

@@ -5,6 +5,7 @@
 
 use crate::agents;
 use crate::inbound_doors_tests::code;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 use std::path::{Path, PathBuf};
 

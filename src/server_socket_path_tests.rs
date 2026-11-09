@@ -5,6 +5,7 @@
 //! Real sockets in folders of the tests' own, made as deep as a test needs: a file system takes no name of more than 255 bytes, so a long path is
 //! several folders one in another.
 
+#[cfg(unix)]
 use super::claim::{Claim, claim};
 use super::*;
 

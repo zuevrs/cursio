@@ -4,11 +4,17 @@
 //! took a server that refused them for no server at all (`Broken pipe (os error 32)`), and waited for ever on one that was silent.
 
 use crate::control::server_words;
+#[cfg(unix)]
 use crate::server::ask_at;
+#[cfg(unix)]
 use crate::wire::{Reply, Request};
-use std::io::{Error, ErrorKind, Write as _};
+use std::io::Error;
+#[cfg(unix)]
+use std::io::{ErrorKind, Write as _};
+#[cfg(unix)]
 use crate::os_socket::Listener as UnixListener;
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 const NO_SERVER: &str = "no session server is running (open Cursio, or start a pane with `cursio spawn`)";

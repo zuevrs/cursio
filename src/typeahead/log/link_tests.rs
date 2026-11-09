@@ -2,7 +2,9 @@
 //! a link into it: it is a link after it is made smaller, and the file that it points at has the runs. What is written is as private as
 //! the rows that are added to it.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 const NOW: u64 = 1_800_000_000_000;

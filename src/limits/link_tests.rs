@@ -3,6 +3,7 @@
 //! the file is written again, and the file that it points at has what was written.
 
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 const NOW: i64 = 1_800_000_000;

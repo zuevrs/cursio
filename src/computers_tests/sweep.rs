@@ -6,6 +6,7 @@
 //! The words of a shape are the family of fault, not a quotation of one release: what matters here is that whatever the far Cursio says
 //! comes out whole and with its exit, and that no verb can be handed to another computer without a shape in this file.
 
+#[cfg(unix)]
 use super::*;
 use std::collections::BTreeSet;
 

@@ -3,9 +3,11 @@
 //! person typed, are pinned here, each with a real socket in a folder of the test's own and a stand-in for the daemon.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_socket::Listener as UnixListener;
 
 /// What the daemon was told, as it would read it on the proxy's input.

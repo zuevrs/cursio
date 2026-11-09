@@ -15,9 +15,12 @@
 
 use super::*;
 use std::collections::BTreeSet;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Stdio;
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Instant;
 
 const CHILD: &str = "CURSIO_ADAPTER_ENV_TEST_CHILD";

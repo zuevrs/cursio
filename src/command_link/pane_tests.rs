@@ -7,9 +7,11 @@ use super::panes::*;
 use super::*;
 use crate::testkit::hostile;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
 /// A scratch home with, in it, a program of Cursio's: a script that says who it is, under a name with spaces and an emoji in it.

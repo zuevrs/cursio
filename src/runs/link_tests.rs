@@ -2,6 +2,7 @@
 //! written whole again (`write_whole`, when it has grown) is a link after it, and the file that it points at has the runs.
 
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 fn run(id: u64) -> Run {

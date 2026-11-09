@@ -5,7 +5,9 @@
 //! test's own folder; no real tool server is started, and no environment variable is set.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 /// A program called `name` in `folder` that leaves a file named `started` beside it and ends.

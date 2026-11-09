@@ -4,7 +4,9 @@
 //! environment variable is set (the places are handed in).
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 /// A program called `codex` that leaves a file named `started` beside it.

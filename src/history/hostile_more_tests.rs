@@ -10,6 +10,7 @@ use crate::testkit::scratch::Scratch;
 use std::os::unix::ffi::OsStrExt as _;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 use std::sync::mpsc;
 use std::time::Duration;

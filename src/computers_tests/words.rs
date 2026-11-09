@@ -3,6 +3,7 @@
 //! with 1 and no word), and a wait that ran out of time on a pane with no agent says that there is none to wait for (it said
 //! `it is -`). The words of an agent's state, and every other command, stay as they were.
 
+#[cfg(unix)]
 use super::*;
 use crate::control::not_in_time_words;
 use crate::wire::{pane_info_for_test, AgentState, PaneInfo, PaneStatus};

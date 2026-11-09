@@ -2,9 +2,12 @@
 //! test runs real git on throwaway repositories, and a remote that is a folder, so that what git thinks of a branch (merged, gone, refused by
 //! `-d`) is git's and not a guess of ours.
 
-use super::branches::{self, Because, Cleaned, KEEP_SECS, Selection, Why};
+use super::branches::{self, Cleaned, KEEP_SECS, Selection, Why};
+#[cfg(unix)]
+use super::branches::Because;
 use super::tests::Place;
 use super::*;
+#[cfg(unix)]
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;

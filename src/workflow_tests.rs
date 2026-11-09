@@ -8,6 +8,7 @@
 //! enough that a line reader is the whole parser. `outbound_tests::release` pins the other half (the actions, the token, the secrets).
 
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Command;
 
 fn root() -> PathBuf {

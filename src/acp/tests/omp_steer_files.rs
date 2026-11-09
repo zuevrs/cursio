@@ -5,6 +5,7 @@
 //! stopped and the message goes as a prompt with its file, and the copy of its words in omp's queue is taken out first so that omp does not
 //! run it a second time. A stand-in agent, never a real one.
 
+#[cfg(unix)]
 use super::hostile::ends_turn;
 use super::*;
 

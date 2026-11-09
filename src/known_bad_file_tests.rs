@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use std::time::Duration;
 
 const REPO: &str = "cursio-dev/cursio";

@@ -4,9 +4,12 @@
 //! searched in are given.
 
 use super::agents::*;
+#[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use crate::vendors::VendorId;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
 /// A folder of this test's own: `bin` is where its agents are.

@@ -2,7 +2,9 @@
 //! `on_machine` dropped it, so 90 of the 114 shapes of failure that the owner's sweep tried through `--machine` printed nothing at all.
 //! What ssh itself says when it cannot do its part (it ends with 255) is `remote::explain`'s words, and is not the far Cursio's.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::remote::{MOST_EXEC_ERR, MOST_EXEC_OUT};
 
 #[cfg(unix)]

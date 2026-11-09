@@ -8,10 +8,15 @@
 //! program of its own with the names in the environment it gives that one, and the second run looks at what the program it starts sees. A stand-in
 //! program prints its own names, never a real agent.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use std::collections::BTreeSet;
+#[cfg(unix)]
 use std::process::Stdio;
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Instant;
 
 const CHILD: &str = "CURSIO_PROXY_ENV_TEST_CHILD";

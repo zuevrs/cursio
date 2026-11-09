@@ -1,6 +1,8 @@
 //! `gh` is looked for in the folders named from the root only (`fix102_security_inbound`, s7).
 
+#[cfg(unix)]
 use super::gh::find_program;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 #[cfg(unix)]

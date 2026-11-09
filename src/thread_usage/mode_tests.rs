@@ -1,5 +1,6 @@
 //! What was used by each Thread is kept for the person alone.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;

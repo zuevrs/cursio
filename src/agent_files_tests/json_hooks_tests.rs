@@ -5,7 +5,9 @@ use serde_json::Value;
 
 use super::states::*;
 use crate::install::Hooked;
+#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 fn read(setup: &Setup) -> Option<Vec<u8>> {

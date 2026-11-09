@@ -4,12 +4,16 @@
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 use std::path::{Path, PathBuf};
 
 use super::states::*;
+#[cfg(unix)]
 use crate::install::Hooked;
+#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

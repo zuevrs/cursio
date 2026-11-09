@@ -2,7 +2,10 @@
 //! rewrite, so it must be whole or not at all: a plain write cuts the file to nothing first, and a size limit or a full disk leaves
 //! the person the first lines of a log that was theirs to read (`cursio screen log`). The limit is the child's (`kit::run_child`).
 
-use super::{LOG_GROWS_TO, LOG_KEEPS, trim_log};
+use super::LOG_GROWS_TO;
+#[cfg(unix)]
+use super::{LOG_KEEPS, trim_log};
+#[cfg(unix)]
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;

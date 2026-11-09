@@ -2,7 +2,9 @@
 //! it is asked and keeps every call it gets. Nothing here runs the real `gh` or reaches GitHub: `Place::fake_gh` puts the stand-in where
 //! `program()` would find one, and the folder is a throwaway repository.
 
-use super::gh::{self, Hold};
+use super::gh::{self};
+#[cfg(unix)]
+use super::gh::Hold;
 use super::tests::Place;
 use super::*;
 use serde_json::Value;

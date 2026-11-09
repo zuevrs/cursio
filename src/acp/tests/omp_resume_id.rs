@@ -7,7 +7,9 @@
 
 use super::omp_standin::*;
 use super::*;
-use crate::acp::omp_rpc::{OmpRpcBridge, resume_flag_of, resumed_command};
+use crate::acp::omp_rpc::OmpRpcBridge;
+#[cfg(unix)]
+use crate::acp::omp_rpc::{resume_flag_of, resumed_command};
 
 const ASKED: &str = "019a4c2e-7a31-7d11-8f41-5d2c0e8b1a77";
 

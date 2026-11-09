@@ -4,8 +4,11 @@
 //! `remote_update` runs there, run here by `sh`.
 
 use super::*;
+#[cfg(unix)]
 use crate::remote::quote;
+#[cfg(unix)]
 use crate::remote_update::{There, file_of, look_script, plan_update, switch_script};
+#[cfg(unix)]
 use crate::testkit::stage;
 use std::process::Command;
 

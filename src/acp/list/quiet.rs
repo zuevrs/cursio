@@ -121,9 +121,12 @@ pub(in crate::acp) fn make_ready_on_stderr(command: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::testkit::scratch::Scratch;
+    #[cfg(unix)]
     use crate::testkit::stage;
     use std::sync::{Arc, Mutex};
+    #[cfg(unix)]
     use std::time::Instant;
 
     fn said(out: &[u8]) -> String {

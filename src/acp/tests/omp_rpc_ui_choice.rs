@@ -2,7 +2,9 @@
 //! `--help` says whether THIS omp lists it, and the line of the Thread is made from the two. `default_acp_command` stays `omp --mode rpc` (it is what
 //! the config shows and what an old omp is started with). Pure: no program is run (the reader of `--help` is given to the function that asks it).
 
-use crate::acp::omp_mode::{self, choose, help_lists, lists_kept};
+use crate::acp::omp_mode::{self, choose, help_lists};
+#[cfg(unix)]
+use crate::acp::omp_mode::lists_kept;
 use crate::vendors::{VendorId, rpc_ui::RpcUi};
 
 fn line(words: &str) -> Vec<String> {

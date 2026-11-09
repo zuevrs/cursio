@@ -1513,6 +1513,7 @@ fn reap(child: &mut Child, grace: Duration) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::io::Write as _;
 
     mod hostile_cuts;

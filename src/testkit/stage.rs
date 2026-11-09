@@ -22,7 +22,9 @@
 //! own (the extension of pi waits 5 s for the first answer of `cursio mcp`) can lose that wait in a gate: `first_run` pays it
 //! in the time of the test instead.
 
+#[cfg(unix)]
 use std::fs::{File, OpenOptions, Permissions};
+#[cfg(unix)]
 use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -30,7 +32,9 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
+#[cfg(unix)]
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 /// What a program is given: its owner writes it, everyone runs it.
@@ -178,7 +182,9 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
+    #[cfg(unix)]
     use std::sync::atomic::AtomicBool;
+    #[cfg(unix)]
     use std::sync::{Arc, Barrier};
 
     fn folder(name: &str) -> PathBuf {

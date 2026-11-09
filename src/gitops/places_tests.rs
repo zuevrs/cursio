@@ -2,8 +2,10 @@
 //! though the window that runs git was started from the Dock and has the bare path of one, `/usr/bin:/bin` (`b224`): the places that `gh` is given
 //! come after the person's own folders (`gh::with_usual_places`, one function for both), never before them.
 
+#[cfg(unix)]
 use super::tests::{Place, set_places};
 use super::*;
+#[cfg(unix)]
 use std::fs;
 
 #[test]

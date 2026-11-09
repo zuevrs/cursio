@@ -2,6 +2,7 @@
 //! `history.pushState`), which is in every picture and in the list of tabs. A header over `stream::MAX_HEADER` is a broken wire to the window,
 //! which hangs up on it, so a page that chose such an address would end its own view, or keep it from ever showing a picture.
 
+#[cfg(unix)]
 use super::*;
 
 /// A browser with one page at `url` that shows a picture, as `pretend_page` does, and no more of it.

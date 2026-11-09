@@ -1,5 +1,6 @@
 //! What an agent said it has in a project is kept for the person alone: the titles of its sessions are what the person first asked.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;

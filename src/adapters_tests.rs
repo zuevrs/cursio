@@ -1,6 +1,8 @@
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
 
 /// A stand-in `npm`. What it does is told by files that lie beside it (`latest`, `delay`, `fail`, `binstring`), never by the

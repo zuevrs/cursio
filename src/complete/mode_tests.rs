@@ -1,6 +1,8 @@
 //! The aliases of the person's zsh are kept for the shell that completes, for the person alone: an alias can carry a token.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;

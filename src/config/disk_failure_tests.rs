@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;

@@ -535,6 +535,7 @@ mod tests {
     use super::super::codex_fixture::{self as fx, Fixture, PROJECT, PUT_AWAY, SESSIONS, Shape};
     use super::*;
     use serde_json::json;
+    #[cfg(unix)]
     use std::io::Write;
 
     fn ids(found: &[Past]) -> Vec<&str> {

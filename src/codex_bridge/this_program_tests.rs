@@ -3,6 +3,7 @@
 //! (`cursio-<build>`), so the two were never equal there. The links of these tests are made in a folder of their own.
 
 use super::*;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
 /// A folder of the test's own, made canonical, with a program staged in it (whole, by a rename: it can be run the moment it is there).

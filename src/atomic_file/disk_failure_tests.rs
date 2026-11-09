@@ -5,7 +5,9 @@
 //! whole afterwards (bytes compared), no piece of the write is left, and the error says in words what happened. No root, no real full
 //! disk, nothing mounted: the real volume is the `#[ignore]` test at the end, for the Mac mini. Every file is in a folder of the test's own.
 
-use super::kit::{self, RENAME_FAILS, folder, synced_here};
+use super::kit::{folder, synced_here};
+#[cfg(unix)]
+use super::kit::{self, RENAME_FAILS};
 use super::*;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt as _;

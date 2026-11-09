@@ -2,12 +2,15 @@
 //! asked and when the app is started. The window and the app are made up here; the folders are a scratch folder's.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 use crate::wire::{PaneStatus, pane_info_for_test};
 use std::collections::VecDeque;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
 fn words(list: &[&str]) -> Vec<String> {

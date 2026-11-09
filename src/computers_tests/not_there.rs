@@ -3,7 +3,9 @@
 //! knows, with the Computer's name and the two ways to mend it, and the exit is the shell's own. A far command that ends with 126 for
 //! a reason of its own is left as it said it.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::remote::NOT_THERE;
 
 /// What `cursio doctor --machine devbox` writes and how it ends, with a far shell that ended with `code` and printed `said`.

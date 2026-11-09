@@ -3,6 +3,7 @@
 //! shows it. How the file is named and who may read it is in `tools.rs`; this says where it is.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Made;
 
 /// A picture of one pixel (a PNG), as an agent sends it: in base64.

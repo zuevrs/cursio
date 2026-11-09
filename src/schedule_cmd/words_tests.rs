@@ -1,6 +1,8 @@
 //! What `cursio schedule run` tells a person when the session server cannot be reached to run a schedule, or was reached and did not answer
 //! (b407, i8 a): the cause in the words of `io_words`, never the system's own `No such file or directory (os error 2)`.
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use std::io::{Error, ErrorKind};
 
 #[cfg(unix)]

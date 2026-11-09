@@ -1,9 +1,13 @@
 //! `cursio agent list` with an agent that is no card (b860): the words and the JSON say the same rows, in the same shape for every row, and the
 //! row of a person's own agent has the keys of the nine.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::config::AgentConfig;
+#[cfg(unix)]
 use std::collections::BTreeSet;
+#[cfg(unix)]
 use std::time::Duration;
 
 #[cfg(unix)]

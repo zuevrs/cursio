@@ -5,7 +5,9 @@
 //! shell prints whatever its startup files say. The shells here are programs of the test's own, named as the real ones are.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 /// A shell of the test's own called `name`, with the agents `agent-one` and `agent-two` in the `bin` beside it and no `agent-three`. It does not

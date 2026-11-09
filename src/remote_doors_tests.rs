@@ -8,6 +8,7 @@ use crate::remote::{Executed, Ssh};
 use crate::testkit::scratch::Scratch;
 use std::io::{Read, Write};
 use std::path::Path;
+#[cfg(unix)]
 use std::process::Command;
 
 fn machine(host: &str) -> MachineConfig {

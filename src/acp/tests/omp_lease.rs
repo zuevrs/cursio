@@ -7,6 +7,7 @@
 
 use super::omp_standin::*;
 use super::*;
+#[cfg(unix)]
 use crate::acp::omp_rpc::{OmpRpcBridge, SESSION_HELD};
 
 const THEIRS: &str = "019a4c2e-7a31-7d11-8f41-5d2c0e8b1a77";

@@ -3,9 +3,11 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
 /// A scratch home with Cursio in its `Applications` folder, and folders to put the link in.

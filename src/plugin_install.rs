@@ -1869,6 +1869,7 @@ mod git_program_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::plugin_host::read_source_record;
     use std::sync::atomic::AtomicUsize;
 

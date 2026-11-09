@@ -10,7 +10,7 @@
 use crate::io_words;
 use crate::os_fs::OsStrExt;
 // What the tests make a name of bytes with (a Windows name is not made of bytes).
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use std::ffi::OsString;
 use std::io::{ErrorKind, Read, Write};
 #[cfg(all(test, unix))]

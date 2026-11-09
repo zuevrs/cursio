@@ -4,9 +4,12 @@
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
+#[cfg(unix)]
 use crate::install::change;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 fn says(done: Result<crate::install::Done, String>) -> Option<String> {

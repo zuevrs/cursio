@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
 const AGENT: &str = "Cursor Agent";
