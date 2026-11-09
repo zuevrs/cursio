@@ -185,9 +185,17 @@ impl Pick {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testkit::{spelled_as_unix, whole};
     use std::time::Duration;
 
+    // The folders of these tests are written from the root as a Unix writes them, and are made whole for the system that runs them where a session is
+    // given one (`whole`); a folder that comes out is said as a Unix says it (`spelled_as_unix`), so what is expected is read as it was written.
     const HOME: &str = "/Users/me";
+
+    /// The home folder, whole for the system that runs the test.
+    fn home() -> PathBuf {
+        PathBuf::from(whole(HOME))
+    }
 
     /// A session of `product` in `cwd`, last written `secs` before `now`, that was asked `title` (which the page must never show).
     fn past(product: Product, cwd: &str, secs: u64, title: &str, now: SystemTime) -> Past {
@@ -195,7 +203,7 @@ mod tests {
             product,
             id: format!("{cwd}-{secs}"),
             title: title.to_string(),
-            cwd: PathBuf::from(cwd),
+            cwd: PathBuf::from(whole(cwd)),
             at: now - Duration::from_secs(secs),
             file: None,
             archived: false,
@@ -210,7 +218,7 @@ mod tests {
 
     /// The rows over folders that all exist, none of which is a Worktree.
     fn rows_of(list: &[Past], now: SystemTime) -> Vec<Folder> {
-        rows(list, now, Some(Path::new(HOME)), |_| true, |_| None, as_spelled)
+        rows(list, now, Some(home().as_path()), |_| true, |_| None, as_spelled)
     }
 
     fn names(list: &[Folder]) -> Vec<&str> {
@@ -230,10 +238,10 @@ mod tests {
         let folders = rows_of(&list, now);
         assert_eq!(names(&folders), ["alpha", "beta", "billing"]);
         assert_eq!(
-            folders.iter().map(|row| (row.shown.as_str(), row.ago.as_str())).collect::<Vec<_>>(),
-            [("~/projects/alpha", "1h ago"), ("~/projects/beta", "yesterday"), ("/work/billing", "2d ago")]
+            folders.iter().map(|row| (spelled_as_unix(&row.shown), row.ago.as_str())).collect::<Vec<_>>(),
+            [("~/projects/alpha".to_string(), "1h ago"), ("~/projects/beta".to_string(), "yesterday"), ("/work/billing".to_string(), "2d ago")]
         );
-        assert_eq!(folders[0].path, PathBuf::from("/Users/me/projects/alpha"));
+        assert_eq!(folders[0].path, PathBuf::from(whole("/Users/me/projects/alpha")));
     }
 
     #[test]
@@ -266,7 +274,7 @@ mod tests {
             past(Product::Codex, "/work/also-gone", 300, "t", now),
             past(Product::Pi, "/work/last", 400, "t", now),
         ];
-        let folders = rows(&list, now, Some(Path::new(HOME)), |dir| !dir.to_string_lossy().contains("gone"), |_| None, as_spelled);
+        let folders = rows(&list, now, Some(home().as_path()), |dir| !dir.to_string_lossy().contains("gone"), |_| None, as_spelled);
         assert_eq!(names(&folders), ["here", "last"]);
     }
 
@@ -284,21 +292,22 @@ mod tests {
         assert_eq!(names(&rows_of(&list, now)), ["inside"]);
         // With no home known only the root and the unrooted are left out, and a folder spelled two ways is one row.
         let unknown = rows(&list, now, None, |_| true, |_| None, as_spelled);
-        assert_eq!(unknown.iter().map(|row| row.shown.as_str()).collect::<Vec<_>>(), ["/Users/me", "/Users/me/inside"]);
+        assert_eq!(unknown.iter().map(|row| spelled_as_unix(&row.shown)).collect::<Vec<_>>(), ["/Users/me", "/Users/me/inside"]);
     }
 
     #[test]
     fn a_session_in_a_worktree_is_a_row_of_its_project_with_its_own_newest_time() {
         let now = SystemTime::now();
-        let project = PathBuf::from("/Users/me/work/app");
-        let of = |dir: &Path| dir.starts_with("/Users/me/work/app-worktrees").then(|| project.clone());
+        let project = PathBuf::from(whole("/Users/me/work/app"));
+        let worktrees = PathBuf::from(whole("/Users/me/work/app-worktrees"));
+        let of = |dir: &Path| dir.starts_with(&worktrees).then(|| project.clone());
         let list = [
             past(Product::Claude, "/Users/me/work/app-worktrees/fix-login", 600, "t", now),
             past(Product::Codex, "/Users/me/work/app", 7_200, "t", now),
             past(Product::Pi, "/Users/me/work/app-worktrees/old-task/src", 9_000, "t", now),
             past(Product::Omp, "/Users/me/work/lib", 10_000, "t", now),
         ];
-        let folders = rows(&list, now, Some(Path::new(HOME)), |_| true, of, as_spelled);
+        let folders = rows(&list, now, Some(home().as_path()), |_| true, of, as_spelled);
         // The two worktrees and the project itself are one row, with the mark and the time of the newest of them.
         assert_eq!(names(&folders), ["app", "lib"]);
         assert_eq!((folders[0].path.as_path(), folders[0].shown.as_str(), folders[0].agent, folders[0].ago.as_str()), (project.as_path(), "~/work/app", Product::Claude, "10m ago"));
@@ -340,8 +349,9 @@ mod tests {
     fn one_folder_that_two_agents_spelled_two_ways_is_one_row_spelled_as_the_newest_session_spelled_it() {
         let now = SystemTime::now();
         // macOS keeps /tmp as a link to /private/tmp: Claude Code writes the one and Codex the other.
-        let real = |dir: &Path| match dir.strip_prefix("/tmp") {
-            Ok(rest) => Path::new("/private/tmp").join(rest),
+        let (link, target) = (PathBuf::from(whole("/tmp")), PathBuf::from(whole("/private/tmp")));
+        let real = |dir: &Path| match dir.strip_prefix(&link) {
+            Ok(rest) => target.join(rest),
             Err(_) => dir.to_path_buf(),
         };
         let list = [
@@ -349,16 +359,16 @@ mod tests {
             past(Product::Claude, "/private/tmp/twin", 10_800, "t", now),
             past(Product::Pi, "/Users/me/projects/alpha", 18_000, "t", now),
         ];
-        let folders = rows(&list, now, Some(Path::new(HOME)), |_| true, |_| None, real);
+        let folders = rows(&list, now, Some(home().as_path()), |_| true, |_| None, real);
         assert_eq!(names(&folders), ["twin", "alpha"]);
-        assert_eq!((folders[0].path.as_path(), folders[0].agent, folders[0].ago.as_str()), (Path::new("/tmp/twin"), Product::Codex, "1h ago"));
+        assert_eq!((folders[0].path.as_path(), folders[0].agent, folders[0].ago.as_str()), (Path::new(&whole("/tmp/twin")), Product::Codex, "1h ago"));
         // It is the newer session's spelling that is the row's, whichever of the two it is, and the older one is not a second row.
         let other = [past(Product::Codex, "/tmp/twin", 10_800, "t", now), past(Product::Claude, "/private/tmp/twin", 3_600, "t", now)];
-        let folders = rows(&other, now, Some(Path::new(HOME)), |_| true, |_| None, real);
-        assert_eq!(folders.iter().map(|row| (row.path.as_path(), row.agent)).collect::<Vec<_>>(), [(Path::new("/private/tmp/twin"), Product::Claude)]);
+        let folders = rows(&other, now, Some(home().as_path()), |_| true, |_| None, real);
+        assert_eq!(folders.iter().map(|row| (row.path.as_path(), row.agent)).collect::<Vec<_>>(), [(Path::new(&whole("/private/tmp/twin")), Product::Claude)]);
         // A folder that the same spelling names twice is one row as before, and two folders that only look alike are two.
         let alike = [past(Product::Claude, "/tmp/twin", 100, "t", now), past(Product::Claude, "/tmp/twin2", 200, "t", now)];
-        assert_eq!(names(&rows(&alike, now, Some(Path::new(HOME)), |_| true, |_| None, real)), ["twin", "twin2"]);
+        assert_eq!(names(&rows(&alike, now, Some(home().as_path()), |_| true, |_| None, real)), ["twin", "twin2"]);
     }
 
     #[cfg(unix)]
@@ -406,9 +416,9 @@ mod tests {
         let now = SystemTime::now();
         let folders = rows_of(&[past(Product::Claude, "/work/two\nlines\u{7}", 100, "t", now)], now);
         assert_eq!(folders[0].name, "two\u{FFFD}lines\u{FFFD}");
-        assert_eq!(folders[0].shown, "/work/two\u{FFFD}lines\u{FFFD}");
+        assert_eq!(spelled_as_unix(&folders[0].shown), "/work/two\u{FFFD}lines\u{FFFD}");
         // What is opened is the folder as the disk spells it.
-        assert_eq!(folders[0].path, PathBuf::from("/work/two\nlines\u{7}"));
+        assert_eq!(folders[0].path, PathBuf::from(whole("/work/two\nlines\u{7}")));
     }
 
     #[test]

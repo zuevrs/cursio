@@ -81,8 +81,9 @@ fn the_card_of_the_agent_is_found_from_the_program_that_runs_it_as_the_question_
 
 // ---- through a program ------------------------------------------------------------------------
 
-/// A program to run as the agent: an `sh` script that is named as an adapter is, staged by a rename (the program that runs it is `sh`, so the
-/// file is only read), that logs the line of `session/new` it was sent to `log`, and answers.
+/// A program to run as the agent: a script that is named as an adapter is, staged by a rename (the program that runs it only reads the file), that logs the
+/// line of `session/new` it was sent to `log`, and answers. A Unix runs it with `sh` and Windows, which has none, with PowerShell, the name being the last word
+/// of the command there (`testkit::agent_program`).
 fn stand_in(dir: &Path, name: &str, log: &Path) -> Vec<String> {
     let body = format!(
         r#"
@@ -98,11 +99,7 @@ read -r rest
 "#,
         log = log.display()
     );
-    let path = dir.join(name);
-    let staged = dir.join(format!("{name}.part"));
-    std::fs::write(&staged, body).unwrap();
-    std::fs::rename(&staged, &path).unwrap();
-    vec!["sh".to_string(), path.to_string_lossy().into_owned()]
+    crate::testkit::agent_program::staged(dir, name, &body)
 }
 
 /// What the program was sent as `session/new`, parsed.

@@ -18,6 +18,9 @@ const NOT_TEXT: &str = "stream did not contain valid UTF-8";
 /// `invalid utf-8 sequence of 1 bytes from index 5`).
 pub const NOT_TEXT_WORDS: &str = "it is not text that Cursio can read";
 
+/// What a person is told of a folder that was read or written as if it were a file.
+const A_FOLDER: &str = "it is a folder, not a file";
+
 /// What a program that macOS will not run on this CPU is told as (`why`): it is there, and it is the wrong build.
 #[cfg(target_os = "macos")]
 const BUILT_FOR_ANOTHER_CPU: &str = "it was built for another CPU";
@@ -36,7 +39,7 @@ pub fn why(error: &Error) -> String {
         ErrorKind::PermissionDenied => "permission was denied",
         ErrorKind::AlreadyExists => "it is there already",
         ErrorKind::NotADirectory => "part of the path is not a folder",
-        ErrorKind::IsADirectory => "it is a folder, not a file",
+        ErrorKind::IsADirectory => A_FOLDER,
         ErrorKind::StorageFull => "the disk is full",
         ErrorKind::ReadOnlyFilesystem => "the disk is read-only",
         // A read or a write that was given a time to take and did not take it says `Resource temporarily unavailable` on a socket.
@@ -52,6 +55,17 @@ pub fn why(error: &Error) -> String {
         _ => return said(error),
     };
     words.to_string()
+}
+
+/// `why` for a failure of the path that was being read or written. A folder that is read as a file is answered by a Unix as what it is (`Is a
+/// directory`), and by Windows with `access denied` and nothing else (error 5), which would send the person looking for a permission that is not
+/// missing: where the path is a folder that is what is said. Everywhere else, and for every other failure, the words are `why`'s.
+#[cfg(any(feature = "gui", test))]
+pub fn why_at(path: &std::path::Path, error: &Error) -> String {
+    if cfg!(windows) && error.kind() == ErrorKind::PermissionDenied && error.get_ref().is_none() && path.is_dir() {
+        return A_FOLDER.to_string();
+    }
+    why(error)
 }
 
 /// What the system said, as it said it, with no number: `Too many open files (os error 24)` is `too many open files`.
@@ -157,6 +171,25 @@ mod tests {
         }
         // A kind with no message of its own is told in the words of the kind.
         assert_eq!(why(&Error::from(ErrorKind::NotFound)), "it is not there");
+    }
+
+    #[test]
+    fn a_folder_that_was_read_as_a_file_is_told_as_a_folder_where_the_system_says_only_that_access_was_denied() {
+        let dir = std::env::temp_dir().join(format!("cursio-io-words-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        std::fs::write(&file, "{}").unwrap();
+        // What reading the folder gives is what the system gives: a Unix says it is a folder, Windows says access was denied.
+        let error = std::fs::read_to_string(&dir).unwrap_err();
+        assert_eq!(why_at(&dir, &error), "it is a folder, not a file", "{error:?}");
+        // A file that cannot be read for want of permission is not a folder, and a failure of another kind is told as it always was.
+        let denied = Error::from(ErrorKind::PermissionDenied);
+        assert_eq!(why_at(&file, &denied), "permission was denied");
+        assert_eq!(why_at(&dir.join("gone.json"), &denied), "permission was denied");
+        assert_eq!(why_at(&dir, &Error::from(ErrorKind::NotFound)), "it is not there");
+        // A message that a program wrote for itself is kept, even for a folder.
+        assert_eq!(why_at(&dir, &Error::new(ErrorKind::PermissionDenied, "the folder is not the user's alone")), "the folder is not the user's alone");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]

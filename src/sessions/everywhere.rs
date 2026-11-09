@@ -122,36 +122,43 @@ mod tests {
         format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"{said}"}}}}"#)
     }
 
+    /// A folder written from the root as a Unix writes it, made whole for the system that runs the test (a path with no drive is no whole path on Windows, and
+    /// a session in one is left out) and spelled as the text of a JSON string, where a `\` is written twice.
+    fn in_json(folder: &str) -> String {
+        crate::testkit::whole(folder).replace('\\', "\\\\")
+    }
+
     #[test]
     fn the_sessions_of_every_folder_are_listed_together_newest_first_with_the_folder_each_was_in() {
         let dir = folder("all");
         let now = SystemTime::now();
         let homes = Homes::of(&dir, None, None, None, None);
         // Claude: two projects, one session each, and one that has no title and is not listed.
-        write(&homes.claude.join("projects/-work-app/c1.jsonl"), &[&claude_line("/work/app", "Fix the loader")], 500, now);
-        write(&homes.claude.join("projects/-work-lib/c2.jsonl"), &[&claude_line("/work/lib", "Add the cache")], 300, now);
+        write(&homes.claude.join("projects/-work-app/c1.jsonl"), &[&claude_line(&in_json("/work/app"), "Fix the loader")], 500, now);
+        write(&homes.claude.join("projects/-work-lib/c2.jsonl"), &[&claude_line(&in_json("/work/lib"), "Add the cache")], 300, now);
         write(&homes.claude.join("projects/-work-lib/c3.jsonl"), &[r#"{"type":"summary"}"#], 100, now);
         // Codex, in a folder that Claude has not seen.
         let codex = [
-            r#"{"type":"session_meta","payload":{"id":"x1","cwd":"/other/place"}}"#,
-            r#"{"type":"event_msg","payload":{"type":"user_message","message":"Write the changelog"}}"#,
+            format!(r#"{{"type":"session_meta","payload":{{"id":"x1","cwd":"{}"}}}}"#, in_json("/other/place")),
+            r#"{"type":"event_msg","payload":{"type":"user_message","message":"Write the changelog"}}"#.to_string(),
         ];
-        write(&homes.codex.join("sessions/2026/10/01/rollout-2026-10-01T10-00-00-x1.jsonl"), &codex, 200, now);
+        write(&homes.codex.join("sessions/2026/10/01/rollout-2026-10-01T10-00-00-x1.jsonl"), &[&codex[0], &codex[1]], 200, now);
         // omp: the second line is the header, the first the title.
-        let omp = [r#"{"type":"title","title":"Tune the build"}"#, r#"{"type":"session","id":"o1","cwd":"/work/app"}"#];
-        write(&homes.omp.join("sessions/--work-app--/20261001_o1.jsonl"), &omp, 400, now);
+        let omp = [r#"{"type":"title","title":"Tune the build"}"#.to_string(), format!(r#"{{"type":"session","id":"o1","cwd":"{}"}}"#, in_json("/work/app"))];
+        write(&homes.omp.join("sessions/--work-app--/20261001_o1.jsonl"), &[&omp[0], &omp[1]], 400, now);
         // One that is being written to right now is going on, and is not an earlier session.
-        write(&homes.omp.join("sessions/--work-app--/20261002_o2.jsonl"), &[omp[0], r#"{"type":"session","id":"o2","cwd":"/work/app"}"#], 2, now);
+        write(&homes.omp.join("sessions/--work-app--/20261002_o2.jsonl"), &[&omp[0], &format!(r#"{{"type":"session","id":"o2","cwd":"{}"}}"#, in_json("/work/app"))], 2, now);
 
         let all = earlier_everywhere(&homes, 10, now);
-        let told: Vec<(Product, &str, &str)> = all.iter().map(|past| (past.product, past.title.as_str(), past.cwd.to_str().unwrap())).collect();
+        let told: Vec<(Product, &str, String)> =
+            all.iter().map(|past| (past.product, past.title.as_str(), crate::testkit::spelled_as_unix(past.cwd.to_str().unwrap()))).collect();
         assert_eq!(
             told,
             [
-                (Product::Codex, "Write the changelog", "/other/place"),
-                (Product::Claude, "Add the cache", "/work/lib"),
-                (Product::Omp, "Tune the build", "/work/app"),
-                (Product::Claude, "Fix the loader", "/work/app"),
+                (Product::Codex, "Write the changelog", "/other/place".to_string()),
+                (Product::Claude, "Add the cache", "/work/lib".to_string()),
+                (Product::Omp, "Tune the build", "/work/app".to_string()),
+                (Product::Claude, "Fix the loader", "/work/app".to_string()),
             ]
         );
         // The newest few only.
@@ -167,7 +174,7 @@ mod tests {
         let dir = folder("live");
         let now = SystemTime::now();
         let homes = Homes::of(&dir, None, None, None, None);
-        write(&homes.claude.join("projects/-work-app/live1.jsonl"), &[&claude_line("/work/app", "Still at it")], 5, now);
+        write(&homes.claude.join("projects/-work-app/live1.jsonl"), &[&claude_line(&in_json("/work/app"), "Still at it")], 5, now);
         write(&homes.claude.join("sessions/1.json"), &[&format!(r#"{{"pid":{},"sessionId":"live1"}}"#, std::process::id())], 5, now);
         assert!(earlier_everywhere(&homes, 10, now).is_empty());
         let _ = std::fs::remove_dir_all(dir);

@@ -42,9 +42,10 @@ pub(super) fn twins(bindings: &[KeyBinding], library: usize, layout: &Layout) ->
         let Some(chord) = Chord::parse(&stroke.inner().unparse()) else { continue };
         let Some(twin) = layout.twin_of(&chord) else { continue };
         let written = twin.unparse();
-        // A chord that another binding of the context has is not taken, and a twin that was made already is made once.
+        // A chord that another binding of the context has is not taken, and a twin that was made already is made once. The two are compared as chords:
+        // GPUI spells the key of the system itself as the system does (`win` on Windows, `super` on Linux), and the twin is spelled `cmd`.
         let taken = |other: &KeyBinding| {
-            matches!(other.keystrokes(), [other_stroke] if other_stroke.inner().unparse() == written) && other.predicate() == binding.predicate()
+            matches!(other.keystrokes(), [other_stroke] if Chord::parse(&other_stroke.inner().unparse()).as_ref() == Some(&twin)) && other.predicate() == binding.predicate()
         };
         if ours.iter().any(|other| taken(other)) || made.iter().any(taken) {
             continue;

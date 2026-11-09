@@ -1027,7 +1027,14 @@ mod tests {
             assert_eq!(said.matches('\u{fffd}').count(), 5, "{said:?}");
         }
         // A name with a blank and a quote is still quoted as it was.
-        assert_eq!(mention(Path::new("/work/app/it's\u{3}.md"), base, false), "'it'\\''s\u{fffd}.md'");
+        let said = mention(Path::new("/work/app/it's\u{3}.md"), base, false);
+        if cfg!(unix) {
+            assert_eq!(said, "'it'\\''s\u{fffd}.md'");
+        } else {
+            // Windows types to the shell of the pane, which says a quote its own way (`os_shell` holds the spelling of each); what is the same for every
+            // one of them is that the name is one word in quotes.
+            assert!(said.starts_with(['\'', '"']) && said.ends_with(['\'', '"']) && said.contains("it") && said.contains("s\u{fffd}.md"), "{said}");
+        }
     }
 
     fn found(files: &[&str], query: &str) -> Vec<String> {

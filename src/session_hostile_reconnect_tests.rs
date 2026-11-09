@@ -274,15 +274,64 @@ fn counts() -> (usize, usize) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn counts() -> (usize, usize) {
     let files = std::fs::read_dir("/proc/self/fd").map(|dir| dir.count()).unwrap_or(0);
     let threads = std::fs::read_dir("/proc/self/task").map(|dir| dir.count()).unwrap_or(0);
     (files, threads)
 }
 
+/// The same on Windows: the handles the program holds (a socket is one, as a file is) from the system's count, and the threads of the program
+/// from the snapshot that the system takes of every thread there is.
+#[cfg(windows)]
+fn counts() -> (usize, usize) {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct ThreadEntry {
+        size: u32,
+        usage: u32,
+        thread: u32,
+        owner: u32,
+        base_priority: i32,
+        delta_priority: i32,
+        flags: u32,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn GetCurrentProcessId() -> u32;
+        fn GetProcessHandleCount(process: *mut c_void, count: *mut u32) -> i32;
+        fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> *mut c_void;
+        fn Thread32First(snapshot: *mut c_void, entry: *mut ThreadEntry) -> i32;
+        fn Thread32Next(snapshot: *mut c_void, entry: *mut ThreadEntry) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    const SNAPSHOT_OF_THREADS: u32 = 0x4;
+    // SAFETY: plain system calls on the program's own id, with an entry of the size that is said; a count that cannot be had is 0, and the snapshot is closed.
+    unsafe {
+        let mut handles = 0_u32;
+        let files = if GetProcessHandleCount(GetCurrentProcess(), &mut handles) != 0 { handles as usize } else { 0 };
+        let me = GetCurrentProcessId();
+        let mut threads = 0;
+        let snapshot = CreateToolhelp32Snapshot(SNAPSHOT_OF_THREADS, 0);
+        if snapshot as usize != usize::MAX {
+            let size = size_of::<ThreadEntry>() as u32;
+            let mut entry = ThreadEntry { size, usage: 0, thread: 0, owner: 0, base_priority: 0, delta_priority: 0, flags: 0 };
+            let mut more = Thread32First(snapshot, &mut entry) != 0;
+            while more {
+                if entry.owner == me {
+                    threads += 1;
+                }
+                entry.size = size;
+                more = Thread32Next(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+        }
+        (files, threads)
+    }
+}
+
 /// The work of the test below, in a process of its own (`--ignored --exact`): nothing else runs there, so the counts are the work's.
-#[cfg(unix)]
 #[test]
 #[ignore = "run by a_thousand_sessions_leave_no_thread_and_no_descriptor, in a process of its own"]
 fn a_thousand_sessions_child() {

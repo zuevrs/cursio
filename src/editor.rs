@@ -651,26 +651,29 @@ mod tests {
 
     #[test]
     fn a_folder_of_this_mac_is_the_path_alone_for_all_three() {
+        // The folder is written from the root of the disk of the system that runs the test, which a path has to be to be whole (`whole`).
+        let folder = crate::testkit::whole("/Users/me/my project");
         for editor in Editor::ALL {
-            assert_eq!(launch_args(editor, &local("/Users/me/my project", None)), args(&["/Users/me/my project"]), "{editor:?}");
+            assert_eq!(launch_args(editor, &local(&folder, None)), args(&[folder.as_str()]), "{editor:?}");
         }
     }
 
     #[test]
     fn a_file_of_this_mac_at_a_line_is_goto_for_cursor_and_vs_code_and_path_colon_line_for_zed() {
-        let target = local("/Users/me/my project/src/a b.rs", Some(12));
+        let file = crate::testkit::whole("/Users/me/my project/src/a b.rs");
+        let target = local(&file, Some(12));
         for editor in [Editor::Cursor, Editor::VsCode] {
-            assert_eq!(launch_args(editor, &target), args(&["--goto", "/Users/me/my project/src/a b.rs:12"]), "{editor:?}");
+            assert_eq!(launch_args(editor, &target), args(&["--goto", &format!("{file}:12")]), "{editor:?}");
         }
-        assert_eq!(launch_args(Editor::Zed, &target), args(&["/Users/me/my project/src/a b.rs:12"]));
+        assert_eq!(launch_args(Editor::Zed, &target), args(&[&format!("{file}:12")]));
     }
 
     #[test]
     fn spaces_quotes_and_letters_that_are_not_ascii_stay_in_one_argument_exactly_as_they_are() {
-        let path = "/tmp/it's \"ok\" $HOME `x` ; rm -rf — café/ü.rs";
-        assert_eq!(launch_args(Editor::Zed, &local(path, Some(3))), args(&["/tmp/it's \"ok\" $HOME `x` ; rm -rf — café/ü.rs:3"]));
-        assert_eq!(launch_args(Editor::Cursor, &local(path, None)), args(&[path]));
-        assert_eq!(launch_args(Editor::VsCode, &local(path, Some(1))), args(&["--goto", "/tmp/it's \"ok\" $HOME `x` ; rm -rf — café/ü.rs:1"]));
+        let path = crate::testkit::whole("/tmp/it's \"ok\" $HOME `x` ; rm -rf — café/ü.rs");
+        assert_eq!(launch_args(Editor::Zed, &local(&path, Some(3))), args(&[&format!("{path}:3")]));
+        assert_eq!(launch_args(Editor::Cursor, &local(&path, None)), args(&[path.as_str()]));
+        assert_eq!(launch_args(Editor::VsCode, &local(&path, Some(1))), args(&["--goto", &format!("{path}:1")]));
     }
 
     #[test]

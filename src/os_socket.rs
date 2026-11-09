@@ -489,10 +489,49 @@ pub(crate) mod loopback {
             self.tcp.set_nonblocking(nonblocking)
         }
 
-        /// Ends the reading, the writing or both, for every handle of the connection.
+        /// Ends the reading, the writing or both, for every handle of the connection, a read that waits on another handle included: it says the end of
+        /// the stream, as a read on a Unix socket does when the connection is shut down under it.
         pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
-            self.tcp.shutdown(how)
+            let ended = self.tcp.shutdown(how);
+            if how != Shutdown::Write {
+                wake_waiting_reads(&self.tcp);
+            }
+            ended
         }
+    }
+
+    /// Winsock does not wake a read that waits on another handle of the connection (the handle that a thread of a reader holds) when the connection is shut
+    /// down: the read stays in the system until a byte comes or the far end closes, and a far end that says nothing does neither, so a connection that was cut
+    /// from this side was never seen to be cut by the thread that reads it (the server's, the client's, the watch for a silent link). What the connection has
+    /// waiting is cancelled as well, and the read then comes back as one on a shut connection does. A Unix socket needs none of it: the shutdown wakes its reads.
+    #[cfg(windows)]
+    fn wake_waiting_reads(tcp: &TcpStream) {
+        use std::os::windows::io::AsRawSocket;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CancelIoEx(file: *mut std::ffi::c_void, overlapped: *mut std::ffi::c_void) -> i32;
+        }
+        // SAFETY: the socket is open for as long as `tcp` is borrowed, and a null `overlapped` says every request of the connection that is waiting, whichever
+        // thread made it; the call asks for nothing else, and the number it gives back (nothing was waiting) is no failure of ours.
+        let _ = unsafe { CancelIoEx(tcp.as_raw_socket() as *mut std::ffi::c_void, std::ptr::null_mut()) };
+    }
+
+    #[cfg(not(windows))]
+    fn wake_waiting_reads(_: &TcpStream) {}
+
+    /// What a read that a shutdown of the connection ended says: the end of the stream, as a read on a Unix socket does. Winsock gives the read that
+    /// wake_waiting_reads cancelled the error of an interrupted blocking call (10004), which a reader would tell a person as a fault of the line.
+    #[cfg(windows)]
+    fn ended_by_shutdown(read: io::Result<usize>) -> io::Result<usize> {
+        match read {
+            Err(error) if error.raw_os_error() == Some(10004) => Ok(0),
+            read => read,
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn ended_by_shutdown(read: io::Result<usize>) -> io::Result<usize> {
+        read
     }
 
     impl StreamExt for Stream {
@@ -511,13 +550,13 @@ pub(crate) mod loopback {
 
     impl Read for Stream {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.tcp.read(buf)
+            ended_by_shutdown(self.tcp.read(buf))
         }
     }
 
     impl Read for &Stream {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            (&self.tcp).read(buf)
+            ended_by_shutdown((&self.tcp).read(buf))
         }
     }
 
@@ -962,6 +1001,32 @@ mod tests {
         unlock(&first);
         drop(first);
         assert_eq!(try_lock(&second), Lock::Taken, "a turn that its holder let go of is free");
+    }
+
+    #[test]
+    fn a_read_that_waits_on_one_handle_of_a_connection_is_ended_by_a_shutdown_made_on_another_handle() {
+        let (ours, theirs) = match loopback::Stream::pair() {
+            Ok(pair) => pair,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                println!("SKIPPED: this place does not let a program listen on a port ({error})");
+                return;
+            }
+            Err(error) => panic!("a pair can be made: {error}"),
+        };
+        let waiting = theirs.try_clone().unwrap();
+        let (told, heard) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut one = [0_u8; 1];
+            let _ = told.send((&waiting).read(&mut one).map_err(|error| error.kind()));
+        });
+        // The far end says nothing, so the only thing that can end the read is the shutdown.
+        std::thread::sleep(Duration::from_millis(300));
+        theirs.shutdown(Shutdown::Both).unwrap();
+        let read = heard.recv_timeout(crate::testkit::slack_for(Duration::from_secs(5)));
+        // Closing the far end ends a read that was not ended, so that a red run leaves no thread behind.
+        drop(ours);
+        reader.join().unwrap();
+        assert_eq!(read, Ok(Ok(0)), "a read that waits on another handle says the end of the stream when the connection is shut down, as a Unix socket does");
     }
 
     /// The text of this file above its tests, without its comment lines: what the two claims below are read from. (`inbound_doors_tests` leaves

@@ -135,12 +135,9 @@ fn what_the_agent_says_while_the_switch_is_waited_for_is_not_part_of_the_answer(
 
 // ---- through a program ------------------------------------------------------------------------
 
+/// A program to run as the agent: the lines of a script, which `sh` runs on a Unix and PowerShell on Windows, which has none (`testkit::agent_program`).
 fn agent(dir: &Path, name: &str, body: &str) -> Vec<String> {
-    let path = dir.join(name);
-    let staged = dir.join(format!("{name}.part"));
-    std::fs::write(&staged, body).unwrap();
-    std::fs::rename(&staged, &path).unwrap();
-    vec!["sh".to_string(), path.to_string_lossy().into_owned()]
+    crate::testkit::agent_program::staged(dir, name, body)
 }
 
 /// The `session/new` result of the stand-in that lists two models, with `sonnet` the one that the session has.

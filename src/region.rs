@@ -268,7 +268,7 @@ pub fn times_asked() -> u32 {
 /// screen, and must not touch the real one.
 pub fn take(area: (i64, i64, i64, i64), out: &Path, stand_in: bool) -> Result<(), String> {
     if let Some(dir) = out.parent() {
-        make_dir(dir).map_err(|error| format!("{} cannot be made: {}", dir.display(), crate::io_words::why(&error)))?;
+        make_dir(dir).map_err(|error| format!("{} cannot be made: {}", dir.display(), crate::io_words::why(&crate::atomic_file::folder_cause(dir, error))))?;
     }
     let _ = std::fs::remove_file(out);
     if stand_in {

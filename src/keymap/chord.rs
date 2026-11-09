@@ -270,7 +270,7 @@ mod tests {
             "cmd-shift-\\", "cmd-,", "cmd-1", "ctrl-cmd-space", "tab",
         ] {
             let mine = chord(text).unparse();
-            let theirs = Keystroke::parse(text).unwrap().unparse();
+            let theirs = crate::testkit::chords::with_cmd(&Keystroke::parse(text).unwrap().unparse());
             assert_eq!(mine, theirs, "{text}");
             assert_eq!(chord(&mine), chord(text));
         }

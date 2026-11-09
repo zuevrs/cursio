@@ -3,7 +3,8 @@
 //! shell whatever the setting said, so a person who closed the last Thread found a prompt where the New Tab key gives a Thread. It is the same
 //! door as the New Tab key now (`Workspace::open_first_tab`): an empty Thread with the agent that a new Thread takes, the Terminal where
 //! `new_tab = "terminal"` says so, and the program of `terminal_command` for that Terminal. The shell is GPUI's test platform over a session
-//! that is closed, so nothing is started: the agent is the config's own `sh`, which is on every machine, and what is asked of the pane is read.
+//! that is closed, so nothing is started: the agent is the config's own program that every machine has (`sh`, and `cmd` on Windows), and what is asked of
+//! the pane is read.
 
 use super::*;
 use crate::config::{AcpAgentConfig, Config, NewTabOpens, State};
@@ -17,15 +18,15 @@ struct Opened {
     shell: Entity<Shell>,
 }
 
-/// The window's shell for a person who has one agent that can be started (`Alpha`, which is `sh`); `new_tab` and `terminal_command` are what
-/// the config says. A person's window that says nothing about `new_tab` opens a Thread, and a test's window a Terminal (`NewTabOpens::unsaid`),
-/// so the tests of the Thread say `thread` as such a person's window means it.
+/// The window's shell for a person who has one agent that can be started (`Alpha`, which is `sh`, or `cmd` on Windows, which has no `sh`); `new_tab` and
+/// `terminal_command` are what the config says. A person's window that says nothing about `new_tab` opens a Thread, and a test's window a Terminal
+/// (`NewTabOpens::unsaid`), so the tests of the Thread say `thread` as such a person's window means it.
 fn opened(cx: &mut TestAppContext, new_tab: Option<NewTabOpens>, terminal_command: &str) -> Opened {
     let guard = crate::probe::lock_window();
     crate::welcome_ui::stand_in_agents(Vec::new());
     let config = Config {
         builtin_agents: Some(false),
-        own_acp: vec![AcpAgentConfig { name: "Alpha".to_string(), command: "sh".to_string(), ..Default::default() }],
+        own_acp: vec![AcpAgentConfig { name: "Alpha".to_string(), command: crate::testkit::PROGRAM_HERE.to_string(), ..Default::default() }],
         default_chat_agent: Some("Alpha".to_string()),
         new_tab,
         terminal_command: terminal_command.to_string(),
@@ -102,9 +103,20 @@ fn the_last_tab_of_this_mac_closed_while_another_computer_is_open_is_put_back_as
     is_a_thread_of_alpha(&now);
 }
 
+/// A program with a word, as `terminal_command` says it, and what a pane is asked to run for it: `/bin/sh -l` on a Unix, and on Windows, which has no such
+/// file, the program that runs the test by its whole path in double quotes (a place with a blank in it is one word) and `-l`.
+fn the_terminal_command() -> (String, Vec<String>) {
+    if cfg!(windows) {
+        let program = std::env::current_exe().expect("the program that runs the test is somewhere").display().to_string();
+        (format!("\"{program}\" -l"), vec![program, "-l".to_string()])
+    } else {
+        ("/bin/sh -l".to_string(), vec!["/bin/sh".to_string(), "-l".to_string()])
+    }
+}
+
 /// The window whose `new_tab` says `terminal` and whose `terminal_command` is a shell with a word, its last tab closed.
 fn terminal_put_back(cx: &mut TestAppContext, resident: bool) -> Standing {
-    let o = opened(cx, Some(NewTabOpens::Terminal), "/bin/sh -l");
+    let o = opened(cx, Some(NewTabOpens::Terminal), &the_terminal_command().0);
     o.shell.update(cx, |shell, _| {
         if resident {
             shell.resident = true;
@@ -121,7 +133,7 @@ fn where_a_new_tab_is_the_terminal_the_tab_put_back_in_a_window_at_hand_runs_the
     let now = terminal_put_back(cx, true);
     assert_eq!(now.agent, None, "a Terminal, as the setting says");
     assert_eq!(now.line, None, "nothing is typed into it");
-    assert_eq!(now.program, Some(vec!["/bin/sh".to_string(), "-l".to_string()]), "it runs what `terminal_command` says, as New Tab does");
+    assert_eq!(now.program, Some(the_terminal_command().1), "it runs what `terminal_command` says, as New Tab does");
 }
 
 #[gpui_kit::test]
@@ -129,7 +141,7 @@ fn where_a_new_tab_is_the_terminal_the_tab_put_back_while_another_computer_is_op
     let now = terminal_put_back(cx, false);
     assert_eq!(now.agent, None, "a Terminal, as the setting says");
     assert_eq!(now.line, None, "nothing is typed into it");
-    assert_eq!(now.program, Some(vec!["/bin/sh".to_string(), "-l".to_string()]), "it runs what `terminal_command` says, as New Tab does");
+    assert_eq!(now.program, Some(the_terminal_command().1), "it runs what `terminal_command` says, as New Tab does");
 }
 
 #[gpui_kit::test]

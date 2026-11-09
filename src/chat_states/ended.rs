@@ -508,7 +508,8 @@ mod tests {
         assert_eq!(end_thread(&mut also, None, false, Some(command)), Ended { code: None, why: Why::NotInstalled });
         assert!(never.over && also.over && never.items.is_empty());
         // One that never spoke and whose program is there died of something else.
-        assert_eq!(end_thread(&mut ChatLog::default(), Some(1), false, Some("/tmp/cursio acp -- /bin/sh")), Ended { code: Some(1), why: Why::Stopped });
+        let there = format!("/tmp/cursio acp -- {}", crate::testkit::program_that_is_there());
+        assert_eq!(end_thread(&mut ChatLog::default(), Some(1), false, Some(&there)), Ended { code: Some(1), why: Why::Stopped });
         // Over already: the engine's own end is kept, and nothing is told twice.
         let mut over = told(vec![Event::Hello { who: "A".into(), cwd: "/".into(), ready: true, session: None }, Event::Over]);
         let told_before = over.told;

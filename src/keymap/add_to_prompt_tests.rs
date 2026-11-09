@@ -21,7 +21,7 @@ fn command_l_is_the_key_of_add_to_prompt_in_the_change_and_the_file_that_are_loo
 fn the_chord_is_bound_for_that_context_and_for_quote_in_the_thread_and_for_nothing_else() {
     let mut places: Vec<(String, String)> = bindings(&KeysConfig::default())
         .iter()
-        .filter(|binding| binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>() == ["cmd-l"])
+        .filter(|binding| binding.keystrokes().iter().map(|stroke| crate::testkit::chords::with_cmd(&stroke.inner().unparse())).collect::<Vec<_>>() == ["cmd-l"])
         .map(|binding| (binding.action().name().to_string(), binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default()))
         .collect();
     places.sort();

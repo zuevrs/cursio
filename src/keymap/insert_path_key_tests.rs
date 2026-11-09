@@ -17,7 +17,7 @@ fn lines_of_the_action(keys: &KeysConfig) -> Vec<String> {
         .iter()
         .filter(|binding| binding.action().name() == "cursio::InsertRecentPath")
         .map(|binding| {
-            let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>().join(" ");
+            let chord = binding.keystrokes().iter().map(|stroke| crate::testkit::chords::with_cmd(&stroke.inner().unparse())).collect::<Vec<_>>().join(" ");
             format!("{chord}\t{}\t{}", binding.action().name(), binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default())
         })
         .collect()
@@ -52,7 +52,7 @@ fn a_chord_that_a_person_gives_is_bound_for_the_workspace_and_stays_heard_with_t
     assert_eq!(lines_of_the_action(&keys), ["alt-cmd-j\tcursio::InsertRecentPath\tWorkspace".to_string()]);
     let quiet = bindings(&keys)
         .iter()
-        .filter(|binding| binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>() == ["alt-cmd-j"])
+        .filter(|binding| binding.keystrokes().iter().map(|stroke| crate::testkit::chords::with_cmd(&stroke.inner().unparse())).collect::<Vec<_>>() == ["alt-cmd-j"])
         .any(|binding| binding.action().name() == "zed::NoAction");
     assert!(!quiet, "no quiet line for the palette: the key opens this list in the place of the one that is open");
 }
