@@ -1057,10 +1057,9 @@ pub fn setup(new: &Path, top: &Path, name: &str, command: &str, patience: Durati
 /// up when it gets one (an install that takes its lock away), a moment for it to go, and then the kill for what is left. The
 /// leader is waited for here, so that its number is not another's while the group is signalled.
 fn end_group(child: &mut Child, group: crate::os_process::Pid) {
-    // A group is not signalled on Windows yet (M4), so the one thing `std` can do ends the program that leads it, and what it started is left.
-    #[cfg(windows)]
-    let _ = child.kill();
-    let until = Instant::now() + STOP_GRACE;
+    // Windows has no hang-up to say to a group, so a program that tidies up on one has nothing to hear there, and no moment is given for it: the group is
+    // ended at once.
+    let until = Instant::now() + if cfg!(windows) { Duration::ZERO } else { STOP_GRACE };
     let mut said: Option<Instant> = None;
     while Instant::now() < until {
         // The hang-up is said again every 100 ms while anyone is left, so that a program that was being started as the first one went
@@ -1079,6 +1078,9 @@ fn end_group(child: &mut Child, group: crate::os_process::Pid) {
         std::thread::sleep(Duration::from_millis(10));
     }
     let _ = crate::os_process::kill_hard_group(group);
+    // Where the group could not be ended (a leader that the system will not open), the program that leads it is: the one thing `std` can do.
+    #[cfg(windows)]
+    let _ = child.kill();
     let _ = child.wait();
 }
 

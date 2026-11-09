@@ -2600,7 +2600,7 @@ fn end_group(child: &mut std::process::Child, group: crate::os_process::Pid) {
         std::thread::sleep(Duration::from_millis(10));
     }
     let _ = crate::os_process::kill_hard_group(group);
-    // A group cannot be signalled by its number on Windows, so the child itself is ended there, and the wait below is not for ever (M4 ends the tree).
+    // Where the group could not be ended on Windows (a leader that the system will not open), the child itself is, and the wait below is not for ever.
     #[cfg(windows)]
     let _ = child.kill();
     let _ = child.wait();

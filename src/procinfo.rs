@@ -838,6 +838,41 @@ fn tree_of(root: Pid, children: impl Fn(Pid) -> Vec<Pid>) -> Vec<Pid> {
     seen
 }
 
+/// How many programs are looked through when what runs under a program is to be ended whole (`descendants_in`): far more than a person is shown
+/// of a pane (`TREE_MOST`), and still a bound, so that a list that is made of a ring or of a program that starts itself is not walked for ever.
+#[cfg(any(windows, test))]
+const WHOLE_TREE_MOST: usize = 4096;
+
+/// Every program of the list `rows` that runs under `root`, as far down as there are programs and `root` itself not among them, nearest first. What
+/// is told of each is the program that started it, which the system keeps after that one has ended: what a program started goes on under its number,
+/// and is found by it, so a program that is gone and left some behind has them under it still. A number is given to another program once the one
+/// that had it has ended, and a program that says it was started by a number that is another program's now began before that program (`started`
+/// says when each began): it is not under it. `child_tree` is what a person is shown of a tree (four generations); this is what is ended of one.
+#[cfg(any(windows, test))]
+fn descendants_in(root: u32, rows: &[Row], started: impl Fn(u32) -> Option<u64>) -> Vec<u32> {
+    let mut found = vec![root];
+    let mut at = 0;
+    while at < found.len() && found.len() < WHOLE_TREE_MOST {
+        let above = found[at];
+        let began = started(above);
+        for row in rows.iter().filter(|row| row.parent == above && row.pid != above) {
+            let given_again = matches!((started(row.pid), began), (Some(child), Some(parent)) if child < parent);
+            if !given_again && !found.contains(&row.pid) {
+                found.push(row.pid);
+            }
+        }
+        at += 1;
+    }
+    found.remove(0);
+    found
+}
+
+/// Every program that runs under the program `root`, as the system lists them now (`descendants_in`).
+#[cfg(windows)]
+pub fn descendants(root: u32) -> Vec<u32> {
+    descendants_in(root, &windows_list::processes(), windows_list::started)
+}
+
 /// The descendant process IDs running under `root` (excluding `root` itself), nearest first.
 pub fn child_tree(root: Pid) -> Vec<u32> {
     if root <= 0 {
@@ -1346,6 +1381,35 @@ mod tests {
         // As deep as is looked: the fourth generation under the program, and no more.
         let chain: Vec<Row> = (0..10).map(|at| row(100 + at, if at == 0 { 1 } else { 99 + at }, "x.exe")).collect();
         assert_eq!(pid(front_of(100, &chain, first_is_15)), Some(104));
+    }
+
+    #[test]
+    fn what_runs_under_a_program_is_all_of_it_however_deep_and_nothing_that_a_number_given_again_only_seems_to_start() {
+        let rows = [
+            row(10, 1, "node.exe"),
+            row(11, 10, "cmd.exe"),
+            row(12, 10, "git.exe"),
+            row(13, 11, "npm.exe"),
+            row(14, 13, "node.exe"),
+            row(20, 2, "explorer.exe"),
+            // Under a program that is gone (number 50): what it left running.
+            row(51, 50, "ping.exe"),
+            row(52, 51, "ping.exe"),
+        ];
+        let never_known = |_: u32| None;
+        assert_eq!(descendants_in(10, &rows, never_known), [11, 12, 13, 14], "nearest first, and not the program itself");
+        assert_eq!(descendants_in(50, &rows, never_known), [51, 52], "a program that is gone has what it started under its number still");
+        assert!(descendants_in(20, &rows, never_known).is_empty() && descendants_in(99, &rows, never_known).is_empty());
+        // As deep as there are programs: twenty generations, where a person is shown four of them.
+        let chain: Vec<Row> = (0..20).map(|at| row(100 + at, if at == 0 { 1 } else { 99 + at }, "x.exe")).collect();
+        assert_eq!(descendants_in(100, &chain, never_known), (101..120).collect::<Vec<u32>>());
+        // A program that is its own parent, and a ring, are met once.
+        assert_eq!(descendants_in(30, &[row(30, 30, "a.exe"), row(31, 30, "b.exe"), row(30, 31, "a.exe")], never_known), [31]);
+        // Program 12 says that 10 started it and began before 10 did: the number 10 was given to another program after it, and 12 is not under that one.
+        let began = |id: u32| Some(if id == 12 { 5 } else { 100 + u64::from(id) });
+        assert_eq!(descendants_in(10, &rows, began), [11, 13, 14], "a program that began before the one it says started it is not under it");
+        // A start that cannot be told does not take a program out of the tree: an end that spares one is worse than one that is asked of one too many.
+        assert_eq!(descendants_in(10, &rows, |id| (id != 12).then_some(1)), [11, 12, 13, 14]);
     }
 
     #[test]
