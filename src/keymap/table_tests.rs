@@ -16,7 +16,7 @@ const WITHOUT_A_KEY: &[&str] = &["insert-recent-path"];
 fn lines(all: &[KeyBinding]) -> Vec<String> {
     all.iter()
         .map(|binding| {
-            let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>().join(" ");
+            let chord = binding.keystrokes().iter().map(|stroke| crate::testkit::chords::with_cmd(&stroke.inner().unparse())).collect::<Vec<_>>().join(" ");
             let context = binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default();
             format!("{chord}\t{}\t{context}", binding.action().name())
         })

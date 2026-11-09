@@ -448,7 +448,13 @@ impl Folder {
 
 impl Drop for Folder {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        // Windows does not take away a folder that a program has as its own place, and the agent that was told its input is over is still on its way
+        // out for a moment: the folder is asked for again for a few seconds, and was left behind in the temporary folder before. A Unix takes it away
+        // at once, the agent in it or not, and is not waited for.
+        let until = Instant::now() + if cfg!(windows) { Duration::from_secs(3) } else { Duration::ZERO };
+        while std::fs::remove_dir_all(&self.0).is_err() && self.0.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 

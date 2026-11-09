@@ -819,7 +819,7 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
         .or(fallback_path)
         .ok_or_else(|| "No file path associated with hunk".to_string())?;
     let target = resolve_hunk_path(cwd, raw_path)?;
-    let content = std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why(&err)))?;
+    let content = std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err)))?;
     let updated = patch_content_with_hunk(&content, raw_path, hunk, reverse)?;
     write_whole(&target, &updated).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
     Ok(target)
@@ -855,7 +855,7 @@ pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHu
         let current = if let Some((_, _, content)) = staged.iter().find(|(p, _, _)| *p == target) {
             content.clone()
         } else {
-            std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why(&err)))?
+            std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err)))?
         };
         let next = patch_content_with_hunk(&current, raw_path, hunk, true)?;
         if let Some(entry) = staged.iter_mut().find(|(p, _, _)| *p == target) {

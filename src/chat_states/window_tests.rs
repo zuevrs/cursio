@@ -659,7 +659,7 @@ fn a_program_that_was_never_there_leaves_a_thread_that_says_it_is_not_installed_
         plain.terminal.update(cx, |terminal, cx| {
             terminal.command_over(Some(1), cx);
             assert!(terminal.chat().is_none() && terminal.ended().is_none());
-            terminal.started_as("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /bin/sh");
+            terminal.started_as(&format!("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- {}", crate::testkit::program_that_is_there()));
             terminal.command_over(Some(1), cx);
             assert_eq!(terminal.ended(), Some(Ended { code: Some(1), why: Why::Stopped }), "it ran: it stopped");
         })

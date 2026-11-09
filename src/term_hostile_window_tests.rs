@@ -13,6 +13,39 @@ fn at(line: i32, column: usize) -> Point {
     Point::new(Line(line), Column(column))
 }
 
+/// A file that is there, for the tests that are asked about the file an address names. What each gives is the path as a `file:` address writes it, the same
+/// with two `..` in front written as escaped dots, the file as the program says it, and the file as it says the one with the dots: `/etc/hosts` on a Unix,
+/// where every machine has it, and on Windows, which has no such file, one that the test makes, with the drive in front (`/C:/Users/me/hosts`).
+struct There {
+    address: String,
+    dotted_address: String,
+    file: PathBuf,
+    dotted_file: PathBuf,
+}
+
+fn a_file_that_is_there() -> There {
+    if cfg!(windows) {
+        let file = crate::testkit::scratch::fresh("term-hostile").join("hosts");
+        std::fs::write(&file, "127.0.0.1 localhost\n").unwrap();
+        let text = file.display().to_string();
+        let (drive, rest) = text.split_at(2);
+        let slashed = rest.replace('\\', "/");
+        There {
+            address: format!("/{drive}{slashed}"),
+            dotted_address: format!("/{drive}/%2e%2e/%2e%2e{slashed}"),
+            dotted_file: PathBuf::from(format!("{drive}\\..\\..{rest}")),
+            file,
+        }
+    } else {
+        There {
+            address: "/etc/hosts".to_string(),
+            dotted_address: "/%2e%2e/%2e%2e/etc/hosts".to_string(),
+            file: PathBuf::from("/etc/hosts"),
+            dotted_file: PathBuf::from("/../../etc/hosts"),
+        }
+    }
+}
+
 #[test]
 fn only_a_web_address_is_a_link_that_a_click_opens() {
     let yes = ["https://a.b/c", " \t https://a.b/c", "HTTPS://A.B", "mailto:a@b.c", "ftp://h/f", "http://x"];
@@ -43,35 +76,37 @@ fn only_a_web_address_is_a_link_that_a_click_opens() {
 
 #[test]
 fn a_file_link_is_a_file_here_that_the_decoded_address_names_and_nothing_a_program_dresses_up_as_one() {
-    let hosts = Some(PathBuf::from("/etc/hosts"));
-    assert_eq!(local_file("file:///etc/hosts"), hosts);
-    assert_eq!(local_file("file://localhost/etc/hosts"), hosts);
-    assert_eq!(local_file("  file:///etc/hosts"), hosts);
-    assert_eq!(local_file("file:///etc/ho%73ts"), hosts);
+    let there = a_file_that_is_there();
+    let path = there.address.as_str();
+    let hosts = Some(there.file.clone());
+    assert_eq!(local_file(&format!("file://{path}")), hosts);
+    assert_eq!(local_file(&format!("file://localhost{path}")), hosts);
+    assert_eq!(local_file(&format!("  file://{path}")), hosts);
+    assert_eq!(local_file(&format!("file://{}", path.replace("hosts", "ho%73ts"))), hosts);
     // Written with dots that are escaped, the address is found as it is written, and the file is the one the plain address names.
-    assert_eq!(local_file("file:///%2e%2e/%2e%2e/etc/hosts"), Some(PathBuf::from("/../../etc/hosts")));
-    let long_host = format!("file://{}/etc/hosts", "h".repeat(70_000));
+    assert_eq!(local_file(&format!("file://{}", there.dotted_address)), Some(there.dotted_file.clone()));
+    let long_host = format!("file://{}{path}", "h".repeat(70_000));
     let long_path = format!("file:///{}", "a".repeat(10 << 20));
     let not_here = [
-        "file:///etc/hosts%00",
-        "file:///etc/%00hosts",
-        "file:///etc/hosts%0a",
-        "file:///etc/hosts%1b%5b2J",
-        "file:///etc/hosts%",
-        "file:///etc/hosts%4",
-        "file:///etc/hosts%zz",
-        "file:///etc/hosts%+7",
-        "file:///%ff%fe",
-        "file:///etc/hosts\u{202e}",
-        "file://evil.example/etc/hosts",
-        "file://evil.example.local/etc/hosts",
-        "file://",
-        "file:/etc/hosts",
-        "file:etc/hosts",
-        "file:///no/such/folder/for/a/link/to/name",
-        long_host.as_str(),
+        format!("file://{path}%00"),
+        format!("file://{}", path.replace("/hosts", "/%00hosts")),
+        format!("file://{path}%0a"),
+        format!("file://{path}%1b%5b2J"),
+        format!("file://{path}%"),
+        format!("file://{path}%4"),
+        format!("file://{path}%zz"),
+        format!("file://{path}%+7"),
+        "file:///%ff%fe".to_string(),
+        format!("file://{path}\u{202e}"),
+        format!("file://evil.example{path}"),
+        format!("file://evil.example.local{path}"),
+        "file://".to_string(),
+        format!("file:{path}"),
+        format!("file:{}", path.trim_start_matches('/')),
+        "file:///no/such/folder/for/a/link/to/name".to_string(),
+        long_host,
     ];
-    for uri in not_here {
+    for uri in &not_here {
         assert_eq!(local_file(uri), None, "{uri:?}");
     }
     assert_eq!(mutate::within("a file address with a path of 10 MB", 2, || local_file(&long_path)), None);
@@ -80,17 +115,20 @@ fn a_file_link_is_a_file_here_that_the_decoded_address_names_and_nothing_a_progr
 #[test]
 fn the_pointer_over_a_link_a_program_made_is_told_what_is_there_and_nothing_outside_the_screen() {
     let mut term = terminal(40, 6);
+    let hosts = format!("file://{}", a_file_that_is_there().address);
     feed(
         &mut term,
-        "\x1b]8;;https://a.b/c d\x1b\\link text\x1b]8;;\x1b\\ \x1b]8;;javascript:alert(1)\x1b\\js\x1b]8;;\x1b\\ \
-         \x1b]8;id=x;file:///etc/hosts\x1b\\hosts\x1b]8;;\x1b\\\r\nsee https://example.com/a and https://second.example.\r\n",
+        &format!(
+            "\x1b]8;;https://a.b/c d\x1b\\link text\x1b]8;;\x1b\\ \x1b]8;;javascript:alert(1)\x1b\\js\x1b]8;;\x1b\\ \
+             \x1b]8;id=x;{hosts}\x1b\\hosts\x1b]8;;\x1b\\\r\nsee https://example.com/a and https://second.example.\r\n"
+        ),
     );
     let over = |line: i32, column: usize| link_at(&term, at(line, column)).map(|link| link.uri);
     assert_eq!(over(0, 0).as_deref(), Some("https://a.b/c d"));
     assert_eq!(over(0, 8).as_deref(), Some("https://a.b/c d"));
     assert_eq!(over(0, 9), None);
     assert_eq!(over(0, 10), None, "a link to a script is no link");
-    assert_eq!(over(0, 13).as_deref(), Some("file:///etc/hosts"));
+    assert_eq!(over(0, 13).as_deref(), Some(hosts.as_str()));
     assert_eq!(over(1, 6).as_deref(), Some("https://example.com/a"));
     assert_eq!(over(1, 30).as_deref(), Some("https://second.example"));
     for line in [-1000, -1, 0, 1, 5, 6, 1000, i32::MIN, i32::MAX] {

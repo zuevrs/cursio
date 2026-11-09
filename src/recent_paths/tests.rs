@@ -1,27 +1,36 @@
 //! The list of recently used paths: what it is made of, in which order, how far it goes, what is dropped, and what is typed for a path.
 
 use super::*;
+use crate::testkit::{spelled_as_unix, whole};
 use std::cell::RefCell;
 
+// The folders and paths of these tests are written from the root as a Unix writes them, and are made whole for the system that runs them where they are
+// given to the list (`whole`); the paths that come out are said as a Unix says them (`spelled_as_unix`), so what is expected is read as it was written.
+
 fn run(at: u64, folder: &str, line: &str) -> Run {
-    Run { at, folder: folder.to_string(), line: line.to_string(), exit: Some(0) }
+    Run { at, folder: whole(folder), line: line.to_string(), exit: Some(0) }
 }
 
 /// The paths that are "there": a path is there when it is one of these.
 fn there(paths: &[&str]) -> impl Fn(&Path) -> bool {
-    let paths: HashSet<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    let paths: HashSet<PathBuf> = paths.iter().map(|path| PathBuf::from(whole(path))).collect();
     move |path| paths.contains(path)
 }
 
 fn shown(list: &[PathBuf]) -> Vec<String> {
-    list.iter().map(|path| path.display().to_string()).collect()
+    list.iter().map(|path| spelled_as_unix(&path.display().to_string())).collect()
 }
 
 const HOME: &str = "/Users/me";
 
+/// The home folder, whole for the system that runs the test.
+fn home() -> PathBuf {
+    PathBuf::from(whole(HOME))
+}
+
 fn list(panes: &[&str], runs: &[Run], exists: &dyn Fn(&Path) -> bool) -> Vec<String> {
-    let panes: Vec<PathBuf> = panes.iter().map(PathBuf::from).collect();
-    shown(&recent(&Sources { panes: &panes, runs, home: Some(Path::new(HOME)) }, exists))
+    let panes: Vec<PathBuf> = panes.iter().map(|pane| PathBuf::from(whole(pane))).collect();
+    shown(&recent(&Sources { panes: &panes, runs, home: Some(&home()) }, exists))
 }
 
 #[test]
@@ -56,12 +65,13 @@ fn a_path_that_is_not_there_is_dropped_and_each_one_is_listed_and_asked_about_on
         run(3, "/Users/me/p", "cat kept.txt"),
     ];
     let asked = RefCell::new(Vec::new());
+    let (folder, kept) = (PathBuf::from(whole("/Users/me/p")), PathBuf::from(whole("/Users/me/p/kept.txt")));
     let exists = |path: &Path| {
         asked.borrow_mut().push(path.display().to_string());
-        path == Path::new("/Users/me/p") || path == Path::new("/Users/me/p/kept.txt")
+        path == folder || path == kept
     };
-    let panes = [PathBuf::from("/Users/me/p")];
-    let got = shown(&recent(&Sources { panes: &panes, runs: &runs, home: Some(Path::new(HOME)) }, &exists));
+    let panes = [folder.clone()];
+    let got = shown(&recent(&Sources { panes: &panes, runs: &runs, home: Some(&home()) }, &exists));
     assert_eq!(got, ["/Users/me/p", "/Users/me/p/kept.txt"], "a path that is gone is not offered, and a folder is not listed twice");
     let asked = asked.into_inner();
     let mut once = asked.clone();
@@ -110,9 +120,11 @@ fn the_disk_is_asked_about_at_most_so_many_paths_whatever_the_history_names() {
 
 #[test]
 fn a_word_is_a_path_when_it_says_so_and_options_and_patterns_are_not() {
-    let folder = Path::new("/Users/me/work");
-    let home = Some(Path::new(HOME));
-    let path = |word: &str| path_of(word, folder, home).map(|path| path.display().to_string());
+    let folder = PathBuf::from(whole("/Users/me/work"));
+    let folder = folder.as_path();
+    let home = home();
+    let home = Some(home.as_path());
+    let path = |word: &str| path_of(word, folder, home).map(|path| spelled_as_unix(&path.display().to_string()));
     assert_eq!(path("src/main.rs").as_deref(), Some("/Users/me/work/src/main.rs"));
     assert_eq!(path("./a.sh").as_deref(), Some("/Users/me/work/a.sh"));
     assert_eq!(path("../lib").as_deref(), Some("/Users/me/lib"));
@@ -175,16 +187,21 @@ fn a_name_with_a_control_character_is_not_listed_it_could_not_be_typed() {
 
 #[test]
 fn what_is_typed_for_a_path_is_its_whole_path_quoted_for_the_shell_and_whole_for_a_name_that_needs_it() {
-    assert_eq!(typed(Path::new("/Users/me/work/app"), false), "/Users/me/work/app");
-    assert_eq!(typed(Path::new("/Users/me/My Project"), false), "'/Users/me/My Project'", "a blank is held in one word by quotes");
+    // A Unix types into the POSIX shell always, and these are its words. A Windows pane takes the spelling of its own shell (`os_shell::typed_form`: PowerShell, cmd
+    // or a POSIX shell that the person set), so a word is said there by the form that the pane has, and what is pinned is that the whole path is the word.
+    let said = |text: &str, posix: &str| if cfg!(unix) { posix.to_string() } else { crate::os_shell::typed_form().quote(text).expect("a word with no control character") };
+    let (app, spaced, apostrophe) = (whole("/Users/me/work/app"), whole("/Users/me/My Project"), whole("/Users/me/it's"));
+    let cyrillic = whole("/Users/me/\u{41c}\u{43e}\u{438} \u{434}\u{43e}\u{43a}\u{443}\u{43c}\u{435}\u{43d}\u{442}\u{44b}/\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}");
+    assert_eq!(typed(Path::new(&app), false), said(&app, "/Users/me/work/app"));
+    assert_eq!(typed(Path::new(&spaced), false), said(&spaced, "'/Users/me/My Project'"), "a blank is held in one word by quotes");
     assert_eq!(
-        typed(Path::new("/Users/me/\u{41c}\u{43e}\u{438} \u{434}\u{43e}\u{43a}\u{443}\u{43c}\u{435}\u{43d}\u{442}\u{44b}/\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}"), false),
-        "'/Users/me/\u{41c}\u{43e}\u{438} \u{434}\u{43e}\u{43a}\u{443}\u{43c}\u{435}\u{43d}\u{442}\u{44b}/\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}'",
+        typed(Path::new(&cyrillic), false),
+        said(&cyrillic, "'/Users/me/\u{41c}\u{43e}\u{438} \u{434}\u{43e}\u{43a}\u{443}\u{43c}\u{435}\u{43d}\u{442}\u{44b}/\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}'"),
         "a Cyrillic path stays one word"
     );
-    assert_eq!(typed(Path::new("/Users/me/it's"), false), "'/Users/me/it'\\''s'", "a quote in a name is the shell's own way of saying one");
-    assert_eq!(typed(Path::new("/Users/me/work/app"), true), "@/Users/me/work/app", "where an agent has the keyboard it is a mention");
-    assert_eq!(typed(Path::new("/Users/me/My Project"), true), "@\"/Users/me/My Project\"");
+    assert_eq!(typed(Path::new(&apostrophe), false), said(&apostrophe, "'/Users/me/it'\\''s'"), "a quote in a name is the shell's own way of saying one");
+    assert_eq!(typed(Path::new(&app), true), format!("@{app}"), "where an agent has the keyboard it is a mention");
+    assert_eq!(typed(Path::new(&spaced), true), format!("@\"{spaced}\""));
 }
 
 #[test]

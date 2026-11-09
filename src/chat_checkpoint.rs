@@ -291,6 +291,14 @@ mod tests {
         Item::Checkpoint { turn, scope: "chat-s1".into(), root: "/p".into(), files }
     }
 
+    /// A new repository in `dir` that puts a file back with the line ends it was written with. An undo puts files back as the git of the machine writes them,
+    /// with its `core.autocrlf` (Git for Windows sets it on), and a test that reads its own bytes back asks for them as they were.
+    fn init_keeping_line_ends(dir: &Path) {
+        for args in [&["init", "-q"][..], &["config", "core.autocrlf", "false"][..]] {
+            assert!(std::process::Command::new("git").args(args).current_dir(dir).status().unwrap().success(), "git {args:?}");
+        }
+    }
+
     fn checkpoint(n: u32) -> Checkpoint {
         Checkpoint {
             scope: "chat-s1".into(),
@@ -495,8 +503,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-read-many-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let status = std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap();
-        assert!(status.success());
+        init_keeping_line_ends(&dir);
 
         let file = dir.join("app.rs");
         std::fs::write(&file, "v0\n").unwrap();
@@ -534,7 +541,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-read-many-rename-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success());
+        init_keeping_line_ends(&dir);
 
         let scope = "chat-multi-rename";
         std::fs::write(dir.join("a.rs"), "line1\nline2\nline3\n").unwrap();

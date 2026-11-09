@@ -36,7 +36,9 @@ fn a_picture_that_was_refused_is_said_once_in_the_pane_and_again_when_the_words_
     sink.feed(&names("picture.png"));
     sink.feed(b"ordinary output\r\n");
     assert!(problems(&mut rx).is_empty(), "the same words are not said at every picture of a program that tries again and again");
-    sink.feed(&names("/no/such/folder/picture.png"));
+    // A whole path on every system: a path with no drive is no whole path on Windows, and would be refused in the words that were said already.
+    let gone = std::env::temp_dir().join("cursio-no-such-folder").join("picture.png");
+    sink.feed(&names(&gone.to_string_lossy()));
     let said = problems(&mut rx);
     assert!(said.len() == 1 && said[0].starts_with("a picture was not shown: the file cannot be read"), "{said:?}");
 }

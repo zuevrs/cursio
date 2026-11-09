@@ -248,14 +248,10 @@ fn an_agent_that_speaks_its_own_way_is_asked_in_its_acp_form() {
 
 // ---- through a program ------------------------------------------------------------------------
 
-/// A program to run as the agent: an `sh` script, staged by a rename (the program that runs it is `sh`, so the file is only read), that
-/// says what the script's lines say, and logs what it was told to `log`.
+/// A program to run as the agent: a script, staged by a rename (the program that runs it only reads the file), that says what the script's lines say,
+/// and logs what it was told to `log`. A Unix runs it with `sh` and Windows, which has none, with PowerShell (`testkit::agent_program`).
 fn stand_in(dir: &Path, name: &str, body: &str) -> Vec<String> {
-    let path = dir.join(name);
-    let staged = dir.join(format!("{name}.part"));
-    std::fs::write(&staged, body).unwrap();
-    std::fs::rename(&staged, &path).unwrap();
-    vec!["sh".to_string(), path.to_string_lossy().into_owned()]
+    crate::testkit::agent_program::staged(dir, name, body)
 }
 
 const HELLO: &str = r#"

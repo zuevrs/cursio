@@ -49,6 +49,38 @@ pub fn secondary_on(system: System, keys: &str) -> String {
     format!("{}-{keys}", system.secondary())
 }
 
+/// A chord as `Keystroke::unparse` wrote it, said with the word `cmd` for the key of the system itself. `unparse` spells that key as the system does (`cmd` on a Mac,
+/// `win` on Windows, `super` on Linux), while the tables of the program, the files that pin them and the lines that the tests of the keymap set beside them are written
+/// with `cmd` on every system: a test that reads the bindings back says each stroke through this before it compares it with those words.
+pub fn with_cmd(unparsed: &str) -> String {
+    with_cmd_on(System::HERE, unparsed)
+}
+
+/// `with_cmd` for a system that is named, which is how the test of this file says all three.
+pub fn with_cmd_on(system: System, unparsed: &str) -> String {
+    let own = match system {
+        System::Mac => return unparsed.to_string(),
+        System::Windows => "win",
+        System::Linux => "super",
+    };
+    let mut out = String::new();
+    let mut rest = unparsed;
+    // The modifiers come first, each followed by a dash. What is left is the key, which may be a dash itself (`cmd--`).
+    while let Some((word, after)) = rest.split_once('-') {
+        if word == own {
+            out.push_str("cmd-");
+        } else if matches!(word, "fn" | "ctrl" | "alt" | "shift") {
+            out.push_str(word);
+            out.push('-');
+        } else {
+            break;
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The chord that stops the answer of a side card (`chat_ui/side/card.rs`): Control and C on a Mac, where the copy is Command and C. On Windows and Linux
 /// Control and C is the copy (`secondary("c")`), which the field in the card takes before the card is asked, so the stop has no chord of its own there and
 /// a test that is about it has nothing to press: None.
@@ -91,6 +123,27 @@ mod tests {
         assert_eq!(secondary_on(System::Windows, "c"), "ctrl-c");
         assert_eq!(secondary_on(System::Linux, "c"), "ctrl-c");
         assert_ne!(secondary_on(System::Mac, "c"), stop_of_a_side_on(System::Mac).unwrap(), "on a Mac they are two chords");
+    }
+
+    #[test]
+    fn a_chord_that_unparse_wrote_is_said_with_cmd_for_the_key_of_the_system_whichever_system_wrote_it() {
+        for (system, written) in [(System::Mac, "alt-cmd-j"), (System::Windows, "alt-win-j"), (System::Linux, "alt-super-j")] {
+            assert_eq!(with_cmd_on(system, written), "alt-cmd-j", "{system:?}");
+        }
+        assert_eq!(with_cmd_on(System::Windows, "ctrl-win-t"), "ctrl-cmd-t");
+        assert_eq!(with_cmd_on(System::Windows, "win--"), "cmd--", "the minus key is a key and not a modifier");
+        assert_eq!(with_cmd_on(System::Windows, "win-shift-\\"), "cmd-shift-\\");
+        assert_eq!(with_cmd_on(System::Windows, "ctrl-c"), "ctrl-c", "a chord with no key of the system in it is as it was");
+        assert_eq!(with_cmd_on(System::Windows, "f10"), "f10");
+        assert_eq!(with_cmd_on(System::Linux, "win-x"), "win-x", "the word of another system is not the key of this one");
+    }
+
+    #[test]
+    fn what_unparse_writes_on_this_system_is_said_back_as_it_was_parsed() {
+        for text in ["cmd-shift-p", "alt-cmd-j", "ctrl-cmd-t", "cmd--", "cmd-shift-\\", "cmd-l", "ctrl-c", "f10"] {
+            let unparsed = gpui_kit::Keystroke::parse(text).expect("a keystroke").unparse();
+            assert_eq!(with_cmd(&unparsed), text, "{unparsed}");
+        }
     }
 
     #[test]

@@ -76,7 +76,10 @@ fn a_path_with_spaces_accents_or_the_look_of_a_pattern_is_the_one_file_it_names(
     place.write(&repo, "a b.txt", "space\n");
     place.write(&repo, "d\u{fc}n\u{ef}.txt", "accents\n");
     place.write(&repo, "x.rs", "plain\n");
-    place.write(&repo, "*.rs", "a star\n");
+    // A name with a star in it is one that Windows does not allow, so the file is made where the system lets it be.
+    if cfg!(unix) {
+        place.write(&repo, "*.rs", "a star\n");
+    }
     place.write(&repo, "-dash.txt", "a dash\n");
     place.write(&repo, "\u{1f1f7}\u{1f1fa} flag.txt", "a flag\n");
     place.write(&repo, "\u{5d0}\u{5d1}\u{5d2}.txt", "right to left\n");
@@ -84,7 +87,9 @@ fn a_path_with_spaces_accents_or_the_look_of_a_pattern_is_the_one_file_it_names(
 
     assert_eq!(text_at(&repo, "HEAD", "a b.txt"), "space\n");
     assert_eq!(text_at(&repo, "HEAD", "d\u{fc}n\u{ef}.txt"), "accents\n");
-    assert_eq!(text_at(&repo, "HEAD", "*.rs"), "a star\n", "a file called `*.rs` is not every Rust file");
+    if cfg!(unix) {
+        assert_eq!(text_at(&repo, "HEAD", "*.rs"), "a star\n", "a file called `*.rs` is not every Rust file");
+    }
     assert_eq!(text_at(&repo, "HEAD", "x.rs"), "plain\n");
     assert_eq!(text_at(&repo, "HEAD", "\u{1f1f7}\u{1f1fa} flag.txt"), "a flag\n");
     assert_eq!(text_at(&repo, "HEAD", "\u{5d0}\u{5d1}\u{5d2}.txt"), "right to left\n");

@@ -80,20 +80,20 @@ fn a_missing_program_gives_one_card_and_no_open_in_terminal(cx: &mut TestAppCont
 
     // When `cursio acp` fails to spawn the agent binary (`start_agent_mode`), it emits chat frames instead of dropping to a shell,
     // and the Thread shows one middle-of-the-room card (never both the card and the bottom bar) with the technical line folded into Details.
-    let args: Vec<String> = ["--name", "OpenCode", "--resume", "ses_missing", "--cwd", "/tmp", "--", "/nonexistent/opencode", "acp"]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+    // The card has a line that installs the agent, and Windows has none for OpenCode, which runs inside WSL there (`vendors::windows`): a run there
+    // names an agent that has a program of its own, and the card says the same.
+    let (who, program) = if cfg!(windows) { ("Claude Code", "/nonexistent/claude-agent-acp") } else { ("OpenCode", "/nonexistent/opencode") };
+    let args: Vec<String> = ["--name", who, "--resume", "ses_missing", "--cwd", "/tmp", "--", program, "acp"].into_iter().map(str::to_string).collect();
     let options = parse_acp_args(&args, true, true, 80).expect("valid acp args");
     let err = std::io::Error::new(std::io::ErrorKind::NotFound, "No such file or directory (os error 2)");
-    let (code, technical, events) = spawn_failure_events(&options, "/nonexistent/opencode", &err);
+    let (code, technical, events) = spawn_failure_events(&options, program, &err);
     assert_eq!(code, 127);
-    assert!(technical.contains("cursio: acp: cannot run /nonexistent/opencode"), "{technical}");
+    assert!(technical.contains(&format!("cursio: acp: cannot run {program}")), "{technical}");
 
     let missing_room = room_of(cx, true, Vec::new());
     cx.update(|cx| {
         missing_room.terminal.update(cx, |terminal, cx| {
-            terminal.started_as("\"$CURSIO_BIN\" acp --name \"OpenCode\" -- /nonexistent/opencode acp");
+            terminal.started_as(&format!("\"$CURSIO_BIN\" acp --name \"{who}\" -- {program} acp"));
             terminal.hears(&events, cx);
         });
     });
@@ -118,7 +118,7 @@ fn a_missing_program_gives_one_card_and_no_open_in_terminal(cx: &mut TestAppCont
     // As soon as the binary is found on the computer, Open in Terminal is offered again.
     cx.update(|cx| {
         missing_room.terminal.update(cx, |terminal, cx| {
-            terminal.started_as("\"$CURSIO_BIN\" acp --name \"OpenCode\" -- /bin/sh");
+            terminal.started_as(&format!("\"$CURSIO_BIN\" acp --name \"{who}\" -- {}", crate::testkit::program_that_is_there()));
             cx.notify();
         });
     });

@@ -114,12 +114,9 @@ fn a_question_that_ends_in_a_refusal_is_deleted_too_and_still_says_why_there_is_
 
 // ---- through a program ------------------------------------------------------------------------
 
+/// A program to run as the agent: the lines of a script, which `sh` runs on a Unix and PowerShell on Windows, which has none (`testkit::agent_program`).
 fn agent(dir: &Path, name: &str, body: &str) -> Vec<String> {
-    let path = dir.join(name);
-    let staged = dir.join(format!("{name}.part"));
-    std::fs::write(&staged, body).unwrap();
-    std::fs::rename(&staged, &path).unwrap();
-    vec!["sh".to_string(), path.to_string_lossy().into_owned()]
+    crate::testkit::agent_program::staged(dir, name, body)
 }
 
 fn never_cancelled() -> AtomicBool {
@@ -203,6 +200,34 @@ printf '%s\n' "{\"type\":\"user\",\"cwd\":\"$here\",\"message\":{\"role\":\"user
     .replace("@THEN@", then)
 }
 
+/// A program to run as the agent that `keeps_files` is the script of: `sh` runs the script on a Unix. Windows has none, so what the lines that make the files do is
+/// said in PowerShell there, and the rest of the script (what is read and said, and `then`) is said by the lines of `testkit::agent_program`.
+fn keeper(dir: &Path, claude: &Path, then: &str) -> Vec<String> {
+    use crate::testkit::agent_program::{lines_in_powershell, quoted, staged_powershell};
+    if !cfg!(windows) {
+        return agent(dir, "agent.sh", &keeps_files(claude, then));
+    }
+    let handshake = lines_in_powershell(
+        "read -r init\n\
+         printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{}}}'\n\
+         read -r new\n\
+         printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"s1\"}}'\n\
+         read -r prompt\n",
+    );
+    // The folder that Claude Code names for the one it was started in has a `-` for each letter that is not a letter or a digit of the ASCII.
+    let keeps = format!(
+        "$here = [Environment]::CurrentDirectory\n\
+         $key = $here -replace '[^A-Za-z0-9]', '-'\n\
+         $folder = Join-Path (Join-Path {claude} 'projects') $key\n\
+         New-Item -ItemType Directory -Force -Path $folder | Out-Null\n\
+         $cwd = ConvertTo-Json $here\n\
+         Set-Line (Join-Path $folder 'one-off-1.jsonl') ('{{\"type\":\"user\",\"cwd\":' + $cwd + ',\"message\":{{\"role\":\"user\",\"content\":\"[Cursio one-off] write it please\"}}}}')\n\
+         Set-Line (Join-Path $folder 'person-1.jsonl') ('{{\"type\":\"user\",\"cwd\":' + $cwd + ',\"message\":{{\"role\":\"user\",\"content\":\"What a person asked in this folder\"}}}}')\n",
+        claude = quoted(&claude.to_string_lossy())
+    );
+    staged_powershell(dir, "agent", &format!("{handshake}{keeps}{}", lines_in_powershell(then)))
+}
+
 /// The names of the files that the agent has left in its folder, whatever the folder of each is called.
 fn left_in(claude: &Path) -> Vec<String> {
     let mut left = Vec::new();
@@ -228,7 +253,7 @@ fn the_file_an_agent_kept_of_the_question_is_taken_away_when_it_has_ended_and_a_
     let scratch = Scratch::new("write-sweeps");
     let dir = scratch.create();
     let homes = homes_in(dir);
-    let command = agent(dir, "agent.sh", &keeps_files(&homes.claude, ANSWERS));
+    let command = keeper(dir, &homes.claude, ANSWERS);
     let answer = write_within_in(&command, "[Cursio one-off] write it please", Duration::from_secs(20), &never_cancelled(), Some(&homes));
     assert_eq!(answer, Ok("Add the thing".to_string()));
     assert_eq!(left_in(&homes.claude), ["person-1.jsonl"], "the file of the question is gone, the one beside it is not");
@@ -239,7 +264,7 @@ fn a_question_that_fails_takes_away_what_the_agent_kept_of_it_all_the_same() {
     let scratch = Scratch::new("write-sweeps-failed");
     let dir = scratch.create();
     let homes = homes_in(dir);
-    let command = agent(dir, "agent.sh", &keeps_files(&homes.claude, "exit 3"));
+    let command = keeper(dir, &homes.claude, "exit 3");
     let answer = write_within_in(&command, "[Cursio one-off] write it please", Duration::from_secs(20), &never_cancelled(), Some(&homes));
     assert!(answer.expect_err("the agent ended").starts_with("the agent ended (exit code 3)"));
     assert_eq!(left_in(&homes.claude), ["person-1.jsonl"]);
@@ -250,7 +275,7 @@ fn where_no_one_says_where_the_agents_keep_their_sessions_nothing_is_swept_and_t
     let scratch = Scratch::new("write-sweeps-none");
     let dir = scratch.create();
     let homes = homes_in(dir);
-    let command = agent(dir, "agent.sh", &keeps_files(&homes.claude, ANSWERS));
+    let command = keeper(dir, &homes.claude, ANSWERS);
     let answer = write_within_in(&command, "q", Duration::from_secs(20), &never_cancelled(), None);
     assert_eq!(answer, Ok("Add the thing".to_string()));
     assert_eq!(left_in(&homes.claude), ["one-off-1.jsonl", "person-1.jsonl"]);

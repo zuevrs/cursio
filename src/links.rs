@@ -394,15 +394,16 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a file.txt");
         std::fs::write(&file, "x").unwrap();
-        let path = file.to_str().unwrap();
-        let escaped = path.replace(' ', "%20");
+        // The path of the address: the path itself on a Unix, and on Windows the path with `/` between the folders after a slash (`/C:/Users/me/a file.txt`).
+        let address = crate::testkit::file_address(&file);
+        let escaped = address.strip_prefix("file://").unwrap().replace(' ', "%20");
 
         assert_eq!(local_file(&format!("file://{escaped}")), Some(file.clone()));
         assert_eq!(local_file(&format!("FILE://localhost{escaped}")), Some(file.clone()));
         assert_eq!(local_file(&format!("file://{}{escaped}", crate::machines::this_mac())), Some(file.clone()));
         assert_eq!(local_file(&format!("file://{}.local{escaped}", crate::machines::this_mac())), Some(file.clone()));
         // The folder it is in is there too: Finder shows it.
-        assert_eq!(local_file(&format!("file://{}", dir.to_str().unwrap())), Some(dir.clone()));
+        assert_eq!(local_file(&crate::testkit::file_address(&dir)), Some(dir.clone()));
         // Not there, on another machine, not absolute, not a file address, or not a path that can be written.
         assert_eq!(local_file(&format!("file://{escaped}.gone")), None);
         assert_eq!(local_file(&format!("file://elsewhere.example{escaped}")), None);

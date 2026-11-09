@@ -40,7 +40,7 @@ fn no_other_row_has_the_chord_and_it_clashes_with_nothing_in_a_default_file() {
 fn the_chord_is_bound_for_the_workspace_with_a_quiet_line_in_the_palette_and_for_nothing_else() {
     let mut places: Vec<(String, String)> = bindings(&KeysConfig::default())
         .iter()
-        .filter(|binding| binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>() == ["ctrl-cmd-t"])
+        .filter(|binding| binding.keystrokes().iter().map(|stroke| crate::testkit::chords::with_cmd(&stroke.inner().unparse())).collect::<Vec<_>>() == ["ctrl-cmd-t"])
         .map(|binding| (binding.action().name().to_string(), binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default()))
         .collect();
     places.sort();

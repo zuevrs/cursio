@@ -93,8 +93,9 @@ fn codex_session(id: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     std::fs::create_dir_all(&day).unwrap();
     std::fs::create_dir_all(&project).unwrap();
     let project = project.canonicalize().unwrap();
+    // The folder is written inside a JSON string, where each `\` of a Windows path is written twice.
     let lines = [
-        format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{}"}}}}"#, project.display()),
+        format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{}"}}}}"#, project.display().to_string().replace('\\', "\\\\")),
         r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Add a flag"}]}}"#.to_string(),
         r#"{"type":"event_msg","payload":{"type":"user_message","message":"Add a flag"}}"#.to_string(),
         r#"{"type":"response_item","payload":{"type":"function_call","name":"apply_patch","arguments":"{\"input\":\"*** Begin Patch\\n*** Update File: src/cli.rs\\n@@\\n*** End Patch\"}"}}"#.to_string(),

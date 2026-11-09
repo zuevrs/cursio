@@ -2,6 +2,7 @@
 //! that reads none of the settings of whoever runs them (`git`) and a home that is the test's own (`home`). A reader that is private to
 //! its module has a `fuzz` module beside it, which uses `mutate` in the same way.
 
+pub mod agent_program;
 pub mod alloc;
 pub mod git;
 pub mod hostile;
@@ -31,10 +32,73 @@ pub use slack::{slack, slack_below, slack_for};
 #[cfg(feature = "gui")]
 pub const PROGRAM_HERE: &str = if cfg!(windows) { "cmd" } else { "sh" };
 
+/// The program of a command that starts a Thread (`... acp -- PROGRAM`) for a test where the program has to be on the machine: `/bin/sh` on a Unix, where it
+/// always is, and on Windows, which has no such file, the program that runs the test by its whole path in double quotes, so that a folder with a blank
+/// in its name is still one word. It is only asked whether it is there and is never started.
+#[cfg(feature = "gui")]
+pub fn program_that_is_there() -> String {
+    if cfg!(windows) {
+        format!("\"{}\"", std::env::current_exe().expect("the program that runs the test is somewhere").display())
+    } else {
+        "/bin/sh".to_string()
+    }
+}
+
 /// The address of a file as the engine writes it: `file://` and the path. A Windows path is told with `/` after three slashes, the drive being the first
 /// part of the path of the address (`file:///C:/Users/me/a.png`); a Unix path begins with the slash that the third one is.
 #[cfg(feature = "gui")]
 pub fn file_address(path: &std::path::Path) -> String {
     let text = path.display().to_string();
     if cfg!(windows) { format!("file:///{}", text.replace('\\', "/")) } else { format!("file://{text}") }
+}
+
+/// A path that a test writes as a Unix does, from the root (`/work/app`), spelled as a whole path of the system that runs the test: the same text on a Unix,
+/// and on Windows the same names under a drive with `\` between them (`C:\work\app`), for a path with no drive is no whole path there. A text that does not
+/// begin with `/` is no whole path on any system and is as it was.
+pub fn whole(text: &str) -> String {
+    if cfg!(windows) && text.starts_with('/') { format!("C:{}", text.replace('/', "\\")) } else { text.to_string() }
+}
+
+/// What `whole` made, said as a Unix says it again: the drive taken off the front and `/` between the names (`C:\work\app` is `/work/app`). A test that
+/// has the paths of a result in a list says them so, to set them beside the words that it was written with.
+pub fn spelled_as_unix(text: &str) -> String {
+    if cfg!(windows) { text.strip_prefix("C:").unwrap_or(text).replace('\\', "/") } else { text.to_string() }
+}
+
+/// A path as the text of a TOML string between double quotes (a key of `[projects."..."]`, a value): a backslash of a Windows path is written twice and a
+/// quote is written with its own backslash, so that the file reads back the path that it was written from. A path of a Unix with neither is as it was.
+pub fn in_toml(path: &std::path::Path) -> String {
+    path.display().to_string().replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// A path as the text of a JSON string between double quotes, which is spelled as TOML spells it for the two characters that matter here.
+pub fn in_json(path: &std::path::Path) -> String {
+    in_toml(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_written_into_a_string_of_toml_and_of_json_and_read_back_as_it_was() {
+        for text in [r"C:\Users\me\work", "/home/me/work", r#"/tmp/a "quoted" name"#, r"C:\a\b\"] {
+            let path = std::path::Path::new(text);
+            let toml: toml::Value = toml::from_str(&format!("key = \"{}\"\n", in_toml(path))).unwrap();
+            assert_eq!(toml["key"].as_str(), Some(text));
+            let json: serde_json::Value = serde_json::from_str(&format!("{{\"key\": \"{}\"}}", in_json(path))).unwrap();
+            assert_eq!(json["key"].as_str(), Some(text));
+        }
+    }
+
+    #[test]
+    fn a_path_written_from_the_root_is_spelled_whole_for_the_system_and_said_back_as_it_was() {
+        for text in ["/", "/work/app", "/Users/me/\u{41c}\u{43e}\u{438} \u{434}\u{43e}\u{43a}", "/tmp/it's"] {
+            assert!(std::path::Path::new(&whole(text)).is_absolute(), "{text}");
+            assert_eq!(spelled_as_unix(&whole(text)), text);
+        }
+        assert_eq!(whole("relative/place"), "relative/place", "a path with no root is not made whole");
+        assert_eq!(spelled_as_unix("relative/place"), "relative/place");
+        assert_eq!(whole("/work/app"), if cfg!(windows) { r"C:\work\app" } else { "/work/app" });
+    }
 }
