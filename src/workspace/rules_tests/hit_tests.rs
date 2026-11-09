@@ -24,6 +24,9 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     // Words and pictures that are shown, not pressed.
     ("overview-word-*", "the heading of a column of the Board: words"),
     ("overview-count-*", "the count in a column's heading: a number to read"),
+    // MENDED to the new fact (the lane that holds nothing is folded into its head, one line): the word it says and the room it no longer has.
+    ("overview-nothing-*", "the word `nothing` after the name of a lane that holds no card: words, never pressed"),
+    ("overview-col-*", "the room of a lane under its head, where its cards stand: a card takes the press (`overview-card-*`), and a lane with nothing is folded into its head and has no room (0 high)"),
     ("overview-title-*", "the name of a card and the folder after it, on one line (`name_and_rest`): words, and the card (`overview-card-*`) takes the press"),
     ("tab-more-*", "the `+N` after a tab's marks (`tabs::more_words` after one tile, `mark::stack::more_words` after a stack of cards, `build133`, `build147`): words to read, and the tab (`tab-N`) takes the press"),
     ("side-more-*", "the `+N` at the end of a list row's title line (`mark::stack::more_words`, b992): words to read, and the row (`side-tab-N`) takes the press"),
