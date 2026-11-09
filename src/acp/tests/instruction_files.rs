@@ -193,7 +193,6 @@ fn a_file_that_the_agent_reads_only_where_another_is_not_there_is_not_looked_at_
     assert_eq!(watch.changed(), ["CLAUDE.md"]);
 }
 
-#[cfg_attr(windows, ignore = "the files are listed with a backslash between the folders where the test expects a slash")]
 #[test]
 fn a_folder_of_rules_is_looked_at_file_by_file_where_the_card_names_one() {
     let folder = project("instr-rules", &[(".cursor/rules/style.mdc", "tabs\n")]);
@@ -202,7 +201,9 @@ fn a_folder_of_rules_is_looked_at_file_by_file_where_the_card_names_one() {
     assert!(watch.changed().is_empty());
     write(&folder, ".cursor/rules/style.mdc", "tabs\nand spaces\n");
     write(&folder, ".cursor/rules/naming.mdc", "snake_case\n");
-    assert_eq!(watch.changed(), [".cursor/rules/naming.mdc", ".cursor/rules/style.mdc"]);
+    // Each name is told as the system writes a path under a folder: with its own separator.
+    let told = |name: &str| name.replace('/', std::path::MAIN_SEPARATOR_STR);
+    assert_eq!(watch.changed(), [told(".cursor/rules/naming.mdc"), told(".cursor/rules/style.mdc")]);
 }
 
 #[test]

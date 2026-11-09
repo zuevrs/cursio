@@ -232,7 +232,6 @@ fn each_cap_stands_as_set_while_the_master_is_on_and_is_shut_while_it_is_off() {
     assert_eq!(rows, 36, "three masters, two switches, two switches, three levels");
 }
 
-#[cfg_attr(windows, ignore = "the test writes the folder's Windows path into a TOML key as raw text, where its backslashes read as escapes and the file does not parse")]
 #[test]
 fn a_thread_is_given_none_of_the_tools_while_the_master_is_off_whatever_the_file_or_a_folder_asks() {
     use crate::config::ChatTools;
@@ -241,10 +240,11 @@ fn a_thread_is_given_none_of_the_tools_while_the_master_is_off_whatever_the_file
     let shut = Config::parse(&format!("remote_control = false\n{asked}")).unwrap();
     assert_eq!((shut.chat_tools, shut.chat_tools()), (Some(ChatTools::All), ChatTools::None), "the file's own word is kept; what it gives is none");
     // A folder may lower the level and never raise it past the general one, which is none while the master is off.
-    let table = "chat_tools = \"all\"\n[projects.\"/tmp/cursio-t6-remote-control\"]\nchat_tools = \"read\"\n";
-    let folder = std::path::Path::new("/tmp/cursio-t6-remote-control/src");
-    assert_eq!(Config::parse(table).unwrap().for_folder(folder).chat_tools, ChatTools::Read, "a folder may lower it");
-    assert_eq!(Config::parse(&format!("remote_control = false\n{table}")).unwrap().for_folder(folder).chat_tools, ChatTools::None);
+    let project = crate::testkit::whole("/tmp/cursio-t6-remote-control");
+    let table = format!("chat_tools = \"all\"\n[projects.\"{}\"]\nchat_tools = \"read\"\n", crate::testkit::in_toml(std::path::Path::new(&project)));
+    let folder = std::path::Path::new(&project).join("src");
+    assert_eq!(Config::parse(&table).unwrap().for_folder(&folder).chat_tools, ChatTools::Read, "a folder may lower it");
+    assert_eq!(Config::parse(&format!("remote_control = false\n{table}")).unwrap().for_folder(&folder).chat_tools, ChatTools::None);
 }
 
 #[test]

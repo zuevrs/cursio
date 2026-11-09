@@ -37,21 +37,24 @@ fn a_folder_that_is_not_named_from_the_root_is_no_place_to_look_for_a_program() 
     assert!(agents::installed(&["claude"], &none).is_empty(), "a program in a relative folder was taken for an installed one");
 }
 
-#[cfg_attr(windows, ignore = "folders written with a leading slash and no drive are not whole paths on Windows, so the program leaves them out")]
 #[test]
 fn only_the_folders_named_from_the_root_are_kept_of_a_path() {
-    let path = std::ffi::OsString::from("/usr/bin::.:bin:node_modules/.bin:~/bin:/opt/homebrew/bin:./x:/");
+    // Written from the root as a Unix writes them, made whole for the system that runs the test and cut where it cuts a PATH (a semicolon on Windows).
+    let whole = crate::testkit::whole;
+    let entries = ["/usr/bin", "", ".", "bin", "node_modules/.bin", "~/bin", "/opt/homebrew/bin", "./x", "/"];
+    let path = std::env::join_paths(entries.iter().map(|entry| whole(entry))).expect("folders with no separator in their names");
     let kept = agents::path_dirs(&path);
-    assert_eq!(kept, [PathBuf::from("/usr/bin"), PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/")]);
+    assert_eq!(kept, [PathBuf::from(whole("/usr/bin")), PathBuf::from(whole("/opt/homebrew/bin")), PathBuf::from(whole("/"))]);
     assert!(agents::path_dirs(std::ffi::OsStr::new("")).is_empty());
     // A bare name stays a bare name where nothing has it, and a name with a slash is the caller's own.
     assert_eq!(agents::on_path("cursio-no-such-program-anywhere"), PathBuf::from("cursio-no-such-program-anywhere"));
     assert_eq!(agents::on_path("./here/claude"), PathBuf::from("./here/claude"));
     // A program of the system is found as a way from the root: `Command::new` is never left to look it up.
-    if let Some(found) = ["sh", "ls"].iter().map(|name| agents::on_path(name)).find(|found| found.is_absolute()) {
+    let shell = if cfg!(windows) { "cmd" } else { "sh" };
+    if let Some(found) = [shell, "ls"].iter().map(|name| agents::on_path(name)).find(|found| found.is_absolute()) {
         assert!(found.is_file(), "{found:?}");
     } else {
-        panic!("neither `sh` nor `ls` was found as a way from the root");
+        panic!("neither `{shell}` nor `ls` was found as a way from the root");
     }
 }
 

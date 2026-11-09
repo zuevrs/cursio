@@ -158,7 +158,6 @@ fn files_that_were_left_with_no_answer_are_kept_for_the_question_and_are_no_answ
     );
 }
 
-#[cfg_attr(windows, ignore = "the note for a file that is too large names it by its path cut short with an ellipsis, not by the name the test looks for")]
 #[test]
 fn a_file_that_is_too_large_is_refused_in_a_note_in_a_set_too_and_a_set_let_go_of_takes_its_files_with_it() {
     let (mut talk, id) = set_asked(65);

@@ -4,12 +4,13 @@
 //! (`agents::path_dirs`, as every other lookup of Cursio's does).
 
 use super::*;
+use crate::testkit::whole;
 
-fn target_with(path: Option<&str>) -> Target {
+fn target_with(path: Option<OsString>) -> Target {
     Target {
         sockets: Vec::new(),
         codex: "codex".into(),
-        path: path.map(OsString::from),
+        path,
         framing: Framing::Socket,
         upgrade_within: Duration::from_secs(1),
         ask_within: Duration::from_secs(1),
@@ -21,17 +22,22 @@ fn path_of(command: &Command) -> Option<OsString> {
     command.get_envs().find(|(name, _)| *name == "PATH").and_then(|(_, value)| value.map(std::ffi::OsStr::to_os_string))
 }
 
-#[cfg_attr(windows, ignore = "folders written with a leading slash and no drive are not whole paths on Windows, so the program leaves them out")]
+/// A PATH of these folders, written from the root as a Unix writes them, made whole for the system that runs the test and cut where that system cuts a PATH
+/// (a colon on a Unix, a semicolon on Windows, where a folder with no drive is no folder from the root).
+fn path_of_folders(folders: &[&str]) -> OsString {
+    std::env::join_paths(folders.iter().map(|folder| whole(folder))).expect("folders with no separator in their names")
+}
+
 #[test]
 fn the_codex_of_the_proxy_is_looked_for_in_folders_named_from_the_root_only() {
     let socket = Path::new("/tmp/s.sock");
-    let hostile = target_with(Some("bin:.:/usr/bin::node_modules/.bin:/opt/homebrew/bin:relative/dir:~/bin"));
-    assert_eq!(path_of(&proxy_command(&hostile, socket)), Some(OsString::from("/usr/bin:/opt/homebrew/bin")), "a relative entry is not searched for the program");
+    let hostile = target_with(Some(path_of_folders(&["bin", ".", "/usr/bin", "", "node_modules/.bin", "/opt/homebrew/bin", "relative/dir", "~/bin"])));
+    assert_eq!(path_of(&proxy_command(&hostile, socket)), Some(path_of_folders(&["/usr/bin", "/opt/homebrew/bin"])), "a relative entry is not searched for the program");
     // A PATH of folders from the root is handed over as it was, in its order.
-    let whole = target_with(Some("/opt/x/bin:/usr/bin:/bin"));
-    assert_eq!(path_of(&proxy_command(&whole, socket)), Some(OsString::from("/opt/x/bin:/usr/bin:/bin")));
+    let from_the_root = ["/opt/x/bin", "/usr/bin", "/bin"];
+    assert_eq!(path_of(&proxy_command(&target_with(Some(path_of_folders(&from_the_root))), socket)), Some(path_of_folders(&from_the_root)));
     // A PATH that has nothing from the root leaves the program nowhere to be found, and says so when it is run, rather than finding the folder's.
-    assert_eq!(path_of(&proxy_command(&target_with(Some(".:bin")), socket)), Some(OsString::new()));
+    assert_eq!(path_of(&proxy_command(&target_with(Some(path_of_folders(&[".", "bin"]))), socket)), Some(OsString::new()));
     // Told no PATH, the command is told none (it has the one that this program has).
     assert_eq!(path_of(&proxy_command(&target_with(None), socket)), None);
 }

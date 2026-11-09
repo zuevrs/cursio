@@ -3158,7 +3158,6 @@ mod tests {
         line.split_whitespace().map(str::to_string).collect()
     }
 
-    #[cfg_attr(windows, ignore = "a path written with a leading slash and no drive is read on Windows as a path on the current drive, so the words carry a drive the test does not expect")]
     #[test]
     fn the_command_line_comes_to_the_commands() {
         let run = |line: &str| plan(&words(line)).map(|plan| plan.job);
@@ -3182,7 +3181,9 @@ mod tests {
         );
         assert_eq!(run("select 4 New York"), Ok(Job::Run(Cmd::Select { target: 4, value: "New York".to_string() })));
         assert_eq!(run("press Control+a"), Ok(Job::Run(Cmd::Press { key: "Control+a".to_string() })));
-        assert_eq!(run("shot -o /tmp/a.png --full"), Ok(Job::Run(Cmd::Shot { out: Some("/tmp/a.png".to_string()), full: true })));
+        // A whole path of the system that runs the test: with no drive a path is not whole on Windows, and is made whole by the folder it is run in.
+        let shot = crate::testkit::whole("/tmp/a.png");
+        assert_eq!(run(&format!("shot -o {shot} --full")), Ok(Job::Run(Cmd::Shot { out: Some(shot.clone()), full: true })));
         assert_eq!(run("eval document.title"), Ok(Job::Run(Cmd::Eval { js: "document.title".to_string() })));
         assert_eq!(run("eval 1 + 2"), Ok(Job::Run(Cmd::Eval { js: "1 + 2".to_string() })));
         assert_eq!(run("tab 2"), Ok(Job::Run(Cmd::Tab { index: 2 })));
@@ -3351,7 +3352,6 @@ mod tests {
 
     const TESTING: &str = "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 
-    #[cfg_attr(windows, ignore = "the folders of the downloaded browsers are joined with a backslash after a slash-spelled home, where the test expects slashes")]
     #[test]
     fn the_browsers_that_puppeteer_and_playwright_downloaded_are_found_newest_first() {
         let puppeteer = ".cache/puppeteer/chrome";
@@ -3371,7 +3371,7 @@ mod tests {
         ];
         let home = home_with("found", &programs.iter().map(String::as_str).collect::<Vec<_>>());
         let found: Vec<String> =
-            downloaded_browsers(&home).iter().map(|path| path.strip_prefix(&home).expect("under home").to_string_lossy().into_owned()).collect();
+            downloaded_browsers(&home).iter().map(|path| path.strip_prefix(&home).expect("under home").to_string_lossy().replace('\\', "/")).collect();
         let _ = std::fs::remove_dir_all(&home);
         assert_eq!(
             found,
@@ -3393,11 +3393,13 @@ mod tests {
         assert!(downloaded_browsers(&home).is_empty(), "a home with no caches at all");
     }
 
-    #[cfg_attr(windows, ignore = "the places that are searched are joined with a backslash where the test expects a slash")]
     #[test]
     fn what_is_downloaded_is_looked_for_last_and_on_a_mac_only_and_a_named_browser_is_the_only_one() {
         let home = home_with("order", &[&format!(".cache/puppeteer/chrome/mac_arm-131.0.1/chrome-mac-arm64/{TESTING}")]);
-        let path = std::ffi::OsString::from("/opt/a:/opt/b");
+        // The list of a PATH is cut at a colon on a Unix and at a semicolon on Windows: the system joins it, and the folders are whole for the system
+        // (a folder with no drive is no folder from the root on Windows, and is left out of a PATH).
+        let whole = crate::testkit::whole;
+        let path = std::env::join_paths([whole("/opt/a"), whole("/opt/b")]).expect("a list of two folders");
         let downloaded = home.join(format!(".cache/puppeteer/chrome/mac_arm-131.0.1/chrome-mac-arm64/{TESTING}"));
         let all = candidates_in(None, Some(&home), Some(&path), true);
         // The apps are first, then what is on the PATH, and then what was downloaded; each once.
@@ -3405,7 +3407,7 @@ mod tests {
         let (app, user_app, named, last) = (
             at(Path::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")),
             at(&home.join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome")),
-            at(Path::new("/opt/b/brave-browser")),
+            at(Path::new(&whole("/opt/b/brave-browser"))),
             at(&downloaded),
         );
         assert!(app.is_some() && user_app.is_some() && named.is_some() && last.is_some(), "{all:?}");

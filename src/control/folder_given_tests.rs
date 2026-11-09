@@ -22,34 +22,38 @@ fn here_as_text() -> String {
     std::env::current_dir().expect("the folder the test runs in").to_string_lossy().into_owned()
 }
 
-#[cfg_attr(windows, ignore = "the folder is told with backslashes where the test builds its text with a slash")]
+/// The folder the test runs in with these names under it, joined as the system joins them (`/` on a Unix, `\` on Windows).
+fn under(names: &[&str]) -> String {
+    let mut folder = std::path::PathBuf::from(here_as_text());
+    folder.extend(names);
+    folder.to_string_lossy().into_owned()
+}
+
 #[test]
 fn a_folder_that_is_a_path_from_here_is_sent_whole_by_spawn_and_agent_start() {
     let here = here_as_text();
     let sent = |typed: &str| spawn_launch(&spawn_args(&["--cwd", typed, "--run", "ls"]), None, None).cwd;
-    assert_eq!(sent("sub/dir"), Some(format!("{here}/sub/dir")));
-    assert_eq!(sent("./sub//dir/"), Some(format!("{here}/sub/dir")), "a dot and a doubled or a last slash say nothing");
+    assert_eq!(sent("sub/dir"), Some(under(&["sub", "dir"])));
+    assert_eq!(sent("./sub//dir/"), Some(under(&["sub", "dir"])), "a dot and a doubled or a last slash say nothing");
     assert_eq!(sent("."), Some(here.clone()));
-    assert_eq!(sent("../up"), Some(format!("{here}/../up")), "the system takes the two dots when it goes there");
+    assert_eq!(sent("../up"), Some(under(&["..", "up"])), "the system takes the two dots when it goes there");
     let options = ["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model"];
     let agent = Args::read(&words(&["--cwd", "sub/dir"]), &["--wait", "--terminal"], &options).unwrap();
-    assert_eq!(agent_start_launch(&agent, "claude", None, None).cwd, Some(format!("{here}/sub/dir")));
+    assert_eq!(agent_start_launch(&agent, "claude", None, None).cwd, Some(under(&["sub", "dir"])));
 }
 
-#[cfg_attr(windows, ignore = "the folder is told with backslashes where the test builds its text with a slash")]
 #[test]
 fn tab_new_takes_its_folder_from_the_same_place() {
-    let here = here_as_text();
     let tab = Args::read(&words(&["--cwd", "sub/dir"]), &["--json", "--focus", "--same-folder"], &["--name", "--cwd", "--layout", "--ratio", "--idem"]).unwrap();
-    assert_eq!(folder_given(&tab, None), Some(format!("{here}/sub/dir")));
+    assert_eq!(folder_given(&tab, None), Some(under(&["sub", "dir"])));
 }
 
-#[cfg_attr(windows, ignore = "the folder is told with backslashes where the test builds its text with a slash")]
 #[test]
 fn a_whole_folder_a_home_and_an_empty_word_are_what_they_were() {
     let here = here_as_text();
-    for typed in ["/work/app", "~", "~/work", "/"] {
-        assert_eq!(folder_given(&spawn_args(&["--cwd", typed]), None), Some(typed.to_string()), "{typed}");
+    // A whole folder is one that begins at a root of the system that runs the test: on Windows that is a drive, and a slash alone is from here.
+    for typed in [crate::testkit::whole("/work/app"), "~".to_string(), "~/work".to_string(), crate::testkit::whole("/")] {
+        assert_eq!(folder_given(&spawn_args(&["--cwd", &typed]), None), Some(typed.clone()), "{typed}");
     }
     // No folder named, or a word with nothing in it: the folder the command is run in, as it always was for the first.
     assert_eq!(folder_given(&spawn_args(&[]), None), Some(here.clone()));

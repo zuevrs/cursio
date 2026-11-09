@@ -9322,7 +9322,6 @@ sleep 6
         );
     }
 
-    #[cfg_attr(windows, ignore = "the folder is told as ~/worktrees, a backslash and app-2, where the test expects a slash")]
     #[test]
     fn a_child_that_finished_in_another_folder_says_where_and_one_in_the_same_folder_says_nothing_new() {
         let child = |state: AgentState, folder: Option<String>| ChildReport {

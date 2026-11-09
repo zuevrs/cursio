@@ -256,7 +256,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
-    #[cfg_attr(windows, ignore = "a root written as a slash is not told as a folder on Windows (it has no drive), so the words differ")]
     #[test]
     fn what_is_not_a_file_that_is_there_is_told_in_words_and_nothing_is_given() {
         let folder = folder("refuse");
@@ -270,7 +269,9 @@ mod tests {
         assert_eq!(checked(&[gone, real.clone()]), Err("gone.txt is not there any more".to_string()));
         assert_eq!(checked(&["relative/report.pdf".to_string()]), Err("report.pdf is not the address of a file".to_string()));
         assert_eq!(checked(&["/tmp/a\0b".to_string()]), Err("a b is not the address of a file".to_string()), "a control character is a space in what is said");
-        assert_eq!(checked(&["/".to_string()]), Err("/ is a folder, not a file".to_string()), "a root has no name of its own");
+        // The root of the system that runs the test: a slash alone is no folder on Windows, where the root has a drive.
+        let root = if cfg!(windows) { "C:\\".to_string() } else { "/".to_string() };
+        assert_eq!(checked(std::slice::from_ref(&root)), Err(format!("{root} is a folder, not a file")), "a root has no name of its own");
         let many: Vec<String> = (0..=MOST_FILES).map(|n| format!("/tmp/{n}")).collect();
         assert_eq!(checked(&many), Err(format!("{} files are too many for a page (at most {MOST_FILES})", MOST_FILES + 1)));
         let _ = std::fs::remove_dir_all(&folder);

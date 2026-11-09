@@ -952,7 +952,6 @@ mod tests {
         assert_eq!((asked.file, asked.rc), (PathBuf::from("/tmp/x/_cursio"), None));
     }
 
-    #[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
     #[test]
     fn bash_and_fish_have_their_usual_places() {
         let home = PathBuf::from("/Users/me");

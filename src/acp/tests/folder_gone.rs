@@ -18,24 +18,25 @@ fn a_folder_that_is_gone_is_no_mistake_of_the_line() {
     assert!(parsed.is_ok(), "the line is right, and the folder is for the command to look at: {:?}", parsed.err());
 }
 
-#[cfg_attr(windows, ignore = "a path written with a leading slash and no drive is read on Windows as a path on the current drive, so the words carry a drive the test does not expect")]
 #[test]
 fn a_folder_that_is_gone_is_told_in_the_words_of_every_start_in_a_folder_on_one_line() {
-    let options = parse_args(&words(&format!("--cwd {GONE} -- agent --acp")), false, false, 80).unwrap();
-    assert_eq!(options.cwd, PathBuf::from(GONE), "the folder is the one that was given, whole");
+    // A path from the root, whole for the system that runs the test (a Windows path with no drive is not whole there).
+    let gone = crate::testkit::whole(GONE);
+    let options = parse_args(&words(&format!("--cwd {gone} -- agent --acp")), false, false, 80).unwrap();
+    assert_eq!(options.cwd, PathBuf::from(&gone), "the folder is the one that was given, whole");
     let said = folder_line(&options.cwd).expect("a folder that is not there is something to say");
-    assert_eq!(said, format!("cursio: acp: {GONE} is not a folder: it is not there"));
+    assert_eq!(said, format!("cursio: acp: {gone} is not a folder: it is not there"));
     assert!(!said.contains("os error") && !said.contains("No such file") && !said.contains('\n') && !said.contains("usage"), "{said}");
 }
 
-#[cfg_attr(windows, ignore = "a path written with a leading slash and no drive is read on Windows as a path on the current drive, so the words carry a drive the test does not expect")]
 #[test]
 fn a_folder_that_is_given_as_a_path_from_here_and_is_gone_is_named_whole() {
     let options = parse_args(&words("--cwd no/such/folder -- agent --acp"), false, false, 80).unwrap();
-    let here = std::env::current_dir().unwrap();
-    assert_eq!(options.cwd, here.join("no/such/folder"));
+    // Joined name by name: the folder is spelled with the system's own separator, as the line says it.
+    let gone = std::env::current_dir().unwrap().join("no").join("such").join("folder");
+    assert_eq!(options.cwd, gone);
     let said = folder_line(&options.cwd).unwrap();
-    assert_eq!(said, format!("cursio: acp: {}/no/such/folder is not a folder: it is not there", here.display()));
+    assert_eq!(said, format!("cursio: acp: {} is not a folder: it is not there", gone.display()));
 }
 
 #[test]

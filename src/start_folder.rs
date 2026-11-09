@@ -28,8 +28,18 @@ pub fn is_folder(path: &Path, shown: &str) -> Result<(), String> {
         Ok(meta) if meta.is_dir() => Ok(()),
         // A path that runs through a file already says what is wrong with it: the cause would only say it again.
         Ok(_) => Err(format!("{shown} is not a folder")),
-        Err(error) if error.kind() == ErrorKind::NotADirectory => Err(format!("{shown} is not a folder")),
+        Err(error) if runs_through_a_file(path, &error) => Err(format!("{shown} is not a folder")),
         Err(error) => Err(format!("{shown} is not a folder: {}", io_words::why(&error))),
+    }
+}
+
+/// Whether the path could not be looked at because a part of it is a file. A Unix says so (`not a directory`). Windows says that the path is not found, as it
+/// says of a path that is not there at all, so where it says that the first part of the path that is there is looked at: a file is what a folder was asked of.
+fn runs_through_a_file(path: &Path, error: &std::io::Error) -> bool {
+    match error.kind() {
+        ErrorKind::NotADirectory => true,
+        ErrorKind::NotFound if cfg!(windows) => path.ancestors().skip(1).find(|part| part.exists()).is_some_and(|part| !part.is_dir()),
+        _ => false,
     }
 }
 
@@ -59,7 +69,6 @@ mod tests {
         );
     }
 
-    #[cfg_attr(windows, ignore = "a file in the way of a folder is told on Windows with a slash in the path and as not there, not as part of the path is not a folder")]
     #[test]
     fn a_file_is_no_folder_and_neither_is_a_path_that_runs_through_one() {
         let scratch = Scratch::new("start-folder-file");
