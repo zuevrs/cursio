@@ -168,7 +168,7 @@ pub fn parent_id() -> u32 {
 
 /// Windows has no call that gives it in one step (the snapshot of the processes does, `CreateToolhelp32Snapshot`: M4), so until then it is `0`, the
 /// number that no process has, and what looks for the agent above finds none.
-#[cfg(windows)]
+#[cfg(all(windows, test))]
 pub fn parent_id() -> u32 {
     0
 }

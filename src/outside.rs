@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 /// The app that holds the terminal an agent runs in, as a person would call it: `iTerm`, `Cursor`, `VS Code`,
 /// `Terminal`, `ssh`. It is told by the environment the terminal gives what it starts (`TERM_PROGRAM`, the bundle
 /// identifier a macOS app passes on, whether `sshd` made the session); each is plain data and none is a secret.
+#[cfg(any(not(windows), test))]
 pub fn host_name(term_program: Option<&str>, bundle: Option<&str>, in_ssh: bool, cursor_terminal: bool) -> String {
     // A session that came in over ssh is that, whatever the environment it was started from says.
     if in_ssh {
@@ -49,6 +50,7 @@ pub fn host_name(term_program: Option<&str>, bundle: Option<&str>, in_ssh: bool,
 }
 
 /// The app that holds the terminal this program runs in.
+#[cfg(any(not(windows), test))]
 pub fn host_here() -> String {
     let var = |name: &str| std::env::var(name).ok();
     host_name(
@@ -63,6 +65,7 @@ pub fn host_here() -> String {
 
 /// What makes one agent one row: the session it says it is in, when its report has one (`hook` is which agent's
 /// hook told it, so that two kinds never share a row); else where it runs, the terminal and the process.
+#[cfg(any(not(windows), test))]
 pub fn key_of(hook: &str, session: Option<&str>, tty: &str, pid: u32) -> String {
     match session.filter(|session| !session.is_empty()) {
         Some(session) => format!("{hook}:{session}"),
@@ -71,6 +74,7 @@ pub fn key_of(hook: &str, session: Option<&str>, tty: &str, pid: u32) -> String 
 }
 
 /// What the system says of a process.
+#[cfg(any(not(windows), test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proc {
     pub ppid: u32,
@@ -80,12 +84,14 @@ pub struct Proc {
     pub comm: String,
 }
 
+#[cfg(any(not(windows), test))]
 fn base_of(path: &str) -> &str {
     crate::os_paths::last_part(path.trim())
 }
 
 /// A line of `ps -o ppid=,tty=,comm= -p PID`: the parent, the terminal and the name, which is last because it may have
 /// spaces in it.
+#[cfg(any(not(windows), test))]
 pub fn parse_ps(line: &str) -> Option<Proc> {
     let line = line.trim();
     let (ppid, rest) = line.split_once(char::is_whitespace)?;
@@ -125,12 +131,14 @@ fn proc_in_process(pid: u32) -> Option<Proc> {
     Some(Proc { ppid, tty: if tty == 0 { "??".to_string() } else { format!("{tty:x}") }, comm: comm.to_string() })
 }
 
+#[cfg(any(not(windows), test))]
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn proc_in_process(_: u32) -> Option<Proc> {
     None
 }
 
 /// The same through `ps`, which tells pids and names and nothing else (never the command line, never the environment).
+#[cfg(any(not(windows), test))]
 fn proc_by_ps(pid: u32) -> Option<Proc> {
     let out = crate::os_exec::command(crate::agents::on_path("ps"))
         .args(["-o", "ppid=,tty=,comm=", "-p", &pid.to_string()])
@@ -143,6 +151,7 @@ fn proc_by_ps(pid: u32) -> Option<Proc> {
 
 /// What the system says of a process: asked of the system itself, which takes microseconds, and of `ps` where it
 /// cannot say.
+#[cfg(any(not(windows), test))]
 pub fn proc_of(pid: u32) -> Option<Proc> {
     proc_in_process(pid).or_else(|| proc_by_ps(pid))
 }
@@ -154,6 +163,7 @@ pub fn proc_of(pid: u32) -> Option<Proc> {
 /// Mac the system names a process that was run through the link `current` by the file the link points at (measured on Darwin 25.5: the
 /// name is `cursio-<build>`, cut to 15 characters), which the name rule knows; the path is not asked again, and a program that is only
 /// called `current` is no launcher (b129).
+#[cfg(any(not(windows), test))]
 fn is_launcher(comm: &str) -> bool {
     let name = base_of(comm).trim_start_matches('-');
     crate::procinfo::is_shell(name)
@@ -162,11 +172,13 @@ fn is_launcher(comm: &str) -> bool {
 }
 
 /// How far up the processes the agent is looked for.
+#[cfg(any(not(windows), test))]
 const HOPS: usize = 12;
 
 /// The agent a hook is run for, found by walking up from the hook's parent: the first process that is not a shell or
 /// a launcher (the hook is run as `sh -c command`, and the agent is what runs that). Says its process and its
 /// terminal. When the walk ends without finding one, it is the highest process that was seen.
+#[cfg(any(not(windows), test))]
 pub fn find_agent(start: u32, look: impl Fn(u32) -> Option<Proc>) -> Option<(u32, String)> {
     let mut at = start;
     let mut seen: Option<(u32, String)> = None;

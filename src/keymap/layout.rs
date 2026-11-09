@@ -68,6 +68,7 @@ pub struct Layout {
 impl Layout {
     /// A layout from the cells of each key, one row for each of `POSITIONS` in its order, and the table of moved shortcuts (empty where the
     /// layout has none).
+    #[cfg(any(not(windows), test))]
     pub fn new(keys: Vec<[String; 4]>, moved: HashMap<char, char>) -> Layout {
         assert_eq!(keys.len(), POSITIONS.len(), "a row for each key of the main block");
         Layout { keys, moved }

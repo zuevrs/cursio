@@ -76,6 +76,7 @@ pub fn is_shell(name: &str) -> bool {
 /// What the user would call a program: the command as it was typed, rather
 /// than the executable's file name, which for `claude` is a version number
 /// and for `codex` is `node`.
+#[cfg(unix)]
 fn command_name(pid: Pid, fallback: &str) -> String {
     let Some(args) = process_args(pid) else {
         return fallback.to_string();

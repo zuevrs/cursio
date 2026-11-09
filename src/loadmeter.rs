@@ -55,7 +55,7 @@ pub fn cpu_percent(before: Ticks, now: Ticks) -> Option<f32> {
 /// Percentage of memory used from Linux `/proc/meminfo` text.
 /// Uses `1 - MemAvailable / MemTotal` when `MemAvailable` is present, falls back to
 /// `MemFree + Buffers + Cached + SReclaimable - Shmem` when `MemAvailable` is absent, and returns `None` on garbage or zero total.
-#[cfg(any(not(target_os = "macos"), test))]
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
 pub fn memory_used_percent(meminfo: &str) -> Option<f32> {
     let mut total: Option<u64> = None;
     let mut available: Option<u64> = None;
@@ -122,7 +122,7 @@ pub fn macos_memory_used_percent(
 }
 
 /// Parses cumulative `Ticks` from the aggregate `cpu ` line of Linux `/proc/stat`.
-#[cfg(any(not(target_os = "macos"), test))]
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
 pub fn proc_stat_ticks(stat: &str) -> Option<Ticks> {
     let line = stat
         .lines()
@@ -157,6 +157,7 @@ pub fn proc_stat_ticks(stat: &str) -> Option<Ticks> {
 }
 
 /// Percentage of a volume used from its `statvfs` block counts (`1 - f_bavail / f_blocks`).
+#[cfg(any(unix, test))]
 pub fn disk_used_percent(blocks: u64, available: u64) -> Option<f32> {
     if blocks == 0 {
         return None;

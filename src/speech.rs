@@ -28,8 +28,10 @@ pub enum Heard {
 pub type Sink = UnboundedSender<Heard>;
 
 pub struct Settings {
-    /// A language such as `ru-RU`; empty is the system's.
+    /// A language such as `ru-RU`; empty is the system's. Only the recognizer of macOS reads it.
+    #[cfg(any(target_os = "macos", test))]
     pub language: String,
+    #[cfg(any(target_os = "macos", test))]
     pub on_device: bool,
 }
 

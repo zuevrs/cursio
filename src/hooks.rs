@@ -679,6 +679,7 @@ pub(crate) fn status_request(pane: u32, told: Told) -> Request {
 
 /// The longest a hook waits for the server when it is not in a pane: it is an agent that is being held up, and the
 /// word is of use to nobody a moment late.
+#[cfg(any(not(windows), test))]
 pub const OUTSIDE_WITHIN: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// The socket of a server that is listening for this user, when there is one: a file that is a socket, which one
@@ -939,6 +940,7 @@ fn outside_paths() -> Option<(String, String)> {
 
 /// What an agent is set to run when there is no server to name and no program that can be quoted: its pane's `CURSIO_BIN` or nothing, and for an
 /// agent that wants an object on standard output (`HookWords::wants_object`) the object, which is what the old `RUN_*` constants say.
+#[cfg(any(not(windows), test))]
 pub(crate) fn run_without_server(agent: &str) -> String {
     if card_named(agent).is_some_and(|spec| spec.hook_words.wants_object) {
         format!(r#"if [ -n "$CURSIO_BIN" ]; then "$CURSIO_BIN" hook {agent}; else echo '{{}}'; fi"#)

@@ -1306,6 +1306,7 @@ mod dock_count_tests;
 #[cfg(test)]
 mod told_tests;
 
+#[cfg(any(target_os = "macos", test))]
 pub mod tone;
 pub mod marks;
 #[cfg(test)]

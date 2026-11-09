@@ -80,6 +80,7 @@ fn system_version() -> Option<String> {
 }
 
 /// Numbers and dots, no more than a few: what a system's version looks like, and nothing a stray byte could pass for.
+#[cfg(any(target_os = "macos", test))]
 fn is_version(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 16

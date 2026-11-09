@@ -1195,18 +1195,25 @@ pub fn branch_of(head: &Head, status: Option<&Status>, remote_says: Option<&str>
 #[cfg(test)]
 pub const SOCKET_FDINFO: usize = 792;
 /// Where, in that answer, the kind of the socket is (`soi_kind`), and the part for TCP (`pri_tcp`) begins.
+#[cfg(any(target_os = "macos", test))]
 const SOI_KIND: usize = 24 + 232;
+#[cfg(any(target_os = "macos", test))]
 const PRI_TCP: usize = 24 + 240;
 /// `SOCKINFO_TCP`, and the state of a socket that waits to be connected to (`TSI_S_LISTEN`).
+#[cfg(any(target_os = "macos", test))]
 const KIND_TCP: i32 = 2;
+#[cfg(any(target_os = "macos", test))]
 const TCP_LISTEN: i32 = 1;
 /// In `pri_tcp`: `tcpsi_ini.insi_lport` (4 bytes in, after the foreign port), and `tcpsi_state` (after the 80 bytes of
 /// `in_sockinfo`).
+#[cfg(any(target_os = "macos", test))]
 const LOCAL_PORT: usize = 4;
+#[cfg(any(target_os = "macos", test))]
 const TCP_STATE: usize = 80;
 
 /// The port a socket listens on, from what the system answered for it (`proc_pidfdinfo` with `PROC_PIDFDSOCKETINFO`): none
 /// when it is no TCP socket, or does not wait to be connected to, or the answer is cut short.
+#[cfg(any(target_os = "macos", test))]
 pub fn listening_port(info: &[u8]) -> Option<u16> {
     let word = |at: usize| -> Option<i32> { Some(i32::from_ne_bytes(info.get(at..at + 4)?.try_into().ok()?)) };
     if word(SOI_KIND)? != KIND_TCP || word(PRI_TCP + TCP_STATE)? != TCP_LISTEN {

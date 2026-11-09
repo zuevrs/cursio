@@ -30,6 +30,7 @@ pub const O_NONBLOCK: i32 = 0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Private {
     File,
+    #[cfg(any(not(windows), test))]
     Folder,
 }
 
@@ -288,6 +289,7 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
 /// What a file or a folder is on the disk whatever it is called: the device and the inode of a Unix, which are the same through a
 /// link, a `..` and a trailing slash. None on Windows, where the standard library has no such number: a place that asks is to go on
 /// with the words of the path alone, as `config::project` does.
+#[cfg(any(not(windows), test))]
 pub fn file_identity(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
@@ -831,11 +833,15 @@ mod twins {
         }
     }
 
-    /// The kinds of file that only a Unix has. A Windows file is a file, a folder or a link, so none of these is ever true.
+    /// The kinds of file that only a Unix has. A Windows file is a file, a folder or a link, so none of these is ever true. Only the
+    /// tests ask for the three that no program of Windows does.
     pub trait FileTypeExt {
         fn is_socket(&self) -> bool;
+        #[cfg(test)]
         fn is_fifo(&self) -> bool;
+        #[cfg(test)]
         fn is_block_device(&self) -> bool;
+        #[cfg(test)]
         fn is_char_device(&self) -> bool;
     }
 
@@ -843,21 +849,26 @@ mod twins {
         fn is_socket(&self) -> bool {
             false
         }
+        #[cfg(test)]
         fn is_fifo(&self) -> bool {
             false
         }
+        #[cfg(test)]
         fn is_block_device(&self) -> bool {
             false
         }
+        #[cfg(test)]
         fn is_char_device(&self) -> bool {
             false
         }
     }
 
     /// A read or a write at a place in the file. On Windows the call moves the file's own position as well (`seek_read` and
-    /// `seek_write` do), which the places that ask it do not mind: they read the end of a file that they then append to.
+    /// `seek_write` do), which the places that ask it do not mind: they read the end of a file that they then append to. No
+    /// program of Windows writes at a place yet, so only the tests ask for that.
     pub trait FileExt {
         fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize>;
+        #[cfg(test)]
         fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize>;
     }
 
@@ -865,6 +876,7 @@ mod twins {
         fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
             std::os::windows::fs::FileExt::seek_read(self, buf, offset)
         }
+        #[cfg(test)]
         fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
             std::os::windows::fs::FileExt::seek_write(self, buf, offset)
         }

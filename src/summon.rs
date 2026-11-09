@@ -11,17 +11,24 @@ pub enum Command {
     /// Show it, or send it away when it is already in front.
     Toggle,
     /// Show it with a new tab.
+    #[cfg(any(not(windows), test))]
     NewTab,
     /// Switch between the ordinary window and the one that drops down.
+    #[cfg(any(not(windows), test))]
     ToggleDropdown,
+    #[cfg(any(not(windows), test))]
     Settings,
+    #[cfg(any(not(windows), test))]
     Quit,
     /// Show it, whatever it was doing: the Dock icon was clicked.
     Show,
     /// Come over full-screen apps, or stop.
+    #[cfg(any(not(windows), test))]
     ToggleFullscreen,
     /// The dictation key went down, or came up.
+    #[cfg(any(not(windows), test))]
     VoiceDown,
+    #[cfg(any(not(windows), test))]
     VoiceUp,
     /// Start dictating, or finish, from the menu.
     Dictate,
@@ -29,21 +36,25 @@ pub enum Command {
     ToggleRail,
     /// The card of the agent that wants the user most, with the keyboard: the
     /// number keys answer it. Again, it goes.
+    #[cfg(any(not(windows), test))]
     Inbox,
     /// Draw a frame round something on the screen, for the agent in the pane
     /// to be shown it.
     PointAtScreen,
     /// Go to the pane of the agent that has waited for the user longest; again,
     /// to the next one.
+    #[cfg(any(not(windows), test))]
     NextWaiting,
     /// The quick-entry bar over every window: a field that takes the keyboard and nothing else. Again, it goes.
     QuickEntry,
     /// The system turned light or dark (`system_look.rs`): the windows that follow it, in `auto` with a pair of looks of their own, change.
+    #[cfg(any(not(windows), test))]
     SystemLook,
 }
 
 impl Command {
     /// The number a menu item carries.
+    #[cfg(any(not(windows), test))]
     pub fn tag(self) -> isize {
         match self {
             Command::Toggle => 1,
@@ -65,6 +76,7 @@ impl Command {
         }
     }
 
+    #[cfg(any(not(windows), test))]
     pub fn from_tag(tag: isize) -> Option<Command> {
         Some(match tag {
             1 => Command::Toggle,
@@ -103,6 +115,7 @@ pub fn send(command: Command) {
 }
 
 /// The shortcut for the window went down, or came up.
+#[cfg(any(not(windows), test))]
 pub fn shortcut(down: bool) {
     if down {
         send(Command::Toggle);
@@ -110,11 +123,13 @@ pub fn shortcut(down: bool) {
 }
 
 /// The shortcut for dictation went down, or came up.
+#[cfg(any(not(windows), test))]
 pub fn dictation_key(down: bool) {
     send(if down { Command::VoiceDown } else { Command::VoiceUp });
 }
 
 /// The shortcut for the inbox went down, or came up.
+#[cfg(any(not(windows), test))]
 pub fn inbox_key(down: bool) {
     if down {
         send(Command::Inbox);
@@ -122,6 +137,7 @@ pub fn inbox_key(down: bool) {
 }
 
 /// The shortcut for pointing at the screen went down, or came up.
+#[cfg(any(not(windows), test))]
 pub fn region_key(down: bool) {
     if down {
         send(Command::PointAtScreen);
@@ -129,6 +145,7 @@ pub fn region_key(down: bool) {
 }
 
 /// The shortcut for going to the agent that has waited longest went down, or came up.
+#[cfg(any(not(windows), test))]
 pub fn next_waiting_key(down: bool) {
     if down {
         send(Command::NextWaiting);
@@ -136,6 +153,7 @@ pub fn next_waiting_key(down: bool) {
 }
 
 /// The shortcut for the quick-entry bar went down, or came up.
+#[cfg(any(not(windows), test))]
 pub fn quick_entry_key(down: bool) {
     if down {
         send(Command::QuickEntry);
@@ -153,6 +171,7 @@ pub struct Frame {
 }
 
 impl Frame {
+    #[cfg(any(not(windows), test))]
     pub fn top(&self) -> f64 {
         self.y + self.h
     }
@@ -160,10 +179,12 @@ impl Frame {
 
 /// How far the drop-down window keeps from the edges of the area it drops
 /// into.
+#[cfg(any(not(windows), test))]
 const MARGIN: f64 = 10.0;
 
 /// Where the drop-down window rests, and where it waits out of sight: above
 /// the area it drops into, from where it slides.
+#[cfg(any(not(windows), test))]
 pub struct Dropdown {
     pub shown: Frame,
     pub hidden: Frame,
@@ -173,6 +194,7 @@ pub struct Dropdown {
 /// that is not under the menu bar or the Dock) and takes `fraction` of its
 /// height. `ceiling` is where the screen ends at the top: out of sight, the
 /// window is above it.
+#[cfg(any(not(windows), test))]
 pub fn dropdown(area: Frame, fraction: f32, ceiling: f64) -> Dropdown {
     let width = (area.w - 2.0 * MARGIN).max(320.0).min(area.w);
     let tallest = (area.h - 2.0 * MARGIN).max(200.0).min(area.h);
@@ -196,6 +218,7 @@ pub fn dropdown(area: Frame, fraction: f32, ceiling: f64) -> Dropdown {
 /// screen than the one it is on: onto that screen, in the middle of the part
 /// that is free, as big as it was unless the screen is smaller. `None` when
 /// the window is already on the screen (its middle is inside `area`).
+#[cfg(any(not(windows), test))]
 pub fn bring_to(area: Frame, window: Frame) -> Option<Frame> {
     let middle = (window.x + window.w / 2.0, window.y + window.h / 2.0);
     let inside = middle.0 >= area.x
@@ -217,6 +240,7 @@ pub fn bring_to(area: Frame, window: Frame) -> Option<Frame> {
 
 /// The frames of a slide from `from` to `to`, the last one being `to`, easing
 /// out so that the window arrives gently.
+#[cfg(any(not(windows), test))]
 pub fn slide(from: Frame, to: Frame, steps: usize) -> Vec<Frame> {
     let steps = steps.max(1);
     (1..=steps)

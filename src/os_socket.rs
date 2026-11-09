@@ -26,7 +26,7 @@
 //! such a program can connect without a key, which Unix refuses by the mode of the socket file: it costs it a thread of ours for a second
 //! for each connection, at most `MOST_WAITING` at once, and it delays nobody who has the key.
 
-#[cfg(any(windows, test))]
+#[cfg(test)]
 use std::io;
 
 /// On Unix these are the types of the standard library under the names that Windows has to give its own. A Unix file keeps its own
@@ -48,8 +48,8 @@ pub trait StreamExt {
     fn peer_is_same_user(&self) -> bool;
 }
 
-/// What a program that listens can say of the place it listens at, the same on both systems.
-#[cfg(any(windows, test))]
+/// What a program that listens can say of the place it listens at, the same on both systems. Only the tests ask it: nothing in the program says the name of its own listener.
+#[cfg(test)]
 pub trait ListenerExt {
     /// The name that this listener was made at, as a person would read it: the path of the socket on Unix, and the path of the key file
     /// on Windows (its port is what that file holds).
@@ -122,7 +122,9 @@ pub fn unlock(file: &std::fs::File) {
 /// is only checked by the compiler on this Mac).
 #[cfg(any(windows, test))]
 pub(crate) mod loopback {
-    use super::{ListenerExt, StreamExt};
+    #[cfg(test)]
+    use super::ListenerExt;
+    use super::StreamExt;
     use std::fmt;
     use std::io::{self, Read, Write};
     use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -408,6 +410,7 @@ pub(crate) mod loopback {
         Some(Stream { tcp })
     }
 
+    #[cfg(test)]
     impl ListenerExt for Listener {
         fn local_name(&self) -> io::Result<String> {
             Ok(self.name.display().to_string())

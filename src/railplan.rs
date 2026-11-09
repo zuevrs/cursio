@@ -10,15 +10,19 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Policy {
     /// With a Dock icon, and a menu of its own while it is in front.
+    #[cfg(any(not(windows), test))]
     Regular,
     /// Without a Dock icon: it lives in the menu bar alone (`[hotkey] over_fullscreen`).
+    #[cfg(any(not(windows), test))]
     Accessory,
     /// Not shown at all, and with no windows.
+    #[cfg(any(not(windows), test))]
     Prohibited,
 }
 
 impl Policy {
     /// The system's own number for it (`NSApplicationActivationPolicy`).
+    #[cfg(any(not(windows), test))]
     pub fn from_number(number: i64) -> Option<Policy> {
         match number {
             0 => Some(Policy::Regular),
@@ -30,8 +34,11 @@ impl Policy {
 
     pub fn word(self) -> &'static str {
         match self {
+            #[cfg(any(not(windows), test))]
             Policy::Regular => "regular (a Dock icon)",
+            #[cfg(any(not(windows), test))]
             Policy::Accessory => "accessory (no Dock icon)",
+            #[cfg(any(not(windows), test))]
             Policy::Prohibited => "prohibited (no windows)",
         }
     }
@@ -39,6 +46,7 @@ impl Policy {
 
 /// The system's own numbers for how a window sits among the Spaces (`NSWindowCollectionBehavior`): `macos` has a test that
 /// they are the ones the system has.
+#[cfg(any(not(windows), test))]
 pub mod space {
     /// On every Space at once.
     pub const ALL_SPACES: u64 = 1 << 0;
@@ -53,6 +61,7 @@ pub mod space {
 }
 
 /// How high the rail's windows sit: above ordinary windows and the menu bar (24), under what menus open over (101).
+#[cfg(any(not(windows), test))]
 pub const LEVEL: i64 = 25;
 
 /// What the rail's windows are to ask of the system.
@@ -74,20 +83,26 @@ pub struct PanelPlan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Expect {
     /// On every Space, and the app has no Dock icon: believed to be shown there (the way a menu bar app's panel is).
+    #[cfg(any(not(windows), test))]
     Yes,
     /// On every Space, but the app has a Dock icon: believed to be kept out by the system whatever the window asks for
     /// (nothing of Apple's says so; apps that tried say so). It asks as far as it can, and `over_fullscreen` is what
     /// takes the Dock icon away.
+    #[cfg(any(not(windows), test))]
     Doubtful,
     /// Not asked to be on every Space: it is only where it was brought forward.
+    #[cfg(any(not(windows), test))]
     No,
 }
 
 impl Expect {
     pub fn word(self) -> &'static str {
         match self {
+            #[cfg(any(not(windows), test))]
             Expect::Yes => "yes (believed: on every Space, and the app has no Dock icon)",
+            #[cfg(any(not(windows), test))]
             Expect::Doubtful => "doubtful (believed: the system keeps a window of an app with a Dock icon off another app's full screen)",
+            #[cfg(any(not(windows), test))]
             Expect::No => "no (the rail is not asked to be on every Space)",
         }
     }
@@ -95,6 +110,7 @@ impl Expect {
 
 /// What the rail's windows are to ask: `everywhere` is `rail_everywhere` of the config. The kind of the app does not
 /// change what is asked (it asks all it can); it changes only what is to be expected of it.
+#[cfg(any(not(windows), test))]
 pub fn panel_plan(policy: Policy, everywhere: bool) -> PanelPlan {
     let behaviour = if everywhere {
         space::ALL_SPACES | space::FULL_SCREEN_AUXILIARY | space::STATIONARY | space::IGNORES_CYCLE

@@ -141,6 +141,7 @@ fn shown_on_windows(path: &Path, folders: &[(&str, &Path)]) -> String {
 
 /// The folder where the server keeps its socket, its log and what says that it runs. It is where `data_dir` is on every system today
 /// (`CURSIO_HOME` moves both), and is asked by its own name so that a system that keeps a socket somewhere else says so here only.
+#[cfg(any(not(windows), test))]
 pub fn runtime_dir() -> PathBuf {
     crate::config::data_dir()
 }

@@ -2,6 +2,7 @@
 //! could go to, the draft that survives Escape, what each key does, what a send comes to, and where the bar sits on a screen.
 //! `quick_entry_ui` draws the bar and `shell/quick.rs` sends; both ask here, so that a unit test can say every rule.
 
+#[cfg(any(not(windows), test))]
 use crate::hotkey::{self, Hotkey};
 use crate::rail::Look;
 use crate::summon::Frame;
@@ -579,6 +580,7 @@ pub fn words_answer(kind: Kind, choices: &[String], typed: bool, free_text: bool
 // ---- the key that opens the bar ------------------------------------------------------------------------------------------------------
 
 /// What the config's `[quick_entry] key` comes to.
+#[cfg(any(not(windows), test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WantedKey {
     /// Empty: there is no key, and the icon, the menu and the palette open the bar.
@@ -588,6 +590,7 @@ pub enum WantedKey {
     Invalid(String),
 }
 
+#[cfg(any(not(windows), test))]
 pub fn wanted_key(spec: &str) -> WantedKey {
     if spec.trim().is_empty() {
         return WantedKey::None;
@@ -600,6 +603,7 @@ pub fn wanted_key(spec: &str) -> WantedKey {
 
 /// What the menu and the settings say when the system does not give the key (`error` is what it answered), and when the file writes it
 /// as something that is not a key: a line, as the lines of the other shortcuts are.
+#[cfg(any(not(windows), test))]
 pub fn key_problem(key: &WantedKey, error: &str) -> Option<String> {
     match key {
         WantedKey::None => None,

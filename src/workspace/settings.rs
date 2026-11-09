@@ -646,6 +646,7 @@ impl Workspace {
 
     /// The menu bar's New Tab, with the window brought forward: a tab of the kind that `new_tab` says (a Thread, unless it says `terminal`),
     /// in the start folder. Its Terminal is the tab that a window puts back (`open_fresh_tab`), which runs `terminal_command` as New Terminal does.
+    #[cfg(any(not(windows), test))]
     pub fn open_new_tab_at_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.config.new_tab() {
             crate::config::NewTabOpens::Thread => {

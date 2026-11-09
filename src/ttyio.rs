@@ -4,6 +4,7 @@
 
 #[cfg(unix)]
 use std::sync::OnceLock;
+#[cfg(any(not(windows), test))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use unicode_width::UnicodeWidthChar;
@@ -17,6 +18,7 @@ static BEFORE: OnceLock<(i32, libc::termios)> = OnceLock::new();
 /// keys says. Nothing is asked of a terminal after that, and there is nothing to put back on it. The kernel of macOS 26.5.1 went
 /// down four times (a pointer-authentication failure in its EndpointSecurity driver, always with `tcsetattr` as the call, made by the
 /// hang-up handler of `cursio acp`) when a pane's terminal was closed at the very time that the program on it put the terminal back.
+#[cfg(any(not(windows), test))]
 static GONE: AtomicBool = AtomicBool::new(false);
 
 /// What a binary that does not ask a terminal that is gone anything has in it, for the e2e runner to look for before it lets an older one
@@ -24,10 +26,12 @@ static GONE: AtomicBool = AtomicBool::new(false);
 pub const TTY_SAFE: &str = "cursio-tty-safe-1";
 
 /// Says that the terminal is gone, so that it is not asked anything from now on. Safe to call from a signal handler.
+#[cfg(any(not(windows), test))]
 pub fn gone() {
     GONE.store(true, Ordering::SeqCst);
 }
 
+#[cfg(any(not(windows), test))]
 fn is_gone() -> bool {
     GONE.load(Ordering::SeqCst)
 }
@@ -240,6 +244,7 @@ impl Decoder {
     }
 
     /// Nothing more came, so a lone Escape was the Escape key.
+    #[cfg(any(not(windows), test))]
     pub fn quiet(&mut self) -> Vec<Key> {
         if self.pending == b"\x1b" {
             self.pending.clear();
@@ -254,6 +259,7 @@ impl Decoder {
     }
 
     /// Whether a key is half there.
+    #[cfg(any(not(windows), test))]
     pub fn waiting(&self) -> bool {
         !self.pending.is_empty() && self.paste.is_none()
     }

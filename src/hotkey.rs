@@ -348,6 +348,7 @@ impl Hotkey {
 
     /// The key as a menu shows it next to an item, when it can be one
     /// character: `w`.
+    #[cfg(any(not(windows), test))]
     pub fn menu_key(&self) -> Option<char> {
         let (name, ..) = KEYS.iter().find(|(_, code, _)| *code == self.code)?;
         let mut chars = name.chars();
@@ -361,6 +362,7 @@ pub use carbon::{Registration, register};
 
 /// Which of the shortcuts Cursio has registered is meant. The system is told
 /// apart by these.
+#[cfg(any(not(windows), test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     /// Show or hide the window.
@@ -378,6 +380,7 @@ pub enum Slot {
 }
 
 /// Every slot, in the order of their numbers: what a registration list and a test can walk through.
+#[cfg(any(not(windows), test))]
 pub const SLOTS: [Slot; 6] = [Slot::Window, Slot::Voice, Slot::Rail, Slot::Region, Slot::NextWaiting, Slot::QuickEntry];
 
 /// The system's own way to listen for a key everywhere. It needs no
