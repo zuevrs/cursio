@@ -82,10 +82,10 @@ fn the_list_says_how_many_agents_more_than_three_a_tab_holds_at_the_end_of_its_t
     }
     let all = spots(cx, handle, "side-");
     for (n, panes) in COUNTS.iter().enumerate() {
-        // The row counts the agents of its tab (a tab of one pane counts none: it is no pile, `tab_programs_inside`), and the words are the ones for that many
-        // (`+1` for four, `+2` for five): the label is drawn from them.
-        assert_eq!(rows[n].programs, if *panes < 2 { 0 } else { *panes }, "the row of tab {n} counts the programs of its {panes} panes");
-        assert_eq!(mark::stack::more_words(rows[n].programs), (*panes > 3).then(|| format!("+{}", panes - 3)), "the words of {panes} agents");
+        // The row counts the panes of its tab as the strip does (a tab of one pane counts one: it is no pile, `is_pile`; mended in `build201_tabs_calm` t1 from the programs
+        // among the panes to the panes), and the words are the ones for that many (`+1` for four, `+2` for five): the label is drawn from them.
+        assert_eq!(rows[n].panes, *panes, "the row of tab {n} counts its {panes} panes");
+        assert_eq!(mark::stack::more_words(rows[n].panes), (*panes > 3).then(|| format!("+{}", panes - 3)), "the words of {panes} agents");
         let said = all.get(&format!("side-more-{n}")).copied();
         if *panes <= 3 {
             assert_eq!(said, None, "a tab of {panes} agents says no `+N`: its stack has a card for each");
@@ -206,22 +206,22 @@ fn cards_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Ent
 fn a_tab_of_two_idle_threads_and_a_program_is_a_pile_of_three_in_the_list_the_strip_the_pinned_chip_and_the_overview(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open_threads(cx, AgentIcons::Tile);
     let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
-    // The row of the list counts the programs of its tab: the two Threads, which have said nothing of how they are, are two of them.
-    assert_eq!(rows[0].programs, 3, "the row counts a Thread that has had no turn, and the program beside them");
+    // The row of the list counts the panes of its tab: the two Threads, which have said nothing of how they are, are two of them.
+    assert_eq!(rows[0].panes, 3, "the row counts a Thread that has had no turn, and the program beside them");
     let drawn = cards_drawn(cx, handle, &workspace);
     eprintln!("cards drawn: list {} strip {} pinned chip {} overview {}", drawn[0], drawn[1], drawn[2], drawn[3]);
     assert_eq!(drawn, [3, 3, 3, 3], "the cards of the list, the strip, the pinned chip and the overview, for two idle Threads and a program");
 }
 
 /// His own file says `agent_icons = "plain"` (and the trial window copies it): the look that draws ONE tile for a tab, and in the list the two bands of build133's
-/// pile above it. The tab counts the same three programs there; only the drawing is another, which is why a stack of cards (the `tile` look) did not show in his window.
+/// pile above it. The tab counts the same three panes there; only the drawing is another, which is why a stack of cards (the `tile` look) did not show in his window.
 #[gpui_kit::test]
-fn in_the_plain_look_the_same_tab_counts_three_programs_and_draws_the_old_bands_and_no_stack(cx: &mut TestAppContext) {
+fn in_the_plain_look_the_same_tab_counts_three_panes_and_draws_the_old_bands_and_no_stack(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open_threads(cx, AgentIcons::Plain);
     set(cx, &workspace, |ws| ws.config.tabs = TabsLayout::Vertical);
     let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
-    assert_eq!(rows[0].programs, 3, "the same count as in the tile look");
-    assert_eq!(crate::sidebar::cards_behind(rows[0].programs), 2, "two bands behind the tile");
+    assert_eq!(rows[0].panes, 3, "the same count as in the tile look");
+    assert_eq!(crate::sidebar::cards_behind(rows[0].panes), 2, "two bands behind the tile");
     let list = spots(cx, handle, "side-");
     assert!(list.contains_key("side-tab-0"), "the row of the tab is drawn: {:?}", list.keys().collect::<Vec<_>>());
     assert!(!list.contains_key("side-pile-0"), "no stack of cards is drawn in the plain look: {:?}", list.keys().collect::<Vec<_>>());
@@ -230,4 +230,51 @@ fn in_the_plain_look_the_same_tab_counts_three_programs_and_draws_the_old_bands_
     assert!(strip.contains_key("tab-disc-0-0"), "the tab's tile is drawn: {:?}", strip.keys().collect::<Vec<_>>());
     assert!(!strip.contains_key("tab-disc-0-1"), "the strip draws ONE tile: {:?}", strip.keys().collect::<Vec<_>>());
     assert!(strip.contains_key("tab-more-0"), "and counts the rest in a quiet `+2`: {:?}", strip.keys().collect::<Vec<_>>());
+}
+
+// ---- A667: a Thread and a shell at its prompt are a pile of two: ONE count of the panes in every place -----------------------------------------------------
+
+/// The tab of his r215 window of 2026-11-08 21:54 (A667, «сейчас ничего не отображается»): a Thread over a Terminal pane that stands at its shell's prompt. The strip drew two
+/// cards for it and the list none, because the row counted the programs among its panes and a shell at its prompt is none. Numbers that no other test gives a pane.
+const PAIR: [PaneId; 2] = [9910, 9911];
+
+/// A window of 1100 x 700 with that one tab in front, in the look `icons` says: the first pane is a Claude Code Thread that said hello, the second a plain shell.
+pub(super) fn open_pair(cx: &mut TestAppContext, icons: AgentIcons) -> Opened {
+    widgets::set_agent_icons(icons);
+    let (guard, handle, workspace) = window(cx, |window, cx| {
+        crate::app::bind_keys(cx);
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &PAIR, "pair", window, cx);
+        ws.active = 0;
+        ws
+    });
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&PAIR[0]].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.started_as("\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /bin/sh");
+            let told = [
+                crate::chat::Event::Reset,
+                crate::chat::Event::Hello { who: "Claude Code".into(), cwd: format!("/w/{}", PAIR[0]), ready: true, session: Some("pair-a".into()) },
+            ];
+            terminal.hears(&told, cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1100.0), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    (guard, handle, workspace)
+}
+
+#[gpui_kit::test]
+fn a_thread_and_a_shell_at_its_prompt_are_a_pile_of_two_in_the_list_as_in_the_strip_the_pinned_chip_and_the_overview(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open_pair(cx, AgentIcons::Tile);
+    let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
+    assert_eq!(rows[0].panes, 2, "the row counts the PANES of its tab, as the strip does: the Thread and the shell at its prompt");
+    let drawn = cards_drawn(cx, handle, &workspace);
+    eprintln!("cards drawn: list {} strip {} pinned chip {} overview {}", drawn[0], drawn[1], drawn[2], drawn[3]);
+    assert_eq!(drawn, [2, 2, 2, 2], "the cards of the list, the strip, the pinned chip and the overview, for a Thread and a shell at its prompt");
 }

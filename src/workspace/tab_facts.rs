@@ -319,22 +319,6 @@ impl Workspace {
         self.panes.contains_key(&parent).then(|| self.pane_name(parent, cx))
     }
 
-    /// How many programs run inside the tab at `ix`: the rows that `facts::programs` makes of its OWN panes, which is what the pile mark of
-    /// its row counts (`sidebar::is_stacked`: from two). A pane that one of them began and that stands in a tab of its own is not counted: it
-    /// has a row of its own, with the branch before it (`tab_started_by`). The card of the tab lists those too, under their parent
-    /// (`program_lines`).
-    pub(super) fn tab_programs_inside(&self, ix: usize, agents: &[rail::Agent], cx: &gpui_kit::App) -> usize {
-        let Some(tab) = self.tabs.get(ix) else {
-            return 0;
-        };
-        let own = self.float.panes(tab);
-        if own.len() < 2 {
-            return 0;
-        }
-        let lines: Vec<facts::PaneLine<Mark>> = own.iter().filter_map(|id| self.program_line(*id, true, agents, cx)).collect();
-        facts::programs(&lines).len()
-    }
-
     /// The panes that the card of the tab at `ix` lists, as `facts::programs` takes them: the panes of the tab in the order they lie,
     /// and after them every pane that those began (`cursio agent start`), which stands in a tab of its own. `agents` is how every
     /// agent stands: the caller has it, and it costs a look at all of them.

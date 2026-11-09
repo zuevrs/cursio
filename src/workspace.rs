@@ -683,6 +683,9 @@ mod list_front_mark_tests;
 // The quiet `+N` of a tab of more than three agents in the vertical list and the overview (b992).
 #[cfg(all(test, feature = "offscreen"))]
 mod stack_count_tests;
+// One rule for the colour of a tab and the first line of a row, whichever way the eye is (`build201_tabs_calm` t1, A666).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_one_rule_tests;
 // A float that is put away stands as a chip in the strip along the foot of its tab and is a pane of the tab still (b681).
 #[cfg(all(test, feature = "offscreen"))]
 mod float_minimize_tests;

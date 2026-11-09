@@ -49,7 +49,7 @@ pub(super) fn head_has_eye(column: f32, left: f32, right: f32, at_right: bool) -
 const AGES_EVERY: Duration = Duration::from_secs(60);
 /// The size of the branch that a tab has before its title when another pane began it.
 const KID_GLYPH: f32 = crate::controls::ICON_SMALL;
-/// The cards behind the mark of a tab with more than one program, the nearest first (`model::cards_behind` says how many are drawn): how much higher each
+/// The cards behind the mark of a tab with more than one pane, the nearest first (`model::cards_behind` says how many are drawn): how much higher each
 /// stands than the tile, and how far it is drawn in from the sides of the mark: only its top edge shows, as a band that is narrower than the one before it.
 /// The steps are 3 and 2.5 points more, so that a row of 32 points keeps half a point above the farthest and the bands are told apart from the tile and from
 /// each other (`build133`, t1).
@@ -83,16 +83,16 @@ pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpu
     }
 }
 
-/// The mark of a row: the tile of the pane that speaks for its tab, and with more than one program in the tab a card or two behind it, which show over it as
+/// The mark of a row: the tile of the pane that speaks for its tab, and with more than one pane in the tab a card or two behind it, which show over it as
 /// the edges of a pile do (`model::cards_behind`). Nothing else of the row changes: the pile is drawn in the room the tile has.
 /// A card is the colour of a quiet tile taken a step towards the text (`stack_ink`) with a hairline of shade round it, so that it stands out of the row's own
 /// ground, picked or not, and the bands are told from each other and from the tile.
 fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, lift: f32, theme: Theme) -> gpui_kit::AnyElement {
-    // A pile is a row of two programs or more (`is_stacked`, the tab's sign); how many cards stand behind it is told from its programs (`cards_behind`).
-    let cards = if model::is_stacked(row) { model::cards_behind(row.programs) } else { 0 };
+    // A pile is a row of two panes or more (`is_stacked`, the tab's sign); how many cards stand behind it is told from its panes (`cards_behind`).
+    let cards = if model::is_stacked(row) { model::cards_behind(row.panes) } else { 0 };
     if mark::stacked() {
-        // The raised tile (`build147`, t3): the pile is the one stack of the strip in the list's shape (20 x 20, peek 3). The list knows how many programs run in the
-        // tab and not which, so a card behind is a neutral card with no picture. The mark's column stays the 20 points of one card, and the cards behind spill over
+        // The raised tile (`build147`, t3): the pile is the one stack of the strip in the list's shape (20 x 20, peek 3). The list knows how many panes the
+        // tab holds and not which, so a card behind is a neutral card with no picture. The mark's column stays the 20 points of one card, and the cards behind spill over
         // the gap that follows it (two of them take 6 of its 10, so the last stands four points before the title), so that the titles of the rows stand on one line
         // whatever the tabs hold.
         let mut number = number;
@@ -873,8 +873,9 @@ impl Workspace {
                 // The card in front of a pile is the pane that the title names (`float::lead`, as the strip's card in front is), and the dot at its corner stays the pane that
                 // speaks for the tab (`lead`): a person who is asked is told by the dot, and the picture and the name of the row are of one agent (b991). The tile of a lone
                 // program is the pane that speaks for the tab, as it was.
-                let programs = self.tab_programs_inside(ix, &agents, cx);
-                let front = if model::is_pile(programs) { badges.iter().find(|badge| badge.pane == self.float.lead(tab)).or(lead) } else { lead };
+                // Counted as the strip counts them, a card for each pane (`badges`): the shell at its prompt is a quiet card behind, as it is there (`build201_tabs_calm` t1).
+                let panes = badges.len();
+                let front = if model::is_pile(panes) { badges.iter().find(|badge| badge.pane == self.float.lead(tab)).or(lead) } else { lead };
                 let agent = lead.and_then(|badge| agent_of(badge.pane));
                 let look = lead.map_or(rail::Look::Idle, |badge| badge.look);
                 let limit = lead.is_some_and(|badge| badge.limit);
@@ -927,7 +928,7 @@ impl Workspace {
                     facts: self.tab_facts(ix, cx),
                     pinned: tab.pinned,
                     started_by: self.tab_started_by(ix, cx),
-                    programs,
+                    panes,
                     idle,
                     each,
                     // The icon is the pane's that speaks for the tab (that the title names, for a pile): it shows its colour as the rule of `tab_icon_colour` says for that pane.
@@ -1118,7 +1119,7 @@ impl Workspace {
         // The `+N` for the agents that the pile has no card for (a tab of more than three), quiet at the end of the title's line as the strip says it after its stack
         // (`tab_stack::more_label`, b992); a tab of three or fewer, and every look but the raised tile, says nothing here.
         let more = mark::stacked()
-            .then(|| mark::stack::more_words(row.programs))
+            .then(|| mark::stack::more_words(row.panes))
             .flatten()
             .map(|words| probe::named(super::tab_stack::more_label(words, theme), move || format!("side-more-{ix}")));
         // The lines under a title that has the branch before it start where the title does.

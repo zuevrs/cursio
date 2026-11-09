@@ -23,7 +23,7 @@ pub(super) fn row(tab: u64, machine: Option<&str>, idle: Idle) -> Row {
         facts: Default::default(),
         pinned: false,
         started_by: None,
-        programs: 0,
+        panes: 0,
         idle,
         each: Vec::new(),
         colour: true,

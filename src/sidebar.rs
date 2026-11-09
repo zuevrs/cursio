@@ -192,10 +192,11 @@ pub struct Row {
     pub pinned: bool,
     /// What the pane that began a pane of it is called, when another pane began one (`cursio agent start`): the row has a branch for it.
     pub started_by: Option<String>,
-    /// How many programs run INSIDE the tab (`facts::programs` of its own panes: those that are no shell at a prompt): from two the mark is
-    /// a pile. A pane that one of them began and that stands in a tab of its own is not counted, it has its own row (with the branch,
-    /// `started_by`); the card of the tab does list it, under its parent.
-    pub programs: usize,
+    /// How many PANES the tab holds, counted as the strip and the overview count them (one card for each, so a shell at its prompt is a card too, the quiet `>_`
+    /// one): from two the mark is a pile (`build201_tabs_calm` t1, A667: a Thread with a Terminal beside it was two cards in the strip and a lone tile here, for
+    /// this field counted only the programs among them). A pane that one of them began and that stands in a tab of its own is not counted, it has its own row (with
+    /// the branch, `started_by`); the card of the tab does list it, under its parent.
+    pub panes: usize,
     /// What a tab with no agent in it has going on, as far as the list of what goes on is told (`activity_idle`, `build117` t1). The window
     /// fills it only while that switch is on and the eye is; with either off every row says `Nothing` and the list is what it always was.
     pub idle: Idle,
@@ -284,21 +285,22 @@ impl Idle {
     }
 }
 
-/// Whether the mark of a row is drawn as a pile: its tab has more than one program inside it (a tab with many tabs in it, the owner said).
+/// Whether the mark of a row is drawn as a pile: its tab holds more than one pane (a tab with many tabs in it, the owner said), the very count that the strip's
+/// stack of cards is made from (`build201_tabs_calm` t1).
 pub fn is_stacked(row: &Row) -> bool {
-    is_pile(row.programs)
+    is_pile(row.panes)
 }
 
-/// The same for a tab that holds `programs` programs, before its row is made.
-pub fn is_pile(programs: usize) -> bool {
-    programs >= 2
+/// The same for a tab that holds `panes` panes, before its row is made.
+pub fn is_pile(panes: usize) -> bool {
+    panes >= 2
 }
 
-/// How many cards stand behind the tile of a row that is a pile: one for a tab of two programs, two for three or more. Two are the most that are
+/// How many cards stand behind the tile of a row that is a pile: one for a tab of two panes, two for three or more. Two are the most that are
 /// drawn, as Rex draws them: a third sliver is no room that a row has above its tile, and the count is on the card that the row opens (`build133`, t1:
-/// the one square that stood behind the tile touched it and read as a smear, and a pile of one card cannot tell two programs from nine).
-pub fn cards_behind(programs: usize) -> usize {
-    programs.saturating_sub(1).min(2)
+/// the one square that stood behind the tile touched it and read as a smear, and a pile of one card cannot tell two panes from nine).
+pub fn cards_behind(panes: usize) -> usize {
+    panes.saturating_sub(1).min(2)
 }
 
 /// How the pane that speaks for a row stands, as the one mark of its tile: what `mark::Status::of` says, with a limit told from a failure.
@@ -647,7 +649,7 @@ mod tests {
             facts: Default::default(),
             pinned: false,
             started_by: None,
-            programs: 0,
+            panes: 0,
             idle: Idle::Nothing,
             each: Vec::new(),
             colour: true,
@@ -655,9 +657,11 @@ mod tests {
         }
     }
 
+    /// Mended to the new fact (`build201_tabs_calm` t1): the count is the PANES of the tab, a shell at its prompt among them, as the strip's cards are. The
+    /// numbers are the same; what they count is not.
     #[test]
-    fn a_mark_is_a_pile_from_two_programs() {
-        let with = |programs| Row { programs, ..row(1, None, None, Look::Idle, 0) };
+    fn a_mark_is_a_pile_from_two_panes() {
+        let with = |panes| Row { panes, ..row(1, None, None, Look::Idle, 0) };
         assert!(!is_stacked(&with(0)));
         assert!(!is_stacked(&with(1)));
         assert!(is_stacked(&with(2)));
@@ -665,13 +669,13 @@ mod tests {
     }
 
     #[test]
-    fn a_pile_has_one_card_behind_its_tile_for_two_programs_and_two_for_more() {
-        let drawn: Vec<usize> = [0, 1, 2, 3, 4, 9].iter().map(|&programs| cards_behind(programs)).collect();
+    fn a_pile_has_one_card_behind_its_tile_for_two_panes_and_two_for_more() {
+        let drawn: Vec<usize> = [0, 1, 2, 3, 4, 9].iter().map(|&panes| cards_behind(panes)).collect();
         assert_eq!(drawn, [0, 0, 1, 2, 2, 2]);
         // The same fact as `is_stacked`: a card behind the tile exactly where the mark is a pile.
-        for programs in 0..12 {
-            let row = Row { programs, ..row(1, None, None, Look::Idle, 0) };
-            assert_eq!(is_stacked(&row), cards_behind(programs) > 0, "{programs} programs");
+        for panes in 0..12 {
+            let row = Row { panes, ..row(1, None, None, Look::Idle, 0) };
+            assert_eq!(is_stacked(&row), cards_behind(panes) > 0, "{panes} panes");
         }
     }
 

@@ -100,7 +100,7 @@ fn the_front_mark_of_a_pile_is_the_pane_that_has_the_keyboard_and_its_dot_is_the
     let of = |pane: PaneId| pictures.iter().find(|(id, _)| *id == pane).map(|(_, picture)| picture.clone()).expect("a picture for the pane");
     assert_ne!(of(second), of(third), "the scene is of two different agents: {pictures:?}");
     let row = cx.update(|cx| workspace.read(cx).sidebar_rows(cx).remove(0));
-    assert!(model::is_stacked(&row) && row.programs == 3, "the tab is a pile of three: {} programs", row.programs);
+    assert!(model::is_stacked(&row) && row.panes == 3, "the tab is a pile of three: {} panes", row.panes);
     assert_eq!(picture(&row.face), of(third), "the card in front is the pane that has the keyboard, whose name the title is (the strip's card in front is the same)");
     assert_eq!(row.look, rail::Look::Waiting, "and the dot at its corner is still the pane that needs the person");
     assert_eq!(model::status_of(&row), Some(mark::Status::Needs));

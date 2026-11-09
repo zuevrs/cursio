@@ -630,8 +630,8 @@ pub fn programs<M: Clone>(lines: &[PaneLine<M>]) -> Vec<ProgramRow<M>> {
 /// head is the farthest pane above that has a row, and the others stand under it in the order they came). A pane that began panes but
 /// has no row of its own (a shell at its prompt) leaves them to stand as any other. A tab with fewer than two rows has no list: what
 /// one program says of itself is in the line of how the tab stands, and a list of one would say it twice. The lines of the card are the
-/// tab's panes and then the panes those began in other tabs; the pile mark of a tab's row is made of the lines of its own panes alone
-/// (`Workspace::tab_programs_inside`), since a pane that stands in a tab of its own has a row there.
+/// tab's panes and then the panes those began in other tabs; the pile mark of a tab's row counts the panes of the tab alone (`Row::panes`, as the strip's cards
+/// do, a shell at its prompt too), since a pane that stands in a tab of its own has a row there.
 pub fn programs_at<M: Clone>(lines: &[PaneLine<M>], home: Option<&Path>) -> Vec<ProgramRow<M>> {
     let listed: Vec<bool> = lines.iter().map(|line| is_listed(line.program.as_deref(), line.agent.is_some(), line.exited)).collect();
     let place = |pane: u32| lines.iter().position(|line| line.pane == pane);
