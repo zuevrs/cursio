@@ -261,6 +261,10 @@ pub(crate) trait Typed {
     fn enter(&self, folder: &str) -> String;
     /// The line that runs `first`, and `second` only when `first` went well.
     fn and_then(&self, first: &str, second: &str) -> String;
+    /// The line that runs `command` with the variable `name` set to `value`. A POSIX shell sets it for that one program (`env`); PowerShell and
+    /// `cmd` have no `env`, so they set it first, and it stays set in that shell. None where `value` has no spelling (see `quote`).
+    #[cfg(any(feature = "gui", test))]
+    fn with_variable(&self, name: &str, value: &str, command: &str) -> Option<String>;
 }
 
 /// sh, bash, zsh and the shells that read as they do: a word in `'` with a `'` inside it written as `'\''`, and a plain path as it is.
@@ -287,6 +291,10 @@ impl Typed for Posix {
     fn and_then(&self, first: &str, second: &str) -> String {
         format!("{first} && {second}")
     }
+
+    fn with_variable(&self, name: &str, value: &str, command: &str) -> Option<String> {
+        Some(format!("env {name}={} {command}", self.quote(value)?))
+    }
 }
 
 /// PowerShell 7 and Windows PowerShell: a word in `'` with a `'` inside it written twice, and so is each of the typographic single quotes, which
@@ -294,14 +302,12 @@ impl Typed for Posix {
 /// quoted as well, or it is read as the name of an option.
 pub(crate) struct PowerShell;
 
-impl Typed for PowerShell {
-    fn quote(&self, text: &str) -> Option<String> {
+impl PowerShell {
+    /// `text` in `'`, each quote inside it written twice: the one spelling that PowerShell reads as a string wherever it stands. `quote` leaves a plain word
+    /// bare, which is a word in a command's arguments, but where a value is expected (`$env:NAME=`) a bare word is the name of a command and is run.
+    fn single_quoted(text: &str) -> Option<String> {
         if text.chars().any(|ch| ch.is_ascii_control()) {
             return None;
-        }
-        let plain = !text.is_empty() && !text.starts_with('-') && text.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '\\' | '/' | '.' | '_' | '-' | ':'));
-        if plain {
-            return Some(text.to_string());
         }
         let mut word = String::with_capacity(text.len() + 2);
         word.push('\'');
@@ -314,6 +320,13 @@ impl Typed for PowerShell {
         word.push('\'');
         Some(word)
     }
+}
+
+impl Typed for PowerShell {
+    fn quote(&self, text: &str) -> Option<String> {
+        let plain = !text.is_empty() && !text.starts_with('-') && text.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '\\' | '/' | '.' | '_' | '-' | ':'));
+        if plain { Some(text.to_string()) } else { Self::single_quoted(text) }
+    }
 
     fn enter(&self, folder: &str) -> String {
         format!("Set-Location -LiteralPath {folder}")
@@ -321,6 +334,11 @@ impl Typed for PowerShell {
 
     fn and_then(&self, first: &str, second: &str) -> String {
         format!("{first}; if ($?) {{ {second} }}")
+    }
+
+    #[cfg(any(feature = "gui", test))]
+    fn with_variable(&self, name: &str, value: &str, command: &str) -> Option<String> {
+        Some(format!("$env:{name}={}; {command}", Self::single_quoted(value)?))
     }
 }
 
@@ -350,6 +368,15 @@ impl Typed for Cmd {
 
     fn and_then(&self, first: &str, second: &str) -> String {
         format!("{first} && {second}")
+    }
+
+    fn with_variable(&self, name: &str, value: &str, command: &str) -> Option<String> {
+        // `set "NAME=value"` is read to its closing quote whatever the value holds (a space, `&`, `|`, `^`), and a `\` before that quote is the value's own:
+        // `quote` writes it twice for a program that is started, and `set` is none. A `"` is the one thing that has no spelling in it.
+        if value.chars().any(|ch| ch.is_ascii_control() || ch == '"') {
+            return None;
+        }
+        Some(self.and_then(&format!("set \"{name}={value}\""), command))
     }
 }
 
@@ -595,6 +622,33 @@ mod tests {
         let line = PowerShell.and_then(r"Set-Location -LiteralPath 'C:\a b'", "claude --flag 'x y'");
         assert_eq!(line, r"Set-Location -LiteralPath 'C:\a b'; if ($?) { claude --flag 'x y' }");
         assert!(!line.contains("&&"), "{line}");
+    }
+
+    #[test]
+    fn a_variable_is_set_for_a_command_in_the_words_of_each_shell_and_a_whole_path_is_one_word_of_it() {
+        let work = r"C:\Users\me\AppData\Local\Cursio\accounts\claude\work";
+        // sh: `env` sets it for that one program, and a path that needs no quote has none (as the line of a Mac always was).
+        assert_eq!(Posix.with_variable("CLAUDE_CONFIG_DIR", "/tmp/a b/claude/work", "claude auth login").as_deref(), Some("env CLAUDE_CONFIG_DIR='/tmp/a b/claude/work' claude auth login"));
+        assert_eq!(Posix.with_variable("CODEX_HOME", "/tmp/a/codex/work", "codex login").as_deref(), Some("env CODEX_HOME=/tmp/a/codex/work codex login"));
+        assert_eq!(Posix.with_variable("X", work, "x").as_deref(), Some(r"env X='C:\Users\me\AppData\Local\Cursio\accounts\claude\work' x"), "a Git Bash on Windows");
+        // PowerShell has no `env`, and a value with no quotes is a command there (`$env:X=C:\a` runs `C:\a`): the whole path is always in `'`.
+        assert_eq!(
+            PowerShell.with_variable("CLAUDE_CONFIG_DIR", work, "claude auth login").as_deref(),
+            Some(r"$env:CLAUDE_CONFIG_DIR='C:\Users\me\AppData\Local\Cursio\accounts\claude\work'; claude auth login")
+        );
+        assert_eq!(PowerShell.with_variable("X", r"C:\it's [old]\a", "x").as_deref(), Some(r"$env:X='C:\it''s [old]\a'; x"));
+        // `cmd` has no `env` either, and `set "NAME=value"` keeps a space, `&` and a `\` at the end of the value as they are.
+        assert_eq!(
+            Cmd.with_variable("CLAUDE_CONFIG_DIR", work, "claude auth login").as_deref(),
+            Some(r#"set "CLAUDE_CONFIG_DIR=C:\Users\me\AppData\Local\Cursio\accounts\claude\work" && claude auth login"#)
+        );
+        assert_eq!(Cmd.with_variable("X", r"C:\a & b\", "x").as_deref(), Some(r#"set "X=C:\a & b\" && x"#));
+        // A line that is typed holds no control character, and `cmd` has no way to write a `"` in the value.
+        let forms: [&dyn Typed; 3] = [&Posix, &PowerShell, &Cmd];
+        for form in forms {
+            assert_eq!(form.with_variable("X", "a\nb", "x"), None);
+        }
+        assert_eq!(Cmd.with_variable("X", "a\"b", "x"), None);
     }
 
     #[test]

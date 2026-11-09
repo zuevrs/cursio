@@ -38,6 +38,11 @@ fn the_page(cx: &mut TestAppContext, base: &std::path::Path, open: &str) -> (Win
     (guard, handle, view)
 }
 
+/// What the new tab is asked to type for `command` with the variable `name` set to `folder`: the line of the shell that a tab starts here.
+fn sign_in_words(name: &str, folder: &str, command: &str) -> String {
+    crate::os_shell::typed_form().with_variable(name, folder, command).expect("a folder with no control character")
+}
+
 fn type_name(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, text: &str) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_catalogue("account", text, window, cx))).expect("the window is open");
     drawn(cx, handle);
@@ -71,8 +76,13 @@ fn a_name_that_is_refused_says_why_and_makes_nothing_and_a_good_one_makes_the_ac
     assert_eq!(tabs.len(), 1, "one tab: {tabs:?}");
     let (line, run) = &tabs[0];
     assert!(*run, "the sign-in of Claude Code has a command, so it is run");
-    assert!(line.starts_with("env CLAUDE_CONFIG_DIR=") && line.ends_with("/claude/work claude auth login"), "{line}");
-    assert!(line.contains(&base.display().to_string()), "the variable is the folder of the profile: {line}");
+    // The line is in the words of the shell that the new tab starts (`env` for a POSIX shell, `$env:` for PowerShell, `set` for `cmd`): the same words, with
+    // the whole path of the profile's folder, which is a `/` path on a Mac and a `\` path with a drive on Windows.
+    let folder = made[0].dir.display().to_string();
+    assert_eq!(line, &sign_in_words("CLAUDE_CONFIG_DIR", &folder, "claude auth login"));
+    assert!(line.contains(&folder) && line.contains(&base.display().to_string()), "the variable is the folder of the profile: {line}");
+    #[cfg(unix)]
+    assert!(line.starts_with("env CLAUDE_CONFIG_DIR=") && line.ends_with("/claude/work claude auth login"), "a Mac's line is as it was: {line}");
     let said_now = said(cx, &view);
     assert!(said_now.contains("accounts claude made: Account work is made and not switched to. Sign in as the other account in the new tab.\n"), "{said_now}");
     assert!(!said_now.contains("accounts form:"), "the form is put away");
@@ -98,7 +108,11 @@ fn an_agent_with_no_sign_in_command_is_given_its_line_typed_and_not_run_and_the_
     let tabs = tabs.borrow().clone();
     assert_eq!(tabs.len(), 1, "{tabs:?}");
     assert!(!tabs[0].1, "typed, so that the person starts it");
-    assert!(tabs[0].0.starts_with("env PI_CODING_AGENT_DIR=") && tabs[0].0.ends_with("/omp/second omp"), "{}", tabs[0].0);
+    let made = accounts::list_in(&base, Some(Product::Omp), 2);
+    let second = made.iter().find(|info| info.profile == "second").expect("the account is made");
+    assert_eq!(tabs[0].0, sign_in_words("PI_CODING_AGENT_DIR", &second.dir.display().to_string(), "omp"), "the whole path of the profile's folder, in the words of the tab's shell");
+    #[cfg(unix)]
+    assert!(tabs[0].0.starts_with("env PI_CODING_AGENT_DIR=") && tabs[0].0.ends_with("/omp/second omp"), "a Mac's line is as it was: {}", tabs[0].0);
     assert!(said(cx, &view).contains("In the new tab press Return, then type /login."), "{}", said(cx, &view));
     assert_eq!(accounts::active_profile_in(&base, Product::Omp, 2).unwrap().profile, "main", "the one in use does not change");
     let _ = std::fs::remove_dir_all(&base);
