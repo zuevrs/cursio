@@ -4171,11 +4171,11 @@ impl Render for Shell {
         // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
         // and closes.
         let covered = self.settings.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some();
-        if let Slot::Ready { workspace, .. } = &self.list[self.active].slot {
-            if workspace.read(cx).update_covered() != covered {
-                let workspace = workspace.clone();
-                cx.defer(move |cx| workspace.update(cx, |workspace, cx| workspace.set_update_covered(covered, cx)));
-            }
+        if let Slot::Ready { workspace, .. } = &self.list[self.active].slot
+            && workspace.read(cx).update_covered() != covered
+        {
+            let workspace = workspace.clone();
+            cx.defer(move |cx| workspace.update(cx, |workspace, cx| workspace.set_update_covered(covered, cx)));
         }
         let theme = self.local().read(cx).theme;
         let content = div()
