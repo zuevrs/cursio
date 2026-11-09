@@ -701,6 +701,9 @@ fn copy_tree(src: &Path, dst: &Path, root: &Path, limits: Option<&CopyLimits>, s
             #[cfg(unix)]
             std::os::unix::fs::symlink(&target, &dst_path)
                 .map_err(|e| format!("symlink {}: {}", dst_path.display(), crate::io_words::why(&e)))?;
+            // A link is read on every system and made again on a Unix only: where it is not made again, it is left out, as it was.
+            #[cfg(not(unix))]
+            let _ = target;
         } else if ft.is_dir() {
             copy_tree(&src_path, &dst_path, root, limits, spent)?;
         } else if ft.is_file() {
@@ -1275,6 +1278,9 @@ pub fn create_snapshot(id: &str, plugin_dir: &Path, data_dir: &Path) -> Result<P
             #[cfg(unix)]
             std::os::unix::fs::symlink(&target, &dst_path)
                 .map_err(|e| format!("symlink {}: {}", dst_path.display(), crate::io_words::why(&e)))?;
+            // A link is read on every system and made again on a Unix only: where it is not made again, it is left out, as it was.
+            #[cfg(not(unix))]
+            let _ = target;
         } else if ft.is_dir() {
             copy_tree_preserving_symlinks(&src_path, &dst_path)?;
         } else if ft.is_file() {
@@ -1396,6 +1402,9 @@ pub fn restore_newest_snapshot(
             #[cfg(unix)]
             std::os::unix::fs::symlink(&target, &dst_path)
                 .map_err(|e| format!("symlink {}: {}", dst_path.display(), crate::io_words::why(&e)))?;
+            // A link is read on every system and made again on a Unix only: where it is not made again, it is left out, as it was.
+            #[cfg(not(unix))]
+            let _ = target;
         } else if ft.is_dir() {
             copy_tree_preserving_symlinks(&src_path, &dst_path)?;
         } else if ft.is_file() {

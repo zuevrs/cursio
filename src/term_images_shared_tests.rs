@@ -89,6 +89,7 @@ fn is_there(name: &str) -> bool {
     fd >= 0
 }
 
+#[cfg(unix)]
 macro_rules! object {
     ($bytes:expr, $length:expr, $mode:expr) => {
         match make($bytes, $length, $mode) {

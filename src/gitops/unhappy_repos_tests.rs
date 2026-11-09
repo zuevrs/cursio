@@ -855,6 +855,7 @@ fn state<'a>(name: &'static str, make: impl Fn() -> Built + 'a) -> (&'static str
 
 /// The tests of a driver that is dealt into `$parts` pieces: a test for each, that gives the driver its number. The numbers listed are checked when the program is
 /// built to be 0 to `$parts` - 1, each once, so a piece that is typed twice or left out (and the states that it would have taken, unasked) is not a green run.
+#[cfg(unix)]
 macro_rules! pieces {
     ($driver:ident, $parts:literal, $($name:ident: $part:literal),+ $(,)?) => {
         const _: () = {
