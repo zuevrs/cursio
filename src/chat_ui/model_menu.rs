@@ -1057,6 +1057,19 @@ impl Render for ModelMenu {
                 .child(named(div().text_size(px(META)).text_color(theme.text_dim).child(SharedString::from(words)), || "chat-effort-forced-words".to_string()));
             items.push(named(said, || "chat-effort-forced".to_string()).into_any_element());
         }
+        // Where the agent's own report says its last turn ran at another level than the one that was set (`ModelControl::ran`, `Claude ran max`), ONE quiet line says so under the block, or under
+        // the line of a forced level: in the ink of the small print that says where a level is set, with no colour of its own and no hairline over it (a script knows it as `chat-effort-ran`).
+        if let Some(words) = &self.control.ran {
+            let said = div()
+                .id("chat-effort-ran")
+                .w_full()
+                .px(gpui_kit::px(8.0))
+                .py(px(S1))
+                .text_size(px(META))
+                .text_color(theme.text_dim)
+                .child(SharedString::from(words.clone()));
+            items.push(named(said, || "chat-effort-ran".to_string()).into_any_element());
+        }
         // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
         let panel = within(if self.block.is_some() { effort_card::CARD_W + 8.0 } else { PANEL }, room);
         if let Some(block) = &self.block {

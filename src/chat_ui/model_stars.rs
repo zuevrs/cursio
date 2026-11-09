@@ -232,6 +232,7 @@ mod tests {
             fast: None,
             context: None,
             forced: None,
+            ran: None,
         }
     }
 

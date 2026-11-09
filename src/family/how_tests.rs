@@ -21,6 +21,7 @@ fn footer(chip: &str, level: Option<&str>) -> Footer {
             fast: None,
             context: None,
             forced: None,
+            ran: None,
         }),
         mode: None,
         others: Vec::new(),
