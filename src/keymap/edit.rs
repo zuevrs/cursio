@@ -115,13 +115,13 @@ impl Token {
         }
     }
 
-    /// How the page draws it, where the prefix is not known: `⇧⌘P`, `Prefix C` for a chain, the modifier twice (`⌘⌘`) for a double tap, and the
+    /// How the page draws it, where the prefix is not known: `⇧⌘P`, `Prefix C` for a chain, the modifier twice (`⌘⌘`, and `Double Shift` on a PC) for a double tap, and the
     /// chords of a sequence one after another with a space between (`⌘K ⌘S`).
     pub fn glyphs(&self) -> String {
         match self {
             Token::Chord(chord) => chord.glyphs(),
             Token::Chain(chord) => format!("Prefix {}", chord.glyphs()),
-            Token::Double(tap) => format!("{0}{0}", tap.glyph()),
+            Token::Double(tap) => tap.twice(),
             Token::Sequence(chords) => chords.iter().map(Chord::glyphs).collect::<Vec<_>>().join(" "),
         }
     }
@@ -263,7 +263,7 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
     }
     // Only a press that holds Command, Control or Option is a shortcut of the window: a plain key, and Shift with it, belongs to the program in the pane.
     if !mods.cmd && !mods.ctrl && !mods.alt && !is_function_key(key) {
-        return Heard::Refused("Hold \u{2318}, \u{2303} or \u{2325} with the key: a plain key goes to the program in the pane");
+        return Heard::Refused(hold_words(super::windows::windows_keys()));
     }
     let chord = Chord::new(mods, key);
     let chord = layout.map_or_else(|| chord.clone(), |layout| layout.spelled(&chord));
@@ -271,6 +271,15 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
         return Heard::Refused("That key cannot be used for a shortcut");
     }
     Heard::Chord(chord)
+}
+
+/// What is said to a plain key that is pressed while the page listens for a shortcut: which keys to hold with it, as the system writes them. A Mac holds Command, Control
+/// or Option; a PC holds Control or Alt, for the Windows key is the system's own and never arrives as part of a shortcut of the window.
+fn hold_words(pc: bool) -> &'static str {
+    let keys = |mods: Mods| if pc { mods.pc_words() } else { mods.mac_glyphs() };
+    let (cmd, ctrl, alt) = (keys(Mods { cmd: true, ..Mods::NONE }), keys(Mods { ctrl: true, ..Mods::NONE }), keys(Mods { alt: true, ..Mods::NONE }));
+    let rest = "with the key: a plain key goes to the program in the pane";
+    super::live::kept(if pc { format!("Hold {ctrl} or {alt} {rest}") } else { format!("Hold {cmd}, {ctrl} or {alt} {rest}") })
 }
 
 /// What a chord costs the programs in a pane, in a sentence, when it is one that they use: Control with a letter is what a shell and an editor are

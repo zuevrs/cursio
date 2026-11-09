@@ -49,9 +49,20 @@ const PREFIX_ID: &str = "prefix";
 const PREFIX_WORDS: &str = "keyboard shortcuts prefix tmux chain chains leader second key two keys";
 const PREFIX_OFF: &str = "Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does";
 
-/// What a recording says under the row: the keys, or a modifier tapped twice. The glyphs are the Mac's own (command, option, control, shift).
-const RECORDING_NEW: &str = "Press the keys you want, or tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice. Esc leaves it as it is";
-const RECORDING_OVER: &str = "Press the keys you want, or tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice. Esc leaves it as it is, Backspace takes this key away";
+/// What a recording says under the row: the keys, or a modifier tapped twice, and with `over` that Backspace takes the key away. A modifier is named as the keys of the system say it
+/// (`Tap::glyph`: a Mac's four glyphs, and on a PC the words on its caps), and on a PC the Windows key is not among them: the system keeps it and a tap of it never reaches the page.
+fn recording_words(over: bool) -> String {
+    recording_words_as(crate::keymap::windows::windows_keys(), over)
+}
+
+/// `recording_words` for a window of a PC (`pc`) or not, so that one test says both.
+pub(super) fn recording_words_as(pc: bool, over: bool) -> String {
+    let named: Vec<String> = Tap::ALL.into_iter().filter(|tap| !(pc && *tap == Tap::Cmd)).map(|tap| tap.glyph_as(pc)).collect();
+    let Some((last, first)) = named.split_last() else { return String::new() };
+    let taps = format!("{} or {last}", first.join(", "));
+    let away = if over { ", Backspace takes this key away" } else { "" };
+    format!("Press the keys you want, or tap {taps} twice. Esc leaves it as it is{away}")
+}
 
 /// What a command says under its name when its keys cannot be changed here.
 const FIXED: &str = "Fixed: this key is not changed here";
@@ -150,8 +161,8 @@ impl SettingsView {
             return Some(match page.refused {
                 Some(why) => (SharedString::from(why), theme.danger),
                 None if recording.chain => (SharedString::from("Now the key that comes after the prefix. Esc leaves it as it is"), theme.text),
-                None if recording.at.is_some() => (SharedString::from(RECORDING_OVER), theme.text),
-                None => (SharedString::from(RECORDING_NEW), theme.text),
+                None if recording.at.is_some() => (SharedString::from(recording_words(true)), theme.text),
+                None => (SharedString::from(recording_words(false)), theme.text),
             });
         }
         if !row.rebindable {

@@ -10,6 +10,7 @@
 //! system to hand every key to Cursio, which is a permission (Accessibility or Input Monitoring) that Cursio does not ask for, so the global hotkeys
 //! (`[hotkey]`, `[quick_entry]`) stay chords and no double tap is global.
 
+use super::chord::Mods;
 use std::time::{Duration, Instant};
 
 /// How long apart the two taps may be. Short enough that two taps made for two reasons are never one, long enough for a hand that is not hurrying.
@@ -37,14 +38,35 @@ impl Tap {
         }
     }
 
-    /// How a Mac draws the key.
-    pub fn glyph(self) -> &'static str {
+    /// The modifier as the key map holds it.
+    fn mods(self) -> Mods {
         match self {
-            Tap::Cmd => "\u{2318}",
-            Tap::Alt => "\u{2325}",
-            Tap::Ctrl => "\u{2303}",
-            Tap::Shift => "\u{21e7}",
+            Tap::Cmd => Mods { cmd: true, ..Mods::NONE },
+            Tap::Alt => Mods { alt: true, ..Mods::NONE },
+            Tap::Ctrl => Mods { ctrl: true, ..Mods::NONE },
+            Tap::Shift => Mods { shift: true, ..Mods::NONE },
         }
+    }
+
+    /// How the key is drawn on the keys of the system the window runs on: a Mac's glyph, and on a PC the word on its cap (`Mods::glyphs`).
+    pub fn glyph(self) -> String {
+        self.glyph_as(super::windows::windows_keys())
+    }
+
+    /// `glyph` for a window of a PC (`pc`) or not, so that one test says both.
+    pub fn glyph_as(self, pc: bool) -> String {
+        if pc { self.mods().pc_words() } else { self.mods().mac_glyphs() }
+    }
+
+    /// A double tap of the key as a person reads it: the glyph twice on a Mac (`⌘⌘`), and `Double Shift` on a PC, where two words that run together would read as one.
+    pub fn twice(self) -> String {
+        self.twice_as(super::windows::windows_keys())
+    }
+
+    /// `twice` for a window of a PC (`pc`) or not, so that one test says both.
+    pub fn twice_as(self, pc: bool) -> String {
+        let key = self.glyph_as(pc);
+        if pc { format!("Double {key}") } else { format!("{key}{key}") }
     }
 
     /// The key that the window is told when the modifier is let go alone.

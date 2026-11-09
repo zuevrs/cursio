@@ -73,7 +73,7 @@ pub fn layout() -> Option<Rc<Layout>> {
 
 /// Text that lives as long as the program: a hint is `&'static str` in the palette and in the menus, and the words of the keys that a person
 /// gives are few, so each distinct text is kept once.
-fn kept(text: String) -> &'static str {
+pub(crate) fn kept(text: String) -> &'static str {
     static POOL: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
     let mut pool = POOL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let pool = pool.get_or_insert_with(HashSet::new);
@@ -124,7 +124,12 @@ pub fn shown(id: &str) -> &'static str {
 /// is not always the chord that the table shows first): on a Mac and on Linux those words as they were, and on a PC the keys that the window binds for the
 /// command, in a PC's words, or none for a command that has no key there.
 pub fn keys_or(id: &str, mac: &'static str) -> Option<&'static str> {
-    if windows_keys() { hint(id) } else { Some(mac) }
+    keys_or_as(windows_keys(), id, mac)
+}
+
+/// `keys_or` for a window of a PC (`pc`) or not, so that one test says both.
+pub fn keys_or_as(pc: bool, id: &str, mac: &'static str) -> Option<&'static str> {
+    if pc { hint_as(true, id).map(kept) } else { Some(mac) }
 }
 
 /// `keys_or` for the keys of a tooltip, which `widgets::tip` takes as an owned text.
