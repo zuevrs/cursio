@@ -394,7 +394,7 @@ fn the_linux_job_also_checks_the_linux_target_on_our_mac() {
 }
 
 #[test]
-fn the_macos_job_runs_on_every_push_and_pull_request_when_the_switch_is_set() {
+fn the_macos_job_runs_in_every_run_when_the_switch_is_set() {
     let ci = read(".github/workflows/ci.yml");
     let all = jobs(&ci);
     let condition = the_job(&all, "macos").key("if").expect("the macos job has an `if:`");
@@ -402,8 +402,23 @@ fn the_macos_job_runs_on_every_push_and_pull_request_when_the_switch_is_set() {
     for old in ["workflow_dispatch", "schedule", "refs/tags/v"] {
         assert!(condition.contains(old), "with no variable it still runs for `{old}` as before: {condition}");
     }
+    // The NEW fact (fix309): a push to main starts no run by itself. A run takes one to two hours on the one runner and a landing comes about every
+    // hour, so a run for each landing never gave a tip its verdict; a run of main is begun through workflow_dispatch once the tip has been quiet for
+    // 45 minutes. This pin used to ask only for a `push` and a `pull_request` (the `push` then had `branches: [main]`); it now says what is left:
+    // the `push` is a version tag and nothing else, and the dispatch, the pull request and the weekly cron are what else begin a run.
     let on = events(".github/workflows/ci.yml", &ci);
-    assert!(on.iter().any(|event| event == "push") && on.iter().any(|event| event == "pull_request"), "ci.yml starts on a push and on a pull request: {on:?}");
+    for event in ["push", "pull_request", "workflow_dispatch", "schedule"] {
+        assert!(on.iter().any(|name| name == event), "ci.yml starts on `{event}`: {on:?}");
+    }
+    let push: Vec<String> = ci
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .skip_while(|line| line.trim_end() != "  push:")
+        .skip(1)
+        .take_while(|line| indent(line) > 2)
+        .map(|line| line.trim().to_string())
+        .collect();
+    assert_eq!(push, [r#"tags: ["v*"]"#], "the `push` of ci.yml is a version tag alone: a branch under it makes every landing on main start a run again");
 }
 
 /// The scripts of `release/runner/`, by name.
