@@ -11,6 +11,7 @@
 //! reads `ChatView::send_describe`.
 
 use super::*;
+use crate::keymap::live::chord_or;
 
 /// What a press of a send key does with the words that are written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,9 +126,19 @@ pub(super) const TURN_END_ONLY: &str = "This agent takes it only when its turn e
 /// For an agent that takes words into a turn and not files (Codex, omp).
 pub(super) const FILES_WAIT: &str = "Files wait for the turn to end";
 
-const RETURN: &str = "\u{21a9}";
-const COMMAND_RETURN: &str = "\u{2318}\u{21a9}";
-const SHIFT_RETURN: &str = "\u{21e7}\u{21a9}";
+/// The keys of the tip, as the system says them: a Mac's glyphs, and on a PC the chord that the field takes there (`keymap::live::chord_or`). The field reads Return, Command and
+/// Return (the library's secondary key: Control on a PC) and Shift and Return.
+pub(super) fn return_key() -> &'static str {
+    chord_or("\u{21a9}", "enter")
+}
+
+fn command_return() -> &'static str {
+    chord_or("\u{2318}\u{21a9}", "ctrl-enter")
+}
+
+pub(super) fn shift_return() -> &'static str {
+    chord_or("\u{21e7}\u{21a9}", "shift-enter")
+}
 
 /// What the tip of the button says: a row for each key, the first the key that the button itself is, and the line under them where there is one.
 pub(super) struct Tip {
@@ -138,11 +149,11 @@ pub(super) struct Tip {
 /// The tip of the button for these facts. With no turn at work it is what it has always been (`Send` on Return, `New line` on Shift and Return).
 pub(super) fn tip(facts: SendFacts) -> Tip {
     let ways = ways(facts);
-    let mut rows = vec![(ways.plain.word(), Some(RETURN.to_string()))];
+    let mut rows = vec![(ways.plain.word(), Some(return_key().to_string()))];
     if ways.plain != SendAs::Send {
-        rows.push((ways.command.word(), Some(COMMAND_RETURN.to_string())));
+        rows.push((ways.command.word(), Some(command_return().to_string())));
     }
-    rows.push(("New line", Some(SHIFT_RETURN.to_string())));
+    rows.push(("New line", Some(shift_return().to_string())));
     Tip { rows, hint: why_it_waits(facts) }
 }
 

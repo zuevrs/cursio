@@ -77,5 +77,5 @@ fn with_no_question_option_h_is_not_taken_and_the_words_are_the_cards(cx: &mut T
         assert!(!view.read(cx).ask.draft.shut, "and nothing was shut");
     })
     .unwrap();
-    assert_eq!((ask_card::HIDE, ask_card::SHOW, ask_card::SHUT_KEY), ("Hide", "Show", "\u{2325}H"), "the words of the control and its key, as the tooltips say them");
+    assert_eq!((ask_card::HIDE, ask_card::SHOW, ask_card::shut_key()), ("Hide", "Show", "\u{2325}H"), "the words of the control and its key, as the tooltips say them");
 }

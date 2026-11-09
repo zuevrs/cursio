@@ -36,8 +36,11 @@ const ROW_MORE: f32 = 40.0;
 
 /// What a choice of the row `Terminal` is told as (`PickAgent`): not the id of an agent, and no agent of the catalogue has it.
 pub(crate) const TERMINAL: &str = "terminal";
-/// The key that the row `Terminal` says: New Terminal (a hint, as the menu of the plus has it; the window's own key does the work).
-const TERMINAL_KEYS: &str = "\u{2325}\u{2318}T";
+/// The key that the row `Terminal` says: New Terminal (a hint, as the menu of the plus has it; the window's own key does the work), as the key map says it: a Mac's as it always was,
+/// a PC's as the window binds it there, and nothing where a person took it away.
+fn terminal_keys() -> Option<&'static str> {
+    crate::keymap::live::keys_or("new-terminal", "\u{2325}\u{2318}T")
+}
 /// The second line of the row `Terminal`.
 pub(crate) const TERMINAL_NOTE: &str = "a plain shell, no agent";
 /// What the list says where no agent is here at all (and `Add an agent…` is the line under it).
@@ -256,7 +259,7 @@ fn terminal_row(theme: Theme, inner: f32) -> AnyElement {
             .gap(px(design::SM))
             .child(crate::mark::tile(20.0, shell.tint, shell.face, None, theme, "agent-list-terminal-mark"))
             .child(words)
-            .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(TERMINAL_KEYS)),
+            .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).children(terminal_keys())),
         || "chat-agent-terminal".to_string(),
     )
     .into_any_element()
@@ -270,7 +273,8 @@ pub(crate) fn foot_words(level: HandoffMode) -> String {
         HandoffMode::SummaryAndDiff => "Carries a summary and the changes.",
         HandoffMode::PlanOnly => "Carries the plan and the to-dos.",
     };
-    format!("{carries} Hold \u{2325} for a new tab.")
+    let option = crate::keymap::chord::Mods { alt: true, ..crate::keymap::chord::Mods::NONE };
+    format!("{carries} Hold {} for a new tab.", option.glyphs())
 }
 
 /// The items of the list on `menu`: the head, the row `Terminal` for an empty Thread, the agents that are here (or the words that say that none is), the last line
