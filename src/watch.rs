@@ -127,7 +127,19 @@ pub fn relevant(root: &Path, git: &Path, path: &Path, ignore: &Gitignore) -> boo
     if inside.components().any(|part| NEVER.iter().any(|name| part.as_os_str() == *name)) {
         return false;
     }
-    !ignore.matched_path_or_any_parents(inside, path.is_dir()).is_ignore()
+    // The path itself, as a folder would be told: a line of the ignore file that ends in a slash is for folders only, so whether the path is one matters
+    // when that is the line that decided, and the system is asked then and not before. It was asked for every path, and a build tells tens of thousands
+    // in a burst: on Windows that question cost more than all the rest of what is done with a path.
+    let own = ignore.matched(inside, true);
+    let own = match own.inner() {
+        Some(line) if line.is_only_dir() && !path.is_dir() => ignore.matched(inside, false),
+        _ => own,
+    };
+    if !own.is_none() {
+        return !own.is_ignore();
+    }
+    // Nothing of its own: the folders above it say, and they are folders whatever the path is.
+    !inside.parent().is_some_and(|above| ignore.matched_path_or_any_parents(above, true).is_ignore())
 }
 
 /// Whether this kind of event can change what is shown: a file read is not heard on every system, and the labels that
@@ -496,6 +508,29 @@ mod tests {
         ] {
             assert!(!matters_to(&root, path), "{path} is not news");
         }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_line_that_ends_in_a_slash_leaves_out_a_folder_that_has_the_name_and_not_a_file_or_what_is_gone() {
+        let root = project("folders-only");
+        fs::create_dir_all(root.join("build")).unwrap();
+        fs::create_dir_all(root.join("src/build")).unwrap();
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/build"), "a file").unwrap();
+        // `build/` is for folders: the two that are folders are left out, with what is in them, and a file with that name is not, nor is a path that is not
+        // there (what was taken away is told as the file that it cannot be known not to be).
+        for path in ["build", "src/build", "build/a.o", "src/build/deep/a.o"] {
+            assert!(!matters_to(&root, path), "{path} is left out");
+        }
+        for path in ["docs/build", "docs/gone/build", "gone/build"] {
+            assert!(matters_to(&root, path), "{path} is news");
+        }
+        // A line with no slash is for both, and a folder that a later line takes back is not left out.
+        fs::write(root.join(".gitignore"), "build\n!src/build/\n").unwrap();
+        assert!(!matters_to(&root, "docs/build"));
+        assert!(!matters_to(&root, "build"));
+        assert!(matters_to(&root, "src/build"));
         let _ = fs::remove_dir_all(&root);
     }
 

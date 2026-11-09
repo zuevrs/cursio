@@ -24,7 +24,7 @@
 use crate::graphemes;
 use crate::sessions::{Past, Product};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead as _, Read as _};
 use std::path::{Path, PathBuf};
@@ -598,13 +598,24 @@ impl Index {
         found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let mut hits = Vec::new();
         let mut more = 0;
+        // The folders that were found not to be there. A file in one of them is gone, and the system is asked about the folder once and not about every
+        // file in it: when a whole folder of Threads has been taken away, that was a question for each Thread that says the words, and on Windows a
+        // question about a path that is not there costs a few times what it does on a Mac.
+        let mut folders_gone: HashSet<&Path> = HashSet::new();
         for (_, at, place) in found {
             if hits.len() >= most {
                 more += 1;
                 continue;
             }
             let record = &self.records[at];
+            let folder = record.file.parent().filter(|folder| !folder.as_os_str().is_empty());
+            if folder.is_some_and(|folder| folders_gone.contains(folder)) {
+                continue;
+            }
             if !std::fs::metadata(&record.file).is_ok_and(|meta| meta.is_file()) {
+                if let Some(folder) = folder.filter(|folder| !folder.exists()) {
+                    folders_gone.insert(folder);
+                }
                 continue;
             }
             let base = self.starts[at] as usize;

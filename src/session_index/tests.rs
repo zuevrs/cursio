@@ -463,6 +463,42 @@ fn a_thread_that_was_deleted_after_it_was_indexed_is_dropped_quietly() {
 }
 
 #[test]
+fn threads_whose_whole_folder_was_taken_away_are_dropped_as_the_ones_whose_file_was_and_the_others_stay() {
+    let dir = folder("folder-gone");
+    let files = [("keep", "kept/keep.jsonl", 200u64), ("a", "days/one/a.jsonl", 300), ("b", "days/one/b.jsonl", 310), ("c", "days/two/c.jsonl", 320), ("d", "days/one/d.jsonl", 330)];
+    for (_, file, _) in files {
+        write_lines(&dir.join(file), &[json!({"type": "user", "message": {"content": "the lockfile words"}})]);
+    }
+    let sources: Vec<Source> = files
+        .iter()
+        .map(|(id, file, at)| Source {
+            product: Product::Claude,
+            id: id.to_string(),
+            cwd: "/w".into(),
+            title: format!("Title {id}"),
+            at: UNIX_EPOCH + Duration::from_secs(*at),
+            file: dir.join(file),
+        })
+        .collect();
+    let path = dir.join("index").join(FILE);
+    let Refreshed::New(index) = refresh(&path, &sources, 1 << 20, None) else { panic!("not new") };
+    assert_eq!(index.search(&words("lockfile"), 8).hits.len(), 5);
+    // A folder that holds three of them is taken away, and one file of the folder that is left.
+    std::fs::remove_dir_all(dir.join("days/one")).unwrap();
+    std::fs::remove_file(dir.join("days/two/c.jsonl")).unwrap();
+    let found = index.search(&words("lockfile"), 8);
+    assert_eq!(found.hits.iter().map(|hit| hit.id.as_str()).collect::<Vec<_>>(), vec!["keep"]);
+    assert_eq!(found.more, 0);
+    // A folder that was found missing is not remembered from one search to the next: when it is back, what is written in it is found again (and what
+    // is not written in it is still gone).
+    write_lines(&dir.join("days/one/a.jsonl"), &[json!({"type": "user", "message": {"content": "the lockfile words"}})]);
+    let mut again: Vec<String> = index.search(&words("lockfile"), 8).hits.into_iter().map(|hit| hit.id).collect();
+    again.sort();
+    assert_eq!(again, ["a", "keep"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn what_is_found_is_shown_as_a_sentence_with_the_words_marked() {
     let index = Index::build(vec![record(
         "s",

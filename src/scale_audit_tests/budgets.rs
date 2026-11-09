@@ -150,17 +150,6 @@ fn group_of(row: &str) -> usize {
     }
 }
 
-/// The row that Windows does not hold to its bound and reads by hand there (`the_row_of_the_burst_of_the_watch_is_read_by_hand_on_windows`): at its largest
-/// size it costs 1.75 s of CPU on Windows where the table says 0.3 s, and what it does is ask the system a question for each of its 320,000 paths
-/// (`watch::relevant` asks whether the path is a folder). The yardstick of compute reads the speed of the processor, which says nothing of how long the system
-/// takes to answer. Every other system holds the row to its bound with the rest of its group.
-const BURST_OF_THE_WATCH: &str = "files/watch_burst";
-
-/// Whether the system that runs the tests reads this row by hand, and so leaves it out of the test of its group.
-fn read_by_hand_here(row: &str) -> bool {
-    cfg!(windows) && row == BURST_OF_THE_WATCH
-}
-
 /// The rows that `keep` says, that need no window, one after the other: the lines are the table (`--nocapture`), and the test fails with all the rows
 /// that went over, and not with the first.
 fn the_rows_stay_within_their_budgets(keep: impl Fn(&str) -> bool) {
@@ -180,11 +169,10 @@ fn the_rows_stay_within_their_budgets(keep: impl Fn(&str) -> bool) {
     assert!(over.is_empty(), "{} row(s) over their budget:\n{}", over.len(), over.join("\n"));
 }
 
-/// The rows that need no window and are neither the index search nor a log's. This test and the three after it run every row of the table, each once (but
-/// for the one that `read_by_hand_here` leaves out).
+/// The rows that need no window and are neither the index search nor a log's. This test and the three after it run every row of the table, each once.
 #[test]
 fn the_rows_that_need_no_window_stay_within_their_budgets() {
-    the_rows_stay_within_their_budgets(|row| group_of(row) == 3 && !read_by_hand_here(row));
+    the_rows_stay_within_their_budgets(|row| group_of(row) == 3);
 }
 
 #[test]
@@ -197,18 +185,9 @@ fn the_rows_of_the_logs_of_the_terminal_stay_within_their_budgets() {
     the_rows_stay_within_their_budgets(|row| group_of(row) == 2);
 }
 
-#[cfg_attr(windows, ignore = "by-hand measure: the search costs 209 ms of CPU at its largest size on Windows against a bound of 130 ms, and why has not been looked into; by name, `--ignored --nocapture`")]
 #[test]
 fn the_row_of_the_search_of_the_index_of_the_sessions_stays_within_its_budget() {
     the_rows_stay_within_their_budgets(|row| group_of(row) == 0);
-}
-
-/// The row that Windows reads by hand (`BURST_OF_THE_WATCH`): its line is printed, and the test fails when it is over its bound, which it is there today.
-#[cfg(windows)]
-#[test]
-#[ignore = "by-hand measure: the burst of the watch costs 1.75 s of CPU at its largest size on Windows against a bound of 0.6 s, for a question to the system for each of 320,000 paths; by name, `--ignored --nocapture`"]
-fn the_row_of_the_burst_of_the_watch_is_read_by_hand_on_windows() {
-    the_rows_stay_within_their_budgets(|row| row == BURST_OF_THE_WATCH);
 }
 
 /// The rows that read files, and no other (fix139 i5): what the proof of the yardstick of files runs on the slow cores, beside sixteen burners, in
