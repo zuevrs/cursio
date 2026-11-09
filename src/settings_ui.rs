@@ -1138,7 +1138,7 @@ impl SettingsView {
     /// The Terminal page, taken to the row of the Option key and lit for a moment as a search lights the row it found (the palette's `Change
     /// option key behavior`).
     pub fn show_option_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_row(Page::Terminal, "Option as Meta", window, cx);
+        self.show_row(Page::Terminal, crate::os_words::system_words("Option as Meta"), window, cx);
     }
 
     /// The Terminal page, taken to the row of the cursor's blink interval and lit (the palette's `Change cursor blink interval`).
@@ -3497,7 +3497,7 @@ impl SettingsView {
             ),
             self.row_mac_only(
                 mac_only::MacOnly::MenuBarClick,
-                note("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window"),
+                note(crate::os_words::system_words("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window")),
                 "menu bar icon click left right quick entry bar menu status item",
                 || {
                     self.segments(
@@ -3629,7 +3629,7 @@ impl SettingsView {
             // they always counted): it does not depend on the banners. Both rows are a Mac's alone (`mac_only`).
             self.row_mac_only(
                 mac_only::MacOnly::DockBadge,
-                dim("The number on the Dock icon, for the states ticked under Badge"),
+                dim(crate::os_words::system_words("The number on the Dock icon, for the states ticked under Badge")),
                 "badge dock icon count number red asks waiting not in front",
                 || self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx),
             ),
@@ -3818,7 +3818,7 @@ impl SettingsView {
             Page::Notifications => {
                 let mut entries = vec![
                     ("Banners", "All banners at once, while you are elsewhere".to_string(), "notifications alerts banner", None),
-                    ("Dock badge", "The number on the Dock icon, for the states ticked under Badge".to_string(), "badge dock icon count number red asks waiting not in front", None),
+                    ("Dock badge", crate::os_words::system_words("The number on the Dock icon, for the states ticked under Badge").to_string(), "badge dock icon count number red asks waiting not in front", None),
                     (
                         "Dock badge counts",
                         notify_grid::DOCK_COUNTS_DETAIL.to_string(),
@@ -3867,7 +3867,7 @@ impl SettingsView {
                     ),
                     (
                         "Click on the menu bar icon",
-                        "Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window".to_string(),
+                        crate::os_words::system_words("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window").to_string(),
                         "menu bar icon click left right quick entry bar menu status item",
                         None,
                     ),
@@ -3954,13 +3954,13 @@ impl SettingsView {
                 ),
                 (
                     "Let programs copy to the clipboard",
-                    "tmux and vim over ssh copy to this Mac, only while you are in their pane".to_string(),
+                    crate::os_words::system_words("tmux and vim over ssh copy to this Mac, only while you are in their pane").to_string(),
                     "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                     None,
                 ),
                 ("Links that open apps", trusted_links::APP_LINKS.0.to_string(), trusted_links::APP_LINKS.1, None),
                 ("Trusted links", String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
-                ("Option as Meta", terminal_page::OPTION_KEY.0.to_string(), terminal_page::OPTION_KEY.1, None),
+                (crate::os_words::system_words("Option as Meta"), terminal_page::OPTION_KEY.0.to_string(), terminal_page::OPTION_KEY.1, None),
                 (
                     "Secure Keyboard Entry",
                     "Other programs on this Mac cannot read what you type in Cursio".to_string(),
