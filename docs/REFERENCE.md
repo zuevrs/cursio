@@ -257,7 +257,7 @@ A Thread also keeps its title across the trip (`src/thread_titles.rs`, `thread-t
 
 ## The Board
 
-The overview of the agents (the button at the right of the top bar) has three forms: the Board, the Grid and the Timeline. The Board shows each tab that has an agent in it as a card. A card has one of four places: Needs you, Working, Review or Done. The window draws three lanes, because Review and Done share the last one, headed Done: the cards to review come first, each with an eye, and the cards that are done follow, each with a check. The bar says how many tabs need you and how many are to review. A tab of plain shells has no card.
+The overview of the agents (the button at the right of the top bar) has two forms: the Board and the Grid. The Grid is a live miniature of every tab, as a browser's Show All Tabs is; the Board answers who needs you now, and shows each tab that has an agent in it as a card. A card has one of four places: Needs you, Working, Review or Done. The window draws three lanes, because Review and Done share the last one, headed Done: the cards to review come first, each with an eye, and the cards that are done follow, each with a check. The bar says how many tabs need you and how many are to review. A tab of plain shells has no card.
 
 The first line that fits puts a card in its place:
 
@@ -268,7 +268,7 @@ The first line that fits puts a card in its place:
 5. The pull request is merged or closed: Done.
 6. Otherwise the agents and the folder decide: Review when an agent in the tab finished a turn and the folder has files that are not committed, and Done when not. A draft pull request and a branch with no pull request are placed this way.
 
-The pull request is the one that the pill of the card shows. It is read only while the Board or the Timeline is open: every two minutes, every 15 seconds while its checks run, less often after a failure, and not at all while the window is hidden. A card whose pull request has not been read, or could not be, lies where its agents and its folder put it. While neither is open nothing is asked of GitHub for it, and the number on that button counts from the agents and the folders alone, so a pull request that only the Board has read is not in that number until the Board is open. A card that moves because of its pull request fades into its new lane where it stands, and is simply there when motion is reduced.
+The pull request is the one that the pill of the card shows. It is read only while the Board is open: every two minutes, every 15 seconds while its checks run, less often after a failure, and not at all while the window is hidden. A card whose pull request has not been read, or could not be, lies where its agents and its folder put it. While the Board is not open nothing is asked of GitHub for it, and the number on that button counts from the agents and the folders alone, so a pull request that only the Board has read is not in that number until the Board is open. A card that moves because of its pull request fades into its new lane where it stands, and is simply there when motion is reduced.
 
 ## What a program in a pane can say about itself
 

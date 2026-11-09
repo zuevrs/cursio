@@ -39,12 +39,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "tint: the button that jumps to the latest message is the accent, and its hover is the accent taken 14 per cent towards white",
     ),
     (
-        "src/workspace/overview/timeline.rs",
-        3,
-        "tint: the chips of what waits for you (the count, the pill that asks, its button) are tinted with the colour of waiting and their \
-         hover is that tint taken further",
-    ),
-    (
         "src/workspace/peek.rs",
         1,
         "tint: the send button of the diff view is the accent at 14 per cent when it can hand something on, and its hover is 26",
@@ -229,7 +223,7 @@ fn the_grep_reads_a_hover_colour_made_by_hand_and_not_the_one_place_nor_a_style_
     // The program is what comes before the unit tests; a function that is only for tests above them is the program.
     let file = "fn draw() {\n    .hover(mix(a, b, 0.1));\n}\n#[cfg(test)]\nfn only_for_tests() {\n    .hover(mix(a, b, 0.1));\n}\nfn after() {\n    .hover(mix(a, b, 0.1));\n}\n#[cfg(test)]\nmod tests {\n    fn t() { .hover(mix(a, b, 0.1)); }\n}\n";
     assert_eq!(program_lines(file).iter().filter(|line| by_hand(line)).count(), 3);
-    assert!(counted("src/chat_ui.rs") && counted("src/workspace/overview/timeline.rs"));
+    assert!(counted("src/chat_ui.rs") && counted("src/workspace/peek.rs"));
     for path in ["src/theme.rs", "src/theme/schemes.rs", "src/design.rs", "src/design/gallery.rs", "src/acp/tests.rs", "src/chat_ui/window_tests/menus_and_slash.rs", "src/words_test.rs", "src/hover_rules.rs"] {
         assert!(!counted(path), "{path}");
     }

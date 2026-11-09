@@ -1,5 +1,5 @@
-//! The Answer of a card of the Board and of a lane of the Timeline, and the Open of a card or a pill that asks, bring the thread up with the
-//! keyboard on the card that asks, so that Enter or Tab works at once (T2-7). A thread that is opened any other way keeps the keyboard in
+//! The Answer of a card of the Board, and the Open of a card that asks, bring the thread up with the keyboard on the card that asks, so
+//! that Enter or Tab works at once (T2-7). A thread that is opened any other way keeps the keyboard in
 //! its field. A real window of GPUI's test platform, tabs that are a shell and a thread whose program told what an agent tells.
 
 use super::*;
@@ -116,23 +116,6 @@ fn the_answer_of_a_card_of_the_board_puts_the_keyboard_on_the_card_and_enter_ans
 }
 
 #[gpui_kit::test]
-fn the_answer_of_a_lane_of_the_timeline_does_the_same_through_the_same_function(cx: &mut TestAppContext) {
-    let opened = window_with_thread(cx, 44, true);
-    opened
-        .1
-        .update(cx, |_, window, cx| {
-            opened.2.update(cx, |ws, cx| {
-                ws.open_overview_in(ViewMode::Timeline, window, cx);
-                ws.timeline_answer(44, window, cx);
-                assert_eq!(ws.active, 1);
-            });
-        })
-        .unwrap();
-    assert_eq!(place_of(cx, &opened, 44), ON_THE_CARD);
-    assert!(enter_allows(cx, &opened));
-}
-
-#[gpui_kit::test]
 fn the_open_of_a_card_that_asks_brings_the_thread_up_with_the_keyboard_on_the_card_too(cx: &mut TestAppContext) {
     let opened = window_with_thread(cx, 46, true);
     opened
@@ -146,23 +129,6 @@ fn the_open_of_a_card_that_asks_brings_the_thread_up_with_the_keyboard_on_the_ca
         })
         .unwrap();
     assert_eq!(place_of(cx, &opened, 46), ON_THE_CARD, "Open on the card of the Board");
-    assert!(enter_allows(cx, &opened));
-}
-
-#[gpui_kit::test]
-fn the_open_of_a_pill_that_asks_does_the_same(cx: &mut TestAppContext) {
-    let opened = window_with_thread(cx, 48, true);
-    opened
-        .1
-        .update(cx, |_, window, cx| {
-            opened.2.update(cx, |ws, cx| {
-                ws.open_overview_in(ViewMode::Timeline, window, cx);
-                ws.timeline_open(48, window, cx);
-                assert_eq!(ws.active, 1);
-            });
-        })
-        .unwrap();
-    assert_eq!(place_of(cx, &opened, 48), ON_THE_CARD, "Open on a pill of the Timeline");
     assert!(enter_allows(cx, &opened));
 }
 

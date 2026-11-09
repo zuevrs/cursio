@@ -268,14 +268,6 @@ const ROWS: &[Row] = &[
         reason: "`inbox.moving` is false when the cards stand and at the first opening, which draws every card whole; the Grid at rest asks nothing",
     },
     Row {
-        file: "src/workspace/overview/timeline.rs",
-        calls: 1,
-        what: "the Timeline's state blend, chip fade or card's arrival",
-        when: When::Moving,
-        rate: Rate::Refresh,
-        reason: "a canvas that asks is only drawn while `moving` is true (and not where motion is not wanted); at rest it is not in the page",
-    },
-    Row {
         file: "src/workspace/pane_fade.rs",
         calls: 1,
         what: "a pane that is not in front fades, or comes back, when the keyboard moves (about 0.2 s)",

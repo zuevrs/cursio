@@ -1,7 +1,7 @@
-//! One word for an agent that has finished (S3-6 of the third audit; the owner chose `Done` with the age after it, 2026-10-20): the lane
-//! chip of the Timeline said `Idle`, the Sessions list said `Done` and a card of the Board said `finished just now`. Now the three say `Done`,
-//! the Board with how long ago, and `Idle` stays the word of an agent that has said nothing, with no turn behind it. The windows are of GPUI's
-//! test platform with plain panes that say how they stand (no program starts).
+//! One word for an agent that has finished (S3-6 of the third audit; the owner chose `Done` with the age after it, 2026-10-20): the Sessions
+//! list said `Done` and a card of the Board said `finished just now`. Now both say `Done`, the Board with how long ago, and `Idle` stays the
+//! word of an agent that has said nothing, with no turn behind it. The windows are of GPUI's test platform with plain panes that say how
+//! they stand (no program starts).
 
 use super::names_tests::{Opened, attach_tab, open, pane_info, quiet_workspace, status_of};
 use super::*;
@@ -38,18 +38,6 @@ fn foot_of(dump: &str, ix: usize) -> String {
     dump.lines().skip(at + 1).take_while(|line| line.starts_with("      ")).find_map(|line| line.trim().strip_prefix("foot: ")).unwrap_or_else(|| panic!("no foot for card {ix} in:\n{dump}")).to_string()
 }
 
-/// `(name, chip)` of each lane of the Timeline as its label says them.
-fn lane_chips(dump: &str) -> Vec<(String, String)> {
-    dump.lines()
-        .filter_map(|line| line.strip_prefix("timeline label "))
-        .filter_map(|rest| rest.split_once(": ").map(|(_, words)| words))
-        .map(|words| {
-            let mut parts = words.split(" | ");
-            (parts.next().unwrap_or_default().to_string(), parts.next().unwrap_or_default().to_string())
-        })
-        .collect()
-}
-
 #[gpui_kit::test]
 fn a_card_of_the_board_says_done_and_not_finished_for_an_agent_that_ended_well(cx: &mut TestAppContext) {
     let opened = three_states(cx);
@@ -71,23 +59,14 @@ fn an_agent_that_has_said_nothing_is_idle_on_the_board_and_has_no_check(cx: &mut
 }
 
 #[gpui_kit::test]
-fn the_timeline_chip_the_sessions_word_and_the_board_foot_are_one_word_for_the_state(cx: &mut TestAppContext) {
+fn the_sessions_word_and_the_board_foot_are_one_word_for_the_state(cx: &mut TestAppContext) {
     let opened = three_states(cx);
-    let chips = {
-        let dump = described(cx, &opened, ViewMode::Timeline);
-        lane_chips(&dump)
-    };
-    let chip = |name: &str| chips.iter().find(|(lane, _)| lane == name).map(|(_, chip)| chip.clone()).unwrap_or_else(|| panic!("no lane {name} in {chips:?}"));
-    assert_eq!(chip("builder"), "Done", "a lane that ended its turn well was `Idle`");
-    assert_eq!(chip("quiet"), "Idle", "a lane that has said nothing keeps the word that it has no turn behind it");
-    assert_eq!(chip("busy"), "-", "a lane at work has no chip");
-    // The word of the same agent in the Sessions list and on the card of the Board is the chip's.
     let board = described(cx, &opened, ViewMode::Board);
     opened.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let word_of = |pane: PaneId| agents.iter().find(|agent| agent.key == (ws.machine.clone(), pane)).map(|agent| agent.word()).expect("an agent");
-        assert_eq!(word_of(1), chip("builder"));
-        assert_eq!(word_of(2), chip("quiet"));
+        assert_eq!(word_of(1), "Done", "an agent that ended its turn well was `Idle`");
+        assert_eq!(word_of(2), "Idle", "an agent that has said nothing keeps the word that it has no turn behind it");
         assert!(foot_of(&board, 0).contains(word_of(1)), "the foot of the same agent says {}: {board}", word_of(1));
         assert!(foot_of(&board, 1).contains(word_of(2)), "the foot of the same agent says {}: {board}", word_of(2));
     });

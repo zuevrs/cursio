@@ -1,5 +1,5 @@
 //! "No control of the window is under 24 points" (S2-7 of the audit of 2026-10-19): in each panel state of the window (the panes, Sessions,
-//! Files, Changes, the Grid, the Board, the Timeline, a Thread) every control that the window names for the scripts is at least
+//! Files, Changes, the Grid, the Board, a Thread) every control that the window names for the scripts is at least
 //! `controls::HIT` points wide and high, in the box that the pointer finds it in, or stands on the list of what is not pressed with the
 //! pointer (or is not this round's to mend), with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be
 //! smaller than that. The Settings window has its own walk (`settings_ui::window_tests::agents`), and a Thread's own boxes are walked
@@ -19,9 +19,7 @@ use gpui_kit::TestAppContext;
 const NOT_PRESSED: &[(&str, &str)] = &[
     // Another worker's: found by this walk, mended where the control is drawn (`fix2_board_names` owns the Board, the Grid and the Manager's rows).
     ("overview-close-*", "fix2_board_names: the x on a Grid card is 18 x 18 and closes a tab (overview.rs)"),
-    ("timeline-needs*", "fix2_board_names: the chips of the Timeline that say a lane needs you, 89 x 23 and 66 x 20 (timeline.rs)"),
     ("board-answer*", "fix2_board_names: the Answer button of a Board card is 51 x 18 (board.rs)"),
-    ("timeline-answer-*", "fix2_board_names: the inline Answer button of a Timeline pill (timeline.rs)"),
     ("session-family-toggle-*", "fix2_board_names: the fold line under a Manager in Sessions is 188 x 13 (card/family_rows.rs)"),
     // Words and pictures that are shown, not pressed.
     ("overview-word-*", "the heading of a column of the Board: words"),
@@ -38,9 +36,6 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("peek-title-*", "the file and the folders before it in the head of a change (`name_and_rest`, b42): words"),
     ("preview-title-*", "the file and the folders before it in the head of a file (`name_and_rest`, b42): words"),
     ("change-name-*", "the name of a changed file in the Changes list, named so that the window test of the file icons can hold it whole (`file_icons_window_tests.rs`): words, and the row (`change-N`) takes the press"),
-    ("timeline-window", "`Last 40m` in the Timeline's head: plain text, a click on it does nothing (it says so where it is drawn)"),
-    ("timeline-name-*", "the name of a lane of the Timeline: plain text with no hand and no fill (a lane has nothing to open; a pill of it goes to its tab)"),
-    ("timeline-line-*", "the second line of a lane's label (what the lane is at): plain words as the name above it; its tooltip holds what the cut took off (`fix3_timeline_cuts`), and nothing is pressed"),
     ("overview-hint", "the line over the trays (what waits for you): words that are drawn whole in the room the New task button and the switch leave, in the first of two forms that fits, and never pressed (`fix3_timeline_cuts2`)"),
     ("state-*", "the title of an empty or loading block of a panel: words"),
     ("session-title-*", "the title of a session in the list of Sessions: words, which the row takes the press for"),
@@ -164,7 +159,7 @@ fn no_control_of_the_window_is_under_24_points_in_any_panel_state(cx: &mut TestA
         look(window, cx, "Changes", &["ship-stage-all"], &mut misses);
 
         // The overview in each of its views, over the panes.
-        for (mode, state) in [(ViewMode::Grid, "the Grid"), (ViewMode::Board, "the Board"), (ViewMode::Timeline, "the Timeline")] {
+        for (mode, state) in [(ViewMode::Grid, "the Grid"), (ViewMode::Board, "the Board")] {
             view.update(cx, |ws, cx| {
                 ws.open_overview_in(mode, window, cx);
             });

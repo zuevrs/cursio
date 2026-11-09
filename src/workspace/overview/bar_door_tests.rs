@@ -81,7 +81,7 @@ fn the_first_press_opens_the_board_and_the_second_puts_it_away(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn the_press_after_the_grid_was_chosen_opens_the_grid_and_after_the_timeline_the_timeline(cx: &mut TestAppContext) {
+fn the_press_after_the_grid_was_chosen_opens_the_grid_and_after_the_board_the_board(cx: &mut TestAppContext) {
     let opened = window_of_two(cx);
     press_the_door(cx, &opened);
     choose(cx, &opened, "overview-grid");
@@ -90,10 +90,6 @@ fn the_press_after_the_grid_was_chosen_opens_the_grid_and_after_the_timeline_the
     assert_eq!(seen(cx, &opened), is(None, ViewMode::Grid), "a press with the Grid open puts the overview away: from any form, not only the Board");
     press_the_door(cx, &opened);
     assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the press after it opens the Grid and not the Board");
-    choose(cx, &opened, "overview-timeline");
-    press_the_door(cx, &opened);
-    press_the_door(cx, &opened);
-    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Timeline), ViewMode::Timeline), "then the Timeline");
     choose(cx, &opened, "overview-board");
     press_the_door(cx, &opened);
     press_the_door(cx, &opened);
@@ -105,7 +101,7 @@ fn the_glyph_is_lit_while_the_overview_is_open_in_any_form_and_not_when_it_is_sh
     let opened = window_of_two(cx);
     assert!(!seen(cx, &opened).lit, "shut: not lit");
     press_the_door(cx, &opened);
-    for form in ["overview-timeline", "overview-grid", "overview-board"] {
+    for form in ["overview-grid", "overview-board"] {
         choose(cx, &opened, form);
         assert!(seen(cx, &opened).lit, "{form}: the glyph is lit");
     }
@@ -118,10 +114,12 @@ fn the_grid_is_still_one_of_the_forms_of_the_head_and_keeps_its_key_and_its_pale
     let opened = window_of_two(cx);
     press_the_door(cx, &opened);
     let head = popover_kit::drawn(cx, opened.1, "overview-");
-    for form in ["overview-board", "overview-grid", "overview-timeline"] {
+    for form in ["overview-board", "overview-grid"] {
         assert!(head.iter().any(|name| name == form), "{form} is one of the forms of the head: {head:?}");
     }
-    assert!(!head.iter().any(|name| name == "overview-list"), "the List is no form of the head: {head:?}");
+    for gone in ["overview-list", "overview-timeline"] {
+        assert!(!head.iter().any(|name| name == gone), "{gone} is no form of the head: {head:?}");
+    }
     choose(cx, &opened, "overview-grid");
     assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the Grid is chosen in the head as it was");
     // What went with the stack icon is the button; the key and the palette line stay where they were.
@@ -145,12 +143,11 @@ fn the_key_of_show_all_tabs_goes_to_the_grid_from_the_board_and_puts_it_away_fro
 }
 
 #[gpui_kit::test]
-fn the_key_opens_the_grid_from_a_shut_overview_whatever_form_the_door_would_open(cx: &mut TestAppContext) {
+fn the_key_opens_the_grid_from_a_shut_overview_and_not_the_form_the_door_would_open(cx: &mut TestAppContext) {
     let opened = window_of_two(cx);
     press_the_door(cx, &opened);
-    choose(cx, &opened, "overview-timeline");
     press_the_door(cx, &opened);
-    assert_eq!(seen(cx, &opened), is(None, ViewMode::Timeline), "shut, and the Timeline is what the door would open");
+    assert_eq!(seen(cx, &opened), is(None, ViewMode::Board), "shut, and the Board is what the door would open");
     show_all_tabs(cx, &opened);
-    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the key opens the Grid, and not the Timeline");
+    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the key opens the Grid, and not the Board");
 }

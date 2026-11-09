@@ -36,7 +36,7 @@ For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi and OpenCode, `cursio
   <img alt="Show All Tabs in Cursio: a card with a live miniature for each tab. The card of claude says Working, the card of codex says Needs you and the card of gemini says Failed." src="img/all-tabs-light.png">
 </picture>
 
-Show All Tabs (⇧⌘\\) puts every tab on one screen as a live miniature, and has three views: Board, Grid and Timeline. ⌘J goes to the next pane that needs you. While you are somewhere else, Cursio speaks up through the system when something happens: the window is behind another app, or hidden, and a dot on the tab of a pane that wants a look says it in the window. While the window is not in front, the number on the Dock icon is how many agents ask for you.
+Show All Tabs (⇧⌘\\) puts every tab on one screen as a live miniature, and has two views: Board and Grid. ⌘J goes to the next pane that needs you. While you are somewhere else, Cursio speaks up through the system when something happens: the window is behind another app, or hidden, and a dot on the tab of a pane that wants a look says it in the window. While the window is not in front, the number on the Dock icon is how many agents ask for you.
 
 The rail is a slim pill of glass at the edge of the screen with a circle for every coding agent that runs in Cursio. It is there while agents run and Cursio's window is not in front. A ring says how an agent is: turning is working, breathing is that it needs you, still is done or failed. A click opens a card with what the agent was asked, what it said, its screen, the choices it offers and a field to answer it without going to the window.
 

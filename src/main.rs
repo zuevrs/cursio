@@ -392,7 +392,6 @@ mod services;
 mod macos;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod statusbar;
-mod timeline;
 mod loadmeter;
 mod update_version;
 mod update_check;
