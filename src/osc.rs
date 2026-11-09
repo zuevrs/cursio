@@ -605,8 +605,13 @@ fn file_path_for(uri: &[u8], this: &str) -> Option<String> {
         }
     }
     let decoded = String::from_utf8(out).ok()?;
-    // On Windows the drive is the first part of the path of an address (`/C:/Users/me`), and the folder is the one that has the drive in front.
-    let decoded = if cfg!(windows) { crate::marks::drive_folder(&decoded).unwrap_or(decoded) } else { decoded };
+    // On Windows the drive is the first part of the path of an address (`/C:/Users/me`), and the folder is the one that has the drive in front. A shell of Unix
+    // there (Git Bash, WSL) says its drives its own way (`/c/Users/me`, `/mnt/c/Users/me`): the folder is the same one.
+    let decoded = if cfg!(windows) {
+        crate::marks::drive_folder(&decoded).or_else(|| crate::marks::unix_drive_folder(&decoded)).unwrap_or(decoded)
+    } else {
+        decoded
+    };
     (!decoded.is_empty() && !decoded.chars().any(char::is_control)).then_some(decoded)
 }
 
@@ -1683,6 +1688,23 @@ mod tests {
         // A path that is no drive is as the address says it, and one with a control character is none, on either.
         assert_eq!(file_path_for(b"file:///tmp/x", "mini").as_deref(), Some("/tmp/x"));
         assert_eq!(file_path_for(b"file:///C:/a%0ab", "mini"), None);
+    }
+
+    #[test]
+    fn the_folder_that_git_bash_and_wsl_say_is_the_folder_of_windows_on_windows_and_the_path_they_say_on_a_mac() {
+        // What the script of bash says (`$PWD` with what is not plain in `%XX`): MSYS has the drives under the root, WSL under `/mnt`.
+        let (git, wsl, space) = if cfg!(windows) {
+            (r"C:\Users\me\my proj", r"D:\work", r"C:\Users\me\a b")
+        } else {
+            ("/c/Users/me/my proj", "/mnt/d/work", "/c/Users/me/a b")
+        };
+        assert_eq!(file_path_for(b"file://DESK/c/Users/me/my%20proj", "desk").as_deref(), Some(git));
+        assert_eq!(file_path_for(b"file://desk/mnt/d/work", "desk").as_deref(), Some(wsl));
+        assert_eq!(taps(b"\x1b]7;file://localhost/c/Users/me/a%20b\x07"), vec![Tap::Cwd(space.into())]);
+        // A path of the distribution itself, one name alone and a path with a control character are as said, or none, on either.
+        assert_eq!(file_path_for(b"file://desk/home/me/proj", "desk").as_deref(), Some("/home/me/proj"));
+        assert_eq!(file_path_for(b"file://desk/c", "desk").as_deref(), Some("/c"));
+        assert_eq!(file_path_for(b"file://desk/c/a%0ab", "desk"), None);
     }
 
     #[test]
