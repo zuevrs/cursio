@@ -272,3 +272,34 @@ fn the_split_lines_split_the_pane_the_menu_is_of_and_the_head_menu_has_them_once
         assert_eq!((leaves[0], leaves[2]), (1, 2), "and it stands in the place of the pane, which the menu was of: {leaves:?}");
     });
 }
+
+#[gpui_kit::test]
+fn a_line_that_cannot_be_used_is_greyed_with_its_tip_on_a_mac_and_left_out_of_the_menu_of_a_pc(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
+    name_an_editor(cx, handle, &view);
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        // Pane 4 is all its tab has: it cannot pop out, and a tab keeps one pane in its split.
+        let mac = ws.pane_facts_as(false, 4, PaneMenuKind::Screen, cx);
+        let float = mac.float.as_ref().expect("a Mac's menu has the line, greyed");
+        assert!(!float.enabled && float.why_not == Some("A tab keeps one pane in its split"), "{float:?}");
+        let pc = ws.pane_facts_as(true, 4, PaneMenuKind::Screen, cx);
+        assert!(pc.float.is_none(), "a PC's menu leaves out a line that cannot be used, and says no grey word of why");
+        for line in [&pc.float, &pc.scrollback, &pc.restart].into_iter().flatten() {
+            assert!(line.enabled, "{} is greyed in the menu of a PC", line.label);
+        }
+        // A pane that can pop out has the line in both.
+        for windows in [false, true] {
+            let float = ws.pane_facts_as(windows, 1, PaneMenuKind::Screen, cx).float.expect("a pane with company can pop out");
+            assert!(float.enabled, "windows {windows}: {float:?}");
+        }
+    });
+}
+
+#[test]
+fn the_rule_that_leaves_a_greyed_line_out_is_a_pc_s_alone_and_never_takes_a_line_that_can_be_used() {
+    let line = |enabled| super::menus::MenuLine { enabled, ..super::menus::MenuLine::new("Restart shell", "restart", "", super::menus::LineDo::Pane(PaneDo::Restart)) };
+    assert!(super::menus::drawn_as(false, &line(false)), "a Mac draws it greyed");
+    assert!(!super::menus::drawn_as(true, &line(false)), "a PC leaves it out");
+    assert!(super::menus::drawn_as(true, &line(true)) && super::menus::drawn_as(false, &line(true)), "a line that can be used is drawn on both");
+}

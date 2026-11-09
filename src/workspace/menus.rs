@@ -275,6 +275,13 @@ fn pictured(line: MenuLine) -> MenuLine {
     }
 }
 
+/// Whether a line of the menu of a pane is drawn, on a system that is Windows (`windows`) or is not. A Mac draws a line that cannot be used greyed and says why when it is rested on;
+/// a PC's menu leaves that line out, for its reason is a tip that waits for a pointer at rest, and a grey line that says no word on why only puzzles: the line comes back where it
+/// can be used. The one rule for every line that greys (Picture in picture, Open scrollback in editor, Restart shell), whatever the reason.
+pub(super) fn drawn_as(windows: bool, line: &MenuLine) -> bool {
+    line.enabled || !windows
+}
+
 /// A line of a menu of a pane, as the library draws it: a picture, the words, the keys that do the same, and for the line that opens a list
 /// a mark that it does. `aligned` says that some line of the menu has a picture: one that has none keeps the place empty. A line that cannot
 /// be used is greyed, takes no click, and says why when it is rested on.
@@ -319,6 +326,13 @@ impl Workspace {
 
     /// What is known of a pane where its menu is opened, as much of it as the menu `kind` has lines for.
     pub(super) fn pane_facts(&self, id: PaneId, kind: PaneMenuKind, cx: &gpui_kit::App) -> PaneFacts {
+        self.pane_facts_as(crate::caption::windows_window(), id, kind, cx)
+    }
+
+    /// `pane_facts` for a window of a PC (`windows`) or not, so that one test says both.
+    pub(super) fn pane_facts_as(&self, windows: bool, id: PaneId, kind: PaneMenuKind, cx: &gpui_kit::App) -> PaneFacts {
+        // A line that cannot be used is greyed on a Mac, with its reason in a tip; a PC's menu leaves it out (`drawn_as`).
+        let drawn = |line: Option<MenuLine>| line.filter(|line| drawn_as(windows, line));
         let shows_chat = self.panes.get(&id).is_some_and(Pane::shows_chat);
         let selected = self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).selection_text().is_some());
         let moves = self.move_lines(id, cx);
@@ -333,7 +347,7 @@ impl Workspace {
             selected,
             taker: selected.then(|| self.taker_for(id, cx)),
             zoom: moves.zoom,
-            float: moves.float,
+            float: drawn(moves.float),
             tabs: moves.tabs,
             break_out: moves.break_out,
             head: if kind == PaneMenuKind::Head {
@@ -382,9 +396,9 @@ impl Workspace {
             } else {
                 Vec::new()
             },
-            scrollback,
+            scrollback: drawn(scrollback),
             close: Some(close),
-            restart,
+            restart: drawn(restart),
         }
     }
 
