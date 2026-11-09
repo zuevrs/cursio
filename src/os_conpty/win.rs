@@ -246,6 +246,7 @@ fn open_console(cols: u16, rows: u16) -> io::Result<Raw> {
     let (in_read, in_write) = pipe()?;
     let (out_read, out_write) = pipe()?;
     let mut console: Handle = ptr::null_mut();
+    // No flags: what `os_conpty` says of the others (a resize quirk, the win32 input mode, passthrough) is what is known of them, and `resize_grid` counts on a resize that repaints from the top.
     // SAFETY: the two handles are open for the call, and the console keeps copies of its own; `console` is an out-pointer.
     let made = unsafe { (api.create)(Coord { x: cols, y: rows }, in_read.as_raw_handle(), out_write.as_raw_handle(), 0, &mut console) };
     if made < 0 {

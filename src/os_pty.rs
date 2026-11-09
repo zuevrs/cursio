@@ -60,7 +60,7 @@ const TOP: char = '\u{10FFFF}';
 ///
 /// A console that is resized paints its whole screen again from the first row (`ESC [ H`, then every row of it, each cleared to its end), and a
 /// console has no history: it paints the rows it had, from the top, and empty ones below when it is taller. That is what ConPTY of Windows 11 sends
-/// after `ResizePseudoConsole` (measured in `os_conpty/display_tests.rs`; its flags for a resize quirk and for passthrough change nothing there).
+/// after `ResizePseudoConsole` (measured in `os_conpty/display_tests.rs`, with the flags of `CreatePseudoConsole` at 0: the note of `os_conpty` says what is known of the others).
 /// `Term::resize` shows lines of the history above the old rows instead, with the cursor moved down by as many, when the screen is made taller or a
 /// new width joins lines that were wrapped, and the painting that follows writes over exactly those lines: they were in neither the history nor on
 /// the screen after it, a few lines gone at each resize. So the row that was at the top of the screen is found again after `Term::resize` (by a
