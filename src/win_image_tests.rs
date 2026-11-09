@@ -20,6 +20,10 @@ fn unix(text: &str) -> String {
 // the installer and the pages that tell a person to start Cursio name it, and each is held to the name that the code of the install has for it.
 use crate::win_install::STUB;
 
+/// What a double-click starts: the second program of the package (`release/windows/cursio_launch.rs`), of the window subsystem. The zip, the
+/// installer and the pages that tell a person to start Cursio name it, and each is held to this name.
+pub(crate) const STUB: &str = "cursio-launch.exe";
+
 mod package;
 mod installer;
 mod workflows;
