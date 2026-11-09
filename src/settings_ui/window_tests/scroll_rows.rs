@@ -65,16 +65,17 @@ fn the_speed_row_lights_the_step_nearest_to_the_file_and_the_sentences_say_what_
     assert!(line.contains("scrolling: smooth off, overscroll off (dimmed: smooth scrolling is off), speed Normal (1)"), "{line}");
     // Under each title, one sentence, in the words of the page: what it does, and for the speed what the key does; the overscroll's says
     // that it does nothing while the smooth scrolling is off.
-    use super::super::terminal_page::{OVERSCROLL, SCROLL_SPEED, SMOOTH_SCROLL};
+    use super::super::terminal_page::{OVERSCROLL, SMOOTH_SCROLL, scroll_speed_words};
     let words = |cx: &mut TestAppContext, view: &Entity<SettingsView>| cx.update(|cx| view.read(cx).overscroll_words());
+    let speed_words = scroll_speed_words();
     assert_eq!(SMOOTH_SCROLL.0, "Moves the text by the pixel and glides the steps of a wheel");
-    assert_eq!(SCROLL_SPEED.0, "Multiplies wheel and trackpad; Option on a wheel is five times faster");
+    assert_eq!(speed_words.0, "Multiplies wheel and trackpad; Option on a wheel is five times faster", "a Mac's words in a window of a test; a PC's say Alt (`os_words`)");
     assert_eq!(OVERSCROLL.0, "Gives a little at the ends of the history and springs back");
     assert_eq!(words(cx, &view), "Does nothing while Smooth scrolling is off");
     drop(guard);
     let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\nsmooth_scroll = true\n").unwrap());
     assert_eq!(words(cx, &view), OVERSCROLL.0);
-    for sentence in [SMOOTH_SCROLL.0, OVERSCROLL.0, SCROLL_SPEED.0] {
+    for sentence in [SMOOTH_SCROLL.0, OVERSCROLL.0, speed_words.0, crate::os_words::system_words_as(true, speed_words.0)] {
         assert!(sentence.chars().count() <= 72, "a sentence that does not wrap in the page: {sentence:?}");
         assert!(!sentence.ends_with('.'), "the page's sentences have no full stop: {sentence:?}");
     }

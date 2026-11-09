@@ -71,10 +71,13 @@ pub(super) const OVERSCROLL: (&str, &str) = (
     "Gives a little at the ends of the history and springs back",
     "overscroll rubber band bounce pull spring elastic end top bottom history live screen momentum inertia trackpad terminal pane",
 );
-pub(super) const SCROLL_SPEED: (&str, &str) = (
-    "Multiplies wheel and trackpad; Option on a wheel is five times faster",
-    "scroll speed faster slower fast slow slowest fastest wheel trackpad mouse multiplier option five times terminal pane",
-);
+/// What the row of the scroll speed says under its title, as a Mac says it and as a PC does (its key is Alt: `os_words::system_words`), and the words a search for it goes by.
+pub(super) fn scroll_speed_words() -> (&'static str, &'static str) {
+    (
+        crate::os_words::system_words("Multiplies wheel and trackpad; Option on a wheel is five times faster"),
+        "scroll speed faster slower fast slow slowest fastest wheel trackpad mouse multiplier option alt five times terminal pane",
+    )
+}
 /// What the row of the echo at once says under its title, and the words a search for it goes by (the page and its search read the same).
 /// It does not answer to `prompt` or `password`: a search for those finds the rows that are about prompts and passwords, and
 /// `perf_window_tests` pins what a search for `prompt` gives.
@@ -301,7 +304,7 @@ impl SettingsView {
         );
         let swipe = self.segments(
             "sidebar-swipe",
-            &[("Off", config::SidebarSwipe::Off), ("Option", config::SidebarSwipe::WithOption), ("Always", config::SidebarSwipe::Always)],
+            &[("Off", config::SidebarSwipe::Off), (crate::os_words::system_words("Option"), config::SidebarSwipe::WithOption), ("Always", config::SidebarSwipe::Always)],
             config.sidebar_swipe,
             Pick::SidebarSwipe,
             cx,
@@ -642,7 +645,7 @@ impl SettingsView {
             Item::Heading("Scrolling"),
             self.row("Smooth scrolling", SMOOTH_SCROLL.0, SMOOTH_SCROLL.1, smooth),
             self.row("Overscroll", self.overscroll_words(), OVERSCROLL.1, pulled),
-            self.row("Scroll speed", SCROLL_SPEED.0, SCROLL_SPEED.1, speed),
+            self.row("Scroll speed", scroll_speed_words().0, scroll_speed_words().1, speed),
             self.row("Scrollbar", SCROLLBAR.0, SCROLLBAR.1, bar),
             self.row(
                 "Scrollback lines",

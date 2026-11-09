@@ -71,7 +71,57 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         // The block of the Computers page that names it.
         (true, "Name this Mac") => "Name this PC",
         (true, "Empty: it is called This Mac.") => "Empty: it is called This PC.",
+        // The wheel of a mouse with the key that makes it five times faster, and the name of that key on the choice of the sidebar swipe (`build205`, k7): the keys are one and the
+        // PC's is Alt, as `modifiers.alt` is on every system.
+        (true, "Multiplies wheel and trackpad; Option on a wheel is five times faster") => "Multiplies wheel and trackpad; Alt on a wheel is five times faster",
+        (true, "Option") => "Alt",
         _ => words,
+    }
+}
+
+/// The modifiers that a key of the window may be held with, as a note or an error says them: a Mac has Command, Control and Option, and a PC has Ctrl and Alt (the Windows key is the
+/// system's, and no key of the window is made with it).
+pub(crate) fn held_with() -> &'static str {
+    held_with_as(windows_words())
+}
+
+/// `held_with` for a system that is Windows (`windows`) or is not, so that one test says both.
+pub(crate) fn held_with_as(windows: bool) -> &'static str {
+    if windows { "Ctrl or Alt" } else { "Command, Control or Option" }
+}
+
+/// The key that a Mac calls Option and a PC calls Alt, for a line that says what it does.
+pub(crate) fn alt_key() -> &'static str {
+    alt_key_as(windows_words())
+}
+
+/// `alt_key` for a system that is Windows (`windows`) or is not, so that one test says both.
+pub(crate) fn alt_key_as(windows: bool) -> &'static str {
+    if windows { "Alt" } else { "Option" }
+}
+
+/// The two keys that go from one prompt of a pane to the next and back, as a line of the doctor says them. Windows' are the ones of its key table (`previous-prompt` and
+/// `next-prompt` of `keymap::windows`, which a test of the table reads), and the Mac's are as they were.
+pub(crate) fn prompt_keys() -> &'static str {
+    prompt_keys_as(windows_words())
+}
+
+/// `prompt_keys` for a system that is Windows (`windows`) or is not, so that one test says both.
+pub(crate) fn prompt_keys_as(windows: bool) -> &'static str {
+    if windows { "Ctrl+Up and Ctrl+Down" } else { "Cmd-Up and Cmd-Down" }
+}
+
+/// A chord as the file of the keys writes it, for the example in a line that says how the file writes them: `cmd-shift-u` on a Mac, `ctrl-shift-u` on a PC (where `cmd` is the
+/// Windows key, which no key of the window is made with). `mac` is the example as a Mac says it.
+pub(crate) fn example_chord(mac: &str) -> String {
+    example_chord_as(windows_words(), mac)
+}
+
+/// `example_chord` for a system that is Windows (`windows`) or is not, so that one test says both.
+pub(crate) fn example_chord_as(windows: bool, mac: &str) -> String {
+    match (windows, mac.strip_prefix("cmd-")) {
+        (true, Some(rest)) => format!("ctrl-{rest}"),
+        _ => mac.to_string(),
     }
 }
 
@@ -79,6 +129,8 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
 mod tests {
     use super::*;
 
+    // The key table is the window's: it is read where there is a window (the headless shape has no table to read).
+    #[cfg(feature = "gui")]
     #[test]
     fn the_two_commands_that_end_the_application_say_exit_on_windows_and_quit_on_a_mac_and_no_other_name_changes() {
         for (id, windows) in [("quit", "Exit Cursio"), ("quit-and-end-sessions", "Exit and end all panes")] {
@@ -110,7 +162,7 @@ mod tests {
     }
 
     /// The lines that go through `system_words`, as a Mac says them and as Windows does.
-    const SETTINGS_LINES: [(&str, &str); 12] = [
+    const SETTINGS_LINES: [(&str, &str); 14] = [
         ("Option as Meta", "Alt as Meta"),
         ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
         (
@@ -134,6 +186,8 @@ mod tests {
         // The block of the Computers page that names it.
         ("Name this Mac", "Name this PC"),
         ("Empty: it is called This Mac.", "Empty: it is called This PC."),
+        ("Multiplies wheel and trackpad; Option on a wheel is five times faster", "Multiplies wheel and trackpad; Alt on a wheel is five times faster"),
+        ("Option", "Alt"),
     ];
 
     #[test]
@@ -167,5 +221,39 @@ mod tests {
             assert_eq!(said, asked, "`{mac}` is said {said} times in the pages and {asked} of them go through `os_words::system_words`");
             assert!(asked >= 1, "`{mac}` is not said by any page");
         }
+    }
+
+    #[test]
+    fn the_words_of_the_modifiers_the_alt_key_the_prompt_keys_and_the_example_are_a_pc_s_on_windows_and_a_mac_s_everywhere_else() {
+        assert_eq!(held_with_as(false), "Command, Control or Option");
+        assert_eq!(held_with_as(true), "Ctrl or Alt");
+        assert_eq!((alt_key_as(false), alt_key_as(true)), ("Option", "Alt"));
+        assert_eq!(prompt_keys_as(false), "Cmd-Up and Cmd-Down");
+        assert_eq!(prompt_keys_as(true), "Ctrl+Up and Ctrl+Down");
+        for (mac, pc) in [("cmd-shift-u", "ctrl-shift-u"), ("cmd-shift-p", "ctrl-shift-p"), ("cmd-j", "ctrl-j"), ("ctrl-u", "ctrl-u")] {
+            assert_eq!(example_chord_as(false, mac), mac, "a Mac says it as it was written");
+            assert_eq!(example_chord_as(true, mac), pc, "a PC's example is held with Ctrl, where the Mac's is held with Command");
+        }
+        let example = example_chord_as(true, "cmd-shift-u");
+        for words in [held_with_as(true), alt_key_as(true), prompt_keys_as(true), example.as_str()] {
+            assert!(!["Command", "Option", "Cmd", "cmd", "\u{2318}"].iter().any(|word| words.contains(word)), "{words}: a word of the Mac's is left");
+        }
+        // In a test of the window the words are the Mac's on every system, as the lines are.
+        assert_eq!((held_with(), alt_key(), prompt_keys()), ("Command, Control or Option", "Option", "Cmd-Up and Cmd-Down"));
+        assert_eq!(example_chord("cmd-shift-u"), "cmd-shift-u");
+    }
+
+    // The line of the doctor names the keys of the table, which are read where there is a window.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_prompt_keys_that_the_doctor_names_are_the_ones_the_key_table_binds_on_each_system() {
+        use crate::keymap::table::row_of;
+        use crate::keymap::windows::home_chords;
+        assert_eq!(home_chords("previous-prompt"), ["ctrl-up"], "Windows: the previous prompt, which the line names first");
+        assert_eq!(home_chords("next-prompt"), ["ctrl-down"], "Windows: the next prompt, which the line names second");
+        assert_eq!(prompt_keys_as(true), "Ctrl+Up and Ctrl+Down");
+        assert_eq!(row_of("previous-prompt").expect("a row").default_chords(), ["cmd-up"], "a Mac: the previous prompt");
+        assert_eq!(row_of("next-prompt").expect("a row").default_chords(), ["cmd-down"], "a Mac: the next prompt");
+        assert_eq!(prompt_keys_as(false), "Cmd-Up and Cmd-Down");
     }
 }

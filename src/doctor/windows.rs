@@ -62,7 +62,7 @@ pub(crate) const NOT_YET: &[NotYet] = &[
     NotYet {
         what: "shell integration",
         verb: None,
-        says: "not on Windows yet: a shell other than PowerShell and cmd is given none of the marks that command blocks (Cmd-Up and Cmd-Down) need, so its pane has none unless the shell marks its own prompts (PowerShell and cmd are started with a prompt that marks where it begins and ends and which folder it is in; cmd cannot say where a command starts or ends)",
+        says: "not on Windows yet: a shell other than PowerShell and cmd is given none of the marks that command blocks (Ctrl+Up and Ctrl+Down) need, so its pane has none unless the shell marks its own prompts (PowerShell and cmd are started with a prompt that marks where it begins and ends and which folder it is in; cmd cannot say where a command starts or ends)",
     },
     NotYet {
         what: "ending by number",

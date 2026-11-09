@@ -536,7 +536,7 @@ fn shell_line(shell: &ShellFacts) -> Line {
         (true, true) => line(
             Mark::Ok,
             "shell integration",
-            format!("on for {covered}, so that {} says where its prompts and commands are (command blocks, Cmd-Up and Cmd-Down)", shell.name),
+            format!("on for {covered}, so that {} says where its prompts and commands are (command blocks, {})", shell.name, crate::os_words::prompt_keys()),
             None,
         ),
         (true, false) => line(
@@ -548,7 +548,7 @@ fn shell_line(shell: &ShellFacts) -> Line {
         (false, _) => line(
             Mark::Off,
             "shell integration",
-            "off (terminal.shell_integration = false): command blocks, Cmd-Up and Cmd-Down need a shell that says where its prompts are",
+            format!("off (terminal.shell_integration = false): command blocks, {} need a shell that says where its prompts are", crate::os_words::prompt_keys()),
             None,
         ),
     }

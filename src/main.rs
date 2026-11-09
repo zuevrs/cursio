@@ -346,7 +346,7 @@ mod shell;
 #[cfg(feature = "gui")]
 mod caption;
 // The words that a system says its own way where the window says one thing on every system (a Mac says Quit, Windows says Exit): one function for each, so that no place keeps a copy.
-#[cfg(feature = "gui")]
+// It is in the headless shape too: the doctor and the import of another terminal's keys say some of them.
 mod os_words;
 // What the computer that the window is on is called where its owner gave it no name: `This Mac`, and `This PC` on Windows (`os_words` has both).
 #[cfg(feature = "gui")]

@@ -220,7 +220,8 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
         for word in &entry.keys {
             match Chord::parse(word) {
                 Some(chord) if !may_run(&chord) => out.push(format!(
-                    "{who}: {word} is a key that is typed with: a key that runs a program holds Command, Control or Option, or is a function key: it is left out"
+                    "{who}: {word} is a key that is typed with: a key that runs a program holds {}, or is a function key: it is left out",
+                    crate::os_words::held_with()
                 )),
                 Some(chord) if held.iter().any(|known| same_key(known) == same_key(&chord)) => {
                     out.push(format!("{who}: {word} is there twice: once is enough"));
@@ -228,9 +229,10 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
                 Some(chord) => held.push(chord),
                 None => out.push(match Token::parse(word) {
                     Some(_) => format!(
-                        "{who}: {word} is not one key: a key that runs a program is one chord, like cmd-shift-u, not a sequence, a key after the prefix or a double tap: it is left out"
+                        "{who}: {word} is not one key: a key that runs a program is one chord, like {}, not a sequence, a key after the prefix or a double tap: it is left out",
+                        crate::os_words::example_chord("cmd-shift-u")
                     ),
-                    None => format!("{who}: {word} is not a key (they are written like cmd-shift-u): it is left out"),
+                    None => format!("{who}: {word} is not a key (they are written like {}): it is left out", crate::os_words::example_chord("cmd-shift-u")),
                 }),
             }
         }
