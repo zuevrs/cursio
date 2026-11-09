@@ -121,6 +121,96 @@ pub fn prompt_marks(shell: &str, prompt: Option<&str>) -> Option<PromptMarks> {
     }
 }
 
+/// The variable that says where the scripts of Cursio's are, as the start of a bash on a Mac gives it (`shellint::plan`).
+const INTEGRATION_DIR: &str = "CURSIO_SHELL_INTEGRATION_DIR";
+
+/// A shell of Windows that is not PowerShell and not `cmd` and has marks all the same, since it reads the script that a bash on a Mac reads
+/// (`assets/shell/bash/cursio.bash`, written by `shellint` to a folder of Cursio's own: nothing is put into a file of the person's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnixShell {
+    /// The bash of Git for Windows, or of an MSYS: a `bash.exe` that a path names.
+    GitBash,
+    /// The shell of a WSL distribution, which `wsl.exe` starts.
+    Wsl,
+}
+
+/// Which of the two `shell` is, if it is either. `wsl.exe` is known by its name. `bash.exe` only by a path that is a whole place and is not in a folder of
+/// Windows itself: the `bash.exe` in `System32` is the launcher of WSL (it starts a Linux and not this bash), and a `bash` with no folder to it may be that one
+/// or any other, so neither is told for Git Bash, and both are started as they always were.
+pub fn unix_shell(shell: &str) -> Option<UnixShell> {
+    match program_name(shell).as_str() {
+        "wsl" => Some(UnixShell::Wsl),
+        "bash" if crate::marks::is_a_whole_place(shell) && !in_a_folder_of_windows(shell) => Some(UnixShell::GitBash),
+        _ => None,
+    }
+}
+
+/// Whether a path is in a folder where Windows keeps its own programs, among them the `bash.exe` of WSL: `System32`, `Sysnative` (what a 32-bit program
+/// sees of it on a 64-bit Windows) and `SysWOW64`.
+fn in_a_folder_of_windows(path: &str) -> bool {
+    let path = path.replace('/', "\\").to_ascii_lowercase();
+    ["\\windows\\system32\\", "\\windows\\sysnative\\", "\\windows\\syswow64\\"].iter().any(|folder| path.contains(folder))
+}
+
+/// What `sh` is given to start the shell of a WSL distribution (`wsl.exe -e sh -c START`: `-e` runs the program with no shell of the distribution asked first, and
+/// the script is the one word after `-c`). It does what `wsl.exe` alone does, which is to start the shell of the person's account as a login shell (`$SHELL`, and
+/// where a program started with `-e` has none, the shell that `/etc/passwd` gives the account, and failing that `sh`),
+/// and for bash it does what the start on a Mac does: bash is started with the script of ours as its `--rcfile`, which reads what a login shell would have
+/// read (`CURSIO_BASH_LOGIN`) and then says the marks; where that script cannot be read (the variable did not come across, a drive that is not mounted) bash is
+/// started as it would have been. zsh and fish are started as login shells and have no marks there yet; any other shell is started as it is, since not every one
+/// takes `-l`. The folder of the scripts is `$CURSIO_SHELL_INTEGRATION_DIR`, which WSL made a WSL path of (`carried_by_wslenv`). Nothing in the line needs a quote, so none is
+/// there, and no `\`, no `%` and no new line: `IFS=` and `set -f` keep a space in a path from cutting it and a `*` from being read.
+pub(crate) const WSL_START: &str = concat!(
+    "IFS=;set -f;d=$CURSIO_SHELL_INTEGRATION_DIR;s=${SHELL:-$(getent passwd $(id -u)|cut -d: -f7)};s=${s:-/bin/sh};",
+    "case $s in ",
+    "*/bash)if [ -r $d/bash/cursio.bash ];then CURSIO_BASH_LOGIN=1;export CURSIO_BASH_LOGIN;exec $s --rcfile $d/bash/cursio.bash -i;fi;exec $s -l;;",
+    "*/zsh|*/fish)exec $s -l;;",
+    "esac;exec $s"
+);
+
+/// What a Git Bash or a WSL shell is started with so that its prompts say the marks of Cursio (the same OSC 133 and OSC 7 that a bash on a Mac says): `shell` is
+/// the program of the pane, `dir` the folder that the scripts of Cursio's are in, as Windows writes it, and `wslenv` what `WSLENV` is now. None for any other shell.
+///
+/// Git Bash is started as it always was, with the one script of ours in the place of the person's `.bashrc` (`--rcfile`; `-i` so that bash reads it): the script reads
+/// `/etc/bash.bashrc` and `~/.bashrc` first, as an interactive bash that is not a login shell does, and edits no file. The path is written with `/`, which MSYS and Windows read alike.
+///
+/// A shell of WSL is given the folder in a variable that is named in `WSLENV` with the flag `/p`: WSL turns the value into a path of the distribution itself, as `wslpath -u`
+/// does (`C:\Users\me\x` into `/mnt/c/Users/me/x`, with the mount point that the distribution has), when it starts the program, so nothing here has to know where the drives are
+/// mounted, and nothing has to run `wsl.exe` to ask.
+pub fn unix_marks(shell: &str, dir: &str, wslenv: Option<&str>) -> Option<PromptMarks> {
+    let kind = unix_shell(shell)?;
+    let dir = dir.trim_end_matches(['\\', '/']);
+    Some(match kind {
+        UnixShell::GitBash => {
+            let at = dir.replace('\\', "/");
+            PromptMarks {
+                args: vec!["--rcfile".to_string(), format!("{at}/bash/cursio.bash"), "-i".to_string()],
+                env: vec![(INTEGRATION_DIR.to_string(), format!("{at}/"))],
+            }
+        }
+        UnixShell::Wsl => PromptMarks {
+            args: ["-e", "sh", "-c", WSL_START].map(String::from).to_vec(),
+            env: vec![(INTEGRATION_DIR.to_string(), dir.to_string()), ("WSLENV".to_string(), carried_by_wslenv(wslenv))],
+        },
+    })
+}
+
+/// `WSLENV` (the names, separated by `:`, of the variables that are handed to a program of the distribution, each with the flags that say how: `/p` turns a path of
+/// Windows into one of the distribution) with the folder of the scripts in it, and what the person has in it kept. A name that is there already is put once, with our flag.
+fn carried_by_wslenv(current: Option<&str>) -> String {
+    let ours = format!("{INTEGRATION_DIR}/p");
+    let mut names: Vec<&str> = current
+        .unwrap_or_default()
+        .split(WSLENV_SEPARATOR)
+        .filter(|name| !name.is_empty() && name.split('/').next() != Some(INTEGRATION_DIR))
+        .collect();
+    names.push(&ours);
+    names.join(WSLENV_SEPARATOR)
+}
+
+/// What stands between two names in `WSLENV`: a colon, on Windows too, since it is a list of names for the distribution and no list of places (`PATH`, which has `;` there).
+const WSLENV_SEPARATOR: &str = ":";
+
 /// What PowerShell runs after its profile has, so that the `prompt` it ends up with (the person's, where the profile made one) says the marks: the
 /// start of a prompt (`OSC 133 ; A`), the folder (`OSC 9 ; 9`), the end of the prompt (`B`), and, before the next prompt, how the last command
 /// ended (`D`, which is 0 or 1: PowerShell says whether a command failed and not always how). `PSConsoleHostReadLine`, which PSReadLine gives, says
@@ -558,10 +648,107 @@ mod tests {
         let above = wrapped("$P$G");
         assert_eq!(prompt_marks("cmd", Some(&above)).unwrap().env[0].1, above);
         assert_eq!(prompt_marks("cmd", Some(&above.to_ascii_lowercase())).unwrap().env[0].1, above.to_ascii_lowercase());
-        // Any other shell says its own marks (Git Bash, zsh) or none (nu).
-        for shell in ["/bin/zsh", r"C:\Program Files\Git\usr\bin\bash.exe", "fish", "nu", "/bin/sh", ""] {
+        // Any other shell is not given these: Git Bash and WSL have a start of their own (`unix_marks`), and zsh and nu say their own marks or none.
+        for shell in ["/bin/zsh", r"C:\Program Files\Git\usr\bin\bash.exe", r"C:\Windows\System32\wsl.exe", "fish", "nu", "/bin/sh", ""] {
             assert_eq!(prompt_marks(shell, None), None, "{shell:?}");
         }
+    }
+
+    const SCRIPTS: &str = r"C:\Users\me\AppData\Local\cursio\shell-integration\0123abcd";
+
+    #[test]
+    fn a_git_bash_is_known_by_the_place_of_its_bash_and_the_launcher_of_wsl_and_a_bare_bash_are_not_it() {
+        for shell in [
+            r"C:\Program Files\Git\usr\bin\bash.exe",
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Users\me\scoop\apps\git\current\usr\bin\BASH.EXE",
+            "C:/Program Files/Git/bin/bash",
+            r"D:\msys64\usr\bin\bash.exe",
+            r"\\server\tools\git\bin\bash.exe",
+        ] {
+            assert_eq!(unix_shell(shell), Some(UnixShell::GitBash), "{shell}");
+        }
+        // What is in the folders of Windows is WSL's, and a name with no folder may be anything: both are started as they always were.
+        for shell in [
+            r"C:\Windows\System32\bash.exe",
+            r"c:\windows\sysnative\bash.exe",
+            "C:/Windows/SysWOW64/bash.exe",
+            "bash",
+            "bash.exe",
+            "/usr/bin/bash",
+            r"bin\bash.exe",
+            r"C:\Program Files\Git\bin\bash.cmd",
+        ] {
+            assert_eq!(unix_shell(shell), None, "{shell}");
+        }
+        for shell in ["wsl.exe", "wsl", "WSL.EXE", r"C:\Windows\System32\wsl.exe", r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\wsl.exe"] {
+            assert_eq!(unix_shell(shell), Some(UnixShell::Wsl), "{shell}");
+        }
+        // The launcher of a distribution, the other shells of Windows and the ones of a Mac are none of the two.
+        for shell in ["ubuntu.exe", r"C:\Windows\System32\wslg.exe", "pwsh", "cmd.exe", "nu.exe", "/bin/zsh", ""] {
+            assert_eq!(unix_shell(shell), None, "{shell}");
+        }
+    }
+
+    #[test]
+    fn a_git_bash_is_started_with_our_script_as_its_rc_file_and_told_where_the_scripts_are_and_nothing_else_is_asked_of_it() {
+        for shell in [r"C:\Program Files\Git\usr\bin\bash.exe", "C:/Program Files/Git/bin/bash"] {
+            let marks = unix_marks(shell, SCRIPTS, None).unwrap_or_else(|| panic!("{shell} is given marks"));
+            // The path is written with `/`, which MSYS and Windows read alike; bash is made interactive, so that it reads the file; no `--login`: a pane starts bash as it always did.
+            assert_eq!(marks.args, ["--rcfile", "C:/Users/me/AppData/Local/cursio/shell-integration/0123abcd/bash/cursio.bash", "-i"], "{shell}");
+            assert_eq!(marks.env, [(INTEGRATION_DIR.to_string(), "C:/Users/me/AppData/Local/cursio/shell-integration/0123abcd/".to_string())], "{shell}");
+            assert!(!marks.args.iter().any(|word| word == "--login" || word == "-l"), "{shell}");
+            // What the person has in `WSLENV` is nothing of its, and it is not touched.
+            assert_eq!(unix_marks(shell, SCRIPTS, Some("PATH/l")), Some(marks), "{shell}");
+        }
+        // A folder that ends in a separator is the same folder; a name with a space or a Russian letter in it is one word, written as it is.
+        let russian = r"D:\Данные\Cursio Data\shell-integration\f00d\";
+        let marks = unix_marks(r"D:\msys64\usr\bin\bash.exe", russian, None).unwrap();
+        assert_eq!(marks.args[1], "D:/Данные/Cursio Data/shell-integration/f00d/bash/cursio.bash");
+        assert_eq!(marks.env[0].1, "D:/Данные/Cursio Data/shell-integration/f00d/");
+        assert_eq!(unix_marks(r"\\server\share\git\bin\bash.exe", r"\\server\share\cursio", None).unwrap().args[1], "//server/share/cursio/bash/cursio.bash");
+    }
+
+    #[test]
+    fn a_wsl_shell_is_started_by_a_line_that_finds_our_script_by_a_variable_that_wsl_makes_a_wsl_path_of() {
+        for shell in ["wsl.exe", r"C:\Windows\System32\wsl.exe", "wsl"] {
+            let marks = unix_marks(shell, SCRIPTS, None).unwrap_or_else(|| panic!("{shell} is given marks"));
+            assert_eq!(marks.args, ["-e", "sh", "-c", WSL_START], "{shell}: the program is run with no shell asked first, and the line is one word");
+            // The folder goes in as Windows writes it, and `WSLENV` names it with the flag that turns it into a path of the distribution.
+            assert_eq!(marks.env, [(INTEGRATION_DIR.to_string(), SCRIPTS.to_string()), ("WSLENV".to_string(), "CURSIO_SHELL_INTEGRATION_DIR/p".to_string())], "{shell}");
+        }
+        assert_eq!(unix_marks("wsl.exe", &format!("{SCRIPTS}\\"), None).unwrap().env[0].1, SCRIPTS);
+        // What the person has in `WSLENV` stays, in its order and with its flags, and ours is there once, with our flag, where it was there already.
+        let with = |current: &str| unix_marks("wsl.exe", SCRIPTS, Some(current)).unwrap().env[1].1.clone();
+        assert_eq!(with("WT_SESSION:PATH/l"), "WT_SESSION:PATH/l:CURSIO_SHELL_INTEGRATION_DIR/p");
+        assert_eq!(with(""), "CURSIO_SHELL_INTEGRATION_DIR/p");
+        assert_eq!(with("CURSIO_SHELL_INTEGRATION_DIR/p"), "CURSIO_SHELL_INTEGRATION_DIR/p");
+        assert_eq!(with("A:CURSIO_SHELL_INTEGRATION_DIR/u:B::"), "A:B:CURSIO_SHELL_INTEGRATION_DIR/p");
+        assert_eq!(with("CURSIO_SHELL_INTEGRATION_DIR_OTHER/p:A"), "CURSIO_SHELL_INTEGRATION_DIR_OTHER/p:A:CURSIO_SHELL_INTEGRATION_DIR/p");
+        // Another shell of the pair's is not given the line.
+        assert_eq!(unix_marks("ubuntu.exe", SCRIPTS, None), None);
+    }
+
+    #[test]
+    fn the_line_that_starts_a_wsl_shell_is_one_word_for_a_command_line_and_names_what_the_scripts_are_called() {
+        // What a command line, `wsl.exe` or `cmd` would read in a way of its own is not in it: it is one word, quoted for its spaces and nothing else.
+        assert!(WSL_START.is_ascii() && !WSL_START.contains(['"', '\'', '`', '\\', '%', '\n', '\r']), "{WSL_START}");
+        let mut line = String::new();
+        crate::os_conpty::quote_argument(WSL_START, &mut line);
+        assert_eq!(line, format!("\"{WSL_START}\""));
+        // It reads the folder from the variable that is carried, and starts the shell of the account, which is what `wsl.exe` alone starts: `$SHELL`, else the shell
+        // that the account has in `/etc/passwd`, else `sh`, so that a program started with `-e` that has no `SHELL` still gets its bash.
+        assert!(WSL_START.contains(&format!("d=${INTEGRATION_DIR};")), "{WSL_START}");
+        assert!(WSL_START.contains("s=${SHELL:-$(getent passwd $(id -u)|cut -d: -f7)};s=${s:-/bin/sh};case $s in "), "{WSL_START}");
+        // Every shell that is started ends in `exec`, so that nothing is left running above it; bash is given the script of the Mac's route and is told it stands for a login shell.
+        for start in ["exec $s --rcfile $d/bash/cursio.bash -i", "exec $s -l", "exec $s"] {
+            assert!(WSL_START.contains(start), "{start}");
+        }
+        assert!(WSL_START.contains("CURSIO_BASH_LOGIN=1;export CURSIO_BASH_LOGIN;"), "{WSL_START}");
+        assert!(WSL_START.starts_with("IFS=;set -f;") && WSL_START.ends_with(";exec $s"), "{WSL_START}");
+        // Parts are balanced, as a person reading the line would count them.
+        assert_eq!(WSL_START.matches("if ").count(), WSL_START.matches("fi;").count());
+        assert_eq!(WSL_START.matches("case ").count(), WSL_START.matches("esac;").count());
     }
 
     #[test]

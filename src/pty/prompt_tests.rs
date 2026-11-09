@@ -155,6 +155,9 @@ fn a_pane_of_windows_is_handed_the_marks_of_its_shell_only_where_integration_is_
     let cmd = crate::shellint::prepare_with(r"C:\Windows\System32\cmd.exe", true, path);
     assert!(cmd.args.is_empty());
     assert!(env(&cmd, "PROMPT").is_some_and(|prompt| prompt.starts_with("$E]133;A;cursio$E\\") && prompt.ends_with("$E]133;B;cursio$E\\")));
-    // A shell that says its own marks is left to, and nothing is written to the disk to find that out.
-    assert_eq!(crate::shellint::prepare_with(r"C:\Program Files\Git\usr\bin\bash.exe", true, None), Plan::default());
+    // A shell that is none of the ones that have marks is started as it always was, and nothing is written to the disk to find that out: not the `bash.exe` of the
+    // launcher of WSL, not a bash that has no folder to it, not a shell of another system. (Git Bash and WSL are given theirs from a folder of ours: `shellint`'s tests.)
+    for other in [r"C:\Windows\System32\bash.exe", "bash", "/bin/zsh", "nu.exe"] {
+        assert_eq!(crate::shellint::prepare_with(other, true, None), Plan::default(), "{other}");
+    }
 }

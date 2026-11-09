@@ -7,7 +7,8 @@
 //! it began with), and what a shell is started with is worked out by `plan`: nothing but environment variables and, for
 //! bash, one argument. A shell that is not zsh, bash or fish, or a person who has switched it off
 //! (`terminal.shell_integration`), gets the shell as it always was. On Windows PowerShell and `cmd` are given their marks by what they are started
-//! with (`os_shell::prompt_marks`), which writes no file.
+//! with (`os_shell::prompt_marks`), which writes no file; Git Bash and the bash of a WSL distribution read the bash script of the Mac's route, from
+//! the same folder, and are told where it is by what they are started with (`os_shell::unix_marks`).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -35,8 +36,8 @@ pub enum Kind {
 impl Kind {
     pub const ALL: [Kind; 3] = [Kind::Zsh, Kind::Bash, Kind::Fish];
 
-    /// The shell that a path, or a name (`-zsh`, as a login shell is called), is. On Windows none is: PowerShell and `cmd` have no scripts
-    /// here yet, so a shell there is started as it always was, whatever its path.
+    /// The shell that a path, or a name (`-zsh`, as a login shell is called), is. On Windows none is: PowerShell and `cmd` have no scripts here, and
+    /// Git Bash and WSL are known by `os_shell::unix_shell`, so a shell there is not one of these, whatever its path.
     pub fn of(shell: &str) -> Option<Kind> {
         #[cfg(windows)]
         {
@@ -117,8 +118,20 @@ fn version() -> String {
     format!("{hash:016x}")
 }
 
+/// A script with `\n` at the end of each line, as the files of the repository have it. A checkout on Windows may have made every line end `\r\n` (git's
+/// `core.autocrlf`), and a bash or a zsh reads the `\r` as a letter of the line (`command not found` at each, in the shell of a person who is waiting for
+/// it), so what is written is the same whatever the checkout was.
+fn with_lf(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains("\r\n") { std::borrow::Cow::Owned(text.replace("\r\n", "\n")) } else { std::borrow::Cow::Borrowed(text) }
+}
+
+/// What a script is written as: on Windows, where a checkout can have the other line ends, `with_lf`; elsewhere the text as it is.
+fn as_written(text: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) { with_lf(text) } else { std::borrow::Cow::Borrowed(text) }
+}
+
 fn complete(dir: &Path) -> bool {
-    FILES.iter().all(|(path, text)| std::fs::metadata(dir.join(path)).is_ok_and(|meta| meta.len() == text.len() as u64))
+    FILES.iter().all(|(path, text)| std::fs::metadata(dir.join(path)).is_ok_and(|meta| meta.len() == as_written(text).len() as u64))
 }
 
 /// What a crash leaves: the scratch folder of a program that is gone (the one that wrote it was cut off before it moved it into place).
@@ -150,7 +163,7 @@ pub fn install_in(base: &Path) -> io::Result<PathBuf> {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(target, text)
+        std::fs::write(target, as_written(text).as_bytes())
     });
     let moved = written.and_then(|()| {
         if dir.exists() {
@@ -202,6 +215,17 @@ pub fn prepare_with(shell: &str, enabled: bool, path: Option<String>) -> Plan {
     if cfg!(windows)
         && enabled
         && let Some(marks) = crate::os_shell::prompt_marks(shell, std::env::var("PROMPT").ok().as_deref())
+    {
+        plan.args.extend(marks.args);
+        plan.env.extend(marks.env);
+    }
+    // Git Bash and a WSL shell read the bash script that a Mac's bash reads, from the folder of ours that it is written to (nothing is put into a file of
+    // the person's), and are told where it is by what they are started with (`os_shell::unix_marks`). The folder is made only for these two.
+    if cfg!(windows)
+        && enabled
+        && crate::os_shell::unix_shell(shell).is_some()
+        && let Some(dir) = installed()
+        && let Some(marks) = crate::os_shell::unix_marks(shell, &dir.to_string_lossy(), std::env::var("WSLENV").ok().as_deref())
     {
         plan.args.extend(marks.args);
         plan.env.extend(marks.env);
@@ -287,7 +311,7 @@ mod tests {
         assert!(complete(&dir));
         assert!(dir.starts_with(base.join("shell-integration")));
         for (path, text) in FILES {
-            assert_eq!(std::fs::read_to_string(dir.join(path)).unwrap(), *text, "{path}");
+            assert_eq!(std::fs::read_to_string(dir.join(path)).unwrap(), as_written(text), "{path}");
         }
         // Again: the same folder, nothing left beside it.
         assert_eq!(install_in(&base).unwrap(), dir);
@@ -470,6 +494,69 @@ mod tests {
         assert!(heard.contains("hi"), "{heard:?}");
         assert!(!heard.contains("cursio\x07"), "ours were said as well: {heard:?}");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_script_is_written_with_the_line_ends_of_the_repository_whatever_the_checkout_had_where_that_can_be() {
+        assert_eq!(with_lf("a\r\nb\r\n\r\nc"), "a\nb\n\nc");
+        assert_eq!(with_lf("a\nb\n"), "a\nb\n");
+        assert_eq!(with_lf("a\rb"), "a\rb", "a lone return is no line end of a checkout");
+        // A Windows writes what a checkout may have changed as it was; a Mac and Linux write the text they were given.
+        assert_eq!(as_written("a\r\nb"), if cfg!(windows) { "a\nb" } else { "a\r\nb" });
+        assert_eq!(as_written("a\nb"), "a\nb");
+        // What `complete` counts is what is written.
+        let base = temp("lf");
+        let dir = install_in(&base).unwrap();
+        for (path, text) in FILES {
+            assert_eq!(std::fs::metadata(dir.join(path)).unwrap().len(), as_written(text).len() as u64, "{path}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_scripts_that_the_line_of_a_wsl_shell_reads_are_scripts_that_are_written() {
+        let named: Vec<&str> = crate::os_shell::WSL_START.split("$d/").skip(1).filter_map(|rest| rest.split([' ', ';']).next()).collect();
+        assert!(!named.is_empty());
+        for path in named {
+            assert!(FILES.iter().any(|(file, _)| *file == path), "{path} is read by the line of a WSL shell and is not written");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn git_bash_and_wsl_are_handed_our_script_from_a_folder_of_ours_where_integration_is_on_and_no_other_shell_is() {
+        let git = r"C:\Program Files\Git\usr\bin\bash.exe";
+        let on = prepare_with(git, true, None);
+        assert_eq!(on.args.len(), 3, "{on:?}");
+        assert!(on.args[0] == "--rcfile" && on.args[2] == "-i", "{on:?}");
+        assert!(!on.not_login, "{on:?}");
+        // The script is there, whole, in the folder of the scripts under the data folder of Cursio's, and its lines end as the repository's do.
+        let script = PathBuf::from(&on.args[1]);
+        assert!(script.starts_with(crate::config::data_dir().join("shell-integration")), "{script:?}");
+        let (_, text) = FILES.iter().find(|(path, _)| *path == "bash/cursio.bash").unwrap();
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), with_lf(text));
+        let folder = env_of(&on, "CURSIO_SHELL_INTEGRATION_DIR").expect("the folder is told");
+        assert_eq!(on.args[1], format!("{folder}bash/cursio.bash"));
+        assert_eq!(on.env.len(), 1, "nothing but the folder: {on:?}");
+        // With the PATH of a pane it is one more variable, last.
+        let with_path = prepare_with(git, true, Some(r"C:\Cursio;C:\Windows".to_string()));
+        assert_eq!(with_path.env.last().map(|(name, value)| (name.as_str(), value.as_str())), Some(("PATH", r"C:\Cursio;C:\Windows")));
+        assert_eq!(&with_path.args, &on.args);
+        // Off: the shell as it always was.
+        assert_eq!(prepare_with(git, false, None), Plan::default());
+        // WSL is given the line, and the folder as Windows writes it, which `WSLENV` has WSL turn into one of its own.
+        let wsl = prepare_with(r"C:\Windows\System32\wsl.exe", true, None);
+        assert_eq!(wsl.args, ["-e", "sh", "-c", crate::os_shell::WSL_START]);
+        let dir = env_of(&wsl, "CURSIO_SHELL_INTEGRATION_DIR").expect("the folder is told");
+        assert!(Path::new(&dir).join("bash").join("cursio.bash").is_file(), "{dir}");
+        assert!(dir.contains('\\') && !dir.ends_with('\\'), "{dir}");
+        assert!(env_of(&wsl, "WSLENV").is_some_and(|names| names.split(':').next_back() == Some("CURSIO_SHELL_INTEGRATION_DIR/p")), "{wsl:?}");
+        assert_eq!(prepare_with("wsl.exe", false, None), Plan::default());
+        // The `bash.exe` of WSL's launcher, a bash with no folder, and the shells that have their own marks or none, are not given the script.
+        for other in [r"C:\Windows\System32\bash.exe", "bash", "/bin/bash", "ubuntu.exe", r"C:\Windows\System32\cmd.exe", "pwsh"] {
+            assert_eq!(env_of(&prepare_with(other, true, None), "CURSIO_SHELL_INTEGRATION_DIR"), None, "{other}");
+        }
+        assert_eq!(prepare_with(r"C:\Windows\System32\bash.exe", true, None), Plan::default());
     }
 }
 
