@@ -1406,11 +1406,11 @@ pub fn letters_count(letters: &str) -> usize {
 
 /// How the marks of agents are drawn (the config's `agent_icons`). A window takes it when it opens and each time the file
 /// changes; every mark that is drawn afterwards, in the window, the rail or the settings, follows it without being handed it. A process
-/// starts with the look that the config has when it says nothing.
+/// starts with the look that the config has when it says nothing (`plain`, m4 of A681).
 #[cfg(not(test))]
-static AGENT_ICONS: AtomicU8 = AtomicU8::new(AgentIcons::Colour as u8);
+static AGENT_ICONS: AtomicU8 = AtomicU8::new(AgentIcons::Plain as u8);
 
-// A test starts with the plain look: the hundreds of tests that measure a tab's mark and the rail's square marks keep measuring them in the quiet look,
+// A test starts with the plain look, as a process does: the hundreds of tests that measure a tab's mark and the rail's square marks keep measuring them in the quiet look,
 // and a test of the other one says so (`set_agent_icons(AgentIcons::Colour)`; each test is a thread of its own, so it needs no guard).
 #[cfg(test)]
 std::thread_local! {
