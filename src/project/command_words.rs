@@ -152,19 +152,43 @@ fn runs_a_helper_verb(args: &[String]) -> bool {
 /// A shell that was given the line of an agent's hook: `-c LINE` (or a cluster of flags that has the `c`: `-lc`) and the line RUNS Cursio's `hook` for an
 /// agent, as the lines that Cursio writes into an agent's settings do (`hooks::run_for`): Cursio's program (the pane's `CURSIO_BIN`, or its path), then
 /// `hook`, then the agent's name. A line that only speaks of a hook, or runs another command of Cursio's, is the person's, and so is a shell that runs a
-/// script.
+/// script. On Windows the line is PowerShell's (`os_shell::hook_line`), and what runs it is `cmd /c`, a Git Bash with `-c`, or PowerShell itself with
+/// `-Command`.
 fn is_the_shell_of_a_hook(args: &[String]) -> bool {
-    if !args.first().is_some_and(|program| is_shell(base(program))) {
-        return false;
-    }
+    let Some(program) = args.first() else { return false };
+    let name = shell_name(program);
     let rest = &args[1..];
-    let is_the_flag_of_a_line = |arg: &String| arg.len() > 1 && arg.starts_with('-') && !arg.starts_with("--") && arg.contains('c') && arg[1..].chars().all(|ch| ch.is_ascii_alphabetic());
-    // Only the flags that come before a script or a line are the shell's: a `-c` after the name of a script is the script's own.
-    let Some(line) = rest.iter().take_while(|arg| arg.starts_with('-')).position(is_the_flag_of_a_line).and_then(|at| rest.get(at + 1)) else {
-        return false;
+    let line: Option<String> = if name.eq_ignore_ascii_case("powershell") || name.eq_ignore_ascii_case("pwsh") {
+        // The flags before `-Command` are PowerShell's own, and a flag may be cut short and is read in any case.
+        let is_command = |arg: &String| {
+            let flag = arg.to_ascii_lowercase();
+            flag.len() > 1 && "-command".starts_with(&flag)
+        };
+        rest.iter().position(is_command).and_then(|at| rest.get(at + 1)).cloned()
+    } else if name.eq_ignore_ascii_case("cmd") {
+        // `/c` takes everything after it for the line, which the system has already cut into words.
+        rest.iter().position(|arg| arg.eq_ignore_ascii_case("/c")).map(|at| rest[at + 1..].join(" "))
+    } else if is_shell(name) {
+        let is_the_flag_of_a_line = |arg: &String| arg.len() > 1 && arg.starts_with('-') && !arg.starts_with("--") && arg.contains('c') && arg[1..].chars().all(|ch| ch.is_ascii_alphabetic());
+        // Only the flags that come before a script or a line are the shell's: a `-c` after the name of a script is the script's own.
+        rest.iter().take_while(|arg| arg.starts_with('-')).position(is_the_flag_of_a_line).and_then(|at| rest.get(at + 1)).cloned()
+    } else {
+        None
     };
+    let Some(line) = line else { return false };
+    let powershell_bin = format!("({})", crate::os_shell::HOOK_BIN);
     let words: Vec<&str> = line.split_whitespace().map(|word| word.trim_matches(['"', '\''])).collect();
-    words.windows(3).any(|at| at[1] == "hook" && (matches!(at[0], "$CURSIO_BIN" | "${CURSIO_BIN}") || is_cursios_program(at[0])))
+    words.windows(3).any(|at| at[1] == "hook" && (matches!(at[0], "$CURSIO_BIN" | "${CURSIO_BIN}") || at[0] == powershell_bin || is_cursios_program(at[0])))
+}
+
+/// The name of a program as a shell is told: the last part of its path with the dashes of a login shell taken off, and no `.exe` after it (a Windows
+/// names its programs with it, and a person writes them without).
+fn shell_name(program: &str) -> &str {
+    let name = base(program);
+    match name.len().checked_sub(4).and_then(|at| name.get(at..).map(|tail| (at, tail))) {
+        Some((at, tail)) if tail.eq_ignore_ascii_case(".exe") => &name[..at],
+        _ => name,
+    }
 }
 
 /// Programs that an agent starts for its own tools and that a person does not run in a pane: language servers, by the name of the program.
