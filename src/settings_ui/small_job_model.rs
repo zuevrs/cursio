@@ -17,8 +17,9 @@ pub(super) const TITLE: &str = "Model for small jobs";
 const WHAT: &str = "Writes the words of a commit and of a pull request";
 /// The chip that is how it always was: the model that the Thread started with.
 pub(super) const SAME: &str = "Same as the Thread";
-/// What the row says where there is nothing to choose from yet.
-pub(super) const HOW_TO_STAR: &str = "Star a model in a Thread's list of models to choose it here.";
+/// What the row says where there is nothing to choose from yet: ONE line, and the whole sentence is its tooltip.
+pub(super) const HOW_TO_STAR: &str = "Star a model in a Thread to choose it here";
+const HOW_TO_STAR_WHOLE: &str = "Star a model in a Thread's list of models to choose it here.";
 
 /// One chip of the choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,12 +70,13 @@ impl SettingsView {
             .text_color(theme.text_dim)
             .tooltip(widgets::tip(TITLE, Some(WHAT), None, theme))
             .child(TITLE);
-        let dim = |words: String, color: Hsla, id: String| {
-            named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(words)), move || id)
-        };
+        // A model that is set and not used is a fault and wraps; how to star one is a help text of ONE line (the card's own two shapes of a line).
+        let note_name = format!("settings-small-job-note-{key}");
         let note = match set.and_then(|set| crate::small_jobs::not_used_words(key, name, set)) {
-            Some(words) => Some(dim(words, theme.warn, format!("settings-small-job-note-{key}"))),
-            None if stars.is_empty() && set.is_none() => Some(dim(HOW_TO_STAR.to_string(), theme.text_faint, format!("settings-small-job-note-{key}"))),
+            Some(words) => Some(self.card_line(note_name, words, theme.warn, catalogue_page::card::Fit::Wraps)),
+            None if stars.is_empty() && set.is_none() => {
+                Some(self.card_line(note_name, HOW_TO_STAR, theme.text_dim, catalogue_page::card::Fit::OneWith(HOW_TO_STAR_WHOLE)))
+            }
             None => None,
         };
         let block = div()
@@ -83,10 +85,13 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(
+                // The chips go under the title where the card has not the room for them beside it.
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_start()
-                    .gap(px(controls::SM))
+                    .gap_x(px(controls::SM))
+                    .gap_y(px(4.0))
                     .child(title)
                     .child(div().flex().flex_wrap().gap(px(6.0)).max_w(px(420.0)).children(chips)),
             )

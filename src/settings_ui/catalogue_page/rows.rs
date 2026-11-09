@@ -28,6 +28,12 @@ pub(in crate::settings_ui) const HIDDEN_SAYS: &str = "Agents that are not instal
 pub(in crate::settings_ui) const SHOWN_SAYS: &str = "Showing the agents that are not installed too.";
 pub(in crate::settings_ui) const COMPUTERS_SAY: &str = "Agents on another computer are set up from Computers.";
 
+/// What the tooltip of the heard word says it is: the word is about the last time a pane of the agent told Cursio how it stands.
+pub(in crate::settings_ui) const HEARD_SAYS: &str = "The last time a pane of this agent told Cursio how it stands.";
+/// From which width of the page's body the heard word stands at the right of the row, beside the button: the name and how it stands (`Claude Code` and
+/// `Needs one step`, the longest pair of a first screen's agents) take about 190 points, and the mark, the word, the button and the chevron the rest.
+const HEARD_BESIDE: f32 = 430.0;
+
 /// Whether there is anything of Cursio's in the agent to take out again: the button for it and the sentence that says what it removes go
 /// together, and a row that has nothing of Cursio's in it shows neither.
 pub(in crate::settings_ui) fn takes_out(setup: &Setup) -> bool {
@@ -192,9 +198,14 @@ impl SettingsView {
         // A newer version of the agent is out (the check found it): one quiet line after the name and how it stands, which goes to a second
         // line where there is no room for it beside them, and never takes the room of the name.
         let newer = self.agent_newer(entry, stand).cloned();
-        // Whether Cursio has heard a pane of this agent tell how it stands (`Heard 2m ago`, `Not heard yet`: build195, h4): the last quiet piece of the
-        // name's line, in the row's own quiet ink, which goes under the name where there is no room beside it (as the notice of an update does).
-        let heard = self.agent_heard(entry, stand);
+        // Whether Cursio has heard a pane of this agent tell how it stands (`Heard 2m ago`, `Not heard yet`: build195, h4): a quiet word in the faint ink at
+        // the right of the row, beside the button, where the page's body has the room for it. Where it has not, it is the last piece of the name's line, which
+        // goes under the name where there is no room beside it (as the notice of an update does).
+        let beside = card::body_width(f32::from(crate::scale::viewport(window).width)) >= HEARD_BESIDE;
+        let (heard_in_line, heard_at_right) = match self.agent_heard(entry, stand) {
+            Some(words) if beside => (None, Some(words)),
+            heard => (heard, None),
+        };
         // What the window says of this agent's update when it follows one (b918): the words of the notice's list, in place of the versions.
         let said = self.agent_said(entry).cloned();
         // The line is ONE size (b42, way A): a name at 13.5 and the words after it at 12 and 11.5 on `items_baseline()` stood half a point off
@@ -206,7 +217,7 @@ impl SettingsView {
             .text_size(px(13.5))
             .gap(px(controls::SM))
             .min_w_0()
-            .when(newer.is_some() || said.is_some() || heard.is_some(), |line| line.flex_wrap().gap_y(px(2.0)))
+            .when(newer.is_some() || said.is_some() || heard_in_line.is_some(), |line| line.flex_wrap().gap_y(px(2.0)))
             .child(named(
                 div()
                     .min_w_0()
@@ -234,7 +245,7 @@ impl SettingsView {
                 }))
             })
             // Last, so that where the line has no room it is the heard word that goes under the name and the notice of an update keeps its place.
-            .when_some(heard, |line, words| {
+            .when_some(heard_in_line, |line, words| {
                 line.child(named(div().flex_none().text_color(theme.text_dim).child(SharedString::from(words)), {
                     let id = id.clone();
                     move || format!("catalogue-heard-{id}")
@@ -246,7 +257,8 @@ impl SettingsView {
                 .id(SharedString::from(format!("catalogue-row-{id}")))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_toggle_open(&own, cx)))
                 .child(crate::welcome_ui::agent_tile(theme, &entry.name, MARK, Some(stand)))
-                .child(div().flex_1().min_w_0().child(name)),
+                .child(div().flex_1().min_w_0().child(name))
+                .children(heard_at_right.map(|words| self.heard_word(&id, words))),
             {
                 let id = id.clone();
                 move || format!("catalogue-row-{id}")
@@ -285,6 +297,23 @@ impl SettingsView {
             .when(!open && self.catalogue.install.as_deref() == Some(id.as_str()), |row| {
                 row.child(div().pl(px(controls::MD + MARK + controls::MD)).pr(px(controls::MD)).pb(px(controls::MD)).child(self.catalogue_install_card(entry, cx)))
             })
+    }
+
+    /// The heard word at the right of a row: small, in the faint ink, a part of the row that takes the press, and what it is on its tooltip.
+    fn heard_word(&self, id: &str, words: String) -> AnyElement {
+        let theme = self.theme;
+        let name = format!("catalogue-heard-{id}");
+        named(
+            div()
+                .id(SharedString::from(name.clone()))
+                .flex_none()
+                .text_size(px(12.0))
+                .text_color(theme.text_faint)
+                .tooltip(widgets::tip_with(words.clone(), HEARD_SAYS.to_string(), theme))
+                .child(SharedString::from(words)),
+            move || name,
+        )
+        .into_any_element()
     }
 
     /// The chevron at the end of a row: it opens and shuts the panel, as a press on the row does, and it is a stop of the Tab key with
@@ -345,7 +374,7 @@ impl SettingsView {
     }
 
     /// Check, with what it does in its tooltip: the page has no paragraph about it.
-    fn check_button(&self, id: &str, kind: Kind, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn check_button(&self, id: &str, kind: Kind, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let (name, own) = (format!("catalogue-check-{id}"), id.to_string());
         let mut button = widgets::button(SharedString::from(name.clone()), Step::Check.label(), kind, theme)
@@ -354,95 +383,8 @@ impl SettingsView {
         named(button, move || name).into_any_element()
     }
 
-    /// What a row says when it is opened: what can be done with the agent besides its one step, how it opens, its account, how to take
-    /// Cursio out of it again, and what the row used to say under its name (the command, how it signs in, where it lives).
-    fn agent_panel(&self, entry: &Entry, state: &State, line: &Line, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let stand = self.row_stand(entry, state, line);
-        let working = self.row_working(entry, line).is_some();
-        let id = entry.id.clone();
-        let chat = entry.kind == catalogue::Kind::Acp;
-        let step = self.row_step(entry, line, stand, working);
-        let mut buttons: Vec<AnyElement> = Vec::new();
-        if *state != State::NotFound {
-            // What the row has as its button is not said twice: a name is one control.
-            if step != Some(Step::OpenInTab) {
-                buttons.push(self.catalogue_button(
-                    "catalogue-start",
-                    &id,
-                    if chat { "Start Thread" } else { "Open in a tab" },
-                    Kind::Secondary,
-                    cx,
-                    |this, id, _, cx| this.catalogue_start(id, cx),
-                ));
-            }
-            if chat && step != Some(Step::Check) {
-                buttons.push(self.check_button(&id, Kind::Quiet, cx));
-            }
-        }
-        buttons.extend(self.agent_account(entry, cx));
-        buttons.extend(self.agent_add_account(entry, state, cx));
-        if let Some(agent) = line.follows.filter(|_| takes_out(&line.setup)) {
-            let name = format!("setup-out-{id}");
-            buttons.push(
-                named(
-                    widgets::button(SharedString::from(name.clone()), TAKE_OUT, Kind::Quiet, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, false, cx))),
-                    move || name,
-                )
-                .into_any_element(),
-            );
-        }
-        let dim = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text)).into_any_element();
-        let mut said: Vec<AnyElement> = Vec::new();
-        match (state, self.catalogue.checked.get(&id).and_then(|checked| checked.who.as_ref())) {
-            // A check that failed says so here, in the words the agent gave (the row's own word is the fifth, `Check failed`).
-            (State::Failed(why), _) => {
-                let name = format!("catalogue-why-{id}");
-                said.push(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.danger).child(SharedString::from(why.clone())), move || name).into_any_element());
-            }
-            (_, Some(who)) => said.push(dim(format!("It calls itself {who}"), theme.text_dim)),
-            _ if !chat => said.push(dim("No Thread: it runs in a tab".to_string(), theme.text_dim)),
-            _ => {}
-        }
-        if line.opens == Some(true) && *state == State::NotFound {
-            said.push(dim(format!("Opens as a Thread, but it is not found on {}", controls::Host::ThisMac.in_a_sentence()), theme.warn));
-        }
-        if let Some(agent) = line.follows {
-            // What Set up leaves alone is said where the person can read why a row that needs nothing still has a word to say.
-            if let Some((words, true)) = agents_page::setup_words(agents_page::can_of(agent), &line.setup).filter(|_| matches!(line.setup, Setup::Left(_))) {
-                said.push(dim(words, theme.warn));
-            }
-            // The sentence goes with its button: a row with nothing of Cursio's in it has nothing to take out.
-            if takes_out(&line.setup) {
-                said.push(dim(TAKE_OUT_SAYS.to_string(), theme.text_faint));
-            }
-            said.extend(self.setup_said(agent).iter().map(|text| dim(text.clone(), theme.danger)));
-        }
-        let opens = line.opens.map(|thread| self.opens_choice(&id, &entry.name, thread, cx));
-        // Only an agent that is a Thread, and is found, writes words for the window (`Write it for me`): the model for them is chosen here.
-        let small_job = if chat && *state != State::NotFound { self.small_job_choice(&entry.name, cx) } else { None };
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .pl(px(controls::MD + MARK + controls::MD))
-            .pr(px(controls::MD))
-            .pb(px(controls::MD))
-            .when(!buttons.is_empty(), |panel| {
-                panel.child(div().flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::SM)).children(buttons))
-            })
-            .when_some(opens, |panel, choice| panel.child(div().flex().child(choice)))
-            .when_some(small_job, |panel, choice| panel.child(choice))
-            .children(self.agent_accounts(entry, state, window, cx))
-            .children(said)
-            .child(self.catalogue_more(entry, state, cx))
-            .when(self.catalogue.install.as_deref() == Some(id.as_str()), |panel| panel.child(self.catalogue_install_card(entry, cx)))
-    }
-
     /// The account the agent is used with: a chip as tall as a button, which switches to the next one.
-    fn agent_account(&self, entry: &Entry, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn agent_account(&self, entry: &Entry, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let product = crate::accounts::product_named(&entry.id).or_else(|| crate::accounts::product_named(&entry.name))?;
         let slug = crate::accounts::product_slug(product);
@@ -533,7 +475,7 @@ impl SettingsView {
 }
 
 /// How big the mark of an agent is in a row.
-const MARK: f32 = 28.0;
+pub(super) const MARK: f32 = 28.0;
 
 impl SettingsView {
     /// What the rows say, for the scripts and for the tests: one line for each row that is listed, with the word it shows (one of six,

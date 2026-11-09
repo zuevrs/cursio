@@ -53,17 +53,6 @@ pub enum AuthHint {
     Terminal(String),
 }
 
-impl AuthHint {
-    /// What it says to a person.
-    pub fn words(&self) -> String {
-        match self {
-            AuthHint::None => "none known".to_string(),
-            AuthHint::EnvVar(name) => format!("a key in {name}"),
-            AuthHint::Terminal(command) => format!("sign in at a terminal: {command}"),
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     /// What scripts and the config know it by: its name in lower case, in words joined by `-`.

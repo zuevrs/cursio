@@ -1,5 +1,5 @@
 //! The Agents page says of each agent that is here whether Cursio has heard a pane of it tell how it stands (`build195_customize_heard_and_read`, h4): one
-//! quiet word at the end of the name's line. An agent that has no pane the server knows of is `Not heard yet`, never a claim about the past;
+//! quiet word, at the right of the row where the page has the room for it and at the end of the name's line where it has not. An agent that has no pane the server knows of is `Not heard yet`, never a claim about the past;
 //! what the server says is asked when the page is opened (`SetUp::heard`), and a window test asks nothing: it says what the server would.
 
 use super::agent_list::entries_named;
@@ -16,7 +16,18 @@ use std::time::Duration;
 /// one place that says it, for the pins of the rows that counted one line (`one_size_rows`, `agents_update`, `agents_calm`: mended to this fact).
 pub(super) fn row_is_one_line_or_holds_the_heard_word_under(context: &str, boxes: &Drawn, id: &str, one_line: f32, tolerance: f32) {
     let (row, name) = (boxes.at(&format!("catalogue-row-{id}")), boxes.at(&format!("catalogue-name-{id}")));
-    let heard = format!("catalogue-heard-{id}");
+    let (heard, newer) = (format!("catalogue-heard-{id}"), format!("catalogue-newer-{id}"));
+    // MENDED to the new fact (the closed row of the open card in four groups, `catalogue_page/rows.rs`): the heard word has the right of the row, beside the
+    // button, and the room it takes is not the name's line's, so the notice of a newer version stands under the name, at its left edge: the row is the
+    // name's line and the notice's line, and no more.
+    if boxes.has(&newer) && boxes.at(&newer).y >= name.bottom() - 0.5 {
+        let notice = boxes.at(&newer);
+        assert!(
+            row.h >= one_line - tolerance && row.bottom() >= notice.bottom() - 0.5 && row.h <= one_line + name.h + tolerance,
+            "{context}: {id}: the notice of a newer version is under the name, in a row of the name's line and one line more: {row:?} {notice:?}"
+        );
+        return;
+    }
     if !boxes.has(&heard) || boxes.at(&heard).y < name.bottom() - 0.5 {
         assert!((row.h - one_line).abs() <= tolerance, "{context}: {id}: the heard word is on the name's line and gives the row no more height: {row:?}");
     } else {
@@ -34,12 +45,14 @@ fn an_agent_with_no_pane_says_not_heard_yet_and_one_that_was_heard_says_how_long
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
     assert!(seen.contains("  heard claude-code: Not heard yet\n") && seen.contains("  heard codex: Not heard yet\n"), "{seen}");
-    // It is drawn on the name's line, after how the agent stands, and a row that has it is as high as a row was.
+    // It is drawn on the name's line, after how the agent stands, and a row that has it is as high as a row was. MENDED to the new fact (the open card in
+    // four groups, `catalogue_page/rows.rs`): in a window as wide as this one it stands at the right of the row, beside the button, in a smaller type than
+    // the name's line, so it is on the line of how the agent stands by the middle of its box and not by its top.
     for id in ["claude-code", "codex"] {
         let (state, heard, row) = (format!("catalogue-state-{id}"), format!("catalogue-heard-{id}"), format!("catalogue-row-{id}"));
         assert!(boxes.has(&heard), "{id}: {:?}", boxes.0.keys().collect::<Vec<_>>());
         assert!(boxes.at(&heard).x >= boxes.at(&state).right() - 0.5, "{id}: after how it stands: {:?} {:?}", boxes.at(&state), boxes.at(&heard));
-        assert!((boxes.at(&heard).y - boxes.at(&state).y).abs() < 0.05, "{id}: on the line of how it stands: {:?} {:?}", boxes.at(&state), boxes.at(&heard));
+        assert!(same(boxes.at(&heard).middle(), boxes.at(&state).middle()), "{id}: on the line of how it stands: {:?} {:?}", boxes.at(&state), boxes.at(&heard));
         assert!((boxes.at(&row).h - 44.0).abs() < 0.5, "{id}: the quiet word gives the row no more height: {:?}", boxes.at(&row));
     }
 

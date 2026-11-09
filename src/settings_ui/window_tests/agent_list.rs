@@ -232,10 +232,12 @@ fn the_page_has_one_list_with_a_row_for_each_agent_that_is_here_and_no_other_pla
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// P3-7 of the third audit: how an agent opens is on a line of its own, under the buttons, in every row. It wrapped to such a line in a row
-/// that has an account chip and stood at the right end of the buttons in one that has none, so it was in a different place from row to row.
+/// P3-7 of the third audit: how an agent opens is in one place in every row. It wrapped to a line under the buttons in a row that has an account chip and
+/// stood at the right end of the buttons in one that has none, so it was in a different place from row to row. MENDED to the new fact (the open card in
+/// four groups, `catalogue_page/card.rs`): it is the first row of the group `Use`, over the buttons of `Setup`, whether the panel has an account chip or
+/// none, and it begins at one left edge in every panel (the labels of the groups are one column wide).
 #[gpui_kit::test]
-fn how_an_agent_opens_is_on_a_line_of_its_own_under_the_buttons_in_every_panel_with_a_chip_or_without_one(cx: &mut TestAppContext) {
+fn how_an_agent_opens_is_the_first_row_of_the_first_group_in_every_panel_with_a_chip_or_without_one(cx: &mut TestAppContext) {
     // the calm Agents page (build6_settings_agents): the choice is in the row's panel, which a press on the row opens (one at a time).
     let home = home_of("opens");
     // Grok is the agent with two forms and no account chip: Gemini CLI has one since it is a Product (`fix16_agent_dsh_gemini`).
@@ -248,11 +250,12 @@ fn how_an_agent_opens_is_on_a_line_of_its_own_under_the_buttons_in_every_panel_w
         let mut left = None;
         for id in ids {
             let boxes = open_panel(cx, handle, &view, id);
-            let (start, thread) = (boxes.at(&format!("catalogue-start-{id}")), boxes.at(&format!("opens-{id}-thread")));
-            // Under the buttons of its panel, whether that panel has an account chip on the line of the buttons or none.
-            let chip = boxes.0.iter().any(|(name, spot)| name.starts_with("account-switch-") && same(spot.middle(), start.middle()));
+            let (start, thread, group) = (boxes.at(&format!("catalogue-start-{id}")), boxes.at(&format!("opens-{id}-thread")), boxes.at(&format!("agent-group-{id}-use")));
+            let chip = boxes.0.keys().any(|name| name.starts_with("account-switch-"));
             if chip { with_chip += 1 } else { without += 1 }
-            assert!(thread.y >= start.bottom() - 1.0, "{width}: {id} (chip: {chip}): how it opens is under the buttons: {start:?} {thread:?}");
+            // The first group of its panel, over the buttons of Setup, whether that panel has an account chip or none.
+            assert!(thread.y >= group.y - 1.0 && thread.y <= group.y + 8.0, "{width}: {id} (chip: {chip}): how it opens is the first row of Use: {group:?} {thread:?}");
+            assert!(thread.bottom() <= start.y + 1.0, "{width}: {id} (chip: {chip}): how it opens is over the buttons: {thread:?} {start:?}");
             // And at the same left edge in every panel: the choice is the first thing on its line.
             let first = *left.get_or_insert(thread.x);
             assert!(same(thread.x, first), "{width}: {id} (chip: {chip}): the choice begins at {} and not at {first}", thread.x);

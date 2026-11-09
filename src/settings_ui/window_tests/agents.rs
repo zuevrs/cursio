@@ -94,6 +94,12 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("agents-not-installed", "the sentence under the list about the agents that are not installed; its button is catalogue-all"),
     ("agents-other-computers", "the sentence under the list about other computers; its button is agents-open-computers"),
     ("settings-small-job-note-*", "the line under the row of the model for small jobs (build138, t2): how to star a model, or that the model it was set to is no longer listed: words, not a control"),
+    // The open card of an agent in four groups: the small label of a group, a help line of the card and the two quiet blocks that `Details` and `Show the
+    // command` open are words that are named for the tests of the card (`agents_card_groups.rs`), not controls; every button of the card is held to the rule.
+    ("agent-group-label-*", "the small label of a group of an agent's open card (Use, Account, Setup, About): words, not a control"),
+    ("agent-help-*", "a help line of an agent's open card, one line at 12.5 pt (or a reason that wraps): words, not a control"),
+    ("agent-details-body-*", "the quiet block under `Details`, which says the names of the variables of a key: words, not a control"),
+    ("agent-command-body-*", "the quiet block under `Show the command`, which says what runs the agent: words, not a control"),
     ("font-fallback-yes-*", "a family that is installed, said with a tick: words, not a control"),
     ("font-fallback-no-*", "a family that is not installed, said with a cross: words, not a control"),
     ("settings-row-*", "the title of a row, named for the scripts that read a page's type: words, and the row's own control or the row takes the press"),
