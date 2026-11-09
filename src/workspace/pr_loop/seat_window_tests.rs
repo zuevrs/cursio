@@ -122,7 +122,7 @@ fn a_branch_whose_folder_has_no_pane_has_no_agent_and_a_thread_of_another_folder
     let (gh, repo) = (StandIn::new("seat_none"), project("seat_none"));
     // The Thread of the scene is in `repo`; the pull request below is of ANOTHER folder, which no pane is in.
     let scene = scene(cx, &repo, true);
-    let other = crate::os_fs::canonical(&project("seat_none_other")).expect("the folder is there");
+    let other = crate::os_fs::canonical(project("seat_none_other")).expect("the folder is there");
     let red = pr(number_of(16), vec![check("build", CheckState::Failed)]);
     cx.update(|cx| {
         scene.workspace.update(cx, |ws, cx| {

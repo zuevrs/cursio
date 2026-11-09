@@ -80,9 +80,9 @@ impl Drop for Scene {
 #[cfg(unix)]
 fn scene(cx: &mut TestAppContext, name: &str, days: u32, signed_in: bool) -> Scene {
     let base = Scratch::new(name);
-    let root = crate::os_fs::canonical(&base.create()).expect("the folder of the test");
+    let root = crate::os_fs::canonical(base.create()).expect("the folder of the test");
     git(&root, &["init", "-q", "-b", "main", "project"]);
-    let project = crate::os_fs::canonical(&root.join("project")).expect("the project");
+    let project = crate::os_fs::canonical(root.join("project")).expect("the project");
     git(&project, &["commit", "-q", "--allow-empty", "-m", "start"]);
     let task = root.join("project-worktrees").join("fix");
     git(&project, &["worktree", "add", "-q", "-b", "cursio/fix", &task.display().to_string()]);

@@ -165,7 +165,7 @@ struct Scene {
 /// Done by itself), and the Board not open.
 #[cfg(unix)]
 fn open_scene(cx: &mut TestAppContext, names: &[&str]) -> Scene {
-    let tmp = crate::os_fs::canonical(&std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
+    let tmp = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let folders = Scratch::new_in(&tmp, "board-follows-pr");
     folders.create();
     let dirs: Vec<PathBuf> = names.iter().map(|name| repo(&folders, name)).collect();

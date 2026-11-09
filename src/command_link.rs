@@ -210,7 +210,7 @@ fn path_script(shell: &str) -> Option<&'static str> {
 fn path_from(text: &str) -> Option<Vec<PathBuf>> {
     let line = text.lines().rev().find_map(|line| line.find(MARK).map(|at| &line[at + MARK.len()..]))?;
     // Cut where the system cuts a PATH (`:` on a Unix, `;` on Windows, where `:` is also what follows a drive).
-    let dirs: Vec<PathBuf> = std::env::split_paths(line.trim()).filter(|dir| dir.is_absolute()).collect();
+    let dirs: Vec<PathBuf> = crate::os_exec::split_search_path(std::ffi::OsStr::new(line.trim())).into_iter().filter(|dir| dir.is_absolute()).collect();
     (!dirs.is_empty()).then_some(dirs)
 }
 

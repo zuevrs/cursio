@@ -374,7 +374,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_folder_reached_through_a_link_on_the_disk_is_one_row_and_a_folder_that_is_gone_is_its_own_spelling() {
-        let base = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-welcome-link-{}", std::process::id()));
+        let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap().join(format!("cursio-welcome-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("disk/proj")).unwrap();
         std::fs::create_dir_all(base.join("home")).unwrap();
