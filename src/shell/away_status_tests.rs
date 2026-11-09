@@ -170,3 +170,96 @@ fn the_same_turn_in_a_window_that_is_in_front_is_not_told_to_the_system(cx: &mut
     a_second_goes_by(cx);
     assert_eq!(so_far(cx, &o), (0, None));
 }
+
+// ---- the taskbar button of a window on Windows (`build209`, n4) ------------------------------------------------------------------------------
+//
+// What the Dock icon does on a Mac, the taskbar button does on Windows: an ask, or a failure, while the window is away flashes it, once for each
+// bounce that the Dock would have had. The window calls GPUI (`Window::request_attention`) through the one field `Shell::flash`; these put a counter
+// there, so that no button of the laptop is touched. The notifier's own half, with the cooldown, is in `notify/flash_tests.rs`.
+
+#[cfg(windows)]
+thread_local! {
+    /// How many times the button was asked to flash in this test (each test has a thread of its own).
+    static FLASHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(windows)]
+fn count_the_flash(_: &Window) {
+    FLASHED.with(|flashed| flashed.set(flashed.get() + 1));
+}
+
+#[cfg(windows)]
+fn flashes() -> usize {
+    FLASHED.with(std::cell::Cell::get)
+}
+
+/// `opened`, with the counter where GPUI would be called.
+#[cfg(windows)]
+fn opened_to_count_the_flashes(cx: &mut TestAppContext, away: bool) -> Opened {
+    let o = opened(cx, away);
+    FLASHED.with(|flashed| flashed.set(0));
+    o.shell.update(cx, |shell, _| shell.flash = count_the_flash);
+    o
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn an_agent_that_asks_in_a_window_that_is_away_flashes_the_taskbar_button_once(cx: &mut TestAppContext) {
+    let o = opened_to_count_the_flashes(cx, true);
+    begin(cx, &o, told());
+    assert_eq!(flashes(), 0, "nothing asks yet");
+    prints(cx, &o, asks());
+    says(cx, &o, AgentState::Waiting, &format!("Permission: {COMMAND}"));
+    assert_eq!(so_far(cx, &o), (1, Some((Kind::Waiting, PANE))), "the ask was told to the system");
+    assert_eq!(flashes(), 1, "and the button flashed with it");
+    a_second_goes_by(cx);
+    assert_eq!(flashes(), 1, "once");
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_turn_that_fails_in_a_window_that_is_away_flashes_the_taskbar_button(cx: &mut TestAppContext) {
+    let o = opened_to_count_the_flashes(cx, true);
+    begin(cx, &o, told());
+    prints(cx, &o, vec![Event::Done { how: How::Failed, words: "it failed: out of money".into(), secs: 5 }]);
+    says(cx, &o, AgentState::Error, "it failed: out of money");
+    assert_eq!(so_far(cx, &o), (1, Some((Kind::Failed, PANE))), "the failure was told to the system");
+    assert_eq!(flashes(), 1, "and the button flashed with it");
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_turn_that_ends_in_a_window_that_is_away_flashes_nothing_for_it_asks_for_nothing(cx: &mut TestAppContext) {
+    let o = opened_to_count_the_flashes(cx, true);
+    begin(cx, &o, told());
+    prints(cx, &o, vec![Event::Done { how: How::Fine, words: "done".into(), secs: 5 }]);
+    says(cx, &o, AgentState::Done, "all the tests pass");
+    assert_eq!(so_far(cx, &o), (1, Some((Kind::Finished, PANE))), "the finish was told to the system");
+    assert_eq!(flashes(), 0, "and no flash went with it");
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn the_same_ask_in_a_window_that_is_in_front_flashes_nothing(cx: &mut TestAppContext) {
+    let o = opened_to_count_the_flashes(cx, false);
+    begin(cx, &o, told());
+    prints(cx, &o, asks());
+    says(cx, &o, AgentState::Waiting, &format!("Permission: {COMMAND}"));
+    a_second_goes_by(cx);
+    assert_eq!(so_far(cx, &o), (0, None), "nothing was told: the window is in front");
+    assert_eq!(flashes(), 0);
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn the_window_of_a_script_leaves_the_taskbar_alone(cx: &mut TestAppContext) {
+    // No counter was put in: this is the shell as a script has it, and what it would call is the empty one, so a run of the scripts never touches
+    // the button of whoever is at the machine.
+    let o = opened(cx, true);
+    begin(cx, &o, told());
+    prints(cx, &o, asks());
+    says(cx, &o, AgentState::Waiting, &format!("Permission: {COMMAND}"));
+    assert_eq!(so_far(cx, &o), (1, Some((Kind::Waiting, PANE))));
+    let is_the_empty_one = o.shell.read_with(cx, |shell, _| std::ptr::fn_addr_eq(shell.flash, leave_alone as fn(&Window)));
+    assert!(is_the_empty_one, "the shell of a script is given the call that does nothing");
+}

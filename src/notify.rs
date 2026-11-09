@@ -610,6 +610,12 @@ pub struct Notifier {
     /// How many tones were played, and the state of the last one, for the tests and the scripts.
     tones: usize,
     last_tone_state: Option<crate::config::grid::State>,
+    /// Whether the taskbar button of the window is due to flash: what a bounce of the Dock is where the system has a taskbar (Windows). The same asks
+    /// and failures, no more often than `BOUNCE_COOLDOWN`, for whoever tells the system (the callers keep to the window being away). The notifier has
+    /// no window to flash, so it keeps the word and the window takes it (`take_attention`); as with the Dock's bounce, whether the system is touched is
+    /// the seam's (`Shell::flash`), and a script's is empty.
+    #[cfg(any(windows, test))]
+    attention: bool,
 }
 
 impl Notifier {
@@ -630,6 +636,8 @@ impl Notifier {
             last_tone: None,
             tones: 0,
             last_tone_state: None,
+            #[cfg(any(windows, test))]
+            attention: false,
         }
     }
 
@@ -662,10 +670,11 @@ impl Notifier {
 
     /// Bounces the Dock icon once when an agent is waiting or has failed while Cursio is in the background, rate-limited by
     /// [`BOUNCE_COOLDOWN`]. Callers have already gated on notifications being enabled, the window being away, and the pane not being
-    /// watched.
+    /// watched. Where there is a taskbar instead of a Dock (Windows) the same decision makes the button flash: it is kept as due, for the window
+    /// to take (`take_attention`).
     pub fn bounce_if_needed(&mut self, kind: Kind) -> bool {
         let seam = self.bounce_seam;
-        self.bounce.poll(
+        let bounced = self.bounce.poll(
             Instant::now(),
             BounceCandidate {
                 at: Duration::ZERO,
@@ -675,7 +684,19 @@ impl Notifier {
                 watched: false,
             },
             seam,
-        )
+        );
+        #[cfg(any(windows, test))]
+        if bounced {
+            self.attention = true;
+        }
+        bounced
+    }
+
+    /// Whether the taskbar button is due to flash since this was last asked. Asking takes the word, so one bounce is one flash. The window asks
+    /// after each thing that was told (`Shell::flash_if_asked`) and calls GPUI's own `request_attention`, which leaves a window in front alone.
+    #[cfg(any(windows, test))]
+    pub fn take_attention(&mut self) -> bool {
+        std::mem::take(&mut self.attention)
     }
 
     /// Plays the tone of `state` for what happened to the pane of `note`, unless this pane said something a moment ago or any tone began
@@ -1305,6 +1326,9 @@ mod limit_buttons_tests;
 mod dock_count_tests;
 #[cfg(test)]
 mod told_tests;
+// The taskbar button flashes where the Dock icon bounces (`build209`, n4).
+#[cfg(test)]
+mod flash_tests;
 
 #[cfg(any(target_os = "macos", test))]
 pub mod tone;
