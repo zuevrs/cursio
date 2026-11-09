@@ -79,7 +79,7 @@ fn a_tab_of_another_computer_is_kept_the_same_way_under_its_own_heading() {
         .iter()
         .map(|section| (section.name.as_str(), section.groups.iter().flat_map(|group| group.rows.iter().map(|at| rows[*at].place)).collect()))
         .collect();
-    assert_eq!(names, [(THIS_MAC, vec![3]), ("devbox", vec![1])]);
+    assert_eq!(names, [(this_mac(), vec![3]), ("devbox", vec![1])]);
 }
 
 #[test]

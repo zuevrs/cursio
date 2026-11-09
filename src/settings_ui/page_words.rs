@@ -76,6 +76,15 @@ pub(super) fn keep_awake_about() -> &'static str {
 }
 pub(super) const KEEP_AWAKE_WORDS: &str = "sleep sleeps idle caffeinate amphetamine lid closed battery power stay on prevent";
 
+/// The title of the block of the Computers page that names the computer the window is on, and the line under its field while it has no name of its own. The block, the search's copy
+/// of it and the line read them from here, so that a PC says PC where a Mac says Mac (`os_words::system_words`).
+pub(super) fn name_this_computer() -> &'static str {
+    crate::os_words::system_words("Name this Mac")
+}
+pub(super) fn this_computer_has_no_name() -> &'static str {
+    crate::os_words::system_words("Empty: it is called This Mac.")
+}
+
 /// What the row of the theme says under its title: what Auto is. The look follows the light or the dark of the system the window runs on, and the person knows that system
 /// by its name, so the line says Windows' where it is Windows and a Mac's where it is a Mac (`mac_only::windows_here`). The row and the search's copy of it read it from here.
 pub(super) fn auto_follows() -> &'static str {

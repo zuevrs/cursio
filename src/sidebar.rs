@@ -13,7 +13,10 @@ pub const MOST: f32 = 380.0;
 
 /// What the heading of the tabs that are in no project says, and what the local machine is called in it.
 pub const OTHER: &str = crate::projects::NO_PROJECT;
-pub const THIS_MAC: &str = "This Mac";
+/// What the local machine is called where its owner gave it no name: `This Mac`, and `This PC` on Windows (`this_computer`).
+pub fn this_mac() -> &'static str {
+    crate::this_computer::in_a_list()
+}
 /// What the heading of the pinned tabs says: they are listed first, whatever project each is in.
 pub const PINNED: &str = "Pinned";
 
@@ -426,7 +429,7 @@ pub struct Section {
 
 /// What a machine is called in a heading.
 pub fn machine_name(machine: Option<&str>) -> String {
-    machine.map_or_else(|| THIS_MAC.to_string(), str::to_string)
+    machine.map_or_else(|| this_mac().to_string(), str::to_string)
 }
 
 /// The most letters of the name that this Mac was given (`this_mac_name`) that a heading shows; a longer one is cut at a whole cluster. A name is a few
@@ -440,7 +443,7 @@ pub const THIS_MAC_NAME_MOST: usize = 40;
 pub fn this_mac_label(named: &str) -> String {
     let line: String = named.chars().take(4 * THIS_MAC_NAME_MOST).filter(|letter| !letter.is_control()).collect();
     let cut = crate::graphemes::head(line.trim(), THIS_MAC_NAME_MOST).trim_end();
-    if cut.is_empty() { THIS_MAC.to_string() } else { cut.to_string() }
+    if cut.is_empty() { this_mac().to_string() } else { cut.to_string() }
 }
 
 /// The rows in the order they are listed: this Mac first, then each of the machines in `others` that has a row, in
@@ -881,7 +884,7 @@ mod tests {
         let rows = [row(0, None, Some("studio"), Look::Idle, 0), row(1, None, None, Look::Working, 1)];
         let got = sections(&rows, true, &["studio".to_string()]);
         assert_eq!(got.len(), 1);
-        assert_eq!(got[0].name, THIS_MAC);
+        assert_eq!(got[0].name, this_mac());
     }
 
     #[test]

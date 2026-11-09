@@ -4209,7 +4209,7 @@ impl SettingsView {
                 vec![
                     ("Your computers", String::new(), words, None),
                     ("Add a computer", String::new(), words, None),
-                    ("Name this Mac", String::new(), this_mac_name_row::THIS_MAC_NAME_WORDS, None),
+                    (page_words::name_this_computer(), String::new(), this_mac_name_row::THIS_MAC_NAME_WORDS, None),
                 ]
             }
             Page::Schedules => self.schedules_searchable(),

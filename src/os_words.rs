@@ -65,6 +65,12 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         (true, "\u{2325}-click shows or hides the window") => "A click on it shows or hides the window",
         // The first screen says that no agent was found on the computer it is on: a PC is no Mac.
         (true, "No agent found on this Mac") => "No agent found on this PC",
+        // The computer that the window is on has no name from its owner: a PC is no Mac, in a list and in a sentence (`this_computer`).
+        (true, "This Mac") => "This PC",
+        (true, "this Mac") => "this PC",
+        // The block of the Computers page that names it.
+        (true, "Name this Mac") => "Name this PC",
+        (true, "Empty: it is called This Mac.") => "Empty: it is called This PC.",
         _ => words,
     }
 }
@@ -104,7 +110,7 @@ mod tests {
     }
 
     /// The lines that go through `system_words`, as a Mac says them and as Windows does.
-    const SETTINGS_LINES: [(&str, &str); 8] = [
+    const SETTINGS_LINES: [(&str, &str); 12] = [
         ("Option as Meta", "Alt as Meta"),
         ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
         (
@@ -122,6 +128,12 @@ mod tests {
         ("⌥-click shows or hides the window", "A click on it shows or hides the window"),
         // The first screen says that no agent was found on the computer it is on: a PC is no Mac.
         ("No agent found on this Mac", "No agent found on this PC"),
+        // The computer that the window is on has no name from its owner: a PC is no Mac, in a list and in a sentence (`this_computer`).
+        ("This Mac", "This PC"),
+        ("this Mac", "this PC"),
+        // The block of the Computers page that names it.
+        ("Name this Mac", "Name this PC"),
+        ("Empty: it is called This Mac.", "Empty: it is called This PC."),
     ];
 
     #[test]
@@ -144,6 +156,7 @@ mod tests {
             ("src/settings_ui/page_words.rs", include_str!("settings_ui/page_words.rs")),
             ("src/welcome/plan.rs", include_str!("welcome/plan.rs")),
             ("src/welcome_ui.rs", include_str!("welcome_ui.rs")),
+            ("src/this_computer.rs", include_str!("this_computer.rs")),
         ];
         // A page writes a letter that is not ASCII as an escape (`\u{2019}`), as the rest of the settings do, so that is how its line is looked for.
         let in_source = |line: &str| line.chars().map(|ch| if ch.is_ascii() { ch.to_string() } else { format!("\\u{{{:x}}}", ch as u32) }).collect::<String>();

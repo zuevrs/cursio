@@ -1583,7 +1583,7 @@ impl ChatView {
             recall: Recall::default(),
             local,
             machine: None,
-            this_mac: crate::sidebar::THIS_MAC.to_string(),
+            this_mac: crate::sidebar::this_mac().to_string(),
             offering: None,
             omp_sheet: None,
             agent_sheet: None,
