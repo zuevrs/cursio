@@ -1,5 +1,6 @@
 //! The measure of the Board after its cards took their numbers from the anatomy of the cards (`build12_cards_flow`, the owner's way A of
-//! `design11_cards`): NOTHING of it moved. The Board already was the calm way; what changed is where its numbers live (the corners, the padding,
+//! `design11_cards`): NOTHING of it moved. Since `design23` (o2) the card is one height (104: one line of words, a foot as high as a button)
+//! and its boxes below are MENDED to that, over each line that moved; the List's are as they were. The Board already was the calm way; what changed is where its numbers live (the corners, the padding,
 //! the room between the parts), that the open part of a card has no line of a point across it (the room of the line is kept, so that every
 //! height that was counted is the height that is drawn), and that the quiet acts of a foot, Stop with them, KEEP the faint box that the Board had (the owner's picture of way A shows `Open` boxed). The boxes
 //! below are the ones that the code measured BEFORE the change, on the commit this slice began from (`549965e9`), in a window of 1440 by 900:
@@ -16,30 +17,31 @@ use std::collections::BTreeMap;
 /// The first pane of the window of this file: each test of the Board keeps its own, since what a Thread has written stays with its pane.
 const FIRST: PaneId = 910;
 
-/// The Board, a card that asks (tab 0) and a card at work (tab 1): name, then x, y, width and height.
+/// The Board, a card that asks (tab 0) and a card at work (tab 1): name, then x, y, width and height. MENDED to the new fact (`design23`,
+/// o2): a card is 104 high (one line of words, a foot as high as a button), the decision of the card that asks is under its foot (190 with
+/// it, the model line and the steps are gone from it), and the lane with no card is folded into its head, with no well of its own.
 const BOARD: &[(&str, [f32; 4])] = &[
-    // The three decisions of the card that asks stand where the library's buttons stood: they are not the foot, and they are not changed.
-    ("board-choose-0-0", [62.0, 337.0, 85.0, 28.0]),
-    ("board-choose-0-1", [183.0, 337.0, 101.0, 28.0]),
-    ("board-choose-0-2", [320.0, 337.0, 51.0, 28.0]),
-    // The card that asks is open at rest, with its decision in it; the one at work is a card at rest, 112 high.
-    ("overview-card-0", [36.0, 144.0, 432.0, 233.0]),
-    ("overview-card-1", [504.0, 144.0, 432.0, 112.0]),
-    // The lanes are wells that end where their last card does, under heads of 36.
-    ("overview-col-needs-input", [24.0, 136.0, 456.0, 253.0]),
-    ("overview-col-working", [492.0, 136.0, 456.0, 132.0]),
-    ("overview-col-idle-done", [960.0, 136.0, 456.0, 36.0]),
+    // The three decisions of the card that asks stand along the bottom of the card, as the library's buttons did: only the card's height moved.
+    ("board-choose-0-0", [62.0, 294.0, 85.0, 28.0]),
+    ("board-choose-0-1", [183.0, 294.0, 101.0, 28.0]),
+    ("board-choose-0-2", [320.0, 294.0, 51.0, 28.0]),
+    // The card that asks has its decision under its foot; the one at work is a card, 104 high.
+    ("overview-card-0", [36.0, 144.0, 432.0, 190.0]),
+    ("overview-card-1", [504.0, 144.0, 432.0, 104.0]),
+    // The lanes are wells that end where their last card does, under heads of 36; a lane with no card is the head alone.
+    ("overview-col-needs-input", [24.0, 136.0, 456.0, 210.0]),
+    ("overview-col-working", [492.0, 136.0, 456.0, 124.0]),
+    ("overview-col-idle-done", [960.0, 136.0, 456.0, 0.0]),
     ("overview-head-needs-input", [24.0, 100.0, 456.0, 36.0]),
     ("overview-head-working", [492.0, 100.0, 456.0, 36.0]),
     ("overview-head-idle-done", [960.0, 100.0, 456.0, 36.0]),
 ];
 
-/// The card at work with the pointer on it: open to its height with its foot, and the lane that holds it grown by the same.
-const GROWN: &[(&str, [f32; 4])] = &[("overview-card-1", [504.0, 144.0, 432.0, 195.0]), ("overview-col-working", [492.0, 136.0, 456.0, 215.0])];
+/// The card at work with the pointer on it: the same box, and the lane that holds it the same. It grew by 83 before (`design23`, o2).
+const POINTED: &[(&str, [f32; 4])] = &[("overview-card-1", [504.0, 144.0, 432.0, 104.0]), ("overview-col-working", [492.0, 136.0, 456.0, 124.0])];
 
-/// The foot of that card: Open and Stop stand on one row of 28 at the card's padding over its bottom, where the boxed buttons stood (the
-/// library's button has its words' room inside its own box, so only the row is the same for a word and for a box).
-const FOOT: &[(&str, f32, f32)] = &[("board-open-1", 299.0, 28.0), ("board-stop-1", 299.0, 28.0)];
+/// The foot of that card: Open and Stop stand on one row of 28 at the card's padding over its bottom, in the row the foot has at rest.
+const FOOT: &[(&str, f32, f32)] = &[("board-open-1", 208.0, 28.0), ("board-stop-1", 208.0, 28.0)];
 
 /// The List, the same two cards as rows of 64 under their heads.
 const LIST: &[(&str, [f32; 4])] = &[
@@ -50,7 +52,7 @@ const LIST: &[(&str, [f32; 4])] = &[
     ("overview-card-1", [304.0, 252.0, 832.0, 64.0]),
 ];
 
-/// The pointer comes onto the card of the tab at `ix`: it grows to its open height and its foot has the buttons of its state.
+/// The pointer comes onto the card of the tab at `ix`: its foot has the buttons of its state, and the card is as high as it was.
 fn point_at(cx: &mut TestAppContext, opened: &Opened, ix: usize) {
     opened.2.update(cx, |ws, cx| {
         let id = ws.tabs[ix].id;
@@ -86,7 +88,7 @@ fn the_board_is_as_big_and_stands_where_it_did_before_its_cards_took_their_numbe
 
     point_at(cx, &opened, 1);
     let grown = all(cx, &opened);
-    is_where_it_was(&grown, GROWN, "the card at work under the pointer");
+    is_where_it_was(&grown, POINTED, "the card at work under the pointer");
     for (name, top, height) in FOOT {
         let word = grown.get(*name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", grown.keys().collect::<Vec<_>>()));
         assert!((word[1] - top).abs() <= 0.5 && (word[3] - height).abs() <= 0.5, "the foot is a row of {height} at {top}: {name} is {word:?}");
@@ -119,16 +121,16 @@ fn the_quiet_acts_of_a_foot_and_stop_keep_their_faint_box_and_the_act_to_do_is_t
 }
 
 #[test]
-fn the_open_part_of_a_card_has_no_line_across_it_and_keeps_the_room_the_line_had() {
+fn a_card_has_no_line_across_it_and_is_its_parts_with_a_foot_as_high_as_a_button() {
     // The part of the file that draws the Board is what comes before its tests.
     let source = include_str!("trays.rs");
     let drawn = source.split("#[cfg(test)]\nmod tests {").next().expect("the file has a part before its tests");
     assert!(!drawn.contains("design::divider("), "the cards of the Board have no line across them: the parts are told apart by the air between");
-    // A card that is open has the room that the line and the two spaces round it had: 25 points before the model, one more than 2 * MD.
-    assert_eq!(OPEN_TOP, 2.0 * design::MD + 1.0);
-    assert_eq!(grown_room(0, false), OPEN_TOP + MODEL_H);
-    assert_eq!(grown_room(0, false), 43.0, "the card at work grew by 83 with its foot, 43 without it: 25 and the model's 18");
-    assert_eq!(REST_H + grown_room(0, true), 195.0, "the card of the window of this file under the pointer is 195 high");
+    // The card is its padding, its title, ONE line of words and a foot as high as a button, with the air between, and nothing grows under
+    // the pointer (MENDED, `design23` o2: it grew by 83 with its foot, and the open part had 25 points over the model).
+    assert_eq!(REST_H, 2.0 * CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + FOOT_H);
+    assert_eq!(FOOT_H, BUTTONS_H, "a button that comes into the foot moves nothing");
+    assert_eq!(REST_H, 104.0, "the card of the window of this file, with the pointer on it or not");
 }
 
 #[test]

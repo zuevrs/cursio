@@ -1,8 +1,11 @@
 //! The Board and the List drawn. The Board is three soft lanes on the ground of the window (Needs you, Working, Done) and a card in
 //! the lane its tab belongs to, each lane scrolling by itself under its head (`lanes`); the List is the same cards as wide rows
-//! under the same three heads (`list`). A card says what the agent is doing in a title, two lines and a foot, and nothing more at rest. Pointed at (or
-//! reached by the keys) it grows under the pointer: the model, the last steps of the agent on a thin line, and one quiet button and the
-//! one thing to do. A card never has a stroke: its lane is a well, the card is raised on it, and the place it stands in says what it needs.
+//! under the same three heads (`list`). A card says what the agent is doing in a title, ONE line of what it said or asks, and a foot
+//! with the state's word and its age; the foot has a button only where there is something to do (`Answer` where the agent asks, `Open`
+//! where a card needs a look and offers nothing else), and the buttons of any other card come into the same foot when the pointer or the
+//! keys are on it. A card is as high at rest as it is under the pointer: nothing grows. A lane with nothing in it is folded into its
+//! head, which says `nothing`. A card never has a stroke: its lane is a well, the card is raised on it, and the place it stands in says
+//! what it needs.
 //!
 //! What moves here moves only where motion is wanted (`widgets::moves`): a card that comes to a lane it was not in fades in where it stands
 //! in 150 ms (`motion`), nothing else moves, and in a scripted run even that is done at once.
@@ -33,7 +36,7 @@ mod height;
 #[path = "trays_list.rs"]
 mod list;
 use ask::open_room;
-use lanes::{EMPTY_LINE_H, board_row};
+use lanes::board_row;
 pub(super) use lanes::{LANES, lane_cap, lane_column, lane_content_h, lane_count, lanes_of, most_sideways, seen_in_lane, seen_with_tray};
 use says::{Asked, Counts, card_counts};
 pub(in crate::workspace::overview) use list::{list_reveal, list_view_h};
@@ -60,6 +63,14 @@ const TRAY_PAD: f32 = anatomy::PAD;
 /// same curve at two sizes.
 const TRAY_CORNER: f32 = anatomy::CORNER;
 const HEAD_H: f32 = 28.0;
+/// What the head of a lane that has no card says after its word.
+const FOLDED_WORD: &str = "nothing";
+
+/// What a lane that holds no card says, as one line: its word and `nothing` after it (`Needs you \u{b7} nothing`), for a script that reads what the
+/// head draws.
+pub(super) fn folded_line(column: Column) -> String {
+    format!("{} \u{b7} {FOLDED_WORD}", column.label())
+}
 /// The pill beside a heading that says how many cards the tray has: this high, and no narrower than it is high, so that one digit is a
 /// round dot and two are a short pill.
 const CHIP_H: f32 = 18.0;
@@ -83,27 +94,20 @@ pub(super) fn head_line(width: f32, row: Div) -> Div {
         .justify_center()
         .child(row.w_full().max_w(px(board_row(width).1)).h_full().flex().items_center())
 }
-/// A card at rest: the room round it (the padding of a card), a line of title (14 points), two of words (13 on 18) and a line of foot, and
-/// the air between.
+/// A card: the room round it (the padding of a card), a line of title (14 points), ONE line of what the agent said or asks (13 on 18) and a
+/// foot as high as a button, and the air between. It is this high at rest, under the pointer and with the keys on it: what a card offers
+/// stands in its foot, in the room a button has, so that nothing grows.
 const CARD_PAD: f32 = anatomy::PAD;
 const TITLE_H: f32 = 22.0;
 /// What a card's title keeps at the least beside the word that says how it stands (`Same file as NAME`): the word is cut first, never the name.
 const TITLE_LEAST: f32 = 48.0;
-const SUMMARY_H: f32 = 36.0;
-const FOOT_H: f32 = 18.0;
-const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + FOOT_H + CARD_PAD;
-/// What a card has under its foot when it grows: the model, one line for each step, the buttons.
-const MODEL_H: f32 = 18.0;
-const STEP_H: f32 = 20.0;
+const SUMMARY_H: f32 = 18.0;
 /// The foot of a card is a row of the height of every row of a list in a card (`anatomy::ROW`): the library's button is as high.
 const BUTTONS_H: f32 = anatomy::ROW;
-/// The air over the model of an open card, where a rule of a point stood between two spaces of `MD` until the cards took the anatomy of the calm
-/// way. The rule is gone and its room is kept, so that no card is a point shorter than it was counted.
-const OPEN_TOP: f32 = design::MD + 1.0 + design::MD;
-/// What a finished agent concluded, in the open card: its last lines as one run of words, cut to three lines of 16 points.
-const OUTCOME_LINES: usize = 3;
-const OUTCOME_LINE_H: f32 = 16.0;
-const OUTCOME_H: f32 = OUTCOME_LINES as f32 * OUTCOME_LINE_H;
+const FOOT_H: f32 = BUTTONS_H;
+const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + FOOT_H + CARD_PAD;
+/// The air between the foot of a card that asks with offers and the decision under it.
+const ASK_TOP: f32 = design::SM;
 /// A card under the card of the head that began it: in a step, and smaller. It has a line of title (where its state is said, at the end),
 /// one line of words and no foot.
 const KID_INDENT: f32 = design::MD;
@@ -163,19 +167,6 @@ fn spans_around(heights: &[f32], gap: f32, first: usize, last: usize) -> (usize,
         0.0
     };
     (first, last, before, after)
-}
-
-/// How much room a card needs under its foot to say what it says when it is grown: the air before the model (`OPEN_TOP`), the model, the
-/// steps with the air before them, and the buttons with the air before them.
-fn grown_room(steps: usize, buttons: bool) -> f32 {
-    let mut room = OPEN_TOP + MODEL_H;
-    if steps > 0 {
-        room += design::SM + steps as f32 * STEP_H;
-    }
-    if buttons {
-        room += design::MD + BUTTONS_H;
-    }
-    room
 }
 
 /// How an act of the foot of a card is drawn, in the two recipes that a card has for an action (`design::card`): the act that is the thing to do
@@ -516,11 +507,7 @@ struct Face {
     /// The card says a remark in place of the state's word (`card_remark`: `Same file as NAME`, or `Quiet 15 min`): its foot and its word take the
     /// ink of a state word.
     quiet: bool,
-    /// The last steps of the agent, each with how long ago; none is the agent said nothing that is kept.
-    steps: Vec<(String, String)>,
-    /// What the agent is, for the line a grown card has under its rule.
-    agent: Option<String>,
-    /// What its Thread runs on, in the agent's own words, where the Thread knows it: said after the agent's name on that line (`model_line`).
+    /// What its Thread runs on, in the agent's own words, where the Thread knows it: the row of an agent's panel says it (`Face::row`).
     how: Option<String>,
     asks: bool,
     /// It stopped with an error.
@@ -539,24 +526,11 @@ struct Face {
     asked: Option<Asked>,
     /// What its turn counted: the foot says it at its right.
     counts: Option<Counts>,
-    /// What an agent that finished said last, in its own lines, for the open card to say whole; none for any other card, and none where it
-    /// is only what the card says already.
-    outcome: Vec<String>,
     /// The helpers of the Manager that are over, when this is the last card of its family: the block that stands under the card.
     closed: Option<closed::Block>,
     /// The Computer that the tab runs on, when it is not this Mac: its name, quiet, at the foot of a card and in the line of a row (`t4`,
     /// `build97_p3_threads_browser_computers`; `card_host`). None for a tab of this Mac.
     host: Option<String>,
-}
-
-/// The line that a grown card has under its rule: what the agent is and, after it, what its Thread runs on where the Thread knows it (`Claude Code \u{b7} Sonnet 5.5
-/// \u{b7} high`); `Shell` for a card that has no agent. Nothing is made up: an agent in a terminal says no model.
-pub(super) fn model_line(agent: Option<&str>, how: Option<&str>) -> String {
-    match (agent, how.map(str::trim).filter(|how| !how.is_empty())) {
-        (Some(agent), Some(how)) => format!("{agent} \u{b7} {how}"),
-        (Some(agent), None) => agent.to_string(),
-        (None, _) => "Shell".to_string(),
-    }
 }
 
 impl Face {
@@ -698,7 +672,6 @@ impl Workspace {
             Kin::Alone | Kin::Kid => Count::default(),
         };
         let manager = self.float.panes(tab).into_iter().any(|pane| self.session.is_manager(pane));
-        let said = self.card_steps(ix, cx);
         let pane = stand.pane.or(Some(tab.focused));
         let strip = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
         let title = self.card_title_for(ix, &stand, agents, strip, cx);
@@ -706,13 +679,6 @@ impl Workspace {
         let project = if many { self.card_project(ix, cx).filter(|name| *name != title) } else { None };
         let asked = if stand.asks { pane.and_then(|pane| self.card_ask_of(pane, agents, cx)) } else { None };
         let counts = agent.and_then(|agent| rail::doing_of(&agent.key)).and_then(|(doing, _)| Counts::of(&doing.tally));
-        let outcome = match agent {
-            Some(agent) if state == Some(rail::Look::Done) => {
-                let lines = agent.last_reply_lines();
-                if lines.join(" ") == glance.said { Vec::new() } else { lines }
-            }
-            _ => Vec::new(),
-        };
         Face {
             ix,
             id: tab.id,
@@ -728,8 +694,6 @@ impl Workspace {
             under,
             word,
             quiet,
-            steps: said,
-            agent: agent.map(|agent| agent.name.clone()),
             how: agent.and_then(|agent| agent.how.clone()),
             asks: stand.asks,
             failed,
@@ -739,31 +703,9 @@ impl Workspace {
             pane,
             asked,
             counts,
-            outcome,
             closed: self.closed_block(ix, laid),
             host: self.card_host(),
         }
-    }
-
-    /// The last steps of the agent of the tab at `ix`, each with how long ago; where it has said none that are kept, the first sentence of
-    /// what it said last. The open card lists them, and its height counts them: one place says how many there are.
-    pub(super) fn card_steps(&self, ix: usize, cx: &gpui_kit::App) -> Vec<(String, String)> {
-        let now = Instant::now();
-        let mut said: Vec<(String, String)> = self
-            .tab_steps(ix)
-            .into_iter()
-            .map(|(when, text)| (crate::elapsed::ago(steps::seconds_since(now, when)), text))
-            .collect();
-        // Which file it shares with another helper's Worktree, first: the card's word says who, and this says what (`Remark::SameFile`).
-        if let Some(same) = self.session.same_file(self.tabs[ix].focused) {
-            said.insert(0, (String::new(), steps::same_file_detail(&same.path)));
-        }
-        if said.is_empty()
-            && let Some(last) = self.tab_facts(ix, cx).last
-        {
-            said.push((String::new(), widgets::tip_words(&last.text, 80)));
-        }
-        said
     }
 
     /// The pane of the tab at `ix` whose agent's last run failed, whether or not the person has seen it (the pane in front first): the
@@ -900,7 +842,28 @@ impl Workspace {
 
     // ---- the Board -------------------------------------------------------------------------------------------------------
 
-    /// One card of a tray, open when the pointer or the keys are `pointed` at it, `way` of the way to whole when it has just come in.
+    /// The buttons a card has right now: in its foot, or for a card under a head, which has no foot, at the end of its title. A card that
+    /// asks with offers has none, for its decision is its buttons. Under the pointer, or with the keys on it, a card has what its state
+    /// offers: the quiet one, then the one to do. At rest only a card of the lane that calls for the person has a button, and it is the
+    /// thing to do: `Answer` where the agent asks, the fix of a pull request that fails, and `Open` where a card needs a look and has
+    /// nothing else to offer. A card that works or is done has none at rest: there is nothing for the person to do with it.
+    fn card_buttons(&self, face: &Face, pointed: bool, decides: bool, cx: &mut Context<Self>) -> Option<Div> {
+        if decides {
+            return None;
+        }
+        let offer = face.glance.offer;
+        if pointed {
+            return offer.acts().next().map(|_| self.inbox_buttons(face, false, cx));
+        }
+        if face.column != Column::NeedsInput || face.kin == Kin::Kid {
+            return None;
+        }
+        let act = offer.main.or(offer.quiet)?;
+        let button = self.inbox_button(face.ix, act, offer.main.is_some(), face.reading == Some(act), false, cx);
+        Some(anatomy::foot([button]).flex_none())
+    }
+
+    /// One card of a tray, with its buttons when the pointer or the keys are `pointed` at it, `way` of the way to whole when it has just come in.
     fn inbox_card(&self, face: Face, pointed: bool, way: f32, inner_w: f32, overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Face { ix, id, column, .. } = face;
@@ -909,18 +872,17 @@ impl Workspace {
         let ink = FootInk::of_card(face.asks, face.failed, face.quiet).colour(&theme);
         // The picture beside the words keeps what the state says: only the WORDS of a quiet helper take the amber of text.
         let picture_ink = FootInk::of_card(face.asks, face.failed, false).colour(&theme);
-        // How high it is, from the one place that says it: a card that asks with something to press is open at rest, with its decision in
-        // it, and any other is open when the pointer or the keys are on it.
+        // How high it is, from the one place that says it: the same at rest, under the pointer and with the keys on it, except that a card
+        // that asks with something to press has its decision under its foot.
         let (height, decides) = {
             let build = face.build(inner_w);
-            (if pointed { build.open() } else { build.rest() }, build.open_at_rest())
+            (build.rest(), build.decides())
         };
-        let opened = pointed || decides;
         let noted = face.glance.noted;
         // What the card says of its agent is the row's (`Face::row`): the sentence under the title comes from it, as the family bar's rows say theirs.
         let row = face.row();
-        // A card that asks with offers has them as its buttons, in the open part; any other has the buttons of its own state.
-        let buttons = (pointed && !decides).then(|| self.inbox_buttons(&face, false, cx));
+        let buttons = self.card_buttons(&face, pointed, decides, cx);
+        let (title_buttons, foot_buttons) = if kid { (buttons, None) } else { (None, buttons) };
         let counts = card_counts(face.counts, column, face.glance.delta);
         let title = div()
             .h(px(TITLE_H))
@@ -943,8 +905,10 @@ impl Workspace {
             )
             .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
             // A card that stands with its family says how it stands itself at the end of its title, in the words of every list of agents: its
-            // tray is the family's most urgent member's and not its own, and a kid has no foot to say it in.
-            .children(face.word.map(|word| div().min_w_0().truncate().text_size(px(11.0)).text_color(ink).child(word)))
+            // tray is the family's most urgent member's and not its own, and a kid has no foot to say it in. Under the pointer the buttons of a
+            // kid stand in its place.
+            .children(face.word.filter(|_| title_buttons.is_none()).map(|word| div().min_w_0().truncate().text_size(px(11.0)).text_color(ink).child(word)))
+            .children(title_buttons)
             .when(face.asks, |row| row.child(widgets::dot(ink, 6.0)));
         let summary = div()
             .h(px(if kid { KID_SUMMARY_H } else { SUMMARY_H }))
@@ -952,7 +916,7 @@ impl Workspace {
             .text_size(px(if kid { 11.5 } else { 13.0 }))
             .line_height(px(if kid { 16.0 } else { 18.0 }))
             .text_color(if noted { theme.warn } else { theme.text_dim })
-            .line_clamp(if kid { 1 } else { 2 })
+            .line_clamp(1)
             .text_ellipsis()
             .child(SharedString::from(row.says.clone().unwrap_or_default()));
         let foot = div()
@@ -967,72 +931,23 @@ impl Workspace {
             .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, picture_ink))
             .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
-            .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
-            // The Computer that the tab runs on, in the same quiet words as the project and after it (`card_host`): a tab of this Mac says none.
-            .children(face.host.clone().map(|name| {
-                probe::named(div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name)), move || format!("overview-host-{ix}"))
-            }))
-            .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))))
-            .children(self.cost_chip(&face.cost, ix));
-
-        let more = opened.then(|| {
-            let ask = face.asked.as_ref().filter(|asked| asked.decides()).map(|asked| self.ask_block(ix, face.pane, asked, inner_w, cx));
-            // What a finished agent concluded: its last lines as one run of words, cut to three lines.
-            let outcome = (!face.outcome.is_empty()).then(|| {
-                div()
-                    .flex_none()
-                    .mt(px(design::SM))
-                    .h(px(OUTCOME_H))
-                    .text_size(px(12.0))
-                    .line_height(px(OUTCOME_LINE_H))
-                    .text_color(theme.text_dim)
-                    .line_clamp(OUTCOME_LINES)
-                    .text_ellipsis()
-                    .child(SharedString::from(face.outcome.join(" ")))
-            });
-            let steps_list = (!face.steps.is_empty()).then(|| {
-                let line = design::line(&theme, Tone::Raised);
-                div()
-                    .relative()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .mt(px(design::SM))
-                    .pl(px(design::MD))
-                    // The thin line the steps hang on.
-                    .child(div().absolute().left(px(2.0)).top(px(4.0)).bottom(px(4.0)).w(px(1.0)).bg(line))
-                    .children(face.steps.iter().map(|(ago, text)| {
-                        div()
-                            .h(px(STEP_H))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(design::SM))
-                            .relative()
-                            .child(div().absolute().left(px(-design::MD + 0.5)).size(px(4.0)).rounded_full().bg(theme.text_faint))
-                            .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(text.clone())))
-                            .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(ago.clone())))
+            // What the card says beside its words gives way to its buttons, which stand in the same row: the card is not higher for them.
+            .when(foot_buttons.is_none(), |foot| {
+                foot.children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
+                    // The Computer that the tab runs on, in the same quiet words as the project and after it (`card_host`): a tab of this Mac says none.
+                    .children(face.host.clone().map(|name| {
+                        probe::named(div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name)), move || format!("overview-host-{ix}"))
                     }))
-            });
-            div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                // No line stands across the open part: the card's parts are told apart by the air between them, as in every card of the calm way.
-                .child(div().h(px(OPEN_TOP)).flex_none())
-                .child(
-                    div()
-                        .h(px(MODEL_H))
-                        .flex_none()
-                        .text_size(px(11.5))
-                        .text_color(theme.text_faint)
-                        .child(SharedString::from(model_line(face.agent.as_deref(), face.how.as_deref()))),
-                )
-                .children(steps_list)
-                .children(outcome)
-                .children(ask)
-                .children((!decides).then(|| div().h(px(design::MD)).flex_none()))
-                .children(buttons)
+                    .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))))
+                    .children(self.cost_chip(&face.cost, ix))
+            })
+            .children(foot_buttons);
+
+        // A card that asks with offers has its decision under the foot: the command in a well, and the offers as buttons.
+        let more = decides.then(|| {
+            let ask = face.asked.as_ref().filter(|asked| asked.decides()).map(|asked| self.ask_block(ix, face.pane, asked, inner_w, cx));
+            // No line stands across it: the card's parts are told apart by the air between them, as in every card of the calm way.
+            div().flex_none().flex().flex_col().child(div().h(px(ASK_TOP)).flex_none()).children(ask)
         });
 
         let card = div()
@@ -1108,8 +1023,7 @@ impl Workspace {
                 let heights = &heights[slot];
                 let content_h = lane_content_h(heights);
                 let handle = &overview.inbox.lanes[slot];
-                // How far down the lane is, never past its end: a card that is open makes the lane longer than its cards at rest, and the
-                // handle knows how long the last frame laid it out.
+                // How far down the lane is, never past its end, which the handle knows from the last frame it laid out.
                 let most = (content_h - cap).max(crate::scale::design(f32::from(handle.max_offset().y))).max(0.0);
                 let view_top = (-crate::scale::design(f32::from(handle.offset().y))).clamp(0.0, most);
                 let (mut first, mut last, mut before, mut after) = slice_spans(heights, CARD_GAP_Y, CARD_GAP_Y, view_top, cap);
@@ -1143,23 +1057,14 @@ impl Workspace {
                 if after > 0.0 {
                     cards.push(div().w_full().h(px(after)).flex_none().into_any_element());
                 }
-                // A lane with no card says so in one quiet line, in the words of an empty tray that the List says too.
+                // A lane with no card is folded into its head, which says so (`folded_heading`): there is no well under it.
                 if members.is_empty() {
-                    cards.push(
-                        div()
-                            .h(px(EMPTY_LINE_H))
-                            .flex_none()
-                            .px(px(design::SM))
-                            .text_size(px(12.0))
-                            .text_color(self.theme.text_faint)
-                            .child(empty_line(column))
-                            .into_any_element(),
-                    );
+                    let folded = div().id(column.probe_name()).w(px(tray_w)).h(px(0.0)).flex_none();
+                    return probe::named(folded, move || column.probe_name().to_string()).into_any_element();
                 }
                 let content = div().w_full().flex().flex_col().gap(px(CARD_GAP_Y)).px(px(TRAY_PAD)).pt(px(CARD_GAP_Y)).pb(px(TRAY_PAD)).children(cards);
-                // The lane scrolls by itself: its well is as high as its cards (a card that opens makes it higher), or the room the window has,
-                // and what is more is reached by the wheel over it, with a bar at its edge. Its head is over it, in a line of its own that
-                // does not scroll (`board_heads`).
+                // The lane scrolls by itself: its well is as high as its cards, or the room the window has, and what is more is reached by
+                // the wheel over it, with a bar at its edge. Its head is over it, in a line of its own that does not scroll (`board_heads`).
                 let scroller = div().id(("overview-lane", slot)).w_full().max_h(px(cap)).overflow_y_scroll().track_scroll(handle).child(content);
                 let well = div()
                     .id(column.probe_name())
@@ -1199,16 +1104,13 @@ impl Workspace {
             .map(|slot| {
                 let column = lane_column(slot);
                 let (number, cards) = lane_count(laid, slot);
-                let head = div()
-                    .id(column.head_name())
-                    .w(px(tray_w))
-                    .h(px(TRAY_HEAD_H))
-                    .flex_none()
-                    .px(px(TRAY_PAD))
-                    .pt(px(TRAY_PAD))
-                    .rounded_t(px(TRAY_CORNER))
-                    .tone(&theme, Tone::Sunken)
-                    .child(self.tray_heading(column, number, cards));
+                let head = div().id(column.head_name()).w(px(tray_w)).h(px(TRAY_HEAD_H)).flex_none().px(px(TRAY_PAD)).tone(&theme, Tone::Sunken);
+                // A lane with no card is one line, the head with nothing under it: its corners are all round and its words are centred in it.
+                let head = if cards == 0 {
+                    head.flex().items_center().rounded(px(TRAY_CORNER)).child(self.folded_heading(column))
+                } else {
+                    head.pt(px(TRAY_PAD)).rounded_t(px(TRAY_CORNER)).child(self.tray_heading(column, number, cards))
+                };
                 probe::named(head, move || column.head_name().to_string()).into_any_element()
             })
             .collect();
@@ -1244,6 +1146,23 @@ impl Workspace {
             .gap(px(HEAD_GAP))
             .child(probe::named(word, move || format!("overview-word-{slug}")))
             .child(probe::named(count_chip(&theme, count, cards), move || format!("overview-count-{slug}")))
+    }
+
+    /// The head of a lane that has no card, which is all of the lane: its word, and `nothing` after it, quiet (`Needs you \u{b7} nothing`). It has
+    /// no pill, for there is nothing to count, and nothing stands under it.
+    fn folded_heading(&self, column: Column) -> Div {
+        let theme = self.theme;
+        let slug = column_slug(column);
+        let word = div().flex_none().text_size(px(13.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(column.label());
+        let nothing = div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(format!("\u{b7} {FOLDED_WORD}")));
+        div()
+            .h(px(HEAD_H - design::XS))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(HEAD_GAP))
+            .child(probe::named(word, move || format!("overview-word-{slug}")))
+            .child(probe::named(nothing, move || format!("overview-nothing-{slug}")))
     }
 
     /// The line over the trays: "New task", what waits for the person in a few words, and how the tabs are told, in a window `width` wide.
@@ -1292,23 +1211,19 @@ mod tests {
     }
 
     #[test]
-    fn a_card_at_rest_has_the_room_its_lines_need_and_a_grown_one_has_more_for_each_thing_it_says() {
-        // three lanes (build6_board_lanes): the title is 22 (14 points), the words 36 (13 on 18, two lines) and the foot 18: 112, not 104.
-        assert_eq!(REST_H, 12.0 + 22.0 + 4.0 + 36.0 + 8.0 + 18.0 + 12.0);
-        let bare = grown_room(0, false);
-        let with_steps = grown_room(3, false);
-        let with_buttons = grown_room(0, true);
-        assert_eq!(with_steps - bare, design::SM + 3.0 * STEP_H);
-        assert_eq!(with_buttons - bare, design::MD + BUTTONS_H);
-        assert!(grown_room(4, true) > grown_room(1, true));
+    fn a_card_has_the_room_its_lines_need_and_is_as_high_with_the_pointer_on_it_as_at_rest() {
+        // ONE line of words (13 on 18) and a foot as high as a button: 104, where two lines and a foot of 18 made 112 and a card grew under
+        // the pointer. Nothing grows now: what a card offers stands in its foot, in the room a button has.
+        assert_eq!(REST_H, 12.0 + 22.0 + 4.0 + 18.0 + 8.0 + 28.0 + 12.0);
+        assert_eq!(FOOT_H, BUTTONS_H, "a button that comes into the foot moves nothing");
+        assert_eq!(REST_H, 104.0);
     }
 
     #[test]
     fn a_card_under_a_head_is_smaller_than_a_card_of_its_own_and_stands_in_a_step_with_no_foot() {
-        // The kid has the title (where its state is said), one line of words and no foot: 62 against 112 (three lanes, build6_board_lanes:
-        // the title line is 22, as the card's is, and it was 60 against 104).
+        // The kid has the title (where its state is said), one line of words and no foot: 62 against 104.
         assert_eq!(KID_REST_H, 10.0 + 22.0 + 4.0 + 16.0 + 10.0);
-        assert_eq!(REST_H - KID_REST_H, 50.0);
+        assert_eq!(REST_H - KID_REST_H, 42.0);
     }
 
     #[test]
@@ -1646,7 +1561,7 @@ mod window_tests {
         open(cx, &opened, ViewMode::Board);
         let boxes = drawn(cx, &opened);
         let heights: Vec<f32> = (0..LANES).map(|lane| boxes[lane_column(lane).probe_name()][3]).collect();
-        assert_eq!((heights[0], heights[1]), (EMPTY_LINE_H + CARD_GAP_Y + TRAY_PAD, EMPTY_LINE_H + CARD_GAP_Y + TRAY_PAD), "a lane with no card is the line of its words: {heights:?}");
+        assert_eq!((heights[0], heights[1]), (0.0, 0.0), "a lane with no card is folded into its head: it has no well: {heights:?}");
         assert!(heights[2] > 400.0, "the Done lane holds twenty-four cards, more than the window: it fills the room it has: {heights:?}");
         let (head, lane) = (boxes[Column::IdleDone.head_name()], boxes[Column::IdleDone.probe_name()]);
         assert!((lane[1] - (head[1] + head[3])).abs() < 0.5, "the lane stands right under its head: {head:?} {lane:?}");
@@ -1758,20 +1673,44 @@ mod window_tests {
     #[gpui_kit::test]
     fn the_head_of_a_tray_says_its_count_in_a_pill_beside_its_word_that_is_round_for_a_digit_and_longer_for_two(cx: &mut TestAppContext) {
         // Twenty-four agents that have said nothing are all told in the last tray (plain shells were, before they had no card: S3-12): it has
-        // two digits, the others have none.
+        // two digits. The other two lanes have no card and are folded into their heads: a word and `nothing`, and no pill to count with.
         let opened = window_of(cx, 24);
         open(cx, &opened, ViewMode::Board);
         let boxes = drawn(cx, &opened);
-        // three lanes (build6_board_lanes): the Board has three heads, and Review is no lane.
-        for column in (0..LANES).map(lane_column) {
-            let (word, chip) = head_parts(&boxes, column);
-            assert_a_pill_after_its_word(word, chip, column.label());
-            let head = boxes[column.head_name()];
-            assert!(chip[0] >= head[0] && chip[0] + chip[2] <= head[0] + head[2], "{}: the pill is inside its head {head:?}: {chip:?}", column.label());
+        let (word, many) = head_parts(&boxes, Column::IdleDone);
+        assert_a_pill_after_its_word(word, many, Column::IdleDone.label());
+        let head = boxes[Column::IdleDone.head_name()];
+        assert!(many[0] >= head[0] && many[0] + many[2] <= head[0] + head[2], "the pill is inside its head {head:?}: {many:?}");
+        for column in [Column::NeedsInput, Column::Working] {
+            let slug = column_slug(column);
+            assert!(!boxes.contains_key(&format!("overview-count-{slug}")), "{}: a lane with nothing has no pill: {:?}", column.label(), boxes.keys());
         }
-        let (none, many) = (head_parts(&boxes, Column::NeedsInput).1, head_parts(&boxes, Column::IdleDone).1);
-        assert!((none[2] - CHIP_H).abs() < 0.5, "a count of 0 is a round pill: {none:?}");
-        assert!(many[2] > none[2] + 4.0, "a count of 24 is a longer one: {many:?} against {none:?}");
+        // Three agents are one digit: the pill is a round dot, and 24 is a longer one.
+        let opened = window_of(cx, 3);
+        open(cx, &opened, ViewMode::Board);
+        let one = head_parts(&drawn(cx, &opened), Column::IdleDone).1;
+        assert!((one[2] - CHIP_H).abs() < 0.5, "a count of 3 is a round pill: {one:?}");
+        assert!(many[2] > one[2] + 4.0, "a count of 24 is a longer one: {many:?} against {one:?}");
+    }
+
+    #[gpui_kit::test]
+    fn a_lane_with_no_card_is_one_line_its_word_and_nothing_with_no_well_under_it_and_all_its_corners_round(cx: &mut TestAppContext) {
+        let opened = window_of(cx, 3);
+        open(cx, &opened, ViewMode::Board);
+        let boxes = drawn(cx, &opened);
+        for column in [Column::NeedsInput, Column::Working] {
+            let slug = column_slug(column);
+            let head = boxes[column.head_name()];
+            let (word, nothing) = (boxes[&format!("overview-word-{slug}")], boxes[&format!("overview-nothing-{slug}")]);
+            assert_eq!(head[3], TRAY_HEAD_H, "{}: the folded head is as high as every head, so that the lanes stay level", column.label());
+            assert!(nothing[0] >= word[0] + word[2], "{}: `nothing` stands after the word: {word:?} {nothing:?}", column.label());
+            let (on_word, on_nothing) = (word[1] + word[3] / 2.0, nothing[1] + nothing[3] / 2.0);
+            assert!((on_word - on_nothing).abs() < 1.5, "{}: the two are on one line", column.label());
+            assert_eq!(boxes[column.probe_name()][3], 0.0, "{}: nothing stands under a folded head", column.label());
+        }
+        // The lane that has the cards keeps its head, its pill and its well.
+        assert!(boxes[Column::IdleDone.probe_name()][3] > 0.0);
+        assert!(!boxes.contains_key("overview-nothing-idle-done"), "a lane with cards does not say `nothing`");
     }
 
     #[gpui_kit::test]
@@ -1798,10 +1737,16 @@ mod window_tests {
         open(cx, &opened, ViewMode::Board);
         let boxes = drawn(cx, &opened);
         for column in (0..LANES).map(lane_column) {
-            let (_, chip) = head_parts(&boxes, column);
             let tray = boxes[column.head_name()];
             assert!(tray[2] <= TRAY_MIN + 0.5, "{}: the window is the narrowest and the tray {} wide", column.label(), tray[2]);
-            assert!(chip[0] + chip[2] <= tray[0] + tray[2] - TRAY_PAD + 0.5, "{}: the pill ends at {}, past the tray's room {tray:?}", column.label(), chip[0] + chip[2]);
+        }
+        let (_, chip) = head_parts(&boxes, Column::IdleDone);
+        let tray = boxes[Column::IdleDone.head_name()];
+        assert!(chip[0] + chip[2] <= tray[0] + tray[2] - TRAY_PAD + 0.5, "the pill ends at {}, past the tray's room {tray:?}", chip[0] + chip[2]);
+        // A folded head holds `nothing` inside its tray too.
+        for column in [Column::NeedsInput, Column::Working] {
+            let (head, nothing) = (boxes[column.head_name()], boxes[&format!("overview-nothing-{}", column_slug(column))]);
+            assert!(nothing[0] + nothing[2] <= head[0] + head[2] - TRAY_PAD + 0.5, "{}: `nothing` ends at {}, past the tray's room {head:?}", column.label(), nothing[0] + nothing[2]);
         }
     }
 }

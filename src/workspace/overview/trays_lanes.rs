@@ -8,10 +8,6 @@ use super::*;
 /// The Board has three lanes, as the owner's reference has them.
 pub(in crate::workspace::overview) const LANES: usize = 3;
 
-/// The room a lane's well has for the one line it says when it has no card: the air over it, the line, and the air under.
-pub(super) const EMPTY_LINE_H: f32 = 16.0;
-const EMPTY_WELL_H: f32 = CARD_GAP_Y + EMPTY_LINE_H + TRAY_PAD;
-
 /// The tray whose name, head and words a lane has: the lane of what is done has the last one's.
 pub(in crate::workspace::overview) fn lane_column(lane: usize) -> Column {
     match lane {
@@ -76,10 +72,10 @@ pub(in crate::workspace::overview) fn lane_cap(room: f32) -> f32 {
 }
 
 /// How high everything in a lane is, under its head: the air over the first card, the cards with the air between them, and the room at the
-/// foot; a lane with no card has the one line of its words.
+/// foot. A lane with no card has nothing under its head: it is folded into the head, which says `nothing` (`folded_heading`).
 pub(in crate::workspace::overview) fn lane_content_h(heights: &[f32]) -> f32 {
     if heights.is_empty() {
-        return EMPTY_WELL_H;
+        return 0.0;
     }
     CARD_GAP_Y + heights.iter().sum::<f32>() + CARD_GAP_Y * (heights.len() - 1) as f32 + TRAY_PAD
 }
@@ -99,29 +95,25 @@ pub(in crate::workspace::overview) fn seen_in_lane(seen: f32, top: f32, bottom: 
 }
 
 impl Workspace {
-    /// How high each card of each lane is at rest, in the order they are drawn: what `Build` says of each (`trays_height.rs`), which the
-    /// layout of the lanes (the slice that is built, the spacers, where each card lies), the keys and the drawing of a card all read.
+    /// How high each card of each lane is, in the order they are drawn: what `Build` says of each (`trays_height.rs`), which the layout of
+    /// the lanes (the slice that is built, the spacers, where each card lies), the keys and the drawing of a card all read.
     pub(super) fn lane_heights(&self, lanes: &[Vec<usize>; LANES], laid: &Laid, agents: &[rail::Agent], tray_w: f32, cx: &gpui_kit::App) -> [Vec<f32>; LANES] {
         let asks = self.board_asks(lanes, agents, cx);
-        std::array::from_fn(|slot| lanes[slot].iter().map(|&ix| self.card_rest_h(ix, laid, &asks, tray_w, cx)).collect())
+        std::array::from_fn(|slot| lanes[slot].iter().map(|&ix| self.card_rest_h(ix, laid, &asks, tray_w)).collect())
     }
 
     /// Where the card of the tab at `ix` lies in its lane, for the keys to bring it into sight: the lane, the top and the bottom of the card
-    /// (open, which is how it is when the keys are on it) in the lane's content, and how high that content is while the card is open (the
-    /// lane is that much longer, and the keys go to the end of it). None for a tab that is in no lane.
+    /// in the lane's content, and how high that content is (the keys go to the end of it). A card is as high with the keys on it as it is
+    /// at rest. None for a tab that is in no lane.
     pub(in crate::workspace::overview) fn lane_place(&self, ix: usize, lanes: &[Vec<usize>; LANES], laid: &Laid, agents: &[rail::Agent], width: f32, cx: &gpui_kit::App) -> Option<(usize, f32, f32, f32)> {
         let slot = lanes.iter().position(|members| members.contains(&ix))?;
         let at = lanes[slot].iter().position(|&one| one == ix)?;
         let tray_w = board_row(width).0;
         let heights = self.lane_heights(lanes, laid, agents, tray_w, cx);
         let top = CARD_GAP_Y + heights[slot][..at].iter().map(|height| height + CARD_GAP_Y).sum::<f32>();
-        // The card is open when the keys are on it, as high as its own face says: what a finished agent concluded and the buttons of its
-        // state are in it too.
-        let face = self.inbox_face(ix, laid, agents, &[], self.overview.as_ref()?, false, cx);
-        let open = face.build(card_inner_w(tray_w, laid.under[ix].is_some())).open();
-        // The block of the helpers that are over under the last card of a family is not the card: it is in the lane's length whatever the
-        // card's height is, and what the keys bring into sight is the card.
-        let block = self.closed_height(ix, laid);
-        Some((slot, top, top + open, lane_content_h(&heights[slot]) - heights[slot][at] + open + block))
+        // The block of the helpers that are over under the last card of a family is not the card: it is in the lane's length, and what the
+        // keys bring into sight is the card.
+        let card = heights[slot][at] - self.closed_height(ix, laid);
+        Some((slot, top, top + card, lane_content_h(&heights[slot])))
     }
 }

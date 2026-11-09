@@ -1,5 +1,5 @@
 //! The Board's three lanes (build6_board_lanes): which lane a card is in (the one its tray puts it in, with the cards to look over first in
-//! the lane of what is done), the words of a lane with no card, how far a lane scrolls to a card, and, in windows of GPUI's test platform,
+//! the lane of what is done), a lane with no card, which is folded into its head, how far a lane scrolls to a card, and, in windows of GPUI's test platform,
 //! that each lane scrolls by itself under its head while the others keep their cards, and that the keys go across the three lanes and bring
 //! the card they come to into sight.
 
@@ -37,10 +37,12 @@ fn a_card_to_look_over_is_in_the_lane_of_what_is_done_ahead_of_the_rest_and_no_c
 }
 
 #[test]
-fn a_lane_that_holds_nothing_says_so_in_one_line_and_is_as_high_as_that_line() {
-    // MENDED to the new fact (build157, item 8): the lane is Working, and its empty line says that no agent is.
+fn a_lane_that_holds_nothing_is_folded_into_its_head_and_has_no_room_under_it() {
+    // MENDED to the new fact (build157, item 8): the lane is Working, and its empty line says that no agent is. The line over the lanes
+    // still says these words where nothing waits (`Alerts::forms`); the lane itself, since `design23` o2, is its head: `Needs you \u{b7} nothing`.
     assert_eq!([0, 1, 2].map(|lane| empty_line(lane_column(lane))), ["Nothing needs you", "No agent is working", "Nothing is done yet"]);
-    assert_eq!(lane_content_h(&[]), CARD_GAP_Y + EMPTY_LINE_H + TRAY_PAD);
+    assert_eq!([0, 1, 2].map(|lane| folded_line(lane_column(lane))), ["Needs you \u{b7} nothing", "Working \u{b7} nothing", "Done \u{b7} nothing"]);
+    assert_eq!(lane_content_h(&[]), 0.0, "a lane with no card has no room under its head");
     assert_eq!(lane_content_h(&[REST_H]), CARD_GAP_Y + REST_H + TRAY_PAD);
     assert_eq!(lane_content_h(&[REST_H, KID_REST_H]), CARD_GAP_Y + REST_H + CARD_GAP_Y + KID_REST_H + TRAY_PAD);
 }
@@ -213,18 +215,18 @@ fn each_lane_scrolls_by_itself_while_the_others_keep_their_cards_and_the_heads_s
 }
 
 #[gpui_kit::test]
-fn in_a_window_an_empty_lane_is_a_line_high_and_the_overview_describes_the_words_of_each_lane(cx: &mut TestAppContext) {
+fn in_a_window_an_empty_lane_is_folded_into_its_head_and_the_overview_describes_the_words_of_each_lane(cx: &mut TestAppContext) {
     let opened = window_with(cx, (1440.0, 900.0), &[Agent::Asks, Agent::Asks]);
     open(cx, &opened, ViewMode::Board);
     let at_rest = boxes(cx, &opened);
-    let empty = CARD_GAP_Y + EMPTY_LINE_H + TRAY_PAD;
     for lane in [1, 2] {
         let well = at_rest[lane_column(lane).probe_name()];
-        assert!((well[3] - empty).abs() < 0.5, "{}: an empty lane is {} high, the line and its air are {empty}", lane_column(lane).label(), well[3]);
+        assert!(well[3] < 0.5, "{}: an empty lane has no well, it is {} high", lane_column(lane).label(), well[3]);
     }
     let words = described(cx, &opened);
-    // MENDED to the new fact (build157, item 8): the lane is Working, its empty line says that no agent is, and the pins that follow say the lane too.
-    assert!(words.contains("overview lane words: Working: No agent is working | Done: Nothing is done yet"), "{words}");
+    // MENDED to the new fact (`design23` o2, after build157, item 8): the lane is Working, and a lane with no card is its head, which says
+    // `nothing` after its word; the pins that follow say the lane too.
+    assert!(words.contains("overview lane words: Working \u{b7} nothing | Done \u{b7} nothing"), "{words}");
     assert!(words.contains("overview heads: Needs you 2 | Working 0 | Done 0"), "three heads, and the count of each: {words}");
     assert!(words.lines().any(|line| line.starts_with("overview trays: Needs you [0, 1] | Working [] | Done []")), "three lanes: {words}");
 }
