@@ -99,7 +99,7 @@ fn the_four_modifiers_are_the_keys_the_window_names_for_a_lone_modifier() {
         (Tap::Ctrl, "control", "ctrl", "\u{2303}"),
         (Tap::Shift, "shift", "shift", "\u{21e7}"),
     ] {
-        assert_eq!((tap.key(), tap.word(), tap.glyph()), (key, word, glyph));
+        assert_eq!((tap.key(), tap.word(), tap.glyph().as_str()), (key, word, glyph));
         assert_eq!(Tap::of_key(key), Some(tap));
         assert_eq!(Tap::parse(word), Some(tap));
     }
@@ -217,4 +217,22 @@ fn a_word_that_is_no_modifier_after_double_is_told_and_left_out() {
     let lines = edit::problems(&keys(&[("new-tab", &["cmd-t", "double-fn"])]));
     assert!(lines.iter().any(|line| line.contains("keys.new-tab") && line.contains("double-fn") && line.contains("left out")), "{lines:?}");
     assert_eq!(edit::tokens_of(row_of("new-tab").unwrap(), &keys(&[("new-tab", &["cmd-t", "double-fn"])])), [Token::parse("cmd-t").unwrap()]);
+}
+
+/// `build202_win_left_after_build199` x4: a tapped modifier is named as the keys of the system say it. A Mac draws its glyph and two of them for a double tap; a PC draws the word on the
+/// cap, and `Double Shift` for two, where two words that run together would read as one.
+#[test]
+fn a_tapped_modifier_is_a_mac_s_glyph_and_a_pc_s_word_and_the_window_of_a_test_is_a_mac_s() {
+    let mac = [(Tap::Cmd, "\u{2318}"), (Tap::Alt, "\u{2325}"), (Tap::Ctrl, "\u{2303}"), (Tap::Shift, "\u{21e7}")];
+    let pc = [(Tap::Cmd, "Win"), (Tap::Alt, "Alt"), (Tap::Ctrl, "Ctrl"), (Tap::Shift, "Shift")];
+    for ((tap, glyph), (same, word)) in mac.into_iter().zip(pc) {
+        assert_eq!(tap, same);
+        assert_eq!(tap.glyph_as(false), glyph, "a Mac draws the glyph of {tap:?}");
+        assert_eq!(tap.glyph_as(true), word, "a PC draws the word of {tap:?}");
+        assert_eq!(tap.glyph(), glyph, "the window of a test is a Mac's on every system");
+        assert_eq!(tap.twice_as(false), format!("{glyph}{glyph}"), "{tap:?} twice, as a Mac draws it");
+        assert_eq!(tap.twice_as(true), format!("Double {word}"), "{tap:?} twice, as a PC says it");
+        assert_eq!(tap.twice(), tap.twice_as(false), "the window of a test is a Mac's on every system");
+        assert_eq!(Token::Double(tap).glyphs(), format!("{glyph}{glyph}"), "the page draws a double tap as it always did");
+    }
 }

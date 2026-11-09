@@ -37,3 +37,5 @@ mod schedule_agents;
 mod agents_heard;
 // Set up where no symbolic link can be made, and a Set up that fails half-way (build202, x1).
 mod first_run_links;
+// The words of the keyboard page and of the row of a new tab that name keys, as a Mac says them and as a PC does (build202, x4).
+mod pc_key_words;

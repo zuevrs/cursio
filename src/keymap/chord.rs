@@ -24,6 +24,35 @@ impl Mods {
     pub fn count(self) -> usize {
         [self.ctrl, self.alt, self.shift, self.cmd].into_iter().filter(|held| *held).count()
     }
+
+    /// The modifier that the library calls the secondary key (`Modifiers::secondary`, which a click that picks more and a Return that does the other thing read): Command on a Mac,
+    /// Control on a PC (`pc`). A line that names it asks for it here, and says it with `glyphs`.
+    pub fn secondary(pc: bool) -> Mods {
+        if pc { Mods { ctrl: true, ..Mods::NONE } } else { Mods { cmd: true, ..Mods::NONE } }
+    }
+
+    /// The modifiers as a person reads them on the keys of the system the window runs on: a Mac's glyphs (`⌥`), and on a PC, where the window binds the keys of `windows.rs`, a PC's
+    /// words (`Alt`). This is for a line that names a key by itself ("hold Option"), where a chord's `glyphs` has no key to follow them.
+    pub fn glyphs(self) -> String {
+        if super::windows::windows_keys() { self.pc_words() } else { self.mac_glyphs() }
+    }
+
+    /// The modifiers as a person reads them on a Mac's keys: Control, Option, Shift, Command in the system's order, with nothing between them (`⇧⌘`).
+    pub fn mac_glyphs(self) -> String {
+        let mut out = String::new();
+        for (held, glyph) in [(self.ctrl, '⌃'), (self.alt, '⌥'), (self.shift, '⇧'), (self.cmd, '⌘')] {
+            if held {
+                out.push(glyph);
+            }
+        }
+        out
+    }
+
+    /// The modifiers as a person reads them on a PC's keys: the Windows key, Control, Alt and Shift, each by the word on its cap, with a plus between them (`Ctrl+Shift`).
+    pub fn pc_words(self) -> String {
+        let held = [(self.cmd, "Win"), (self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift, "Shift")];
+        held.into_iter().filter(|(held, _)| *held).map(|(_, word)| word).collect::<Vec<_>>().join("+")
+    }
 }
 
 /// One keystroke of a shortcut: the modifiers and the key.
@@ -133,12 +162,7 @@ impl Chord {
     /// The chord as a person reads it on a Mac's keys: `⇧⌘P`. Control, Option, Shift, Command in the system's order, then the key; the minus is
     /// the true minus sign, as the palette has always drawn it.
     pub fn mac_glyphs(&self) -> String {
-        let mut out = String::new();
-        for (held, glyph) in [(self.mods.ctrl, '⌃'), (self.mods.alt, '⌥'), (self.mods.shift, '⇧'), (self.mods.cmd, '⌘')] {
-            if held {
-                out.push(glyph);
-            }
-        }
+        let mut out = self.mods.mac_glyphs();
         out.push_str(&key_glyph(&self.key));
         out
     }
@@ -146,12 +170,9 @@ impl Chord {
     /// The chord as a person reads it on a PC's keys: `Ctrl+Shift+P`. The Windows key, Control, Alt and Shift, each followed by a plus, then the key by the name
     /// that the keyboard and the menus of Windows give it.
     pub fn pc_words(&self) -> String {
-        let mut out = String::new();
-        for (held, word) in [(self.mods.cmd, "Win"), (self.mods.ctrl, "Ctrl"), (self.mods.alt, "Alt"), (self.mods.shift, "Shift")] {
-            if held {
-                out.push_str(word);
-                out.push('+');
-            }
+        let mut out = self.mods.pc_words();
+        if !out.is_empty() {
+            out.push('+');
         }
         out.push_str(&pc_key(&self.key));
         out
@@ -295,6 +316,22 @@ mod tests {
         let words = ["ctrl-alt-shift-enter", "ctrl-backspace", "ctrl-shift-down", "ctrl-shift-tab"].map(|text| chord(text).pc_words());
         for glyph in ["⌘", "⌥", "⇧", "⌃", "↩", "⌫", "↓", "⇥"] {
             assert!(words.iter().all(|written| !written.contains(glyph)), "a PC's words have no Mac glyph ({glyph}): {words:?}");
+        }
+    }
+
+    /// `build202_win_left_after_build199` x4: a line that names a key by itself ("hold Option for a new tab") asks the modifiers, which say a Mac's glyph and a PC's word, and a chord's
+    /// own words are made of the same two.
+    #[test]
+    fn a_modifier_alone_is_a_mac_s_glyph_and_a_pc_s_word_and_a_chord_is_made_of_the_same() {
+        let (alt, both) = (Mods { alt: true, ..Mods::NONE }, Mods { cmd: true, shift: true, ..Mods::NONE });
+        assert_eq!((alt.mac_glyphs(), alt.pc_words()), ("⌥".to_string(), "Alt".to_string()));
+        assert_eq!((both.mac_glyphs(), both.pc_words()), ("⇧⌘".to_string(), "Win+Shift".to_string()), "the Mac's order, and the PC's with a plus");
+        assert_eq!((Mods::NONE.mac_glyphs(), Mods::NONE.pc_words()), (String::new(), String::new()), "no modifier, no word");
+        assert_eq!((Mods::secondary(false).mac_glyphs(), Mods::secondary(true).pc_words()), ("⌘".to_string(), "Ctrl".to_string()), "the secondary key is Command on a Mac and Control on a PC");
+        assert_eq!(alt.glyphs(), "⌥", "the window of a test is a Mac's on every system");
+        for text in ["cmd-shift-p", "ctrl-alt-up", "alt-f6", "tab"] {
+            let chord = chord(text);
+            assert!(chord.mac_glyphs().starts_with(&chord.mods.mac_glyphs()) && chord.pc_words().starts_with(&chord.mods.pc_words()), "{text}");
         }
     }
 

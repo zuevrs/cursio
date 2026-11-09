@@ -129,14 +129,10 @@ const MAC_KEYS: Table = Table {
         ("src/chat_ui/send_ways.rs", 2, "`COMMAND_RETURN` and `SHIFT_RETURN` say the Mac's keys of sending in the tip of the send button"),
         ("src/design/gallery.rs", 5, "the gallery is a picture book of the Mac's menus and says their keys as a Mac does, and no person reads it"),
         ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone, and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
-        ("src/keymap/edit.rs", 3, "the refusal of a plain key on the Keyboard page tells the person to hold the Mac's Command, Control or Option"),
-        ("src/keymap/taps.rs", 4, "`Tap::glyph` is how a Mac draws a modifier that is tapped twice to set a key"),
         ("src/palette.rs", 1, "the Mac side of the tab rows says the Mac's Command and the number of the tab; the foot and the keys of the list ask `palette::command_key`, which asks the key map"),
         ("src/quick_entry.rs", 1, "Quick Entry is a Mac's alone, and its refusal tells the person to answer in the Thread with the Mac's Command and Return"),
         ("src/quick_entry_ui.rs", 1, "Quick Entry is a Mac's alone, and its foot says the Mac's Command and Return"),
         ("src/settings_ui.rs", 2, "the search copy of the Menu bar icon row and of the typeahead row say the Mac's Option"),
-        ("src/settings_ui/keyboard_page.rs", 8, "`RECORDING_NEW` and `RECORDING_OVER` tell the person to tap the Mac's four modifier glyphs twice"),
-        ("src/settings_ui/new_tab_row.rs", 2, "the line under the row of the new tab says the Mac's Option and Command and T, and N"),
         ("src/settings_ui/rail_page.rs", 1, "the line of the rail says to hold the Mac's Command to see the numbers of the tabs"),
         ("src/settings_ui/roots.rs", 1, "`WHAT_IT_IS` says that the Mac's Command and O opens a project"),
         ("src/settings_ui/terminal_page.rs", 2, "the Menu bar icon row and the typeahead row say the Mac's Option"),
@@ -188,7 +184,7 @@ fn in_a_string(code: &str, at: usize) -> bool {
 /// Whether the text at byte `at` of a line is the Mac's words given to a call that asks the key map (`keys_or("find", "\u{2318}F")`, `chord_or("\u{2318}\u{21b5}", "ctrl-enter")`): the call is the place that asks, and the
 /// glyphs are what it says on a Mac.
 fn asked_of_the_key_map(line: &str, at: usize) -> bool {
-    given_to_a_call(line, at, &["keys_or(", "tip_keys(", "chord_or("])
+    given_to_a_call(line, at, &["keys_or(", "keys_or_as(", "tip_keys(", "chord_or("])
 }
 
 /// Whether the text at byte `at` of a line is inside the parentheses of one of `calls` (`name(`) that are still open there: the call is the place that asks, and it is on the one line.

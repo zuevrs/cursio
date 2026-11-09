@@ -9,11 +9,21 @@ use super::*;
 pub(super) const NEW_TAB_WORDS: &str =
     "terminal shell new tab thread agent plain opens first plus button command t key window empty default what a new tab is option";
 
-/// The line under the row: the key of the kind that a new tab is not, which is there either way (New Terminal and New Thread have a key of their own).
-pub(super) fn other_key(opens: config::NewTabOpens) -> &'static str {
-    match opens {
-        config::NewTabOpens::Thread => "\u{2325}\u{2318}T opens a Terminal",
-        config::NewTabOpens::Terminal => "\u{2325}\u{2318}N opens a Thread",
+/// The line under the row: the key of the kind that a new tab is not, which is there either way (New Terminal and New Thread have a key of their own). A Mac says the
+/// keys that it always has, and a PC the ones that the window binds there, in a PC's words (`keymap::live::keys_or`), or that the kind has no key where a person took it away.
+pub(super) fn other_key(opens: config::NewTabOpens) -> String {
+    other_key_as(crate::keymap::windows::windows_keys(), opens)
+}
+
+/// `other_key` for a window of a PC (`pc`) or not, so that one test says both.
+pub(super) fn other_key_as(pc: bool, opens: config::NewTabOpens) -> String {
+    let (keys, kind) = match opens {
+        config::NewTabOpens::Thread => (crate::keymap::live::keys_or_as(pc, "new-terminal", "\u{2325}\u{2318}T"), "Terminal"),
+        config::NewTabOpens::Terminal => (crate::keymap::live::keys_or_as(pc, "new-thread", "\u{2325}\u{2318}N"), "Thread"),
+    };
+    match keys {
+        Some(keys) => format!("{keys} opens a {kind}"),
+        None => format!("A {kind} has no key here"),
     }
 }
 
