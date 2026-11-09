@@ -140,13 +140,7 @@ const MAC_KEYS: Table = Table {
         ("src/terminal.rs", 1, "`OPEN_SESSIONS_HINT` says the Mac's Command and Shift and S"),
         ("src/tsp_view.rs", 4, "`key_name` writes the modifiers of a `kbd` node, in a screen that an agent draws, as the Mac's marks"),
         ("src/typeahead/words.rs", 1, "the keys of the typeahead offer say the Mac's Option and the arrow for one word"),
-        ("src/workspace/browser_view.rs", 4, "the browser says the Mac's Command and V, and Command and the full stop, in a note, a tip and a line"),
-        ("src/workspace/card/ship_view.rs", 2, "the tips of the commit button say the Mac's Command and Return"),
-        ("src/workspace/files_choice.rs", 1, "the tip of the button that puts file names on the line of the agent says to hold the Mac's Command to pick more"),
-        ("src/workspace/goto.rs", 1, "the line of a project's commands says they are listed with the Mac's Command and R"),
-        ("src/workspace/park/mod.rs", 1, "the note of no parked panes says the Mac's Control and Shift and the arrow"),
-        ("src/workspace/ship.rs", 1, "the placeholder of the commit message says the Mac's Command and Return commits"),
-        ("src/workspace/tasks/sheet.rs", 1, "the cap in the new task sheet says the Mac's Command and Return"),
+        ("src/workspace/browser_view.rs", 3, "the browser says the Mac's Command and the full stop in a tip and in two lines, and its key handler reads the Command key alone (`modifiers.platform`), which is the Windows key on a PC"),
     ],
 };
 

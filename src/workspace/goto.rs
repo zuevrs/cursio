@@ -294,7 +294,11 @@ impl Workspace {
     fn goto_history(&mut self, cx: &mut Context<Self>) -> (Arc<Vec<String>>, String) {
         let none = Arc::new(Vec::new());
         if let Some(name) = &self.machine {
-            return (none, format!("The commands of {name} are listed with \u{2318}R."));
+            let listed = match crate::keymap::live::keys_or("command-history", "\u{2318}R") {
+                Some(keys) => format!("The commands of {name} are listed with {keys}."),
+                None => format!("The commands of {name} are listed in the command history."),
+            };
+            return (none, listed);
         }
         let in_front = self
             .focused_pane()

@@ -552,6 +552,12 @@ impl Row {
 
 // ---- the commit box ----------------------------------------------------------------
 
+/// The key that commits from the box of the message, in the words of the system: the library's secondary key and Return (`InputEvent::PressEnter { secondary: true }`), which is
+/// Command and Return on a Mac and Control and Enter on a PC (`keymap::live::chord_or`). The placeholder of the box and the tips of the button say it.
+pub(super) fn commit_key() -> &'static str {
+    crate::keymap::live::chord_or("\u{2318}\u{21b5}", "ctrl-enter")
+}
+
 /// Why the Commit button does not commit, in the words of its tooltip; none when it does.
 pub(super) fn commit_block(staged: usize, conflicts: usize, message_empty: bool, amend: bool, busy: bool) -> Option<&'static str> {
     if busy {
@@ -1516,7 +1522,7 @@ impl Workspace {
             }
         }
         if self.files.open && self.files.card.view == card::View::Changes && self.files.card.ship.message.is_none() {
-            let message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6).placeholder("Message (\u{2318}\u{21b5} commits)"));
+            let message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6).placeholder(format!("Message ({} commits)", commit_key())));
             let typing = cx.subscribe_in(&message, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { secondary: true, .. } => this.ship_commit(window, cx),
                 InputEvent::Change => {

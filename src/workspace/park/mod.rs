@@ -239,7 +239,12 @@ impl Workspace {
     /// window says so.
     pub(super) fn open_hand(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.parked_panes.is_empty() {
-            self.say_here("No panes are parked: ⌃⇧↓ parks the one you are in".to_string(), false, cx);
+            // The keys are the key map's: a Mac says them as it always has, and a PC says the ones that the window binds there, or nothing where a person took them away.
+            let note = match crate::keymap::live::keys_or("park-pane", "⌃⇧↓") {
+                Some(keys) => format!("No panes are parked: {keys} parks the one you are in"),
+                None => "No panes are parked".to_string(),
+            };
+            self.say_here(note, false, cx);
             return;
         }
         if self.park.hand.is_some() {
