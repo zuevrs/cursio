@@ -254,3 +254,104 @@ fn a_press_for_a_pane_that_closed_after_the_banner_is_dropped(cx: &mut TestAppCo
     assert!(answers(1).is_empty(), "nobody was there to say it to");
     assert!(press(cx, &o, "open"));
 }
+
+// ---- the press that the system reports (`build209`, n2) ----------------------------------------------------------------------------------
+//
+// A script presses a banner through `press_banner`, which the system never calls. What the system calls is the handler that the app registers
+// (`app::answer_banners`), with what it knows of the press: the banner's name and the button's id. These hand it that, as a platform does.
+
+/// The name that the system would give back with a press on the last banner.
+fn name_of_banner(cx: &mut TestAppContext, o: &Opened) -> String {
+    o.shell.read_with(cx, |shell, _| shell.notifier.last_banner_name().map(str::to_string)).expect("a banner was told")
+}
+
+/// What the system says when a banner is pressed (`button` is none for the banner's body), handed to the handler of the app.
+fn pressed_by_the_system(cx: &mut TestAppContext, o: &Opened, tag: &str, button: Option<&str>) {
+    cx.update(|cx| crate::app::answer_banners(o.handle, &o.shell, cx));
+    cx.simulate_system_notification_response(gpui_kit::SystemNotificationResponse {
+        tag: tag.to_string().into(),
+        action_id: button.map(|id| id.to_string().into()),
+    });
+    cx.run_until_parked();
+}
+
+/// The window is put away, as it is when the person has gone elsewhere: the shell does not show it.
+fn put_away(cx: &mut TestAppContext, o: &Opened) {
+    o.shell.update(cx, |shell, _| shell.visible = false);
+}
+
+fn is_shown(cx: &mut TestAppContext, o: &Opened) -> bool {
+    o.shell.read_with(cx, |shell, _| shell.visible)
+}
+
+/// The window is behind another program: the system says that it is not the one in front.
+fn behind(cx: &mut TestAppContext, o: &Opened) {
+    gpui_kit::VisualTestContext::from_window(o.handle, cx).deactivate_window();
+}
+
+fn is_in_front(cx: &mut TestAppContext, o: &Opened) -> bool {
+    o.handle.update(cx, |_, window, _| window.is_window_active()).expect("the window is open")
+}
+
+fn brings_the_pane_and_the_window_forward(cx: &mut TestAppContext, button: Option<&str>) {
+    let o = asking(cx, Config::default());
+    let name = name_of_banner(cx, &o);
+    put_away(cx, &o);
+    assert_ne!(front(cx, &o), Some(PANE), "the Thread is behind another tab, as when the person works elsewhere");
+    pressed_by_the_system(cx, &o, &name, button);
+    assert_eq!(front(cx, &o), Some(PANE), "{button:?}: the pane that the banner is about comes to the front");
+    assert!(is_shown(cx, &o), "{button:?}: and the window is shown again (`Shell::show`, which asks the system for the front)");
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_body_of_a_banner_that_the_system_reports_brings_the_pane_and_the_window_forward(cx: &mut TestAppContext) {
+    brings_the_pane_and_the_window_forward(cx, None);
+}
+
+#[gpui_kit::test]
+fn the_open_button_of_a_banner_that_the_system_reports_brings_the_pane_and_the_window_forward(cx: &mut TestAppContext) {
+    brings_the_pane_and_the_window_forward(cx, Some("open"));
+}
+
+#[gpui_kit::test]
+fn the_buttons_that_answer_leave_the_window_where_it_was_and_a_press_that_is_not_ours_asks_nothing_of_it(cx: &mut TestAppContext) {
+    let o = asking(cx, Config::default());
+    let name = name_of_banner(cx, &o);
+    put_away(cx, &o);
+    let before = front(cx, &o);
+    pressed_by_the_system(cx, &o, &name, Some("allow"));
+    assert_eq!(answers(1), vec![Some(0)], "the yes was said to the Thread");
+    assert_eq!(front(cx, &o), before, "and the pane was not brought");
+    assert!(!is_shown(cx, &o), "nor the window: a button that answers is not a way to the window");
+    // A button that no list of ours has, and a banner that is no pane's: the window is asked for nothing.
+    ChatView::forget_told();
+    pressed_by_the_system(cx, &o, &name, Some("snooze"));
+    pressed_by_the_system(cx, &o, "elsewhere:1", None);
+    assert!(answers(1).is_empty(), "nothing was said to the agent");
+    assert_eq!(front(cx, &o), before);
+    assert!(!is_shown(cx, &o));
+}
+
+#[gpui_kit::test]
+fn a_window_behind_another_program_asks_the_system_for_the_front_in_the_style_of_a_window(cx: &mut TestAppContext) {
+    let o = opened(cx, Config::default());
+    behind(cx, &o);
+    assert!(!is_in_front(cx, &o), "the window is behind another program");
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.bring_forward(window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    assert!(is_in_front(cx, &o), "the window asked for the front, and the platform gave it");
+}
+
+/// Where there is no menu bar to drop from the dropdown is the window as it is: it too is brought to the front, and not only the app named
+/// active (Windows has no such word, and ignores it). On a Mac the slide is the system's and a test cannot make it.
+#[cfg(not(target_os = "macos"))]
+#[gpui_kit::test]
+fn a_window_behind_another_program_asks_the_system_for_the_front_in_the_style_of_a_dropdown_too(cx: &mut TestAppContext) {
+    let o = opened(cx, Config::default());
+    o.shell.update(cx, |shell, _| shell.style = SummonStyle::Dropdown);
+    behind(cx, &o);
+    assert!(!is_in_front(cx, &o), "the window is behind another program");
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.bring_forward(window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    assert!(is_in_front(cx, &o), "the window asked for the front, and the platform gave it");
+}
