@@ -229,19 +229,15 @@ fn a_level_that_the_agents_settings_force_is_asked_of_the_thread_that_comes_back
     let _ = std::fs::remove_dir_all(&person);
 }
 
-// ---- the line of the screen where the settings force a level (build196 e4) --------------------------------------------------------------
+// ---- the line of the screen where the settings force a level (`fix294_claude_forced_level_respected`) -----------------------------------------
 
-#[cfg(unix)]
 #[gpui_kit::test]
-fn where_the_agents_settings_force_a_level_the_screen_begins_with_the_pick_in_a_settings_document_and_not_by_the_flag(cx: &mut TestAppContext) {
-    // `--effort xhigh` is beaten by the file that says `max` (the screen read `max`, A635), and `--settings` carries the layer that beats the file: its `env` is what the person
-    // picked in the Thread, and the model is still the flag's own. A level that is not forced goes by the flag, as the test above has it.
+fn where_the_agents_settings_force_a_level_the_screen_begins_with_the_model_and_no_level(cx: &mut TestAppContext) {
+    // MENDED to the new fact (`fix294_claude_forced_level_respected`, rule 8): this said that the pick went in a `--settings` document that beat the file (`build196`, e4). `--effort xhigh` is
+    // beaten by the file that says `max` (the screen read `max`, A635), and a document that beat the file is out: the level is the person's, so the line carries none and the screen says what the
+    // file says, as it does by itself. The model is still the flag's own. A level that is not forced goes by the flag, as the test above has it.
     let (person, _home, _environment) = forced_max("picks-forced-line");
     let trip = there_and_back(cx, "line-forced", Product::Claude, 1, picked(), defaults(), None);
-    assert_eq!(
-        trip.screen,
-        format!("claude --model opus --settings '{{\"env\":{{\"CLAUDE_CODE_EFFORT_LEVEL\":\"xhigh\"}}}}' --resume {}\r", session_of(Product::Claude)),
-        "the pick goes in the settings of the flag layer"
-    );
+    assert_eq!(trip.screen, format!("claude --model opus --resume {}\r", session_of(Product::Claude)), "no level on the line where the file forces one");
     let _ = std::fs::remove_dir_all(&person);
 }

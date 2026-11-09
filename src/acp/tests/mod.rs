@@ -82,7 +82,7 @@ mod secret_asks;
 mod tray;
 mod traffic_log;
 mod adapter_env;
-mod forced_level_door;
+mod forced_level_respected;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

@@ -72,8 +72,8 @@ pub struct ModelControl {
     /// How big a window of what was said the model reads, for an agent that has a choice of it: the first row of the model's menu. None
     /// where the agent has no such choice (no agent of `fixtures` has one).
     pub context: Option<ContextControl>,
-    /// A level of effort that the agent's own settings force (`footer_in`, `vendors::forced_effort`): the levels are then no choice, and `levels`, `levels_id`, `levels_note` and
-    /// `level` are empty, so the menu has no row of Effort and no slider and the chip says no level; the menu says this in one quiet line instead. None everywhere else.
+    /// A level of effort that the agent's own settings force (`footer_in`, `vendors::forced_effort`): the levels are then no choice, and `levels`, `levels_id` and `levels_note` are
+    /// empty, so the menu has no row of Effort and no slider; the chip says the level in force (`level`, `Max`) and the menu says where it is set in one quiet line. None everywhere else.
     pub forced: Option<ForcedLevel>,
 }
 
@@ -677,10 +677,11 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
 }
 
 /// `footer` for a Thread that works in `cwd` on this computer (`build176_switch_keeps_the_picks`, s3): where the agent's own settings force a level of effort (`vendors::forced_effort`:
-/// Claude Code's `CLAUDE_CODE_EFFORT_LEVEL`, which outranks every pick and every flag) the levels are no choice, so the control has none. It has no levels, no id for them, no note
-/// and no level on the chip, which would be the Thread's own and not what the agent does, and it says the level and where it is set (`ModelControl::forced`) for the menu to
-/// say in one line. A Thread that was offered no levels, an agent whose card knows no such setting, and a setting that is not set (or says `auto`) give `footer` exactly, and so does
-/// a Thread whose agent runs on another computer (`cwd` is None): its settings files are there, nothing here can say what they hold, and no level is called forced for it.
+/// Claude Code's `CLAUDE_CODE_EFFORT_LEVEL`, which outranks every pick and every flag) the levels are no choice, so the control has none, and Cursio does not try to beat them
+/// (`fix294_claude_forced_level_respected`). It has no levels, no id for them and no note, so no slider; its chip says the level that is in force (the Thread's own pick would not be what the
+/// agent does), and it says the level and where it is set (`ModelControl::forced`) for the menu to say in one line. A Thread that was offered no levels, an agent whose card knows no such
+/// setting, and a setting that is not set (or says `auto`) give `footer` exactly, and so does a Thread whose agent runs on another computer (`cwd` is None): its settings files are there,
+/// nothing here can say what they hold, and no level is called forced for it.
 /// `door` is that the agent's adapter has the door through which a pick outranks the forced level (`chat::Event::LevelDoor`, `build196`): the levels stay, as for any agent.
 pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>, door: bool) -> Footer {
     let mut footer = footer(who, settings);
@@ -700,11 +701,12 @@ pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>, door:
         .iter()
         .find(|row| row.value.eq_ignore_ascii_case(&forced.level))
         .map_or_else(|| capitalize_first(&forced.level), |row| row.label.clone());
+    // The chip says the level that is IN FORCE, as the menu's line does (`Max`): the Thread's own pick would be another level than the one the agent runs at (`fix294_claude_forced_level_respected`).
+    model.level = Some(name.clone());
     model.forced = Some(ForcedLevel { name, words: forced.words, id });
     model.levels.clear();
     model.levels_id = None;
     model.levels_note = None;
-    model.level = None;
     footer
 }
 

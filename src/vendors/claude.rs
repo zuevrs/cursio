@@ -196,18 +196,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         home_file: "settings.json",
         folder_files: &[".claude/settings.local.json", ".claude/settings.json"],
         settings_name: "Claude",
-        // What outranks that file is the settings of the flag layer: claude-agent-acp 0.99.0 reads them from `_meta.claudeCode.options.settings` of the requests that open a session and
-        // starts its program again when they change (`.par/ref/claude_effort/`: the proof, with the adapter's own source named); an adapter before it reads none (build196, e1). The
-        // adapter's own choice of levels is `default` and the key's word for no level is `unset`.
-        door: Some(super::forced_effort::LevelDoor {
-            adapter: "claude-agent-acp",
-            since: "0.99.0",
-            env_at: &["claudeCode", "options", "settings", "env"],
-            own_choice: "default",
-            no_level: "unset",
-        }),
-        // The CLI's own screen takes the same layer as `--settings '{"env":{...}}'` and its `env` outranks the file where `--effort` does not (`.par/ref/claude_effort/`, build196 e4).
-        settings_flag: Some("--settings"),
+        // No door (`fix294_claude_forced_level_respected`, A675: the owner's third time after A635 and A656). build196 told the level of a Thread's pick through the flag layer, the adapter's
+        // `_meta` and `--settings` on the screen's line, and that overruled the person's own file: he called it a bicycle, and nobody else does it (`.par/ref/claude_effort/others.md`). The level
+        // that the file forces is the person's: the Thread says it, in the chip and in one line of the menu, and stays out of it; the screen's line carries none (`TerminalPicks::words_in`).
+        door: None,
     }),
     // The plan's table (section 4): native on Windows. Its places are those of `claude_setup.html:1748-1793` of the plan's saved pages: the installer
     // puts `claude.exe` under `.local\bin` and the versions of the program under `.local\share\claude`; the agent keeps `.claude` and `.claude.json`.

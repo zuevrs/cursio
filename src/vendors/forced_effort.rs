@@ -27,9 +27,6 @@ pub struct ForcedEffort {
     pub settings_name: &'static str,
     /// The door that the agent's adapter has for a level that is told when a session is opened, where it has one: a Thread's pick then outranks the level that is forced.
     pub door: Option<LevelDoor>,
-    /// The flag with which the agent's own screen takes a settings document on its command line (Claude's `--settings`), whose `env` is the flag layer: it outranks the person's files, which
-    /// the level's own flag does not. Where they force a level the pick is told in that document under `key` (`TerminalPicks::words_in`); None: the card's flag for the level is all there is.
-    pub settings_flag: Option<&'static str>,
 }
 
 /// The door that an adapter has for the level of a session (`build196_claude_pick_beats_forced`). The requests that open a session or go back to one (`session/new`, `load`, `resume`,
