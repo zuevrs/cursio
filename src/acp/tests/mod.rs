@@ -794,3 +794,4 @@ mod start_again;
 mod first_task_sender;
 mod proxy_env;
 mod windows_programs;
+mod omp_requires_effort;

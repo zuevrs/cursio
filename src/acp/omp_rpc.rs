@@ -2694,26 +2694,27 @@ fn build_config_options_of(
     } else {
         current_model
     };
-    let supports_reasoning = models
-        .iter()
-        .find(|m| {
-            let provider = m.get("provider").and_then(Value::as_str).unwrap_or_default();
-            let Some(id) = m.get("id").or_else(|| m.get("modelId")).and_then(Value::as_str) else {
-                return false;
-            };
-            let full = if provider.is_empty() || id.contains('/') {
-                id.to_string()
-            } else {
-                format!("{provider}/{id}")
-            };
-            full == cur_model || id == cur_model
-        })
-        .and_then(|m| m.get("reasoning").and_then(Value::as_bool))
-        .unwrap_or(true);
-    let mut thinking_choices = vec![
-        json!({"value": "off", "name": "Off"}),
-        json!({"value": "auto", "name": "Auto", "description": "Auto-detect per prompt"}),
-    ];
+    let on = models.iter().find(|m| {
+        let provider = m.get("provider").and_then(Value::as_str).unwrap_or_default();
+        let Some(id) = m.get("id").or_else(|| m.get("modelId")).and_then(Value::as_str) else {
+            return false;
+        };
+        let full = if provider.is_empty() || id.contains('/') {
+            id.to_string()
+        } else {
+            format!("{provider}/{id}")
+        };
+        full == cur_model || id == cur_model
+    });
+    let supports_reasoning = on.and_then(|m| m.get("reasoning").and_then(Value::as_bool)).unwrap_or(true);
+    // A model whose entry says `thinking.requiresEffort` cannot be turned off: for `off` omp sends the model's lowest level and goes on reporting `off`, so a row
+    // for it would have the chip say what the request does not do. The entry is omp's own word (`get_available_models`, and `get_state` for the model that is on).
+    let needs_effort = supports_reasoning && on.and_then(|m| m.pointer("/thinking/requiresEffort")).and_then(Value::as_bool) == Some(true);
+    let mut thinking_choices = Vec::new();
+    if !needs_effort {
+        thinking_choices.push(json!({"value": "off", "name": "Off"}));
+    }
+    thinking_choices.push(json!({"value": "auto", "name": "Auto", "description": "Auto-detect per prompt"}));
     if supports_reasoning {
         let offered = if levels.is_empty() { &ThinkingLevel::ALL[..] } else { levels };
         for level in offered {
