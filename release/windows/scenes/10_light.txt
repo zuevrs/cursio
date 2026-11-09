@@ -1,0 +1,15 @@
+# Scene 10: a light scheme, with some output in the Terminal.
+#@ size 1180 760
+#@ config theme = "light"
+wait 1500
+wait_for dump 20000 project>
+type cmd /c echo light scheme\n
+wait 1500
+type git log --oneline\n
+wait_for dump 20000 first
+wait 1200
+describe {{OUT}}\describe.txt
+dump {{OUT}}\dump.txt
+render {{OUT}}\light.png
+scale {{OUT}}\scale.txt
+quit

@@ -1,0 +1,13 @@
+# Scene 1: the window at start. The first tab is a Terminal on the shell of this PC, in the sample project.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+frame
+describe {{OUT}}\describe.txt
+dump {{OUT}}\dump.txt
+controls {{OUT}}\controls.txt
+window {{OUT}}\window.txt
+render {{OUT}}\start.png
+scale {{OUT}}\scale.txt
+quit

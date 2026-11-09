@@ -1,0 +1,16 @@
+# Scene 9: a narrow window, 520 points wide (the window does not go under its own least width: window.txt says what it got).
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+resize 520 760
+wait 1500
+type cmd /c echo narrow\n
+wait 1500
+describe {{OUT}}\describe.txt
+controls {{OUT}}\controls.txt
+window {{OUT}}\window.txt
+dump {{OUT}}\dump.txt
+render {{OUT}}\narrow.png
+scale {{OUT}}\scale.txt
+quit

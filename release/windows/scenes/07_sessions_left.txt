@@ -1,0 +1,13 @@
+# Scene 7: the Sessions panel at the left of the window, opened with its button.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+ctl sessions
+wait 1500
+describe {{OUT}}\describe.txt
+controls {{OUT}}\controls.txt
+dump {{OUT}}\dump.txt
+render {{OUT}}\sessions.png
+scale {{OUT}}\scale.txt
+quit
