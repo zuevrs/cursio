@@ -71,7 +71,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
         ink: super::MarkInk::Solid(0x3186FF),
-        source: "the blue of the Gemini sparkle, #3186FF: the fill of the first path of gemini.svg in the set of agent marks of Orchestrator.inc's Agent Orchestrator (Apache-2.0); the green, red and yellow washes that lie over its left side there are not drawn, this logo is one colour",
+        source: "the blue of the Gemini sparkle, #3186FF: the fill of the first path of gemini.svg in the set of agent marks of a third-party desktop app (Apache-2.0); the green, red and yellow washes that lie over its left side there are not drawn, this logo is one colour",
     },
     settings_sheet: Some(&SHEET),
     // Gemini: cyan, a choice of this table and not the blue of its mark (see `mark`); stars, for the sparkle of its mark. Gemini has no effort levels today:
