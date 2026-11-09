@@ -8,21 +8,21 @@ use crate::chat_ui::model_menu::{self, Part};
 use crate::vendors::forced_effort::{EnvPin, pin_environment_in_test};
 use std::path::PathBuf;
 
-const KEY: &str = "CLAUDE_CODE_EFFORT_LEVEL";
+pub(super) const KEY: &str = "CLAUDE_CODE_EFFORT_LEVEL";
 // MENDED to the new fact (build196 e3, rule 8): the line said `Set in your Claude settings (CLAUDE_CODE_EFFORT_LEVEL)`; the name of the variable is gone from it (A635, A656: «для клода
 // конечно костыльно выглядит»), and a test at the end says so for both places.
 const IN_SETTINGS: &str = "Set in your Claude settings";
 
 /// A person's home folder for one test: the Claude settings file with `env` in it (none: no file), held as the home of this test thread, and the environment of the
-/// process held at `process` and nothing else. The folder is gone and both are put back when it is dropped, also when the test panics.
-struct Person {
+/// process held at `process` and nothing else. The folder is gone and both are put back when it is dropped, also when the test panics. `ran_level_plan` has the same homes.
+pub(super) struct Person {
     dir: PathBuf,
     _home: crate::procinfo::HomePin,
     _env: EnvPin,
 }
 
 impl Person {
-    fn new(name: &str, env: Option<&str>, process: &[(&str, &str)]) -> Person {
+    pub(super) fn new(name: &str, env: Option<&str>, process: &[(&str, &str)]) -> Person {
         let dir = std::env::temp_dir().join(format!("cursio-forced-plan-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("home/.claude")).unwrap();
@@ -34,11 +34,11 @@ impl Person {
     }
 
     /// The folder that a Thread of this person works in: it has no settings of its own.
-    fn project(&self) -> String {
+    pub(super) fn project(&self) -> String {
         self.dir.join("project").to_string_lossy().into_owned()
     }
 
-    fn says(level: &str) -> String {
+    pub(super) fn says(level: &str) -> String {
         format!(r#"{{"{KEY}":"{level}"}}"#)
     }
 }
