@@ -229,6 +229,9 @@ pub fn may_record() -> bool {
 /// screen (it asks the user, the first time), and opens the page of the
 /// system's settings where that is switched on. A test only notes that it was
 /// done.
+// Where the block for macOS below is not built, the `return` of a stand-in ends the function and clippy says it is not needed; on a Mac it is
+// what keeps a stand-in from asking the system.
+#[cfg_attr(not(target_os = "macos"), allow(clippy::needless_return))]
 pub fn ask_to_record(stand_in: bool) {
     if stand_in {
         #[cfg(not(test))]
