@@ -629,6 +629,9 @@ mod env_tests;
 mod layout_keys_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
+mod win_layout_keys_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 mod keys_edit_tests;
 
 #[cfg(all(test, feature = "offscreen"))]

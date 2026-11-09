@@ -35,6 +35,11 @@ pub use windows::bindings;
 pub(crate) mod layout_fixtures_tests;
 #[cfg(test)]
 mod layout_tests;
+// The layouts of Windows (k3 of `build205`): what a key types there, and the twins of a chord on each.
+#[cfg(test)]
+pub(crate) mod win_layout_fixtures_tests;
+#[cfg(test)]
+mod win_layout_tests;
 #[cfg(test)]
 mod hints_tests;
 #[cfg(test)]

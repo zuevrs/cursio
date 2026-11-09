@@ -1,0 +1,248 @@
+//! The window's keys on Windows, on the layouts of Windows (k3 of `build205_win_native_keys`): the chords that `keymap/windows.rs` binds, with the twins of a layout
+//! bound beside them (`layout_keys::install`), and what a press makes of them. A press is what the key of the layout arrives as (`Layout::delivered`, which is GPUI's rule
+//! on Windows once the cells are the ones that system gives: `keymap/win_layout_fixtures_tests.rs`), sent through GPUI's own keymap and, in the last tests, through
+//! the input path of a window.
+//!
+//! The claim is the one of `layout_keys_tests` for a Mac: on that keyboard there is a key to press for every command of the window. The Windows table has eleven chords
+//! with Shift and a sign (`ctrl-shift-]` for the next pane, `alt-shift--` for the interface's zoom out), and on EVERY layout a press with Shift on a sign arrives as the sign,
+//! so before the twins no key made any of them: that is pinned first. A Russian keyboard has more: `ctrl-,` for Settings is a press of the key that types `б`.
+
+use super::layout_keys::install;
+use super::layout_keys_tests::{commands, held, keystroke_of, runs, some_press_runs};
+use super::*;
+use crate::keymap::chord::Mods;
+use crate::keymap::layout::{Layout, POSITIONS};
+use crate::keymap::win_layout_fixtures_tests::layouts;
+use gpui_kit::{Keystroke, Modifiers, TestAppContext};
+
+fn layout(who: &str) -> Layout {
+    layouts().into_iter().find(|(name, _, _)| *name == who).unwrap_or_else(|| panic!("no layout {who}")).2
+}
+
+/// The keymap of a fresh app with the component library's keys, and then the window's own as Windows binds them (the chords of `keymap/windows.rs`, and the keys of a text
+/// field); how many are the library's.
+fn bound(cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        let library = cx.key_bindings().borrow().bindings().count();
+        let mut bindings = crate::keymap::bindings::assemble(&crate::config::KeysConfig::default(), crate::keymap::windows::chords_in);
+        bindings.extend(field_keys());
+        cx.bind_keys(bindings);
+        library
+    })
+}
+
+/// The chords of the Windows table with Shift and a sign: no press arrives as one of them, whatever the layout.
+const SHIFT_SIGNS: [&str; 11] =
+    ["alt-shift-+", "alt-shift--", "alt-shift-0", "alt-shift-=", "alt-shift-[", "alt-shift-]", "ctrl-shift-,", "ctrl-shift-.", "ctrl-shift-[", "ctrl-shift-\\", "ctrl-shift-]"];
+
+#[gpui_kit::test]
+fn without_the_twins_a_chord_with_shift_and_a_sign_has_no_key_on_any_layout(cx: &mut TestAppContext) {
+    // What was true before k3, kept as a pin that the checks below can fail: GPUI spends Shift on a sign (`ctrl-}`), so `ctrl-shift-]` was matched by no press.
+    let library = bound(cx);
+    let mut expected: Vec<String> = SHIFT_SIGNS.iter().map(|chord| chord.to_string()).collect();
+    expected.sort();
+    for (who, _, layout) in layouts() {
+        let mut lacking: Vec<String> = Vec::new();
+        for (chord, action, context) in commands(cx, library) {
+            if chord.is_char_key() && chord.mods.shift && !chord.key.chars().all(|c| c.is_ascii_alphabetic()) && !some_press_runs(cx, &layout, &chord, action.as_ref(), &context) {
+                lacking.push(chord.unparse());
+            }
+        }
+        lacking.sort();
+        lacking.dedup();
+        assert_eq!(lacking, expected, "{who}");
+    }
+}
+
+/// The commands that have no key on a layout, as `every_command_has_a_key_on` words them. A twin never takes a chord that another binding of the context has, and
+/// on a German keyboard the comma with Shift is a semicolon: the press that was to be `ctrl-shift-,` (Move tab left) is `ctrl-;`, which Ask on the side has. Move tab left is
+/// still in the palette and in the menu, and a person can give it another key in the file. The list is exact: a row that is no longer true fails the test, as a new one does.
+fn stranded_on(who: &str) -> Vec<&'static str> {
+    match who {
+        "German" => vec![r#"ctrl-shift-, -> cursio::MoveTabLeft in "Workspace""#],
+        _ => Vec::new(),
+    }
+}
+
+/// The check of one layout: with its twins bound, every command of the window has a press that runs it where it is bound.
+fn every_command_has_a_key_on(who: &str, cx: &mut TestAppContext) {
+    let library = bound(cx);
+    let layout = layout(who);
+    cx.update(|cx| install(cx, library, Some(&layout)));
+    let mut stranded = Vec::new();
+    for (chord, action, context) in commands(cx, library) {
+        if !some_press_runs(cx, &layout, &chord, action.as_ref(), &context) {
+            stranded.push(format!("{} -> {} in {context:?}", chord.unparse(), action.name()));
+        }
+    }
+    assert_eq!(stranded, stranded_on(who), "{who}: no key runs these");
+}
+
+#[gpui_kit::test]
+fn every_command_has_a_key_on_the_us_layout(cx: &mut TestAppContext) {
+    every_command_has_a_key_on("US", cx);
+}
+
+#[gpui_kit::test]
+fn every_command_has_a_key_on_the_russian_layout(cx: &mut TestAppContext) {
+    every_command_has_a_key_on("Russian", cx);
+}
+
+#[gpui_kit::test]
+fn every_command_has_a_key_on_the_ukrainian_layout(cx: &mut TestAppContext) {
+    every_command_has_a_key_on("Ukrainian", cx);
+}
+
+#[gpui_kit::test]
+fn every_command_has_a_key_on_the_german_layout(cx: &mut TestAppContext) {
+    every_command_has_a_key_on("German", cx);
+}
+
+#[gpui_kit::test]
+fn every_command_has_a_key_on_the_french_layout(cx: &mut TestAppContext) {
+    every_command_has_a_key_on("French", cx);
+}
+
+#[gpui_kit::test]
+fn every_command_has_a_key_on_the_greek_layout(cx: &mut TestAppContext) {
+    every_command_has_a_key_on("Greek", cx);
+}
+
+#[gpui_kit::test]
+fn every_command_has_a_key_on_the_hebrew_layout(cx: &mut TestAppContext) {
+    every_command_has_a_key_on("Hebrew", cx);
+}
+
+#[gpui_kit::test]
+fn every_command_has_a_key_on_the_polish_layout(cx: &mut TestAppContext) {
+    every_command_has_a_key_on("Polish", cx);
+}
+
+#[gpui_kit::test]
+fn every_command_has_a_key_on_the_dvorak_layout(cx: &mut TestAppContext) {
+    every_command_has_a_key_on("Dvorak", cx);
+}
+
+#[gpui_kit::test]
+fn the_twins_are_replaced_when_the_layout_changes_and_gone_where_it_cannot_be_read(cx: &mut TestAppContext) {
+    let library = bound(cx);
+    let base = held(cx);
+    let (russian, german) = (layout("Russian"), layout("German"));
+    cx.update(|cx| install(cx, library, Some(&russian)));
+    let with_russian = held(cx);
+    assert!(with_russian > base, "the Russian layout has twins");
+    cx.update(|cx| install(cx, library, Some(&german)));
+    assert_ne!(held(cx), with_russian, "the keyboard changed: the old twins are gone and the new ones are in");
+    cx.update(|cx| install(cx, library, None));
+    assert_eq!(held(cx), base, "a layout that cannot be read leaves the keymap as it was bound");
+    for _ in 0..3 {
+        cx.update(|cx| install(cx, library, Some(&russian)));
+        assert_eq!(held(cx), with_russian, "as often as it is asked, the keymap does not grow");
+    }
+}
+
+#[gpui_kit::test]
+fn a_twin_never_takes_a_chord_from_another_command_and_the_library_keeps_its_keys(cx: &mut TestAppContext) {
+    let library = bound(cx);
+    let before: Vec<_> = cx.update(|cx| cx.key_bindings().borrow().bindings().take(library).map(|binding| format!("{binding:?}")).collect());
+    for (who, _, layout) in layouts() {
+        cx.update(|cx| install(cx, library, Some(&layout)));
+        let after: Vec<_> = cx.update(|cx| cx.key_bindings().borrow().bindings().take(library).map(|binding| format!("{binding:?}")).collect());
+        assert_eq!(before, after, "{who}: the library's own keys are as they were");
+        // The press that arrives as `ctrl-;` on a German keyboard is Ask on the side's, as it is on every keyboard: no twin took it from it.
+        let press = Keystroke { modifiers: Modifiers::control(), key: ";".into(), key_char: None };
+        let found = runs(cx, &press, "Workspace").expect("the chord is bound");
+        assert!(found.partial_eq(&AskOnTheSide), "{who}");
+    }
+}
+
+/// What a window that hears the actions of some commands is told, in words.
+struct Probe {
+    told: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    focus: gpui_kit::FocusHandle,
+}
+
+impl gpui_kit::Render for Probe {
+    fn render(&mut self, _: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Self>) -> impl gpui_kit::IntoElement {
+        use gpui_kit::{InteractiveElement as _, Styled as _, div};
+        div()
+            .key_context("Workspace")
+            .track_focus(&self.focus)
+            .size_full()
+            .on_action(cx.listener(|this: &mut Probe, _: &FocusNextPane, _, _| this.told.borrow_mut().push("next pane".into())))
+            .on_action(cx.listener(|this: &mut Probe, _: &FocusPreviousPane, _, _| this.told.borrow_mut().push("previous pane".into())))
+            .on_action(cx.listener(|this: &mut Probe, select: &SelectTab, _, _| this.told.borrow_mut().push(format!("tab {}", select.0 + 1))))
+            .on_action(cx.listener(|this: &mut Probe, _: &MoveTabLeft, _, _| this.told.borrow_mut().push("move tab left".into())))
+            .on_action(cx.listener(|this: &mut Probe, _: &ShowAllTabs, _, _| this.told.borrow_mut().push("show all tabs".into())))
+            .on_action(cx.listener(|this: &mut Probe, _: &AskOnTheSide, _, _| this.told.borrow_mut().push("ask on the side".into())))
+            .on_action(cx.listener(|this: &mut Probe, _: &OpenSettings, _, _| this.told.borrow_mut().push("settings".into())))
+            .on_action(cx.listener(|this: &mut Probe, _: &IncreaseUiScale, _, _| this.told.borrow_mut().push("zoom in the interface".into())))
+    }
+}
+
+/// What the eight commands make a real window hear when a person presses, on this layout, the keys named by `(legend of the key on a US keyboard, modifiers held)`, in
+/// this order. The window has the keys that Windows binds and the twins of the layout; each press is the keystroke that the layout makes of it (`Layout::delivered`)
+/// sent through GPUI's input path, and what the window's actions heard is read after each.
+const PRESSED: [&str; 8] = ["next pane", "previous pane", "tab 1", "tab 9", "move tab left", "show all tabs", "settings", "zoom in the interface"];
+
+fn real_window_hears(cx: &mut TestAppContext, who: &str, presses: [(&str, &str); 8]) -> Vec<String> {
+    let _guard = crate::probe::lock_window();
+    let library = bound(cx);
+    let layout = layout(who);
+    cx.update(|cx| install(cx, library, Some(&layout)));
+    let told: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+    let log = told.clone();
+    let (handle, _probe) = cx.update(|cx| {
+        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, move |window, cx| {
+            cx.new(|cx| {
+                let focus = cx.focus_handle();
+                focus.focus(window, cx);
+                Probe { told: log, focus }
+            })
+        })
+        .expect("a window")
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let _ = window.draw(cx);
+    })
+    .expect("the window is open");
+    let mut heard = Vec::new();
+    for (legend, held_words) in presses {
+        let at = POSITIONS.iter().position(|(_, one)| *one == legend).expect("a key of the main block");
+        let mods = held_words.split('-').fold(Mods::NONE, |mods, word| match word {
+            "ctrl" => Mods { ctrl: true, ..mods },
+            "alt" => Mods { alt: true, ..mods },
+            "shift" => Mods { shift: true, ..mods },
+            other => panic!("{other} is not a modifier"),
+        });
+        let arrived = keystroke_of(&layout, at, mods);
+        cx.simulate_keystrokes(handle, &arrived.unparse());
+        let mut now = told.borrow_mut();
+        heard.push(now.pop().unwrap_or_else(|| format!("nothing for {}", arrived.unparse())));
+        now.clear();
+    }
+    heard
+}
+
+#[gpui_kit::test]
+fn real_window_a_us_layout_runs_the_keys_with_shift_by_the_signs_they_type(cx: &mut TestAppContext) {
+    // `ctrl-}`, `ctrl-{`, `ctrl-<`, `ctrl-|` and `alt-+` for the interface: the presses that Shift makes of the keys of the brackets, the comma, the backslash and `=`.
+    let presses = [("]", "ctrl-shift"), ("[", "ctrl-shift"), ("1", "ctrl"), ("9", "ctrl"), (",", "ctrl-shift"), ("\\", "ctrl-shift"), (",", "ctrl"), ("=", "alt-shift")];
+    assert_eq!(real_window_hears(cx, "US", presses), PRESSED);
+}
+
+#[gpui_kit::test]
+fn real_window_a_russian_layout_runs_them_by_the_keys_that_sit_where_the_signs_sit(cx: &mut TestAppContext) {
+    // `ъ` and `х` with Control and Shift for the panes, `б` for the comma (with and without Shift), the key of the backslash, and `=` as on a US keyboard.
+    let presses = [("]", "ctrl-shift"), ("[", "ctrl-shift"), ("1", "ctrl"), ("9", "ctrl"), (",", "ctrl-shift"), ("\\", "ctrl-shift"), (",", "ctrl"), ("=", "alt-shift")];
+    assert_eq!(real_window_hears(cx, "Russian", presses), PRESSED);
+}
+
+#[gpui_kit::test]
+fn real_window_a_french_layout_runs_the_digits_by_the_signs_on_their_keys(cx: &mut TestAppContext) {
+    // The key of the digit 1 types `&` and the key of 9 types `ç`; the key of the comma types a semicolon, which under Control is Ask on the side's, so Settings is the key that
+    // types the comma (`ctrl-,`, the key of `m` on a US keyboard).
+    let presses = [("]", "ctrl-shift"), ("[", "ctrl-shift"), ("1", "ctrl"), ("9", "ctrl"), (",", "ctrl-shift"), ("\\", "ctrl-shift"), ("m", "ctrl"), ("=", "alt-shift")];
+    assert_eq!(real_window_hears(cx, "French", presses), PRESSED);
+}

@@ -34,7 +34,7 @@ pub(super) fn layout(who: &str) -> Layout {
 }
 
 /// The keystroke GPUI is given for a press of the key at `position` holding `mods`, on `layout`.
-fn keystroke_of(layout: &Layout, position: usize, mods: Mods) -> Keystroke {
+pub(super) fn keystroke_of(layout: &Layout, position: usize, mods: Mods) -> Keystroke {
     let arrived = layout.delivered(position, mods);
     Keystroke {
         modifiers: Modifiers { control: arrived.mods.ctrl, alt: arrived.mods.alt, shift: arrived.mods.shift, platform: arrived.mods.cmd, function: false },
@@ -72,7 +72,7 @@ pub(super) fn runs(cx: &mut TestAppContext, press: &Keystroke, context: &str) ->
 }
 
 /// Every command binding of the window as `(chord, action, context)`; the keys that are no command (the palette's quiet ones, the unbinding of a library key) are left out.
-fn commands(cx: &mut TestAppContext, library: usize) -> Vec<(Chord, Box<dyn Action>, String)> {
+pub(super) fn commands(cx: &mut TestAppContext, library: usize) -> Vec<(Chord, Box<dyn Action>, String)> {
     cx.update(|cx| {
         let all: Vec<_> = cx.key_bindings().borrow().bindings().cloned().collect();
         all.iter()
@@ -88,7 +88,7 @@ fn commands(cx: &mut TestAppContext, library: usize) -> Vec<(Chord, Box<dyn Acti
 }
 
 /// Whether some press on this layout runs `action` in `context`: any key of the main block, with the chord's modifiers or with Shift added.
-fn some_press_runs(cx: &mut TestAppContext, layout: &Layout, chord: &Chord, action: &dyn Action, context: &str) -> bool {
+pub(super) fn some_press_runs(cx: &mut TestAppContext, layout: &Layout, chord: &Chord, action: &dyn Action, context: &str) -> bool {
     // A key with a name (an arrow, Tab, Return, F10) is the same key on every layout, and arrives as it is.
     if !chord.is_char_key() {
         let press = Keystroke::parse(&chord.unparse()).expect("a chord that GPUI reads");
