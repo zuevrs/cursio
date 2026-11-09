@@ -1,13 +1,17 @@
 //! The tones of the grid's Sound column: short, quiet sounds that Cursio makes itself, as the bytes of a WAV file in memory. There is no sound
 //! file in the program and no new crate: a tone is a few sine waves with a soft start and a long fade, which the system plays by its own
-//! sound service (`macos::play_tone`). The Mac's own sounds are left alone, so that a tone never wears the name of one of them and never
-//! changes when the system's sounds do.
+//! sound service (`macos::play_tone` on a Mac, `os_sound::play` on Windows, the same bytes to both). The system's own sounds are left alone, so
+//! that a tone never wears the name of one of them and never changes when the system's sounds do.
 //!
 //! One tone each for what asks, what failed and what finished, and a quieter tick for work that has begun. None is longer than a third of a
-//! second, none is louder than a fifth of the most a sound can be, and there is no setting for the volume: the Mac's own volume is the
+//! second, none is louder than a fifth of the most a sound can be, and there is no setting for the volume: the system's own volume is the
 //! volume. A tone starts and ends at silence, so that it never clicks.
 
 use crate::config::grid::State;
+#[cfg(any(windows, test))]
+use crate::config::grid::STATES;
+#[cfg(any(windows, test))]
+use std::sync::OnceLock;
 
 /// Samples in a second of a tone: enough for the highest of the notes, and small for a sound that is a few kilobytes.
 pub const RATE: u32 = 22_050;
@@ -109,10 +113,19 @@ pub fn wav(state: State) -> Vec<u8> {
     bytes
 }
 
+/// The bytes of a state's tone as a sound service may go on reading them while the sound plays: `PlaySoundW` of Windows takes the memory of a sound
+/// and plays it by itself after the call has returned, so the memory must be there for the rest of the run. Each tone is made once, the first time
+/// it is wanted, and is the same bytes as `wav` makes for the Mac.
+#[cfg(any(windows, test))]
+pub fn kept(state: State) -> &'static [u8] {
+    static KEPT: [OnceLock<Vec<u8>>; 4] = [const { OnceLock::new() }; 4];
+    let at = STATES.iter().position(|one| *one == state).expect("a state is one of the four");
+    KEPT[at].get_or_init(|| wav(state))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::grid::STATES;
 
     #[test]
     fn every_state_has_a_short_quiet_tone_that_starts_and_ends_at_silence() {

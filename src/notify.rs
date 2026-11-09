@@ -345,13 +345,23 @@ fn system_dock_bounce() {
 
 fn noop_dock_bounce() {}
 
-/// Plays the tone of a state with the system's sound service. Tests and scripted runs never reach it (`Notifier::new`), and an offscreen
-/// build has no sound to play (`macos::play_tone`).
+/// Plays the tone of a state with the system's sound service: the Mac's, or the one of Windows (`os_sound::play`, the same tone). Tests and scripted
+/// runs never reach it (`Notifier::new`), and an offscreen build has no sound to play (`macos::play_tone`). On any other system there is nothing to
+/// play it with.
 fn system_tone(state: crate::config::grid::State) {
     #[cfg(target_os = "macos")]
     crate::macos::play_tone(&tone::wav(state));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    play_tone_with(state, crate::os_sound::play);
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = state;
+}
+
+/// Plays the tone of `state` through `play`, which takes the bytes of a whole WAV file that stay for the run (`tone::kept`) and says whether the sound
+/// service took them. The service is the argument so that a test stands a fake in its place.
+#[cfg(any(windows, test))]
+fn play_tone_with(state: crate::config::grid::State, play: impl FnOnce(&'static [u8]) -> bool) -> bool {
+    play(tone::kept(state))
 }
 
 fn noop_tone(_: crate::config::grid::State) {}
@@ -1329,8 +1339,11 @@ mod told_tests;
 // The taskbar button flashes where the Dock icon bounces (`build209`, n4).
 #[cfg(test)]
 mod flash_tests;
+// The tones are played on Windows too (`build209`, n3).
+#[cfg(test)]
+mod sound_tests;
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 pub mod tone;
 pub mod marks;
 #[cfg(test)]

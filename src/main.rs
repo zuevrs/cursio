@@ -285,6 +285,9 @@ mod memory;
 mod mouse;
 #[cfg(feature = "gui")]
 mod notify;
+// The sound service of Windows, which plays the tones of `notify::tone` from memory (`build209`, n3).
+#[cfg(all(windows, feature = "gui"))]
+mod os_sound;
 #[cfg(feature = "gui")]
 mod palette;
 #[cfg(feature = "gui")]
