@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub mod goto;
+mod command_key;
 mod foot;
 
 #[cfg(test)]
@@ -2506,7 +2507,7 @@ impl Palette {
                 return;
             }
             let held = &key.modifiers;
-            if key.key == "backspace" && held.platform && !held.shift && !held.alt && !held.control {
+            if key.key == "backspace" && command_key::alone(held) {
                 if this.update(cx, |palette, cx| palette.look_taken(window, cx)).unwrap_or(false) {
                     cx.stop_propagation();
                 }
@@ -2960,8 +2961,10 @@ impl Palette {
         }
         match (keystroke.key.as_str(), m.control, m.platform, m.shift) {
             ("escape", ..) => cx.emit(PaletteEvent::Dismiss),
-            ("enter", _, false, true) => self.copy(self.selected, window, cx),
-            ("enter", _, platform, _) => self.run(self.selected, platform, m.alt, window, cx),
+            ("enter", ..) => match command_key::enter(m) {
+                command_key::Enter::Copy => self.copy(self.selected, window, cx),
+                command_key::Enter::Run { alternate, other } => self.run(self.selected, alternate, other, window, cx),
+            },
             ("up", ..) | ("p", true, ..) => self.step(-1, cx),
             ("down", ..) | ("n", true, ..) => self.step(1, cx),
             // A Tab with no other key held never gets here: `tab_taken` has it before any key binding. These are the ones that have a key with it.
@@ -3685,9 +3688,9 @@ impl Forms {
 
     /// What the keys do with the row that is chosen: `↵` and `⌘↵` start the form it is, and `⌥↵` the other when it has one.
     fn keys(self) -> Vec<(&'static str, &'static str)> {
-        let mut keys = vec![("\u{21b5}", self.enter()), ("\u{2318}\u{21b5}", "split")];
+        let mut keys = vec![("\u{21b5}", self.enter()), (command_key::split(), "split")];
         if let Forms::Both { first } = self {
-            keys.push(("\u{2325}\u{21b5}", if first.other() == Form::Chat { "as Thread" } else { "in terminal" }));
+            keys.push((command_key::other_form(), if first.other() == Form::Chat { "as Thread" } else { "in terminal" }));
         }
         keys
     }
@@ -4064,7 +4067,7 @@ impl Palette {
     /// keys of its own to show: this is the one place they are said, for the row that is chosen and for no other.
     fn footer_keys(&self) -> Vec<(&'static str, &'static str)> {
         const ENTER: &str = "\u{21b5}";
-        const WITH_COMMAND: &str = "\u{2318}\u{21b5}";
+        let with_command = command_key::split();
         let Some(row) = self.rows.get(self.selected) else {
             return vec![(ENTER, "run")];
         };
@@ -4072,19 +4075,19 @@ impl Palette {
             Choice::Tab(_) | Choice::Family { .. } => vec![(ENTER, "go to")],
             Choice::Closed(_) => vec![(ENTER, "reopen")],
             Choice::Revision { .. } => vec![(ENTER, "show the file")],
-            Choice::Session(_) => vec![(ENTER, "resume"), (WITH_COMMAND, "split")],
-            Choice::Words(_) => vec![(ENTER, "open the Thread"), (WITH_COMMAND, "split")],
+            Choice::Session(_) => vec![(ENTER, "resume"), (with_command, "split")],
+            Choice::Words(_) => vec![(ENTER, "open the Thread"), (with_command, "split")],
             Choice::File(_) => vec![(ENTER, "mention")],
-            Choice::History(_) => vec![(ENTER, "on the line"), (WITH_COMMAND, "run")],
+            Choice::History(_) => vec![(ENTER, "on the line"), (with_command, "run")],
             Choice::Agent(agent) => Forms::of(agent).keys(),
-            Choice::Project(_) => vec![(ENTER, "go there"), (WITH_COMMAND, "new tab")],
+            Choice::Project(_) => vec![(ENTER, "go there"), (with_command, "new tab")],
             Choice::More { .. } => vec![(ENTER, "show all")],
             Choice::Prefix(_) => vec![(ENTER, "use it")],
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, "insert")],
             _ => vec![(ENTER, "run")],
         };
         if row.entry.copy.is_some() {
-            keys.push(("\u{21e7}\u{21b5}", "copy"));
+            keys.push((command_key::copy(), "copy"));
         }
         keys
     }
@@ -4178,7 +4181,7 @@ impl Render for Palette {
                     let mut keep = vec![("\u{21b5}", "keep")];
                     // The look that is lit is one of the folder of looks and nothing is typed: ⌘⌫ would delete it.
                     if !typed && self.deletable_look().is_some() {
-                        keep.push(("\u{2318}\u{232b}", "delete"));
+                        keep.push((command_key::delete(), "delete"));
                     }
                     keep
                 } else {
