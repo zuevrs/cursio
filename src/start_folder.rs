@@ -35,7 +35,7 @@ pub fn is_folder(path: &Path, shown: &str) -> Result<(), String> {
 
 /// Whether the path could not be looked at because a part of it is a file. A Unix says so (`not a directory`). Windows says that the path is not found, as it
 /// says of a path that is not there at all, so where it says that the first part of the path that is there is looked at: a file is what a folder was asked of.
-fn runs_through_a_file(path: &Path, error: &std::io::Error) -> bool {
+pub(crate) fn runs_through_a_file(path: &Path, error: &std::io::Error) -> bool {
     match error.kind() {
         ErrorKind::NotADirectory => true,
         ErrorKind::NotFound if cfg!(windows) => path.ancestors().skip(1).find(|part| part.exists()).is_some_and(|part| !part.is_dir()),
