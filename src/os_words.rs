@@ -45,7 +45,19 @@ pub(crate) fn file_words_as(windows: bool, words: &str) -> &str {
 /// Alt key and calls itself a computer. `words` is the line as a Mac says it, and it stays so on a Mac and in a test of the window. The row that says the line (a title, its words
 /// under it, and the entry of the search that finds it) asks here, so that the three say one thing; a line that goes through it needs a form here (a test reads every one).
 pub(crate) fn system_words(words: &str) -> &str {
-    system_words_as(windows_words(), words)
+    system_words_as(windows_words() || a_test_says_pc(), words)
+}
+
+/// Whether the body of a test has said that its window is a PC's (`keymap::windows::as_a_pc`): the lines of the settings are then the PC's, as the keys beside them are. The window
+/// of a test is a Mac's otherwise, and the program is never asked this (`windows_words` is the program's). The keys are the window's, so the headless shape has none to ask.
+#[cfg(all(test, feature = "gui"))]
+fn a_test_says_pc() -> bool {
+    crate::keymap::windows::windows_keys()
+}
+
+#[cfg(not(all(test, feature = "gui")))]
+fn a_test_says_pc() -> bool {
+    false
 }
 
 /// `system_words` for a system that is Windows (`windows`) or is not, so that one test says both.
