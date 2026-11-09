@@ -506,7 +506,7 @@ fn the_number_keys_next_tab_and_the_arrow_keys_go_down_the_rows_of_every_compute
 /// computer do (`stack_count_tests`, b992): a tab of four says `+1` (the words are `mark::stack::more_words`, pinned there) and a tab of three or fewer says nothing, in every look (m2 of A681).
 #[gpui_kit::test]
 fn a_row_of_another_computer_says_how_many_agents_more_than_three_its_tab_holds_after_its_title_and_says_nothing_for_three_or_fewer(cx: &mut TestAppContext) {
-    crate::widgets::set_agent_icons(crate::config::AgentIcons::Tile);
+    crate::widgets::set_agent_icons(crate::config::AgentIcons::Plain);
     let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine")], false);
     let held = |tab: u64, panes: usize| Row { panes, ..told("studio", tab, &format!("tab {tab}"), Look::Working, None) };
     add(cx, &view, "studio", Status::Ready, vec![held(0, 0), held(1, 3), held(2, 4), held(3, 7)]);

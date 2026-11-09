@@ -1592,22 +1592,17 @@ pub enum TabsLayout {
     Vertical,
 }
 
-/// How an agent is told by its mark in the tabs, the rail, the card and the chat: `plain` is a quiet tile with its logo in
-/// the colour of the text, `brand` the same with the logo in the agent's own colour, `colour` a disc filled with it, and `tile`
-/// (`build147`, the look that stands when the file says nothing) a raised card: a gradient ground, a faint sheen at the top, a hairline
-/// rim and, in front, a hand's breadth of lift; a tab of several panes is a stack of such cards (`mark::stack`). A mark that a person
-/// chose in the mark menu (a colour or a picture) is a coloured disc, or a coloured card in the `tile` look, whichever is on: it was
-/// chosen to be seen. Settings shows the `tile` look as `Cards`, so a file may say `cards` too; the word that is written stays `tile`.
+/// How an agent is told by its mark in the tabs, the rail, the card and the chat (A681 of 2026-11-09: two looks only): `plain` is a quiet tile with its logo in the colour of the text,
+/// the same for every agent; `colour` is the same tile with the logo in the agent's own colours, as the original has them. A mark that a person chose in the mark menu (a colour or a picture)
+/// is a disc filled with it in either look: it was chosen to be seen. The older words `brand`, `tile` and `cards` are read as `colour`, the nearest look that shows the agent's colour, and
+/// the app never writes a word in a person's file in their place. A tab of several panes is a stack of up to three cards in both looks (`mark::stack`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentIcons {
     Plain,
-    Brand,
-    #[serde(alias = "color")]
-    Colour,
     #[default]
-    #[serde(alias = "cards")]
-    Tile,
+    #[serde(alias = "color", alias = "brand", alias = "tile", alias = "cards")]
+    Colour,
 }
 
 impl AgentIcons {
@@ -1615,9 +1610,7 @@ impl AgentIcons {
     pub fn word(self) -> &'static str {
         match self {
             AgentIcons::Plain => "plain",
-            AgentIcons::Brand => "brand",
             AgentIcons::Colour => "colour",
-            AgentIcons::Tile => "tile",
         }
     }
 }
@@ -3087,9 +3080,8 @@ pub struct Config {
     pub glass: bool,
     /// `horizontal` (a strip of tabs along the top, as it always was) or `vertical` (the sidebar).
     pub tabs: TabsLayout,
-    /// `tile` (a raised card with the program's own look, the default since `build147`), `plain` (a quiet tile and the logo in the text's
-    /// colour, what stood before it), `brand` (the logo in the agent's own colour) or `colour` (a disc filled with it). What a person
-    /// chose for a pane is always a coloured disc, and a coloured card in the `tile` look.
+    /// `plain` (a quiet tile and the logo in the text's colour, the same for every agent) or `colour` (the logo in the agent's own colours on the same tile); `brand`,
+    /// `tile` and `cards` are read as `colour`. What a person chose for a pane is always a coloured disc. A tab of several panes is a stack of cards in both looks.
     pub agent_icons: AgentIcons,
     /// What a tab says of itself on the card it shows when it is rested on, and under its name in a list that was asked to say it: any of
     /// `branch`, `ports`, `pr` and `last` (the last thing its agent said). Without the key, the branch and the last message on the card and
@@ -4204,10 +4196,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # When the icon of a tab shows its colour, in the strip, the list of tabs and the overview: "always" (as agent_icons
 # says), "active_panes" (only the pane that has the keyboard in the tab in front), "active_tabs" (every icon of the tab
-# in front) or "never". An icon with no colour is the quiet tile with its picture in a muted grey (in the "tile" look a
-# neutral card; a tab of several panes is a stack of them). agent_icons is "tile" (a raised card for each pane, which is
-# the look when the file says nothing), or "plain", "brand" or "colour" (the older looks: one flat tile for the tab). It
-# says how colourful an icon is when it shows, and "plain" has no colour to take away.
+# in front) or "never". An icon with no colour is the quiet tile with its picture in a muted grey; a tab of several panes
+# is a stack of such tiles. agent_icons is "colour" (the logo of each agent in its own colours, which is the look when the
+# file says nothing) or "plain" (every logo in the colour of the text). It says how colourful an icon is when it shows,
+# and "plain" has no colour to take away.
 # tab_icon_colour = "always"
 
 # Whether the tabs of the strip along the top stretch to share the room between its left end and the buttons, all of one
@@ -7545,24 +7537,28 @@ mod tests {
     }
 
     #[test]
-    fn the_agent_icons_are_raised_tiles_unless_the_config_says_another_word() {
-        // build147 (the owner's ask A565): the default was `plain` and is now `tile`, a raised card that stacks. The old three words still work,
-        // so a file that says one of them keeps what it had; only a file that says nothing is drawn another way.
-        assert_eq!(Config::parse("").unwrap().agent_icons, AgentIcons::Tile);
-        assert_eq!(Config::default().agent_icons, AgentIcons::Tile);
+    fn the_agent_icons_are_colour_unless_the_config_says_another_word() {
+        assert_eq!(Config::parse("").unwrap().agent_icons, AgentIcons::Colour);
+        assert_eq!(Config::default().agent_icons, AgentIcons::Colour);
+    }
+
+    #[test]
+    fn the_old_words_of_the_agent_icons_are_read_as_colour_and_the_two_looks_keep_their_own_words() {
+        // A681 (the owner, 2026-11-09): two looks only. `brand`, `tile` and `cards` were looks of their own; a file that says one of them keeps the nearest look that shows the
+        // agent's colour, and what the app writes for a look is only ever `plain` or `colour`.
         for (word, icons) in [
             ("plain", AgentIcons::Plain),
-            ("brand", AgentIcons::Brand),
             ("colour", AgentIcons::Colour),
             ("color", AgentIcons::Colour),
-            ("tile", AgentIcons::Tile),
-            // The row of Settings calls this look `Cards`: a person who types what the row says gets it.
-            ("cards", AgentIcons::Tile),
+            ("brand", AgentIcons::Colour),
+            ("tile", AgentIcons::Colour),
+            ("cards", AgentIcons::Colour),
         ] {
             assert_eq!(Config::parse(&format!("agent_icons = \"{word}\"")).unwrap().agent_icons, icons, "{word}");
             assert_eq!(Config::parse(&format!("agent_icons = \"{}\"", icons.word())).unwrap().agent_icons, icons, "{word}");
         }
-        assert!(Config::parse("agent_icons = \"loud\"").is_err(), "a word that is not one of the four is a mistake of the file");
+        assert_eq!((AgentIcons::Plain.word(), AgentIcons::Colour.word()), ("plain", "colour"));
+        assert!(Config::parse("agent_icons = \"loud\"").is_err(), "a word that is not one of the six is a mistake of the file");
     }
 
     #[test]

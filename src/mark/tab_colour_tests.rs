@@ -2,7 +2,7 @@
 //! an icon is made of where the colour is taken away (the quiet tile with the picture in the muted ink), for every look and every theme.
 
 use super::*;
-use crate::config::TabIconColour;
+use crate::config::{AgentIcons, TabIconColour};
 use crate::theme::{Theme, contrast, schemes};
 use crate::vendors::MarkInk;
 use crate::widgets::{painted, painted_in, quiet_tile};
@@ -70,7 +70,7 @@ fn the_default_rule_colours_everything_so_that_a_window_that_says_nothing_is_dra
 fn with_the_colour_asked_for_a_mark_is_painted_as_it_was_in_every_look_and_theme() {
     let inks = [MarkInk::Solid(0xD97757), MarkInk::Gradient(&[0x4285F4, 0xEA4335, 0xFBBC05]), MarkInk::Mono];
     for (name, theme) in themes() {
-        for look in [AgentIcons::Plain, AgentIcons::Brand, AgentIcons::Colour] {
+        for look in [AgentIcons::Plain, AgentIcons::Colour] {
             for ink in inks {
                 assert_eq!(painted_in(look, ink, theme, true), painted(look, ink, theme), "{name}: {look:?} {ink:?}");
             }
@@ -80,15 +80,15 @@ fn with_the_colour_asked_for_a_mark_is_painted_as_it_was_in_every_look_and_theme
 
 #[test]
 fn without_the_colour_a_mark_that_has_one_is_the_quiet_tile_with_its_picture_in_the_muted_ink() {
+    // Plain has no colour to take away (the next test); Colour is the look that has.
+    let look = AgentIcons::Colour;
     for (name, theme) in themes() {
-        for look in [AgentIcons::Brand, AgentIcons::Colour] {
-            for ink in [MarkInk::Solid(0xD97757), MarkInk::Solid(0x10A37F), MarkInk::Gradient(&[0x4285F4, 0xEA4335, 0xFBBC05])] {
-                let grey = painted_in(look, ink, theme, false);
-                assert_eq!(grey.plate, quiet_tile(theme), "{name}: {look:?} {ink:?}: the plate is the quiet one");
-                assert_eq!(grey.on, theme.text_dim, "{name}: {look:?} {ink:?}: the picture is in the muted ink");
-                assert!(!grey.shaded && grey.bands.is_none(), "{name}: {look:?} {ink:?}: no fill of the colour and no bands of it");
-                assert_ne!(grey, painted(look, ink, theme), "{name}: {look:?} {ink:?}: it is not the coloured one");
-            }
+        for ink in [MarkInk::Solid(0xD97757), MarkInk::Solid(0x10A37F), MarkInk::Gradient(&[0x4285F4, 0xEA4335, 0xFBBC05])] {
+            let grey = painted_in(look, ink, theme, false);
+            assert_eq!(grey.plate, quiet_tile(theme), "{name}: {look:?} {ink:?}: the plate is the quiet one");
+            assert_eq!(grey.on, theme.text_dim, "{name}: {look:?} {ink:?}: the picture is in the muted ink");
+            assert!(!grey.shaded && grey.bands.is_none(), "{name}: {look:?} {ink:?}: no fill of the colour and no bands of it");
+            assert_ne!(grey, painted(look, ink, theme), "{name}: {look:?} {ink:?}: it is not the coloured one");
         }
     }
 }
@@ -99,9 +99,7 @@ fn a_look_with_no_colour_and_a_mark_with_none_have_nothing_to_take_away() {
         for ink in [MarkInk::Solid(0xD97757), MarkInk::Gradient(&[0x4285F4, 0xEA4335]), MarkInk::Mono] {
             assert_eq!(painted_in(AgentIcons::Plain, ink, theme, false), painted(AgentIcons::Plain, ink, theme), "{name}: plain is plain whatever is asked: {ink:?}");
         }
-        for look in [AgentIcons::Brand, AgentIcons::Colour] {
-            assert_eq!(painted_in(look, MarkInk::Mono, theme, false), painted(look, MarkInk::Mono, theme), "{name}: {look:?}: a mark with no colour of its own is left alone");
-        }
+        assert_eq!(painted_in(AgentIcons::Colour, MarkInk::Mono, theme, false), painted(AgentIcons::Colour, MarkInk::Mono, theme), "{name}: a mark with no colour of its own is left alone");
     }
 }
 

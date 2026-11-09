@@ -3,25 +3,28 @@
 //! has none of its own then and the glyph stands on the lit plate; a tile of a colour keeps its colour.
 
 use super::*;
+use crate::config::AgentIcons;
 use crate::theme::{Appearance, luminance};
 use crate::vendors::MarkInk;
-use crate::widgets::tile_look;
 
 #[test]
 fn an_open_tile_has_no_inner_square() {
     for appearance in [Appearance::Dark, Appearance::Light] {
         let theme = Theme::new(appearance);
-        // An agent with no colour of its own has the neutral card in the tile look: open, it has no ground and the plate is the one square.
-        let neutral = tile_look::painted(MarkInk::Mono, false, theme, true, 0);
-        assert!(neutral_ground(&neutral, theme), "the card of a mark with no colour is the neutral one");
+        // An agent with no colour of its own has the quiet well: open, it has no ground and the plate is the one square.
+        let neutral = widgets::painted(AgentIcons::Colour, MarkInk::Mono, theme);
+        assert!(neutral_ground(&neutral, theme), "the plate of a mark with no colour is the quiet one");
         assert_eq!(tile_fill(true, &neutral, theme), None, "an open tile has no ground of its own: the lit plate is the one square");
-        assert_eq!(tile_fill(false, &neutral, theme), Some(neutral.plate), "a tile that is not open keeps its card");
-        // The other looks of the agent icons have the quiet well for it, which goes the same way.
-        let quiet = widgets::Painted { plate: widgets::quiet_tile(theme), shaded: false, on: theme.text, bands: None, card: None };
-        assert_eq!(tile_fill(true, &quiet, theme), None, "the quiet well of the other looks is no colour either");
-        // A tile of a colour keeps its colour, open or not: the colour is what tells it.
-        let coloured = tile_look::painted(MarkInk::Solid(0x5a2ee0), false, theme, true, 0);
-        assert!(!neutral_ground(&coloured, theme), "a card of a colour is not the neutral one");
+        assert_eq!(tile_fill(false, &neutral, theme), Some(neutral.plate), "a tile that is not open keeps its plate");
+        // The plain look has the quiet well for every agent, which goes the same way.
+        let quiet = widgets::painted(AgentIcons::Plain, MarkInk::Solid(0x5a2ee0), theme);
+        assert_eq!(tile_fill(true, &quiet, theme), None, "the quiet well of the plain look is no colour either");
+        // A tile that has the colour of its agent in its plate keeps it, open or not: the colour is what tells it. (An original is put in the plate only where it is seen on the
+        // quiet well as it is, so each theme is given a colour that reads on it: a light one on the dark theme and a deep one on the light theme.)
+        let own = if appearance == Appearance::Dark { 0xB6B1FA } else { 0x3731F5 };
+        let coloured = widgets::painted(AgentIcons::Colour, MarkInk::Solid(own), theme);
+        assert_ne!(coloured.plate, widgets::quiet_tile(theme), "the colour of the original is in the plate");
+        assert!(!neutral_ground(&coloured, theme), "a plate of a colour is not the neutral one");
         assert_eq!(tile_fill(true, &coloured, theme), Some(coloured.plate));
         assert_eq!(tile_fill(false, &coloured, theme), Some(coloured.plate));
         // The ring in the plate's edge reads against the PLATE: it stands on the text's side of it (lighter on a dark look, darker on a light one),

@@ -237,7 +237,8 @@ pub enum Pick {
     Tabs(config::TabsLayout),
     /// Whether the agents that were started outside Cursio are taken in and shown on the rail.
     RailOutside(bool),
-    /// How the marks of agents are drawn: a quiet tile, the same with the agent's colour on the logo, or a filled disc.
+    /// How the marks of agents are drawn: a quiet tile with the logo in the text's colour, or the same tile with the logo in the agent's own colours. A file that
+    /// says an older word (`brand`, `tile`, `cards`) is read as the second and keeps its word until a person picks a look here.
     AgentIcons(config::AgentIcons),
     /// Which facts a tab says of itself (`tab_facts`).
     TabFacts(crate::facts::Shown),
@@ -2328,11 +2329,24 @@ mod tests {
     #[test]
     fn the_look_of_the_agent_icons_is_one_key_at_the_top_and_nothing_else_moves() {
         let text = "# mine\ntheme = \"dark\"\n\n[font]\nsize = 14\n";
-        for icons in [config::AgentIcons::Brand, config::AgentIcons::Colour, config::AgentIcons::Plain, config::AgentIcons::Tile] {
+        for icons in [config::AgentIcons::Colour, config::AgentIcons::Plain] {
             let after = apply(text, &Pick::AgentIcons(icons).changes()).unwrap();
             assert_eq!(Config::parse(&after).unwrap().agent_icons, icons);
             assert!(after.contains("# mine") && after.contains("size = 14") && after.contains("theme = \"dark\""), "{after}");
             assert!(after.lines().any(|line| line == format!("agent_icons = \"{}\"", icons.word())), "{after}");
+        }
+    }
+
+    #[test]
+    fn an_old_word_of_the_agent_icons_stays_in_the_file_until_a_look_is_picked() {
+        // A681: `brand`, `tile` and `cards` are read as `colour`; the app does not write `colour` over them on its own, whatever else is changed.
+        for word in ["brand", "tile", "cards"] {
+            let text = format!("# mine\nagent_icons = \"{word}\"\ntheme = \"dark\"\n");
+            assert_eq!(Config::parse(&text).unwrap().agent_icons, config::AgentIcons::Colour, "{word}");
+            let after = apply(&text, &Pick::Density(config::Density::Compact).changes()).unwrap();
+            assert!(after.lines().any(|line| line == format!("agent_icons = \"{word}\"")), "{word}: another pick leaves the word as it was: {after}");
+            let picked = apply(&text, &Pick::AgentIcons(config::AgentIcons::Plain).changes()).unwrap();
+            assert!(picked.lines().any(|line| line == "agent_icons = \"plain\"") && !picked.contains(word), "{word}: a pick of a look is what writes its word: {picked}");
         }
     }
 

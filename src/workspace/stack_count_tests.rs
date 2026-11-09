@@ -1,7 +1,7 @@
 //! The quiet `+N` of a tab that holds more agents than its stack has cards (b992: the strip says `+2` at five agents, the
 //! vertical list and the overview said nothing). The list says it at the end of the row's title line and the overview card at its foot, after the stack, in the muted ink of the
-//! strip's; a tab of three or fewer says nothing new. A window of GPUI's test platform with stand-in panes whose agents are set as the server tells them, in the raised-tile
-//! look (`widgets::set_agent_icons`: a test starts with the plain one).
+//! strip's; a tab of three or fewer says nothing new. A window of GPUI's test platform with stand-in panes whose agents are set as the server tells them, in the plain look
+//! (`widgets::set_agent_icons`; a test starts in it, and the stack is every look's since A681) or in the colour look where a test says so.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
@@ -39,7 +39,7 @@ fn at_work(name: &str) -> PaneStatus {
 
 /// A window of 1100 x 700 with a tab for each of `COUNTS` (the first in front) holding that many agents at work, drawn as the vertical list, and with `overview` as the Board.
 fn open(cx: &mut TestAppContext, overview: bool) -> Opened {
-    widgets::set_agent_icons(AgentIcons::Tile);
+    widgets::set_agent_icons(AgentIcons::Plain);
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
@@ -134,7 +134,7 @@ fn the_card_of_the_overview_says_how_many_agents_more_than_three_a_tab_holds_aft
 /// `state.json` keeps it (`chat: true` and a `command`). Numbers that no other test gives a pane.
 const THREADS: [PaneId; 3] = [9900, 9901, 9902];
 
-/// A window of 1100 x 700 with that one tab in front, in the look `icons` says (the raised tile is what a file that says nothing gets; his file says `plain`).
+/// A window of 1100 x 700 with that one tab in front, in the look `icons` says (both looks draw the same stack).
 fn open_threads(cx: &mut TestAppContext, icons: AgentIcons) -> Opened {
     widgets::set_agent_icons(icons);
     let (guard, handle, workspace) = window(cx, |window, cx| {
@@ -203,7 +203,7 @@ fn cards_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Ent
 
 #[gpui_kit::test]
 fn a_tab_of_two_idle_threads_and_a_program_is_a_pile_of_three_in_the_list_the_strip_the_pinned_chip_and_the_overview(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open_threads(cx, AgentIcons::Tile);
+    let (_guard, handle, workspace) = open_threads(cx, AgentIcons::Colour);
     let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
     // The row of the list counts the panes of its tab: the two Threads, which have said nothing of how they are, are two of them.
     assert_eq!(rows[0].panes, 3, "the row counts a Thread that has had no turn, and the program beside them");
@@ -212,15 +212,15 @@ fn a_tab_of_two_idle_threads_and_a_program_is_a_pile_of_three_in_the_list_the_st
     assert_eq!(drawn, [3, 3, 3, 3], "the cards of the list, the strip, the pinned chip and the overview, for two idle Threads and a program");
 }
 
-/// His own file says `agent_icons = "plain"` (and the trial window copies it): the look that draws ONE tile for a tab, and in the list the two bands of build133's
-/// pile above it. The tab counts the same three panes there; only the drawing is another, which is why a stack of cards (the `tile` look) did not show in his window.
+/// His own file says `agent_icons = "plain"` (and the trial window copies it), the look that a file saying nothing has since A681: it used to draw ONE tile for a tab, and in the list
+/// the two bands of build133's pile above it, which is why a stack of cards did not show in his window. It draws the stack as the other look does, and the tab counts the same three panes.
 #[gpui_kit::test]
 fn in_the_plain_look_the_same_tab_counts_three_panes_and_draws_the_same_stack(cx: &mut TestAppContext) {
     // m2 of A681 (mended to the NEW fact: this test said that Plain drew the old bands and one tile with a `+2`): the stack is every look's.
     let (_guard, handle, workspace) = open_threads(cx, AgentIcons::Plain);
     set(cx, &workspace, |ws| ws.config.tabs = TabsLayout::Vertical);
     let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
-    assert_eq!(rows[0].panes, 3, "the same count as in the raised look");
+    assert_eq!(rows[0].panes, 3, "the same count as in the colour look");
     assert_eq!(crate::sidebar::cards_behind(rows[0].panes), 2, "two cards behind the front one");
     let list = spots(cx, handle, "side-");
     assert!(list.contains_key("side-tab-0"), "the row of the tab is drawn: {:?}", list.keys().collect::<Vec<_>>());
@@ -272,7 +272,7 @@ pub(super) fn open_pair(cx: &mut TestAppContext, icons: AgentIcons) -> Opened {
 
 #[gpui_kit::test]
 fn a_thread_and_a_shell_at_its_prompt_are_a_pile_of_two_in_the_list_as_in_the_strip_the_pinned_chip_and_the_overview(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open_pair(cx, AgentIcons::Tile);
+    let (_guard, handle, workspace) = open_pair(cx, AgentIcons::Colour);
     let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
     assert_eq!(rows[0].panes, 2, "the row counts the PANES of its tab, as the strip does: the Thread and the shell at its prompt");
     let drawn = cards_drawn(cx, handle, &workspace);

@@ -1,6 +1,6 @@
 //! The marks of a tab in the strip, in every look (`build147`, t2; m2 of A681 took the look out of the rule): a stack of cards, one for each pane up to three, the pane that has the
 //! keyboard in front and the others behind it, each card `mark::stack::STRIP.peek` further right and smaller than the one before it (Rex Beta's and MonoCode's
-//! tab). The geometry and the box are `mark::stack`; the paint of a card is `widgets::tile_look`; this file is what a press on the stack does and the one dot of
+//! tab). The geometry and the box are `mark::stack`; the paint of a card is `widgets::stack_card`; this file is what a press on the stack does and the one dot of
 //! how the tab stands, which sits at the corner of the front card (the pane that most wants a look, `Status::most_pressing`, as the single tile had it).
 //!
 //! A card in front is pressed where it is (`tab-disc-IX-0`: it brings that pane to the keyboard, a right press marks it). A card behind shows a strip of `peek`

@@ -1,5 +1,5 @@
-//! The card of panes of the raised-tile look (`build147`, t4; Rex Beta's popover): a row for each pane of the tab in the order of the stack, the pane that has the
-//! keyboard first, a shell too; at the right a word of how the pane stands or else what it holds in memory, never both. In the other looks the card is as it was.
+//! The card of panes (`build147`, t4; Rex Beta's popover; every look's since A681): a row for each pane of the tab in the order of the stack, the pane that has the
+//! keyboard first, a shell too; at the right a word of how the pane stands or else what it holds in memory, never both.
 
 use super::*;
 use crate::config::AgentIcons;
@@ -75,7 +75,7 @@ fn drawn_rows(cx: &mut TestAppContext, appearance: Appearance, tab: usize, entri
 
 #[gpui_kit::test]
 fn the_card_of_a_stack_lists_every_pane_the_one_with_the_keyboard_first_and_a_shell_has_its_row(cx: &mut TestAppContext) {
-    widgets::set_agent_icons(AgentIcons::Tile);
+    widgets::set_agent_icons(AgentIcons::Plain);
     let (_guard, _handle, view) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[FIRST, FIRST + 1, FIRST + 2], "three", window, cx);
@@ -107,7 +107,7 @@ fn the_card_of_a_stack_lists_every_pane_the_one_with_the_keyboard_first_and_a_sh
 /// called by its name, and so is the shell of a pane whose program has ended: the row says how it ended and keeps the name it had.
 #[gpui_kit::test]
 fn a_shell_at_its_prompt_is_called_terminal_in_the_card_and_a_program_in_front_of_it_by_its_name(cx: &mut TestAppContext) {
-    widgets::set_agent_icons(AgentIcons::Tile);
+    widgets::set_agent_icons(AgentIcons::Plain);
     // What the server says is in front of each pane, and what the row of the pane is called.
     let cases = [("zsh", "Terminal"), ("bash", "Terminal"), ("fish", "Terminal"), ("-zsh", "Terminal"), ("sleep", "sleep")];
     let ended = FIRST + 30;
@@ -140,7 +140,7 @@ fn a_shell_at_its_prompt_is_called_terminal_in_the_card_and_a_program_in_front_o
 #[gpui_kit::test]
 fn a_tab_of_one_pane_has_no_rows_and_a_tab_of_several_has_a_row_for_each_in_every_look(cx: &mut TestAppContext) {
     // m2 of A681 (mended to the NEW fact: the other three looks kept the card they had, with no rows of panes; the stack, and the card that goes with it, are every look's).
-    for (look, panes, rows) in [(AgentIcons::Tile, 1, 0), (AgentIcons::Plain, 1, 0), (AgentIcons::Plain, 3, 3), (AgentIcons::Brand, 3, 3), (AgentIcons::Colour, 3, 3), (AgentIcons::Tile, 2, 2)] {
+    for (look, panes, rows) in [(AgentIcons::Plain, 1, 0), (AgentIcons::Colour, 1, 0), (AgentIcons::Plain, 3, 3), (AgentIcons::Colour, 3, 3), (AgentIcons::Plain, 2, 2), (AgentIcons::Colour, 2, 2)] {
         widgets::set_agent_icons(look);
         let (_guard, _handle, view) = window(cx, move |window, cx| {
             let mut ws = quiet_workspace(window, cx);

@@ -19,7 +19,7 @@ const FIRST: PaneId = 9980;
 
 /// A window of one tab of three Terminals in the look of the stack, with the keyboard on the first, drawn and settled.
 fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, crate::widgets::TestStepClockGuard, AnyWindowHandle, Entity<Workspace>) {
-    widgets::set_agent_icons(AgentIcons::Tile);
+    widgets::set_agent_icons(AgentIcons::Plain);
     let clock = crate::widgets::step_clock_in_test();
     let (guard, handle, view) = window(cx, |window, cx| {
         crate::app::bind_keys(cx);
