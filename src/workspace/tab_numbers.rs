@@ -20,9 +20,10 @@ pub(super) const HOLD: Duration = Duration::from_millis(400);
 const SIZE: f32 = 14.0;
 const HANG: f32 = 4.0;
 
-/// Whether the modifiers are Cmd and nothing else.
+/// Whether the modifiers are Cmd and nothing else: the secondary modifier of the system, which is Control on a PC (`windows::secondary`, the key that goes to the tab with the
+/// number there too).
 pub(super) fn command_alone(modifiers: Modifiers) -> bool {
-    modifiers.platform && !modifiers.shift && !modifiers.alt && !modifiers.control && !modifiers.function
+    crate::keymap::windows::secondary_alone(&modifiers) && !modifiers.function
 }
 
 /// What a change of the modifiers means for the hold that the window keeps.
@@ -61,7 +62,7 @@ impl Numbers {
 
     /// The modifiers are now these.
     pub(super) fn modifiers(&mut self, now: Modifiers) -> Step {
-        let command = now.platform;
+        let command = crate::keymap::windows::secondary(&now);
         let went_down = command && !self.down;
         self.down = command;
         if command_alone(now) && went_down {

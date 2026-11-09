@@ -18,6 +18,8 @@ use std::sync::{Mutex, mpsc};
 use std::time::SystemTime;
 
 mod area;
+#[cfg(test)]
+mod pc_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod element_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -75,6 +77,91 @@ fn navigation_cmd(button: MouseButton) -> Option<Cmd> {
         MouseButton::Navigate(gpui_kit::NavigationDirection::Forward) => Some(Cmd::Forward),
         _ => None,
     }
+}
+
+/// What a key with the system's secondary modifier held (Command on a Mac, Control on a PC; `keymap::windows::secondary`) is to the browser while its page or its address
+/// has the keyboard: the window's own keys that the page is not given, and the ones that a text field has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PageKey {
+    /// The keyboard goes back to the terminal (`⌘.`, `Ctrl+.`).
+    ToTerminal,
+    /// The keyboard goes to the address (`⌘L`, `Ctrl+L`).
+    Address,
+    Reload,
+    /// The page goes back or forward (`⌘[` and `⌘]` on a Mac; on a PC these are Alt with the arrows, which are the panes' moves and are asked there, `history_of`).
+    Back,
+    Forward,
+    Paste,
+    Copy,
+    Cut,
+    /// What a text field has: select all, undo, redo, the arrows and the backspace. The page does it with the key as it came.
+    Edit,
+}
+
+/// What `key` with `held` is to the browser, for a window of a PC (`pc`) or not: none when the secondary modifier is not held, or when the key is none of the above. `layout` is
+/// the keyboard in use, which says where a sign is (the full stop on a Russian keyboard arrives as `ю`; `windows::arrives_as`).
+pub(super) fn page_key(pc: bool, layout: Option<&crate::keymap::layout::Layout>, key: &str, held: &gpui_kit::Modifiers) -> Option<PageKey> {
+    if !crate::keymap::windows::secondary_as(pc, held) {
+        return None;
+    }
+    if crate::keymap::windows::arrives_as(pc, layout, ".", key, held) {
+        return Some(PageKey::ToTerminal);
+    }
+    Some(match key {
+        "l" => PageKey::Address,
+        "r" => PageKey::Reload,
+        "[" if !pc => PageKey::Back,
+        "]" if !pc => PageKey::Forward,
+        "v" => PageKey::Paste,
+        "c" => PageKey::Copy,
+        "x" => PageKey::Cut,
+        "a" | "z" | "left" | "right" | "up" | "down" | "backspace" => PageKey::Edit,
+        // Redo is Control-Y where a PC's text fields have it; a Mac's is Shift-Command-Z, which is `z` above.
+        "y" if pc => PageKey::Edit,
+        _ => return None,
+    })
+}
+
+/// A move between the panes, as the keymap has it: to the next or the previous pane (`⌘]` and `⌘[` on a Mac), or to the pane at the right or at the left (Alt with an arrow on
+/// a PC).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PaneStep {
+    Next,
+    Previous,
+    Right,
+    Left,
+}
+
+/// Which way the page walks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum History {
+    Back,
+    Forward,
+}
+
+impl History {
+    pub(super) fn cmd(self) -> Cmd {
+        match self {
+            History::Back => Cmd::Back,
+            History::Forward => Cmd::Forward,
+        }
+    }
+}
+
+/// The step of the page that a move between panes is, while the page or the address of the browser has the keyboard: the keys of a browser's history are the ones that the window
+/// binds for it. On a Mac they are the next and the previous pane (`⌘]` and `⌘[`: the same chords as a browser's), and on a PC Alt with the right and the left arrow, as every
+/// browser on Windows has them; the other moves are the panes' as they are, so a PC's next pane (`Ctrl+Shift+]`) is not a page's Forward.
+pub(super) fn history_of(pc: bool, step: PaneStep) -> Option<History> {
+    match (pc, step) {
+        (false, PaneStep::Next) | (true, PaneStep::Right) => Some(History::Forward),
+        (false, PaneStep::Previous) | (true, PaneStep::Left) => Some(History::Back),
+        _ => None,
+    }
+}
+
+/// The keys that give the keyboard back to the terminal, as the button that says so tells them: `⌘.`, and on a PC `Ctrl+.`.
+fn terminal_keys() -> &'static str {
+    crate::keymap::live::chord_or("\u{2318}.", "ctrl-.")
 }
 
 /// How the panel stands with the browser.
@@ -1585,12 +1672,13 @@ impl Workspace {
 
     /// A key in the address bar that is not for the text: Enter opens the page, Esc gives the keyboard back.
     fn browser_address_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.modifiers.platform {
-            match event.keystroke.key.as_str() {
-                "." => self.focus_current(window, cx),
-                "r" => self.browser_send(Cmd::Reload),
-                "[" => self.browser_send(Cmd::Back),
-                "]" => self.browser_send(Cmd::Forward),
+        let layout = crate::keymap::live::layout();
+        if crate::keymap::windows::secondary(&event.keystroke.modifiers) {
+            match page_key(crate::keymap::windows::windows_keys(), layout.as_deref(), event.keystroke.key.as_str(), &event.keystroke.modifiers) {
+                Some(PageKey::ToTerminal) => self.focus_current(window, cx),
+                Some(PageKey::Reload) => self.browser_send(Cmd::Reload),
+                Some(PageKey::Back) => self.browser_send(Cmd::Back),
+                Some(PageKey::Forward) => self.browser_send(Cmd::Forward),
                 _ => return,
             }
             cx.stop_propagation();
@@ -1910,31 +1998,34 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if modifiers.platform {
-            match key {
-                "." => self.focus_current(window, cx),
-                "l" => self.browser_edit_address(window, cx),
-                "r" => self.browser_send(Cmd::Reload),
-                "[" => self.browser_send(Cmd::Back),
-                "]" => self.browser_send(Cmd::Forward),
-                "v" => match cx.read_from_clipboard().and_then(|item| item.text()) {
+        if crate::keymap::windows::secondary(&modifiers) {
+            let pc = crate::keymap::windows::windows_keys();
+            let layout = crate::keymap::live::layout();
+            match page_key(pc, layout.as_deref(), key, &modifiers) {
+                Some(PageKey::ToTerminal) => self.focus_current(window, cx),
+                Some(PageKey::Address) => self.browser_edit_address(window, cx),
+                Some(PageKey::Reload) => self.browser_send(Cmd::Reload),
+                Some(PageKey::Back) => self.browser_send(Cmd::Back),
+                Some(PageKey::Forward) => self.browser_send(Cmd::Forward),
+                Some(PageKey::Paste) => match cx.read_from_clipboard().and_then(|item| item.text()) {
                     Some(text) if !text.is_empty() => self.browser_send(Cmd::InputText { text }),
                     _ => {}
                 },
-                "c" | "x" => self.browser_send(Cmd::InputCopy { cut: key == "x" }),
-                // What a text field has, and a page with one.
-                "a" | "z" | "left" | "right" | "up" | "down" | "backspace" => {
+                Some(which @ (PageKey::Copy | PageKey::Cut)) => self.browser_send(Cmd::InputCopy { cut: which == PageKey::Cut }),
+                // What a text field has, and a page with one. The page's own editor answers a PC's Control with the key as it came; a Mac's Command is told by name
+                // what to do (`stream::editing`).
+                Some(PageKey::Edit) => {
                     self.browser_strike(&Strike {
                         key,
                         text: None,
                         ctrl: modifiers.control,
                         alt: modifiers.alt,
                         shift: modifiers.shift,
-                        cmd: true,
+                        cmd: !pc,
                         repeat: event.is_held,
                     });
                 }
-                _ => return,
+                None => return,
             }
             cx.stop_propagation();
             return;
@@ -2198,17 +2289,19 @@ impl Workspace {
                         return;
                     }
                 }
-                if event.keystroke.modifiers.platform
+                if crate::keymap::windows::secondary(&event.keystroke.modifiers)
                     && !this.browser_address_has_keyboard(window, cx)
                     && this.browser_has_keyboard(window)
                 {
-                    match event.keystroke.key.as_str() {
-                        "l" => {
+                    let layout = crate::keymap::live::layout();
+                    let pc = crate::keymap::windows::windows_keys();
+                    match page_key(pc, layout.as_deref(), event.keystroke.key.as_str(), &event.keystroke.modifiers) {
+                        Some(PageKey::Address) => {
                             this.browser_edit_address(window, cx);
                             cx.stop_propagation();
                             return;
                         }
-                        "." => {
+                        Some(PageKey::ToTerminal) => {
                             this.focus_current(window, cx);
                             cx.stop_propagation();
                             return;
@@ -3089,15 +3182,15 @@ impl Workspace {
                     .cursor_pointer()
                     .text_color(if kept { theme.text_dim } else { theme.text_faint })
                     .hover_tone(&theme, Tone::Raised)
-                    .tooltip(widgets::tip("Back to the terminal", None, Some("\u{2318}.".to_string()), theme))
+                    .tooltip(widgets::tip("Back to the terminal", None, Some(terminal_keys().to_string()), theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.focus_current(window, cx);
                         cx.notify();
                     }))
                     .child(SharedString::from(if width >= 300.0 {
-                        "Return to the terminal  \u{2318}."
+                        format!("Return to the terminal  {}", terminal_keys())
                     } else {
-                        "Terminal  \u{2318}."
+                        format!("Terminal  {}", terminal_keys())
                     })),
                 || "browser-terminal".to_string(),
             ))

@@ -737,6 +737,7 @@ use crate::rail;
 use crate::session::{News, Session};
 use crate::tabs::{self, DraggedTab, TabGhost};
 use move_pane::DraggedPane;
+use browser_view::{PaneStep, history_of};
 use crate::terminal::{Terminal, TerminalEvent};
 use crate::theme::{Appearance, Scheme, Theme};
 use crate::view::{TerminalView, TerminalViewEvent};
@@ -2262,10 +2263,14 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_next_pane))
             .on_action(cx.listener(Self::on_previous_pane))
             .on_action(cx.listener(|this, _: &FocusPaneLeft, window, cx| {
-                this.move_focus(Direction::Left, window, cx)
+                if !this.page_walks(PaneStep::Left, window, cx) {
+                    this.move_focus(Direction::Left, window, cx)
+                }
             }))
             .on_action(cx.listener(|this, _: &FocusPaneRight, window, cx| {
-                this.move_focus(Direction::Right, window, cx)
+                if !this.page_walks(PaneStep::Right, window, cx) {
+                    this.move_focus(Direction::Right, window, cx)
+                }
             }))
             .on_action(cx.listener(|this, _: &FocusPaneUp, window, cx| {
                 this.move_focus(Direction::Up, window, cx)

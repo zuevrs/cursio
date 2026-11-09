@@ -6,7 +6,7 @@ use super::bindings::{assemble, bindings};
 use super::chord::Chord;
 use super::edit::overlap;
 use super::table::{Bind, ROWS, Row};
-use super::windows::{ENTRIES, Plan, as_a_pc, chords_in, other_than_secondary_as, plan_of, secondary_alone_as, secondary_as, windows_keys};
+use super::windows::{ENTRIES, Plan, arrives_as, as_a_pc, chords_in, other_than_secondary_as, plan_of, secondary_alone_as, secondary_as, windows_keys};
 use crate::config::KeysConfig;
 use gpui_kit::{KeyBinding, Modifiers};
 use std::collections::HashSet;
@@ -244,4 +244,31 @@ fn no_binding_that_the_table_gives_a_pc_names_the_windows_key() {
         })
         .collect();
     assert!(named.is_empty(), "these bindings name the Windows key: {named:?}");
+}
+
+/// A sign that a handler reads by hand (`ctrl-.` returns the keyboard from the browser to the terminal) is the key of its place on a Russian keyboard too: the key that is the
+/// full stop on a US keyboard types `ю` there and arrives as `ctrl-ю`, and the handler asks the layout where the sign is (`windows::arrives_as`).
+#[test]
+fn a_sign_that_a_handler_reads_by_hand_is_met_at_the_key_of_its_place_on_a_russian_keyboard_first_and_on_the_others() {
+    use super::win_layout_fixtures_tests::layouts;
+    let control = held(true, false, false, false);
+    let dot = Chord::parse("ctrl-.").expect("a chord");
+    let all = layouts();
+    let russian = &all.iter().find(|(who, _, _)| *who == "Russian").expect("the Russian layout").2;
+    assert_eq!(russian.twins_of(&dot), vec![Chord::parse("ctrl-ю").expect("a chord")], "the key of the full stop of a US keyboard types ю on a Russian one");
+    assert!(arrives_as(true, Some(russian), ".", "ю", &control), "Ctrl and that key is Ctrl and the full stop on a Russian keyboard");
+    assert!(arrives_as(true, Some(russian), ".", ".", &control), "and the key that types the full stop there is too");
+    assert!(!arrives_as(true, Some(russian), ".", "б", &control), "the key of the comma is not it");
+    assert!(!arrives_as(true, Some(russian), ".", "q", &control));
+    // A Mac, and a window with no layout told, ask nothing of the layout.
+    assert!(!arrives_as(false, Some(russian), ".", "ю", &held(false, false, false, true)));
+    assert!(!arrives_as(true, None, ".", "ю", &control));
+    // On every layout each key that stands for the sign in the keymap is one that the handler reads, and a key that the keymap does not bind beside it is not.
+    for (who, _, layout) in &all {
+        for twin in layout.twins_of(&dot) {
+            assert!(arrives_as(true, Some(layout), ".", &twin.key, &control), "{who}: {} is bound beside ctrl-. and the handler reads it", twin.key);
+        }
+        assert!(arrives_as(true, Some(layout), ".", ".", &control), "{who}: the sign as written is always read");
+        assert!(!arrives_as(true, Some(layout), ".", "\u{0}", &control), "{who}");
+    }
 }

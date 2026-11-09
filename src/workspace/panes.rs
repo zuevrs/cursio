@@ -1339,7 +1339,7 @@ impl Workspace {
                             MouseButton::Left,
                             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                                 cx.stop_propagation();
-                                let in_bg_tab = event.modifiers.platform || event.modifiers.alt;
+                                let in_bg_tab = crate::keymap::windows::secondary(&event.modifiers) || event.modifiers.alt;
                                 this.launch_pane_service(id, &run_service, in_bg_tab, window, cx);
                             }),
                         )

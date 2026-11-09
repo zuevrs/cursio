@@ -443,8 +443,7 @@ impl Workspace {
     }
 
     pub(super) fn on_next_pane(&mut self, _: &FocusNextPane, window: &mut Window, cx: &mut Context<Self>) {
-        if self.browser.window_open && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
-            self.browser_send(crate::browser::Cmd::Forward);
+        if self.page_walks(PaneStep::Next, window, cx) {
             return;
         }
         self.run_command(Command::NextPane, window, cx);
@@ -456,11 +455,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.browser.window_open && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
-            self.browser_send(crate::browser::Cmd::Back);
+        if self.page_walks(PaneStep::Previous, window, cx) {
             return;
         }
         self.run_command(Command::PreviousPane, window, cx);
+    }
+
+    /// A move between the panes that is a step of the page's history while the browser's page or address has the keyboard (`browser_view::history_of`): the step is sent and
+    /// the move is not made. On a Mac that is `⌘]` and `⌘[` (the next and the previous pane), on a PC Alt with the right and the left arrow.
+    pub(super) fn page_walks(&mut self, step: PaneStep, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(walk) = history_of(crate::keymap::windows::windows_keys(), step) else { return false };
+        if self.browser.window_open && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
+            self.browser_send(walk.cmd());
+            return true;
+        }
+        false
     }
 
     pub(super) fn on_equalize(&mut self, _: &EqualizePanes, window: &mut Window, cx: &mut Context<Self>) {

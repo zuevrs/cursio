@@ -803,7 +803,7 @@ impl TerminalView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.update_link(event.modifiers.platform, cx);
+        self.update_link(crate::keymap::windows::secondary(&event.modifiers), cx);
     }
 
     pub fn set_font_size(&mut self, size: Pixels, cx: &mut Context<Self>) {
@@ -1057,13 +1057,14 @@ impl TerminalView {
         }
 
         // The rest of a command that is shown in grey is taken with → (or End,
-        // or Ctrl-F, or Ctrl-E, as in fish), or a word of it with ⌥→ (⌥F).
+        // or Ctrl-F, or Ctrl-E, as in fish), or a word of it with ⌥→ (⌥F). On Windows the window's own Alt-arrows move between the panes (`windows.rs`), so
+        // the word is taken with Ctrl-→ there, the step by a word of that system (`typeahead::words::word_key`), and Alt-F still takes it.
         let key = keystroke.key.as_str();
         let plain = !modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.shift;
         let only_control = modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.shift;
         let only_alt = modifiers.alt && !modifiers.control && !modifiers.platform && !modifiers.shift;
         let all = (plain && matches!(key, "right" | "end")) || (only_control && matches!(key, "f" | "e"));
-        let by_word = only_alt && matches!(key, "right" | "f");
+        let by_word = (only_alt && matches!(key, "right" | "f")) || (cfg!(windows) && only_control && key == "right");
         if all || by_word {
             let found = {
                 let terminal = self.terminal.read(cx);
@@ -1890,9 +1891,9 @@ impl TerminalView {
             _ => return,
         };
 
-        // ⌘-click opens a link, even in a program that takes the mouse. A path of a file is the window's to open (in the viewer, at its line):
-        // it is never given to `open`, which would hand a plain word to the system, and nothing of the click goes to the program.
-        if button == Button::Left && event.modifiers.platform
+        // ⌘-click opens a link (Ctrl-click on a PC, as in Windows Terminal), even in a program that takes the mouse. A path of a file is the window's to open (in the viewer, at its
+        // line): it is never given to `open`, which would hand a plain word to the system, and nothing of the click goes to the program.
+        if button == Button::Left && crate::keymap::windows::secondary(&event.modifiers)
             && let Some(link) = self.link_under(event.position, cx) {
                 match link.file {
                     Some(file) => cx.emit(TerminalViewEvent::OpenFile { path: file.path, line: file.line }),
@@ -1955,7 +1956,7 @@ impl TerminalView {
     pub fn mouse_moved(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let inside = self.geometry.bounds.contains(&event.position);
         self.pointer = inside.then_some(event.position);
-        self.update_link(event.modifiers.platform && event.pressed_button.is_none(), cx);
+        self.update_link(crate::keymap::windows::secondary(&event.modifiers) && event.pressed_button.is_none(), cx);
         let covered = self.pointer_covered(event.position, window);
         self.hover_blocks(event.position, covered, cx);
 
