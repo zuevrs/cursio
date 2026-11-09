@@ -16,6 +16,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 pub(super) mod account_row;
+pub(super) mod card;
 pub(super) mod find;
 pub(super) mod more;
 pub(super) mod profiles_card;
@@ -28,7 +29,7 @@ const MOST_CONCURRENT_CHECKS: usize = 4;
 pub(super) const AGENT_LIST: &str = "Agents on this computer";
 
 /// What the list is found by in a search, besides its title: the words of an agent's row and of what can be done with it.
-pub(super) const AGENT_LIST_WORDS: &str = "agents list catalogue set up setup your my about hooks hook skill skills teach teaching taught cursio library welcome first run thread threads terminal opens as enter default start new check update updates newer version out sign in sign-in signin login install homepage claude codex gemini cursor opencode omp pi grok goose ready needs one step not installed failed";
+pub(super) const AGENT_LIST_WORDS: &str = "agents list catalogue set up setup your my about hooks hook skill skills teach teaching taught cursio library welcome first run thread threads terminal opens as enter default start new check update updates newer version out sign in sign-in signin login install homepage claude codex gemini cursor opencode omp pi grok goose ready needs one step not installed failed account details command about use heard";
 
 /// The agents that Sign in was pressed for. The sign-in is gone through in a tab, away from the settings, so the next time the
 /// page is opened each of them is asked again, which is how the chip learns that it is done.
@@ -67,6 +68,9 @@ pub(super) struct CataloguePage {
     note: Option<String>,
     /// The agent whose Remove was pressed once: a second press removes it.
     sure: Option<String>,
+    /// The two quiet blocks of the open card (`card`): `Details` of the account and `Show the command` of the about. Both are shut each time a card is opened.
+    details: bool,
+    command: bool,
     /// The form of a new account of an agent, and what the accounts of the panels said last.
     accounts: account_row::Accounts,
     /// `Find an agent`, the card under the list that reads the official registry when a person opens it.
@@ -93,6 +97,12 @@ fn listed<'a>(entries: &'a [Entry], state_of: &dyn Fn(&Entry) -> State, all: boo
 }
 
 impl CataloguePage {
+    /// Both quiet blocks of the open card are shut: a card is opened with its developer's words out of sight.
+    fn shut_blocks(&mut self) {
+        self.details = false;
+        self.command = false;
+    }
+
     pub(super) fn new(config: &Config, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> CataloguePage {
         let mut page = CataloguePage {
             merged: catalogue::Merged::default(),
@@ -116,6 +126,8 @@ impl CataloguePage {
             env: field("Variables it reads, like MY_API_KEY (names only)", theme, window, cx),
             note: None,
             sure: None,
+            details: false,
+            command: false,
             accounts: account_row::Accounts::new(theme, window, cx),
             find: find::Find::new(theme, window, cx),
             profiles: profiles_card::Profiles::new(theme, window, cx),
@@ -167,6 +179,7 @@ impl SettingsView {
         self.catalogue.sure = None;
         self.catalogue.install = None;
         self.catalogue.copied = None;
+        self.catalogue.shut_blocks();
         self.catalogue_ask_shell(cx);
         self.catalogue_ask_bad(cx);
         self.heard_ask(cx);
@@ -345,6 +358,7 @@ impl SettingsView {
 
     fn catalogue_toggle_open(&mut self, id: &str, cx: &mut Context<Self>) {
         self.catalogue.sure = None;
+        self.catalogue.shut_blocks();
         self.catalogue.open = if self.catalogue.open.as_deref() == Some(id) { None } else { Some(id.to_string()) };
         cx.notify();
     }
@@ -355,8 +369,19 @@ impl SettingsView {
             return false;
         }
         self.catalogue.sure = None;
+        self.catalogue.shut_blocks();
         cx.notify();
         true
+    }
+
+    /// A press on `Details` or on `Show the command`: the quiet block of the open card is shown, or put away.
+    fn catalogue_disclose(&mut self, which: card::Disclosure, cx: &mut Context<Self>) {
+        let flag = match which {
+            card::Disclosure::Details => &mut self.catalogue.details,
+            card::Disclosure::Command => &mut self.catalogue.command,
+        };
+        *flag = !*flag;
+        cx.notify();
     }
 
     fn catalogue_toggle_install(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -721,63 +746,6 @@ impl SettingsView {
             .child(SharedString::from(catalogue::shown_line(&entry.command)))
     }
 
-    /// What a row says of itself when it is opened: how it signs in, what is known of it, and the less usual buttons.
-    fn catalogue_more(&self, entry: &Entry, state: &State, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let id = entry.id.clone();
-        let default = self.catalogue_is_default(entry);
-        let line = |text: String| div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(text));
-        let mut buttons: Vec<AnyElement> = Vec::new();
-        if !entry.homepage.is_empty() {
-            let url = entry.homepage.clone();
-            buttons.push(self.catalogue_button("catalogue-homepage", &id, "Open homepage", Kind::Quiet, cx, move |_, _, _, cx| cx.open_url(&url)));
-        }
-        if entry.kind == catalogue::Kind::Acp && *state != State::NotFound {
-            buttons.push(self.catalogue_button(
-                "catalogue-default",
-                &id,
-                if default { "Not the default" } else { "Make default" },
-                Kind::Quiet,
-                cx,
-                move |this, id, _, cx| this.catalogue_default(id, !default, cx),
-            ));
-        }
-        if !entry.how_to_install.is_empty() && *state != State::NotFound {
-            buttons.push(self.catalogue_button("catalogue-install", &id, "Install\u{2026}", Kind::Quiet, cx, |this, id, _, cx| this.catalogue_toggle_install(id, cx)));
-        }
-        if entry.own {
-            let sure = self.catalogue.sure.as_deref() == Some(id.as_str());
-            let (name, own) = (format!("catalogue-remove-{id}"), id.clone());
-            buttons.push(
-                named(
-                    controls::destructive_button(
-                        SharedString::from(name.clone()),
-                        if sure { "Sure? It leaves your config" } else { "Remove" },
-                        sure,
-                        theme,
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_remove(&own, cx))),
-                    move || name,
-                )
-                .into_any_element(),
-            );
-        }
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .pt(px(4.0))
-            .when(!entry.own, |more| more.child(self.catalogue_command(entry)))
-            .when(!entry.notes.is_empty(), |more| more.child(line(entry.notes.clone())))
-            .children(entry.auth.iter().map(|hint| line(format!("Signing in: {}", hint.words()))))
-            .when(!entry.homepage.is_empty(), |more| more.child(line(entry.homepage.clone())))
-            .when(entry.needs != entry.command.first().cloned().unwrap_or_default(), |more| {
-                more.child(line(format!("It needs {} to be installed", entry.needs)))
-            })
-            .when(!buttons.is_empty(), |more| more.child(div().flex().flex_wrap().items_center().gap(px(8.0)).children(buttons)))
-    }
-
     /// How to get an agent: each line that is known, with Copy, and with a button that types it into a new shell for you to run.
     /// Cursio runs none of it.
     fn catalogue_install_card(&self, entry: &Entry, cx: &mut Context<Self>) -> Div {
@@ -856,11 +824,12 @@ impl SettingsView {
                     )),
             )
             .children(lines)
-            .child(
-                div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(
-                    "Copy puts the line on the clipboard; the other button types it into a new terminal and leaves Return to you.",
-                ),
-            )
+            .child(self.card_line(
+                format!("agent-help-{id}-install"),
+                "Nothing runs until you press Return",
+                theme.text_dim,
+                card::Fit::OneWith("Copy puts the line on the clipboard; the other button types it into a new terminal and leaves Return to you."),
+            ))
     }
 
     fn catalogue_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {

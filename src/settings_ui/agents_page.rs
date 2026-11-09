@@ -510,11 +510,14 @@ impl SettingsView {
             cx,
         );
         // What the key does with the choice is said where the choice is, and not in the head of the list (P3-3).
+        // The choice goes under its words where the card has not the room for the two side by side (300 points of window leave a card 170 wide).
         div()
             .flex_none()
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(px(controls::SM))
+            .gap_x(px(controls::SM))
+            .gap_y(px(4.0))
             .child(
                 div()
                     .id(SharedString::from(format!("opens-as-{id}")))
