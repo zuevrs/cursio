@@ -30,12 +30,14 @@ impl Workspace {
         let dir = crate::import::schemes_dir();
         let name = schemes::find(id).map_or_else(|| id.to_string(), |scheme| scheme.name.to_string());
         let bin = if bin_said_no.is_some() { None } else { delete::system_bin() };
-        match delete::plan(&dir, id, bin.as_deref()) {
+        match delete::plan(&dir, id, bin.as_ref()) {
             Err(refused) => self.say_here(refused.words(), true, cx),
             Ok(Fate::Gone { .. }) => self.look_deleted(id, true, window, cx),
             Ok(fate) => {
+                // The bin that did not take it is called as the system calls it: the bin of a Mac, the Recycle Bin of Windows.
+                let bin_name = delete::system_bin().map_or("bin", |bin| bin.name());
                 let hint = match &bin_said_no {
-                    Some(why) => format!("The bin did not take it: {why}. {}", fate.question(&name)),
+                    Some(why) => format!("The {bin_name} did not take it: {why}. {}", fate.question(&name)),
                     None => fate.question(&name),
                 };
                 let state = if bin_said_no.is_some() { format!("{id}:for-good") } else { id.to_string() };
@@ -55,7 +57,7 @@ impl Workspace {
         let (id, for_good) = state.split_once(':').map_or((state, false), |(id, _)| (id, true));
         // The folder is looked at again: the file may have gone, or become something else, between the question and the answer.
         let bin = if for_good { None } else { delete::system_bin() };
-        match delete::plan(&crate::import::schemes_dir(), id, bin.as_deref()) {
+        match delete::plan(&crate::import::schemes_dir(), id, bin.as_ref()) {
             Err(refused) => self.say_here(refused.words(), true, cx),
             Ok(fate) => match delete::run(&fate) {
                 Ok(()) => self.look_deleted(id, matches!(fate, Fate::Gone { .. }), window, cx),
