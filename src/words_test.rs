@@ -3,7 +3,7 @@
 //! copy"), a rule that repeats is an Automation (not "schedule"), a folder is a Project (not "workspace", not "repository") and
 //! another computer is a Computer (not "machine"). The words of the machinery (ACP, TSP, OSC, hook, CoW, pty, stand-in) stay in
 //! Settings > Advanced, in the command line and in the logs. The same goes for how a line is written: no "Click to ...", no
-//! "Please", no "Successfully". `.par/ref/glossary.md` says what to write instead.
+//! "Please", no "Successfully". The glossary of the window's words says what to write instead.
 //!
 //! The test reads the source files of the window (`UI`) and looks at the string literals that can reach the screen: prose, not
 //! element ids, search keywords, key contexts, log lines or command lines. A literal that has to keep a banned word (the word is the
@@ -850,7 +850,7 @@ fn the_window_says_project_task_worktree_thread_automation_and_session() {
     let (wrong, _, total_markers) = findings();
     let report: Vec<String> = wrong
         .iter()
-        .map(|hit| format!("{}:{}: {:?} says \"{}\"; say {} (`.par/ref/glossary.md`), or mark the line with `// words-allow: <reason>`", hit.file, hit.line, hit.text, hit.word, hit.say))
+        .map(|hit| format!("{}:{}: {:?} says \"{}\"; say {} (the glossary of the window's words), or mark the line with `// words-allow: <reason>`", hit.file, hit.line, hit.text, hit.word, hit.say))
         .collect();
     assert!(report.is_empty(), "words a person must not read in the window:\n{}", report.join("\n"));
     assert!(

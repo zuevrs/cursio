@@ -1,7 +1,7 @@
 //! The rows that agents add to the notice (`update_notice.rs`, build34): which agents have a row and in which order, what the card says for
 //! one thing and for several, what the mark says, and how the list draws a row with a button and one without. The windows are GPUI's test
 //! platform; the notice is given a record by hand (`learn`) with a file of the test's own, so nothing here starts a program, presses an
-//! `Update` (that opens a tab with a real shell: the script `update_agents_gui.sh` does it on the mini) or touches the person's data folder.
+//! `Update` (that opens a tab with a real shell: the script `update_agents_gui.sh` does it on a Mac mini) or touches the person's data folder.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, spots};

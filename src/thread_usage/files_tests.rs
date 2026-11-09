@@ -101,7 +101,7 @@ fn threads_that_record_at_once_lose_none_of_what_they_record() {
     // b923. The turn of the folder (`install::hold`) is a lock that a writer polls for every 2 ms and gives up on after 5 s, the designed answer to a holder that
     // hung: it goes on with no turn and its record may be erased. The lock is not fair either (a thread that has just let go asks again before the others have slept),
     // so the last thread to get a turn waits for the writes of all the others, and every write waits for the disk. At the gate's load (95, ten shards) 72 writes took
-    // over 5 s once, and 48 copies of the old test at once on the mini lost two or three records in 44 runs of 48. So the run is small (24 writes), and a run that
+    // over 5 s once, and 48 copies of the old test at once on a Mac mini lost two or three records in 44 runs of 48. So the run is small (24 writes), and a run that
     // lost records while a call waited as long as the lock does is the lock's fallback and no verdict on it: it is run once more. A loss with no such wait is a fault.
     let wanted = WRITERS * ROUNDS;
     let mut run = at_once("threads");

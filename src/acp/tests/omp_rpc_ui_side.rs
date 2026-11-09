@@ -1,6 +1,6 @@
 //! The line of a SIDE of omp stays in the plain mode (fix187 t4, backlog b772): a side is started with `--no-tools --no-extensions` over `omp --mode rpc`
 //! (`vendors/omp.rs`, the card's `side` words), so no tool in it can ask a question, and the mode that carries those questions is nothing it needs.
-//! The plain mode is the one it was proven in (fix174, `.par/live/omp_side_real.py`). The card is what says which line is a side, never a name.
+//! The plain mode is the one it was proven in (fix174, with a real omp). The card is what says which line is a side, never a name.
 
 use crate::acp::omp_mode::choose;
 use crate::vendors::{VendorId, rpc_ui::RpcUi};

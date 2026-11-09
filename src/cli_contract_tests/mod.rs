@@ -1,5 +1,5 @@
-//! The command line against its own words (the audit `night_cli_contract`, 2026-10-28): each file holds what one finding of the table
-//! in `.par/runs/night_cli_contract/report.md` needs to stay true, by topic. A defect of the audit has its test here, which fails
+//! The command line against its own words (the audit `night_cli_contract`, 2026-10-28): each file holds what one finding of the audit's table
+//! needs to stay true, by topic. A defect of the audit has its test here, which fails
 //! without its mend; `shapes/` has one file for each command that says `--json`, which `shapes_tests` compares with what the command
 //! builds, so that a later change of a key fails a test and says so.
 

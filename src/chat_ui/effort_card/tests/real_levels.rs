@@ -3,7 +3,7 @@
 //! A scene gives its stand-in agent a list of levels in `FAKE_LEVEL_SET`. When that list is not the one the real agent says, the picture shows
 //! a card that nobody gets: the five Codex scenes drew `Low, Medium, High, Extra High` for weeks after Codex said `Low` to `Ultra`, and a
 //! card that Codex did not get was then the one that was approved. `real_levels.txt` is the one list; `scenelevels` (a script of the
-//! orchestrator) reads it and fails a scene whose `FAKE_LEVEL_SET` is not the list of the agent that the scene names. This test keeps the file
+//! e2e suite) reads it and fails a scene whose `FAKE_LEVEL_SET` is not the list of the agent that the scene names. This test keeps the file
 //! equal to the fixtures that the table of the stops (`stops.rs`) is made of, so the file cannot go stale beside them: a new capture of an
 //! agent's list goes into the fixtures and the table first, then into the file, and then the scenes that name the agent are redrawn.
 

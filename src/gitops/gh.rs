@@ -75,10 +75,10 @@ pub(super) fn with_usual_places(own: &str) -> String {
 /// What a call that would run the machine's own `gh` in a test says instead (b497, fix161 t8). A test names its `gh` for ITS thread
 /// (`Place::fake_gh`, `use_gh_in_tests`), so a thread that the test did not start itself (a poll of the window, a merge or a pull request
 /// that a background thread asks for) names none, and the lookup down the path of whoever runs the tests finds their real `gh`, signed in:
-/// a real program run in a test, which Standing rule 3 of AGENTS.md refuses. The words say the rule and the way out, since the one who
+/// a real program run in a test, which this crate never allows. The words say the rule and the way out, since the one who
 /// reads them is a test's failure.
 #[cfg(test)]
-const REAL_GH_IN_A_TEST: &str = "a test is never given the real gh (Standing rule 3 of AGENTS.md: no real program in a test): this thread named no stand-in, so name one for it with `use_gh_in_tests` or `Place::fake_gh`";
+const REAL_GH_IN_A_TEST: &str = "a test is never given the real gh (no real program is run in a test): this thread named no stand-in, so name one for it with `use_gh_in_tests` or `Place::fake_gh`";
 
 /// The `gh` to run: the one first on the path. A test build never gives the real one (`REAL_GH_IN_A_TEST`): it runs the `gh` its thread named,
 /// is told there is none where its thread said so or the machine has none, and is refused where the machine has one and the thread named none.

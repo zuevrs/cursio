@@ -17,15 +17,15 @@ Each agent has a subfolder (`pi/`, `claude/`, `codex/`, `omp/`, `cursor/`, `open
    - `codex/codex_patch.jsonl`: Codex `apply_patch` (`*** Begin Patch`), `update_plan`, and OpenAI token `usage_update` (where `cached_tokens` is a subset of `input_tokens`).
    - `opencode/opencode_bash.jsonl`: OpenCode `bash` exit-code failure (`metadata.exit: 1`) vs zero-exit deduplication, `edit` `metadata.filediff`, and `todowrite` `metadata.todos`.
    - `pi/pi_todo.jsonl`: Pi `_meta.pi.tool` `edit` unified diff (`rawOutput.details.diff`), `todo` (`rawOutput.details.todos`), and `subagent` (`rawOutput.details.subagents`).
-   - `omp/omp_subagent.jsonl`: captured from `.par/ui-kit/acp/fake_omp_chat.py` (`Task` tool call, `subagent_progress` running/completed, `usage_update` with cost, `task_done`).
-   - `claude/claude_rows.jsonl`: captured from `.par/ui-kit/acp/fake_acp_toolrows.py` (`Bash` with ANSI/truncation and non-zero exit code, `Read` with `cat -n` line-number stripping and missing-file failure, `Edit`, `Write`, `Grep`, `Glob`, `WebFetch`, MCP tool call).
+   - `omp/omp_subagent.jsonl`: captured from the stand-in agent `fake_omp_chat.py` (`Task` tool call, `subagent_progress` running/completed, `usage_update` with cost, `task_done`).
+   - `claude/claude_rows.jsonl`: captured from the stand-in agent `fake_acp_toolrows.py` (`Bash` with ANSI/truncation and non-zero exit code, `Read` with `cat -n` line-number stripping and missing-file failure, `Edit`, `Write`, `Grep`, `Glob`, `WebFetch`, MCP tool call).
 
 ## Recording a new ACP wire trace from a stand-in
 
-Feed `initialize` (`id: 1`), `session/new` (`id: 2`), and `session/prompt` (`id: 3`) on stdin with `FAKE_PAUSE=0` and keep stdout through the `"id": 3` response:
+The stand-in agents are scripts of the test harness, which is not part of this repository. Feed `initialize` (`id: 1`), `session/new` (`id: 2`), and `session/prompt` (`id: 3`) on stdin with `FAKE_PAUSE=0` and keep stdout through the `"id": 3` response:
 
 ```sh
-FAKE_PAUSE=0 python3 .par/ui-kit/acp/fake_acp_toolrows.py <<'EOF' > src/vendors/traces/claude/claude_rows.jsonl
+FAKE_PAUSE=0 python3 fake_acp_toolrows.py <<'EOF' > src/vendors/traces/claude/claude_rows.jsonl
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}
 {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/work/project"}}
 {"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"sess-rows","prompt":[{"type":"text","text":"rows"}]}}
@@ -42,4 +42,4 @@ CURSIO_BLESS=1 cargo test --locked --release --features offscreen acp::trace_tes
 
 ## Privacy and safety rule
 
-Never read or copy real session files from `~/.claude`, `~/.codex`, `~/.omp`, `~/.pi`, `~/.cursor`, or `~/.local/share/opencode` on a user's machine. Traces in this folder must come from `.par/ui-kit/` stand-ins, `.par/ref/vendors/` probes, or synthetic fixtures with no real paths, prompts, or credentials.
+Never read or copy real session files from `~/.claude`, `~/.codex`, `~/.omp`, `~/.pi`, `~/.cursor`, or `~/.local/share/opencode` on a user's machine. Traces in this folder must come from stand-in agents, from probes of an agent's own help and files, or from synthetic fixtures with no real paths, prompts, or credentials.

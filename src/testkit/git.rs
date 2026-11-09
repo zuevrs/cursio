@@ -42,7 +42,7 @@ mod tests {
                 .current_dir(home.join("work"))
                 .env("HOME", &home)
                 .env("XDG_CONFIG_HOME", home.join(".config"))
-                // What the shell that runs the tests may have set against signing (a worker's does) is not what is tried here.
+                // What the shell that runs the tests may have set against signing (an automated job's does) is not what is tried here.
                 .env_remove("GIT_CONFIG_GLOBAL")
                 .env_remove("GIT_CONFIG_SYSTEM")
                 .env_remove("GIT_CONFIG_NOSYSTEM")
@@ -97,7 +97,7 @@ mod tests {
             .args(&names)
             .args(["--exact", "--test-threads=1"])
             .env("GIT_CONFIG_GLOBAL", &file)
-            // What the shell that runs the tests may have set against signing (a worker's does) is not what is tried here.
+            // What the shell that runs the tests may have set against signing (an automated job's does) is not what is tried here.
             .env_remove("GIT_CONFIG_SYSTEM")
             .env_remove("GIT_CONFIG_NOSYSTEM")
             .env_remove("GIT_CONFIG_COUNT")

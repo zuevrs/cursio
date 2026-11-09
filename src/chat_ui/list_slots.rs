@@ -230,7 +230,7 @@ pub(super) fn is_one_row(first: usize, end: usize, has_row: impl Fn(usize) -> bo
     (first..end).filter(|&at| has_row(at)).count() < 2
 }
 
-/// The room between the things of a turn, Cursor's numbers (`fix7_thread_look`, option A of `.par/ref/design5_thread_look/`, measured there
+/// The room between the things of a turn, Cursor's numbers (`fix7_thread_look`, option A of `design5_thread_look`, measured there
 /// from Cursor itself): every step is 14 points, round what the user said (it was 16 under it and 24 over the next) and between an
 /// answer and the work before it (12).
 pub(super) const STEP: f32 = 14.0;

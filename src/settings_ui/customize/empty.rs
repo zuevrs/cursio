@@ -69,7 +69,7 @@ pub(super) fn icon_of(sort: Sort) -> &'static str {
 }
 
 /// Where each agent explains the two kinds that it keeps for itself and that Cursio has no door to: Claude Code's own pages, which most of the
-/// other agents follow in what they read. (Written from memory with no network: the orchestrator is asked to follow both once.)
+/// other agents follow in what they read. (Written from memory with no network: both links are still to be followed once.)
 const DOCS_SUBAGENTS: &str = "https://docs.claude.com/en/docs/claude-code/sub-agents";
 const DOCS_PLUGINS: &str = "https://docs.claude.com/en/docs/claude-code/plugins";
 

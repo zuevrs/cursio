@@ -1,6 +1,6 @@
 //! A helper of Claude Code (its `Task` tool) is seen while it works (`fix185` t1, b737; the study `research28`).
 //!
-//! The adapter (`claude-agent-acp` 0.99.0, `acp-subagents.js` lines 4 to 15 of the copy kept under `.par/ref/fix137_material/adapters/`) picks the
+//! The adapter (`claude-agent-acp` 0.99.0, `acp-subagents.js` lines 4 to 15 of the copy that was read for `fix137`) picks the
 //! way that it shows a helper from what the client says in `initialize`: with an object `capabilities.subagents` it takes the form of the RFD (a
 //! launch call that is hidden, `subagent_update`, `session_message`), which nothing here reads, and the helper is not on the screen until it ends;
 //! without it the adapter streams the older form, where each call that the helper makes is a call of its own, stamped with the id of the `Task`

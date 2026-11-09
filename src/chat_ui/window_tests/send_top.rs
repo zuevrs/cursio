@@ -461,7 +461,7 @@ fn the_answer_that_is_written_under_a_page_comes_into_view_at_its_pace(cx: &mut 
     assert_eq!(cx.update(|cx| seen.view.read(cx).reveal.waiting()), 0, "and all of it is in view a moment later");
 }
 
-/// The case that the task of `fix225` guessed at, and what r199's red on the mini was about when b977 was taken out of it (`chat_newline_gui.sh`: a Latest pill 400 ms after
+/// The case that the task of `fix225` guessed at, and what r199's red on the Mac mini was about when b977 was taken out of it (`chat_newline_gui.sh`: a Latest pill 400 ms after
 /// the turn was over, the end of a short answer not in plain view): the answer is paced under a page, so a turn can be over while the pace still has words of it to show, and the
 /// page that landed is judged on the rows as they are in that frame (`Page::frame`: the room kept, or `Why::Over`). The reader is at the end of the answer all the while, so no way
 /// back to the latest is offered for words that are only not in view yet, and when the pace is over the end of the answer is in plain view, whether the answer fits the box or is

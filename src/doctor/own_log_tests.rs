@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 /// A line of OpenCode 1.19.0's own file, copied from the one the sweep of 2026-11-04 read (an INFO line: no secret in it).
 const KEYED: &str = r#"timestamp=2026-11-04T05:13:43.094Z level=INFO run=031ae05a message="llm runtime selected" llm.runtime=ai-sdk llm.provider=opencode llm.model=big-pickle"#;
 
-/// A line of the older shape (OpenCode 1.2.20's, the head of one of the mini's own files), its words changed.
+/// A line of the older shape (OpenCode 1.2.20's, the head of one of a Mac mini's own files), its words changed.
 const BARE: &str = "INFO  2026-11-03T14:17:05 +12ms service=default version=1.2.20 args=[] opencode started";
 
 fn facts() -> &'static OwnLog {

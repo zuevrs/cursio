@@ -3,7 +3,7 @@
 //! The Thread's model and effort used to be lost on the way to the agent's screen: the line that opens the screen said the session and nothing else, so the
 //! screen began at the agent's own defaults (and at whatever its settings say), and the person read another model and another level than the ones they had set. A
 //! card says which of a Thread's options its CLI takes as a flag of its own, and in which words. ONLY a flag that the agent's own `--help` names is written
-//! down (the saved helps are in `.par/ref/agent_help/`), a value goes on the line only where the card's own words have it, and an agent whose help names no flag
+//! down, a value goes on the line only where the card's own words have it, and an agent whose help names no flag
 //! for an option gets none: its screen begins as it did. Nothing a person picked is put in a shell as it stands: `Product::terminal_with` quotes every word.
 //! Where the person's own settings force a level (Claude Code's `CLAUDE_CODE_EFFORT_LEVEL`, `forced_effort.rs`) the line carries no level at all (`words_in`): the agent ranks that level
 //! above the flag, and the file is the person's.

@@ -1,5 +1,5 @@
 //! A record of what went over the three pipes of an agent, for a person who has to show what an agent was told and said (build154, B3). Tern keeps
-//! one (its ACP log, which a person exports); here the only wire that could be looked at was the orchestrator's own tap (`tools/wires/tap.py`), and a
+//! one (its ACP log, which a person exports); here the only wire that could be looked at was a tap of our own on the pipes (a small proxy that copied the lines), and a
 //! report said nothing of it.
 //!
 //! It is OFF, and costs one test of a pointer for each line, until the person asks: `CURSIO_ACP_LOG=FILE` in the environment that `cursio acp` is

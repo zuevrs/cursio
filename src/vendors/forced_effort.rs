@@ -8,7 +8,7 @@
 //!
 //! Cursio does not try to beat that level (`fix294_claude_forced_level_respected`, A675: the owner's third time, after A635 and A656). `build196` told the adapter a level of its own through the
 //! flag layer (the `_meta` of the requests that open a session) and the agent's screen through `--settings`, which overruled the person's file; he called it a bicycle, and nobody else does it
-//! (`.par/ref/claude_effort/others.md`). The file is the person's: the chip says the level in force, the menu says in one line where it is set, there is no slider, and the line that starts
+//! (the study `claude_effort` looked at the others). The file is the person's: the chip says the level in force, the menu says in one line where it is set, there is no slider, and the line that starts
 //! the agent's own screen carries no level (`TerminalPicks::words_in`).
 //!
 //! Only the one level word is read out of a file. Nothing else of it is kept, shown, or written, and never a key: the `env` of a settings file holds the person's own.

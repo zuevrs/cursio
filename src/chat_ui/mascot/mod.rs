@@ -1,5 +1,5 @@
 //! The creature of the icon on the empty Thread: a leaning pebble with two pill eyes, drawn in one ink of dither, 96 points high in the lower
-//! right corner of the pane. The study is `design12_mascot_empty_thread` (`.par/ref/design12_mascot_empty_thread/`); the owner lifted it on
+//! right corner of the pane. The study is `design12_mascot_empty_thread`; the owner lifted it on
 //! 2026-10-24 for way M exactly: the corner, 96 points, a creature that blinks, glances and settles to rest, and whose eyes do not follow what is
 //! typed.
 //!

@@ -1,5 +1,5 @@
 //! The model's chip says the new model once between the choice and the answer (`fix197`, b829). omp 18.14.0 sends THREE things for ONE change of the
-//! model; this is its real wire, as the orchestrator's tap saw it on 2026-11-04:
+//! model; this is its real wire, as a tap on the connection saw it on 2026-11-04:
 //!
 //! ```text
 //! > {"id":"rpc_7","type":"set_model","provider":"llm-router","modelId":"glm-5.3-flash"}

@@ -1,6 +1,6 @@
 //! The keys that the small things of build67 added (s1 to s3) are told in `docs/REFERENCE.md`, each in the row that a person looks in: a key of
 //! the top table in a row of its own, a key of a section in the row of that section. No test held a key to its line in the reference before
-//! this one: it is a new file of this pack and it holds the pack's own keys, not the whole file's (a worker who adds a key is asked by
+//! this one: it is a new file of this pack and it holds the pack's own keys, not the whole file's (whoever adds a key is asked by
 //! `pack_common.md` to add its line, as these did). A row of the reference that loses a key of the pack, or a default that the reference gives
 //! and the code does not, is seen here; a key that is renamed in `config.rs` and in no other place is not.
 use super::*;

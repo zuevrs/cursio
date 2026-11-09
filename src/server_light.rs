@@ -2,7 +2,7 @@
 //!
 //! The standalone server keeps a terminal of its own for every pane, and every row of its scrollback is a `Vec<Cell>` with one 24-byte
 //! cell for each column: ten thousand lines at 110 columns are about 27 MB for ONE pane, thirty panes 900 MB, held for as long as the
-//! server lives (`.par/ref/research8_speed/report.md`, cost 4). A window lets most of its own history go after five seconds in the
+//! server lives (the speed study `research8_speed`, cost 4). A window lets most of its own history go after five seconds in the
 //! background (`Terminal::lighten`) and asks the server for it when the tab is shown, so the server is where it is kept.
 //!
 //! For a pane that is due (`PaneInner::left_alone` and `PaneInner::lightable`) every history row but the newest `KEEP` is packed into a

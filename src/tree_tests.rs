@@ -1,15 +1,15 @@
 //! What the tracked files of a checkout are: no build folder, no build product, and no big file that the commit before does not hold (b711, `pack_hidden_reds` t7b).
 //!
-//! r164 (2026-11-03): a worker's commit carried 715 files of `target-headless/` (87 MiB) into the merge of a round. `git add -A` took a build folder that had no ignore line, and nothing
-//! between the worker and the tip of the merge looked at what the tree HOLDS (`gitignore_tests` is the other half: the ignore lines of every shape's folder). The tools of the fleet look at
-//! the tip of a merge (`.par/tools/tree_junk.py`: `round start` after the merge, `pm gate` as its first line); this is the same look as a test of the crate, for the checkout it runs in, so
-//! that a worker's own gate and the CI's test job find it too. The three rules have no exception and no switch:
+//! r164 (2026-11-03): a commit carried 715 files of `target-headless/` (87 MiB) into the merge of a round. `git add -A` took a build folder that had no ignore line, and nothing
+//! between the commit and the tip of the merge looked at what the tree HOLDS (`gitignore_tests` is the other half: the ignore lines of every shape's folder). The tools that merge a branch look at
+//! the tip of a merge; this is the same look as a test of the crate, for the checkout it runs in, so
+//! that the gate of whoever made the commit and the CI's test job find it too. The three rules have no exception and no switch:
 //! 1. a path whose first part begins with `target`, or that begins with `.par/e2e-runs`;
 //! 2. a path that ends with `.rlib`, `.rmeta`, `.o` or `.dylib`;
 //! 3. a file of more than 2 MiB whose blob the first parent of the checkout's commit (`HEAD^1`) does not hold (judged by the object, so the same file under a new name is not new; for a
 //!    merge the first parent is the side that was merged into, which is what the round's tool asks too). A rule about what is NEW needs a base, and the crate can know only this one: `main`
-//!    may be absent or thousands of commits behind (in a worker's own repository it was 3,182 behind, and named the font of `assets/fonts`, 2.6 MB and old, as new). Where there is no parent
-//!    (a checkout of one commit on a runner) this rule is not asked. A file that a commit adds on purpose stops that commit's gate and the tool's merge step, and the orchestrator takes it
+//!    may be absent or thousands of commits behind (in a clone made for one task it was 3,182 behind, and named the font of `assets/fonts`, 2.6 MB and old, as new). Where there is no parent
+//!    (a checkout of one commit on a runner) this rule is not asked. A file that a commit adds on purpose stops that commit's gate and the tool's merge step, and a person takes it
 //!    by hand: that is the cost of having no exception.
 //!
 //! The test of the checkout is skipped where there is no git folder or no `git` (a source archive, a sandbox that has none), and says so; the others make a repository of their own.
@@ -160,7 +160,7 @@ fn write(repo: &Path, path: &str, bytes: &[u8]) {
     std::fs::write(at, bytes).expect("a file");
 }
 
-/// A repository for a test: `main` holds `src/lib.rs` and a big font; a branch of it then adds what a worker's `git add -A` took.
+/// A repository for a test: `main` holds `src/lib.rs` and a big font; a branch of it then adds what a `git add -A` took.
 fn repository_with_a_build_folder(binary: &Path, repo: &Path) {
     run(binary, repo, &["-c", "init.defaultBranch=main", "init", "-q"]);
     write(repo, "src/lib.rs", b"pub fn a() {}\n");
@@ -168,7 +168,7 @@ fn repository_with_a_build_folder(binary: &Path, repo: &Path) {
     run(binary, repo, &["add", "src/lib.rs", "assets/font.ttf"]);
     commit(binary, repo, "main");
     run(binary, repo, &["switch", "-q", "-c", "work"]);
-    // What a worker's `git add -A` took: a build folder with a product in it, a product of another shape, a big file that is new, and the font under a new name.
+    // What a `git add -A` took: a build folder with a product in it, a product of another shape, a big file that is new, and the font under a new name.
     write(repo, "target-x/a.rlib", b"not really a library");
     write(repo, "target-x/deps/b.txt", b"b");
     write(repo, "src/c.o", b"o");

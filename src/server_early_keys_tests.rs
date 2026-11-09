@@ -11,7 +11,7 @@
 //!
 //! The test is real: the server opens a pseudo-terminal for the pane and types the line into a stand-in shell that is slow to start (`slow_shell`: a
 //! script that does nothing for two seconds, and then is a real interactive shell with no startup files), and the line runs a stand-in agent, a
-//! script that writes down each line it is given, never an agent. It opens a pseudo-terminal, so it belongs in `.par/pty-tests.txt`, which a Mac that
+//! script that writes down each line it is given, never an agent. It opens a pseudo-terminal, so it needs a real pseudo-terminal, which a Mac that
 //! cannot open one in a test skips.
 
 #[cfg(unix)]
@@ -25,7 +25,7 @@ use crate::testkit::{scratch, stage};
 const SLOW_START: u64 = 2;
 
 /// How many looks the test takes at what the agent was given, 50 ms apart: a count and not a stretch of the clock, so that a process that is not
-/// run for seconds (the mini under its load) does not run it out. About 20 seconds when nothing is slow, and only a fault takes that long.
+/// run for seconds (a Mac mini under its load) does not run it out. About 20 seconds when nothing is slow, and only a fault takes that long.
 const LOOKS: u32 = 400;
 
 #[cfg(unix)]

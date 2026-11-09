@@ -164,11 +164,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // of the start screen) fits no kind of `draft_frame::Edge`, and a wrong word in a Thread's field is worse than none (`real_screens_tests::OPENCODE_WHY`,
     // looked at on the captures of 2026-11-05).
     draft_frame: None,
-    // Named by OpenCode's own `--help` (`-v, --version`; `.par/ref/agent_help/opencode.help.txt`).
+    // Named by OpenCode's own `--help` (`-v, --version`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // Its own `--help` (`.par/ref/agent_help/opencode.help.txt`): `-m, --model` (line 46). It names no flag for how much the model thinks.
+    // Its own `--help`: `-m, --model` (line 46). It names no flag for how much the model thinks.
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
     // The plan's table (section 4): the OpenCode CLI runs through WSL2 on Windows and has no native way, so the card says so and offers no install line there.
@@ -177,8 +177,8 @@ pub const SPEC: VendorSpec = VendorSpec {
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off
 /// ("Plan mode with edit tools disabled", `chat_options.rs` fixture `opencode`), however wide its `build` agent is ("Default agent with all
-/// tools enabled"). The one word is from `opencode --help` and `opencode run --help` as the orchestrator read them on 2026-10-25 (b191);
-/// before that this card said nothing and every start of it was unknown. Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/opencode.help.txt`,
+/// tools enabled"). The one word is from `opencode --help` and `opencode run --help` as they were read on 2026-10-25 (b191);
+/// before that this card said nothing and every start of it was unknown. Read again on 2026-10-28 (fix120, d2,
 /// the help of `opencode` itself, not of `opencode run`): `--auto` is still the one word. `--pure` ("run without external plugins") only lowers,
 /// and `--port`, `--hostname`, `--mdns` and `--cors` say where its server listens, which is no step of this ladder.
 const POWER: super::power::PowerTable = super::power::PowerTable {
@@ -273,7 +273,7 @@ impl VendorAcpQuirks for OpenCodeQuirks {
 ///    modelID=big-pickle session.id=ses_x small=false agent=build mode=primary error.error="AI_APICallError: <the provider's words>"`. The
 ///    agent asks the small model for a title in the same turn and logs ITS failure the same way, with `small=true agent=title` and the AI
 ///    SDK's `AI_RetryError: Failed after 3 attempts.` in front of the same words: it is no failure of the person's request (`not_this`).
-///  - 1.2.20, the HEAD of a line copied from the files of the mini (`INFO  2026-09-17T17:49:20 +240ms service=default ...`; none of those
+///  - 1.2.20, the HEAD of a line copied from the files of a Mac mini (`INFO  2026-09-17T17:49:20 +240ms service=default ...`; none of those
 ///    files has an `ERROR` line): the rest, `ERROR 2026-11-03T14:17:05 +12ms service=llm session.id=ses_x stream error error.error=
 ///    AI_APICallError: <the words>`, is FROM MEMORY and was never seen in a real file.
 ///

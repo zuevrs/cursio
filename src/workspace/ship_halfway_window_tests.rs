@@ -3,7 +3,7 @@
 //!
 //! The project is a real folder with git in it, and the state that a stopped checkout leaves (the files of the other branch under the old branch) is made with
 //! the first half of the checkout, `git read-tree -m -u HEAD other`, so that these tests ask the same on every git; what git 2.50 and newer do themselves is
-//! pinned in `gitops::halfway_tests`. No agent, no network, no `gh`. GPUI's test platform draws no pixels: the picture of the note is the scene's, from the mini.
+//! pinned in `gitops::halfway_tests`. No agent, no network, no `gh`. GPUI's test platform draws no pixels: the picture of the note is the scene's, drawn on a Mac mini.
 
 use super::*;
 use crate::gitops::{Branch, File, Kind, Status};

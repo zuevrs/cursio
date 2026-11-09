@@ -2,7 +2,7 @@
 //!
 //! omp 18.14.0 started in the HOME folder moves itself to `/tmp` before it does anything, and files its sessions under `--private-tmp--` with a header
 //! that says `cwd: /tmp`; its own flag `--cwd=<dir>` is honoured; and its `switch_session` answers `cancelled` for a session file whose header says
-//! another folder than the one it works in (`.par/ref/real_checks_2026-11-02.md`, C54, and the matrix `.par/ref/real_checks_matrix.md`, row 10). The
+//! another folder than the one it works in (the real checks of 2026-11-02, C54, and row 10 of the matrix of real checks). The
 //! stand-in (`omp_standin.rs`) plays all three. These tests run the line that a Thread starts omp with (`cli::command_to_start`, which the side's line
 //! and the hand-off's line go through) through it. They fail on the code that left the flag out: omp then works in `/tmp`, and a side of the Thread is
 //! told that omp cancelled the switch to the copy.

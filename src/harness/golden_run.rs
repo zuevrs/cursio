@@ -31,7 +31,7 @@ const NOWHERE: (f32, f32) = (-1000.0, -1000.0);
 /// Where the pointer stood, in the window's own points, on the Mac that drew the baselines. Read back from them: the head of a pane is lit in the baselines of a window 700 points wide
 /// (its pane ends at 688) and not in the one of 560 (it ends at 548), so x is between the two; 600 draws all 70 pictures of the nine scenes that tell it as their baselines are, and 480
 /// drew three of them (`golden_header_split_560-dark`, `golden_chat_docks_worst_520-*`) with a lit head that the baselines do not have. The baselines approved after the monitor was
-/// attached to the mini (2026-11-01 20:07) were drawn with the screen's own pointer, which stood at (492, 724) of the window: a scene that cares says where the pointer is (`hover`).
+/// attached to the Mac mini (2026-11-01 20:07) were drawn with the screen's own pointer, which stood at (492, 724) of the window: a scene that cares says where the pointer is (`hover`).
 pub const HOME: (f32, f32) = (600.0, 195.0);
 
 /// Whether this run draws golden pictures: `CURSIO_GOLDEN` set and not `0`.

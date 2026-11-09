@@ -2,7 +2,7 @@
 //! starts, which `prepare_with` puts at the end of the shell's plan. What the folder holds and when its link is made is `command_link::panes`'s; this is what
 //! the plan does with it, for the shells that are covered (zsh, bash and fish: each is started with the same variable, and the files of the integration
 //! that each reads are untouched by it), for a shell that is not, and for a person who has switched the integration off; and that a real shell on a pty
-//! finds the command when it is typed (the one pty test of this file, listed in `.par/pty-tests.txt` with the others).
+//! finds the command when it is typed (the one pty test of this file, which is skipped where a pty cannot be opened, as the others are).
 
 use super::*;
 use crate::atomic_file::kit;

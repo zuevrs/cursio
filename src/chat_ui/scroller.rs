@@ -425,7 +425,7 @@ impl RenderOnce for MessageScroller {
 /// What tells the log of a hand about each wheel event over the list, and draws and takes nothing. Its listener is registered in the capture phase
 /// before the mask's, so it hears the events that the mask takes and stops: a listener on the list or above it would hear none of them. The box has
 /// its insets said (`top_0`, `left_0`): an absolute child with none stands where it would stand in the flow, one list-height below the list (which
-/// is why the mask shifts its own hitbox up by a height), and a box there never holds the pointer. The first run on the mini heard no event for that reason.
+/// is why the mask shifts its own hitbox up by a height), and a box there never holds the pointer. The first run on a Mac mini heard no event for that reason.
 fn wheel_log(path: &'static Path) -> impl IntoElement {
     canvas(
         |_, _, _| (),

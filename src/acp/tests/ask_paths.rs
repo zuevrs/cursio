@@ -1,6 +1,6 @@
 //! Which file an agent asks to read, write, edit or delete (b628). The card of a permission is what a person decides on, and a card that says
 //! `Read File?` with nothing under it gives no way to tell a source file from a key. For each agent the ask is worded the way its adapter words it
-//! (the shapes that its adapter sends and that this engine's own fixtures hold; none of it is a live capture: `.par/ref/real_checks_matrix.md` has what
+//! (the shapes that its adapter sends and that this engine's own fixtures hold; none of it is a live capture: the matrix of real checks has what
 //! the real agents did) and what a person is GIVEN, the question, the lines under it and the dim line of the file that the window adds (`Shape::path`),
 //! must name the file. A call that is a command says its command, which names the files it takes (`dialects.rs`, `agent_pipes.rs`), so it is not here.
 

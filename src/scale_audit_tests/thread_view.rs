@@ -167,7 +167,7 @@ fn the_calls_of_a_turn_told_one_by_one_to_a_long_thread_stay_within_their_budget
 }
 
 #[gpui_kit::test]
-#[ignore = "the sizes of a real Thread; the orchestrator runs it alone on a quiet mini with CURSIO_FULL_OPT=1 (`.par/runs/night_scaling_not_quadratic/real_sizes.md`)"]
+#[ignore = "the sizes of a real Thread; run it alone on a quiet machine with CURSIO_FULL_OPT=1 (the study `night_scaling_not_quadratic` says how)"]
 fn the_window_rows_at_the_sizes_of_a_person(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     once("thread_view/swap", 5_000, |exchanges| swap_work(cx, exchanges));

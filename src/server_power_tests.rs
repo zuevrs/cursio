@@ -11,7 +11,7 @@
 //! start that went through would otherwise open a shell and type a line like `claude --dangerously-skip-permissions` into it, where a real
 //! agent could start; `door` refuses any other request. A start that is LET THROUGH shows itself by an answer that is not the cap's, and a
 //! small tab, which cannot be handed to `handle` for that reason, is judged by `check_power`, which reads the whole request as `handle` does.
-//! What the person's own hands do, and the whole way from the tool to a real process tree, is `helper_power_gui.sh` on the mini.
+//! What the person's own hands do, and the whole way from the tool to a real process tree, is `helper_power_gui.sh` on a Mac mini.
 
 use super::power_cap::set_test_words;
 use super::*;

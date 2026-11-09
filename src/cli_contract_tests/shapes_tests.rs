@@ -1,5 +1,5 @@
 //! The shape files (check 3 of the audit). `shapes/NAME.json` holds the shape of the one JSON document that `cursio NAME --json` prints, found by
-//! running the command over data that differ (`.par/runs/night_cli_contract/e2e/make_shapes.py` writes them from real runs of the binary).
+//! running the command over data that differ (a script of the audit writes them from real runs of the binary).
 //!
 //! The grammar: an OBJECT lists every key it has, with the shape of its value; an ARRAY holds the shape of one element (`[]`: no element was
 //! ever seen, so any element is let through); a SCALAR is the name of its kind, `string`, `number`, `bool` or `null`, several kinds joined with

@@ -1,7 +1,7 @@
 //! How fast the answer that is being written comes into view, as data: `Governor` is told when text arrived and says how much of it is shown
 //! at a moment. It reads no clock and draws nothing, so the profiles of a real stream are tables in its tests.
 //!
-//! Why it is there. An agent's words come in pieces: the study of 400 logs of workers (`design20_thread_reveal`, `measure/arrivals.tsv`) found
+//! Why it is there. An agent's words come in pieces: the study of 400 logs of agent runs (`design20_thread_reveal`, `measure/arrivals.tsv`) found
 //! a median piece of 18 characters, one in ten of 93 or more and one in a hundred of 300 or more, with a gap before the next that is 48 ms at
 //! the median but 409 ms or more one time in ten. Shown as they come, a long pause is followed by a burst that is on the screen in one frame,
 //! and the list jumps by what it holds. The governor leaves the pauses alone (nothing is made up, a pause is a pause) and spreads each BURST

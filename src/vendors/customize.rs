@@ -1,5 +1,5 @@
 //! What each agent keeps of the seven kinds that the Customize view lists, and where Cursio looks for each of them: the LAST slice of a card
-//! (`VendorSpec::customize`; `build172_customize_one_place`, C1; the study is `.par/ref/research41_customize_one_place/`).
+//! (`VendorSpec::customize`; `build172_customize_one_place`, C1; the study is `research41_customize_one_place`).
 //!
 //! Before this slice the same facts stood in three places: the card's `skills_subdir` and `prompt_folders`, the settings sheet's rule files,
 //! and a list of folders inside `library::discover_native` (the Thread's `/` menu). The folders of that list are now read from here

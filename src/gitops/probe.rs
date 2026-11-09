@@ -3,7 +3,7 @@
 //! writes is the objects of its result (the merged files and the trees), and for a merge of 20,000 files changed on each side that is
 //! 22,100 loose objects, 86 MB, left in the repository. So the call is made into a QUARANTINE: an object folder of its own in the
 //! temporary folder, with the repository's own objects beside it as an alternate to read from, and the folder is deleted when the
-//! answer has been read (`.par/ref/research10_branch_card/study.md`, Part 3).
+//! answer has been read (the study `research10_branch_card`, Part 3).
 //!
 //! The answer is `Clean`, `Conflicts` (which files, how many hunks, and which commit of the base touched each file last) or `Unknown`: a
 //! git older than 2.38 (its `merge-tree` is another command with another output, which is not read, so nothing else is asked of it), a

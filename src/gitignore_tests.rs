@@ -1,8 +1,8 @@
 //! What `.gitignore` keeps out of git: the build folders of every shape (b691). `/target` is the one that cargo makes. The build shapes are given a folder of their
-//! own (`--target-dir target-headless`, `target-default`, ... at the top of the repository, the way `AGENTS.md` says to alternate them), and a worker's `git add -A`
+//! own (`--target-dir target-headless`, `target-default`, ... at the top of the repository, the way builds of different shapes are alternated), and a `git add -A`
 //! took 715 files of one of them into a commit (`fe7e0c62`, found by the pack `pack_round_guards`). The names are asked of git itself, in a repository made for the
 //! test with the real `.gitignore` copied into it, so that a pattern that reads right and does not work (a missing slash, a pattern for folders met by a file) is a
-//! red: `git check-ignore` for the names, and `git add -A --dry-run` for what a worker's commit would take of folders that really have files in them.
+//! red: `git check-ignore` for the names, and `git add -A --dry-run` for what a commit would take of folders that really have files in them.
 
 use crate::testkit::scratch::Scratch;
 use std::path::{Path, PathBuf};
@@ -63,7 +63,7 @@ fn the_build_folders_of_every_shape_are_ignored_and_the_names_that_only_look_lik
     for path in ["src/target-notes/x", "docs/target/x", "target-notes.md", "targets.txt"] {
         assert!(!ignored(&binary, &repo, path), "{path} is not a build folder and git must not ignore it");
     }
-    // And as a worker's commit meets it: folders that really have files in them, and `git add -A` taking what is left.
+    // And as a commit meets it: folders that really have files in them, and `git add -A` taking what is left.
     for path in ["target/release/a", "target-headless/release/b", "target-default/c", "src/target-notes/d", "target-notes.md"] {
         let file = repo.join(path);
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");

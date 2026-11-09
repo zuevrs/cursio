@@ -371,7 +371,7 @@ pub fn refused(theme: &Theme) -> Hsla {
 // ---- the strokes that are allowed -------------------------------------------------------------------------------------
 
 /// The ring that says where the keyboard is: the text's own colour at the alpha that reads 3 : 1 (`Theme::focus`); the accent is for
-/// what you can press (`.par/ref/design_calm.md`, rule 5). Two points wide just inside the control's edge, drawn only while it
+/// what you can press (the calm rules of the design, rule 5). Two points wide just inside the control's edge, drawn only while it
 /// has the keyboard and never for the mouse. It takes no room, and it is a ring and not a fill whether the control has a fill
 /// of its own or none (a shadow that is outside is drawn under the whole of the control).
 pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
@@ -489,7 +489,7 @@ pub fn panel_edge(theme: &Theme, fill: Hsla) -> Hsla {
 // ---- the steps of what floats -----------------------------------------------------------------------------------------
 
 // What comes over the rest has three steps and a frame takes everything from one of them (`build165`, from the study of surfaces `research39`; the numbers and
-// their reasons are in its `language.md`, `.par/ref/research39_surfaces_and_motion/`): Pop (`POP`: a menu, a list popover, a tip), Card (`CARD`: a card with a head and parts)
+// their reasons are in its `language.md`): Pop (`POP`: a menu, a list popover, a tip), Card (`CARD`: a card with a head and parts)
 // and Sheet (`SHEET`: the palette and the sheets that come down over a scrim). Each says its corner, how much of the text's colour its ring is, what it casts, and the room
 // inside it and between its parts, and `Surface::elevated` draws the whole frame from it. A step is the same on every scheme but for what its shadow is made of.
 

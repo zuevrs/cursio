@@ -1,12 +1,12 @@
 //! Tests only: how much longer than a quiet Mac a test may wait (fix152, b482).
 //!
-//! Our own runner is the Mac mini at nice 10, with thirteen thousand tests in one run and a load of ten to thirty from the builds and workers
+//! Our own runner is the Mac mini at nice 10, with thirteen thousand tests in one run and a load of ten to thirty from the builds and the other jobs
 //! beside it. A test that says "this took under two seconds" or "the line came within five" is true on a quiet machine and false there, with
 //! nothing wrong in the code, and a red that is not the code's makes everyone stop reading the reds that are. So a bound that is a TIME goes
 //! through `slack_for`: the number of seconds that a quiet machine needs, times the slack of the machine that runs the test.
 //!
 //! The slack is the number in `CURSIO_TEST_SLACK` (a whole number from 1 to `MOST`; anything else is 1). `.github/workflows/ci.yml` sets it to
-//! 3 for the `linux` and `macos` jobs and for nothing else, so the gate and the workers, which run on a machine that is watched, keep the bounds
+//! 3 for the `linux` and `macos` jobs and for nothing else, so the gate and the local runs, which are made on a machine that is watched, keep the bounds
 //! they were written with and a bound that is too tight for them still shows. What is stretched is an UPPER bound or a DEADLINE: how long a test
 //! may take, how long it waits for a state. What is never stretched: a LOWER bound (a pause that the program must make), what the program does
 //! with time (its own pauses and cuts: `Duration`s that a test hands to the code are the code's; the one exception is the limit that the three hang

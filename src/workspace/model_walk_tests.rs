@@ -45,7 +45,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How many steps each of the twenty seeds of the normal run walks: what twenty of them cost in about a minute on the mini (a step is 5 to
+/// How many steps each of the twenty seeds of the normal run walks: what twenty of them cost in about a minute on a Mac mini (a step is 5 to
 /// 15 ms there, and a walk's last settle and its window's closing are 1 to 4 s). The night's task asked for 5,000, which is half an hour:
 /// `CURSIO_WALK_STEPS=5000` says it for the seeds that the normal run has.
 const STEPS: usize = 300;

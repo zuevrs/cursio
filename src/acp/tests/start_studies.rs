@@ -253,7 +253,7 @@ fn how_long_a_thread_is_silent_in_its_own_process_before_its_first_byte() {
     // accounts and at the tools, the start of the agent and its four threads), three more threads, and the start of the engine. The
     // first is measured here with a stand-in that only waits for input, and the last is a handful of microseconds. What goes by BEFORE
     // `run` (the exec of `cursio`, the loading of its libraries, the reading of its arguments) needs the binary, which this Mac does not
-    // run (`tools/safebin`), so it is not here: it is owed to the mini.
+    // run (`tools/safebin`), so it is not here: it is owed to a machine that may start it.
     let summary = |times: &[Duration]| {
         format!("n={} min={:?} median={:?} max={:?}", times.len(), times[0], times[times.len() / 2], times[times.len() - 1])
     };

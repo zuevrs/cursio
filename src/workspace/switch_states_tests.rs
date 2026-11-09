@@ -1233,7 +1233,7 @@ fn the_states_of_dsh_with_its_screen(cx: &mut TestAppContext) {
     the_row_of(cx, AGENTS[6], 6);
 }
 
-/// The agents that tell `Event::Forkable { can: true }` as their own start says it (`.par/ref/real_checks_matrix.md`, row 6: omp, Claude Code, Codex and OpenCode fork a session,
+/// The agents that tell `Event::Forkable { can: true }` as their own start says it (row 6 of the matrix of real checks: omp, Claude Code, Codex and OpenCode fork a session,
 /// Cursor Agent and dsh cannot; pi has no mode in which it only reads, so it has no side whatever it says).
 fn forks(product: Product) -> bool {
     matches!(product, Product::Claude | Product::Codex | Product::Omp | Product::OpenCode)

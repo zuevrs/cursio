@@ -5,7 +5,7 @@
 //! program that runs it into the fork. What `session/fork` means for a Thread, a new session that begins as a copy of this one, is made here as
 //! omp itself keeps one: the same rows in a file of a new id, whose header says whose copy it is (`parentSession`, the file of the original). The
 //! program is then sent into the copy by its FILE (`switch_session`, which works for a file of the folder the program files in, and answers
-//! `cancelled` for one of another folder: `.par/ref/real_checks_2026-11-02.md`, C53 and C54), so the copy is made in that folder.
+//! `cancelled` for one of another folder: the real checks of 2026-11-02, C53 and C54), so the copy is made in that folder.
 //!
 //! The original is only read. A session that is being written to may end in half a row: that row is left out, so the copy is as whole as the
 //! original was a moment ago. A copy is never written over another file, and one that cannot be made says why, in a word of `io_words`.

@@ -1,4 +1,4 @@
-//! The Thread as Cursor draws it (2026-10-20, `fix7_thread_look`, options A of `.par/ref/design5_thread_look/`), in a window: the New line, a
+//! The Thread as Cursor draws it (2026-10-20, `fix7_thread_look`, options A of `design5_thread_look`), in a window: the New line, a
 //! failure that is not red, plain commands, and the room between rows. What has no window is `tests/thread_look.rs`.
 
 use super::*;

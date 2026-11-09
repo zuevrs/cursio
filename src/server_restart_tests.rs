@@ -1,6 +1,6 @@
 //! Restart shell on the server (`build81`, f6, `Request::Restart`, `server_restart.rs`): what the new screen is given, what is refused and what the
 //! greeting says run everywhere; the two tests that start a REAL shell (a pseudo-terminal per pane, with a stand-in shell script and never an agent)
-//! are the last two and belong in `.par/pty-tests.txt`, which a Mac that cannot open a pseudo-terminal in a test skips:
+//! are the last two and need a real pseudo-terminal, which a Mac that cannot open one in a test skips:
 //!
 //! - `server::restart_tests::a_real_restart_starts_a_fresh_shell_in_the_folder_of_the_old_one_and_the_windows_hear_the_new_pane_before_the_old_one_is_gone`
 //! - `server::restart_tests::a_real_restart_of_a_pane_whose_folder_is_gone_starts_the_shell_all_the_same_and_the_old_lines_are_kept`
@@ -157,7 +157,7 @@ fn with_shell<T>(shell: &str, run: impl FnOnce() -> T) -> T {
 }
 
 /// What the pane shows, once it shows `word` `times` times: a count of looks, 50 ms apart, and not a stretch of the clock, so that a process that
-/// is not run for seconds (the mini under its load) does not run it out before the shell that is waited for has had its turn.
+/// is not run for seconds (a Mac mini under its load) does not run it out before the shell that is waited for has had its turn.
 fn screen_with(server: &Server, pane: u32, word: &str, times: usize) -> String {
     for _ in 0..600 * crate::testkit::slack() {
         let text = server.read(pane, 40, false).unwrap_or_default();

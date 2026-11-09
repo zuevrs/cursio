@@ -129,7 +129,7 @@ pub struct Theme {
     pub card: Hsla,
     pub card_border: Hsla,
     /// Where the keyboard is: the text's own colour at the alpha that reads 3 : 1 on every surface a field lies on (`focus_of`);
-    /// the accent is for what you can press (`.par/ref/design_calm.md`, rule 5). It is the ring of a field (`design::focus_ring`),
+    /// the accent is for what you can press (the calm rules of the design, rule 5). It is the ring of a field (`design::focus_ring`),
     /// the edge of the composer and what the library draws as the edge of an input that has the keyboard (`colors.ring`). It carries
     /// its alpha: it is drawn as it is, over what the field is on, never made more of itself.
     pub focus: Hsla,

@@ -152,7 +152,7 @@ const MOST_FOLDS: usize = 32;
 /// What a pane keeps of where it was when a fold made everything fit (`Terminal::set_folded`): the pane is then at the foot, offset 0, which
 /// does not say that it was at the head of the block a moment ago, so the grid line its first row showed is kept with the block and the state of
 /// the grid, and the unfold of the same block gives the pane that first row back while nothing was written to the grid in between (fix104 g3,
-/// mended by the orchestrator at r112: the only long block of a pane, folded and shown again, took the pane to the end of its 3,000 lines).
+/// mended at r112: the only long block of a pane, folded and shown again, took the pane to the end of its 3,000 lines).
 #[derive(Clone, Copy, Debug)]
 struct FoldReturn {
     key: u64,

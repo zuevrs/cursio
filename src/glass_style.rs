@@ -1,7 +1,7 @@
 //! The numbers of the Glass interface style, in one place (`interface_style = "glass"`, build119). Classic is today's look and has no
 //! numbers here: it is every other file of the window with `Theme::glass` off, and a picture of it does not move when a number below does.
 //! Glass is `Theme::glassy`, which reads this file and nothing else for how see-through a surface is, so a person who wants the glass
-//! calmer or clearer turns one number here and every surface follows (`.par/runs/build119_rex_p3b_two_interface_styles/surfaces.md` lists
+//! calmer or clearer turns one number here and every surface follows (the study `build119_rex_p3b_two_interface_styles` lists
 //! the surfaces and the number each reads).
 //!
 //! Every number is the share of a surface's OWN colour that is kept: 0.84 is 84 per cent of the pane's colour over 16 per cent of what lies

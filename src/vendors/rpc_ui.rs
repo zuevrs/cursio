@@ -1,6 +1,6 @@
 //! What an agent says of a second mode of its own protocol that carries the questions of its tools over the same pipe (the card's slice
 //! `VendorSpec::rpc_ui`, fix187, backlog b772). Only omp has one: in `omp --mode rpc` there is no `ask` tool, and in `omp --mode rpc-ui` the
-//! question is sent as an `extension_ui_request` of the method `ask` (`.par/ref/omp/src/modes/rpc/rpc-mode.ts`, `setToolUIContext(rpcUiContext, true)`).
+//! question is sent as an `extension_ui_request` of the method `ask` (omp's `src/modes/rpc/rpc-mode.ts`, `setToolUIContext(rpcUiContext, true)`).
 //!
 //! The card says WHAT the mode is and how it is named; whether the omp that is installed HAS it is read from that program's own `--help`
 //! (`acp/omp_mode.rs`), because an older omp does not list it and the card cannot know the version: an omp that does not list the mode is started

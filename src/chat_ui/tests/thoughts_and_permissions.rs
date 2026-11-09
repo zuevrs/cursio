@@ -1,5 +1,5 @@
 //! The two things that leave a row out of a run of work meet in `slots_when`: a thought that is not shown (`Thoughts::Off`) and a permission
-//! that was allowed (the tool it let stands for it). Two workers mended them in one round and the merge put them together by hand; these say
+//! that was allowed (the tool it let stands for it). Two changes mended them in one round and the merge put them together by hand; these say
 //! that neither undoes the other, in rows that are set from the start and in rows that are set again from the last turn.
 
 use super::*;

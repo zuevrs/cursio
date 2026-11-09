@@ -1,6 +1,6 @@
 //! The note that a Codex Thread says first (`Codex cannot use Cursio's question card, so where it needs an answer it asks in words.`, `door.rs`
 //! `say_no_address`) is never lost to the time that the agent takes to answer `initialize` (fix234_codex_note_race: two golden pictures of a Codex Thread
-//! differed by that note and the orchestrator took it for a race of the note and `Hello`). The engine says it in the frame the agent is up, AFTER
+//! differed by that note and it was taken for a race of the note and `Hello`). The engine says it in the frame the agent is up, AFTER
 //! `Hello { ready: true }` (`session.rs`, `session_ready`), and the log drops an engine note only when it comes BEFORE that `Hello`, so a message said while
 //! the answer is still awaited cannot take it. The engine and a real `ChatLog` are driven as the window drives them, the person's message first.
 

@@ -2,7 +2,7 @@
 //! is started by a bare name that the current folder could answer; this table says, for every `Command::new(` of the program (and every
 //! `os_exec::command(`, which is the same start with no console window on Windows and what a helper is started with since the silent sweep
 //! of the Windows port, `build179`; a call of either is ONE call here), WHICH
-//! program it starts and where it comes from, so that the next worker who adds a program to run has to say where it comes from, in a row, in
+//! program it starts and where it comes from, so that whoever next adds a program to run has to say where it comes from, in a row, in
 //! front of the others (the list was read by hand once, 2026-10-28: 56 calls in 38 files outside the tests, and `testkit`, which is
 //! `#[cfg(test)] mod testkit;`, has five more). A file may have as many calls as its row says and no more, a file that is not in the table
 //! has none, and a number that is higher than the code needs is lowered: the count only goes down or stays, as the budgets of

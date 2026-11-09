@@ -387,7 +387,7 @@ pub struct VendorSpec {
     /// Whether the agent is told that this program runs commands for it (ACP `clientCapabilities.terminal`, answered by `terminal/create` and the four
     /// that follow it: `acp::engine::client_terminal`). A SPIKE of fix188 (t3): false for every card, so that no real agent is told, and the only
     /// thing that turns it on is a stand-in begun with `cursio acp --client-terminal`. A command that the client runs is not inside the agent's own
-    /// sandbox, so a card turns this on only after one real turn has been looked at (`.par/runs/fix188_agent_doors/report.md`).
+    /// sandbox, so a card turns this on only after one real turn has been looked at (`fix188_agent_doors`).
     pub client_terminal: bool,
     /// The names that a SESSION of this agent leaves in the environment of what it runs (`outer_session`, b856), and that a program of Cursio's must not
     /// carry on to a pane or to an agent it starts: Claude Code's `CLAUDECODE` and its session ids, which make a Claude Code started under them
@@ -416,7 +416,7 @@ pub struct VendorSpec {
     /// (`customize::slash_places`). A kind that nobody has looked up is `Cell::Unknown`: drawn as a quiet line, never as a zero.
     pub customize: customize::Customize,
     /// Which of a Thread's options the agent's own screen is started with when the Thread is switched to it (`Product::terminal_with`, `build176_switch_keeps_the_picks` s2): the model
-    /// (with `terminal_model_flag`) and how much it thinks, each only where the agent's own `--help` names a flag for it (the saved helps are in `.par/ref/agent_help/`).
+    /// (with `terminal_model_flag`) and how much it thinks, each only where the agent's own `--help` names a flag for it.
     /// `TerminalPicks::NONE` where it names none: the screen of that agent begins as it always did, at the agent's own defaults.
     pub terminal_picks: terminal_picks::TerminalPicks,
     /// A level of effort that the agent's own settings force on every session, whatever a Thread or a flag asks (`forced_effort`, `build176_switch_keeps_the_picks` s3): the key, the levels it
@@ -760,7 +760,7 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// Whether the title of this agent's own thought says that the agent waits for the person to write an answer to a question that it asked in its
     /// own words and not through the protocol's ask. Codex's adapter has no way to carry the question of its `request_user_input` tool: it sends no
     /// ask and no call, only thoughts titled `Waiting for your response`, and the prompt does not end, so the Thread looked like any long think
-    /// (`fix183`, b727; the real wire of 2026-11-03 is in `.par/ref/wire_codex_ask_2026-11-03.jsonl`). The title is not the same in each run
+    /// (`fix183`, b727; the real wire of 2026-11-03). The title is not the same in each run
     /// (`Waiting for async answer` came after the first four: b822), so a card says it by a RULE on the words of the title and not by a list of its
     /// phrases; the phrases that were seen are the pins of the rule. The line at the end of the Thread says it for such an agent
     /// (`live_line::waits_words`). False for an agent that was not seen to do it, and for every title that is not the rule's.

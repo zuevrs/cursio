@@ -32,7 +32,7 @@ pub(super) fn json_in(text: &str) -> String {
     quoted[1..quoted.len() - 1].to_string()
 }
 
-/// What omp 18.14 wrote for his session (the shape of `.par/ref/owner_2026-11-02b/omp_session_18_14_shape_masked.jsonl`, the words masked):
+/// What omp 18.14 wrote for his session (the shape of the file that was seen, the words masked):
 /// the empty `title` record, the header on the second line with the folder omp moved itself to, a user message and an answer.
 pub(super) fn omp_lines(id: &str, cwd: &str, asked: bool) -> Vec<String> {
     let mut lines = vec![
@@ -185,7 +185,7 @@ fn an_id_is_looked_up_through_a_home_of_three_thousand_files_by_their_names_alon
     }
     omp_file(&homes, "--private-tmp--", ID, "/tmp", true, 3600);
     // A session that is not there is the worst case: every name is looked at, and none is opened. The time is printed (0.2 to 7 ms for 3,000 files of
-    // each agent on the mini, `fix174` t1); what is held is the gate's own bound on a measured time (a quarter of a second of the thread's CPU clock), which only
+    // each agent on a Mac mini, `fix174` t1); what is held is the gate's own bound on a measured time (a quarter of a second of the thread's CPU clock), which only
     // a lookup that opens the files, or reads each one more than once, would pass the target by.
     for product in [Product::Claude, Product::Codex, Product::Omp] {
         let began = crate::testkit::mutate::thread_cpu_time();

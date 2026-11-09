@@ -538,7 +538,7 @@ impl Drop for Volume {
 }
 
 /// A link of a state folder into another volume, a volume that is full, and one that is read only: the three that no folder of this
-/// Mac's own disk can make. NOT RUN ON THIS MAC (`AGENTS.md` rule 7: nothing is mounted here); the orchestrator runs it on the Mac mini:
+/// Mac's own disk can make. NOT RUN WITH THE OTHERS (it mounts disk images, so it is `#[ignore]`d and run by hand, on a Mac mini):
 ///
 /// `cargo test --locked --release --features offscreen atomic_file::disk_failure_tests::a_real_volume -- --ignored --test-threads=1`
 ///

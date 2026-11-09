@@ -1,6 +1,6 @@
 //! What an idle server asks of its panes. The watch of the panes calls `Server::flush_parent_inbox` for every pane every 0.7 s, and what a pane
 //! waits for is read off its whole screen (`Pane::menu_on_screen`): with thirty idle panes that was most of the CPU a server used while nobody
-//! used it (`.par/ref/research8_speed/report.md`, cost 2). A pane is asked only when something waits for it: a report of a helper to tell it, or
+//! used it (the speed study `research8_speed`, cost 2). A pane is asked only when something waits for it: a report of a helper to tell it, or
 //! an input held for it (`--when idle`). The panes are the server's test panes (no program, no terminal); `SCREEN_READS` counts the screens read.
 
 use super::*;

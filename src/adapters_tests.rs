@@ -756,7 +756,7 @@ fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_w
     // that process while it waits, and the priority that the window itself runs at as the program begins. That is not always 0: the gate of this
     // repository runs its tests at the lowest priority (`nice -n 19`), `netgov` lowers a run to 19 while it goes on, and nothing can be nicer than
     // 19, so the install ahead is asked for `NICE_AHEAD` more than the window up to 19 and the one a Thread waits for for exactly the window's own
-    // (r128: the test read the window's priority once at its start and failed in the gate, in the shards and alone, and never on the mini).
+    // (r128: the test read the window's priority once at its start and failed in the gate, in the shards and alone, and never on the Mac mini).
     let script = NPM.replacen("echo \"$@\" >> \"$here/log\"\n", "echo \"$@\" >> \"$here/log\"\necho $$ > \"$here/pid.$1\"\n", 1);
     assert!(script.contains("pid.$1"), "the stand-in was changed");
     let niceness_of_the_install = |name: &str, nobody_waits: bool| -> (i32, i32) {

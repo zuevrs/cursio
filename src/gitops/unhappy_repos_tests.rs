@@ -1741,7 +1741,7 @@ fn a_hunk_that_the_cut_of_a_long_diff_ends_in_is_never_applied_in_part() {
 
 /// Eight thousand new files are two and a half times what the status lists (`MOST_FILES`), which is what the cut needs; the pure count of
 /// twenty thousand is in `gitops::tests` (the table with `20_000` in it, no disk). The count was twenty thousand on the real disk until the
-/// macOS job of CI, on the Mac mini that also runs the workers (the runner is at nice 10), took more than the three minutes that `stage_all`
+/// macOS job of CI, on the Mac mini that also runs other jobs (the runner is at nice 10), took more than the three minutes that `stage_all`
 /// is given for 20,000 loose objects (2026-10-30, run 41071561448: 5 s when the Mac is quiet, over 180 s under a load of ten and more). The
 /// bound of the program is the same; the test no longer asks the disk of a busy machine for more than it needs.
 #[cfg(unix)]
@@ -2056,7 +2056,7 @@ fn the_remotes(part: usize, parts: usize) {
                 lab.git(repo, &["remote", "set-url", "origin", &empty.display().to_string()]);
             })
         }),
-        // (A remote that is a port that refuses is not asked here: the worker's git is allowed the `file` transport only, and says `transport 'http' not allowed`.)
+        // (A remote that is a port that refuses is not asked here: the git of an automated job is allowed the `file` transport only, and says `transport 'http' not allowed`.)
         state("remote_is_a_file_that_is_not_a_repository", || {
             remote_is(&lab, &plain, &|lab, world, repo| {
                 fs::write(world.join("not-a-repository"), "plain text\n").unwrap();

@@ -13,9 +13,9 @@
 //! few times. A 16n run that the first two sizes say would cost more than `GUARD` (times the machine's slowness, below) is not made: the row says
 //! so, and its exponent is the one of the two sizes that were (a defect that is quadratic must not take a minute of the gate to be found).
 //!
-//! A budget is a number of milliseconds of CPU that was measured on the Mac mini, and a machine that is slower than the mini (a laptop that is
+//! A budget is a number of milliseconds of CPU that was measured on the Mac mini, and a machine that is slower than the Mac mini (a laptop that is
 //! swapping, a build that runs beside) costs every row more with nothing changed in the code: its exponent stays a loop's and its CPU goes up by
-//! a factor. `yardstick` is how much slower a core THIS machine gives a thread than the mini's quick core, right now: read on the thread's own CPU
+//! a factor. `yardstick` is how much slower a core THIS machine gives a thread than the Mac mini's quick core, right now: read on the thread's own CPU
 //! clock from a fixed piece of work that is no part of the app, and the LEAST of several readings, so that it follows how quick the core is and not how
 //! many others the thread shares it with. `Row::grow` keeps the largest reading that it saw (`Grown::slowness`) so that `budgets::check` scales its bound
 //! by it. The exponents are ratios and need no scaling.
@@ -49,7 +49,7 @@ fn clock() -> Duration {
 /// A run that costs less CPU than this at the first size tells nothing: the size is made four times larger and the run is made again.
 pub const NOISE: Duration = Duration::from_millis(5);
 
-/// What one run of the largest size may be PROJECTED to cost before it is not made, from the two sizes below it, on the mini: a slower machine
+/// What one run of the largest size may be PROJECTED to cost before it is not made, from the two sizes below it, on the Mac mini: a slower machine
 /// has it times its `slowness` (see `YARDSTICK_OF_THE_MINI`).
 pub const GUARD: Duration = Duration::from_secs(4);
 
@@ -80,14 +80,14 @@ const RUNS: usize = 3;
 /// little of how many others are on it: a reading in which the thread was not run for a moment, or in which a loop beside it took its cache, no
 /// longer decides. Beside sixteen busy loops on the slow cores the old one read 2.0 ms at the median, 3.8 at the ninetieth and 7.1 at the most, and a
 /// row that cost twice the table was given 7 times it (fix139 i5); this one reads 1.3 ms, 2.0 and 3.8. The medians of 40 readings of this one: 0.47 ms on a
-/// quick core when the mini is quiet (the most 0.49), 1.08 on the slow cores (`taskpolicy -b`), 1.3 on them beside the loops, 0.55 at `nice -n 19` beside
+/// quick core when the Mac mini is quiet (the most 0.49), 1.08 on the slow cores (`taskpolicy -b`), 1.3 on them beside the loops, 0.55 at `nice -n 19` beside
 /// 48 loops (the ninetieth 0.71: the thread is on a quick core most of the time and on a slow one now and then). 500 is a little over what a quick core
-/// reads when it is quiet, so that a quiet mini is held to the table's two and no bound is tighter than the mini's, and a slow core is given 2.2 to 2.6
+/// reads when it is quiet, so that a quiet mini is held to the table's two and no bound is tighter than the Mac mini's, and a slow core is given 2.2 to 2.6
 /// times that, where the rows cost the thread 2.4 to 6 times their figures (the larger numbers are beside other jobs that fill the memory, which the
 /// readings follow as well). Seven rows of the table, three times each, with this reading and the old one between the same runs, on the slow cores,
 /// beside sixteen loops and beside 48 at `nice -n 19`: the room (the bound over what the row cost; under 1 is a red test) was never under 1.5, as
 /// the old one's was never, and at the most 3.7, where the old one's was 9.6. A reading under 500 is a factor of 1, never less (see `slowness_of`).
-/// To read it again, on the mini, beside the load of the gate: `cargo test --locked --release --features offscreen
+/// To read it again, on the Mac mini, beside the load of the gate: `cargo test --locked --release --features offscreen
 /// testkit::scale::tests::the_yardstick_of_this_machine -- --ignored --nocapture`, and write the `median` of the line `YARDSTICK` that a quiet quick
 /// core gives, a little rounded up, with the date; then run the budget tests under `taskpolicy -b` and beside sixteen busy loops, and read the room of
 /// every row from its line `SCALE` (the cost of the largest size over the bound that its factor gives).
@@ -179,7 +179,7 @@ pub fn yardstick() -> Duration {
     })
 }
 
-/// The factor for a reading of the yardstick against the mini's: the ratio, and 1 when the reading is the mini's or less (or when there is no
+/// The factor for a reading of the yardstick against the Mac mini's: the ratio, and 1 when the reading is the Mac mini's or less (or when there is no
 /// figure to divide by).
 pub fn slowness_of(reading: Duration, mini: Duration) -> f64 {
     if mini.is_zero() {
@@ -190,8 +190,8 @@ pub fn slowness_of(reading: Duration, mini: Duration) -> f64 {
 
 // ---- the yardstick for the rows that read files ----------------------------------------------------------------------------------------
 
-/// What `yardstick_files()` reads on the Mac mini, in microseconds: a little over what it reads when the mini is quiet (1.8 to 2.0 ms), so that a quiet
-/// mini has a factor of 1 and the bound is never tighter than the mini's (fix139 i5, b417; read it again with `the_yardstick_of_this_machine`, which
+/// What `yardstick_files()` reads on the Mac mini, in microseconds: a little over what it reads when the Mac mini is quiet (1.8 to 2.0 ms), so that a quiet
+/// mini has a factor of 1 and the bound is never tighter than the Mac mini's (fix139 i5, b417; read it again with `the_yardstick_of_this_machine`, which
 /// prints `YARDFILES`). The yardstick above is a walk over 2 MiB and fresh pages of 4 MiB: it follows what a machine gives a thread to COMPUTE with,
 /// on a table that fits the caches. A row that streams the bytes of a file through memory is not the same: `sessions/tail_preview` reads the last 8 MiB
 /// of a file into a buffer made for it and goes over it byte by byte (92 percent of its CPU is that pass at opt-level 0, the rest is the read), and a
@@ -266,7 +266,7 @@ fn yard_file_dir() -> Option<std::path::PathBuf> {
     YARD_FILE.with_borrow(|made| made.as_ref().map(|dir| dir.path().to_path_buf()))
 }
 
-/// The factor of a row: how many times slower than the mini this machine ran a thread, by the yardstick of compute and, for a row that reads files,
+/// The factor of a row: how many times slower than the Mac mini this machine ran a thread, by the yardstick of compute and, for a row that reads files,
 /// by the yardstick of files too: the larger of the two. Never under 1.
 pub fn slowness_both(compute: Duration, files: Option<Duration>) -> f64 {
     let by_compute = slowness_of(compute, YARDSTICK_OF_THE_MINI);
@@ -322,8 +322,8 @@ pub struct Grown {
     /// The 16n run was not made: the first two sizes said it would cost more than `GUARD`.
     pub skipped: bool,
     pub verdict: Verdict,
-    /// How many times slower than the mini this machine ran the yardstick while the row was measured (`slowness`): the most of the readings before
-    /// the row, before its largest size and after it. 1 for a machine that is the mini or quicker. `budgets::check` scales the bound by it.
+    /// How many times slower than the Mac mini this machine ran the yardstick while the row was measured (`slowness`): the most of the readings before
+    /// the row, before its largest size and after it. 1 for a machine that is the Mac mini or quicker. `budgets::check` scales the bound by it.
     pub slowness: f64,
     /// What the yardstick of files read, at most, while a row that reads files was measured (`Row::reads_files`): `slowness` is the larger of the
     /// factor of this and the factor of the yardstick of compute. None for a row that reads no file.
@@ -464,8 +464,8 @@ impl Row<'_> {
                 machine = machine.max((self.reading)());
                 machine_files = machine_files.map(|before| before.max(yardstick_files()));
                 // What the first two sizes say the third costs, from the slope between them: a run that would cost more than the guard is not made.
-                // The guard is the mini's, and a machine that is slower than the mini is given as much more as the yardstick says: a row that is a
-                // loop costs it more than the guard before it is any more than a loop (the mini kept to its slow cores, `taskpolicy -b`, projected
+                // The guard is the Mac mini's, and a machine that is slower than the Mac mini is given as much more as the yardstick says: a row that is a
+                // loop costs it more than the guard before it is any more than a loop (the Mac mini kept to its slow cores, `taskpolicy -b`, projected
                 // `thread_view/tool_events` to 4.9 s, 3.0 s being its figure on a quick core, and the row was called a loop in a loop).
                 let slope = exponent(cpu[0].as_secs_f64(), cpu[1].as_secs_f64(), 4.0).max(1.0);
                 let projected = cpu[1].as_secs_f64() * 4.0_f64.powf(slope);
@@ -510,7 +510,7 @@ pub fn grow<F: FnOnce() -> R, R>(name: &str, n: usize, work: impl Fn(usize) -> F
     row(name, n).grow(work)
 }
 
-/// One run at the size that a person really meets, for the `#[ignore]`d tests that the orchestrator runs alone on a quiet machine: the line is
+/// One run at the size that a person really meets, for the `#[ignore]`d tests that are run alone on a quiet machine: the line is
 /// `REAL row | n | cpu | peak`.
 pub fn once<F: FnOnce() -> R, R>(name: &str, n: usize, work: impl FnOnce(usize) -> F) -> (Duration, usize) {
     let ready = work(n);
@@ -682,11 +682,11 @@ mod tests {
     fn the_factor_of_the_machine_is_the_ratio_to_the_mini_and_never_under_one() {
         let mini = Duration::from_millis(2);
         assert_eq!(slowness_of(Duration::from_millis(2), mini), 1.0);
-        assert_eq!(slowness_of(Duration::from_millis(1), mini), 1.0, "a machine that is quicker than the mini does not make a bound tighter");
+        assert_eq!(slowness_of(Duration::from_millis(1), mini), 1.0, "a machine that is quicker than the Mac mini does not make a bound tighter");
         assert_eq!(slowness_of(Duration::ZERO, mini), 1.0);
         assert!((slowness_of(Duration::from_millis(3), mini) - 1.5).abs() < 1e-9);
         assert!((slowness_of(Duration::from_millis(8), mini) - 4.0).abs() < 1e-9);
-        assert_eq!(slowness_of(Duration::from_millis(5), Duration::ZERO), 1.0, "no figure for the mini is no scaling, and no division by nothing");
+        assert_eq!(slowness_of(Duration::from_millis(5), Duration::ZERO), 1.0, "no figure for the Mac mini is no scaling, and no division by nothing");
     }
 
     #[test]
@@ -748,15 +748,15 @@ mod tests {
     #[test]
     fn a_row_that_reads_files_is_scaled_by_the_larger_of_the_two_yardsticks_and_a_row_that_does_not_by_compute_alone() {
         let (mini, files_mini) = (YARDSTICK_OF_THE_MINI, FILE_YARDSTICK_OF_THE_MINI);
-        // The machine is the mini by both: a factor of 1, whatever the row does.
+        // The machine is the Mac mini by both: a factor of 1, whatever the row does.
         assert_eq!(slowness_both(mini, None), 1.0);
         assert_eq!(slowness_both(mini, Some(files_mini)), 1.0);
-        // Compute is twice as slow and files are as the mini's: a row that reads files has the compute factor.
+        // Compute is twice as slow and files are as the Mac mini's: a row that reads files has the compute factor.
         assert_eq!(slowness_both(mini * 2, Some(files_mini)), 2.0);
-        // Files are three times as slow and compute is the mini's: a row that reads files has 3 and a row that does not has 1.
+        // Files are three times as slow and compute is the Mac mini's: a row that reads files has 3 and a row that does not has 1.
         assert_eq!(slowness_both(mini, Some(files_mini * 3)), 3.0);
         assert_eq!(slowness_both(mini, None), 1.0, "a row that reads no file is not moved by how slow the reading of files is");
-        // Both are quicker than the mini's: never under 1.
+        // Both are quicker than the Mac mini's: never under 1.
         assert_eq!(slowness_both(mini / 2, Some(files_mini / 4)), 1.0);
         // The larger of the two, either way.
         assert_eq!(slowness_both(mini * 4, Some(files_mini * 3)), 4.0);
@@ -780,7 +780,7 @@ mod tests {
     /// pages) and other sizes of each, which is what chose `YARD_STEPS` and `YARD_FRESH` (fix134 t2).
     #[cfg(unix)]
     #[test]
-    #[ignore = "reads the machine; run with --nocapture, beside the load that the gate runs the mini in, to write YARDSTICK_OF_THE_MINI (fix134 t2)"]
+    #[ignore = "reads the machine; run with --nocapture, beside the load that the gate runs the Mac mini in, to write YARDSTICK_OF_THE_MINI (fix134 t2)"]
     fn the_yardstick_of_this_machine() {
         let seen: Vec<Duration> = (0..200)
             .map(|_| {

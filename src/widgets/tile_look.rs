@@ -3,7 +3,7 @@
 //! This file is what a card is MADE of (the colours, once the program, the theme and the rule of `tab_icon_colour` are known); how the card is drawn
 //! is `widgets::tile_card`, and how several stand one behind the other is `mark::stack`.
 //!
-//! What goes into a card, and where each number comes from (`.par/runs/build147_tab_tile_stacks/beside.md` has the measures of Rex's picture):
+//! What goes into a card, and where each number comes from (`build147_tab_tile_stacks` measured Rex's picture):
 //! - A SHELL is a dark card with a bright prompt, the same in both themes, as Rex draws it (`#3A3A3C` to `#1C1C1E` is MonoCode's; the prompt is the green
 //!   measured on Rex's own, (124, 223, 132), and it reads 6.6 : 1 on the card, so it is taken in both themes).
 //! - An agent that has a colour on its card (`vendors`, `MarkInk`) is that colour: a solid one is the card's ground from itself down to a deeper shade of

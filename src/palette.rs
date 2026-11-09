@@ -4707,7 +4707,7 @@ mod tests {
         assert_eq!(titles("hooks"), ["Set up agent status", "Remove agent status"]);
         assert_eq!(titles("doctor"), ["Check setup"]);
         assert_eq!(titles("uninstall"), ["Remove agent status"]);
-        // What the scripts of `.par/e2e` type to run them.
+        // What the scripts of the e2e suite type to run them.
         assert_eq!(titles("set up agent status"), ["Set up agent status"]);
         assert_eq!(titles("remove agent status"), ["Remove agent status"]);
         let first = titles("onboarding");

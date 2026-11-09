@@ -17,7 +17,7 @@ use gpui_kit::TestAppContext;
 /// another round's mend: each with the reason. A name that ends in `*` stands for all that begin so.
 const NOT_PRESSED: &[(&str, &str)] = &[
     // MENDED to the new fact (`fix303`, the overview has one form): the rows for the Grid card's close button (`overview-close-*`) and its title
-    // (`overview-title-*`) are out, for the names are no longer drawn. Another worker's: found by this walk, mended where the control is drawn
+    // (`overview-title-*`) are out, for the names are no longer drawn. Another task's: found by this walk, mended where the control is drawn
     // (`fix2_board_names` owns the Board and the Manager's rows).
     ("board-answer*", "fix2_board_names: the Answer button of a Board card is 51 x 18 (board.rs)"),
     ("session-family-toggle-*", "fix2_board_names: the fold line under a Manager in Sessions is 188 x 13 (card/family_rows.rs)"),

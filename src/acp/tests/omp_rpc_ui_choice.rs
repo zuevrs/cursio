@@ -15,7 +15,7 @@ fn omp_fact() -> RpcUi {
     VendorId::Omp.spec().rpc_ui.expect("omp's card says that omp has a second mode")
 }
 
-/// The flags of `omp --help` as omp 18.13.3 printed them (`.par/ref/agent_help/omp.help.txt`, the lines that matter).
+/// The flags of `omp --help` as omp 18.13.3 printed them (the lines that matter).
 const HELP_WITH: &str = "\
 omp v18.13.3
 

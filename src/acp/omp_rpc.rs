@@ -3363,7 +3363,7 @@ impl OmpRpcBridge {
 
     /// Why a request to go to `target`, from a Thread in the folder `cwd`, is not made at all, or `None` when it is made (or needs nothing). omp's
     /// `switch_session` takes a FILE: any other name is a path relative to the folder omp runs in, where it makes a new EMPTY session and writes it
-    /// (the id as its name, and a hidden `.ID.lock.os`) into the person's own folder (`.par/ref/real_checks_2026-11-02.md`, C53). So a name that is no
+    /// (the id as its name, and a hidden `.ID.lock.os`) into the person's own folder (the real check of 2026-11-02, C53). So a name that is no
     /// absolute path is refused. A file of another folder is refused too where its folder is known to be another (omp names the folder of its sessions
     /// by the path they are for, `--tmp-x--`): omp answers that switch with `cancelled` after it has left its lock. A name of any other shape is left to
     /// omp, which answers `cancelled` for a file that is not of this folder.

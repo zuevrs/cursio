@@ -334,7 +334,7 @@ fn a_handle_with_no_console_behind_it_reads_nothing_takes_every_key_and_says_so_
     none.wait_for_output(Duration::from_secs(30));
 }
 
-/// A program of the system's own, by its whole path: what a test starts must not depend on what the laptop has in its `PATH`.
+/// A program of the system's own, by its whole path: what a test starts must not depend on what the machine has in its `PATH`.
 pub(super) fn system_program(name: &str) -> String {
     let root = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir")).unwrap_or_else(|| "C:\\Windows".into());
     Path::new(&root).join("System32").join(name).to_string_lossy().into_owned()

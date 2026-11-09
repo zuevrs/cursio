@@ -1,4 +1,4 @@
-//! What the bridge does with each `extension_ui_request` of omp's wire (`.par/ref/omp/src/modes/rpc/wire/frames.ts`, fix187 t3, backlog b772).
+//! What the bridge does with each `extension_ui_request` of omp's wire (omp's `src/modes/rpc/wire/frames.ts`, fix187 t3, backlog b772).
 //! In `--mode rpc-ui` omp sends the question of its `ask` tool as one of them and WAITS for the answer, so a frame that is not answered holds a turn
 //! for ever: every method that waits (`select`, `confirm`, `input`, `editor`, `ask`) is answered, one way or the other, and the answer of an `ask` is
 //! what omp's `parseAskDialogResponse` takes (an array of `{id, selectedOptions, customInput?}`, one for each question in order: it throws at anything
@@ -169,7 +169,7 @@ fn a_form_that_is_pushed_out_by_too_many_is_cancelled_and_not_left_to_wait() {
 
 // ---- the answer of an ask
 
-/// What omp's `parseAskDialogResponse` does with an answer, as `rpc-mode.ts` says (`.par/ref/omp/src/modes/rpc/rpc-mode.ts`, 936 to 996): it takes
+/// What omp's `parseAskDialogResponse` does with an answer, as `rpc-mode.ts` says (omp's `src/modes/rpc/rpc-mode.ts`, 936 to 996): it takes
 /// an array with one answer for each question in order, each with the question's own id, `selectedOptions` that are labels of that question and not
 /// twice, a `customInput` that is text, and for a question of one choice not more than one answer in all. Anything else it throws at.
 fn omp_takes(questions: &[Value], response: &Value) -> Result<(), String> {

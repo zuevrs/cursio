@@ -112,7 +112,7 @@ pub(super) fn index_search() -> Grown {
 }
 
 #[test]
-#[ignore = "the sizes of a real home; the orchestrator runs it alone on a quiet mini with CURSIO_FULL_OPT=1 (`.par/runs/night_scaling_not_quadratic/real_sizes.md`)"]
+#[ignore = "the sizes of a real home; run it alone on a quiet machine with CURSIO_FULL_OPT=1 (the study `night_scaling_not_quadratic` says how)"]
 fn the_session_rows_at_the_sizes_of_a_person() {
     once("sessions/tail_preview", 273, tail_work);
     once("sessions/read_messages", 273, read_work);

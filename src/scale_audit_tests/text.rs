@@ -129,7 +129,7 @@ fn a_run_that_is_written_again_is_what_its_last_line_says_and_the_runs_stand_in_
 }
 
 #[test]
-#[ignore = "the sizes of a real file; the orchestrator runs it alone on a quiet mini with CURSIO_FULL_OPT=1 (`.par/runs/night_scaling_not_quadratic/real_sizes.md`)"]
+#[ignore = "the sizes of a real file; run it alone on a quiet machine with CURSIO_FULL_OPT=1 (the study `night_scaling_not_quadratic` says how)"]
 fn the_text_rows_at_the_sizes_of_a_person() {
     once("text/highlight_spans", 6_000, spans_work);
     once("text/highlight_growing", 6_000, growing_work);

@@ -1,5 +1,5 @@
 //! The wait of the plugin host's supervisor (`run_supervisor`). It used to wake forty times a second whatever there was to do, and an idle server with no
-//! plugin installed paid for it (`.par/ref/research8_speed/report.md`, cost 2). It now waits for the first thing it owes (`wait_for`): a message, which
+//! plugin installed paid for it (the speed study `research8_speed`, cost 2). It now waits for the first thing it owes (`wait_for`): a message, which
 //! wakes it by itself; the first deadline of the engine (`Engine::next_due`, which reads the deadlines `Engine::tick` keeps); the resync of the plugin
 //! folders every two seconds; and, only while a plugin process is alive or a plugin's source is watched, a look every 25 ms at what nothing announces.
 //! Three kinds of test: the arithmetic of the wait, that `next_due` and `tick` agree on every deadline, and a supervisor on a thread of its own.

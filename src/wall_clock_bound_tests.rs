@@ -1,7 +1,7 @@
 //! A test that holds a measured time under a few milliseconds passes alone and fails on the machine that is busy or swaps: the gate ran one
 //! at 150 ms that had cost 13 ms on the machine of its author and took 166 ms in the gate and 322 to 464 ms when alone on a Mac that was
 //! swapping (the page faults of a swap are counted as the thread's own CPU time too), and two more that passed alone in the next round
-//! (fix127, r6; `AGENTS.md`, Gotchas, "the causes that the hunts found most"). What a test may hold a measured time to is a MULTIPLE of a
+//! (fix127, r6: the causes that the hunts for flaky tests found most). What a test may hold a measured time to is a MULTIPLE of a
 //! reference that was run on the same thread right before it, a COUNT of what was done, a clock that the test steps (`advance_clock`), or a
 //! DEADLINE that is long enough to be a hang and not a stall (seconds, never a few hundred milliseconds).
 //!

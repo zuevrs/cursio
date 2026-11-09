@@ -4,7 +4,7 @@
 //! are off; a send that the Thread refuses stops the loop and says why, and what was refused is not counted as a try; an agent that is not
 //! up is waited for and nothing is stopped; the squash is made once, by the one door, and a refusal of GitHub's rules is shown as it was
 //! worded and not asked again. The one thing these windows cannot see is a send that is TAKEN: the test session has no agent behind it, so
-//! that is the script's (`pr_loop_gui.sh`, on the mini).
+//! that is the script's (`pr_loop_gui.sh`, on a Mac mini).
 
 use super::*;
 use crate::gitops::{Check, CheckState, Checks, Mergeable};

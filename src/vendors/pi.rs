@@ -118,7 +118,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // same adapter starts at once. The adapter expects the newer pi. The old pi is the npm package `@mariozechner/pi-coding-agent` (npm calls it
     // deprecated) and the new one is `@earendil-works/pi-coding-agent`; both own the one `pi` command, so npm refuses the second with EEXIST (tried
     // 2026-10-22 in a scratch prefix): the old one goes first. The window ends at the major version between the two that were seen, which is a guess
-    // that a pi of 0.9x or 1.0.x would check (`.par/ref/real_checks_owed.md`). These words were `silent_start_note` of this card and were said for
+    // that a pi of 0.9x or 1.0.x would check (a real check of it is owed). These words were `silent_start_note` of this card and were said for
     // EVERY pi that stayed silent; now they are said only for a pi whose own `--version` is in the window.
     known_bad: &[super::first_hour::KnownBad {
         from: "0.0.0",
@@ -161,11 +161,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
-    // Named by pi's own `--help` (`--version, -v`; `.par/ref/agent_help/pi.help.txt`).
+    // Named by pi's own `--help` (`--version, -v`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // Its own `--help` (`.par/ref/agent_help/pi.help.txt`): `--model <pattern>` (line 17) and `--thinking <level>`, "off, minimal, low, medium, high, xhigh" (line 35).
+    // Its own `--help`: `--model <pattern>` (line 17) and `--thinking <level>`, "off, minimal, low, medium, high, xhigh" (line 35).
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
         effort: Some(super::terminal_picks::EffortFlag { flag: "--thinking", key: None, levels: &["off", "minimal", "low", "medium", "high", "xhigh"] }),
@@ -179,12 +179,12 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// given and whatever mode the person picks; there is no word to turn off. A helper that is a pi asks for nothing in its start line, so the
 /// cap never refuses it; a pi as a Manager can start anything. It has no mode row (build76): the `modes` of its ACP repeat its thinking levels
 /// (`chat_options.rs` fixture `pi`; a Thread drops them, `modes_repeat_thinking`), so there is no mode of power to read. Read again on 2026-10-28
-/// (fix120, d2, `.par/ref/agent_help/pi.help.txt`): its help names no flag that raises; `--tools`, `--no-tools` and `--no-builtin-tools` only take
+/// (fix120, d2): its help names no flag that raises; `--tools`, `--no-tools` and `--no-builtin-tools` only take
 /// tools away, and a word never lowers.
 const POWER: super::power::PowerTable = super::power::PowerTable { floor: super::power::Level::Full, words: &[], mode_power: &[] };
 
 /// What the settings sheet says of pi (`agent_sheet`). NOT SEEN on a real file (pi is not on the Mac this was built on): `defaultThinkingLevel`
-/// is also a key of omp, its fork (`.par/ref/omp_config/`), and `theme` and `defaultModel` are from pi's documentation, from memory; that pi
+/// is also a key of omp, its fork, and `theme` and `defaultModel` are from pi's documentation, from memory; that pi
 /// reads `AGENTS.md` or else `CLAUDE.md` in one folder, and `.pi/SYSTEM.md`, is from memory too.
 const SHEET: SettingsSheet = SettingsSheet {
     door: "pi settings",

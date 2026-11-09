@@ -63,7 +63,7 @@ fn a_thread_is_counted_by_the_pane_that_holds_it() {
     assert_eq!(class_of_thread(crate::layout::MIN_PANE - AROUND), class(crate::layout::MIN_PANE));
 }
 
-/// How wide the words of the field are in the system font at the Thread's size (`PROSE`, 15 points), measured with CoreText on the mini
+/// How wide the words of the field are in the system font at the Thread's size (`PROSE`, 15 points), measured with CoreText on a Mac mini
 /// (`NSFont.systemFont(ofSize: 15)`): the font that the field sets them in (`Ask anything, @ for files` is 165 points, as the picture
 /// `golden_chat_footer_row_200` draws it). The test platform of the window tests measures every letter alike, so the table is here and the
 /// test is a pure one. A new wording is measured and added; the test refuses words that it has no width for.

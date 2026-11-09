@@ -56,7 +56,7 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// A server that reads the greeting and does as `then` says; `None` where the sandbox refuses a socket (a worker's own fence does).
+/// A server that reads the greeting and does as `then` says; `None` where the sandbox refuses a socket (the fence of a sandboxed run does).
 #[cfg(unix)]
 fn fake_server(
     dir: &std::path::Path,

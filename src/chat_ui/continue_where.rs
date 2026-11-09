@@ -3,7 +3,7 @@
 //!
 //! omp refuses `--restore` together with `--mode`, so no flag starts it in the middle of a turn. D5 first built the press on omp's own `/retry`, and a real
 //! omp showed that this is not the word for it: `/retry` runs again a turn that FAILED (an error stop), not one that was cut off inside a tool. What a real
-//! omp did on 2026-11-05 (the r191 binary, `.par/live/omp_dead_turn_real.py`, three runs, one fresh dead turn each: a Thread of omp ran `sleep 40` with its shell
+//! omp did on 2026-11-05 (the r191 binary, three runs, one fresh dead turn each: a Thread of omp ran `sleep 40` with its shell
 //! tool, the omp program was killed while the tool ran, and the Thread was resumed by the session's id, so the rows came back and the last assistant message of
 //! the session file ended in a tool call with no result): `/retry` answered `Nothing to retry.` and did nothing, and a second `/retry` in the same Thread said the
 //! same; the plain words `Continue where you stopped.`, sent as the person's own message, made omp run the tool again and answer, and the turn ended.

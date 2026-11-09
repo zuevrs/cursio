@@ -57,7 +57,7 @@ fn a_title_that_a_program_sets_is_a_name_that_a_person_could_have_typed(cx: &mut
     assert!(titled(&terminal, &long, cx).ends_with('\u{2026}'), "a title of a megabyte is cut and says so");
     assert_eq!(titled(&terminal, "cargo test", cx), "cargo test", "an ordinary title is shown as it is");
     // A real title is not shortened: a path and a program name together are far over what a tab is given.
-    let honest = "nvim ~/Projects/cursio-dev/cursio/src/workspace/card/branch_view.rs (~/Projects/cursio-dev/.par/wt/some_long_task_name) - NVIM";
+    let honest = "nvim ~/Projects/cursio-dev/cursio/src/workspace/card/branch_view.rs (~/Projects/cursio-dev/wt/some_long_task_name) - NVIM";
     assert!(honest.chars().count() > crate::tabs::MAX_NAME);
     assert_eq!(titled(&terminal, honest, cx), honest, "a title that is long and honest is shown whole");
     let at_the_limit = "t".repeat(crate::tabs::MAX_TITLE);

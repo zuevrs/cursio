@@ -1,5 +1,5 @@
 //! What a Thread says when omp does not open the session it was asked for (`fix172` t2, his A544d). Three ways it goes wrong, measured on omp
-//! 18.14.0 (`.par/ref/real_checks_2026-11-02.md`, C53), each played by the stand-in of `omp_standin.rs`:
+//! 18.14.0 (the real checks of 2026-11-02, C53), each played by the stand-in of `omp_standin.rs`:
 //! - a session that omp does not have: `omp --mode rpc --resume <id>` ends in 0.1 s with code 1 and `Error: Session "<id>" not found. Run
 //!   `omp --resume` ...` on its error output. The Thread says in plain words that omp does not have the session, keeps the ways out of a Thread
 //!   that did not open, shows no raw line of omp, and no other program is begun for it (`omp acp` would not have the session either);

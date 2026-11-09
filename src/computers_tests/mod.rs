@@ -1,5 +1,5 @@
 //! Tests only (`fix129_computers_that_speak`): what a person is told when a command is run on another Computer and something goes
-//! wrong there. The owner's real checks (`.par/ref/real_checks_2026-10-29.md`) ran the command line against a real ssh and found faults
+//! wrong there. The owner's real checks of 2026-10-29 ran the command line against a real ssh and found faults
 //! that every test with a stand-in for ssh had missed, because each stand-in said what its author thought a far end says. Here the
 //! stand-ins say what the real ones were seen to say, shape by shape, and the tests read what the person reads.
 //!

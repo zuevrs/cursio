@@ -1,4 +1,4 @@
-//! The start words that fix120 (d2, backlog b191) added to the cards after the helps of 2026-10-28 were read again (`.par/ref/agent_help/`): one
+//! The start words that fix120 (d2, backlog b191) added to the cards after the helps of 2026-10-28 were read again: one
 //! test for each agent that got a word, each flag of it with the line that has it and the lines that look like it and are not it. What raises is
 //! Codex's `-c` / `--config` overrides of the two keys that `-s` and `-a` set (a way round the flags, which a helper could use to start with more
 //! than its Manager) and Cursor Agent's `--auto-review`; the rest are flags that are NAMED and raise nothing, each with its reason in the card.

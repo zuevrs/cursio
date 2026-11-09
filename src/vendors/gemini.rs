@@ -134,7 +134,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // No saved `--help` of Gemini CLI to read a flag from (`.par/ref/agent_help/` has none) and its program is fenced for a worker: nothing is put on its line (Seen, not mended).
+    // No saved `--help` of Gemini CLI to read a flag from, and its program could not be run where the helps were read: nothing is put on its line (Seen, not mended).
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
     // The plan's table (section 4) did not check Gemini CLI on Windows: nothing is written.
@@ -145,7 +145,7 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// fixture `gemini`), so it is at least `Safe`. `--yolo` is the one start word our code names: it is on our own list of the words that mean
 /// no questions (`chat_ui/window_tests/agent_sheet_never.rs`), and the fixture words the mode of that name "Auto-approves all tools". Since
 /// b191 the card also holds `-y` (the deprecated spelling of `--yolo`) and `--approval-mode` (the choices default, auto_edit, yolo and plan), from
-/// the public page `docs/cli/cli-reference.md` of `google-gemini/gemini-cli` on `main`, which the orchestrator read on 2026-10-25 (Gemini CLI is not
+/// the public page `docs/cli/cli-reference.md` of `google-gemini/gemini-cli` on `main`, which was read on 2026-10-25 (Gemini CLI is not
 /// installed on this Mac). A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`. Since fix120 (d2) every fact of
 /// this card says `not seen on a real help` where it ends, because none of them was read off a help that Gemini CLI printed: the public page, and
 /// the frames that `chat_options.rs` holds, are what they stand on (`power_new_flags_tests` pins the words). No other flag is added: nothing new

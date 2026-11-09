@@ -1,4 +1,4 @@
-//! The accent has a budget. Calm rule 5 (`.par/ref/design_calm.md`): one accent, for what you can press and what is on (the
+//! The accent has a budget. Calm rule 5 of the design: one accent, for what you can press and what is on (the
 //! primary button, a link, the switch that is on). Where the keyboard is, is `Theme::focus`, the text's own colour at the alpha that
 //! reads 3 : 1; state is told by words, motion and the status colours (`text_dim`, `ok`, `warn`, `done`, `design::selected`), never by
 //! the accent. This test reads the sources and counts, file by file, the lines that name `.accent` (`theme.accent`,

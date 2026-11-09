@@ -154,11 +154,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No frame, on purpose: Cursor Agent 2026.11.05's mark `→` stands after a margin of two columns, the two rows under its box have no word to know them
     // by, and its cursor is hidden and parked at the left of a row under the box (`real_screens_tests::CURSOR_WHY`, looked at on the captures of 2026-11-05).
     draft_frame: None,
-    // Named by Cursor Agent's own `--help` (`-v, --version`; `.par/ref/agent_help/cursor-agent.help.txt`). It has no feed, so no row asks for it yet.
+    // Named by Cursor Agent's own `--help` (`-v, --version`). It has no feed, so no row asks for it yet.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // Its own `--help` (`.par/ref/agent_help/cursor-agent.help.txt`): `--model <model>` (line 34). It names no flag for how much the model thinks (a thinking model is another model id).
+    // Its own `--help`: `--model <model>` (line 34). It names no flag for how much the model thinks (a thinking model is another model id).
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
     // The plan's table (section 4): native on Windows. No page that was kept names its folders, so none is written.
@@ -168,8 +168,8 @@ pub const SPEC: VendorSpec = VendorSpec {
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only
 /// ("Read-only mode for planning and designing before implementation", "Q&A mode - no edits or command execution", `chat_options.rs` fixture
 /// `cursor_select`), however wide its Agent mode is ("Full agent capabilities with tool access"). The words are from `cursor-agent --help`
-/// as the orchestrator read it on 2026-10-25 (b191); before that this card said nothing and every start of it was unknown. A row at `Safe`
-/// is a flag that is NAMED and raises nothing, with its reason in `why`. Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/`): the
+/// as it was read on 2026-10-25 (b191); before that this card said nothing and every start of it was unknown. A row at `Safe`
+/// is a flag that is NAMED and raises nothing, with its reason in `why`. Read again on 2026-10-28 (fix120, d2): the
 /// help had grown `--auto-review` (Edits, below), and names `-p` and `--add-dir`, which are named and raise nothing.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,

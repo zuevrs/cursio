@@ -1,4 +1,4 @@
-//! The look of the Thread that the owner chose as Cursor's way (2026-10-20, `fix7_thread_look`, options A of `.par/ref/design5_thread_look/`):
+//! The look of the Thread that the owner chose as Cursor's way (2026-10-20, `fix7_thread_look`, options A of `design5_thread_look`):
 //! the New line in the accent, a failure that is not drawn red, commands in plain grey words, and Cursor's room between rows. What the
 //! window draws of it is `window_tests/thread_look.rs`; here is what has no window: the inks, the words and the numbers.
 

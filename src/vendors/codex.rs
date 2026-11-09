@@ -163,11 +163,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: Some(&DRAFT_FRAME),
-    // Named by Codex's own `--help` (`-V, --version`; `.par/ref/agent_help/codex.help.txt`).
+    // Named by Codex's own `--help` (`-V, --version`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // Its own `--help` (`.par/ref/agent_help/codex.help.txt`): `-m, --model <MODEL>` (line 76) for the model. For how much it thinks it names the general `-c, --config <key=value>`
+    // Its own `--help`: `-m, --model <MODEL>` (line 76) for the model. For how much it thinks it names the general `-c, --config <key=value>`
     // (line 46: the value is parsed as TOML and, if that fails, taken as the raw string), and `model_reasoning_effort` is the key of its own config file that the settings sheet below
     // reads (`SHEET`, `effort`) (fix255): the screen begins at the Thread's level and not at the one in the person's `config.toml`. The levels are the stops that its Thread offers
     // (`fixtures/codex.json`: `reasoning_effort`).
@@ -229,13 +229,13 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
 /// What the words of a Codex start line mean for its power (`power`). Codex is at least `Safe`: its `read-only` mode "asks before edits or
 /// commands" (`chat_options.rs` fixture `codex`), however wide its default is. The words are those our code names: the sandbox values are
 /// the sheet's own below (`Project`, `Full access`), and `-s` is `--sandbox` (`sessions.rs`). Since b191 the card also holds what `codex --help`
-/// says of `-a` / `--ask-for-approval` and `--approve-for-me`, as the orchestrator read it on 2026-10-25; a row at `Safe` is a flag that is
+/// says of `-a` / `--ask-for-approval` and `--approve-for-me`, as it was read on 2026-10-25; a row at `Safe` is a flag that is
 /// NAMED and raises nothing, with its reason in `why`. There is no `--yolo` in this Codex, and none is named here. `-a never` beside
 /// `-s danger-full-access` is Full by the sandbox word above (the highest word wins); beside `-s read-only` it still counts as Edits, because no
 /// word lowers another: for a Manager that reads one step too high, and for a helper one too strict.
 ///
-/// Since fix120 (d2) the card also reads the same two keys through `-c` / `--config`, which `codex --help` (`.par/ref/agent_help/codex.help.txt`,
-/// read on 2026-10-28) words as an override of "a configuration value that would otherwise be loaded from `~/.codex/config.toml`": without those
+/// Since fix120 (d2) the card also reads the same two keys through `-c` / `--config`, which `codex --help` (read
+/// on 2026-10-28) words as an override of "a configuration value that would otherwise be loaded from `~/.codex/config.toml`": without those
 /// rows a helper started with `-c sandbox_mode=danger-full-access` was read as asking for nothing, which was a way round `-s`. The value is the
 /// SETTING, `key=value`, and since fix127 (r5) a word is read the way Codex's own reader reads a `-c` word (`power::says`): spaces round the `=` and
 /// quotes round the value are no part of it, so `-c 'sandbox_mode = "danger-full-access"'` and `-c "sandbox_mode = 'danger-full-access'"` are the row

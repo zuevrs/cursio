@@ -119,7 +119,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     version_args: None,
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // No saved `--help` of Grok to read a flag from (`.par/ref/agent_help/` has none): nothing is put on its line (Seen, not mended).
+    // No saved `--help` of Grok to read a flag from: nothing is put on its line (Seen, not mended).
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
     // The plan's table (section 4) did not check Grok on Windows: nothing is written.

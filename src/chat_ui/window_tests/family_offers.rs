@@ -149,7 +149,7 @@ fn a_pane_that_asks_in_words_keeps_its_well_beside_a_pane_that_has_offers(cx: &m
 fn the_buttons_never_make_the_list_taller_than_the_most_it_may_be_at_any_width(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
-        let said = "Run cargo test --release in the whole workspace, and then the end to end suite on the mini, and after it the golden check?";
+        let said = "Run cargo test --release in the whole workspace, and then the end to end suite on a server, and after it the golden check?";
         let kids = vec![asking(4, "reviewer", said, &LONG), asking(5, "fixer", said, &LONG), asking(6, "builder", said, &SHORT), asking(7, "scout", said, &LONG)];
         tell(&view, Bar::new(kids, None), cx);
         for width in [720.0, 360.0, 300.0] {

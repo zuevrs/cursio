@@ -8,7 +8,7 @@
 //! turned the eight that waited for it into rectangles; the table is mended to what the code has, which is the way it may go):
 //!
 //! - words: `state` says how something stands, `count` says a number or a figure that is read and not pressed, `later` is a label that is a control
-//!   in a file that another worker holds, which becomes a rectangle when that worker has landed (the number of them only goes down);
+//!   in a file that another change holds, which becomes a rectangle when that change has landed (the number of them only goes down);
 //! - no words: `dot` (under 8 points on its smaller side), `bar` (a track or a bar), `disc` (a disc or a ring of a mark), `icon` (a round button
 //!   with an icon and no word on it), `switch` and `slider` (an on/off track, a slider's well and knob).
 //!
@@ -23,7 +23,7 @@ use super::*;
 /// The kinds a capsule that stays may be of.
 const KINDS: &[&str] = &["state", "count", "later", "dot", "bar", "disc", "icon", "switch", "slider"];
 
-/// The most places that wait for the workers that hold their files (`later`). Every landing takes some off; none is put on. Ten at the survey; the
+/// The most places that wait for the changes that hold their files (`later`). Every landing takes some off; none is put on. Ten at the survey; the
 /// two of the selection bar went when r71 redrew it as a card, and the eight that were left (the usage button, the two pills over the field and the
 /// computer and tools chips of the composer's footer in `cursor.rs`, "Send now" in `cards.rs` and the two chips of the composer's bar in
 /// `view_hunks.rs`) became rectangles of the ladder when `build16_form_calm` rewrote those files (r74). None waits now, and a new one may not.
@@ -196,11 +196,11 @@ fn the_places_that_wait_for_other_workers_are_where_they_were_and_only_get_fewer
         for (kind, number) in kinds_of(row).unwrap_or_default() {
             if kind == "later" {
                 later += number;
-                assert!(LATER_FILES.contains(path), "{path} has a place that waits, and no worker holds it: it becomes a rectangle");
+                assert!(LATER_FILES.contains(path), "{path} has a place that waits, and no change holds it: it becomes a rectangle");
             }
         }
     }
-    assert!(later <= LATER_CAP, "{later} places wait and the cap is {LATER_CAP}: a place that waits is taken off when its worker has landed, none is put on");
+    assert!(later <= LATER_CAP, "{later} places wait and the cap is {LATER_CAP}: a place that waits is taken off when its change has landed, none is put on");
 }
 
 #[test]
