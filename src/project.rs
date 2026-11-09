@@ -109,7 +109,7 @@ fn session_of(wanted: &str) -> Option<String> {
 
 /// The home folder and the root of the disk are not projects: everything the person has would be "in" one.
 fn not_everything(root: &Path, home: Option<&Path>) -> Result<(), String> {
-    let same = |other: &Path| root.canonicalize().ok().is_some_and(|root| Some(root) == other.canonicalize().ok());
+    let same = |other: &Path| crate::os_fs::canonical(root).ok().is_some_and(|root| Some(root) == crate::os_fs::canonical(other).ok());
     if root == Path::new("/") || home.is_some_and(same) {
         return Err(format!("{} is not a project (it is the whole of a disk or of a home): open the folder of one", root.display()));
     }
@@ -125,13 +125,13 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     if path.chars().any(char::is_control) {
         return Err("the path has a character in it that no file name has".to_string());
     }
-    let root = root.canonicalize().map_err(|error| format!("the project's folder cannot be read: {}", crate::io_words::why(&error)))?;
+    let root = crate::os_fs::canonical(root).map_err(|error| format!("the project's folder cannot be read: {}", crate::io_words::why(&error)))?;
     let given = Path::new(path);
     if given.components().any(|part| part == Component::ParentDir) {
         return Err(format!("{path} goes up with `..`: give the path from the project's root"));
     }
     let wanted = if given.is_absolute() { given.to_path_buf() } else { root.join(given) };
-    let real = wanted.canonicalize().map_err(|error| match error.kind() {
+    let real = crate::os_fs::canonical(&wanted).map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => format!("{path} is not in the project"),
         _ => format!("{path} cannot be read: {}", crate::io_words::why(&error)),
     })?;
@@ -144,7 +144,7 @@ pub fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
 
 /// A path as the listing writes it: from the project's root, with `/`, with no `./` or trailing `/`.
 fn listed_path(root: &Path, real: &Path) -> String {
-    let relative = real.strip_prefix(root.canonicalize().as_deref().unwrap_or(root)).unwrap_or(real);
+    let relative = real.strip_prefix(crate::os_fs::canonical(root).as_deref().unwrap_or(root)).unwrap_or(real);
     relative.components().filter_map(|part| part.as_os_str().to_str()).collect::<Vec<_>>().join("/")
 }
 
@@ -1139,7 +1139,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-project-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        crate::os_fs::canonical(&dir).unwrap()
     }
 
     fn write(root: &Path, path: &str, text: &str) {

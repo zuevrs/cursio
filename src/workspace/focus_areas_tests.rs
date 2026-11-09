@@ -19,7 +19,7 @@ fn temp_folder(tag: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(&path).unwrap();
     fs::write(path.join("README.md"), "# readme\n").unwrap();
-    fs::canonicalize(&path).unwrap_or(path)
+    crate::os_fs::canonical(&path).unwrap_or(path)
 }
 
 /// A window of `tabs` tabs (their panes are 1, 2, ...), the first in front, the keyboard in its pane. With `vertical` the tabs are the list at

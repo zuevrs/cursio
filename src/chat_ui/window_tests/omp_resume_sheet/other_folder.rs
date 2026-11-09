@@ -84,8 +84,8 @@ fn a_session_of_a_folder_that_the_thread_reaches_by_a_link_is_opened_in_this_thr
     let dir = crate::testkit::scratch::fresh("omp-resume-link");
     let real = dir.join("real");
     std::fs::create_dir_all(&real).unwrap();
-    let real = real.canonicalize().unwrap();
-    let link = dir.canonicalize().unwrap().join("link");
+    let real = crate::os_fs::canonical(&real).unwrap();
+    let link = crate::os_fs::canonical(&dir).unwrap().join("link");
     std::os::unix::fs::symlink(&real, &link).unwrap();
     let home = home_with_a_session_of("link", &real);
     let (_guard, handle, _terminal, view) = omp_thread_at(cx, &link.display().to_string(), &link, Vec::new());

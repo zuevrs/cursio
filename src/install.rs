@@ -457,7 +457,7 @@ pub(crate) fn staging_file(staging: &Path, target: &Path) -> std::io::Result<std
 /// Where a change to `path` goes: the file itself, or where a link at its place points. A link to nowhere is somebody's, and a file made
 /// in its place would end the link, so there is no place for it.
 fn target_of(path: &Path) -> Result<PathBuf, String> {
-    match path.canonicalize() {
+    match crate::os_fs::canonical(path) {
         Ok(resolved) => Ok(resolved),
         Err(_) if std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) => {
             Err(format!("{} is a link to a file that is not there, so nothing is written to it", path.display()))
@@ -1047,7 +1047,7 @@ fn stable_program(exe: &Path) -> PathBuf {
     let Some(current) = exe.parent().map(|dir| dir.join("current")) else { return as_is() };
     // A link that is not there, or is a file of its own, or points elsewhere, does not name `exe`.
     let names_exe = current.ends_with(crate::remote_update::CURRENT)
-        && std::fs::canonicalize(&current).ok().is_some_and(|link| std::fs::canonicalize(exe).is_ok_and(|file| link == file));
+        && crate::os_fs::canonical(&current).ok().is_some_and(|link| crate::os_fs::canonical(exe).is_ok_and(|file| link == file));
     if names_exe { current } else { as_is() }
 }
 
@@ -1212,7 +1212,7 @@ mod tests {
         std::fs::set_permissions(&mine, std::fs::Permissions::from_mode(0o600)).unwrap();
         let wrote = rewrite(&mine, |text| claude_add(text).map(|done| done.map(|(text, _)| text))).unwrap();
         // (Where the folder is, as the system spells it.)
-        let spelled = mine.canonicalize().unwrap();
+        let spelled = crate::os_fs::canonical(&mine).unwrap();
         assert_eq!(wrote, Wrote::Changed { backup: Some(backup_path(&spelled)) });
         assert_eq!(std::fs::read_to_string(backup_path(&mine)).unwrap(), "{\"model\": \"opus\"}\n");
         assert_eq!(std::fs::metadata(&mine).unwrap().permissions().mode() & 0o777, 0o600);

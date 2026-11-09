@@ -74,13 +74,13 @@ fn what_only_looks_like_a_path_to_this_program_is_not_this_program() {
         name.clone(),
         format!("./{name}"),
     ];
-    let this = std::fs::canonicalize(&exe).expect("the test program is there");
+    let this = crate::os_fs::canonical(&exe).expect("the test program is there");
     for word in words {
         // The system is asked first, as `is_this_program` asks it. A word that the system ITSELF resolves to this very file is a path to the program and
         // not a word that merely looks like one, so it is not this test's to refuse: `file/../file` was, in seven shards of the gate (fix161 t6, b573),
         // though `stat` refused it with ENOTDIR every one of a million times on a quiet Mac (also while the file ran, and with a second link to it). What
         // the system said at that moment is not a fact of the program, so the test pins the words that the system does refuse, as it did.
-        let resolves_to_the_file = std::fs::metadata(&word).is_ok_and(|meta| meta.is_file()) && std::fs::canonicalize(&word).is_ok_and(|that| that == this);
+        let resolves_to_the_file = std::fs::metadata(&word).is_ok_and(|meta| meta.is_file()) && crate::os_fs::canonical(&word).is_ok_and(|that| that == this);
         if resolves_to_the_file {
             continue;
         }

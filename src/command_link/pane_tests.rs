@@ -25,7 +25,7 @@ impl Home {
     #[cfg(unix)]
     fn new(name: &str) -> Home {
         let root = Scratch::new(name);
-        let home = std::fs::canonicalize(root.create()).unwrap();
+        let home = crate::os_fs::canonical(root.create()).unwrap();
         let exe = home.join("Cursio \u{1f642}.app/Contents/MacOS/cursio");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         stage::executable(&exe, "#!/bin/sh\nprintf 'cursio-of-the-pane\\n'\n");

@@ -1631,7 +1631,7 @@ mod tests {
         let temp = std::env::temp_dir().join(format!("cursio-vendors-mcp-lib-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp).unwrap();
-        let home = temp.canonicalize().unwrap();
+        let home = crate::os_fs::canonical(&temp).unwrap();
 
         // Seed each agent's folder and a native MCP config file that the agent itself would have written.
         for &agent in LibAgent::all() {
@@ -1761,7 +1761,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    #[cfg_attr(windows, ignore = "the key of a hook is spelled with the verbatim prefix that canonicalize gives on Windows, and the file the test reads does not have it")]
     #[test]
     fn hooks_install_in_temp_home_matches_captured_pre_change_output_for_every_agent() {
         assert!(VendorId::Omp.spec().hooks.is_none());
@@ -1769,7 +1768,7 @@ mod tests {
         let temp = std::env::temp_dir().join(format!("cursio-vendors-hooks-install-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp).unwrap();
-        let home = temp.canonicalize().unwrap();
+        let home = crate::os_fs::canonical(&temp).unwrap();
 
         for &vendor in &[
             VendorId::Claude,
@@ -1834,7 +1833,7 @@ mod tests {
         ] {
             let key = format!(
                 "[hooks.state.\"{}:{event}:0:0\"]\ntrusted_hash = \"sha256:",
-                home.join(".codex/hooks.json").display()
+                home.join(".codex").join("hooks.json").display().to_string().replace('\\', "\\\\")
             );
             assert!(codex_toml.contains(&key), "missing {key} in {codex_toml}");
         }
@@ -1869,6 +1868,7 @@ mod tests {
             expected_grok
         );
 
+            // The key is a TOML string, so the `\` between the folders of a Windows path is written `\\` there, as the hook's `cmd` is above.
         assert_eq!(
             std::fs::read_to_string(home.join(".dsh/cordis.patch.yml")).unwrap(),
             "# cursio-dsh begin: what tells Cursio how dsh is; `cursio hooks uninstall dsh` takes this block out\n- insert:\n    - id: cursio-status\n      name: ./cursio-status.mjs\n# cursio-dsh end\n"

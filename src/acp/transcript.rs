@@ -434,10 +434,10 @@ fn resolve_ask_picture(alt: &str, target: &str, cwd: &std::path::Path) -> Option
         "webp" => ("webp", "image/webp"),
         _ => return None,
     };
-    let canonical = std::fs::canonicalize(&joined).ok()?;
-    let in_cwd = std::fs::canonicalize(cwd).is_ok_and(|base| canonical.starts_with(base));
+    let canonical = crate::os_fs::canonical(&joined).ok()?;
+    let in_cwd = crate::os_fs::canonical(cwd).is_ok_and(|base| canonical.starts_with(base));
     // The folder of the pictures, and the one that held them before (an old message may still point at a picture there).
-    let in_images = [images_dir(), crate::kept_pictures::old_images_dir()].iter().any(|dir| std::fs::canonicalize(dir).is_ok_and(|base| canonical.starts_with(base)));
+    let in_images = [images_dir(), crate::kept_pictures::old_images_dir()].iter().any(|dir| crate::os_fs::canonical(dir).is_ok_and(|base| canonical.starts_with(base)));
     if !in_cwd && !in_images {
         return None;
     }

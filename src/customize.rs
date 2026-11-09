@@ -454,7 +454,7 @@ fn stat_of(path: &Path) -> (u64, u128) {
 }
 
 fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Who made a thing, from where it really is and what its head says.

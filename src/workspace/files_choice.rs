@@ -150,7 +150,7 @@ fn folder_inside<'a>(root: &Path, path: &'a Path) -> Result<&'a Path, String> {
     while !here.exists() {
         here = here.parent().ok_or_else(|| "There is no folder to make it in".to_string())?;
     }
-    let inside = match (root.canonicalize(), here.canonicalize()) {
+    let inside = match (crate::os_fs::canonical(root), crate::os_fs::canonical(here)) {
         (Ok(root), Ok(here)) => here.starts_with(root),
         _ => false,
     };

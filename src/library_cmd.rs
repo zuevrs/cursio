@@ -656,7 +656,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("cursio-library-cmd-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
-        path.canonicalize().unwrap()
+        crate::os_fs::canonical(&path).unwrap()
     }
 
     fn words(line: &str) -> Vec<String> {

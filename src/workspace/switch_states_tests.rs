@@ -110,7 +110,7 @@ impl Ground {
     #[cfg(unix)]
     fn new(cell: &str, product: Product, listed: &[(&str, u64)]) -> Ground {
         // The folder as the system names it (`/private/tmp`, not `/tmp`): the window finds a project again by that name, and the head must read the same one.
-        let dir = std::fs::canonicalize(folder(&format!("states-{cell}-{}", product.key()))).expect("the cell's folder");
+        let dir = crate::os_fs::canonical(folder(&format!("states-{cell}-{}", product.key()))).expect("the cell's folder");
         let root = dir.join("project");
         // A project that the window finds again by itself (`projects::find` reads `.git/HEAD`), or its follow would take the head's project away.
         std::fs::create_dir_all(root.join(".git")).expect("the project's .git");

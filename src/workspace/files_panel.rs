@@ -397,7 +397,7 @@ impl Workspace {
         let shown_cwd = if cwd.starts_with(&root) {
             cwd
         } else {
-            std::fs::canonicalize(&cwd).unwrap_or(cwd)
+            crate::os_fs::canonical(&cwd).unwrap_or(cwd)
         };
         let mut another = false;
         match self.files.tree.as_mut() {

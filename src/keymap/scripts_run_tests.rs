@@ -102,7 +102,7 @@ fn the_program_runs_in_the_folder_it_was_given_with_the_three_names_and_its_word
     let written = std::fs::read_to_string(&seen).expect("the program wrote down what it was given");
     let parts: Vec<&str> = written.trim_end().split('|').collect();
     let [pwd, pane, folder_name, project, count, second] = parts[..] else { panic!("six parts: {written:?}") };
-    assert_eq!(std::fs::canonicalize(pwd).ok(), std::fs::canonicalize(&work).ok(), "it ran in the folder");
+    assert_eq!(crate::os_fs::canonical(pwd).ok(), crate::os_fs::canonical(&work).ok(), "it ran in the folder");
     assert_eq!((pane, folder_name, project), ("7", work.to_string_lossy().as_ref(), ""));
     assert_eq!((count, second), ("2", "two words"), "an argument with a blank in it is one argument: no shell split it");
 }

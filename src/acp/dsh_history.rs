@@ -91,7 +91,7 @@ pub fn find_session_file(sessions_dir: &Path, session_id: &str, cwd: &Path) -> O
     project_dirs.push(sessions_dir.join(&primary_key));
 
     if !cwd_str.is_empty()
-        && let Ok(canon) = std::fs::canonicalize(cwd)
+        && let Ok(canon) = crate::os_fs::canonical(cwd)
     {
         let canon_str = canon.to_string_lossy();
         if canon_str != cwd_str {

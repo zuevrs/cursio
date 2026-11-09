@@ -120,7 +120,7 @@ pub fn project_of_worktree(dir: &Path, home: Option<&Path>) -> Option<PathBuf> {
 /// A folder's one spelling, for telling whether two rows are the same folder: the links of its path followed. A folder that cannot be followed
 /// (it is gone, or not to be read) is its own spelling.
 fn real_spelling(dir: &Path) -> PathBuf {
-    dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())
+    crate::os_fs::canonical(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
 /// The rows as this Mac's agents have them: the newest `READ` sessions of every agent that keeps files, made into rows. It reads files
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn a_worktree_on_disk_is_found_as_its_project_and_a_folder_that_is_none_is_left_as_it_is() {
-        let base = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-welcome-folders-{}", std::process::id()));
+        let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap().join(format!("cursio-welcome-folders-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("main/.git/worktrees/side")).unwrap();
         std::fs::create_dir_all(base.join("side/src")).unwrap();
@@ -374,7 +374,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_folder_reached_through_a_link_on_the_disk_is_one_row_and_a_folder_that_is_gone_is_its_own_spelling() {
-        let base = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-welcome-link-{}", std::process::id()));
+        let base = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-welcome-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("disk/proj")).unwrap();
         std::fs::create_dir_all(base.join("home")).unwrap();

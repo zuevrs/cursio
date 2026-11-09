@@ -65,8 +65,8 @@ fn the_folder_of_a_process_is_read_from_the_system_and_a_process_that_is_not_the
     let before = std::env::current_dir().expect("a folder this test runs in");
     let said = crate::procinfo::cwd_of(std::process::id() as i32).expect("the system tells the folder of this very process");
     let after = std::env::current_dir().expect("a folder this test runs in");
-    let said = said.canonicalize().expect("the folder it told is there");
-    let known = [before, after].map(|folder| folder.canonicalize().expect("a folder that is there"));
+    let said = crate::os_fs::canonical(&said).expect("the folder it told is there");
+    let known = [before, after].map(|folder| crate::os_fs::canonical(&folder).expect("a folder that is there"));
     assert!(known.contains(&said), "the system said {said:?}, the process was in {known:?}");
     assert_eq!(crate::procinfo::cwd_of(0), None, "no process has the number 0");
     assert_eq!(crate::procinfo::cwd_of(-1), None, "and none a negative one");

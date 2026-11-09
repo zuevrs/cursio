@@ -44,7 +44,7 @@ fn a_folder_that_is_there_is_made_whole_as_it_was_and_is_nothing_to_say() {
     let scratch = Scratch::new("b438-there");
     let folder = scratch.create().to_path_buf();
     let options = parse_args(&words(&format!("--cwd {} -- agent --acp", folder.display())), false, false, 80).unwrap();
-    assert_eq!(options.cwd, std::fs::canonicalize(&folder).unwrap());
+    assert_eq!(options.cwd, crate::os_fs::canonical(&folder).unwrap());
     assert_eq!(folder_line(&options.cwd), None);
     // No `--cwd`: the folder that this is run in, which is one.
     let options = parse_args(&words("-- agent --acp"), false, false, 80).unwrap();

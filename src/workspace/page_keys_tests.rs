@@ -25,7 +25,7 @@ fn folder(tag: &str) -> PathBuf {
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("a.txt"), "a\n").unwrap();
     fs::write(dir.join("src/a.rs"), "pub fn a() {}\n").unwrap();
-    fs::canonicalize(&dir).unwrap_or(dir)
+    crate::os_fs::canonical(&dir).unwrap_or(dir)
 }
 
 struct Scene {

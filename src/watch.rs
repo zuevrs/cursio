@@ -87,14 +87,14 @@ pub fn git_dir(root: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(&git).ok()?;
     let target = Path::new(text.trim().strip_prefix("gitdir:")?.trim());
     let found = if target.is_absolute() { target.to_path_buf() } else { root.join(target) };
-    found.canonicalize().ok().filter(|dir| dir.is_dir())
+    crate::os_fs::canonical(&found).ok().filter(|dir| dir.is_dir())
 }
 
 /// The folder that has what the worktrees of a clone share, `info/exclude` among it: the git folder itself for a clone.
 fn common_dir(git: &Path) -> PathBuf {
     std::fs::read_to_string(git.join("commondir"))
         .ok()
-        .and_then(|text| git.join(text.trim()).canonicalize().ok())
+        .and_then(|text| crate::os_fs::canonical(git.join(text.trim())).ok())
         .unwrap_or_else(|| git.to_path_buf())
 }
 
@@ -197,7 +197,7 @@ impl Rules {
 /// Whether the folder is the home folder, where a clone of dotfiles may be rooted: every program on the computer writes
 /// in a home folder, so it is no folder to listen to whole.
 fn is_home(root: &Path, home: Option<PathBuf>) -> bool {
-    home.and_then(|home| home.canonicalize().ok()).is_some_and(|home| home == root)
+    home.and_then(|home| crate::os_fs::canonical(&home).ok()).is_some_and(|home| home == root)
 }
 
 /// Starts listening to the folder of a project, here on this computer. The wakes come on the receiver, one for a
@@ -207,7 +207,7 @@ fn is_home(root: &Path, home: Option<PathBuf>) -> bool {
 /// no folder to listen to whole (nor is it when a clone is rooted in it). What cannot be listened to (the system
 /// refuses, or there is no such folder) is the reason in words, and the caller goes on looking on a timer, as it did.
 pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
-    let root = root.canonicalize().map_err(|why| why.to_string())?;
+    let root = crate::os_fs::canonical(root).map_err(|why| why.to_string())?;
     if is_home(&root, crate::os_paths::home_var().map(PathBuf::from)) {
         return Err("it is the home folder".to_string());
     }
@@ -297,7 +297,7 @@ pub fn looks_heard(event: &Event, dir: &Path) -> bool {
 pub fn start_schemes(dir: &Path) -> Result<(Watch, UnboundedReceiver<()>, bool), String> {
     let inside = dir.is_dir();
     let listened = if inside { dir } else { dir.parent().ok_or("there is no folder above it")? };
-    let listened = listened.canonicalize().map_err(|why| why.to_string())?;
+    let listened = crate::os_fs::canonical(listened).map_err(|why| why.to_string())?;
     // Where the folder is, or will be, as the system names it.
     let named = if inside { listened.clone() } else { listened.join(dir.file_name().ok_or("it has no name")?) };
     let (heard, sorted) = mpsc::channel();
@@ -320,7 +320,7 @@ pub fn start_schemes(dir: &Path) -> Result<(Watch, UnboundedReceiver<()>, bool),
 /// Starts listening to a plugin folder (`src/`, `Cargo.toml`, `plugin.toml`) with a 300 ms
 /// debounce using `Debounce`, without requiring the folder to be a git clone.
 pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> {
-    let root = root.canonicalize().map_err(|why| why.to_string())?;
+    let root = crate::os_fs::canonical(root).map_err(|why| why.to_string())?;
     let (heard, sorted) = mpsc::channel();
     let sender = heard.clone();
     let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
@@ -381,7 +381,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         // The way the system names it: a link of the temporary folder followed.
-        dir.canonicalize().unwrap()
+        crate::os_fs::canonical(&dir).unwrap()
     }
 
     /// A project with a `.gitignore`, an exclude file and the folders of a clone.

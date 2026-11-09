@@ -3380,7 +3380,7 @@ impl OmpRpcBridge {
         if cwd.is_empty() {
             return None;
         }
-        let here = std::fs::canonicalize(cwd).unwrap_or_else(|_| std::path::PathBuf::from(cwd));
+        let here = crate::os_fs::canonical(cwd).unwrap_or_else(|_| std::path::PathBuf::from(cwd));
         (of_folder != crate::vendors::omp::project_folder(&here)).then_some(SESSION_OF_ANOTHER_FOLDER)
     }
 

@@ -55,7 +55,7 @@ fn names_the_flag(word: &str, flag: &str) -> bool {
 /// Whether two paths are the same folder: the same path, or the same folder that a link or a different spelling of the path comes to (a home that is a
 /// link, a folder said through one). False where one of the two is not on the disk to be compared.
 pub fn same_folder(one: &Path, other: &Path) -> bool {
-    one == other || matches!((one.canonicalize(), other.canonicalize()), (Ok(one), Ok(other)) if one == other)
+    one == other || matches!((crate::os_fs::canonical(one), crate::os_fs::canonical(other)), (Ok(one), Ok(other)) if one == other)
 }
 
 #[cfg(test)]

@@ -476,7 +476,7 @@ impl Workspace {
                 return Some(rel.to_string_lossy().into_owned());
             }
             if self.machine.is_none()
-                && let (Ok(canon_file), Ok(canon_root)) = (std::fs::canonicalize(file), std::fs::canonicalize(root))
+                && let (Ok(canon_file), Ok(canon_root)) = (crate::os_fs::canonical(file), crate::os_fs::canonical(root))
                 && let Ok(rel) = canon_file.strip_prefix(&canon_root)
             {
                 return Some(rel.to_string_lossy().into_owned());

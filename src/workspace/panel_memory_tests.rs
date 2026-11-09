@@ -24,7 +24,7 @@ fn folder(tag: &str, repository: bool) -> PathBuf {
     if repository {
         fs::create_dir(dir.join(".git")).unwrap();
     }
-    fs::canonicalize(&dir).unwrap_or(dir)
+    crate::os_fs::canonical(&dir).unwrap_or(dir)
 }
 
 struct Scene {

@@ -57,7 +57,7 @@ pub(super) struct StandIn {
 impl StandIn {
     #[cfg(unix)]
     pub(super) fn new(name: &str) -> StandIn {
-        let dir = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-sheet-{name}-{}", std::process::id()));
+        let dir = crate::os_fs::canonical(&std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-sheet-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("bin")).unwrap();
         let script = [
@@ -223,7 +223,7 @@ fn merged_pull(cx: &mut TestAppContext, window: &Opened, root: &Path) -> Option<
 /// A folder for the sheet that the merge is asked from: `gh` is run in it, and nothing else is.
 pub(super) fn folder(name: &str) -> PathBuf {
     let dir = crate::testkit::scratch::fresh(&format!("merge-folder-{name}"));
-    let dir = dir.canonicalize().unwrap_or(dir);
+    let dir = crate::os_fs::canonical(&dir).unwrap_or(dir);
     fs::write(dir.join("kept.txt"), "the worktree's own file").unwrap();
     dir
 }
@@ -244,7 +244,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 /// commits that were pushed (that is how `worktree::made_in` knows a task, and how git counts what is not in the pull request).
 /// Gives the folder everything is in, the project and the task.
 fn project_with_task(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-project-{name}-{}", std::process::id()));
+    let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-project-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(&base).unwrap();
     let (origin, project, task) = (base.join("origin.git"), base.join("project"), base.join("task"));

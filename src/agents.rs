@@ -297,13 +297,13 @@ fn is_this_program(word: &str) -> bool {
     let path = Path::new(word);
     path.is_absolute()
         && std::fs::metadata(path).is_ok_and(|meta| meta.is_file())
-        && this_program().is_some_and(|this| std::fs::canonicalize(path).is_ok_and(|that| that == *this))
+        && this_program().is_some_and(|this| crate::os_fs::canonical(path).is_ok_and(|that| that == *this))
 }
 
 /// The file of the program that runs, as a path with no link in it, asked once (a program is not moved while it runs).
 fn this_program() -> Option<&'static Path> {
     static THIS: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    THIS.get_or_init(|| std::env::current_exe().ok().and_then(|exe| std::fs::canonicalize(exe).ok())).as_deref()
+    THIS.get_or_init(|| std::env::current_exe().ok().and_then(|exe| crate::os_fs::canonical(exe).ok())).as_deref()
 }
 
 /// What follows the `--` in a command that is run by `cursio acp`: the agent's

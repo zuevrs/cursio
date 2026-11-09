@@ -555,7 +555,7 @@ const RUNS_WHEN_OPENED: [&str; 9] = ["command", "tool", "terminal", "app", "work
 /// bit) is not read here: the Mac's own choice for it is not known from its name.
 pub fn runs_when_opened(path: &Path) -> bool {
     let runs = |path: &Path| path.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| RUNS_WHEN_OPENED.iter().any(|known| kind.eq_ignore_ascii_case(known)));
-    runs(path) || std::fs::canonicalize(path).is_ok_and(|real| runs(&real))
+    runs(path) || crate::os_fs::canonical(path).is_ok_and(|real| runs(&real))
 }
 
 /// The arguments for `open`: the one place that makes them, so that every door that opens a path of this Mac passes the same rule (b361, the

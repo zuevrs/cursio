@@ -289,7 +289,7 @@ fn read_agent_file(path: &Path) -> Result<Option<String>, String> {
 }
 
 fn resolved(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Writes `bytes` over `target` whole or not at all, with `mode` from its first byte.
@@ -836,7 +836,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         // Spelled the way the files are found, so that paths can be compared (a temp folder is a link on a Mac).
-        path.canonicalize().unwrap()
+        crate::os_fs::canonical(&path).unwrap()
     }
 
     fn names(items: &[&str]) -> Vec<String> {

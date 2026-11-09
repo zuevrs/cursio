@@ -11,7 +11,7 @@ fn home(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
     // Spelled the way the files are found, so that paths can be compared (a temp folder is a link on a Mac).
-    path.canonicalize().unwrap()
+    crate::os_fs::canonical(&path).unwrap()
 }
 
 /// A throwaway home with a Cursor folder and a library of two servers.

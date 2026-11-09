@@ -305,7 +305,7 @@ fn extract_pictures_accepts_local_and_file_uri_strips_tokens_caps_at_four_and_do
     for i in 1..=5 {
         std::fs::write(base.join(format!("p{i}.png")), &small_png).unwrap();
     }
-    let file_uri_2 = super::wire::file_uri(&std::fs::canonicalize(base.join("p2.png")).unwrap());
+    let file_uri_2 = super::wire::file_uri(&crate::os_fs::canonical(base.join("p2.png")).unwrap());
     let prompt = format!(
         "Compare these designs:\n\n![One]({})\n![Two]({file_uri_2})\n![Three](p3.png)\n![Four](p4.png)\n![Five](p5.png)\n\nWhich one?",
         base.join("p1.png").display()

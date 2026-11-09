@@ -147,7 +147,7 @@ fn a_read_of_the_text_that_was_pasted_is_allowed_once_at_once_and_the_row_says_s
 fn the_same_folder_spelled_through_its_links_is_the_same_folder() {
     // A Mac's temporary folder is under `/var`, which is a link to `/private/var`: the agent may say either, and it is one folder.
     let file = kept_paste();
-    let resolved = std::fs::canonicalize(&file).unwrap();
+    let resolved = crate::os_fs::canonical(&file).unwrap();
     let asked = asks(&shown(&resolved));
     assert_eq!(asked.answer().as_deref(), Some("allow"), "{:?}", asked.told);
     assert!(!asked.card());
@@ -203,7 +203,7 @@ fn a_path_with_dots_that_goes_up_and_comes_back_is_a_card() {
     let file = kept_paste();
     let name = file.file_name().unwrap().to_str().unwrap().to_string();
     let spelled = format!("{}/../cursio-context/{name}", shown(&folder()));
-    assert_eq!(std::fs::canonicalize(&spelled).unwrap(), std::fs::canonicalize(&file).unwrap(), "it names the very file");
+    assert_eq!(crate::os_fs::canonical(&spelled).unwrap(), crate::os_fs::canonical(&file).unwrap(), "it names the very file");
     assert_a_card(&asks(&spelled), "a `..` is never trusted, whatever it comes back to");
     assert_a_card(&asks(&format!("{}/../{name}", shown(&folder()))), "a `..` that leaves");
 }

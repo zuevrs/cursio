@@ -249,7 +249,7 @@ fn followed(path: &Path) -> Option<PathBuf> {
     let mut head = path.to_path_buf();
     let mut rest: Vec<OsString> = Vec::new();
     loop {
-        if let Ok(real) = std::fs::canonicalize(&head) {
+        if let Ok(real) = crate::os_fs::canonical(&head) {
             return Some(rest.iter().rev().fold(real, |whole, part| whole.join(part)));
         }
         rest.push(head.file_name()?.to_os_string());
@@ -262,7 +262,7 @@ fn followed(path: &Path) -> Option<PathBuf> {
 /// Where a file that is a link leads: to the file it names when that is there, and by what the link says when it is not yet (a link to a plan
 /// that is about to be written leads where the plan will be). A link of a link that leads nowhere is left at the first.
 fn followed_link(link: &Path) -> PathBuf {
-    if let Ok(real) = std::fs::canonicalize(link) {
+    if let Ok(real) = crate::os_fs::canonical(link) {
         return real;
     }
     let Ok(target) = std::fs::read_link(link) else { return link.to_path_buf() };

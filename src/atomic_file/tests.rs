@@ -114,10 +114,10 @@ fn a_path_that_is_not_a_link_stands_for_itself_there_or_not() {
     assert_eq!(resolved(&dir.join("not-there")).unwrap(), dir.join("not-there"));
     // One that is there is the path by which the system knows it.
     std::fs::write(dir.join("here"), "x").unwrap();
-    assert_eq!(resolved(&dir.join("here")).unwrap(), dir.canonicalize().unwrap().join("here"));
+    assert_eq!(resolved(&dir.join("here")).unwrap(), crate::os_fs::canonical(&dir).unwrap().join("here"));
     // A path under a link to a folder is that folder's.
     symlink(&dir, dir.join("loop-to-the-folder")).unwrap();
-    assert_eq!(resolved(&dir.join("loop-to-the-folder").join("here")).unwrap(), dir.canonicalize().unwrap().join("here"));
+    assert_eq!(resolved(&dir.join("loop-to-the-folder").join("here")).unwrap(), crate::os_fs::canonical(&dir).unwrap().join("here"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

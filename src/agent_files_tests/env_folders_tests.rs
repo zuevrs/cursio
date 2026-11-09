@@ -8,7 +8,7 @@ use super::states::*;
 use crate::testkit::scratch::Scratch;
 
 fn same(a: &Path, b: &Path) -> bool {
-    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    a == b || matches!((crate::os_fs::canonical(a), crate::os_fs::canonical(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 #[cfg_attr(windows, ignore = "the test sets HOME to its own folder, and Windows programs read USERPROFILE for the home, so the home is the person's own")]

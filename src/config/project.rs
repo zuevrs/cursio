@@ -400,7 +400,7 @@ impl Projects {
         }
         // The places that say which project a pane is in: its folder (as written, and as the disk has it) and the ones above, and the
         // same of the project it is a copy of, which is where a task's worktree finds the table of the project it was made from.
-        let real = std::fs::canonicalize(dir).unwrap_or_else(|_| cleaned(dir));
+        let real = crate::os_fs::canonical(dir).unwrap_or_else(|_| cleaned(dir));
         let mut places: Vec<PathBuf> = Vec::new();
         for start in [cleaned(dir), real, crate::projects::main_project_of(dir, home)] {
             for above in start.ancestors() {
@@ -415,7 +415,7 @@ impl Projects {
             let id = identity(&entry.folder);
             let holds = places.iter().zip(&ids).any(|(place, seen)| *place == entry.folder || (id.is_some() && *seen == id));
             // Of two that hold, the deeper folder is the nearer one, as the disk has it; of two as deep, the first of the file's names.
-            let depth = std::fs::canonicalize(&entry.folder).unwrap_or_else(|_| entry.folder.clone()).components().count();
+            let depth = crate::os_fs::canonical(&entry.folder).unwrap_or_else(|_| entry.folder.clone()).components().count();
             if holds && best.is_none_or(|(deepest, _)| depth > deepest) {
                 best = Some((depth, entry));
             }

@@ -12,7 +12,7 @@ fn folder_with_a_program(name: &str) -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!("cursio-this-program-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let dir = std::fs::canonicalize(&dir).unwrap();
+    let dir = crate::os_fs::canonical(&dir).unwrap();
     let program = crate::testkit::stage::executable(&dir.join("cursio-abc123"), "#!/bin/sh\nexit 0\n");
     (dir, program)
 }

@@ -23,7 +23,7 @@ impl TestHome {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("project")).unwrap();
         // The folder is named by its real path: a link in the path of a temporary folder would make a label of `~` and a path disagree.
-        let dir = dir.canonicalize().unwrap();
+        let dir = crate::os_fs::canonical(&dir).unwrap();
         HOME.with(|home| *home.borrow_mut() = Some(dir.clone()));
         TestHome { dir }
     }
@@ -32,8 +32,9 @@ impl TestHome {
         &self.dir
     }
 
+    /// A place in the home, written with `/` and spelled with the separator of the system, as the program that makes it spells it.
     pub(crate) fn path(&self, rel: &str) -> PathBuf {
-        self.dir.join(rel)
+        rel.split('/').fold(self.dir.clone(), |place, part| place.join(part))
     }
 
     /// The folder that a Thread or a pane of the test works in.

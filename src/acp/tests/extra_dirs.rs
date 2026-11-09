@@ -23,9 +23,10 @@ impl Scene {
         static SERIAL: AtomicU64 = AtomicU64::new(0);
         let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
         // The real path, as git writes it into the file: `/var` on this Mac is a link to `/private/var`.
-        let base = std::env::temp_dir().canonicalize().unwrap().join(format!("cursio-extra-dirs-{name}-{}-{serial}", std::process::id()));
+        let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap().join(format!("cursio-extra-dirs-{name}-{}-{serial}", std::process::id()));
         let (clone, task) = (base.join("clone"), base.join("task"));
-        let admin = clone.join(".git/worktrees/task");
+        // Parts of the path, joined as the system joins them: what is told to the agent is the path as the disk spells it, with the separator of the system.
+        let admin = clone.join(".git").join("worktrees").join("task");
         std::fs::create_dir_all(&admin).unwrap();
         std::fs::create_dir_all(&task).unwrap();
         std::fs::write(clone.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();

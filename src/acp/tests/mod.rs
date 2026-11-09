@@ -548,7 +548,7 @@ impl Repo {
         let dir = std::env::temp_dir().join(format!("cursio-acp-keep-{name}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let dir = dir.canonicalize().unwrap();
+        let dir = crate::os_fs::canonical(&dir).unwrap();
         // The commit has an identity and no signing of its own: a person's global settings may sign every commit with a key that is not there (b988).
         let commit = ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"];
         for args in [&["init", "-q"][..], &["add", "-A"], &commit] {

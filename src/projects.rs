@@ -116,7 +116,7 @@ pub fn same_folder(a: &Path, b: &Path) -> bool {
     if a == b {
         return true;
     }
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+    match (crate::os_fs::canonical(a), crate::os_fs::canonical(b)) {
         (Ok(ca), Ok(cb)) => ca == cb,
         _ => false,
     }
@@ -143,8 +143,8 @@ pub fn find_in(dir: &Path, started: Option<&Path>, home: Option<&Path>) -> Optio
         crate::disk::GitLookup::Broken => None,
         crate::disk::GitLookup::None => {
             let start = started?;
-            let start = std::fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
-            let home_canon = home.map(|h| std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
+            let start = crate::os_fs::canonical(start).unwrap_or_else(|_| start.to_path_buf());
+            let home_canon = home.map(|h| crate::os_fs::canonical(h).unwrap_or_else(|_| h.to_path_buf()));
             if start.parent().is_none()
                 || home_canon.as_deref() == Some(start.as_path())
                 || home == Some(start.as_path())
@@ -246,7 +246,7 @@ pub fn infer_copy_root(path: &Path) -> Option<(PathBuf, PathBuf)> {
             && let Some(grand) = holder.parent()
         {
             let proj = grand.join(proj_name);
-            let proj = std::fs::canonicalize(&proj).unwrap_or(proj);
+            let proj = crate::os_fs::canonical(&proj).unwrap_or(proj);
             return Some((proj, here.to_path_buf()));
         }
         at = here.parent();
@@ -262,7 +262,7 @@ pub fn main_project_of(path: &Path, home: Option<&Path>) -> PathBuf {
     if let Some((project, _)) = infer_copy_root(path) {
         return project;
     }
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// When `cwd` is inside a copy (live or archived) of `project`, returns that copy's short name.
@@ -291,7 +291,7 @@ pub fn shown(path: &Path, home: Option<&Path>) -> String {
         if let Ok(rest) = path.strip_prefix(home) {
             return if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(rest) };
         }
-        if let (Ok(cpath), Ok(chome)) = (std::fs::canonicalize(path), std::fs::canonicalize(home))
+        if let (Ok(cpath), Ok(chome)) = (crate::os_fs::canonical(path), crate::os_fs::canonical(home))
             && let Ok(rest) = cpath.strip_prefix(&chome)
         {
             return if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(rest) };
@@ -305,7 +305,7 @@ pub fn contains(root: &Path, dir: &Path) -> bool {
     if crate::os_fs::is_within(dir, root) {
         return true;
     }
-    match (std::fs::canonicalize(root), std::fs::canonicalize(dir)) {
+    match (crate::os_fs::canonical(root), crate::os_fs::canonical(dir)) {
         (Ok(croot), Ok(cdir)) => crate::os_fs::is_within(&cdir, &croot),
         _ => false,
     }
@@ -471,7 +471,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-projects-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::canonicalize(&dir).unwrap_or(dir)
+        crate::os_fs::canonical(&dir).unwrap_or(dir)
     }
 
     fn git(cwd: &Path, args: &[&str]) {
@@ -534,7 +534,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "git is given a path with the verbatim prefix that canonicalize gives on Windows, and fails on it (it takes it for a remote, or cannot make the folders under it)")]
     #[test]
     fn linked_worktrees_from_cursio_and_from_git_resolve_to_the_main_project_and_list_as_copies() {
         let dir = folder("real-worktrees");
@@ -594,7 +593,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "git is given a path with the verbatim prefix that canonicalize gives on Windows, and fails on it (it takes it for a remote, or cannot make the folders under it)")]
     #[test]
     fn bare_repository_worktrees_resolve_to_one_project_and_list_their_copies() {
         let dir = folder("bare");
@@ -861,7 +859,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "git is given a path with the verbatim prefix that canonicalize gives on Windows, and fails on it (it takes it for a remote, or cannot make the folders under it)")]
     #[test]
     fn deleted_prunable_copy_and_copy_whose_main_folder_moved_do_not_panic_or_invent_a_project() {
         let dir = folder("broken");

@@ -69,8 +69,8 @@ fn own_file_in(path: &str, folder: &Path) -> Option<PathBuf> {
     if !std::fs::symlink_metadata(path).ok()?.is_file() {
         return None;
     }
-    let real = std::fs::canonicalize(path).ok()?;
-    (real.parent()? == std::fs::canonicalize(folder).ok()?).then_some(real)
+    let real = crate::os_fs::canonical(path).ok()?;
+    (real.parent()? == crate::os_fs::canonical(folder).ok()?).then_some(real)
 }
 
 /// The words of the row of the Thread when `tool` is a read of exactly one file that is Cursio's own in `folder`, and none for anything else.

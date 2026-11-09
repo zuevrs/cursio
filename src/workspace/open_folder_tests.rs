@@ -21,7 +21,7 @@ type Told = Rc<RefCell<Vec<String>>>;
 /// holds it is the one to remove (`gone`).
 fn a_folder(name: &str) -> PathBuf {
     // The temp folder of a Mac is a link (`/var` is `/private/var`): the folder is told as the system tells it, as a dialog would.
-    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let notes = base.join(format!("cursio-open-folder-{}-{name}", std::process::id())).join("Notes");
     std::fs::create_dir_all(&notes).expect("a folder");
     notes

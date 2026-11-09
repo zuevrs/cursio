@@ -135,7 +135,7 @@ impl FakeOmp {
 
     /// Whether `folder` is the person's home folder, by its real path (omp asks the system where it is, which names the real folder).
     fn is_home(folder: &Path) -> bool {
-        crate::procinfo::home().is_some_and(|home| home == folder || matches!((home.canonicalize(), folder.canonicalize()), (Ok(home), Ok(folder)) if home == folder))
+        crate::procinfo::home().is_some_and(|home| home == folder || matches!((crate::os_fs::canonical(&home), crate::os_fs::canonical(folder)), (Ok(home), Ok(folder)) if home == folder))
     }
 
     /// omp files its sessions in `folder` (`<sessions>/--private-tmp--`): the session that it is in now is filed there, and a file of that folder
@@ -383,7 +383,7 @@ pub(super) fn names_in(folder: &Path) -> Vec<String> {
 /// A folder that is the working folder of one test, as omp names it (its real path).
 pub(super) fn work_folder(name: &str) -> PathBuf {
     let folder = crate::testkit::scratch::fresh(name);
-    folder.canonicalize().unwrap_or(folder)
+    crate::os_fs::canonical(&folder).unwrap_or(folder)
 }
 
 /// The options of a Thread of omp's own protocol in `folder`: one that goes back to `session`, or begins anew.

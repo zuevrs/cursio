@@ -1453,7 +1453,7 @@ mod tests {
         assert!(told.home.is_some());
         // The project is told as the disk spells it: a temp folder on a Mac is under a link (`/var` is `/private/var`).
         let told = answer(&Question::Project { dir: src });
-        let real = text_of(&fs::canonicalize(dir.join("app")).unwrap());
+        let real = text_of(&crate::os_fs::canonical(dir.join("app")).unwrap());
         assert_eq!(told.root.as_deref(), Some(real.as_str()));
         // A folder in no project has none, for the header; for the files it is the root itself.
         fs::create_dir_all(dir.join("plain")).unwrap();
@@ -1784,7 +1784,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_window_asks_a_computer_which_agents_it_can_ask_and_what_they_listed_and_keeps_it_as_that_computers() {
-        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let folder = crate::os_fs::canonical(&std::env::temp_dir()).unwrap();
         let root = text_of(&folder);
         let exe = asked::stand_in_cursio(
             "far-two",

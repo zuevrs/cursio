@@ -457,15 +457,23 @@ fn keys_within(path: &str, root: &str) -> bool {
 /// (`\\?\C:\Users\me`), which git does not take as the place of a folder, which a program cannot be started in, and which nobody reads; the
 /// spelling that people and programs write (`C:\Users\me`) is given instead, and the long one stays only where the short one cannot name the
 /// place (see `plain_spelling`). A Unix says what it always said.
-pub fn canonical(path: &Path) -> io::Result<PathBuf> {
-    let real = std::fs::canonicalize(path)?;
+pub fn canonical(path: impl AsRef<Path>) -> io::Result<PathBuf> {
+    std::fs::canonicalize(path).map(|real| plain(&real))
+}
+
+/// A path with the long spelling of Windows (`\\?\C:\a`, `\\?\UNC\host\share\a`) put in the short one that git, a program and a person take
+/// (`C:\a`, `\\host\share\a`), where the short one names the same place (see `plain_spelling`); every other path is as it is. It is the one place
+/// that says where a path leaves the program: to git as a folder to make or to run in, to a program as its folder or its argument, to a person in a
+/// line. `canonical` has it for a path that is read from the disk; a path that was made up of parts (a folder that does not exist yet) is given
+/// here. A Unix has no such spelling, and every path is as it is.
+pub fn plain(path: &Path) -> PathBuf {
     #[cfg(unix)]
     {
-        Ok(real)
+        path.to_path_buf()
     }
     #[cfg(windows)]
     {
-        Ok(real.to_str().and_then(plain_spelling).map(PathBuf::from).unwrap_or(real))
+        path.to_str().and_then(plain_spelling).map_or_else(|| path.to_path_buf(), PathBuf::from)
     }
 }
 
@@ -1254,14 +1262,29 @@ mod tests {
         root.create();
         let folder = root.join("a folder").join("inside");
         std::fs::create_dir_all(&folder).unwrap();
-        let real = canonical(&folder.join("..").join("inside")).unwrap();
+        let real = canonical(folder.join("..").join("inside")).unwrap();
         assert!(real.is_dir() && real.ends_with("inside"), "{real:?}");
         assert!(same_place(&real, &std::fs::canonicalize(&folder).unwrap()), "{real:?} is not the place {folder:?}");
         #[cfg(unix)]
         assert_eq!(real, std::fs::canonicalize(&folder).unwrap(), "a Unix says what it always said");
         #[cfg(windows)]
         assert!(!real.to_string_lossy().starts_with(r"\\?\"), "git, and a program that is started in it, cannot take {real:?}");
-        assert!(canonical(&root.join("not-there")).is_err(), "a place that is not there has no real path");
+        assert!(canonical(root.join("not-there")).is_err(), "a place that is not there has no real path");
+    }
+
+    #[test]
+    fn a_path_that_is_made_of_parts_leaves_in_the_short_spelling_where_there_is_one() {
+        // A path that is as it is on every system: no long spelling is in it, or none can be put in the short one.
+        for same in [r"C:\Users\me\plain", r"\\server\share\plain", r"\\?\GLOBALROOT\Device\x", r"\\?\C:\a\con", "relative", ""] {
+            assert_eq!(plain(Path::new(same)), Path::new(same), "{same}");
+        }
+        // A path of a drive, and one of a share, in the long spelling that the disk gives them: the folder that is not made yet is told as a person writes it.
+        #[cfg(windows)]
+        for (long, short) in [(r"\\?\C:\Users\me\not-yet\task", r"C:\Users\me\not-yet\task"), (r"\\?\UNC\server\share\not-yet", r"\\server\share\not-yet")] {
+            assert_eq!(plain(Path::new(long)), Path::new(short), "{long}");
+        }
+        #[cfg(unix)]
+        assert_eq!(plain(Path::new(r"\\?\C:\a")), Path::new(r"\\?\C:\a"), "that is a name like another on a Unix");
     }
 
     #[test]

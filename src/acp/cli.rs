@@ -2142,7 +2142,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_program_is_run_in_the_folder_of_the_chat() {
-        let folder = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let folder = crate::os_fs::canonical(std::env::temp_dir()).unwrap();
         let program = words(&["sh", "-c", &format!(r#"test "$(pwd -P)" = '{}'"#, folder.display())]);
         assert_eq!(run_login(&program, &folder, &[], &[]), Ok(()));
         assert_eq!(run_login(&program, Path::new("/"), &[], &[]), Err("it ended with exit code 1".to_string()));

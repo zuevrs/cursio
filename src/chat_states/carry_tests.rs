@@ -92,7 +92,7 @@ fn codex_session(id: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let day = home.join(".codex/sessions/2026/10/20");
     std::fs::create_dir_all(&day).unwrap();
     std::fs::create_dir_all(&project).unwrap();
-    let project = project.canonicalize().unwrap();
+    let project = crate::os_fs::canonical(&project).unwrap();
     // The folder is written inside a JSON string, where each `\` of a Windows path is written twice.
     let lines = [
         format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{}"}}}}"#, project.display().to_string().replace('\\', "\\\\")),

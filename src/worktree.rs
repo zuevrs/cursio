@@ -689,7 +689,9 @@ pub struct Created {
 /// what the repository has. The task is marked as Cursio's. A folder that git could not complete is left by git as
 /// it found it.
 pub fn create(plan: &Plan) -> Result<Created, String> {
-    let path = plan.path.to_string_lossy().into_owned();
+    // Git is given the folder in the spelling it takes: the long one of Windows (`\\?\C:\...`) that a folder that was read from the disk has is
+    // taken by it for a remote, or it cannot make the folders under it.
+    let path = crate::os_fs::plain(&plan.path).to_string_lossy().into_owned();
     let said = run(
         &plan.project.main,
         &["worktree", "add", "-b", &plan.branch, "--", &path, &plan.base_commit],
@@ -863,7 +865,7 @@ fn ensure_parent_inside(new: &Path, relative: &Path) -> Result<(), String> {
 }
 
 fn carry_one(top: &Path, new: &Path, relative: &Path, cow: bool) -> Result<(), String> {
-    let from = crate::os_fs::canonical(&top.join(relative)).map_err(|_| "it is not there".to_string())?;
+    let from = crate::os_fs::canonical(top.join(relative)).map_err(|_| "it is not there".to_string())?;
     if !crate::os_fs::is_within(&from, top) {
         return Err("it is a link that leaves the project".to_string());
     }
@@ -2508,6 +2510,22 @@ mod tests {
 
     fn plan_with(project: &Project, name: &str, base: Option<&str>) -> Result<Plan, String> {
         plan(project, name, base, &Options::default())
+    }
+
+    /// A folder that the disk names in the long spelling of Windows (`\\?\C:\...`, what the std library answers there to `canonicalize`) is a
+    /// folder like any other: git is given the short spelling that it takes, and the folder that is told is in it too. (The std call is made here
+    /// on purpose: `os_fs::canonical` puts the long spelling in the short one, and the folder is to be given as the disk spells it.) A Unix has no
+    /// such spelling, and the folder is as it is.
+    #[test]
+    fn a_task_in_a_folder_that_the_disk_names_in_the_long_spelling_is_made_and_told_in_the_short_one() {
+        let Some((dir, top)) = repository("long-spelling") else { return };
+        let project = look(&top).unwrap();
+        let given = std::fs::canonicalize(&dir).unwrap().join("tasks");
+        let planned = plan(&project, "long", None, &Options { dir: Some(given), ..Options::default() }).unwrap();
+        let made = create(&planned).unwrap();
+        assert!(made.path.join("web").join("file.txt").is_file(), "git made the folder: {:?}", made.path);
+        assert!(!made.path.to_string_lossy().starts_with(r"\\?\"), "the folder that is told is read by a person and given to programs: {:?}", made.path);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

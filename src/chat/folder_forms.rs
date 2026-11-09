@@ -202,7 +202,7 @@ mod tests {
         std::fs::create_dir_all(path.join("real/proj/src")).unwrap();
         crate::os_fs::symlink(path.join("real"), path.join("link")).unwrap();
         let said = path.join("link/proj");
-        let real = path.join("real/proj").canonicalize().unwrap();
+        let real = crate::os_fs::canonical(&path.join("real/proj")).unwrap();
         let forms = Forms::of_disk("", &[&said]);
         assert_eq!(forms.under(&format!("{}/src/lib.rs", real.display())), "src/lib.rs", "what the system says of the folder");
         assert_eq!(forms.under(&format!("{}/src/lib.rs", said.display())), "src/lib.rs", "what the window said");

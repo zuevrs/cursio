@@ -125,7 +125,7 @@ fn project(name: &str) -> Scratch {
 #[test]
 fn a_path_is_looked_for_in_the_panes_folder_and_then_in_the_project_and_nowhere_else() {
     let scratch = project("paths-resolve");
-    let root = std::fs::canonicalize(scratch.path()).unwrap();
+    let root = crate::os_fs::canonical(scratch.path()).unwrap();
     let (src, deep) = (root.join("src"), root.join("src/deep"));
     let at = |written: &str, folder: &Path| paths::resolve(written, Some(folder), paths::project_of(folder).as_deref());
 
@@ -157,7 +157,7 @@ fn a_path_is_looked_for_in_the_panes_folder_and_then_in_the_project_and_nowhere_
     // No project: only the folder itself, and nothing above it.
     let bare = Scratch::new("paths-bare");
     std::fs::write(bare.create().join("a.txt"), "x\n").unwrap();
-    let bare_root = std::fs::canonicalize(bare.path()).unwrap();
+    let bare_root = crate::os_fs::canonical(bare.path()).unwrap();
     assert_eq!(paths::resolve("a.txt", Some(&bare_root), None), Some(bare_root.join("a.txt")));
     assert_eq!(paths::resolve("../a.txt", Some(&bare_root), None), None);
     assert_eq!(paths::resolve("a.txt", None, None), None, "with no folder there is nowhere to look");
@@ -166,13 +166,13 @@ fn a_path_is_looked_for_in_the_panes_folder_and_then_in_the_project_and_nowhere_
 #[test]
 fn the_project_is_the_nearest_folder_with_a_git_in_it_and_a_folder_in_none_has_no_project() {
     let scratch = project("paths-project");
-    let root = std::fs::canonicalize(scratch.path()).unwrap();
+    let root = crate::os_fs::canonical(scratch.path()).unwrap();
     assert_eq!(paths::project_of(&root.join("src/deep")), Some(root.clone()));
     assert_eq!(paths::project_of(&root), Some(root.clone()));
     // A worktree's `.git` is a file.
     let worktree = Scratch::new("paths-worktree");
     std::fs::write(worktree.create().join(".git"), "gitdir: /elsewhere\n").unwrap();
-    let wt = std::fs::canonicalize(worktree.path()).unwrap();
+    let wt = crate::os_fs::canonical(worktree.path()).unwrap();
     assert_eq!(paths::project_of(&wt), Some(wt.clone()));
 }
 
@@ -193,13 +193,13 @@ fn at(line: i32, column: usize) -> Point {
 #[test]
 fn a_path_on_the_screen_is_a_link_to_its_file_over_the_cells_of_the_path_and_its_line() {
     let scratch = project("paths-screen");
-    let root = std::fs::canonicalize(scratch.path()).unwrap();
+    let root = crate::os_fs::canonical(scratch.path()).unwrap();
     let mut term = terminal(60, 4);
     feed(&mut term, "error in src/main.rs:12:5 here\r\nand nope/missing.rs:3 there\r\n");
     let link = file_at(&term, at(0, 14), &root).expect("on the path");
     let file = link.file.clone().expect("a file");
     assert_eq!((file.path.as_path(), file.line, file.column), (root.join("src/main.rs").as_path(), Some(12), Some(5)));
-    assert_eq!(link.uri, format!("{}:12", root.join("src/main.rs").display()), "where it goes is told before it is followed");
+    assert_eq!(link.uri, format!("{}:12", root.join("src").join("main.rs").display()), "where it goes is told before it is followed");
     assert_eq!((link.span.start, link.span.end), (at(0, 9), at(0, 24)), "the path and its :12:5 are the cells of the link");
     // Under any cell of it, and under none beside it.
     for column in [9, 15, 24] {
@@ -221,7 +221,7 @@ fn a_path_on_the_screen_is_a_link_to_its_file_over_the_cells_of_the_path_and_its
 #[test]
 fn a_path_that_wrapped_is_one_link_from_either_row_and_a_screen_with_nothing_on_it_has_none() {
     let scratch = project("paths-wrap");
-    let root = std::fs::canonicalize(scratch.path()).unwrap();
+    let root = crate::os_fs::canonical(scratch.path()).unwrap();
     let mut term = terminal(8, 4);
     feed(&mut term, "src/deep/inner.rs:2\r\n");
     let first = file_at(&term, at(0, 3), &root).expect("on the first row");
@@ -238,7 +238,7 @@ fn a_path_that_wrapped_is_one_link_from_either_row_and_a_screen_with_nothing_on_
 #[test]
 fn a_line_of_a_million_characters_is_read_once_and_has_no_path_in_it() {
     let scratch = project("paths-long");
-    let root = std::fs::canonicalize(scratch.path()).unwrap();
+    let root = crate::os_fs::canonical(scratch.path()).unwrap();
     let mut term = terminal(200, 10);
     feed(&mut term, &format!("{}\r\n", "x".repeat(50_000)));
     let began = std::time::Instant::now();

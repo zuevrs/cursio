@@ -27,7 +27,7 @@ fn know<'a>(binary: Option<&'a PathBuf>, path: Option<&'a Vec<PathBuf>>, home: &
 
 fn folder(name: &str) -> (Scratch, PathBuf) {
     let scratch = Scratch::new(name);
-    let dir = std::fs::canonicalize(scratch.create()).unwrap();
+    let dir = crate::os_fs::canonical(scratch.create()).unwrap();
     (scratch, dir)
 }
 

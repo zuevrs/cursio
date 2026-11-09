@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 /// A folder of the test's own, spelled as the disk has it (the temp folder of a Mac is behind a link: `/var` is `/private/var`).
 fn place(name: &str) -> PathBuf {
-    std::fs::canonicalize(kit::folder(name)).unwrap()
+    crate::os_fs::canonical(kit::folder(name)).unwrap()
 }
 
 /// The word of a folder in a file's table header or key.

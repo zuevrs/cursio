@@ -94,7 +94,6 @@ fn a_config_saved_as_utf16_is_turned_away_with_the_line_for_each_terminal() {
     }
 }
 
-#[cfg_attr(windows, ignore = "a path made with canonicalize has the verbatim prefix (backslash backslash question mark) on Windows, and the program or the test does not take it for the plain path")]
 #[test]
 fn a_ghostty_theme_saved_as_utf16_says_why_and_brings_no_colours() {
     let home = tests_folder("wide-ghostty-theme");
@@ -109,7 +108,10 @@ fn a_ghostty_theme_saved_as_utf16_says_why_and_brings_no_colours() {
     let skips: Vec<_> = imported.skipped.iter().filter(|skip| skip.what == "theme \"nord\"").collect();
     assert_eq!(skips.len(), 1, "{:?}", imported.skipped);
     assert!(skips[0].why.ends_with("the file is saved as UTF-16, Cursio reads UTF-8"), "{}", skips[0].why);
-    assert!(skips[0].why.contains("themes/nord"), "{}", skips[0].why);
+    // The path as a person of the machine reads it: `/` between the folders on a Unix, `\` on Windows, and there no `\\?\` in front of the drive.
+    let theme = Path::new("themes").join("nord");
+    assert!(skips[0].why.contains(&theme.display().to_string()), "{}", skips[0].why);
+    assert!(!skips[0].why.contains(r"\\?\"), "the line is read by a person: {}", skips[0].why);
     assert!(!skips[0].why.contains("not in a theme folder"), "the file is there, and the line must not say it is not: {}", skips[0].why);
 }
 

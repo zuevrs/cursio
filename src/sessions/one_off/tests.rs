@@ -84,7 +84,7 @@ fn a_session_is_a_one_off_when_it_begins_with_the_mark_and_not_when_it_only_has_
 #[test]
 fn the_throwaway_folder_is_told_by_its_name_and_by_its_place() {
     let temp = std::env::temp_dir();
-    let real = temp.canonicalize().expect("the temporary folder is there");
+    let real = crate::os_fs::canonical(&temp).expect("the temporary folder is there");
     for folder in [temp.join("cursio-write-123-0"), temp.join("cursio-write-4-17"), real.join("cursio-write-123-0"), throwaway_folder(9)] {
         assert!(throwaway(&folder), "{folder:?}");
     }
