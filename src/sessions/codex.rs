@@ -573,22 +573,20 @@ mod tests {
 
     // ---- (a) a first message of two megabytes ----
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_first_message_of_two_megabytes_is_listed_with_the_words_it_begins_with() {
         let fixture = Fixture::new("big");
         let found = earlier(Path::new(PROJECT), &fixture.homes(), 50, fixture.now);
         let big = by_id(&found, "a4");
-        assert_eq!((big.title.as_str(), big.cwd.as_path(), big.named), ("sort the pictures by colour", Path::new("/w/app"), false));
+        assert_eq!((big.title.as_str(), big.cwd.as_path(), big.named), ("sort the pictures by colour", Path::new(PROJECT), false));
         assert!(std::fs::metadata(big.file.as_ref().unwrap()).unwrap().len() > 2_000_000);
     }
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn the_words_of_a_long_message_are_found_in_either_order_of_the_keys_and_before_or_after_the_pictures() {
         let dir = folder("orders");
         let now = SystemTime::now();
-        let meta = |id: &str| header(id, "/w/app", 100);
+        let meta = |id: &str| header(id, PROJECT, 100);
         for (id, shape, words_last, asked) in [
             ("alpha-first", Shape::New, false, "alphabetical keys, words first"),
             ("alpha-last", Shape::New, true, "alphabetical keys, words after the pictures"),
@@ -640,23 +638,21 @@ mod tests {
         assert_eq!(long_asked(cut, br#"","type":"response_item"}"#).as_deref(), Some("fix the roof"));
     }
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_meta_of_more_than_a_line_is_the_first_line_is_kept_to_a_megabyte() {
         let dir = folder("meta");
         let now = SystemTime::now();
-        let path = rollout(&dir, "big-meta", &[header("big-meta", "/w/app", 600_000), fx::said(Shape::New, 1, "user", vec![fx::words(Shape::New, "input_text", "tidy the shelves")])], now);
+        let path = rollout(&dir, "big-meta", &[header("big-meta", PROJECT, 600_000), fx::said(Shape::New, 1, "user", vec![fx::words(Shape::New, "input_text", "tidy the shelves")])], now);
         let head = head_of(&path).unwrap();
-        assert_eq!((head.id.as_deref(), head.cwd.as_deref(), head.asked.as_deref()), (Some("big-meta"), Some(Path::new("/w/app")), Some("tidy the shelves")));
+        assert_eq!((head.id.as_deref(), head.cwd.as_deref(), head.asked.as_deref()), (Some("big-meta"), Some(Path::new(PROJECT)), Some("tidy the shelves")));
         // Over a megabyte it is not a header that is read: it is no session.
-        let path = rollout(&dir, "huge-meta", &[header("huge-meta", "/w/app", MOST_FIRST + 10)], now);
+        let path = rollout(&dir, "huge-meta", &[header("huge-meta", PROJECT, MOST_FIRST + 10)], now);
         assert!(head_of(&path).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     // ---- (b) the folders ----
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_in_a_folder_outside_the_project_is_in_the_all_folders_listing_and_not_in_the_projects() {
         let fixture = Fixture::new("folders");
@@ -680,7 +676,6 @@ mod tests {
 
     // ---- (c) the names ----
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_is_called_by_the_name_in_the_index_then_the_title_in_the_database_then_what_was_asked() {
         let fixture = Fixture::new("names");
@@ -793,7 +788,6 @@ mod tests {
 
     // ---- (d) put away, and gone ----
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_that_is_put_away_or_has_no_file_is_not_listed_unless_the_listing_asks_for_the_first() {
         let fixture = Fixture::new("put-away");
@@ -805,7 +799,7 @@ mod tests {
         // Asked for, the one that is put away is there, and says so: not the threads that have no file, which cannot be gone back to.
         let with = all_codex_archived(&fixture.home, 50, None, fixture.now);
         let put_away = by_id(&with, "x1");
-        assert_eq!((put_away.archived, put_away.title.as_str(), put_away.cwd.as_path()), (true, PUT_AWAY.title(fixture.database), Path::new("/w/app")));
+        assert_eq!((put_away.archived, put_away.title.as_str(), put_away.cwd.as_path()), (true, PUT_AWAY.title(fixture.database), Path::new(PROJECT)));
         assert!(put_away.file.as_ref().is_some_and(|file| file.starts_with(fixture.home.join("archived_sessions"))));
         assert!(!ids(&with).contains(&"g1") && !ids(&with).contains(&"g2"));
         assert_eq!(with.len(), all.len() + 1);
@@ -942,7 +936,6 @@ mod tests {
 
     // ---- going back, and what is told to another computer ----
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn a_session_of_another_folder_is_gone_back_to_in_its_own_folder_and_what_is_typed_names_no_folder() {
         let fixture = Fixture::new("resume");
@@ -950,7 +943,7 @@ mod tests {
         let other = by_id(&all, "o1");
         // The folder is the session's own: it is where the tab goes back to it from (`resume_session` and `resume_found` open the
         // tab there, and the split one is told to `cd` there first), and nothing typed names another.
-        assert_eq!(other.cwd, Path::new("/w/other"));
+        assert_eq!(other.cwd, Path::new(fx::at::OTHER));
         assert_ne!(other.cwd, Path::new(PROJECT));
         assert_eq!(other.product.resume_pane(&other.id, false, true), Some(("codex resume o1".to_string(), "o1".to_string())));
         let (chat, session) = other.product.resume_pane(&other.id, true, true).unwrap();

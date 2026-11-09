@@ -9,8 +9,29 @@ use super::*;
 use std::io::Write;
 use serde_json::json;
 
+/// The folders that the sessions were in, as whole paths of the system that runs the test: the same on a Unix, and under a drive on Windows, where a path with
+/// no drive is no whole path and a session whose folder is not whole is left out of a listing.
+#[cfg(unix)]
+pub mod at {
+    pub const W: &str = "/w";
+    pub const APP: &str = "/w/app";
+    pub const APP_CRATE: &str = "/w/app/crate";
+    pub const OTHER: &str = "/w/other";
+    pub const NEW_CHAT: &str = "/w/new-chat";
+    pub const PROJ: &str = "/w/proj";
+}
+#[cfg(windows)]
+pub mod at {
+    pub const W: &str = r"C:\w";
+    pub const APP: &str = r"C:\w\app";
+    pub const APP_CRATE: &str = r"C:\w\app\crate";
+    pub const OTHER: &str = r"C:\w\other";
+    pub const NEW_CHAT: &str = r"C:\w\new-chat";
+    pub const PROJ: &str = r"C:\w\proj";
+}
+
 /// The project that the sessions are asked for, in most tests.
-pub const PROJECT: &str = "/w/app";
+pub const PROJECT: &str = at::APP;
 
 /// How a session is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,29 +64,29 @@ pub struct Sess {
 /// The eight sessions of `sessions/`: five are in the project (one in a folder inside it), three are not.
 pub const SESSIONS: [Sess; 8] = [
     // The index names it, and the database has a title that is what was asked: the index's is the name.
-    Sess { id: "a1", cwd: Some("/w/app"), asked: "rename the widget", index: Some("Widget rename"), row: Some(("rename the widget", "/w/app")), shape: Shape::New, days_ago: 2 },
+    Sess { id: "a1", cwd: Some(at::APP), asked: "rename the widget", index: Some("Widget rename"), row: Some(("rename the widget", at::APP)), shape: Shape::New, days_ago: 2 },
     // The database has a title, the index has none.
-    Sess { id: "a2", cwd: Some("/w/app/crate"), asked: "why does the kettle whistle", index: None, row: Some(("Kettle whistle", "/w/app/crate")), shape: Shape::New, days_ago: 3 },
+    Sess { id: "a2", cwd: Some(at::APP_CRATE), asked: "why does the kettle whistle", index: None, row: Some(("Kettle whistle", at::APP_CRATE)), shape: Shape::New, days_ago: 3 },
     // The database knows the thread and has no title for it.
-    Sess { id: "a3", cwd: Some("/w/app"), asked: "plant the garden", index: None, row: Some(("", "/w/app")), shape: Shape::New, days_ago: 4 },
+    Sess { id: "a3", cwd: Some(at::APP), asked: "plant the garden", index: None, row: Some(("", at::APP)), shape: Shape::New, days_ago: 4 },
     // What was asked first is a line of 2 MB, and nothing else names it.
-    Sess { id: "a4", cwd: Some("/w/app"), asked: "sort the pictures by colour", index: None, row: Some(("", "/w/app")), shape: Shape::Pictures, days_ago: 5 },
+    Sess { id: "a4", cwd: Some(at::APP), asked: "sort the pictures by colour", index: None, row: Some(("", at::APP)), shape: Shape::Pictures, days_ago: 5 },
     // Written by an older Codex, which kept no database.
-    Sess { id: "a5", cwd: Some("/w/app"), asked: "mend the fence", index: None, row: None, shape: Shape::Old, days_ago: 6 },
+    Sess { id: "a5", cwd: Some(at::APP), asked: "mend the fence", index: None, row: None, shape: Shape::Old, days_ago: 6 },
     // Not in the project.
-    Sess { id: "o1", cwd: Some("/w/other"), asked: "paint the shed", index: None, row: Some(("Shed paint", "/w/other")), shape: Shape::New, days_ago: 7 },
-    Sess { id: "o2", cwd: Some("/w/new-chat"), asked: "bake the bread", index: Some("Bread"), row: Some(("bake the bread", "/w/new-chat")), shape: Shape::New, days_ago: 8 },
+    Sess { id: "o1", cwd: Some(at::OTHER), asked: "paint the shed", index: None, row: Some(("Shed paint", at::OTHER)), shape: Shape::New, days_ago: 7 },
+    Sess { id: "o2", cwd: Some(at::NEW_CHAT), asked: "bake the bread", index: Some("Bread"), row: Some(("bake the bread", at::NEW_CHAT)), shape: Shape::New, days_ago: 8 },
     // The file does not say where it was: the database does.
-    Sess { id: "o3", cwd: None, asked: "what day is it", index: None, row: Some(("what day is it", "/w")), shape: Shape::New, days_ago: 9 },
+    Sess { id: "o3", cwd: None, asked: "what day is it", index: None, row: Some(("what day is it", at::W)), shape: Shape::New, days_ago: 9 },
 ];
 
 /// The session that was put away: it is in `archived_sessions/`, and the database says `archived`.
 pub const PUT_AWAY: Sess = Sess {
     id: "x1",
-    cwd: Some("/w/app"),
+    cwd: Some(at::APP),
     asked: "dig the old beds",
     index: None,
-    row: Some(("Old garden notes", "/w/app")),
+    row: Some(("Old garden notes", at::APP)),
     shape: Shape::New,
     days_ago: 20,
 };
@@ -155,7 +176,7 @@ pub fn said(shape: Shape, ordinal: usize, role: &str, parts: Vec<Value>) -> Stri
 /// The lines of a session: the eight kinds of line of a rollout, in the order and about the sizes they come in.
 pub fn lines(sess: &Sess) -> Vec<String> {
     let shape = sess.shape;
-    let folder = sess.cwd.unwrap_or("/w");
+    let folder = sess.cwd.unwrap_or(at::W);
     let mut meta = serde_json::Map::new();
     meta.insert("id".into(), json!(sess.id));
     meta.insert("session_id".into(), json!(sess.id));
@@ -330,7 +351,7 @@ impl Fixture {
         row(PUT_AWAY.id, &self.home.join("archived_sessions/rollout-2026-09-12T08-00-00-x1.json"), folder, title, true, "Codex Desktop");
         for id in GONE {
             let path = self.home.join(format!("sessions/2026/09/01/rollout-2026-09-01T10-00-00-{id}.jsonl"));
-            row(id, &path, "/w/proj", "made by a test", false, "cursio");
+            row(id, &path, at::PROJ, "made by a test", false, "cursio");
         }
         match std::process::Command::new("sqlite3").arg(self.home.join("state_5.sqlite")).arg(sql).output() {
             Ok(done) => done.status.success(),

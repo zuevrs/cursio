@@ -2374,21 +2374,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn the_sessions_of_codex_are_the_ones_of_the_project_that_are_not_being_written_to() {
+        // The folders are whole paths of the system that runs the test, and are written into the JSON as it writes a path.
+        use crate::testkit::{in_json, whole};
         let dir = folder("codex");
         let now = SystemTime::now();
-        let root = Path::new("/w/app");
+        let (app, app_crate, other) = (whole("/w/app"), whole("/w/app/crate"), whole("/w/other"));
+        let root = Path::new(&app);
         let homes = homes_in(&dir);
         let days = homes.codex.join("sessions");
         let meta = |id: &str, cwd: &str| {
-            format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{cwd}","base_instructions":"{}"}}}}"#, "x".repeat(40_000))
+            format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"{}","base_instructions":"{}"}}}}"#, in_json(Path::new(cwd)), "x".repeat(40_000))
         };
         let said = |text: &str| format!(r#"{{"type":"event_msg","payload":{{"type":"user_message","message":"{text}"}}}}"#);
         write(
             &days.join("2026/09/20/rollout-2026-09-20T10-00-00-aaaa.jsonl"),
-            &[&meta("aaaa", "/w/app"), r#"{"type":"turn_context","payload":{}}"#, &said("add the settings page")],
+            &[&meta("aaaa", &app), r#"{"type":"turn_context","payload":{}}"#, &said("add the settings page")],
             5 * 86_400,
             now,
         );
@@ -2396,7 +2398,7 @@ mod tests {
         write(
             &days.join("2026/09/24/rollout-2026-09-24T10-00-00-bbbb.jsonl"),
             &[
-                &meta("bbbb", "/w/app/crate"),
+                &meta("bbbb", &app_crate),
                 r##"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for /w/app"}]}}"##,
                 r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>x</environment_context>"}]}}"#,
                 r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}}"#,
@@ -2406,17 +2408,17 @@ mod tests {
             now,
         );
         // Another project's, one that asked nothing yet, and one that is being written to.
-        write(&days.join("2026/09/24/rollout-2026-09-24T11-00-00-cccc.jsonl"), &[&meta("cccc", "/w/other"), &said("elsewhere")], 3000, now);
-        write(&days.join("2026/09/24/rollout-2026-09-24T12-00-00-dddd.jsonl"), &[&meta("dddd", "/w/app")], 2000, now);
-        write(&days.join("2026/09/25/rollout-2026-09-25T09-00-00-eeee.jsonl"), &[&meta("eeee", "/w/app"), &said("going on")], 5, now);
+        write(&days.join("2026/09/24/rollout-2026-09-24T11-00-00-cccc.jsonl"), &[&meta("cccc", &other), &said("elsewhere")], 3000, now);
+        write(&days.join("2026/09/24/rollout-2026-09-24T12-00-00-dddd.jsonl"), &[&meta("dddd", &app)], 2000, now);
+        write(&days.join("2026/09/25/rollout-2026-09-25T09-00-00-eeee.jsonl"), &[&meta("eeee", &app), &said("going on")], 5, now);
         // A file that is not a session, and one that begins with something else.
-        write(&days.join("2026/09/25/notes.jsonl"), &[&meta("ffff", "/w/app"), &said("not a rollout")], 100, now);
+        write(&days.join("2026/09/25/notes.jsonl"), &[&meta("ffff", &app), &said("not a rollout")], 100, now);
         write(&days.join("2026/09/25/rollout-2026-09-25T10-00-00-gggg.jsonl"), &[r#"{"type":"other"}"#, &said("no meta")], 100, now);
 
         let found = earlier(root, &homes, 20, now);
         let told: Vec<(&str, &str)> = found.iter().map(|past| (past.id.as_str(), past.title.as_str())).collect();
         assert_eq!(told, [("bbbb", "why is the build slow"), ("aaaa", "add the settings page")]);
-        assert_eq!(found[0].cwd, Path::new("/w/app/crate"));
+        assert_eq!(found[0].cwd, Path::new(&app_crate));
         assert!(found.iter().all(|past| past.product == Product::Codex));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2810,23 +2812,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn all_the_agents_are_listed_together_by_when_they_were_last_at_work() {
+        // The folder is a whole path of the system that runs the test, and is written into the JSON as it writes a path.
+        use crate::testkit::{in_json, whole};
         let dir = folder("both");
         let now = SystemTime::now();
-        let root = Path::new("/w/app");
+        let app = whole("/w/app");
+        let (root, cwd) = (Path::new(&app), in_json(Path::new(&app)));
         let homes = homes_in(&dir);
         write(
             &homes.claude.join("projects").join(claude_folder(root)).join("c1.jsonl"),
-            &[r#"{"type":"user","cwd":"/w/app","message":{"content":"from claude"}}"#],
+            &[&format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"content":"from claude"}}}}"#)],
             9000,
             now,
         );
         write(
             &homes.codex.join("sessions/2026/09/25/rollout-2026-09-25T09-00-00-x1.jsonl"),
             &[
-                r#"{"type":"session_meta","payload":{"id":"x1","cwd":"/w/app"}}"#,
+                &format!(r#"{{"type":"session_meta","payload":{{"id":"x1","cwd":"{cwd}"}}}}"#),
                 r#"{"type":"event_msg","payload":{"type":"user_message","message":"from codex"}}"#,
             ],
             100_000,
@@ -2835,7 +2839,7 @@ mod tests {
         write(
             &homes.codex.join("sessions/2026/09/26/rollout-2026-09-26T09-00-00-x2.jsonl"),
             &[
-                r#"{"type":"session_meta","payload":{"id":"x2","cwd":"/w/app"}}"#,
+                &format!(r#"{{"type":"session_meta","payload":{{"id":"x2","cwd":"{cwd}"}}}}"#),
                 r#"{"type":"event_msg","payload":{"type":"user_message","message":"newer, from codex"}}"#,
             ],
             100,
@@ -2845,14 +2849,14 @@ mod tests {
             &homes.omp.join("sessions").join(omp_folder(root)).join("2026-09-26T10-00-00-000Z_o1.jsonl"),
             &[
                 r#"{"type":"title","v":1,"title":"from omp","source":"auto","updatedAt":"x","pad":""}"#,
-                r#"{"type":"session","version":3,"id":"o1","timestamp":"x","cwd":"/w/app"}"#,
+                &format!(r#"{{"type":"session","version":3,"id":"o1","timestamp":"x","cwd":"{cwd}"}}"#),
             ],
             5000,
             now,
         );
         write(
             &homes.pi.join("sessions").join(omp_folder(root)).join("2026-09-26T11-00-00-000Z_p1.jsonl"),
-            &[&pi_header("p1", "/w/app"), &pi_asked("from pi")],
+            &[&pi_header("p1", &cwd), &pi_asked("from pi")],
             7000,
             now,
         );
@@ -3804,7 +3808,6 @@ mod tests {
         assert_eq!(Product::Omp.preserve_native_args(&["omp", "--mode", "json"]), ["--mode", "json"]);
     }
 
-    #[cfg_attr(windows, ignore = "the folder of the session is written /w/app, which is not a whole path on Windows (no drive), so the listing leaves the session out")]
     #[test]
     fn earlier_includes_live_and_archived_copies_of_a_project() {
         // The folders of a copy are told as the disk spells them (what an agent's own cwd is), and a temp folder on a Mac is under a link.
@@ -3822,9 +3825,10 @@ mod tests {
         std::fs::write(repo.join(".git/worktrees/feat-a/HEAD"), "ref: refs/heads/feat-a\n").unwrap();
 
         let archived_copy = dir.join("app-worktrees/old-task");
-        let main_line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"in main"}}}}"#, repo.display());
-        let live_line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"in live copy"}}}}"#, live_copy.display());
-        let arch_line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"in archived copy"}}}}"#, archived_copy.display());
+        // (A path is written into a JSON string as JSON writes one: a backslash of Windows twice.)
+        let main_line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"in main"}}}}"#, crate::testkit::in_json(&repo));
+        let live_line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"in live copy"}}}}"#, crate::testkit::in_json(&live_copy));
+        let arch_line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"in archived copy"}}}}"#, crate::testkit::in_json(&archived_copy));
 
         write(
             &homes.claude.join("projects").join(claude_folder(&repo)).join("c-main.jsonl"),
