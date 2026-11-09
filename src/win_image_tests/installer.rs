@@ -20,7 +20,7 @@ fn the_installer_is_ascii_text_that_asks_for_what_it_needs_and_stops_without_it(
     if let Some((at, ch)) = text.char_indices().find(|(_, ch)| !ch.is_ascii()) {
         panic!("{SCRIPT} has {ch:?} at byte {at}: the script is ASCII only");
     }
-    for name in ["Setup", "Files", "Icons", "Tasks", "Run", "Code"] {
+    for name in ["Setup", "Files", "Icons", "Registry", "Tasks", "Run", "Code"] {
         section(&text, name);
     }
     // The compiler is told the version and where package.ps1 put the tree, and stops with a sentence when it is not.
@@ -40,8 +40,12 @@ fn the_installer_is_for_one_person_and_puts_the_builds_where_win_install_keeps_t
     for outside in ["{autopf}", "{commonpf", "{pf}", "{commonappdata}", "{commonprograms}", "{sys}", "{win}", "{cf}"] {
         assert!(!text.contains(outside), "{SCRIPT} names {outside}, a place outside the profile of one person");
     }
-    // What is written to the registry is the person's own and only the PATH; the machine's registry is only read (Git for Windows says where it is there).
-    assert!(!text.contains("[Registry]"), "the PATH is edited by the code, so that its removal is the code's too");
+    // What is written to the registry is the person's own: the PATH, which the code edits so that its removal is the code's too, and the two verbs of the folder
+    // menu, which the `[Registry]` section writes and the uninstaller takes away (a test of its own holds them). The machine's registry is only read (Git for Windows
+    // says where it is there).
+    for line in text.lines().filter(|line| line.trim_start().starts_with("Root:")) {
+        assert!(line.trim_start().starts_with("Root: HKCU;"), "a setup of one person writes the registry of that person: {line}");
+    }
     for line in text.lines().filter(|line| line.contains("RegWrite")) {
         assert!(line.contains("HKEY_CURRENT_USER, 'Environment', 'Path'"), "{line}");
     }
@@ -133,4 +137,195 @@ fn the_installer_is_named_after_the_zip_and_needs_a_windows_that_has_the_pseudo_
     // Windows 10 version 1809 (build 17763) is the first that has the pseudo-console of a pane, and the doctor says the same of it.
     assert!(text.contains("MinVersion=10.0.17763"));
     assert!(read("src/doctor/windows.rs").contains("Windows 10 version 1809"), "the doctor and the installer name the same floor");
+}
+
+/// The parameters of a line of the script as Inno Setup reads them (`Name: "value"; Name: value`): a quoted value may hold a semicolon, and a quote inside one is written twice.
+fn params(line: &str) -> Vec<(String, String)> {
+    let mut chars = line.trim().chars().peekable();
+    let mut found = Vec::new();
+    while chars.peek().is_some() {
+        let name: String = std::iter::from_fn(|| chars.next_if(|&ch| ch != ':')).collect();
+        chars.next();
+        while chars.next_if_eq(&' ').is_some() {}
+        let mut value = String::new();
+        if chars.next_if_eq(&'"').is_some() {
+            while let Some(ch) = chars.next() {
+                if ch != '"' {
+                    value.push(ch);
+                } else if chars.next_if_eq(&'"').is_some() {
+                    value.push('"');
+                } else {
+                    break;
+                }
+            }
+            while chars.next_if(|&ch| ch != ';').is_some() {}
+            chars.next();
+        } else {
+            while let Some(ch) = chars.next() {
+                if ch == ';' {
+                    break;
+                }
+                value.push(ch);
+            }
+        }
+        while chars.next_if_eq(&' ').is_some() {}
+        found.push((name.trim().to_string(), value.trim().to_string()));
+    }
+    found
+}
+
+fn param<'a>(line: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    line.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+}
+
+/// The line of the registry section that writes the value `name` of the key `subkey`.
+fn value_of<'a>(lines: &'a [Vec<(String, String)>], subkey: &str, name: &str) -> &'a [(String, String)] {
+    lines
+        .iter()
+        .find(|line| param(line, "Subkey") == Some(subkey) && param(line, "ValueName") == Some(name))
+        .unwrap_or_else(|| panic!("{SCRIPT} has no value `{name}` under {subkey}"))
+}
+
+/// A command line split into the words that Windows hands a program (`CommandLineToArgvW`, which the standard library's `args` follows): a quote holds spaces in a word,
+/// and backslashes right before a quote are half of themselves and, when they are odd in number, make the quote a plain one.
+fn words_of(line: &str) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let (mut words, mut word, mut quoted, mut begun, mut at) = (Vec::new(), String::new(), false, false, 0);
+    while at < chars.len() {
+        match chars[at] {
+            '\\' => {
+                let mut slashes = 0;
+                while at < chars.len() && chars[at] == '\\' {
+                    slashes += 1;
+                    at += 1;
+                }
+                begun = true;
+                if at < chars.len() && chars[at] == '"' {
+                    word.push_str(&"\\".repeat(slashes / 2));
+                    if slashes % 2 == 1 {
+                        word.push('"');
+                        at += 1;
+                    }
+                } else {
+                    word.push_str(&"\\".repeat(slashes));
+                }
+                continue;
+            }
+            '"' => {
+                quoted = !quoted;
+                begun = true;
+            }
+            ' ' | '\t' if !quoted => {
+                if begun {
+                    words.push(std::mem::take(&mut word));
+                    begun = false;
+                }
+            }
+            ch => {
+                word.push(ch);
+                begun = true;
+            }
+        }
+        at += 1;
+    }
+    if begun {
+        words.push(word);
+    }
+    words
+}
+
+#[test]
+fn the_words_of_a_command_line_are_split_as_windows_splits_them() {
+    assert_eq!(words_of(r#""C:\a b\x.exe" "C:\My Project\.""#), [r"C:\a b\x.exe", r"C:\My Project\."]);
+    assert_eq!(words_of(r#""C:\a b\x.exe" "D:\\.""#), [r"C:\a b\x.exe", r"D:\\."]);
+    // A backslash that ends a quoted word escapes the quote after it, which is why a drive's root cannot be handed over as it is.
+    assert_eq!(words_of(r#""x.exe" "D:\""#), ["x.exe", "D:\""]);
+    assert_eq!(words_of(r#"x.exe  one   "two  words""#), ["x.exe", "one", "two  words"]);
+}
+
+#[test]
+fn the_parameters_of_a_line_of_the_script_are_read_with_their_quotes() {
+    let line = r#"Root: HKCU; Subkey: "Software\Classes\X"; ValueName: ""; ValueData: """{app}\a.exe"" ""%1\."""; Flags: uninsdeletekey"#;
+    let found = params(line);
+    assert_eq!(param(&found, "Root"), Some("HKCU"));
+    assert_eq!(param(&found, "Subkey"), Some(r"Software\Classes\X"));
+    assert_eq!(param(&found, "ValueName"), Some(""));
+    assert_eq!(param(&found, "ValueData"), Some(r#""{app}\a.exe" "%1\.""#));
+    assert_eq!(param(&found, "Flags"), Some("uninsdeletekey"));
+}
+
+/// What the program calls itself to Windows is what the Start entry is told to be called: the same id, so that the button of the window in the taskbar is the one of the
+/// entry that it was pinned from, and Windows lists one Cursio and not two.
+#[test]
+fn the_start_entry_carries_the_id_that_the_program_gives_its_own_process() {
+    let text = unix(&read(SCRIPT));
+    let identity = read("src/os_identity.rs");
+    let id = identity
+        .lines()
+        .find_map(|line| line.strip_prefix("const APP_USER_MODEL_ID: &str = \"")?.strip_suffix("\";"))
+        .expect("src/os_identity.rs names the id of the process in a constant");
+    let entries: Vec<String> = section(&text, "Icons").into_iter().filter(|line| line.contains("{autoprograms}\\Cursio")).collect();
+    assert_eq!(entries.len(), 1, "one entry of the Start menu: {entries:?}");
+    assert_eq!(param(&params(&entries[0]), "AppUserModelID"), Some(id), "the entry of the Start menu does not carry the id `{id}` of the process: {}", entries[0]);
+}
+
+/// The folder menu of Explorer: `Open in Cursio` on a folder and on the background of one that is open (where nothing is selected), the words of the Mac's service
+/// of the same name, for this person only, and gone with the uninstaller.
+#[test]
+fn the_folder_menu_has_open_in_cursio_on_a_folder_and_on_its_background_and_the_uninstaller_takes_it_away() {
+    const APP: &str = r"C:\Users\Some One\AppData\Local\Programs\Cursio";
+    // A folder with a space in it, a short one, and the root of a drive, which is the one folder that Explorer names with a backslash at its end.
+    const FOLDERS: [&str; 3] = [r"C:\Users\Some One\My Project", r"C:\a\b", r"D:\"];
+    let text = unix(&read(SCRIPT));
+    let lines: Vec<Vec<(String, String)>> = section(&text, "Registry").iter().map(|line| line.trim()).filter(|line| !line.is_empty() && !line.starts_with(';')).map(params).collect();
+    assert_eq!(lines.len(), 6, "two verbs of three values each: {lines:?}");
+    for line in &lines {
+        assert_eq!(param(line, "Root"), Some("HKCU"), "the registry of the person, never the machine's: {line:?}");
+        assert_eq!(param(line, "ValueType"), Some("string"), "{line:?}");
+    }
+    for (place, selected) in [("Directory\\shell", "%1"), ("Directory\\Background\\shell", "%V")] {
+        let key = format!("Software\\Classes\\{place}\\Cursio");
+        let value = |subkey: &str, name: &str| value_of(&lines, subkey, name);
+        let label = value(&key, "");
+        assert_eq!(param(label, "ValueData"), Some("Open in Cursio"), "{key}");
+        assert!(read("bundle.sh").contains("Open in Cursio"), "the Mac's service of the same name is not there to have the same words");
+        // The whole key goes with the uninstaller, the command under it too.
+        assert!(param(label, "Flags").is_some_and(|flags| flags.split_whitespace().any(|flag| flag == "uninsdeletekey")), "{key} is not taken away by the uninstaller: {label:?}");
+        // The icon is the one of the launcher, whose path is the same for every build, so that an update does not leave the menu with an icon that is gone.
+        assert_eq!(param(value(&key, "Icon"), "ValueData"), Some(format!("\"{{app}}\\{STUB}\"").as_str()), "{key}");
+        let command = param(value(&format!("{key}\\command"), ""), "ValueData").unwrap_or_else(|| panic!("{key} has no command"));
+        for folder in FOLDERS {
+            let words = words_of(&command.replace("{app}", APP).replace(selected, folder));
+            // The launcher and the folder as ONE word, which is what `cursio PATH` takes. The dot ends the word with something that is not a backslash (a root
+            // would escape the quote), and the program works `.` out of the path as `cursio .` does.
+            assert_eq!(words, [format!("{APP}\\{STUB}"), format!("{folder}\\.")], "{key}: {command}");
+        }
+        let here = env!("CARGO_MANIFEST_DIR");
+        let word = command.replace("{app}", APP).replace(selected, here);
+        let given = words_of(&word).pop().expect("the folder");
+        assert!(!given.starts_with('-'), "the word would be read as an option: {given}");
+        #[cfg(windows)]
+        assert!(crate::control::is_path_word(&given), "`cursio {given}` is not taken as a path to open");
+    }
+    // What the README of the folder says the verb does when no window is open is what the code does: only a Mac starts the window for a folder, so on Windows the verb
+    // goes to a window that is open. The day that changes, this fails and names the sentence to mend.
+    let open = unix(&read("src/control/open.rs"));
+    assert!(
+        open.contains("#[cfg(not(target_os = \"macos\"))]\nfn open_app(app: &Path) -> Result<(), String> {\n    Err("),
+        "Windows starts the window for a folder now: the README of release/windows says that the verb does nothing then"
+    );
+    assert!(unix(&read("release/windows/README.md")).contains("with no window open it does nothing yet"));
+}
+
+/// The zip has no shortcut, and says so, with where the one that has them is: a person who unpacks it looks for an entry in the Start menu and for the verb in Explorer.
+#[test]
+fn the_zip_makes_no_shortcut_and_its_read_me_says_so_and_where_the_setup_program_is() {
+    let package = read("release/windows/package.ps1");
+    for made in [".lnk", "CreateShortcut", "WScript.Shell", "HKCU:", "New-ItemProperty", "reg add"] {
+        assert!(!package.contains(made), "package.ps1 has `{made}`: the zip makes no shortcut and writes no registry, so its read-me says so");
+    }
+    let note = unix(&read("release/windows/Read me first.txt"));
+    for said in ["makes no shortcut", "Start menu", "Open in Cursio", "setup program", "-setup.exe", STUB, "cursio.cmd"] {
+        assert!(note.contains(said), "the read-me of the zip does not say `{said}` of the shortcut that the zip does not make");
+    }
 }

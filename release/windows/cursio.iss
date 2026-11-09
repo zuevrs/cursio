@@ -8,6 +8,11 @@
 ; The entry of the Start menu and the start after the setup run cursio-launch.exe, which is of the window subsystem (Windows makes no console
 ; for it): it starts the program of the build that `current` names, and ends. cursio.cmd stays for a terminal, where the words are typed.
 ;
+; The entry of the Start menu carries the id that the window gives itself (AppUserModelID, the text of src\os_identity.rs), so that the button
+; of the window in the taskbar and the entry that it was pinned from are one Cursio and not two. The menu of a folder in Explorer gets
+; "Open in Cursio", on a folder and on the background of one that is open, for this person only: it runs cursio-launch.exe with the folder as its
+; one word, as `cursio PATH` is typed, and the uninstaller takes both keys away.
+;
 ; Make it, after package.ps1 (nothing in the repository runs this; ISCC.exe is not on every computer):
 ;
 ;   ISCC.exe /DVersion=0.1.0-alpha.2 /DSource=C:\cp\out\0.1.0-alpha.2\stage /DOutput=C:\cp\out\0.1.0-alpha.2 release\windows\cursio.iss
@@ -76,7 +81,19 @@ Source: "{#Source}\cursio-launch.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\current"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio-launch.exe"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\{#Version}\cursio.exe"
+Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio-launch.exe"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\{#Version}\cursio.exe"; AppUserModelID: "dev.cursio.terminal"
+
+[Registry]
+; The words of the folder menu are the ones of the Mac's service of the same name. The icon is the launcher's, whose path is the same for every build, so that an update
+; does not leave the menu with an icon that is gone. The folder is the one word of the command, as `cursio PATH` takes it. The dot at its end is there because Explorer
+; names the root of a drive with a backslash at its end, which a command line reads as the escape of the quote after it; the program works `.` out of the path, as it does
+; for `cursio .`. uninsdeletekey takes the whole key away with the uninstaller, the command under it too.
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio"; ValueType: string; ValueName: ""; ValueData: "Open in Cursio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\cursio-launch.exe"""
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%1\."""
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio"; ValueType: string; ValueName: ""; ValueData: "Open in Cursio"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\cursio-launch.exe"""
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%V\."""
 
 [Run]
 Filename: "{app}\cursio-launch.exe"; Description: "Start Cursio"; WorkingDir: "{%USERPROFILE}"; Flags: nowait postinstall skipifsilent

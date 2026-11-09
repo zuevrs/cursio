@@ -13,6 +13,10 @@ To start it, double-click cursio-launch.exe. In a terminal, type cursio.cmd, or 
 cursio-launch.exe starts the version that the file current names. The program itself is in the folder that is named like the version:
 that folder holds cursio.exe.
 
+This zip makes no shortcut: no entry in the Start menu (the one that you can pin to the taskbar) and no "Open in Cursio" in the folder
+menu of Explorer. The setup program (cursio-VERSION-windows-x64-setup.exe, on the page where you found this zip) makes both. From the zip you
+start Cursio with cursio-launch.exe, as above, or with cursio.cmd in a terminal.
+
 Cursio needs Git for Windows for its Worktrees and its Changes. Get it at https://git-scm.com/download/win and install it with
 its default choices. It does not need anything else installed (no Visual C++ redistributable, no WebView2).
 

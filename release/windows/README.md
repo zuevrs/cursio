@@ -22,7 +22,7 @@ people who write code are in [../../docs/WINDOWS.md](../../docs/WINDOWS.md).
 | `cursio.cmd` | The launcher in the zip, for a terminal: it runs the build that the file `current` names, in place when it is given words, and by starting `cursio-launch.exe` when it is given none, as "The launcher and the console" says. `win_install::launcher_text` writes the same text, and a test holds the two together |
 | `cursio_launch.rs` | The second program of the package, `cursio-launch.exe`, which a double-click starts: a program of the window subsystem that starts the build that `current` names and ends, so that Windows shows no console of ours (see "The launcher and the console"). It is built by `Cargo.toml`, put in the zip by `package.ps1` and installed by `cursio.iss` |
 | `Read me first.txt` | The short text in the zip: the SmartScreen steps, how to start, what Cursio needs |
-| `cursio.iss` | The Inno Setup script of the installer (one person, no administrator), made from the tree that `package.ps1` leaves in `stage\` |
+| `cursio.iss` | The Inno Setup script of the installer (one person, no administrator), made from the tree that `package.ps1` leaves in `stage\`: the Start entry with the id of the window, and `Open in Cursio` in the folder menu of Explorer |
 
 The workflow is `.github/workflows/windows.yml`. The tables of places that build and are still wrong are in `src/win_rules/tests.rs` (its module is `src/win_rules.rs`).
 
@@ -124,7 +124,7 @@ Nothing in `.github/workflows` makes or uploads a Windows file. `release.yml` is
 
 ### The installer
 
-`cursio.iss` is the script of an Inno Setup installer for one person. It installs into `%LOCALAPPDATA%\Programs\Cursio`, asks for no administrator, adds an entry to the Start menu (it and the start after the setup run `cursio-launch.exe`) and (if it is left ticked) the folder to the person's PATH, keeps what was current as `previous`, and has an uninstaller that takes both away. It is made from the stage folder, with Inno Setup 6.3 or newer:
+`cursio.iss` is the script of an Inno Setup installer for one person. It installs into `%LOCALAPPDATA%\Programs\Cursio`, asks for no administrator, adds an entry to the Start menu (it and the start after the setup run `cursio-launch.exe`; the entry carries `AppUserModelID`, the id that the window gives itself in `src/os_identity.rs`, so that the taskbar shows one Cursio and not two), adds `Open in Cursio` to the menu of a folder and to the menu of the background of a folder that is open in Explorer (`HKCU\Software\Classes\Directory\shell\Cursio` and `HKCU\Software\Classes\Directory\Background\shell\Cursio`: the command is `cursio-launch.exe` and the folder as its one word, which `cursio PATH` takes), and (if it is left ticked) the folder to the person's PATH, keeps what was current as `previous`, and has an uninstaller that takes the entry, the two keys and the folder on the PATH away. The verb opens the folder in a window that is already open (`cursio open`); with no window open it does nothing yet, since starting the window for a folder is only done on a Mac (`start_cursio` in `src/control/open.rs`). The zip makes no shortcut and no key, and its read-me says so. It is made from the stage folder, with Inno Setup 6.3 or newer:
 
 ```
 ISCC.exe /DVersion=0.1.0-alpha.2 /DSource=C:\cp\out\0.1.0-alpha.2\stage /DOutput=C:\cp\out\0.1.0-alpha.2 release\windows\cursio.iss
