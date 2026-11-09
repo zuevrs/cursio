@@ -143,3 +143,22 @@ fn when_every_session_of_the_project_has_no_title_the_row_is_all_the_list_has_an
     assert!(drawn(cx, handle, "session-hidden").is_empty(), "nothing is archived");
     assert_eq!(stops(cx, &view), [Tail::Untitled]);
 }
+
+/// `design26_sessions_door` s3: no place calls a session by a piece of its id. The places are the title (`title_said`), the way back (`past`), the arranging (`Item::of`) and the
+/// report of every row that the scripts read (`sessions earlier:`).
+#[gpui_kit::test]
+fn no_place_calls_a_session_by_a_piece_of_its_id(cx: &mut TestAppContext) {
+    let id = "1f2e3d4c-aaaa-bbbb-cccc-0123456789ab";
+    let said = asked::Said { agent: "Sample".into(), id: id.into(), cwd: ROOT.into(), title: None, at: Some(asked::unix_now() - 60) };
+    assert_eq!(said.title_said(), "Sample");
+    assert_eq!(said.past(sessions::Product::Cursor).title, sessions::Product::Cursor.name());
+    let item = Item::of(&Seen::Said(said.clone()));
+    assert_eq!((item.title.as_str(), item.untitled), ("Sample", true));
+    let titled = Item::of(&Seen::Said(asked::Said { title: Some("Tidy the sources".into()), ..said }));
+    assert_eq!((titled.title.as_str(), titled.untitled), ("Tidy the sources", false));
+
+    let (_guard, _handle, view) = panel_with(cx, 1, answer(2, true), vec![sample()]);
+    let report = dumped(cx, &view);
+    assert_eq!(report.matches("[Sample] Sample").count(), 2, "the two with no title are called by their agent: {report}");
+    assert!(!report.contains("[Sample] Session ") && !report.contains("1f2e3d4c"), "no row is named by its id: {report}");
+}
