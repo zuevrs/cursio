@@ -116,7 +116,7 @@ const RENAME: Table = Table {
 
 const MAC_KEYS: Table = Table {
     what: "a string with a Mac's key glyphs in it (\u{2318} \u{2325} \u{21e7} \u{2303}) that a person wrote by hand",
-    why: "a Windows window has no such keys, and says Ctrl+Shift+T where a Mac says \u{21e7}\u{2318}T; ask the key map for the keys of the command (`keymap::live::keys_or`, or `tip_keys` for a tooltip), which says the Mac's words as they were on a Mac and what the window binds on a PC, and for a place that is a Mac's alone say so in the row",
+    why: "a Windows window has no such keys, and says Ctrl+Shift+T where a Mac says \u{21e7}\u{2318}T; ask the key map for the keys of the command (`keymap::live::keys_or`, or `tip_keys` for a tooltip, or `chord_or` for a key that is no command of the table), which says the Mac's words as they were on a Mac and what the window binds on a PC, and for a place that is a Mac's alone say so in the row",
     places: mac_key_glyphs,
     rows: &[
         ("src/chat_ui/agent_list.rs", 2, "`TERMINAL_KEYS` says the Mac's keys of New Terminal in the list of agents, and a line tells the person to hold Option for a new tab"),
@@ -131,7 +131,7 @@ const MAC_KEYS: Table = Table {
         ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone, and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
         ("src/keymap/edit.rs", 3, "the refusal of a plain key on the Keyboard page tells the person to hold the Mac's Command, Control or Option"),
         ("src/keymap/taps.rs", 4, "`Tap::glyph` is how a Mac draws a modifier that is tapped twice to set a key"),
-        ("src/palette.rs", 6, "the foot of the palette (`keys`, `WITH_COMMAND`, copy and delete) and the Mac side of the tab rows say the Mac's Command, Option and Shift with Return, which the key handler of the list reads as the Windows key"),
+        ("src/palette.rs", 1, "the Mac side of the tab rows says the Mac's Command and the number of the tab; the foot and the keys of the list ask `palette::command_key`, which asks the key map"),
         ("src/quick_entry.rs", 1, "Quick Entry is a Mac's alone, and its refusal tells the person to answer in the Thread with the Mac's Command and Return"),
         ("src/quick_entry_ui.rs", 1, "Quick Entry is a Mac's alone, and its foot says the Mac's Command and Return"),
         ("src/settings_ui.rs", 2, "the search copy of the Menu bar icon row and of the typeahead row say the Mac's Option"),
@@ -175,11 +175,16 @@ fn in_a_string(code: &str, at: usize) -> bool {
     code.as_bytes().iter().take(at).filter(|&&byte| byte == b'"').count() % 2 == 1
 }
 
-/// Whether the text at byte `at` of a line is the Mac's words given to a call that asks the key map (`keys_or("find", "\u{2318}F")`): the call is the place that asks, and the
+/// Whether the text at byte `at` of a line is the Mac's words given to a call that asks the key map (`keys_or("find", "\u{2318}F")`, `chord_or("\u{2318}\u{21b5}", "ctrl-enter")`): the call is the place that asks, and the
 /// glyphs are what it says on a Mac.
 fn asked_of_the_key_map(line: &str, at: usize) -> bool {
+    given_to_a_call(line, at, &["keys_or(", "tip_keys(", "chord_or("])
+}
+
+/// Whether the text at byte `at` of a line is inside the parentheses of one of `calls` (`name(`) that are still open there: the call is the place that asks, and it is on the one line.
+fn given_to_a_call(line: &str, at: usize, calls: &[&str]) -> bool {
     let before = &line[..at];
-    ["keys_or(", "tip_keys("].iter().any(|call| before.rfind(call).is_some_and(|open| !before[open..].contains(')')))
+    calls.iter().any(|call| before.rfind(call).is_some_and(|open| !before[open..].contains(')')))
 }
 
 /// How many runs of a Mac's modifier glyphs a line has inside a string, the glyphs of one key being one run (`\u{21e7}\u{2318}W`), and not the Mac's words of a call that asks the
@@ -1084,7 +1089,7 @@ fn a_rename_of_the_standard_library_is_a_place_and_the_same_words_in_a_comment_o
 }
 
 #[test]
-fn a_string_with_a_macs_key_glyphs_is_a_place_and_the_words_given_to_keys_or_a_comment_and_a_character_are_not() {
+fn a_string_with_a_macs_key_glyphs_is_a_place_and_the_words_given_to_a_call_that_asks_the_key_map_a_comment_and_a_character_are_not() {
     let text = concat!(
         "fn f() {\n",
         "    let a = \"Close \\u{21e7}\\u{2318}W\";\n",
@@ -1093,6 +1098,7 @@ fn a_string_with_a_macs_key_glyphs_is_a_place_and_the_words_given_to_keys_or_a_c
         "    // \"\\u{2318}T\" in a comment\n",
         "    let d = '\\u{2318}';\n",
         "    let e = tip_keys(\"x\", \"\\u{21e7}\\u{2318}P\"); let f = \"\\u{2303}\\u{2318}P\";\n",
+        "    let h = chord_or(\"\\u{2318}\\u{21b5}\", \"ctrl-enter\");\n",
         "    let g = \"\\u{2192} takes it\";\n",
         "}\n",
     );
@@ -1120,4 +1126,26 @@ fn every_command_that_a_place_asks_the_key_map_for_is_a_row_of_the_key_table() {
         }
     }
     assert!(unknown.is_empty(), "a call that asks the key map for a command it does not have gets no keys:\n{}", unknown.join("\n"));
+}
+
+/// A place that gives `chord_or` the chord of a PC writes it as the key map writes a chord: one that the key map cannot read would leave a Mac's glyphs in a Windows window.
+#[cfg(feature = "gui")]
+#[test]
+fn every_chord_that_a_place_gives_chord_or_is_one_the_key_map_can_read() {
+    let mut unread = Vec::new();
+    for source in program_sources(root()) {
+        for (at, (line, code)) in source.text.lines().zip(source.code.lines()).enumerate() {
+            if source.kept.get(at) != Some(&true) {
+                continue;
+            }
+            for (found, _) in line.match_indices("chord_or(") {
+                // The words are the second string of the call: `chord_or("<the Mac's>", "<the chord>")`.
+                let Some(chord) = line[found..].split('"').nth(3) else { continue };
+                if code.as_bytes().get(found) == line.as_bytes().get(found) && crate::keymap::chord::Chord::parse(chord).is_none() {
+                    unread.push(format!("{}:{}: `{chord}` is no chord that the key map can read (src/keymap/chord.rs)", source.name, at + 1));
+                }
+            }
+        }
+    }
+    assert!(unread.is_empty(), "a chord that the key map cannot read is left as the Mac's glyphs on a PC:\n{}", unread.join("\n"));
 }

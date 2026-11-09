@@ -132,6 +132,22 @@ pub fn tip_keys(id: &str, mac: &'static str) -> Option<String> {
     keys_or(id, mac).map(str::to_string)
 }
 
+/// The keys of a place that is not a command of the table (`⌘↵` in the palette splits the row that is lit): on a Mac and on Linux the words that the place has always said
+/// (`mac`), and on a PC the chord that the place takes there (`pc`, written as the key map writes a chord: `ctrl-enter`) in a PC's words (`Ctrl+Enter`), so that the words
+/// of a PC are the key map's and no copy of them is written in the place.
+pub fn chord_or(mac: &'static str, pc: &str) -> &'static str {
+    chord_or_as(windows_keys(), mac, pc)
+}
+
+/// `chord_or` for a window of a PC (`pc_keys`) or not: the system is a parameter so that one test says both. A chord that the key map cannot read leaves the words that the
+/// place had.
+fn chord_or_as(pc_keys: bool, mac: &'static str, pc: &str) -> &'static str {
+    match pc_keys.then(|| Chord::parse(pc)).flatten() {
+        Some(chord) => kept(chord.pc_words()),
+        None => mac,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,5 +184,18 @@ mod tests {
         assert_eq!(tip_keys("command-palette", "⌘P").as_deref(), Some("⌘P"));
         assert_eq!(hint_as(true, "command-palette").as_deref(), Some("Ctrl+Shift+P"));
         assert_eq!(hint_as(true, "toggle-files").as_deref(), Some("Ctrl+Shift+B"));
+    }
+
+    #[test]
+    fn a_place_that_is_no_command_says_the_chord_it_takes_on_a_pc_in_the_key_map_s_words_and_its_own_glyphs_on_a_mac() {
+        assert_eq!(chord_or_as(false, "⌘↵", "ctrl-enter"), "⌘↵");
+        assert_eq!(chord_or_as(true, "⌘↵", "ctrl-enter"), "Ctrl+Enter");
+        assert_eq!(chord_or_as(true, "⌘⌫", "ctrl-backspace"), "Ctrl+Backspace");
+        assert_eq!(chord_or_as(true, "⇧↵", "shift-enter"), "Shift+Enter");
+        assert_eq!(chord_or_as(true, "⌥↵", "alt-enter"), "Alt+Enter");
+        // The window of a test is a Mac's on every system, so the words the place wrote stand.
+        assert_eq!(chord_or("⌘↵", "ctrl-enter"), "⌘↵");
+        // A chord that the key map cannot read is not made into words: the place keeps what it had.
+        assert_eq!(chord_or_as(true, "⌘↵", "not a chord"), "⌘↵");
     }
 }
