@@ -67,11 +67,15 @@ pub fn read_pointer(bytes: &[u8]) -> Option<String> {
     is_version(line).then(|| line.to_string())
 }
 
-/// The launcher, as the file `LAUNCHER` is written: it runs the program of the build that `CURRENT` names, beside it, with the words it was given
-/// as they were given, and ends with the program's own code. It says in words, on the error output, when no build is current or the one that is has
-/// no program (9009 is what the system says of a program that is not there). It reads the name with `set /p`, which takes the first line of a
-/// file with no program of any other kind (the pointer is written whole, with no mark, by `Install::apply`), and it uses no block of parentheses,
-/// in which a folder with `(x86)` in its path would end the block.
+/// The launcher, as the file `LAUNCHER` is written: it runs the program of the build that `CURRENT` names, beside it. Given words (a verb) it runs
+/// the program in place, in the console it was started from, with the words as they were given, and ends with the program's own code. Given none
+/// (a double-click, the shortcut: the window) it starts the program apart with `start`, which gives it a console of its own, minimised (the window
+/// itself still opens as it asks: `os_console` sees to that), and ends at once with 0. The program lets go of that console when it is alone in it,
+/// and the launcher's own console goes when the launcher ends, so no console stays beside the window for a person to close, which would end the
+/// app with no word in its log. It says in words, on the error output, when no build is current or the one that is has no program (9009 is what
+/// the system says of a program that is not there). It reads the name with `set /p`, which takes the first line of a file with no program of any
+/// other kind (the pointer is written whole, with no mark, by `Install::apply`), and it uses no block of parentheses, in which a folder with `(x86)`
+/// in its path would end the block.
 pub fn launcher_text() -> String {
     [
         "@echo off".to_string(),
@@ -81,8 +85,12 @@ pub fn launcher_text() -> String {
         format!("if exist \"%ROOT%{CURRENT}\" set /p VERSION=<\"%ROOT%{CURRENT}\""),
         "if not defined VERSION goto none".to_string(),
         format!("if not exist \"%ROOT%%VERSION%\\{EXE}\" goto missing"),
+        "if \"%~1\"==\"\" goto window".to_string(),
         format!("\"%ROOT%%VERSION%\\{EXE}\" %*"),
         "exit /b %ERRORLEVEL%".to_string(),
+        ":window".to_string(),
+        format!("start \"\" /min \"%ROOT%%VERSION%\\{EXE}\""),
+        "exit /b 0".to_string(),
         ":none".to_string(),
         "echo cursio: no build is current in \"%ROOT%\" 1>&2".to_string(),
         "exit /b 9009".to_string(),
@@ -339,6 +347,25 @@ mod tests {
         assert_eq!(text.matches("exit /b 9009").count(), 2, "no build current, and a build that is not there");
         let install = Install::in_local(r"C:\Users\x\AppData\Local");
         assert!(install.root().ends_with(r"Programs\Cursio") && install.launcher() == install.root().join("cursio.cmd"), "{:?}", install.root());
+    }
+
+    #[test]
+    fn the_launcher_starts_the_window_apart_so_that_no_console_of_its_own_stays_beside_it_and_runs_a_verb_in_place() {
+        let text = launcher_text();
+        let lines: Vec<&str> = text.split("\r\n").collect();
+        let at = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap_or_else(|| panic!("no line `{wanted}` in the launcher:\n{text}"));
+        // No words is the window. The test for it comes after the two that need a program to be there and before the line that runs the program in place.
+        let no_words = at("if \"%~1\"==\"\" goto window");
+        let in_place = at("\"%ROOT%%VERSION%\\cursio.exe\" %*");
+        assert!(at("if not exist \"%ROOT%%VERSION%\\cursio.exe\" goto missing") < no_words && no_words < in_place);
+        // A verb ends with the program's own code, and the label of the window follows that line, so that a verb never falls into it.
+        assert_eq!(lines[in_place + 1], "exit /b %ERRORLEVEL%");
+        assert_eq!(lines[in_place + 2], ":window");
+        // The window is started with a console of its own (`start`), minimised, the title left empty so that the program is not taken for it, and the launcher
+        // ends at once with 0: what `start` leaves in `%ERRORLEVEL%` is what was there before it, not a word of its own, so the code is not read from there.
+        assert_eq!(lines[in_place + 3], "start \"\" /min \"%ROOT%%VERSION%\\cursio.exe\"");
+        assert_eq!(lines[in_place + 4], "exit /b 0");
+        assert_eq!(lines.iter().filter(|line| line.contains("cursio.exe")).count(), 3, "the test that it is there, one run in place and one `start`");
     }
 
     /// What a stand-in for `cursio.exe` is when the next tests run it: this test program, which says where it runs from and ends with the code
