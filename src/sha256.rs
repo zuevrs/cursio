@@ -21,7 +21,7 @@ const START: [u32; 8] = [
 fn block(state: &mut [u32; 8], bytes: &[u8]) {
     let mut w = [0u32; 64];
     for (word, chunk) in w.iter_mut().zip(bytes.as_chunks::<4>().0) {
-        *word = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        *word = u32::from_be_bytes(*chunk);
     }
     for i in 16..64 {
         let small0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
