@@ -3632,29 +3632,28 @@ impl SettingsView {
                 cx,
             ),
             // The number on the Dock icon is its own switch, the master of the Badge column of the grid (the asks that wait stand ticked there as
-            // they always counted): it does not depend on the banners. Both rows are a Mac's alone (`mac_only`).
-            self.row_mac_only(
-                mac_only::MacOnly::DockBadge,
+            // they always counted): it does not depend on the banners. Both rows work on every system: on Windows the number is laid over the
+            // button of the window on the taskbar (`os_taskbar`), so neither is a Mac's alone (`mac_only`) any more.
+            self.row_told(
+                "Dock badge",
                 dim(crate::os_words::system_words("The number on the Dock icon, for the states ticked under Badge")),
                 "badge dock icon count number red asks waiting not in front",
-                || self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx),
+                self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx),
             ),
-            self.row_mac_only(
-                mac_only::MacOnly::DockBadgeCounts,
+            self.row_told(
+                "Dock badge counts",
                 dim(notify_grid::dock_counts_detail(counts_now)),
                 "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
-                || {
-                    self.segments(
-                        "dock-badge-counts",
-                        &[
-                            (notify_grid::DOCK_WAITING, Some(config::DockCounts::Waiting)),
-                            (notify_grid::DOCK_WAITING_AND_DONE, Some(config::DockCounts::WaitingAndDone)),
-                        ],
-                        counts_now,
-                        dock_counts_pick,
-                        cx,
-                    )
-                },
+                self.segments(
+                    "dock-badge-counts",
+                    &[
+                        (notify_grid::DOCK_WAITING, Some(config::DockCounts::Waiting)),
+                        (notify_grid::DOCK_WAITING_AND_DONE, Some(config::DockCounts::WaitingAndDone)),
+                    ],
+                    counts_now,
+                    dock_counts_pick,
+                    cx,
+                ),
             ),
         ];
         // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.

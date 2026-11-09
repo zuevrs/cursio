@@ -48,9 +48,9 @@ fn every_switch_that_the_terminal_and_notifications_pages_draw_is_a_row_of_the_t
         "a switch of the Terminal or the Notifications page that the palette has no command for: {strangers:?}. Give it a row in `settings_ui/switches.rs`: \
          the name the page gives it, how the settings read it, what sets it, and its words."
     );
-    // The dock badge is a Mac's: on Windows the Notifications page says that in a line (`not-on-windows-dock-badge`) where the switch would be, so it is the one row
-    // of the table that no page draws there.
-    let unseen: Vec<&String> = table.difference(&drawn).filter(|id| !(cfg!(windows) && id.as_str() == "dock-badge")).collect();
+    // Mended to the NEW fact (build209, n6): the dock badge is no Mac's alone (its number is on the button of the taskbar), so the Notifications page draws its
+    // switch on Windows too and there is no row of the table that a page leaves out there.
+    let unseen: Vec<&String> = table.difference(&drawn).collect();
     assert!(unseen.is_empty(), "rows of `settings_ui/switches.rs` that neither page draws (a row to take out, or a name that changed): {unseen:?}");
     assert!(drawn.len() > 40, "the two pages were built: {} switches", drawn.len());
     // Mended to the NEW fact (fix163, t1): Option as Meta is a choice of five since build116 (Alt, Special, Left, Right, Auto), so it is no On and Off choice and
@@ -82,8 +82,7 @@ fn the_notifications_page_without_banners_draws_none_of_the_switches_that_hang_u
     for fact in switches::facts(&config) {
         assert_eq!(
             fact.blocked.is_some(),
-            // (The dock badge is a Mac's and is left out on Windows for good, which the table does not say as a block: see the first test.)
-            !(drawn.contains(&fact.id) || fact.id.starts_with("notify-grid-") || fact.page != "Notifications" || (cfg!(windows) && fact.id == "dock-badge")),
+            !(drawn.contains(&fact.id) || fact.id.starts_with("notify-grid-") || fact.page != "Notifications"),
             "{}: the table says a switch is blocked exactly where its page leaves it out",
             fact.id
         );
