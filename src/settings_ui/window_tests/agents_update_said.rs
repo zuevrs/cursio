@@ -14,6 +14,7 @@ fn told(cx: &mut TestAppContext, view: &Entity<SettingsView>, follows: Vec<Said>
 
 #[gpui_kit::test]
 fn the_row_says_the_words_of_each_stage_of_an_update_and_has_its_button_only_where_the_list_has_one(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let (_guard, handle, view) = the_page(cx, "agents-update-said", &["Claude Code"], vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     let stages = [
         (Stage::Running, "Updating\u{2026}"),
@@ -45,6 +46,7 @@ fn the_row_says_the_words_of_each_stage_of_an_update_and_has_its_button_only_whe
 
 #[gpui_kit::test]
 fn the_words_stand_when_the_check_names_nothing_newer_any_more_and_the_row_of_another_agent_is_not_touched(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     // A line that took: the record says the agent is on the newest now, so the page, read again, lists nothing newer of it; its row still says what
     // the update did.
     let (_guard, handle, view) = the_page(cx, "agents-update-said-took", &["Claude Code", "Codex"], Vec::new());

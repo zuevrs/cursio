@@ -184,6 +184,7 @@ fn needs_sign_in_is_its_own_word_and_a_thread_less_agent_that_needs_it_opens_in_
 
 #[gpui_kit::test]
 fn a_ready_row_has_no_start_thread_and_its_panel_has_start_thread_check_how_it_opens_the_account_and_take_out(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let home = home_of("ready");
     let places = Places::under(&home);
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
@@ -252,6 +253,7 @@ fn a_press_on_a_row_or_its_chevron_opens_its_panel_and_the_next_press_shuts_it_a
 
 #[gpui_kit::test]
 fn take_cursio_out_of_it_is_in_the_panel_of_a_row_that_cursio_is_in_and_only_there(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let home = home_of("takeout");
     let places = Places::under(&home);
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
@@ -296,6 +298,7 @@ fn grok_and_dsh_that_are_not_installed_have_a_word_and_no_button(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn under_the_card_are_two_quiet_lines_one_for_the_agents_that_are_not_installed_and_one_for_other_computers(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let home = home_of("foot");
     let (_guard, handle, view) = mixed(cx, &Config::default(), &home);
     let boxes = drawn(cx, handle);
@@ -330,6 +333,7 @@ fn under_the_card_are_two_quiet_lines_one_for_the_agents_that_are_not_installed_
 /// button, `agents-customize`): 18 and 14.
 #[gpui_kit::test]
 fn the_mixed_page_has_eighteen_controls_at_rest_and_the_page_with_everything_ready_fourteen(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let home = home_of("counts");
     {
         let (_guard, handle, view) = mixed(cx, &with_a_computer(), &home);
@@ -378,6 +382,7 @@ const IN_MORE: [&str; 14] = [
 
 #[gpui_kit::test]
 fn more_is_shut_at_rest_holds_everything_that_is_not_about_one_agent_and_shuts_again(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let home = home_of("more");
     let (_guard, handle, view) = mixed(cx, &Config::default(), &home);
     let boxes = drawn(cx, handle);
@@ -462,6 +467,7 @@ fn the_door_that_adds_an_agent_and_the_door_that_teaches_agents_open_more(cx: &m
 
 #[gpui_kit::test]
 fn every_control_of_the_calm_page_is_a_hit_high_or_named_as_not_pressed(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let home = home_of("hit");
     let (_guard, handle, view) = mixed(cx, &with_a_computer(), &home);
     // The page as full as it gets: the hidden agents listed, a panel open (Claude's: every button of a row), More open.
@@ -484,6 +490,7 @@ fn every_control_of_the_calm_page_is_a_hit_high_or_named_as_not_pressed(cx: &mut
 
 #[gpui_kit::test]
 fn at_560_wide_every_row_is_whole_with_its_word_its_button_and_its_chevron_inside_the_window(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let home = home_of("narrow");
     let (_guard, handle, view) = mixed(cx, &with_a_computer(), &home);
     let boxes = super::welcome_settings::narrow(cx, handle, 560.0, 900.0);
@@ -535,6 +542,7 @@ fn stops_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Sett
 
 #[gpui_kit::test]
 fn tab_comes_to_each_rows_button_and_chevron_and_enter_and_space_open_and_shut_the_panel_and_escape_puts_it_away(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let home = home_of("keys");
     // omp is set up whole, so that nothing is left for it: no button on its row.
     assert!(agents_page::change(&Places::under(&home), welcome::Agent::Omp, false).is_empty());

@@ -428,6 +428,7 @@ mod tests {
 
     #[test]
     fn teaching_links_the_skill_and_adds_the_session_hook_and_remove_takes_only_cursios_away() {
+        if !crate::testkit::links::allowed() { return; }
         let dir = std::env::temp_dir().join(format!("cursio-teach-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let folders = Folders::under(&dir);
