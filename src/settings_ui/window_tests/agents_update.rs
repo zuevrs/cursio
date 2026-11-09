@@ -83,9 +83,9 @@ fn a_newer_agent_has_one_quiet_line_after_its_name_and_an_update_that_types_its_
     assert!(boxes.has("catalogue-newer-claude-code") && boxes.has("catalogue-update-claude-code"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("catalogue-newer-codex") && !boxes.has("catalogue-update-codex"), "the other row has neither");
 
-    // MENDED to the new fact (the closed row of the open card in four groups): the heard word has the right of the row, beside the button, so the line has
-    // no room on the name's line even in a wide window: it stands under the name, at its left edge, after the name and how the agent stands have the first
-    // line, and the button is at the right of the row, before the chevron.
+    // MENDED to the new fact (the closed row of the open card in four groups): the heard word has the right of the row, beside the button, so in this test's
+    // window and font the line has no room on the name's line: it stands under the name, at its left edge, after the name and how the agent stands have the
+    // first line, and the button is at the right of the row, before the chevron. (A real window of 872 points and more keeps the line beside the name.)
     let (name, word, line) = (boxes.at("catalogue-name-claude-code"), boxes.at("catalogue-state-claude-code"), boxes.at("catalogue-newer-claude-code"));
     let (button, chevron) = (boxes.at("catalogue-update-claude-code"), boxes.at("agent-more-claude-code"));
     assert!(name.right() <= word.x + 0.5, "name, then how it stands: {name:?} {word:?}");
@@ -167,8 +167,8 @@ fn at_360_points_the_name_keeps_its_whole_width_the_line_goes_to_a_second_line_a
     let wide = drawn(cx, handle);
     let name_at_rest = wide.at("catalogue-name-claude-code");
     let codex_at_rest = wide.at("catalogue-row-codex");
-    // MENDED to the new fact (the closed row of the open card in four groups): with room too the line is under the name, for the heard word has the right
-    // of the row; the row is as high as the name's line and the line, and a narrow row is no lower.
+    // MENDED to the new fact (the closed row of the open card in four groups): in this test's window and font the line is under the name at rest too, for the
+    // heard word has the right of the row; the row is as high as the name's line and the line, and a narrow row is no lower.
     assert!(wide.at("catalogue-newer-claude-code").y >= name_at_rest.bottom() - 0.5, "with room it is under the name too");
     let one_line = wide.at("catalogue-row-claude-code").h;
 

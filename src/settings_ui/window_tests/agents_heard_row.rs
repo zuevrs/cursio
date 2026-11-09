@@ -18,8 +18,8 @@ pub(super) fn row_is_one_line_or_holds_the_heard_word_under(context: &str, boxes
     let (row, name) = (boxes.at(&format!("catalogue-row-{id}")), boxes.at(&format!("catalogue-name-{id}")));
     let (heard, newer) = (format!("catalogue-heard-{id}"), format!("catalogue-newer-{id}"));
     // MENDED to the new fact (the closed row of the open card in four groups, `catalogue_page/rows.rs`): the heard word has the right of the row, beside the
-    // button, and the room it takes is not the name's line's, so the notice of a newer version stands under the name, at its left edge: the row is the
-    // name's line and the notice's line, and no more.
+    // button, and the room it takes is not the name's line's, so where the name's line has no room for the notice of a newer version (in a test's window and
+    // font it never has) the notice stands under the name, at its left edge: the row is the name's line and the notice's line, and no more.
     if boxes.has(&newer) && boxes.at(&newer).y >= name.bottom() - 0.5 {
         let notice = boxes.at(&newer);
         assert!(
