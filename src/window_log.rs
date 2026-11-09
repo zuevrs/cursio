@@ -2,7 +2,7 @@
 //!
 //! A window that went black, or ended with no word, left nothing to read: the session server keeps the panes, the logs of `logging.rs` go to
 //! standard error and only with `CURSIO_LOG`, and the window's own end was told to nobody. So the window writes one line for each thing that
-//! happened to it: that it started (version, build, system), that it ended as it should, that a thread of it panicked (where, and the first
+//! happened to it: that it started (version, build, system, the number of its process), that it ended as it should, that a thread of it panicked (where, and the first
 //! words), that the Mac went to sleep and woke, that a window that was shown drew no frame after a wake, a display change or a change to visible
 //! and was nudged (`frame_watch`, b945), and, at the next start, that the run before it never said that it ended. `cursio doctor` says where the
 //! file is.
@@ -154,11 +154,16 @@ pub(crate) fn add(path: &Path, line: &str) -> std::io::Result<()> {
 
 /// What the run before this one left: whether its last word was that it started, which is what a run that was killed, lost its power or crashed
 /// leaves, since a run that ends as it should says so. A file with neither word says nothing.
+///
+/// A start whose process is still there is no run that never ended: a second window that is opened on the same folder starts while the first one runs
+/// (b1077), and the last word of the log is the first one's start. Each start says the number of its process (`start_words`); one from before that was
+/// said has no number to ask after, and is what it always was. A number that has gone to another program since is told as a process that is there, which
+/// is as far as a number goes.
 pub(crate) fn last_run_never_ended(log: &str) -> bool {
     log.lines().rev().find_map(|line| {
         let words = line.split_once("  ").map_or(line, |(_, words)| words);
         if words.starts_with(START) {
-            Some(true)
+            Some(!process_of(words).is_some_and(crate::os_process::is_alive))
         } else if words.starts_with(END) {
             Some(false)
         } else {
@@ -171,6 +176,11 @@ pub(crate) fn last_run_never_ended(log: &str) -> bool {
 /// The first words of the line that says a run began, and of the one that says it ended.
 const START: &str = "started: ";
 const END: &str = "ended as it should";
+
+/// The number of the process that wrote a line that says a run began: the last words of it are `pid N`, none in a line from before that was said.
+fn process_of(words: &str) -> Option<crate::os_process::Pid> {
+    words.rsplit_once(", pid ")?.1.trim().parse().ok()
+}
 
 /// The macOS version as the system says it, `15.1`, with no program started for it (the window is a good place to start a program, but a
 /// log that is written while the window is going down is not).
@@ -201,13 +211,14 @@ fn system_version() -> Option<String> {
     None
 }
 
-/// What the first line says of the run: the version, the build and the system, no more.
-pub(crate) fn start_words(version: &str, build: &str, system: Option<&str>) -> String {
+/// What the first line says of the run: the version, the build, the system and the number of its process, no more. The number is what a later start asks
+/// after, to tell a run that is still going from one that never ended (`last_run_never_ended`).
+pub(crate) fn start_words(version: &str, build: &str, system: Option<&str>, pid: u32) -> String {
     // The build is a short hash and, for a tree with changes, a short hash of them (`build.rs`); one that a person set in `CURSIO_BUILD` may be
     // anything, and is cut short of what `clean` takes for a token.
     let build = crate::graphemes::head(build, 18);
     let system = system.map_or_else(|| std::env::consts::OS.to_string(), |version| format!("macOS {version}"));
-    format!("{START}cursio {version}, build {build}, {system}, {}", std::env::consts::ARCH)
+    format!("{START}cursio {version}, build {build}, {system}, {}, pid {pid}", std::env::consts::ARCH)
 }
 
 // ---- the window ---------------------------------------------------------------------------------------------------------------------
@@ -247,7 +258,7 @@ pub fn start() {
     if std::fs::read_to_string(&path).is_ok_and(|log| last_run_never_ended(&log)) {
         note("the run before this one did not say that it ended: it was killed, lost its power or crashed");
     }
-    note(&start_words(env!("CARGO_PKG_VERSION"), crate::BUILD, system_version().as_deref()));
+    note(&start_words(env!("CARGO_PKG_VERSION"), crate::BUILD, system_version().as_deref(), std::process::id()));
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let words = panic_words(info);
@@ -433,9 +444,25 @@ mod tests {
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     }
 
+    /// A process number that no program has: past the limits of macOS, Linux and Windows, and the largest that a `Pid` holds.
+    const GONE: u32 = i32::MAX as u32;
+
+    #[test]
+    fn a_start_whose_process_is_still_there_is_a_second_window_and_not_a_run_that_never_ended() {
+        // A second window is opened on the folder of the first, which runs: the last word of the log is a start, and the process that wrote it is there (this one).
+        let alive = line_of(NOW, &start_words("0.1.0", "abc123", Some("15.1"), std::process::id()));
+        assert!(alive.trim_end().ends_with(&format!(", pid {}", std::process::id())), "the start says the number of its process: {alive}");
+        assert!(!last_run_never_ended(&alive), "the process that wrote the start is there: nothing was lost");
+        // The same start, from a process that is gone, and a run that said nothing of ending: that is the run that was lost.
+        let gone = line_of(NOW, &start_words("0.1.0", "abc123", Some("15.1"), GONE));
+        assert!(last_run_never_ended(&gone), "its process is gone and it never said that it ended");
+        // A start from before the number was written has none to ask after.
+        assert!(last_run_never_ended("2026-11-05 01:10:12Z  started: cursio 0.1.0, build abc123, macOS 15.1, aarch64\n"));
+    }
+
     #[test]
     fn a_run_that_never_said_that_it_ended_is_told_at_the_next_start_and_one_that_did_is_not() {
-        let started = line_of(NOW, &start_words("0.1.0", "abc123", Some("15.1")));
+        let started = line_of(NOW, &start_words("0.1.0", "abc123", Some("15.1"), GONE));
         let ended = line_of(NOW + 60, END);
         let panicked = line_of(NOW + 30, "panic in a thread at src/x.rs:1:1: boom");
         assert!(last_run_never_ended(&started));
@@ -448,14 +475,15 @@ mod tests {
 
     #[test]
     fn the_first_line_says_the_version_the_build_and_the_system_and_nothing_of_the_person() {
-        let said = start_words("0.1.0-alpha.2", "4499a1b9", Some("15.1"));
+        let said = start_words("0.1.0-alpha.2", "4499a1b9", Some("15.1"), 4242);
         assert!(said.starts_with("started: cursio 0.1.0-alpha.2, build 4499a1b9, macOS 15.1, "), "{said}");
-        assert!(start_words("1", "2", None).contains(std::env::consts::OS));
+        assert!(said.ends_with(", pid 4242"), "the number of the process is the last of the words: {said}");
+        assert!(start_words("1", "2", None, 3).contains(std::env::consts::OS));
         // A build that a person set is cut, so that the line still says it, and not dropped as a token.
-        let long = line_of(NOW, &start_words("0.1.0", &"b".repeat(60), None));
+        let long = line_of(NOW, &start_words("0.1.0", &"b".repeat(60), None, 3));
         assert!(long.contains(&format!("build {},", "b".repeat(18))), "{long}");
         // The build that `build.rs` makes (nine letters, a plus and seven more) is whole.
-        assert!(line_of(NOW, &start_words("0.1.0", "9883b9b2f+1a2b3c4", None)).contains("build 9883b9b2f+1a2b3c4,"));
+        assert!(line_of(NOW, &start_words("0.1.0", "9883b9b2f+1a2b3c4", None, 3)).contains("build 9883b9b2f+1a2b3c4,"));
         #[cfg(target_os = "macos")]
         {
             let version = system_version().expect("macOS says its version");
