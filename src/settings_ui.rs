@@ -2690,9 +2690,11 @@ impl SettingsView {
     }
 
     /// What stands where the control of a setting that only a Mac keeps would: one line in the ink of the notes under a row, named for a script
-    /// that looks at the window by the setting it is the line of.
+    /// that looks at the window by the setting it is the line of. The line is no control and nothing presses it, but it stands where the control of
+    /// its row would, so it has the box of one (`controls::HIT` high, its words in the middle): the row is as tall as it is with the control, and the
+    /// box is held to the rule of 24 points like every named box of the page, which a line of 19.5 points was not.
     fn quiet_line(&self, which: mac_only::MacOnly, line: &'static str) -> AnyElement {
-        let words = div().flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(line);
+        let words = div().flex_none().h(px(controls::HIT)).flex().items_center().text_size(px(12.0)).text_color(self.theme.text_dim).child(line);
         named(words, move || format!("not-on-windows-{}", which.word())).into_any_element()
     }
 
