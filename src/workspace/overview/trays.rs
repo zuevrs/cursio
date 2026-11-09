@@ -921,16 +921,15 @@ impl Workspace {
             .child(glyph(foot_picture(column, face.asks, face.failed, face.state, face.family), controls::ICON_SMALL, picture_ink))
             .child(div().min_w_0().truncate().text_color(ink).child(SharedString::from(face.foot.clone())))
             .child(div().flex_1())
-            // What the card says beside its words gives way to its buttons, which stand in the same row: the card is not higher for them.
-            .when(foot_buttons.is_none(), |foot| {
-                foot.children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
-                    // The Computer that the tab runs on, in the same quiet words as the project and after it (`card_host`): a tab of this Mac says none.
-                    .children(face.host.clone().map(|name| {
-                        probe::named(div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name)), move || format!("overview-host-{ix}"))
-                    }))
-                    .children(counts.map(|counts| div().flex_none().child(SharedString::from(counts))))
-                    .children(self.cost_chip(&face.cost, ix))
-            })
+            .children(face.project.clone().map(|name| div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name))))
+            // The Computer that the tab runs on, in the same quiet words as the project and after it (`card_host`): a tab of this Mac says none.
+            .children(face.host.clone().map(|name| {
+                probe::named(div().max_w(px(96.0)).flex_shrink(2.0).truncate().child(SharedString::from(name)), move || format!("overview-host-{ix}"))
+            }))
+            // The counts give way to the buttons, which stand in the same row: the card is not higher for them. The project and the Computer
+            // stay, narrower when the buttons need the room, for they say where the thing to do is; the sum stays too, it is a thing to point at.
+            .when(foot_buttons.is_none(), |foot| foot.children(counts.map(|counts| div().flex_none().child(SharedString::from(counts)))))
+            .children(self.cost_chip(&face.cost, ix))
             .children(foot_buttons);
 
         // A card that asks with offers has its decision under the foot: the command in a well, and the offers as buttons.
