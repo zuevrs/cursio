@@ -126,6 +126,84 @@ pub fn symlink<P: AsRef<Path>, Q: AsRef<Path>>(original: P, link: Q) -> io::Resu
     }
 }
 
+/// The line that has `cmd` make a junction at `link` to the folder `original`: `mklink /J "LINK" "ORIGINAL"`. A junction leads to a folder
+/// of a local disk and asks for no right at all, where a symbolic link asks for Developer Mode or an administrator. Each place is given in
+/// double quotes, inside which `cmd` reads every letter as it stands except `%` (and `!` where the person has asked it for delayed expansion),
+/// which it replaces with the value of a variable, so a place with one of them in it is refused here and not made wrong; and a place that
+/// has a double quote, a line break or any other control character in it is no place that a link can be made at. The line starts with
+/// `mklink`, and not with a quote, so that `cmd /C` leaves the quotes in it.
+#[cfg(any(windows, test))]
+fn mklink_junction_line(original: &str, link: &str) -> Option<String> {
+    let fit = |place: &str| !place.is_empty() && !place.chars().any(|letter| matches!(letter, '%' | '!' | '"') || letter.is_control());
+    (fit(original) && fit(link)).then(|| format!("mklink /J \"{link}\" \"{original}\""))
+}
+
+/// Makes a junction at `link` to the folder `original` by asking `cmd`, which is the program that makes one (there is no call for it in
+/// the standard library, and the crates that make one are not among ours). A junction must be given the plain spelling of a place on a
+/// disk of this computer, so the long spelling (`\\?\C:\a`) is put in the plain one, and a place that has none (a share on the network) is
+/// a refusal. `cmd` says it made the junction by its end code; a link that is not there afterwards is a refusal too. A junction leads to a folder, and `cmd` would make one that
+/// leads to a file or to nothing, so a place that is no folder is refused here.
+#[cfg(windows)]
+fn junction(original: &Path, link: &Path) -> io::Result<()> {
+    if !original.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a junction leads to a folder"));
+    }
+    let plain = |place: &Path| place.to_str().map(|text| plain_spelling(text).unwrap_or_else(|| text.to_string()));
+    let line = plain(original)
+        .zip(plain(link))
+        .filter(|(original, _)| !original.starts_with(r"\\"))
+        .and_then(|(original, link)| mklink_junction_line(&original, &link))
+        .ok_or_else(|| io::Error::other("a junction is made only between places of a local disk that cmd reads as they are written"))?;
+    let cmd = crate::os_shell::cmd_program();
+    let mut command = crate::os_exec::command(&cmd);
+    command.args(crate::os_shell::command_args(&cmd)).stdin(std::process::Stdio::null());
+    crate::os_shell::push_line(&mut command, &cmd, &line);
+    let output = command.output()?;
+    let made = output.status.success() && std::fs::symlink_metadata(link).is_ok_and(|meta| meta.file_type().is_symlink());
+    if made {
+        return Ok(());
+    }
+    let said = [&output.stderr, &output.stdout].into_iter().map(|bytes| String::from_utf8_lossy(bytes).trim().to_string()).find(|text| !text.is_empty());
+    Err(io::Error::other(said.unwrap_or_else(|| "cmd made no junction".to_string())))
+}
+
+/// Makes `link` lead to the folder `original` as this account may: a symbolic link, which is what a Unix gives, and where Windows refuses
+/// that for want of the right to make one (an ordinary account without Developer Mode) a junction, which needs no right. It is the first
+/// refusal that is told when the junction cannot be made either, because it says what the person can do about it. An `original` that is
+/// no folder gets a symbolic link or nothing, as `symlink` says; a junction is not made for a file.
+pub fn link_folder(original: &Path, link: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        symlink(original, link)
+    }
+    #[cfg(windows)]
+    {
+        match symlink(original, link) {
+            Err(refused) if refused.kind() == io::ErrorKind::PermissionDenied && original.is_dir() => junction(original, link).map_err(|_| refused),
+            done => done,
+        }
+    }
+}
+
+/// Takes away a link that `symlink` or `link_folder` made, and nothing that it leads to. A Unix takes away the name. On Windows a link to a
+/// folder, which a junction is too, is taken away as a folder is (`remove_dir`, which takes the link and not what is inside the folder it
+/// leads to), and a link to a file as a file.
+pub fn remove_link(link: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(link)
+    }
+    #[cfg(windows)]
+    {
+        match std::fs::remove_file(link) {
+            Err(refused) if std::fs::symlink_metadata(link).is_ok_and(|meta| meta.file_type().is_symlink()) => {
+                std::fs::remove_dir(link).map_err(|_| refused)
+            }
+            done => done,
+        }
+    }
+}
+
 /// The extensions that make a file a program on Windows, in the order a program is looked for by its bare name: what `PATHEXT` says
 /// (lower case, each with its dot) where it says anything, else the ones a Windows install has and a person's tools add.
 #[cfg(any(windows, test))]
@@ -805,6 +883,9 @@ mod twins {
         }
     }
 }
+
+#[cfg(test)]
+mod link_tests;
 
 #[cfg(test)]
 mod tests {

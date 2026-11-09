@@ -806,7 +806,7 @@ pub fn measure_tree(root: &Path) -> Result<(usize, u64, Vec<PathBuf>), String> {
     Ok((files, bytes, skipped))
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|error| crate::io_words::cannot("make", to.display(), &error))?;
     let read = std::fs::read_dir(from).map_err(|error| crate::io_words::cannot("read", from.display(), &error))?;
     for entry in read.flatten() {

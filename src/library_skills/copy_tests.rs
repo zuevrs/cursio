@@ -1,0 +1,136 @@
+//! The skill that is copied where no link can be made (`place_skill`): a Windows account without Developer Mode, where a junction cannot be
+//! made either. The refusal is given to `place_skill` as a function, so these say the same on every system and make no link at all.
+
+use super::*;
+use crate::testkit::scratch::Scratch;
+
+const NEEDS_PRIVILEGE: &str = "needs Developer Mode or an administrator on Windows";
+
+fn refused(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, NEEDS_PRIVILEGE))
+}
+
+/// A library with the skill `pdf`, and the folder of skills of an agent that has none yet; the scratch folder goes away with the test.
+fn world(name: &str) -> (Scratch, Library, PathBuf) {
+    let root = Scratch::new(name);
+    root.create();
+    let library = Library::at(root.join("lib"));
+    library.add_skill("pdf", "Make a PDF", "Step one", false).unwrap();
+    let skills = root.join("agent").join("skills");
+    std::fs::create_dir_all(&skills).unwrap();
+    (root, library, skills)
+}
+
+#[test]
+fn a_refused_link_is_a_copy_where_that_is_asked_for_and_a_refusal_where_it_is_not() {
+    let (_root, library, skills) = world("copy-asked");
+    let (target, link) = (library.skill_dir("pdf"), skills.join("pdf"));
+
+    assert!(matches!(place_skill(&target, &link, true, &refused), Ok(Placed::Copied)), "Windows gives a copy of the folder");
+    let meta = std::fs::symlink_metadata(&link).unwrap();
+    assert!(meta.is_dir() && !meta.file_type().is_symlink(), "a folder of its own, that no agent can tell from a linked one");
+    assert_eq!(std::fs::read(link.join("SKILL.md")).unwrap(), std::fs::read(target.join("SKILL.md")).unwrap());
+    assert!(link.join(MARKER).is_file(), "with the mark that tells it for Cursio's");
+    assert_eq!(state_in(&library, &skills, "pdf"), State::Installed, "a copy that is the library's is how a skill stands when it is set up");
+
+    let other = skills.join("other");
+    let error = place_skill(&target, &other, false, &refused).unwrap_err();
+    assert_eq!((error.kind(), error.to_string().as_str()), (std::io::ErrorKind::PermissionDenied, NEEDS_PRIVILEGE), "a Unix keeps its failure as it was");
+    assert!(std::fs::symlink_metadata(&other).is_err(), "and makes nothing");
+
+    let error = place_skill(&target, &link, true, &refused).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied, "what stands there is not written over");
+}
+
+#[test]
+fn a_link_that_is_made_is_no_copy_and_a_skill_that_is_not_a_folder_is_not_copied() {
+    let (_root, library, skills) = world("copy-not-needed");
+    let (target, link) = (library.skill_dir("pdf"), skills.join("pdf"));
+    let made = place_skill(&target, &link, true, &|original, link| crate::os_fs::link_folder(original, link)).unwrap();
+    assert_eq!(made, Placed::Linked, "a copy is the last of the ways, and a link is made first where one can be");
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    assert_eq!(copied(&link, &target), Copied::NotOurs, "a link is no copy, though it leads to the same files");
+
+    let file = skills.join("a-file");
+    std::fs::write(&file, "x").unwrap();
+    assert!(place_skill(&file, &skills.join("to-a-file"), true, &refused).is_err(), "there is no copy of what is not a folder");
+    assert!(std::fs::symlink_metadata(skills.join("to-a-file")).is_err());
+}
+
+#[test]
+fn a_copy_that_cannot_be_made_leaves_nothing_and_says_what_came_first_and_why_the_copy_failed_too() {
+    let (_root, library, skills) = world("copy-fails");
+    let target = library.skill_dir("pdf");
+    // Where the folder of skills is a file, no folder can be made under it.
+    let blocked = skills.join("blocked");
+    std::fs::write(&blocked, "x").unwrap();
+    let error = place_skill(&target, &blocked.join("pdf"), true, &refused).unwrap_err();
+    let said = error.to_string();
+    assert!(said.starts_with(NEEDS_PRIVILEGE) && said.contains("a copy of the folder could not be made either"), "{said}");
+    assert!(std::fs::read_to_string(&blocked).is_ok(), "what was there is as it was");
+}
+
+#[test]
+fn a_copy_of_the_skill_is_told_from_the_persons_own_folder_and_from_a_copy_the_library_has_left_behind() {
+    let (_root, library, skills) = world("copy-states");
+    let (target, link) = (library.skill_dir("pdf"), skills.join("pdf"));
+    place_skill(&target, &link, true, &refused).unwrap();
+    assert_eq!(copied(&link, &target), Copied::Same);
+
+    library.add_skill("pdf", "Make a PDF", "Step one, and a new step two", true).unwrap();
+    assert_eq!(copied(&link, &target), Copied::Stale, "the library's skill was changed after it was copied");
+    let State::Different(why) = state_in(&library, &skills, "pdf") else { panic!("a stale copy is not how a skill stands when it is set up") };
+    assert!(why.contains("is a copy of the skill that is not what the library has today"), "{why}");
+
+    std::fs::write(link.join("notes.txt"), "mine").unwrap();
+    assert_eq!(copied(&link, &target), Copied::NotOurs, "a file that the person put in it makes it theirs");
+    assert!(matches!(state_in(&library, &skills, "pdf"), State::Different(why) if why.contains("a folder of its own")));
+
+    let own = skills.join("own");
+    std::fs::create_dir(&own).unwrap();
+    std::fs::write(own.join("SKILL.md"), "mine").unwrap();
+    assert_eq!(copied(&own, &target), Copied::NotOurs, "a folder with no mark of Cursio's is the person's");
+}
+
+#[test]
+fn set_up_again_puts_a_stale_copy_right_and_take_out_removes_a_copy_that_cursio_made_and_nothing_else() {
+    let root = Scratch::new("copy-plans");
+    root.create();
+    let library = Library::at(root.join("lib"));
+    library.add_skill("pdf", "Make a PDF", "Step one", false).unwrap();
+    std::fs::create_dir_all(root.join(".claude")).unwrap();
+    let folders = Folders::under(root.path());
+    let skills = folders.skills_dir(Agent::Claude).unwrap();
+    std::fs::create_dir_all(&skills).unwrap();
+    let (target, link) = (library.skill_dir("pdf"), skills.join("pdf"));
+    place_skill(&target, &link, true, &refused).unwrap();
+
+    let again = skills_plan(&library, Agent::Claude, &folders, &["pdf".to_string()], false);
+    assert!(matches!(&again.steps[0], Step::Keep { why, .. } if why == "already linked"), "a copy that is the library's is set up");
+
+    library.add_skill("pdf", "Make a PDF", "Step one, and a new step two", true).unwrap();
+    let again = skills_plan(&library, Agent::Claude, &folders, &["pdf".to_string()], false);
+    assert!(matches!(&again.steps[0], Step::Link { .. }), "a stale copy is made again: {:?}", again.steps);
+    assert!(apply(&again).iter().all(|line| !line.bad));
+    assert_eq!(state_in(&library, &skills, "pdf"), State::Installed, "what stands there is today's skill, copied or linked as the system lets");
+    assert!(std::fs::read_to_string(link.join("SKILL.md")).unwrap().contains("a new step two"));
+
+    // A copy is taken away as a link is, and what it was copied from stays.
+    std::fs::remove_dir_all(&link).unwrap();
+    place_skill(&target, &link, true, &refused).unwrap();
+    let out = skills_plan(&library, Agent::Claude, &folders, &["pdf".to_string()], true);
+    assert!(matches!(&out.steps[0], Step::Unlink { .. }), "{:?}", out.steps);
+    let lines = apply(&out);
+    assert!(lines.iter().all(|line| !line.bad) && lines[0].text.contains("took away the copy"), "{lines:?}");
+    assert!(std::fs::symlink_metadata(&link).is_err());
+    assert!(library.skill("pdf").is_ok(), "the library's skill is as it was");
+
+    // A folder of the person's own, with the same name, is neither written over nor taken away.
+    std::fs::create_dir(&link).unwrap();
+    std::fs::write(link.join("SKILL.md"), "mine").unwrap();
+    for remove in [false, true] {
+        let plan = skills_plan(&library, Agent::Claude, &folders, &["pdf".to_string()], remove);
+        assert!(matches!(&plan.steps[0], Step::Refuse { .. }), "remove {remove}: {:?}", plan.steps);
+    }
+    assert_eq!(std::fs::read_to_string(link.join("SKILL.md")).unwrap(), "mine");
+}
