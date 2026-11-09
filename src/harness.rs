@@ -3666,3 +3666,5 @@ mod golden_run;
 #[cfg(test)]
 mod automation_step_tests;
 mod picture;
+#[cfg(test)]
+mod win_steps_tests;
