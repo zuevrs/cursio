@@ -80,3 +80,33 @@ fn a_hostile_title_is_cleaned_and_cut_whole_under_shell_and_never_shown_under_ge
         assert_eq!(generated, "vim", "{title:.20?}: the title is not looked at");
     }
 }
+
+#[gpui_kit::test]
+fn the_path_of_the_shell_that_a_windows_console_says_as_its_title_is_no_title_and_the_pane_goes_by_its_folder(cx: &mut TestAppContext) {
+    let (_session, terminal) = attached_pane(64, cx);
+    // What the console of a pane on Windows says before its program says a title of its own: the program's path, as the tab and the head of the pane
+    // were called by it (`C:\windows\System32\Win...`), where a Mac's zsh says nothing and the pane goes by its folder.
+    for path in [
+        r"C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        r"C:\Program Files\PowerShell\7\pwsh.exe",
+        r"C:\WINDOWS\system32\CMD.EXE",
+        r"c:/windows/system32/cmd.exe",
+        r"\\server\share\tools\sh.exe",
+    ] {
+        assert_eq!(called(&terminal, Some(path), "zsh", TabTitle::Shell, cx), "billing-service", "{path} is the shell itself, not what the pane is called");
+    }
+    // A title that says more than a program's path, a folder, a name of a program and a path of a file are titles, as they were.
+    for title in [
+        r"C:\windows\system32\cmd.exe - npm run dev",
+        r"C:\work\billing-service",
+        "powershell.exe",
+        r"C:\work\notes.txt",
+        r"C:\work\.exe",
+        "/usr/bin/vim.exe",
+    ] {
+        assert_eq!(called(&terminal, Some(title), "zsh", TabTitle::Shell, cx), title, "{title} is a title");
+    }
+    // And a program's own title that comes after the path is the pane's name.
+    called(&terminal, Some(r"C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe"), "zsh", TabTitle::Shell, cx);
+    assert_eq!(called(&terminal, Some("billing-service: tests"), "zsh", TabTitle::Shell, cx), "billing-service: tests");
+}
