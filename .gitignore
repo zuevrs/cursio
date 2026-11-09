@@ -2,5 +2,8 @@
 # The other build shapes get a folder of their own (`--target-dir target-headless`, `target-default`, ...) when a person alternates them; a clone that has not
 # got them in its `.git/info/exclude` took 715 files of one into a commit (b691).
 /target-*/
+# The workshop of whoever builds this repository (its tools, scripts and run folders) stands in a folder ABOVE the checkout. A copy that is put inside by hand is
+# never the repository's, so that `git add -A` cannot take it into a commit.
+/.par/
 .DS_Store
 /icon/AppIcon.iconset
