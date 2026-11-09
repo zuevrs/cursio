@@ -29,12 +29,12 @@ fn kept(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Option<Ran> {
     cx.update(|cx| terminal.read(cx).ran().cloned())
 }
 
-/// The Thread of Claude Code, with its pick of effort at `pick` (the stand-in's own words, as the fixture of the adapter has them).
+/// The Thread of Claude Code, with its pick of effort at `pick` (the stand-in's own words, as the fixture of the adapter has them). A pane has the log of a Thread only after a `Reset`.
 fn thread(cx: &mut TestAppContext, terminal: &Entity<Terminal>, pick: &str) {
     let mut items = fixtures::learned(&fixtures::claude_code());
     items.iter_mut().find(|item| item.id == "effort").expect("the adapter has an option of effort").current = pick.into();
     let hello = Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
-    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[hello, Event::Settings { items }], cx)));
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Reset, hello, Event::Settings { items }], cx)));
     cx.run_until_parked();
 }
 

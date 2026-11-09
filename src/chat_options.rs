@@ -77,8 +77,8 @@ pub struct ModelControl {
     pub forced: Option<ForcedLevel>,
     /// The words of ONE quiet line under the block of the levels (or under the line of a forced level) where the agent's own report says that its last turn ran at another level than the one
     /// that was set (`footer_ran`, `build203_claude_level_in_force`): `Claude ran max`. The chip says that level then (`level`). None where the turn ran at the level that was set, where no
-    /// report has come (no hook of the agent's in the person's file, a first turn, a pick made since the report), where the pick is `default` (nothing it can have gone against), and for
-    /// an agent whose hook says nothing of it.
+    /// report has come (no hook of the agent's in the person's file, a first turn, a pick made since the report), and for an agent whose hook says nothing of it. Where nothing was set
+    /// (the pick is `default`, no force can be read) it is any level that the agent reports.
     pub ran: Option<String>,
 }
 
@@ -696,8 +696,9 @@ pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>) -> Fo
 /// `footer_in` for a Thread whose agent has said what its last turn ran at (`ran`, `build203_claude_level_in_force`): where that is another level than the one that was SET (the level that is
 /// forced where one is, else the pick) the chip says the level that RAN and the control has the words of one quiet line under the block of the levels (`ModelControl::ran`, `Claude ran max`).
 /// Nothing changes, and the footer is exactly `footer_in`'s, where the turn ran at the level that was set, where no report has come, where the report is no word of the agent's own levels,
-/// where the pick is not what it was when the report came (a report belongs to its turn: a pick made since is none of its business), where the pick is `default` and nothing is forced
-/// (a turn can have gone against no level), and for an agent whose card does not say that its hook tells it (`ForcedEffort` is the card's own mark of that, Claude Code's).
+/// where the pick is not what it was when the report came (a report belongs to its turn: a pick made since is none of its business), and for an agent whose card does not say that its hook
+/// tells it (`ForcedEffort` is the card's own mark of that, Claude Code's). Where nothing was set (the pick is `default` and no force can be read) every level that the agent reports is said:
+/// none was set that it can equal, and that is where a file that is not read here makes it run at another level than the Thread's `default`.
 pub fn footer_ran(who: &str, settings: &[chat::Setting], cwd: Option<&str>, ran: Option<&Ran>) -> Footer {
     let mut footer = footer(who, settings);
     let forced = cwd.and_then(|cwd| force_in(&mut footer, who, cwd));
@@ -740,12 +741,16 @@ fn say_ran(footer: &mut Footer, who: &str, settings: &[chat::Setting], ran: &Ran
     if !card.levels.contains(&ran.level.as_str()) || ran.pick != pick {
         return;
     }
-    // What the turn was SET to: the level that is forced where one is (the pick is outranked by it), else the pick; `default` picks no level, and a turn that went against none says nothing.
-    let Some(set) = forced.or(pick.as_deref()) else { return };
-    if set.eq_ignore_ascii_case(&ran.level) {
+    // What the turn was SET to: the level that is forced where one is (the pick is outranked by it), else the pick. Where nothing was set (`default`, and no force that can be read) there is no level that
+    // the turn can have run at, so whatever it ran at is said: that is where a settings file that is not read here (a managed one, another config folder, a project's own) has the agent run
+    // at a level that the Thread's own `default` does not say.
+    let set = forced.or(pick.as_deref());
+    if set.is_some_and(|set| set.eq_ignore_ascii_case(&ran.level)) {
         return;
     }
-    model.level = Some(capitalize_first(&ran.level));
+    // The chip says the level that ran in the agent's own name for it, as its list has it (`Max`), or by its word where the list is gone (a forced level takes the list away).
+    let name = model.levels.iter().find(|row| row.value.eq_ignore_ascii_case(&ran.level)).map_or_else(|| capitalize_first(&ran.level), |row| row.label.clone());
+    model.level = Some(name);
     model.ran = Some(format!("{} ran {}", card.settings_name, ran.level));
 }
 
