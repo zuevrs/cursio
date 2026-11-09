@@ -78,11 +78,15 @@
 //! facts /tmp/s.txt       what each tab knows about itself: its branch, its ports, the last thing its agent said
 //! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
 //! window /tmp/w.txt      where the window is: x y width height
+//! scale /tmp/s.txt       the window's scale: how many pixels a point is (2 on a Retina Mac, 1.25 on a PC at 125 per cent), as a number on a line
 //! resize 900 600      resize the window (points)
 //! hover 400 300       move the pointer without pressing (also takes `cmd`)
 //! mods cmd            press or release modifier keys: cmd, shift, alt, ctrl, none
-//! shot /tmp/s.png     a screenshot of the window
-//! shotr 40 80 900 600 /tmp/r.png   a screen region (points)
+//! shot /tmp/s.png     a screenshot of the window. On a Mac, a capture of the screen where the window is (the compositor's own picture); on Windows the
+//!                     window drawn into a picture by the offscreen build, as `render` does it (an app that is not an offscreen build says so on stderr
+//!                     and writes nothing): no screen is ever captured, so nothing of a person's desktop is in a picture
+//! shotr 40 80 900 600 /tmp/r.png   a screen region (points). On Windows a region of the window's own picture, in the window's points
+//!                     (the same offscreen build, the same file name as `render`'s)
 //! frame               lay out and paint now (every step starts with one)
 //!                     `ctl NAME` clicks the middle of the box where the control was last drawn: `frame` twice after a `render` or a layout shift;
 //!                     `agent start` prints its pane's id before the window has placed the pane: wait for `describe` to show `pane <id>:` first
@@ -91,7 +95,8 @@
 //!                     busy machine does not stretch; `busy_ms` is all the CPU time that thread used for a frame, with what it was
 //!                     told in between): what a window costs while a program streams into it
 //! strip /tmp/s 0 75 150 300   pictures of the window taken that many milliseconds after the step began: kept in memory
-//!                     and written as /tmp/s-<ms>.png afterwards, so that writing one does not slow the next, and /tmp/s.txt says
+//!                     and written as /tmp/s-<ms>.png afterwards (on Windows /tmp/s-<ms>@<scale>x.png, as `render` names its picture), so that
+//!                     writing one does not slow the next, and /tmp/s.txt says
 //!                     when each was really taken (a picture of a move; needs the `offscreen` feature; `CURSIO_MOTION=1` for a move;
 //!                     `CURSIO_STRIP_BACKDROP=0f1014` lays them over that colour and not the light one, for a dark window)
 //! frametimes 20 /tmp/f.txt   draw a frame every 16 ms for 20 seconds, as a window that is looked at does, and write how long
@@ -102,7 +107,10 @@
 //!                     step after, so the time between the stamp and the key is the longer by about a frame: an upper bound
 //! render /tmp/s.png [backdrop]   draw a frame to a file, over a colour such
 //!                     as d7dae0, without showing the window (needs the
-//!                     `offscreen` feature)
+//!                     `offscreen` feature). The picture is the window's size in points times its scale. On Windows the scale is in the
+//!                     file's name (`/tmp/s.png` is written as `/tmp/s@1.25x.png`; a name that already ends in `@<scale>x` is kept), and the
+//!                     picture is drawn by Direct3D 11 and DirectWrite, the renderer of the real window, into a texture that is read back:
+//!                     not by Metal and CoreText, so the face, the smoothing of its edges and the scale are not the Mac's
 //! theme               switch between light and dark
 //! system dark|light|auto   what the Mac says its look is (a scripted run has no system to turn): the window that follows it between two
 //!                     looks of its own (`theme_light`, `theme_dark`) puts on that side's, as it does when the real system turns; `auto` gives
@@ -141,7 +149,7 @@
 //! gallery            the design gallery over the window (`gallery off` puts it away; an offscreen or scripted run only)
 //! railhover pill 34 36   move the pointer to a point of a window of the rail, without pressing (a picture of a hovered item)
 //! railtype hello      type in the card's reply
-//! railshot card /tmp/c.png [backdrop]   a picture of a window of the rail
+//! railshot card /tmp/c.png [backdrop]   a picture of a window of the rail (on Windows the scale is in the file's name, as `render`'s is)
 //! railmove 0.2 left   put the rail 0.2 of the way down the edge (0 top, 1 bottom, 0.5
 //!                     the middle), at the left edge or the `right` one
 //! railpointer 1400 450 down   put the pointer there with its button down, as
@@ -161,7 +169,7 @@
 //! point key escape    press a key in the frame
 //! point allow         the button that has macOS be asked (`notnow` is the other)
 //! point report /tmp/p.txt   what there is of the frame and the picture
-//! pointshot /tmp/p.png [backdrop]   a picture of the frame (an offscreen build)
+//! pointshot /tmp/p.png [backdrop]   a picture of the frame (an offscreen build; on Windows the scale is in the file's name)
 //! quick open          the command of the quick-entry bar: it comes up over the window, or goes away when it is up
 //! quick type TEXT     type in the bar's field (`\n` is a new line)
 //! quick key enter     press a key in the bar (`cmd-enter`, `escape`, `tab`, `down`, `1`)
@@ -172,7 +180,8 @@
 //!                     `quick-entry-frame`, `quick-entry-voice`; an offscreen build)
 //! quick report /tmp/q.txt   what the bar shows (target, waiting, choices, placeholder, text, list, note) and what the shell keeps
 //!                     of it (draft, whether the window is shown, who was sent to last)
-//! quickshot /tmp/q.png [backdrop] [all]   a picture of the bar: the card and the list under it, or the whole window with `all`
+//! quickshot /tmp/q.png [backdrop] [all]   a picture of the bar: the card and the list under it, or the whole window with `all` (on Windows the
+//!                     scale is in the file's name)
 //! if TEXT => STEP    the step only when TEXT is on the screen of the pane in front (what a real agent
 //!                     asks, a key is not to answer blind: `if Update available => key esc`)
 //! ime TEXT [CURSOR]   what an input method does while a word is made up: TEXT is shown at the cursor of the
@@ -734,19 +743,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         .next()
                         .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok())
                         .unwrap_or(0xd7dae0);
-                    settle_for_picture(&window, cx).await;
-                    let began = std::time::Instant::now();
-                    match window.update(cx, |_, window, _| window.render_to_image()) {
-                        Ok(Ok(mut image)) => {
-                            over_glass(&mut image, backdrop);
-                            if let Err(error) = image.save(&path) {
-                                eprintln!("cursio: cannot write {path}: {error}");
-                            }
-                        }
-                        Ok(Err(error)) => eprintln!("cursio: cannot render: {error}"),
-                        Err(error) => eprintln!("cursio: cannot render: {error}"),
-                    }
-                    pace_after_picture(began.elapsed(), cx).await;
+                    take_picture(&window, cx, &path, backdrop, None).await;
                 }
                 #[cfg(feature = "offscreen")]
                 "strip" => {
@@ -762,17 +759,19 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         // The picture is of the last frame drawn, so a frame is drawn for the moment first.
                         draw_now(&window, cx);
                         let at = began.elapsed();
-                        match window.update(cx, |_, window, _| window.render_to_image()) {
-                            Ok(Ok(image)) => taken.push((moment, at, image)),
-                            Ok(Err(error)) => eprintln!("cursio: cannot render: {error}"),
+                        match window.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
+                            Ok((Ok(image), scale)) => taken.push((moment, at, image, scale)),
+                            Ok((Err(error), _)) => eprintln!("cursio: cannot render: {error}"),
                             Err(error) => eprintln!("cursio: cannot render: {error}"),
                         }
                     }
                     let mut said = String::new();
-                    for (moment, at, mut image) in taken {
+                    for (moment, at, mut image, scale) in taken {
                         over_glass(&mut image, strip_backdrop(std::env::var("CURSIO_STRIP_BACKDROP").ok().as_deref()));
-                        if let Err(error) = image.save(format!("{prefix}-{moment}.png")) {
-                            eprintln!("cursio: cannot write {prefix}-{moment}.png: {error}");
+                        // On Windows the scale is in the name, as `render` puts it (`picture::picture_path`).
+                        let name = picture::picture_path(&format!("{prefix}-{moment}.png"), scale);
+                        if let Err(error) = image.save(&name) {
+                            eprintln!("cursio: cannot write {name}: {error}");
                         }
                         said.push_str(&format!("{moment} taken at {} ms\n", at.as_millis()));
                     }
@@ -1715,9 +1714,10 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         match target {
                             Some(target) => {
                                 settle_for_picture(&target, cx).await;
-                                match target.update(cx, |_, window, _| window.render_to_image()) {
-                                    Ok(Ok(mut image)) => {
+                                match target.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
+                                    Ok((Ok(mut image), scale)) => {
                                         over_backdrop(&mut image, backdrop);
+                                        let path = picture::picture_path(&path, scale);
                                         if let Err(error) = image.save(&path) {
                                             eprintln!("cursio: cannot write {path}: {error}");
                                         }
@@ -1832,9 +1832,10 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         match shell.read_with(cx, |shell, _| shell.region_window()) {
                             Ok(Some(target)) => {
                                 draw_now(&target, cx);
-                                match target.update(cx, |_, window, _| window.render_to_image()) {
-                                    Ok(Ok(mut image)) => {
+                                match target.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
+                                    Ok((Ok(mut image), scale)) => {
                                         over_backdrop(&mut image, backdrop);
+                                        let path = picture::picture_path(&path, scale);
                                         if let Err(error) = image.save(&path) {
                                             eprintln!("cursio: cannot write {path}: {error}");
                                         }
@@ -1940,10 +1941,11 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         match shell.read_with(cx, |shell, _| shell.quick_window()) {
                             Ok(Some(target)) => {
                                 settle_for_picture(&target, cx).await;
-                                match target.update(cx, |_, window, _| window.render_to_image()) {
-                                    Ok(Ok(mut image)) => {
+                                match target.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
+                                    Ok((Ok(mut image), scale)) => {
                                         over_backdrop(&mut image, backdrop);
                                         let image = if whole { image } else { crop_to_bar(image) };
+                                        let path = picture::picture_path(&path, scale);
                                         if let Err(error) = image.save(&path) {
                                             eprintln!("cursio: cannot write {path}: {error}");
                                         }
@@ -2020,6 +2022,18 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 f32::from(area.size.height)
                             ),
                         );
+                    }
+                }
+                "scale" => {
+                    let path = rest.trim();
+                    match window.update(cx, |_, window, _| window.scale_factor()) {
+                        Ok(scale) if path.is_empty() => println!("{scale}"),
+                        Ok(scale) => {
+                            if let Err(error) = std::fs::write(path, format!("{scale}\n")) {
+                                eprintln!("cursio: cannot write {path}: {error}");
+                            }
+                        }
+                        Err(error) => eprintln!("cursio: cannot read the scale: {error}"),
                     }
                 }
                 "resize" => {
@@ -2111,6 +2125,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         .unwrap_or_else(|| "<none>".to_string());
                     let _ = std::fs::write(rest.trim(), text);
                 }
+                #[cfg(not(windows))]
                 "shot" => {
                     let number = shell
                         .read_with(cx, |shell, _| shell.window_number)
@@ -2122,6 +2137,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             .status();
                     }
                 }
+                #[cfg(not(windows))]
                 "shotr" => {
                     let mut parts = rest.split_whitespace();
                     let region: Vec<&str> = parts.by_ref().take(4).collect();
@@ -2133,6 +2149,25 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             .status();
                     }
                 }
+                // Windows has no program that takes the picture of one window and never of the screen round it: `shot` and `shotr` are the offscreen
+                // build's own picture (`render`), as a whole or as a part of the window in points.
+                #[cfg(all(windows, feature = "offscreen"))]
+                "shot" => {
+                    let path = rest.split_whitespace().next().map_or_else(|| script_file("cursio-shot.png"), str::to_string);
+                    take_picture(&window, cx, &path, 0xd7dae0, None).await;
+                }
+                #[cfg(all(windows, feature = "offscreen"))]
+                "shotr" => {
+                    let mut parts = rest.split_whitespace();
+                    let region: Vec<f32> = parts.by_ref().take(4).filter_map(|word| word.parse().ok()).collect();
+                    let target = parts.next().map_or_else(|| script_file("cursio-region.png"), str::to_string);
+                    match <[f32; 4]>::try_from(region) {
+                        Ok(region) => take_picture(&window, cx, &target, 0xd7dae0, Some(region)).await,
+                        Err(_) => eprintln!("cursio: shotr takes X Y WIDTH HEIGHT and then a file"),
+                    }
+                }
+                #[cfg(all(windows, not(feature = "offscreen")))]
+                "shot" | "shotr" => eprintln!("cursio: {command} writes nothing in a build that is not an offscreen build (Windows has no picture of one window but the one the offscreen build draws)"),
                 "theme" | "action" => {
                     #[cfg(feature = "offscreen")]
                     if command == "theme" && !rest.trim().is_empty() {
@@ -2260,6 +2295,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         let mut prev_t = 0u64;
                         let mut frames = Vec::with_capacity(moments.len());
                         let mut said = String::new();
+                        let mut scale_of_frames = 1.0f32;
                         for moment in moments {
                             let delta = moment.saturating_sub(prev_t);
                             prev_t = moment;
@@ -2269,23 +2305,26 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                 crate::widgets::advance_clock(Duration::from_millis(delta))
                             };
                             draw_now(&window, cx);
-                            match window.update(cx, |_, window, _| window.render_to_image()) {
-                                Ok(Ok(mut image)) => {
+                            match window.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
+                                Ok((Ok(mut image), scale)) => {
                                     over_glass(&mut image, backdrop);
-                                    if let Err(error) = image.save(format!("{prefix}-{moment}.png")) {
-                                        eprintln!("cursio: cannot write {prefix}-{moment}.png: {error}");
+                                    let name = picture::picture_path(&format!("{prefix}-{moment}.png"), scale);
+                                    if let Err(error) = image.save(&name) {
+                                        eprintln!("cursio: cannot write {name}: {error}");
                                     }
                                     frames.push(image);
                                     said.push_str(&format!("t={moment}ms clock={clock_ms}ms\n"));
+                                    scale_of_frames = scale;
                                 }
-                                Ok(Err(error)) => eprintln!("cursio: cannot render: {error}"),
+                                Ok((Err(error), _)) => eprintln!("cursio: cannot render: {error}"),
                                 Err(error) => eprintln!("cursio: cannot render: {error}"),
                             }
                         }
+                        let name = picture::picture_path(&format!("{prefix}.png"), scale_of_frames);
                         if let Some(strip) = stitch_motionstrip(&frames)
-                            && let Err(error) = strip.save(format!("{prefix}.png"))
+                            && let Err(error) = strip.save(&name)
                         {
-                            eprintln!("cursio: cannot write {prefix}.png: {error}");
+                            eprintln!("cursio: cannot write {name}: {error}");
                         }
                         if let Err(error) = std::fs::write(format!("{prefix}.txt"), said) {
                             eprintln!("cursio: cannot write {prefix}.txt: {error}");
@@ -2455,6 +2494,37 @@ async fn settle_for_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncAp
         cx.background_executor().timer(Duration::from_millis(120)).await;
         settle(window, cx).await;
     }
+}
+
+/// A picture of the window, written to `path` (`render`; on Windows `shot` and `shotr` too, which have no program to take it). It is the window's size
+/// in points times its scale, over `backdrop` where the window lets the desktop through, and on Windows the scale is put in the file's name
+/// (`picture::picture_path`). `region` is `[x, y, width, height]` in the window's points when only a part is kept.
+#[cfg(feature = "offscreen")]
+async fn take_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp, path: &str, backdrop: u32, region: Option<[f32; 4]>) {
+    settle_for_picture(window, cx).await;
+    let began = std::time::Instant::now();
+    match window.update(cx, |_, window, _| (window.render_to_image(), window.scale_factor())) {
+        Ok((Ok(mut image), scale)) => {
+            over_glass(&mut image, backdrop);
+            let image = match region {
+                None => Some(image),
+                Some(region) => picture::region_pixels(region, scale, image.width(), image.height())
+                    .map(|(left, top, width, height)| image::imageops::crop_imm(&image, left, top, width, height).to_image()),
+            };
+            match image {
+                Some(image) => {
+                    let path = picture::picture_path(path, scale);
+                    if let Err(error) = image.save(&path) {
+                        eprintln!("cursio: cannot write {path}: {error}");
+                    }
+                }
+                None => eprintln!("cursio: the region {region:?} has nothing of the window in it"),
+            }
+        }
+        Ok((Err(error), _)) => eprintln!("cursio: cannot render: {error}"),
+        Err(error) => eprintln!("cursio: cannot render: {error}"),
+    }
+    pace_after_picture(began.elapsed(), cx).await;
 }
 
 /// Minimum wall-clock duration for a `render` step's capture and PNG encode when motion is off.
@@ -3595,3 +3665,4 @@ mod serve;
 mod golden_run;
 #[cfg(test)]
 mod automation_step_tests;
+mod picture;

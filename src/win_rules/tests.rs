@@ -40,7 +40,7 @@ const COMMAND: Table = Table {
         ("src/acp/cli.rs", 1, "`run_login_within` runs the sign-in line of an agent with the console of the person, which a window flag would cut it off from"),
         ("src/config.rs", 1, "`open_settings` runs the opener of a Mac or a Linux (`/usr/bin/open`, `xdg-open`) and a Windows has no branch of its own yet"),
         ("src/files.rs", 1, "`start` runs `/usr/bin/open` of a Mac to open a file or show it in the Finder; a Windows starts Explorer by `os_exec::command`, which is not this call"),
-        ("src/harness.rs", 3, "the scripted app runs `/usr/sbin/screencapture` of a Mac, only where `CURSIO_SCRIPT` is set"),
+        ("src/harness.rs", 1, "the scripted app of a build that is not an offscreen one runs `/usr/sbin/screencapture` of a Mac for the picture of a window of the rail, only where `CURSIO_SCRIPT` is set (`shot` and `shotr` ask it on a Mac alone)"),
         ("src/import/plist.rs", 1, "`plutil_xml` runs `/usr/bin/plutil` of a Mac to turn a property list into text"),
         ("src/os_exec.rs", 1, "`command` is the one place that starts a helper, and it starts it with no console window"),
         ("src/region.rs", 1, "`take` runs `/usr/sbin/screencapture` of a Mac to take a picture of the screen"),
