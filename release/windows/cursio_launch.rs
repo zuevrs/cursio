@@ -154,4 +154,30 @@ mod tests {
         }
         assert!(launcher.contains(&format!("exit /b {NOT_THERE}")), "and ends with the same code");
     }
+
+    /// What `build.rs` links into this program, read from the test build of it, which is linked as the program is: what it holds is what `cursio-launch.exe`
+    /// holds. The reader is the one of the tests of the package; it reads bytes and calls nothing of Windows.
+    #[cfg(windows)]
+    #[path = "../../../src/win_image_tests/pe.rs"]
+    mod pe;
+
+    #[cfg(windows)]
+    #[test]
+    fn this_program_has_the_icon_the_version_block_and_the_manifest_that_build_rs_puts_into_it() {
+        let exe = std::env::current_exe().expect("this program");
+        let program = pe::Pe::open(&exe);
+        let held = |kind: u32, what: &str| program.resource(kind, 1).unwrap_or_else(|| panic!("{} has no {what} numbered 1", exe.display()));
+        // The icon of the app, in the group that Explorer, a shortcut and the taskbar take: a picture of each size that Windows asks for.
+        let mut sides: Vec<u32> = pe::pictures_of(&held(pe::RT_GROUP_ICON, "group of icons")).iter().map(|picture| picture.side).collect();
+        sides.sort();
+        assert_eq!(sides, [16, 24, 32, 48, 64, 128, 256]);
+        // The version block: the name of the product, which file this is, and the version of the package.
+        let version = pe::version_of(&held(pe::RT_VERSION, "version block"));
+        assert_eq!(version.string("FileDescription"), Some("Cursio"));
+        assert_eq!(version.string("OriginalFilename"), Some("cursio-launch.exe"));
+        assert_eq!(version.string("ProductVersion"), Some(env!("CARGO_PKG_VERSION")));
+        // The manifest, which is ours alone: this program has no GPUI to bring one, and has what the app has of GPUI's and long paths besides.
+        let manifest = String::from_utf8(held(24, "manifest")).expect("a manifest is text");
+        assert!(manifest.contains("PerMonitorV2") && manifest.contains("longPathAware"), "{manifest}");
+    }
 }

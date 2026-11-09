@@ -6,11 +6,13 @@ Makes the zip of Cursio for Windows (x64) from the commit that is checked out, U
 The Windows twin of bundle.sh. It builds the app the way a release is built (cargo build --locked --release, the build stamped with
 the commit in CURSIO_BUILD, the C runtime linked in, the cargo folder written as /cargo), checks that the program needs no
 redistributable and that cursio-launch.exe (the small program a double-click starts, built by the same command) is of the window
-subsystem, and writes under <OutDir>\<version>\:
+subsystem, merges the long-path setting of release\windows\cursio.manifest into the manifest that GPUI gives the app (with mt.exe of the Windows SDK,
+into the copy that goes in the tree, and reads it back), and writes under <OutDir>\<version>\:
 
   cursio-<version>-windows-x64.zip          the install tree: cursio.cmd, cursio-launch.exe, current, <version>\cursio.exe and its licences
   cursio-<version>-windows-x64.zip.sha256   "<sha-256>  <name of the zip>", the line that sha256sum -c reads
   stage\                                    the tree that was zipped (release\windows\cursio.iss makes the installer from it)
+  cursio.exe.manifest                       the manifest that is in the cursio.exe of the tree, as mt.exe reads it back
 
 The version is the one in Cargo.toml. Nothing is signed and nothing is uploaded: a person uploads the zip to the DRAFT release.
 It is for Windows PowerShell 5.1 (no module is needed): powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\package.ps1
@@ -176,6 +178,37 @@ Copy-Item -LiteralPath $Exe -Destination (Join-Path $Folder 'cursio.exe')
 foreach ($name in 'LICENSE-APACHE', 'LICENSE-MIT', 'NOTICES.md') {
     Copy-Item -LiteralPath (Join-Path $Root $name) -Destination (Join-Path $Folder $name)
 }
+
+# The manifest of the app. GPUI links its own into it (the resource numbered 1: per-monitor DPI awareness, the common controls, Windows 10), Windows reads one, and
+# the linker refuses a second (CVT1100). So the settings of release\windows\cursio.manifest (all of GPUI's, and long paths besides) are merged into the copy that
+# goes into the tree with mt.exe of the Windows SDK, and the manifest is read back from that copy. The file that cargo made is not touched, so a second run
+# merges into a fresh copy.
+function Find-Mt {
+    $found = Get-Command mt.exe -ErrorAction SilentlyContinue
+    if ($found) { return $found.Source }
+    $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+    $all = @(Get-ChildItem -Path (Join-Path $kits '*\x64\mt.exe') -ErrorAction SilentlyContinue | Sort-Object FullName)
+    if ($all.Count -gt 0) { return $all[$all.Count - 1].FullName }
+    return $null
+}
+$mt = Find-Mt
+if (-not $mt) { Fail 'mt.exe (the manifest tool of the Windows SDK) is not here: it puts the long-path setting into the manifest of the app' }
+$Packed = Join-Path $Folder 'cursio.exe'
+$Ours = Join-Path $PSScriptRoot 'cursio.manifest'
+Run { & $mt -nologo -manifest $Ours "-inputresource:$Packed;#1" "-outputresource:$Packed;#1" }
+if ($LASTEXITCODE -ne 0) { Fail "mt.exe could not merge $Ours into $Packed (exit $LASTEXITCODE): the app has a manifest to merge into when it is built with its window" }
+$ManifestRead = Join-Path $Dest 'cursio.exe.manifest'
+Run { & $mt -nologo "-inputresource:$Packed;#1" "-out:$ManifestRead" }
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $ManifestRead)) { Fail "mt.exe could not read the manifest back from $Packed (exit $LASTEXITCODE)" }
+$manifest = [IO.File]::ReadAllText($ManifestRead)
+foreach ($setting in 'PerMonitorV2', 'Microsoft.Windows.Common-Controls', 'asInvoker') {
+    if (-not $manifest.Contains($setting)) { Fail "the manifest of the app has lost $setting of GPUI's in the merge" }
+}
+if ($manifest -notmatch '<longPathAware[^>]*>\s*true\s*</longPathAware>') { Fail 'the manifest of the app does not say longPathAware after the merge' }
+# The merge writes the resources of the file again: what it made still runs, and is the build that was asked for.
+$mergedSaid = "$(Run { & $Packed --build })".Trim()
+if ($mergedSaid -ne $Build) { Fail "$Packed says its build is '$mergedSaid' after the merge and not '$Build'" }
+Say "manifest: PerMonitorV2 and the rest of GPUI's, with longPathAware, in the app of the tree ($ManifestRead)"
 
 # The licences of other people's software (the same file as the Mac release carries), for the crates that the Windows build is made of.
 if ($NoThirdParty) {

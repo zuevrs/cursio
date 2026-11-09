@@ -1,5 +1,5 @@
 //! What is built into the two programs of Windows that this package makes, `cursio.exe` and `cursio-launch.exe`: the icon of the file and of its
-//! windows, the version block that the Details of its Properties show and, as the next commit adds it, its manifest. `build.rs` writes one script of
+//! windows, the version block that the Details of its Properties show and its manifest. `build.rs` writes one script of
 //! resources for each program with `Resource::script`, from the fields of the package, has the resource compiler of GPUI's own build compile it (`embed()`),
 //! and has the linker put the result into that program and into no other. The tests of the package (`win_image_tests`) read what the test build of each
 //! program holds and say that it is what the files of the tree say.
@@ -14,6 +14,10 @@ pub const ICON_NUMBER: u32 = 1;
 /// The number of the version block, which is the one that Windows reads (`VS_VERSION_INFO` is looked for as number 1).
 pub const VERSION_NUMBER: u32 = 1;
 
+/// The number and the kind of the manifest: Windows reads the resource of kind 24 (`RT_MANIFEST`) that is numbered 1 (`CREATEPROCESS_MANIFEST_RESOURCE_ID`).
+pub const MANIFEST_NUMBER: u32 = 1;
+const RT_MANIFEST: u32 = 24;
+
 /// The programs of the package that have resources, by the name Cargo gives them (`cursio.exe` is the app and `cursio-launch.exe` is what a double-click
 /// starts), and the icon that each has: the same one.
 pub const PROGRAMS: [&str; 2] = ["cursio", "cursio-launch"];
@@ -22,6 +26,9 @@ pub const PROGRAMS: [&str; 2] = ["cursio", "cursio-launch"];
 pub struct Resource<'a> {
     /// The file name of the icon, which the resource compiler looks for in the folders that it is given.
     pub icon: &'a str,
+    /// The file name of the manifest to carry (`release/windows/cursio.manifest`). None for the app with its window: GPUI links its own manifest into that
+    /// program, Windows reads one, and the linker refuses a second (CVT1100), so ours is merged into the app after the link (`release/windows/package.ps1`).
+    pub manifest: Option<&'a str>,
     /// The name that Cargo gives the program (`cursio`): the file is `<program>.exe`.
     pub program: &'a str,
     /// What the file is called in its Details: the description, the product and the company are the one name, as the Start entry and the installer say it.
@@ -81,6 +88,9 @@ impl Resource<'_> {
             ("ProductVersion", self.version.to_string()),
         ];
         let mut script = format!("{ICON_NUMBER} ICON \"{}\"\r\n", quoted(self.icon));
+        if let Some(manifest) = self.manifest {
+            script += &format!("{MANIFEST_NUMBER} {RT_MANIFEST} \"{}\"\r\n", quoted(manifest));
+        }
         // 0x40004 is a program of Windows NT for Win32, and 1 is an application; the flags say nothing special (not a debug build, not a patch).
         script += &format!("{VERSION_NUMBER} VERSIONINFO\r\nFILEVERSION {commas}\r\nPRODUCTVERSION {commas}\r\nFILEFLAGSMASK 0x3fL\r\nFILEFLAGS 0x0L\r\nFILEOS 0x40004L\r\nFILETYPE 0x1L\r\nFILESUBTYPE 0x0L\r\n");
         script += "BEGIN\r\n  BLOCK \"StringFileInfo\"\r\n  BEGIN\r\n    BLOCK \"040904B0\"\r\n    BEGIN\r\n";
@@ -113,7 +123,7 @@ pub fn embed() {
     let root = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo says where the package is"));
     let here = root.join("release").join("windows");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo says where a build script writes"));
-    for file in ["resource.rs", "cursio.ico"] {
+    for file in ["resource.rs", "cursio.ico", "cursio.manifest"] {
         println!("cargo:rerun-if-changed=release/windows/{file}");
     }
     println!("cargo:rerun-if-changed=LICENSE-MIT");
@@ -123,7 +133,11 @@ pub fn embed() {
     let version = var("CARGO_PKG_VERSION");
     for program in PROGRAMS {
         let script = out.join(format!("{program}.rc"));
-        let text = Resource { icon: "cursio.ico", program, name: &name, version: &version, copyright }.script();
+        // The app with its window has GPUI's manifest from the link, and ours is merged into it after the link; every other program (the launcher, and the
+        // app without its window) has no GPUI, and carries ours.
+        let has_gpui = program == "cursio" && std::env::var_os("CARGO_FEATURE_GUI").is_some();
+        let manifest = (!has_gpui).then_some("cursio.manifest");
+        let text = Resource { icon: "cursio.ico", manifest, program, name: &name, version: &version, copyright }.script();
         std::fs::write(&script, text).unwrap_or_else(|why| panic!("cannot write {}: {why}", script.display()));
         embed_resource::compile_for(&script, [program], embed_resource::ParamsIncludeDirs([&here]))
             .manifest_required()
@@ -136,7 +150,29 @@ mod tests {
     use super::*;
 
     fn resource<'a>(program: &'a str) -> Resource<'a> {
-        Resource { icon: "cursio.ico", program, name: "Cursio", version: "0.1.0-alpha.3", copyright: "Copyright (c) 2026 Cursio contributors" }
+        Resource {
+            icon: "cursio.ico",
+            manifest: Some("cursio.manifest"),
+            program,
+            name: "Cursio",
+            version: "0.1.0-alpha.3",
+            copyright: "Copyright (c) 2026 Cursio contributors",
+        }
+    }
+
+    #[test]
+    fn a_program_that_carries_our_manifest_has_it_as_the_one_that_windows_reads() {
+        for program in PROGRAMS {
+            let script = resource(program).script();
+            assert!(script.contains("\r\n1 24 \"cursio.manifest\"\r\n"), "{program}: {script}");
+        }
+    }
+
+    #[test]
+    fn the_app_with_gpuis_manifest_is_given_none_of_ours_because_the_linker_refuses_a_second() {
+        let script = Resource { manifest: None, ..resource("cursio") }.script();
+        assert!(!script.contains(" 24 "), "{script}");
+        assert!(script.starts_with("1 ICON \"cursio.ico\"\r\n"), "the icon is still there");
     }
 
     #[test]
