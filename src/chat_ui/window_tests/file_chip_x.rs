@@ -49,6 +49,11 @@ fn press_counted(window: &mut Window, cx: &mut App, at: (f32, f32), count: usize
 /// The pointer rests on the card `name` and goes to its x, which is not shown until the card is rested on, as a hand does. Where the middle
 /// of the x is, and so where the pointer is now.
 fn rest_on_the_x_of(window: &mut Window, cx: &mut App, name: &str) -> (f32, f32) {
+    // What eases has come to rest before a place is read (b1110): the card of the field takes the height of what it holds over `field_row::GLIDE`, 150 ms of the
+    // motion clock, which in a window test is the wall's, and the cards stand at other places in the frames of the move than they do after. A place read while it
+    // moves is empty by the time the pointer presses it when the frames are far enough apart (under load the first press took off nothing, or the press after it
+    // missed the card that had come into its place).
+    super::field_glide::settle(window, cx);
     let drawn = frames_of(window, cx);
     let at = x_of(&drawn, name);
     move_to(window, cx, (drawn[name].0 + 20.0, at.1 + 6.0));
