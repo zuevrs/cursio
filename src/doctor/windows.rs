@@ -1,7 +1,8 @@
 //! What `cursio doctor` says on Windows and nowhere else: which `cursio` the PATH has, the folder that Cursio writes to, the shell that a pane
-//! starts, whether the system can make a pseudo-console for a pane and a job to hold its programs, which agents were found and by which file, whether git is there, and
-//! what does not work there yet, a line for each. The lines are made from plain facts, so that a test on any system reads them as a person on
-//! Windows would; only `gather` asks Windows, and a thing that cannot be asked is a line in words and never a panic.
+//! starts, whether the system can make a pseudo-console for a pane and a job to hold its programs, which agents were found and by which file, whether git is there,
+//! which shells have the marks that command blocks need and which have none, where a look that is taken away goes, and what does not work there yet, a line
+//! for each. The lines are made from plain facts, so that a test on any system reads them as a person on Windows would; only `gather` asks Windows, and a thing
+//! that cannot be asked is a line in words and never a panic.
 
 use super::{line, Line, Mark};
 
@@ -60,11 +61,6 @@ pub(crate) const NOT_YET: &[NotYet] = &[
         says: "not on Windows yet: Chrome is handed its debugging pipe as the descriptors 3 and 4, a way that Windows has no twin of",
     },
     NotYet {
-        what: "shell integration",
-        verb: None,
-        says: "not on Windows yet: a shell other than PowerShell and cmd is given none of the marks that command blocks (Ctrl+Up and Ctrl+Down) need, so its pane has none unless the shell marks its own prompts (PowerShell and cmd are started with a prompt that marks where it begins and ends and which folder it is in; cmd cannot say where a command starts or ends)",
-    },
-    NotYet {
         what: "ending by number",
         verb: None,
         says: "not on Windows yet: a program that Cursio did not start cannot be ended by its number (it can be asked whether it is still there)",
@@ -96,8 +92,19 @@ pub(crate) const NOT_YET: &[NotYet] = &[
     },
 ];
 
+/// What the line of the shells that have marks says. What is named is what the code does (`os_shell::prompt_marks` for PowerShell and `cmd`, `os_shell::unix_shell` for
+/// the other two), and a test holds the words to it; `docs/WINDOWS.md` says the same.
+pub(crate) const SHELLS_WITH_MARKS: &str = "PowerShell 7, Windows PowerShell, cmd, Git Bash and WSL (where its shell is bash) are started with marks on their prompts, which command blocks need: nothing is written to a file of yours, and cmd cannot say where a command starts or ends";
+
+/// What the line of the shells that have none says.
+pub(crate) const SHELLS_WITHOUT_MARKS: &str = "any other shell (zsh or fish in WSL, nu, xonsh; a bash named without its folder, or the bash.exe in the folder of Windows, which is WSL's; the launcher of a distribution such as ubuntu.exe) is started as it is, and its pane has no command blocks unless the shell marks its own prompts";
+
+/// What the line of the Recycle Bin says (`os_recycle`, `theme::custom::delete`).
+pub(crate) const RECYCLE_BIN: &str = "taking a custom look away puts its file in the Recycle Bin, from where it can be put back; on a drive that has none, the system asks before it deletes the file for good";
+
 /// The lines that stand, on Windows, where the `cursio` command and the pane's command stand elsewhere (a Mac links `cursio` into a folder of the
-/// PATH; Windows has no such folder that Cursio may write to), with where Cursio writes, the shell of a pane, and the pseudo-console.
+/// PATH; Windows has no such folder that Cursio may write to), with where Cursio writes, the shell of a pane, the pseudo-console, which shells have marks and
+/// which have none, and where a look that is taken away goes.
 pub(super) fn places(facts: &Facts) -> Vec<Line> {
     let mut lines = Vec::new();
     lines.push(match &facts.on_path {
@@ -159,6 +166,9 @@ pub(super) fn places(facts: &Facts) -> Vec<Line> {
         Some(at) => line(Mark::Ok, "git", format!("{at}: what Worktrees and Changes ask"), None),
         None => line(Mark::Fix, "git", crate::win_git::missing_words(), None),
     });
+    lines.push(line(Mark::Ok, "shells with marks", SHELLS_WITH_MARKS, None));
+    lines.push(line(Mark::Off, "shells without marks", SHELLS_WITHOUT_MARKS, None));
+    lines.push(line(Mark::Ok, "recycle bin", RECYCLE_BIN, None));
     lines
 }
 
