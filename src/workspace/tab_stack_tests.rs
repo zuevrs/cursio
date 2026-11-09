@@ -1,9 +1,9 @@
 //! The stack of cards in the strip (`build147`, t2; the owner's ask A565 of 2026-11-05 after a picture of Rex Beta): a tab of several panes draws a card for each
 //! pane up to three, the pane that has the keyboard in front and the others behind it, each peeking out to the right; more than three say `+N` for the rest.
 //! The stack lies inside the tab's chip at 410, 700 and 1100 points and for 1, 2, 3 and 6 panes, the title moves by the stack's width once, the compact chip of a
-//! pinned tab grows to hold the whole stack and never cuts a card, and a press on a card behind brings its pane in front. The other three looks keep their one
-//! tile. A window of GPUI's test platform with stand-in panes, in the raised look (`widgets::set_agent_icons`: a test starts with the plain one, and each test is a
-//! thread of its own).
+//! pinned tab grows to hold the whole stack and never cuts a card, and a press on a card behind brings its pane in front. Every look draws the stack (m2 of A681).
+//! A window of GPUI's test platform with stand-in panes, in the raised look unless a test says another (`widgets::set_agent_icons`: a test starts with the plain
+//! one, and each test is a thread of its own).
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click_at, spots, window};
@@ -200,16 +200,26 @@ fn a_press_on_a_card_behind_brings_its_pane_in_front_and_the_stack_follows(cx: &
     assert_eq!(order(cx).0, behind[1], "a press on the last card brings the last pane in front");
 }
 
+/// m2 of A681 («стопки везде должны быть а не только для определенной. одинаковые»). Mended to the NEW fact: this test said that the other three looks kept the one
+/// square tile and a `+2` after it for three panes; now every look draws the stack, a tab of one pane is the front card alone, and a pinned chip is as wide as its stack.
 #[gpui_kit::test]
-fn the_other_three_looks_keep_the_one_tile_and_the_plus_that_they_had(cx: &mut TestAppContext) {
-    for look in [AgentIcons::Plain, AgentIcons::Brand, AgentIcons::Colour] {
+fn every_look_draws_the_same_stack_and_none_keeps_the_one_tile_and_the_plus(cx: &mut TestAppContext) {
+    for look in [AgentIcons::Plain, AgentIcons::Brand, AgentIcons::Colour, AgentIcons::Tile] {
         let scene = open_in(cx, look, 700.0, 3, false);
         let all = strip(cx, &scene);
+        // One window at a time: a scene holds the window lock until it is dropped, and the pinned one below takes it again.
+        drop(scene);
         let drawn: Vec<usize> = cards(&all, 0).into_iter().map(|(n, _)| n).collect();
-        assert_eq!(drawn, [0], "{look:?}: one tile stands for the three panes");
-        let tile = all["tab-disc-0-0"];
-        assert_eq!((tile[2], tile[3]), (tabs::DISC, tabs::DISC), "{look:?}: the tile is the square that it was");
-        assert!(all.contains_key("tab-more-0"), "{look:?}: and the tab says `+2` after it");
+        assert_eq!(drawn, [0, 1, 2], "{look:?}: a card for each of the three panes");
+        let front = all["tab-disc-0-0"];
+        assert_eq!((front[2], front[3]), (stack::STRIP.w, stack::STRIP.h), "{look:?}: the card in front is the strip's 24 by 20, not the old square tile");
+        assert!(!all.contains_key("tab-more-0"), "{look:?}: three panes have no `+N`, the stack has a card for each");
+        let single = all["tab-disc-1-0"];
+        assert_eq!((single[2], single[3]), (stack::STRIP.w, stack::STRIP.h), "{look:?}: the tab of one pane is the front card alone");
+        assert_eq!(cards(&all, 1).len(), 1, "{look:?}: and nothing stands behind it");
+        let pinned = open_in(cx, look, 700.0, 3, true);
+        let chip = strip(cx, &pinned)["tab-0"];
+        assert_eq!(chip[2], tabs::pinned_width(stack::width(stack::STRIP, 3)), "{look:?}: a pinned tab's chip is as wide as its stack of three");
     }
 }
 

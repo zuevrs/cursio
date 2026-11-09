@@ -334,10 +334,8 @@ impl Workspace {
         // The agent and the model of the Thread, for `list_rows = "with_model"` where the eye's own second line is not there (`Far::model_line_of`).
         let model_line = far.model_line_of(at).map(str::to_string);
         // The `+N` for the agents that the pile has no card for (a tab of more than three), quiet at the end of the title's line as the rows of this computer say it (`side_row`,
-        // b992): the row draws the same pile (`side_mark`), so it says the same words by the same rule (`mark::stack::more_words`), and a look but the raised tile says nothing (b1004).
-        let more = mark::stacked()
-            .then(|| mark::stack::more_words(row.panes))
-            .flatten()
+        // b992): the row draws the same pile (`side_mark`), so it says the same words by the same rule (`mark::stack::more_words`), in every look (b1004, m2).
+        let more = mark::stack::more_words(row.panes)
             .map(|words| probe::named(super::tab_stack::more_label(words, theme), move || format!("side-far-more-{ix}-{place}")));
         let words = div()
             .flex_1()

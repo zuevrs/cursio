@@ -1,4 +1,4 @@
-//! The marks of a tab in the strip when the look is the raised tile (`build147`, t2): a stack of cards, one for each pane up to three, the pane that has the
+//! The marks of a tab in the strip, in every look (`build147`, t2; m2 of A681 took the look out of the rule): a stack of cards, one for each pane up to three, the pane that has the
 //! keyboard in front and the others behind it, each card `mark::stack::STRIP.peek` further right and smaller than the one before it (Rex Beta's and MonoCode's
 //! tab). The geometry and the box are `mark::stack`; the paint of a card is `widgets::tile_look`; this file is what a press on the stack does and the one dot of
 //! how the tab stands, which sits at the corner of the front card (the pane that most wants a look, `Status::most_pressing`, as the single tile had it).
@@ -109,8 +109,8 @@ impl Workspace {
         cards.when(lift > 0.0, |cards| cards.top(px(-lift))).children(slivers)
     }
 
-    /// How wide the compact chip of the pinned tab at `ix` is: its stack of cards (the look's own, one tile in the other looks) and the pin's place.
+    /// How wide the compact chip of the pinned tab at `ix` is: its stack of cards and the pin's place.
     pub(super) fn pinned_chip_width(&self, tab: &Tab) -> f32 {
-        tabs::pinned_width(if mark::stacked() { stack::width(stack::STRIP, self.float.panes(tab).len()) } else { tabs::DISC })
+        tabs::pinned_width(stack::width(stack::STRIP, self.float.panes(tab).len()))
     }
 }

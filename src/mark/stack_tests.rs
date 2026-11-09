@@ -204,9 +204,11 @@ fn every_place_that_draws_a_tabs_marks_is_named_with_its_kind_and_the_stack_is_o
     assert_eq!(slots(STRIP, 1).len(), 1, "a tab of one pane is the front card alone");
     let card = front(STRIP);
     assert_eq!((card.w, card.h), (STRIP.w, STRIP.h));
-    // No place keeps a pile of its own for the tile look: the sidebar's old bands stay for the three older looks only, behind the look's own test.
-    let sidebar = include_str!("../workspace/sidebar.rs");
-    let first_band = sidebar.find("STACK_RISE[").expect("the old bands are kept for the older looks");
-    let tile_branch = sidebar.find("if mark::stacked() {").expect("the tile look's branch");
-    assert!(tile_branch < first_band, "the tile look is decided before the old bands are reached");
+    // No place keeps a pile of its own, and none asks the look (mended to the NEW fact, m2 of A681: the stack is every look's, so the sidebar's old bands and the
+    // question `mark::stacked()` that chose between them are gone).
+    for (place, source) in [("the list at the side", include_str!("../workspace/sidebar.rs")), ("the strip", include_str!("../workspace/bar.rs")), ("the overview", include_str!("../workspace/overview.rs"))] {
+        for gone in ["STACK_RISE", "STACK_INSET", "stack_ink", "stacked()"] {
+            assert!(!source.contains(gone), "{place} no longer draws a pile of its own or asks the look: `{gone}`");
+        }
+    }
 }

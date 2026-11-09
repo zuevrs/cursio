@@ -1,4 +1,4 @@
-//! The card of a tab in the raised-tile look lists EVERY pane (`pane_rows`, `build147` t4): a shell at its prompt has its row, which the list of programs
+//! The card of a tab of several panes lists EVERY pane (`pane_rows`, `build147` t4): a shell at its prompt has its row, which the list of programs
 //! never gave it, and an agent's row keeps the word of how it stands.
 
 use super::*;
