@@ -261,11 +261,11 @@ const ROWS: &[Row] = &[
     },
     Row {
         file: "src/workspace/overview.rs",
-        calls: 3,
-        what: "the overview opens, closes, or a card of the Board grows or flies",
+        calls: 2,
+        what: "a card of the Board or the Grid that has just come in fades in where it stands",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`EXIT` (fast) after the close; `is_moving` and `inbox.moving` are false when the cards stand; the Grid at rest asks nothing",
+        reason: "`inbox.moving` is false when the cards stand and at the first opening, which draws every card whole; the Grid at rest asks nothing",
     },
     Row {
         file: "src/workspace/overview/timeline.rs",
@@ -401,7 +401,7 @@ fn the_lint_stops_a_new_call_and_a_row_that_says_too_much_and_a_row_of_a_call_th
     *found.get_mut("src/workspace/overview.rs").expect("overview.rs asks") -= 1;
     let said = misses(&found, ROWS);
     assert!(said.contains("src/element.rs has 2 call(s) in the table and none in the program"), "{said}");
-    assert!(said.contains("src/workspace/overview.rs asks for a frame 2 time(s) and its rows say 3: the table only gets shorter"), "{said}");
+    assert!(said.contains("src/workspace/overview.rs asks for a frame 1 time(s) and its rows say 2: the table only gets shorter"), "{said}");
 }
 
 #[test]

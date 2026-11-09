@@ -1572,7 +1572,7 @@ impl Workspace {
     /// column laid over the panes (`in_drawer`: its first row has the button that puts the drawer away where the list has the layout button).
     pub(super) fn side_column(&self, width: f32, in_drawer: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
-        let overview_open = self.overview.as_ref().is_some_and(|ov| ov.closing.is_none());
+        let overview_open = self.overview.is_some();
         let draw_rows = bar::sidebar_rows_drawn(true, overview_open, self.gallery);
         let activity = self.sidebar.activity;
         let viewport = crate::scale::viewport(window);

@@ -4,11 +4,11 @@
 //! reached by the keys) it grows under the pointer: the model, the last steps of the agent on a thin line, and one quiet button and the
 //! one thing to do. A card never has a stroke: its lane is a well, the card is raised on it, and the place it stands in says what it needs.
 //!
-//! What moves here moves only where motion is wanted (`widgets::moves`): a card grows in 160 ms and cards under it are pushed
-//! down, a card that comes to another place flies there in 220 ms from where it was, and in a scripted run both are done at once.
+//! What moves here moves only where motion is wanted (`widgets::moves`): a card that comes to a lane it was not in fades in where it stands
+//! in 150 ms (`motion`), nothing else moves, and in a scripted run even that is done at once.
 
 use super::board::{Act, Delta, Glance, Pressed};
-use super::motion::{self, FLY, GROW, Tween};
+use super::motion::{self, Arrivals};
 use super::steps;
 use super::*;
 use crate::design::card as anatomy;
@@ -416,40 +416,17 @@ fn foot_glyph_name(glyph: &str) -> &'static str {
 
 // ---- how the trays stand -------------------------------------------------------------------------------------------------
 
-/// Where a card lay at rest in the last frame: its tray, and its corner in the window.
-type Spot = (usize, f32, f32);
-
-/// A card on its way to the place it was given: how far it was from there when it began, and when.
-#[derive(Clone, Copy, Debug)]
-struct Flight {
-    dx: f32,
-    dy: f32,
-    since: Instant,
-}
-
-/// How far a flight still has to go at `now`: all of it at first, none at the end.
-fn flight_at(flight: Option<&Flight>, now: Instant) -> (f32, f32) {
-    let Some(flight) = flight else { return (0.0, 0.0) };
-    let done = now.saturating_duration_since(flight.since).as_secs_f32() / FLY.as_secs_f32();
-    if done >= 1.0 {
-        return (0.0, 0.0);
-    }
-    let left = 1.0 - widgets::settle(done);
-    (flight.dx * left, flight.dy * left)
-}
-
-/// What the trays remember between frames: which card the pointer is on, how far each is grown, and the flights. All of it is
-/// in cells, since a frame is drawn from `&self`.
+/// What the trays remember between frames: which card the pointer is on, how far each lane is scrolled, and which cards have just come in.
+/// All of it is in cells, since a frame is drawn from `&self`.
 #[derive(Default)]
 pub(super) struct Inbox {
     pointed: Cell<Option<u64>>,
-    /// The keys have moved the cursor, which is what grows its card where the pointer is on none.
+    /// The keys have moved the cursor, which is what opens its card where the pointer is on none.
     pub(super) keyed: Cell<bool>,
     /// How far each lane of the Board is scrolled: each scrolls by itself, so each has its own handle.
     pub(super) lanes: [ScrollHandle; LANES],
-    grown: RefCell<HashMap<u64, Tween>>,
-    placed: RefCell<HashMap<u64, Spot>>,
-    flying: RefCell<HashMap<u64, Flight>>,
+    /// The cards that came in with the last frames: a card of a lane it was not in, and a tab that was not there.
+    arrivals: RefCell<Arrivals>,
     /// Which form of the line over the trays the last frame drew, and in what room (`fit::Forms`), for `describe` and for a test.
     pub(super) hint: Rc<RefCell<fit::Shown>>,
 }
@@ -464,50 +441,41 @@ impl Inbox {
         }
     }
 
-    /// The card that is grown: the pointer's, else the one the keys are on once they have moved it.
+    /// The card that is open: the pointer's, else the one the keys are on once they have moved it.
     fn open_card(&self, cursor: Option<u64>) -> Option<u64> {
         motion::grown_card(None, self.pointed.get(), cursor.filter(|_| self.keyed.get()))
     }
 
-    /// How much of its growth the card of tab `id` has made at `now`, going to `goal` (1 grown, 0 at rest).
-    fn grow(&self, id: u64, goal: f32, over: Duration, now: Instant) -> f32 {
-        let mut grown = self.grown.borrow_mut();
-        let tween = grown.entry(id).or_insert_with(|| Tween::at(0.0, now));
-        tween.go(goal, over, now);
-        tween.value(now)
+    /// Takes the cards this frame has, each with the lane it is in (the Grid has one for every tab): one that came to a lane it was not in
+    /// or that was not there in the last frame comes in with one fade where it stands, unless this is the first frame or motion is not
+    /// wanted (`on`). What is gone is forgotten.
+    pub(super) fn arrive(&self, cards: &[(u64, usize)], on: bool, now: Instant) {
+        self.arrivals.borrow_mut().settle(cards, on, now);
     }
 
-    /// Takes the places the cards have this frame, and sends a card from where it was to where it is now when those are not the
-    /// same: it is a card that changed its tray, or one that a card above it left or joined. Where motion is not wanted nothing
-    /// flies. What is gone is forgotten.
-    fn settle(&self, spots: &[(u64, usize, f32, f32)], on: bool, now: Instant) {
-        let mut placed = self.placed.borrow_mut();
-        let mut flying = self.flying.borrow_mut();
-        for &(id, tray, x, y) in spots {
-            if let Some(&(was, wx, wy)) = placed.get(&id)
-                && on
-                && (was != tray || (wx - x).abs() > 0.5 || (wy - y).abs() > 0.5)
-            {
-                let (rx, ry) = flight_at(flying.get(&id), now);
-                flying.insert(id, Flight { dx: wx - x + rx, dy: wy - y + ry, since: now });
-            }
-            placed.insert(id, (tray, x, y));
-        }
-        placed.retain(|id, _| spots.iter().any(|spot| spot.0 == *id));
-        flying.retain(|id, flight| placed.contains_key(id) && now.saturating_duration_since(flight.since) < FLY);
-        self.grown.borrow_mut().retain(|id, _| placed.contains_key(id));
+    /// How whole the card of tab `id` is at `now`: 1 for every card that is not coming in.
+    pub(super) fn way(&self, id: u64, now: Instant) -> f32 {
+        self.arrivals.borrow().way(id, now)
     }
 
-    /// How far the card of tab `id` still has to fly to its place.
-    fn flight(&self, id: u64, now: Instant) -> (f32, f32) {
-        flight_at(self.flying.borrow().get(&id), now)
-    }
-
-    /// Whether something is still on its way, and so wants another frame: nothing else asks for one.
+    /// Whether a card is still coming in, and so wants another frame: nothing else asks for one.
     pub(super) fn moving(&self, now: Instant) -> bool {
-        self.grown.borrow().values().any(|tween| tween.moving(now))
-            || self.flying.borrow().values().any(|flight| now.saturating_duration_since(flight.since) < FLY)
+        self.arrivals.borrow().moving(now)
     }
+
+    /// The overview is laid out another way: what came in before it is forgotten, and the first frame of the new form draws every card whole.
+    pub(super) fn forget(&self) {
+        self.arrivals.borrow_mut().forget();
+    }
+}
+
+/// A card that is coming in, `way` of the way to whole: it is clear in that share, where it stands, and the room it takes is its own (`room`
+/// is the empty box that keeps it). A card that is whole is the card itself.
+pub(super) fn fade_in(card: gpui_kit::AnyElement, way: f32, room: Div) -> gpui_kit::AnyElement {
+    if way >= 1.0 {
+        return card;
+    }
+    crate::probe::with_opacity(way, (0.0, 0.0), room.opacity(way).child(card))
 }
 
 // ---- what a card says ------------------------------------------------------------------------------------------------------
@@ -932,8 +900,8 @@ impl Workspace {
 
     // ---- the Board -------------------------------------------------------------------------------------------------------
 
-    /// One card of a tray, `grown` of the way open, `fly` from where it is to where it was.
-    fn inbox_card(&self, face: Face, grown: f32, fly: (f32, f32), inner_w: f32, overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// One card of a tray, open when the pointer or the keys are `pointed` at it, `way` of the way to whole when it has just come in.
+    fn inbox_card(&self, face: Face, pointed: bool, way: f32, inner_w: f32, overview: &Overview, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Face { ix, id, column, .. } = face;
         let picked = overview.cursor == ix && !overview.on_a_button.get();
@@ -942,17 +910,17 @@ impl Workspace {
         // The picture beside the words keeps what the state says: only the WORDS of a quiet helper take the amber of text.
         let picture_ink = FootInk::of_card(face.asks, face.failed, false).colour(&theme);
         // How high it is, from the one place that says it: a card that asks with something to press is open at rest, with its decision in
-        // it, and any other grows from closed to open as the pointer or the keys come to it.
+        // it, and any other is open when the pointer or the keys are on it.
         let (height, decides) = {
             let build = face.build(inner_w);
-            (build.at(grown), build.open_at_rest())
+            (if pointed { build.open() } else { build.rest() }, build.open_at_rest())
         };
-        let opened = grown > 0.0 || decides;
+        let opened = pointed || decides;
         let noted = face.glance.noted;
         // What the card says of its agent is the row's (`Face::row`): the sentence under the title comes from it, as the family bar's rows say theirs.
         let row = face.row();
         // A card that asks with offers has them as its buttons, in the open part; any other has the buttons of its own state.
-        let buttons = (grown > 0.0 && !decides).then(|| self.inbox_buttons(&face, false, cx));
+        let buttons = (pointed && !decides).then(|| self.inbox_buttons(&face, false, cx));
         let counts = card_counts(face.counts, column, face.glance.delta);
         let title = div()
             .h(px(TITLE_H))
@@ -1091,17 +1059,12 @@ impl Workspace {
         let card = probe::named(card, move || format!("overview-tab-{ix}")).into_any_element();
         // A card under a head stands in a step.
         let card = if kid { div().w_full().flex_none().pl(px(KID_INDENT)).child(card).into_any_element() } else { card };
-        // The helpers of the Manager that are over stand under the last card of its family, and fly with it.
+        // The helpers of the Manager that are over stand under the last card of its family, and come in with it.
         let card = match face.closed.as_ref() {
             Some(block) => div().w_full().flex_none().flex().flex_col().child(card).child(self.closed_element(block, cx)).into_any_element(),
             None => card,
         };
-        if fly == (0.0, 0.0) {
-            return card;
-        }
-        // Deferred, so that a card flying over the trays beside its own is drawn over them and not under: a tray drawn after it would
-        // otherwise hide it until it had come home.
-        gpui_kit::deferred(div().w_full().flex_none().relative().left(px(fly.0)).top(px(fly.1)).child(card)).with_priority(1).into_any_element()
+        fade_in(card, way, div().w_full().flex_none())
     }
 
     /// The Board and the List: what goes in the scroll area of the overview, and for the Board the four heads of its columns, which are
@@ -1115,8 +1078,7 @@ impl Workspace {
     ) -> (Option<gpui_kit::AnyElement>, gpui_kit::AnyElement) {
         let laid = self.board_layout(agents, cx);
         let titles = self.tab_titles(agents, cx);
-        let now = Instant::now();
-        let on = widgets::moves();
+        let now = widgets::now();
         let many = {
             let mut names: Vec<String> = (0..self.tabs.len()).filter(|&ix| laid.shows(ix)).filter_map(|ix| self.card_project(ix, cx)).collect();
             names.sort();
@@ -1125,28 +1087,18 @@ impl Workspace {
         };
         let open = overview.inbox.open_card(self.tabs.get(overview.cursor).map(|tab| tab.id));
         if overview.mode == ViewMode::List {
-            overview.inbox.settle(&[], on, now);
+            overview.inbox.arrive(&[], widgets::moves(), now);
             return (None, self.render_list(viewport, &laid, open, overview, agents, &titles, many, cx));
         }
-        let (tray_w, row_w, left) = board_row(viewport.0);
+        let (tray_w, row_w, _) = board_row(viewport.0);
         let lanes = lanes_of(&laid.by_col);
         // What a lane's well is high at most: what is under the heads in the room of the window, so that the page never scrolls up and
         // down and each lane scrolls by itself.
         let cap = lane_cap(viewport.1 - self.bar_height());
         let heights = self.lane_heights(&lanes, &laid, agents, tray_w, cx);
-        // Where each card lies at rest in its lane (the lane's own scroll does not move it), for the cards that change place to fly from
-        // where they were.
-        let mut spots: Vec<(u64, usize, f32, f32)> = Vec::new();
-        for (slot, members) in lanes.iter().enumerate() {
-            let mut y = CARD_GAP_Y;
-            for (at, &ix) in members.iter().enumerate() {
-                let kid = laid.under[ix].is_some();
-                let x = left + slot as f32 * (tray_w + TRAY_GAP) + TRAY_PAD + if kid { KID_INDENT } else { 0.0 };
-                spots.push((self.tabs[ix].id, slot, x, y));
-                y += heights[slot][at] + CARD_GAP_Y;
-            }
-        }
-        overview.inbox.settle(&spots, on, now);
+        // The lane of every card there is, built or not: a card that scrolls into sight was in its lane all along and does not come in.
+        let places: Vec<(u64, usize)> = lanes.iter().enumerate().flat_map(|(slot, members)| members.iter().map(move |&ix| (self.tabs[ix].id, slot))).collect();
+        overview.inbox.arrive(&places, widgets::moves(), now);
         let mut drawn = 0;
         let wells: Vec<gpui_kit::AnyElement> = lanes
             .iter()
@@ -1163,7 +1115,7 @@ impl Workspace {
                 let (mut first, mut last, mut before, mut after) = slice_spans(heights, CARD_GAP_Y, CARD_GAP_Y, view_top, cap);
                 for (at, &ix) in members.iter().enumerate() {
                     let id = self.tabs[ix].id;
-                    if open == Some(id) || overview.inbox.flight(id, now) != (0.0, 0.0) {
+                    if open == Some(id) {
                         if first >= last {
                             first = at;
                             last = at + 1;
@@ -1185,9 +1137,8 @@ impl Workspace {
                     // A card under a head says how it stands itself, and not how its head does.
                     let face = self.inbox_face(ix, &laid, agents, &titles, overview, many, cx);
                     let id = face.id;
-                    let grown = overview.inbox.grow(id, if open == Some(id) { 1.0 } else { 0.0 }, motion::takes(on, GROW), now);
                     let inner_w = card_inner_w(tray_w, face.kin == Kin::Kid);
-                    cards.push(self.inbox_card(face, grown, overview.inbox.flight(id, now), inner_w, overview, cx));
+                    cards.push(self.inbox_card(face, open == Some(id), overview.inbox.way(id, now), inner_w, overview, cx));
                 }
                 if after > 0.0 {
                     cards.push(div().w_full().h(px(after)).flex_none().into_any_element());
@@ -1321,10 +1272,6 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn at(start: Instant, millis: u64) -> Instant {
-        start + Duration::from_millis(millis)
-    }
 
     #[test]
     fn the_row_of_trays_fills_the_window_to_its_margins_and_stops_at_the_most_a_tray_is_let_be_and_is_centred_then() {
@@ -1532,65 +1479,6 @@ mod tests {
         inbox.keyed.set(true);
         assert_eq!(inbox.open_card(Some(4)), Some(4));
     }
-
-    #[test]
-    fn a_card_grows_in_a_hundred_and_sixty_milliseconds_and_at_once_where_motion_is_not_wanted() {
-        let start = Instant::now();
-        let inbox = Inbox::default();
-        assert_eq!(inbox.grow(1, 1.0, GROW, start), 0.0);
-        let half = inbox.grow(1, 1.0, GROW, at(start, 80));
-        assert!(half > 0.5 && half < 1.0, "{half}");
-        assert!(inbox.moving(at(start, 80)));
-        assert_eq!(inbox.grow(1, 1.0, GROW, at(start, 160)), 1.0);
-        assert!(!inbox.moving(at(start, 160)));
-        let still = Inbox::default();
-        assert_eq!(still.grow(2, 1.0, motion::takes(false, GROW), start), 1.0);
-        assert!(!still.moving(start));
-    }
-
-    #[test]
-    fn a_card_that_changes_its_tray_flies_from_where_it_was_and_one_that_stays_does_not() {
-        let start = Instant::now();
-        let inbox = Inbox::default();
-        let before = [(1, 0, 20.0, 40.0), (2, 1, 300.0, 40.0)];
-        inbox.settle(&before, true, start);
-        assert_eq!(inbox.flight(1, start), (0.0, 0.0), "the first frame has nowhere to come from");
-        // Card 1 goes to the second tray, below card 2.
-        let after = [(2, 1, 300.0, 40.0), (1, 1, 300.0, 160.0)];
-        inbox.settle(&after, true, at(start, 1000));
-        let (dx, dy) = inbox.flight(1, at(start, 1000));
-        assert_eq!((dx, dy), (-280.0, -120.0), "it starts where it was");
-        assert_eq!(inbox.flight(2, at(start, 1000)), (0.0, 0.0));
-        let (mx, _) = inbox.flight(1, at(start, 1110));
-        assert!(mx < 0.0 && mx > -140.0, "ease-out: more than half done at half the time, was {mx}");
-        assert!(inbox.moving(at(start, 1110)));
-        assert_eq!(inbox.flight(1, at(start, 1000 + 220)), (0.0, 0.0));
-    }
-
-    #[test]
-    fn nothing_flies_where_motion_is_not_wanted_and_what_is_gone_is_forgotten() {
-        let start = Instant::now();
-        let inbox = Inbox::default();
-        inbox.settle(&[(1, 0, 20.0, 40.0)], false, start);
-        inbox.settle(&[(1, 1, 300.0, 40.0)], false, at(start, 10));
-        assert_eq!(inbox.flight(1, at(start, 10)), (0.0, 0.0));
-        assert!(!inbox.moving(at(start, 10)));
-        inbox.grow(1, 1.0, GROW, start);
-        inbox.settle(&[], true, at(start, 20));
-        assert!(inbox.grown.borrow().is_empty() && inbox.placed.borrow().is_empty());
-    }
-
-    #[test]
-    fn a_card_that_is_sent_on_again_mid_flight_goes_on_from_where_it_is() {
-        let start = Instant::now();
-        let inbox = Inbox::default();
-        inbox.settle(&[(1, 0, 0.0, 0.0)], true, start);
-        inbox.settle(&[(1, 1, 100.0, 0.0)], true, at(start, 100));
-        let here = inbox.flight(1, at(start, 210));
-        inbox.settle(&[(1, 2, 200.0, 0.0)], true, at(start, 210));
-        let (dx, _) = inbox.flight(1, at(start, 210));
-        assert!((dx - (here.0 - 100.0)).abs() < 0.01, "it was {} from the second place and the third is 100 further: {dx}", here.0);
-    }
 }
 
 /// The Board over a real workspace in a window of GPUI's test platform: what is drawn and where, by the names that the scripts know the
@@ -1781,6 +1669,22 @@ mod window_tests {
             for (at, (was, now)) in first.iter().zip(&segments).enumerate() {
                 assert!(was.iter().zip(now).all(|(a, b)| (a - b).abs() < 0.5), "{} in {mode:?} is at {now:?}, in the Board at {was:?}", SWITCH[at]);
             }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_first_opening_of_each_form_draws_every_card_whole_and_asks_for_no_frame(cx: &mut TestAppContext) {
+        let opened = window_of(cx, 6);
+        let moving = |cx: &mut TestAppContext| cx.update(|cx| opened.2.read(cx).overview.as_ref().is_some_and(|overview| overview.inbox.moving(crate::widgets::now())));
+        open(cx, &opened, ViewMode::Board);
+        drawn(cx, &opened);
+        assert!(!moving(cx), "the Board was opened: its cards were there before the person looked");
+        // A form that is picked is a first opening of that form: the cards are where they were all along, whatever lane they are in.
+        for mode in [ViewMode::Grid, ViewMode::Board, ViewMode::Grid] {
+            pick(cx, &opened, mode);
+            drawn(cx, &opened);
+            drawn(cx, &opened);
+            assert!(!moving(cx), "{mode:?} was picked: it draws every card whole and no frame is asked for it");
         }
     }
 
@@ -2003,11 +1907,11 @@ mod same_file_tests;
 #[path = "trays_host_tests.rs"]
 mod host_tests;
 
-/// A card that its pull request sends to another lane makes the one flight that every card makes, and stands at its place where motion is not
+/// A card that its pull request sends to another lane comes in with the one fade that every card makes, and is whole at once where motion is not
 /// wanted (`build144_board_follows_pr`, t4).
 #[cfg(test)]
-#[path = "trays_pr_flight_tests.rs"]
-mod pr_flight_tests;
+#[path = "trays_pr_arrival_tests.rs"]
+mod pr_arrival_tests;
 /// Whether a helper's banner interrupts the person while its Manager works: what the system is told when the helpers of a Manager ask, fail and end in a
 /// window that is away, beside what the Board's cards call for at the same moment (build145, t8).
 #[cfg(all(test, feature = "offscreen"))]

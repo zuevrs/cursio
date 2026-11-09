@@ -1602,14 +1602,14 @@ impl Workspace {
     /// Goes to the pane of a lane that asks: ends the overview and reveals the pane, as the Board's `Act::Answer` does, with the
     /// keyboard on the card that asks (`reveal_to_answer`), without answering the question.
     pub(super) fn timeline_answer(&mut self, pane_id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_overview(cx);
+        self.end_overview();
         self.reveal_to_answer(pane_id, window, cx);
     }
 
     /// Goes from the header's "N need you" count to the next pane that wants attention, in the window's own order
     /// (`next_attention`).
     pub(super) fn timeline_needs_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_overview(cx);
+        self.end_overview();
         self.next_attention(window, cx);
     }
 

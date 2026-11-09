@@ -910,7 +910,7 @@ impl Workspace {
     /// none while the window is hidden, at least 15 seconds apart while checks run, two minutes apart otherwise, and longer after a failure.
     /// The one ask that is not held to it is the look that follows a merge a person made here (`merge.rs`), which goes at once.
     pub(super) fn board_keep(&mut self, visible: bool, cx: &mut Context<Self>) {
-        let Some(overview) = self.overview.as_ref().filter(|overview| overview.mode.inbox() && overview.closing.is_none()) else {
+        let Some(overview) = self.overview.as_ref().filter(|overview| overview.mode.inbox()) else {
             return;
         };
         let local = self.machine.is_none();
@@ -1015,7 +1015,7 @@ impl Workspace {
 
     /// The tab of a card comes to the front and the Board goes: how every button that works on a tab begins.
     pub(super) fn board_go(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_overview(cx);
+        self.end_overview();
         self.select_tab_at(ix, window, cx);
     }
 
@@ -1046,7 +1046,7 @@ impl Workspace {
                 let agents = self.agents(cx);
                 match self.board_asking_pane(ix, &agents) {
                     Some(pane) => {
-                        self.end_overview(cx);
+                        self.end_overview();
                         self.reveal_to_answer(pane, window, cx);
                     }
                     None => self.pick_card(ix, window, cx),

@@ -119,11 +119,8 @@ fn point_at(cx: &mut TestAppContext, opened: &Opened, ix: usize) {
         ws.overview.as_ref().expect("the overview is open").inbox.point(id, true);
         cx.notify();
     });
-    // A frame in which the card begins to grow, the time a card takes, and a frame in which it has grown: its buttons are then inside the
-    // card, and a click on them lands. The Board's motion reads the wall clock and a test is not told that motion is not wanted (as
-    // `lanes_tests::press` says), so this waits for it, and the clock that Stop is counted by stays where the test puts it.
+    // A frame in which the card opens, and a frame after it: its buttons are then inside the card, and a click on them lands.
     popover_kit::spots(cx, opened.1, "overview-");
-    std::thread::sleep(motion::GROW + Duration::from_millis(40));
     popover_kit::spots(cx, opened.1, "overview-");
 }
 

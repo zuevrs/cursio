@@ -18,24 +18,19 @@ fn asked(body: &[&str], options: &[&str]) -> Asked {
 }
 
 #[test]
-fn a_card_that_asks_with_something_to_press_is_as_high_at_rest_as_open_and_any_other_grows_from_closed() {
+fn a_card_that_asks_with_something_to_press_is_as_high_at_rest_as_open_and_any_other_is_closed_until_it_is_pointed_at() {
     let ask = asked(&["$ cargo test --release"], &["Allow once", "Always allow", "Reject"]);
     let inner = card_inner_w(320.0, false);
     let deciding = Build { kid: false, steps: 2, outcome: false, asked: Some(&ask), buttons: false, inner_w: inner };
     assert!(deciding.open_at_rest());
     assert_eq!(deciding.rest(), deciding.open(), "it is open at rest");
     assert!(deciding.open() > REST_H + 100.0, "with its steps, its command and its buttons in it: {}", deciding.open());
-    for grown in [0.0, 0.25, 1.0] {
-        assert_eq!(deciding.at(grown), deciding.open(), "the pointer changes nothing in a card that is open");
-    }
     // A card whose agent only says that it waits has nothing to press: it is closed at rest and opens as every card does.
     let waits = Asked { options: Vec::new(), ..ask.clone() };
     let quiet = Build { kid: false, steps: 2, outcome: false, asked: Some(&waits), buttons: true, inner_w: inner };
     assert!(!quiet.open_at_rest());
     assert_eq!(quiet.rest(), REST_H);
-    assert_eq!(quiet.at(0.0), REST_H);
-    assert_eq!(quiet.at(1.0), quiet.open());
-    assert!(quiet.at(0.5) > REST_H && quiet.at(0.5) < quiet.open(), "half way is between");
+    assert!(quiet.open() > REST_H, "and it is higher open");
     // A card that asks nothing, and a finished one that says what it concluded: the conclusion is room of the open card only.
     let none = Build { kid: false, steps: 0, outcome: true, asked: None, buttons: true, inner_w: inner };
     assert_eq!(none.rest(), REST_H);
