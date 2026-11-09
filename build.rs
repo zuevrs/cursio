@@ -10,6 +10,13 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::process::Command;
 
+// What is built into the two programs of Windows (their icon, and as the next commits add them their version block and their manifest). It is a
+// host of Windows that has a resource compiler, so the module and its call are for that host and for no other: on a Mac or on Linux this file
+// is what it was, and a program that is not for Windows is left alone even on a Windows host (`resource::embed` ends first).
+#[cfg(windows)]
+#[path = "release/windows/resource.rs"]
+mod resource;
+
 fn git(args: &[&str]) -> Option<String> {
     let output = Command::new("git").args(args).output().ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
@@ -47,4 +54,6 @@ fn main() {
         }
     }
     println!("cargo:rustc-env=CURSIO_BUILD={}", id());
+    #[cfg(windows)]
+    resource::embed();
 }

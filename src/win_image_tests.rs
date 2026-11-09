@@ -30,3 +30,9 @@ mod workflows;
 mod readme;
 mod clean_pc;
 mod stub;
+mod pe;
+mod resources;
+// The script of resources that `build.rs` writes for each program of Windows is a file of release/windows that the build script includes: the tests include it
+// too, to try the script that it makes on every system (the build script's own call of the resource compiler is left out of them).
+#[path = "../release/windows/resource.rs"]
+mod resource_script;
