@@ -1,7 +1,8 @@
 //! The last group of the list of tabs, `Earlier` (`build130_tab_list_one_list`): where the Sessions section that shared the column with the tabs
 //! went. The list is ONE list now and its last group is the project's earlier sessions: closed it is one row, the word `Earlier`; open it is
 //! that row, the five newest sessions in the grammar of a tab (the agent's tile, the name on one line, the age only under the pointer) and one
-//! more row, `All sessions`, which opens the one search in its Sessions mode. A press on a session goes back to it as the panel's row does
+//! more row, `All sessions`, which opens the one search in its Sessions mode, and, when some sessions are archived, one last row, `Archived (N)`, which opens the
+//! Sessions panel with its fold of them open (`build201_tabs_calm` t4). A press on a session goes back to it as the panel's row does
 //! (`session_default_go`), a right press has the panel's menu for that session (`open_session_menu`), and the keys walk on into the rows from the
 //! last tab (`focus_areas.rs`). The panel at the left (filter, funnel, pins, the archive) is not touched: this is its first rows, nothing more.
 //!
@@ -9,7 +10,7 @@
 //! what the agents that keep no file of their own (Cursor Agent, OpenCode, dsh) said they had the last time they were asked: that is on the disk as
 //! they left it, and is read from there with no panel open (build164 s9). Asking them is the open panel's, and a closed panel asks no agent.
 
-use super::session_rows::{Filter, Item, arrange_noted};
+use super::session_rows::{Filter, Item, arrange_noted, foot_words};
 use super::*;
 use crate::design::{self, Tone};
 use crate::sidebar as model;
@@ -31,6 +32,8 @@ pub(in crate::workspace) struct EarlierList {
     open: bool,
     /// How many sessions there are to list (those the person did not archive): what the closed word stands for.
     total: usize,
+    /// How many are archived and have not been worked on since: what the last row says. The panel's foot counts the same ones (`Arranged::archived`).
+    archived: usize,
     /// The newest ones, the pinned first, at most `EARLIER_SESSIONS` and only while the group is open.
     shown: Vec<(Item, Seen)>,
     /// How much taller than a tab's row a session of the group is: the room of the line of its agent and model (`session_model_room`), which every one of
@@ -41,7 +44,7 @@ pub(in crate::workspace) struct EarlierList {
 impl EarlierList {
     /// The rows of the group, top to bottom (`sidebar::earlier_rows`).
     pub(in crate::workspace) fn rows(&self) -> Vec<EarlierRow> {
-        model::earlier_rows(self.open, self.total)
+        model::earlier_rows(self.open, self.total, self.archived)
     }
 
     /// How tall a row of the group is: the word is a heading of the list, the others are the rows of a tab, and a session is taller by the room of its line
@@ -50,7 +53,7 @@ impl EarlierList {
         match row {
             EarlierRow::Head => HEADING,
             EarlierRow::Session(_) => crate::scale::row_height(crate::scale::Row::Tab) + self.room,
-            EarlierRow::All => crate::scale::row_height(crate::scale::Row::Tab),
+            EarlierRow::All | EarlierRow::Archived => crate::scale::row_height(crate::scale::Row::Tab),
         }
     }
 
@@ -92,9 +95,9 @@ impl Workspace {
     }
 
     /// The sessions the list can offer in this project, the newest first with the pinned ones over the others and the archived left out: what files
-    /// told of, and what the agents said they had once the panel has heard them. None while they are not read. The panel's filter does not narrow them
-    /// (a word typed there is for the panel).
-    fn earlier_arranged(&self, root: &Path, cx: &gpui_kit::App) -> Option<(Vec<Seen>, Vec<Item>, Vec<usize>)> {
+    /// told of, and what the agents said they had once the panel has heard them, and how many were put away. None while they are not read. The panel's filter
+    /// does not narrow them (a word typed there is for the panel).
+    fn earlier_arranged(&self, root: &Path, cx: &gpui_kit::App) -> Option<(Vec<Seen>, Vec<Item>, Vec<usize>, usize)> {
         let files = self.earlier_now(root, cx)?;
         let mut rows: Vec<Seen> = files.into_iter().cloned().map(Seen::File).collect();
         if !self.card_askers().is_empty()
@@ -108,15 +111,16 @@ impl Workspace {
         let items: Vec<Item> = rows.iter().map(Item::of).collect();
         let home = crate::procinfo::home();
         let arranged = arrange_noted(&items, &self.files.card.marks, &self.files.card.notes, self.machine.as_deref(), &Filter::default(), home.as_deref());
+        let archived = arranged.archived;
         let order: Vec<usize> = arranged.pinned.into_iter().chain(arranged.rest).collect();
-        Some((rows, items, order))
+        Some((rows, items, order, archived))
     }
 
-    /// The group `Earlier` as this frame has it: none while the project's sessions are not read or there is not one to list.
+    /// The group `Earlier` as this frame has it: none while the project's sessions are not read or there is not one to list or to count among the archived.
     pub(in crate::workspace) fn earlier_list(&self, cx: &gpui_kit::App) -> Option<EarlierList> {
         let root = self.earlier_root()?;
-        let (rows, items, order) = self.earlier_arranged(&root, cx)?;
-        if order.is_empty() {
+        let (rows, items, order, archived) = self.earlier_arranged(&root, cx)?;
+        if order.is_empty() && archived == 0 {
             return None;
         }
         let open = self.sidebar.earlier_open;
@@ -125,7 +129,7 @@ impl Workspace {
         } else {
             Vec::new()
         };
-        Some(EarlierList { open, total: order.len(), shown, room: self.session_model_room() })
+        Some(EarlierList { open, total: order.len(), archived, shown, room: self.session_model_room() })
     }
 
     /// What was read of the file of a session, when it has been (it comes a little after the list): the line of the model is told by it. An agent that keeps no
@@ -168,7 +172,20 @@ impl Workspace {
                 self.areas.let_go();
                 self.run_command(Command::GoToSession, window, cx);
             }
+            EarlierRow::Archived => {
+                self.areas.let_go();
+                self.open_archived_sessions(window, cx);
+            }
         }
+    }
+
+    /// Where the sessions that were put away are listed: the Sessions panel is opened where it is shut, and its fold of the archived ones is opened, so that they
+    /// stand dimmed where they were (`build201_tabs_calm` t4, A670: he archived some and did not know where to look at them again). The row `Archived (N)` of the group
+    /// and the palette's `Archived sessions` do it.
+    pub(in crate::workspace) fn open_archived_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.card.show_archived = true;
+        self.card_open(View::Sessions, window, cx);
+        cx.notify();
     }
 
     /// The group as text, for a scripted run: closed or open, how many sessions there are and how many are listed, and for each row what it says.
@@ -189,6 +206,10 @@ impl Workspace {
             let model = self.session_model_words(&item.agent, self.earlier_digest(seen)).map(|line| format!(" [model line: {line}]")).unwrap_or_default();
             out.push_str(&format!("      earlier {place}: {} | {} | {}{model}\n", item.agent, item.title, earlier_age(item, now)));
         }
+        // The last row, said only where some are archived, so that every other report is what it was.
+        if list.open && list.archived > 0 {
+            out.push_str(&format!("      earlier archived: {}\n", foot_words(list.archived, false)));
+        }
         out
     }
 
@@ -207,6 +228,7 @@ impl Workspace {
                     self.earlier_row(at, item, seen, now, width, ringed(place), window, cx)
                 }
                 EarlierRow::All => self.earlier_all_row(ringed(place), window, cx),
+                EarlierRow::Archived => self.earlier_archived_row(list.archived, ringed(place), window, cx),
             });
         }
         probe::named(div().w_full().flex_none().flex().flex_col().children(rows), || "side-earlier".to_string()).into_any_element()
@@ -357,6 +379,24 @@ impl Workspace {
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.earlier_enter(EarlierRow::All, window, cx)));
         let body = probe::named(body, || "side-earlier-all".to_string());
         self.earlier_pointer(("side-earlier-pointer", usize::MAX), pointed, body)
+    }
+
+    /// `Archived (N)`: the last row of the group, as quiet as `All sessions` and of the same shape, with the sign of the archive in the room of a tile. A press opens the
+    /// Sessions panel with its fold of the archived sessions open (`open_archived_sessions`).
+    fn earlier_archived_row(&self, count: usize, ringed: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let pointed = window.use_keyed_state(("side-earlier-pointed", usize::MAX - 1), cx, |_, _| false);
+        let body = self
+            .earlier_box("side-earlier-archived-row", 0, 0.0, ringed, window, cx)
+            .child(div().flex_none().size(px(crate::tabs::DISC)).flex().items_center().justify_center().child(glyph(
+                assets::ARCHIVE,
+                controls::ICON_SMALL,
+                theme.text_faint,
+            )))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text_faint).child(foot_words(count, false)))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.earlier_enter(EarlierRow::Archived, window, cx)));
+        let body = probe::named(body, || "side-earlier-archived".to_string());
+        self.earlier_pointer(("side-earlier-pointer", usize::MAX - 1), pointed, body)
     }
 
     /// The box that holds a row and tells whether the pointer is on it.

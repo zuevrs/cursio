@@ -479,6 +479,9 @@ pub enum Command {
     /// The line `Open Config File` of the Mac's Help menu: the settings file, as text, in the editor of the machine (`config::open_settings`). Listed only
     /// where there is no menu bar. It has no key of its own.
     OpenConfigFile,
+    /// The Sessions panel is opened with its fold of the archived sessions open: where a person finds what they put away (`build201_tabs_calm` t4, A670). It is the same
+    /// door as the last row of the group `Earlier` in the tab list, `Archived (N)`. It has no key of its own.
+    ArchivedSessions,
 }
 
 impl Command {
@@ -522,6 +525,7 @@ impl Command {
         Command::History,
         Command::Files,
         Command::Sessions,
+        Command::ArchivedSessions,
         Command::Changes,
         Command::FindFile,
         Command::Projects,
@@ -715,6 +719,7 @@ impl Command {
             Command::History => "Command history",
             Command::Files => "Show or hide files",
             Command::Sessions => "Show the sessions of the project",
+            Command::ArchivedSessions => "Archived sessions",
             Command::Changes => "Show what changed",
             Command::FindFile => "Find a file",
             Command::Projects => "Go to a project",
@@ -1091,6 +1096,7 @@ impl Command {
             | Command::NextComputer
             | Command::PreviousComputer
             | Command::OpenConfigFile
+            | Command::ArchivedSessions
             | Command::RestartShell => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
@@ -1188,6 +1194,7 @@ impl Command {
             Command::History => "commands ran before earlier past recent shell zsh bash fish again repeat last terminal line warp",
             Command::Files => "tree folder folders project explorer panel right browse directory navigator mention file agent git",
             Command::Sessions => "agents running earlier past previous resume continue go back session history project panel left",
+            Command::ArchivedSessions => "archive archived sessions put away hidden old earlier past restore unarchive bring back closed tabs list panel left",
             Command::Changes => "changes changed diff git modified files review since commit patch lines hunk send agent panel right",
             Command::FindFile => "search open quick go to file name mention at agent prompt path fuzzy project",
             Command::Projects => "project folder repo repository git switch change recent open workspace directory go to branch",

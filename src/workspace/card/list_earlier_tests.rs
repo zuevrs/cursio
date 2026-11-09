@@ -18,13 +18,13 @@ fn session(id: &str, title: &str, minutes: u64) -> sessions::Past {
 }
 
 /// `count` sessions, the newest first as a read gives them. Each test says its own `tag`: the marks of a run are one file for the whole process.
-fn sessions_of(tag: &str, count: usize) -> Vec<sessions::Past> {
+pub(super) fn sessions_of(tag: &str, count: usize) -> Vec<sessions::Past> {
     (0..count).map(|n| session(&format!("{tag}-{n}"), &format!("Session {tag} {n}"), 5 * (n as u64 + 1))).collect()
 }
 
 /// A window of vertical tabs, three Terminals, whose project has the sessions `list`; no panel is open. The group is open or closed as it was
 /// kept (`State::earlier_open`).
-fn column(cx: &mut TestAppContext, width: f32, open: bool, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn column(cx: &mut TestAppContext, width: f32, open: bool, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     column_and_panel(cx, width, open, false, list)
 }
 
@@ -51,14 +51,14 @@ fn column_and_panel(cx: &mut TestAppContext, width: f32, open: bool, panel: bool
 }
 
 /// The rows of the group that a frame draws, by their names: the word, the sessions, `All sessions`.
-fn rows(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+pub(super) fn rows(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     spots(cx, handle, "side-earlier-")
         .into_keys()
         .filter(|name| name == "side-earlier-head" || name.starts_with("side-earlier-row-") || name == "side-earlier-all")
         .collect()
 }
 
-fn described(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
+pub(super) fn described(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     cx.update(|cx| view.read(cx).describe_earlier(cx))
 }
 

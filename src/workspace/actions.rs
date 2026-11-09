@@ -107,6 +107,7 @@ impl Workspace {
             Command::History => self.open_history(window, cx),
             Command::Files => self.toggle_files(window, cx),
             Command::Sessions => self.focus_sessions_panel(window, cx),
+            Command::ArchivedSessions => self.open_archived_sessions(window, cx),
             Command::Changes => self.focus_changes_panel(window, cx),
             Command::FindFile => self.find_file(window, cx),
             Command::Projects => self.open_projects(window, cx),

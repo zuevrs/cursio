@@ -135,6 +135,7 @@ const THE_OVERVIEW: &str = "opens the overview in its Board form: the steps of S
 const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
+const THE_SAME_PANEL: &str = "opens the Sessions panel that the walk's `Sessions` opens, with the fold of its archived sessions open: the fold is the panel's own memory and its list reads the person's disk, no part of the model";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
 fn part_of(command: Command) -> Part {
@@ -241,6 +242,8 @@ fn part_of(command: Command) -> Part {
         // The rows that stand in for the Mac's menu bar on Windows (`build177`, t4).
         About | Minimize | ZoomWindow | NextComputer | PreviousComputer | OpenConfigFile => Part::Out(THE_MENU_BAR),
         OpenBoard => Part::Out(THE_OVERVIEW),
+        // The door to the archived sessions (`build201_tabs_calm` t4): left out so that the walk's draws, which are counted over the commands that are in, stay what they were.
+        ArchivedSessions => Part::Out(THE_SAME_PANEL),
         OpenFolder => Part::Out(A_DIALOG),
         // Needs a conversation with something in it.
         AskAgent | UndoLastTurn | HandOff | AskOnTheSide | ContinueFromSummary | BriefManager | PreviousPrompt | NextPrompt | SelectLastOutput
