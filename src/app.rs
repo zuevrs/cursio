@@ -194,16 +194,26 @@ pub fn run() {
         theme::sync_scrollbar_motion(cx);
 
         let window_size = (config.window.width, config.window.height);
+        let saved = match env_pair("CURSIO_POS") {
+            Some(_) => None,
+            None => saved_place(&state, session.persistent(), cx),
+        };
         let bounds = match env_pair("CURSIO_POS") {
             Some((x, y)) => Bounds::new(
                 point(px(x), px(y)),
                 size(px(window_size.0), px(window_size.1)),
             ),
-            None => saved_bounds(&state, session.persistent(), cx)
+            None => saved
+                .as_ref()
+                .map(|place| place.bounds)
                 .unwrap_or_else(|| Bounds::centered(None, size(px(window_size.0), px(window_size.1)), cx)),
         };
+        let maximized = saved.as_ref().is_some_and(|place| place.maximized);
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // A window that was maximized opens so, over the place it goes back to when it is made normal (`WindowBounds::Maximized` is that place).
+            window_bounds: Some(if maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }),
+            // The screen that the place is on, where the system has to be told (Windows checks the place against the main screen unless it is).
+            display_id: saved.and_then(|place| place.display),
             titlebar: Some(TitlebarOptions {
                 title: Some("Cursio".into()),
                 appears_transparent: true,
@@ -347,11 +357,23 @@ pub fn run() {
     });
 }
 
+/// Where the window opens, from what was kept of where it was last time.
+struct SavedPlace {
+    bounds: Bounds<gpui_kit::Pixels>,
+    /// Whether it opens maximized, with `bounds` as the place it goes back to.
+    maximized: bool,
+    /// The screen that `bounds` is on, said to the system where it has to be told (Windows only).
+    display: Option<gpui_kit::DisplayId>,
+}
+
 /// Where the window was last time, if that place can still be seen. The
 /// size given on the command line (a test) is not overridden.
-fn saved_bounds(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<Bounds<gpui_kit::Pixels>> {
+fn saved_place(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<SavedPlace> {
     if !persistent || std::env::var_os("CURSIO_SIZE").is_some() {
         return None;
+    }
+    if cfg!(windows) {
+        return saved_place_on_windows(state, cx);
     }
     // A screen that is asleep is missing from the list of the active ones;
     // the main one is still there to be asked.
@@ -371,10 +393,38 @@ fn saved_bounds(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<B
         })
         .collect();
     let fitted = state.window?.fitted(&screens, (560.0, 360.0))?;
-    Some(Bounds::new(
-        point(px(fitted.x), px(fitted.y)),
-        size(px(fitted.width), px(fitted.height)),
-    ))
+    Some(SavedPlace {
+        bounds: Bounds::new(point(px(fitted.x), px(fitted.y)), size(px(fitted.width), px(fitted.height))),
+        maximized: false,
+        display: None,
+    })
+}
+
+/// The place for a Windows window: against the work area of each screen (what the task bar leaves), with the main screen named, so that a window comes back
+/// whole on the screen it was on, or on the main one when that screen is gone, and maximized if it was (`WindowState::placed`). The screen it is put on is
+/// said to the system as well: it checks the place against the main screen only, unless told which one the place is on.
+fn saved_place_on_windows(state: &State, cx: &gpui_kit::App) -> Option<SavedPlace> {
+    let mut displays = cx.displays();
+    if displays.is_empty() {
+        displays.extend(cx.primary_display());
+    }
+    let main = cx
+        .primary_display()
+        .and_then(|main| displays.iter().position(|display| display.id() == main.id()))
+        .unwrap_or(0);
+    let screens: Vec<config::Screen> = displays
+        .iter()
+        .map(|display| {
+            let area = display.visible_bounds();
+            (f32::from(area.origin.x), f32::from(area.origin.y), f32::from(area.size.width), f32::from(area.size.height))
+        })
+        .collect();
+    let (placed, on) = state.window?.placed(&screens, main, (560.0, 360.0))?;
+    Some(SavedPlace {
+        bounds: Bounds::new(point(px(placed.x), px(placed.y)), size(px(placed.width), px(placed.height))),
+        maximized: placed.maximized,
+        display: displays.get(on).map(|display| display.id()),
+    })
 }
 
 /// The window's keys as Cursio gives them, with none of a person's changes: what a test that wants the keys binds.

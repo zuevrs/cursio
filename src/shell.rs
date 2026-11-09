@@ -1820,6 +1820,9 @@ impl Shell {
             y: f32::from(bounds.origin.y),
             width: f32::from(bounds.size.width),
             height: f32::from(bounds.size.height),
+            // Only a Windows window says that it is maximized: the place above is then the one under it, which is where it goes back to when it is
+            // made normal. A Mac keeps no word of it and writes what it did.
+            maximized: cfg!(windows) && window.is_maximized(),
         };
         self.local()
             .update(cx, |workspace, cx| workspace.set_window_state(now, cx));
