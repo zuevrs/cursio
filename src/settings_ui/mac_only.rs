@@ -1,11 +1,15 @@
 //! The settings that only a Mac can keep (`build177_win_keys_fonts_and_look`, t6): the glass look that lets the desktop show through the window, the keys
 //! that work from any app (Quick Entry's, and since `build199_win_one_row_native`, p4-2, the keys that show the window, answer the agents, point at the
-//! screen and go to the agent that waits), the menu bar icon and the click on it, the number on the Dock icon, and dictation (the Mac's own recogniser hears the words,
+//! screen and go to the agent that waits), the menu bar icon and the click on it, and dictation (the Mac's own recogniser hears the words,
 //! `speech.rs`; its page, with its key, its mode and its language, was drawn on a PC until this line took its place). On Windows a control for one of them does
 //! nothing, and a control that does nothing is worse than none. The row keeps its title and the words under it, so that the search still finds it and
 //! says what it is, and shows one quiet line where the control stood. On a Mac and on Linux the rows are as they were.
 //!
-//! The Dock icon's bounce is not in the list: it has no setting. `notify` does it by itself, and only by the Mac's own call.
+//! The number on the Dock icon, and what it counts, were in this list until `build209_win_notifications_taskbar` (n5): on Windows the same number is
+//! laid over the button of the window on the taskbar (`os_taskbar`), so its two rows do what they say there and have their controls, as on a Mac.
+//!
+//! The Dock icon's bounce is not in the list: it has no setting. `notify` does it by itself, by the Mac's own call; on Windows the taskbar button flashes
+//! for the same asks (`Shell::flash_if_asked`), and that has no setting either.
 //!
 //! This file takes nothing from the window, so that what it says is tested wherever the program is built.
 
@@ -21,10 +25,6 @@ pub(super) enum MacOnly {
     Glass,
     /// `Quick Entry`: the key that opens the bar over every app.
     QuickEntryKey,
-    /// `Dock badge`: the number on the Dock icon.
-    DockBadge,
-    /// `Dock badge counts`: what that number counts.
-    DockBadgeCounts,
     /// `Show Cursio`: the key that brings the window to the front from any app (`hotkey.rs` registers it with the Mac's own call, and only there).
     SummonKey,
     /// `Click on the menu bar icon`: the icon is the Mac's menu bar, and Windows has none.
@@ -44,7 +44,7 @@ pub(super) enum MacOnly {
 impl MacOnly {
     /// Every one of them, in the order of the pages that hold them: the list that the tests walk.
     #[cfg(test)]
-    pub(super) const ALL: [MacOnly; 11] = [
+    pub(super) const ALL: [MacOnly; 9] = [
         MacOnly::Glass,
         MacOnly::SummonKey,
         MacOnly::QuickEntryKey,
@@ -52,8 +52,6 @@ impl MacOnly {
         MacOnly::AgentsKey,
         MacOnly::RegionKey,
         MacOnly::NextWaitingKey,
-        MacOnly::DockBadge,
-        MacOnly::DockBadgeCounts,
         MacOnly::Dictation,
         MacOnly::MenuBarIcon,
     ];
@@ -63,8 +61,6 @@ impl MacOnly {
         match self {
             MacOnly::Glass => "Interface style",
             MacOnly::QuickEntryKey => "Quick Entry",
-            MacOnly::DockBadge => "Dock badge",
-            MacOnly::DockBadgeCounts => "Dock badge counts",
             MacOnly::SummonKey => "Show Cursio",
             MacOnly::MenuBarClick => "Click on the menu bar icon",
             MacOnly::AgentsKey => "Answer agents",
@@ -80,8 +76,6 @@ impl MacOnly {
         match self {
             MacOnly::Glass => "glass",
             MacOnly::QuickEntryKey => "quick-entry",
-            MacOnly::DockBadge => "dock-badge",
-            MacOnly::DockBadgeCounts => "dock-badge-counts",
             MacOnly::SummonKey => "summon",
             MacOnly::MenuBarClick => "menu-bar-click",
             MacOnly::AgentsKey => "agents-key",
@@ -122,6 +116,8 @@ mod tests {
     #[test]
     fn the_settings_that_only_a_mac_keeps_are_these_and_each_shows_the_one_line_on_windows_and_its_control_anywhere_else() {
         let titles = MacOnly::ALL.map(MacOnly::title);
+        // Mended to the NEW fact (build209, n6): `Dock badge` and `Dock badge counts` are not on this list now. The number is laid over the button of the window on
+        // the taskbar on Windows (`os_taskbar`), so those two rows have their controls there, and the list is nine and not eleven.
         assert_eq!(
             titles,
             [
@@ -132,8 +128,6 @@ mod tests {
                 "Answer agents",
                 "Point at the screen",
                 "Next agent that waits",
-                "Dock badge",
-                "Dock badge counts",
                 "Dictation",
                 "Menu bar icon"
             ]
