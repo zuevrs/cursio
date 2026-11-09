@@ -400,9 +400,10 @@ mod window_tests {
             assert_eq!(layout::keep_zoom(tab.zoomed, &tab.root), Some(7801), "the Manager is still zoomed");
             assert_eq!(ws.layout.panes.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![7801], "and it is all that is drawn");
             assert!(has_the_keys(ws, 7801, window, cx));
-            // What the row says of it: the Manager and its child are two programs in the tab, a pile, and the tab has the dot of a zoom.
+            // What the row says of it: the Manager, its child and the pane beside the Manager are three panes of the tab, a pile, and the tab has the dot of a zoom
+            // (mended in `build201_tabs_calm` t1 from two programs to three panes: the row counts the panes, as the strip's cards do).
             let row = &ws.sidebar_rows(cx)[0];
-            assert_eq!(row.programs, 2, "the pile counts the child that is behind the zoomed Manager");
+            assert_eq!(row.panes, 3, "the pile counts the child that is behind the zoomed Manager, and the pane beside it");
         });
     }
 
@@ -464,7 +465,7 @@ mod window_tests {
     }
 
     #[gpui_kit::test]
-    fn the_pile_of_a_tab_counts_the_programs_inside_it_and_not_the_panes_that_stand_in_other_tabs(cx: &mut TestAppContext) {
+    fn the_pile_of_a_tab_counts_the_panes_inside_it_and_not_the_panes_that_stand_in_other_tabs(cx: &mut TestAppContext) {
         // The Manager's tab, a tab that a pane of its own began, and a tab with one agent and a shell at a prompt.
         let opened = open(cx, (1320.0, 836.0), &[&[8001], &[8011], &[8021, 8022]]);
         cx.update(|cx| {
@@ -476,10 +477,12 @@ mod window_tests {
         cx.update(|cx| opened.2.read(cx).session.set_parent_pane(8011, 8001));
         read(cx, &opened, |ws, _, cx| {
             let rows = ws.sidebar_rows(cx);
-            assert_eq!(rows[0].programs, 0, "a Manager alone in its tab, with a child in another tab, is not a pile");
-            assert_eq!(rows[1].programs, 0, "nor is the child's tab");
+            assert_eq!(rows[0].panes, 1, "a Manager alone in its tab, with a child in another tab, is one pane and no pile");
+            assert_eq!(rows[1].panes, 1, "nor is the child's tab");
             assert!(rows[0].started_by.is_none() && rows[1].started_by.is_some(), "the child's tab has the branch, and the Manager's has none");
-            assert_eq!(rows[2].programs, 0, "an agent beside a shell at its prompt is one program");
+            // Mended in `build201_tabs_calm` t1 (A667): it was `0`, "an agent beside a shell at its prompt is one program", and the strip drew two cards for the same tab.
+            assert_eq!(rows[2].panes, 2, "an agent beside a shell at its prompt is two panes, a pile of two, as the strip's two cards are");
+            assert!(crate::sidebar::is_stacked(&rows[2]) && !crate::sidebar::is_stacked(&rows[0]));
         });
     }
 
@@ -489,7 +492,7 @@ mod window_tests {
         appears(cx, &both, started_by(Some(8101), 8102));
         read(cx, &both, |ws, _, cx| {
             let row = &ws.sidebar_rows(cx)[0];
-            assert_eq!(row.programs, 2, "the Manager and the child beside it");
+            assert_eq!(row.panes, 2, "the Manager and the child beside it");
             assert!(crate::sidebar::is_stacked(row));
             assert!(row.started_by.is_none(), "a child beside its parent is not what the tab was begun by");
         });

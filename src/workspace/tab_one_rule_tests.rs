@@ -1,0 +1,53 @@
+//! One rule for the colour of a tab, in the strip, the vertical list and the overview alike (`build201_tabs_calm` t1, his A666 of 2026-11-09 after the pictures of his r215
+//! window): the colour comes from `Workspace::tab_in_colour` and from nowhere else, the first line of a row is the tab's own title whichever way the eye is, and the group
+//! `Earlier` has no eye in it. The pile's own count is `stack_count_tests`; what the grey of his pictures was is in the report (the look of his window, `agent_icons = "plain"`).
+
+use super::stack_count_tests::open_pair;
+use super::*;
+use crate::config::AgentIcons;
+use gpui_kit::TestAppContext;
+
+/// The code of a source file with its comment lines taken out: what a lint on the use of a name reads.
+fn code_of(source: &str) -> String {
+    source.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn the_strip_the_list_and_the_overview_ask_one_rule_for_the_colour_of_a_tab_and_none_asks_the_config_itself() {
+    let places = [
+        ("the strip", code_of(include_str!("bar.rs"))),
+        ("the strip's stack", code_of(include_str!("tab_stack.rs"))),
+        ("the list", code_of(include_str!("sidebar.rs"))),
+        ("the overview", code_of(include_str!("overview.rs"))),
+    ];
+    for (place, code) in &places {
+        assert!(!code.contains("colour_shows("), "{place} asks `mark::colour_shows` itself: it asks `tab_in_colour`, the one place that does");
+        assert!(!code.contains("tab_icon_colour"), "{place} reads the config's `tab_icon_colour` itself: it asks `tab_in_colour`");
+        assert!(code.contains("tab_in_colour("), "{place} draws the tiles of tabs and takes whether their colour shows from `tab_in_colour`");
+    }
+}
+
+#[test]
+fn the_group_earlier_is_drawn_from_the_sessions_alone_and_no_eye_is_asked_in_it() {
+    let code = code_of(include_str!("card/list_earlier.rs"));
+    assert!(!code.contains("activity"), "`list_earlier.rs` reads the eye's mode: the rows of `Earlier` are the same in both modes of the list");
+}
+
+#[gpui_kit::test]
+fn the_row_says_the_title_and_the_colour_the_strip_says_in_both_modes_of_the_eye(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = open_pair(cx, AgentIcons::Tile);
+    // The first line and whether the tile has its colour, as the list has them; and what the strip names the tab and says of its colour.
+    let said = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            let row = ws.sidebar_rows(cx).remove(0);
+            (row.title, row.colour, ws.tab_label(0, cx).0, ws.tab_in_colour(0, true))
+        })
+    };
+    let every_tab = said(cx);
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.sidebar.activity = true));
+    let what_agents_do = said(cx);
+    assert_eq!(every_tab, what_agents_do, "the eye adds a second line and the age to a row and changes nothing of what the row says first");
+    assert_eq!(every_tab.0, every_tab.2, "the first line is the tab's own title, the label the strip draws");
+    assert!(every_tab.1 && every_tab.3, "with the config as it comes (`always`) the tile has its colour in the list and in the strip");
+}

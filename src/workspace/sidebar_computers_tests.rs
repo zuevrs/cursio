@@ -47,7 +47,7 @@ pub(in crate::workspace) fn told(machine: &str, tab: u64, title: &str, look: Loo
         facts: Default::default(),
         pinned: false,
         started_by: None,
-        programs: 0,
+        panes: 0,
         idle: model::Idle::Nothing,
         each: Vec::new(),
         colour: true,
@@ -509,7 +509,7 @@ fn the_number_keys_next_tab_and_the_arrow_keys_go_down_the_rows_of_every_compute
 fn a_row_of_another_computer_says_how_many_agents_more_than_three_its_tab_holds_after_its_title_and_says_nothing_for_three_or_fewer(cx: &mut TestAppContext) {
     crate::widgets::set_agent_icons(crate::config::AgentIcons::Tile);
     let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine")], false);
-    let held = |tab: u64, programs: usize| Row { programs, ..told("studio", tab, &format!("tab {tab}"), Look::Working, None) };
+    let held = |tab: u64, panes: usize| Row { panes, ..told("studio", tab, &format!("tab {tab}"), Look::Working, None) };
     add(cx, &view, "studio", Status::Ready, vec![held(0, 0), held(1, 3), held(2, 4), held(3, 7)]);
     for _ in 0..2 {
         spots(cx, handle, "side-far-");
