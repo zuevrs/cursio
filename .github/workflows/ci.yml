@@ -6,12 +6,17 @@ name: CI
 #   it always did. Set to ["self-hosted","cursio-mini"], every job runs on our own Mac, on the runner that release/runner/runner_mini.sh
 #   puts there (release/RUNNER.md says what that runner is, what it can reach, and what to do before the repository is public). To go
 #   back, delete the variable. Only what belongs to one kind of machine says so in its own `if:`.
-# * Linux, on every push: the part of Cursio that has no window (the session server, the CLI, the remote install). It is cheap, and it
+# * When. A push to main starts no run by itself: only a version tag, a pull request, the weekly cron and workflow_dispatch do. A landing
+#   comes about every hour and a run takes one to two hours on the one runner, so a run for every landing stood in a row behind the one
+#   before it and gave its verdict to a tip that main had already left. A run of main is begun through workflow_dispatch (the Actions tab,
+#   or `gh workflow run ci.yml --ref main`) once its tip has stood for 45 minutes with no new landing: a small script kept outside this
+#   repository does it, so that a run tests a tip that stays.
+# * Linux, in every run: the part of Cursio that has no window (the session server, the CLI, the remote install). It is cheap, and it
 #   is what runs on a far computer. On our own Mac it also checks the Linux target, as the local gate does.
-# * macOS, on every push and on every pull request of THIS repository when CI_RUNS_ON is set: our own Mac costs nothing a minute. With
+# * macOS, in every run when CI_RUNS_ON is set (a pull request of THIS repository is one): our own Mac costs nothing a minute. With
 #   no variable it stays as it was, by hand, on a version tag and once a week, because GitHub's macOS minutes cost ten times as much as
 #   Linux ones in a private repository. (A public repository pays nothing for them: then delete the second half of that `if:`.)
-# * The dependencies, on every push and once a week: licences, known vulnerabilities and where the code comes from (see deny.toml).
+# * The dependencies, in every run (the weekly one too): licences, known vulnerabilities and where the code comes from (see deny.toml).
 #
 # A pull request from a FORK never runs on our own Mac (it would be a stranger's code on our machine): the `if:` of every job says so,
 # and no workflow here uses pull_request_target. A job on our own Mac first waits while the Mac is marked quiet for a measurement or is
@@ -19,8 +24,8 @@ name: CI
 # (release/runner/wait_quiet.sh).
 
 on:
+  # No `branches: [main]` under push: a landing on main starts nothing (see "When" at the top). A version tag still builds.
   push:
-    branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -29,9 +34,9 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  # A pull request's new push replaces its old run. A push to main does not: on our one runner a run takes most of an hour, so cancelling it at
-  # every landing left no tip with a verdict. A run that has begun finishes; the one that is still waiting is replaced by a newer one, so the
-  # newest tip is always the next to be tested.
+  # A pull request's new push replaces its old run. A run of main does not: on our one runner a run takes most of an hour, and cancelling a run
+  # that had begun for a newer one left no tip with a verdict. A run that has begun finishes; the one that is still waiting is replaced by a
+  # newer one, so the newest tip is always the next to be tested.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -186,6 +191,14 @@ jobs:
         run: |
           command -v cargo-deny > /dev/null 2>&1 || cargo install --locked cargo-deny --version '^0.18'
           cargo deny --version
+          # The advisory database comes from GitHub over this Mac's route, which drops now and then (one drop failed a run once: `failed to
+          # fetch advisory database`): the fetch alone is tried up to three times, twenty seconds apart. The check below still judges, so a
+          # NEW advisory fails the job. (GitHub's own machines run the action above, a container with no place for a loop.)
+          for try in 1 2 3; do
+            cargo deny fetch && break
+            echo "::warning::cargo deny fetch failed (try $try of 3)"
+            [ "$try" = 3 ] || sleep 20
+          done
           cargo deny --all-features check
       - name: Let the Mac go
         if: always() && runner.environment == 'self-hosted'
