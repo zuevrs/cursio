@@ -39,10 +39,8 @@ pub const AT_ONCE: usize = 3;
 const MOST_PRINTED: u64 = 4 << 20;
 /// The most that is read of a file that keeps an answer.
 const MOST_KEPT: u64 = 1 << 20;
-/// What a session is called that has no title and nothing else to tell it from the others by.
+/// What a session is called that has no title and no agent's name to stand for it (the last resort: a session of an agent is called by the agent).
 pub const UNTITLED: &str = "Untitled session";
-/// How many sessions with no title an agent is shown of: when it lists more, the newest this many stay and the rest are counted.
-pub const FOLD_AFTER: usize = 8;
 
 // ---- what an agent said --------------------------------------------------------------------------
 
@@ -67,14 +65,21 @@ impl Said {
         self.title.as_deref().map(str::trim).filter(|title| !title.is_empty())
     }
 
-    /// What the row is called: the title; and for a session with none, the start of its id (`Session 1f2e3d4c…`), which
-    /// with its time tells it from the others where "Untitled session" would not. A session that has no time to go with
-    /// the id is "Untitled session": there is nothing to say of it.
+    /// Whether the agent gave it no title: such a session waits behind the one row `No title (N)` in the Sessions panel and is not in the run of the list.
+    pub fn is_untitled(&self) -> bool {
+        self.titled().is_none()
+    }
+
+    /// What the row is called: the title; and for a session with none, the agent's own name, never a piece of its id (`design26_sessions_door` s2 and s3, his A668
+    /// and A682: `Session 296319af…` read as a title said nothing, and the age and the agent that the row says beside the name tell the session apart). A session that
+    /// has no agent to name it is "Untitled session".
     pub fn title_said(&self) -> String {
-        match (self.titled(), self.at) {
-            (Some(title), _) => title.to_string(),
-            (None, Some(_)) => format!("Session {}", short_id(&self.id)),
-            (None, None) => UNTITLED.to_string(),
+        match self.titled() {
+            Some(title) => title.to_string(),
+            None => match self.agent.trim() {
+                "" => UNTITLED.to_string(),
+                agent => agent.to_string(),
+            },
         }
     }
 
@@ -88,7 +93,8 @@ impl Said {
         crate::sessions::Past {
             product,
             id: self.id.clone(),
-            title: self.title_said(),
+            // The product is known here, so the name of a session with no title is its agent's even where `agent` was not put in.
+            title: self.titled().map_or_else(|| product.name().to_string(), str::to_string),
             cwd: PathBuf::from(&self.cwd),
             at: self.when().unwrap_or(UNIX_EPOCH),
             file: None,
@@ -105,15 +111,6 @@ fn said_of(listed: Listed) -> Said {
         cwd: listed.cwd,
         title: listed.title,
         at: listed.updated_at.as_deref().and_then(acp::seconds_of).and_then(|secs| u64::try_from(secs).ok()),
-    }
-}
-
-/// The start of a session's id: eight letters of it, as git shortens a name, and the whole of one that is no longer.
-fn short_id(id: &str) -> String {
-    let id = id.strip_prefix("session-").unwrap_or(id);
-    match id.char_indices().nth(8) {
-        Some((end, _)) => format!("{}\u{2026}", &id[..end]),
-        None => id.to_string(),
     }
 }
 
@@ -737,19 +734,16 @@ impl Place {
 
 // ---- showing -------------------------------------------------------------------------------------------
 
-/// What the Earlier list shows of what the agents answered.
+/// What the Earlier list shows of what the agents answered: every session, those with no title too (the list keeps those behind one row,
+/// `No title (N)`, and no longer counts some of them away: `design26_sessions_door` s2).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Shown {
     pub rows: Vec<Said>,
-    /// How many sessions with no title were left out because their agent has more than `FOLD_AFTER` of them.
-    pub folded: usize,
 }
 
 /// The sessions to show of what the agents answered: those that were in the project (or a folder of it, `roots` being how
 /// the project is written), not the ones that a file told of already (`known`, by id), no session twice, the newest first,
-/// and what has no time last. An agent that has more than `FOLD_AFTER` sessions with no title is shown the newest of
-/// them, and the rest are counted: a row each would be all there is to see (the ones with a title are never left out).
-/// That is done before the list is cut to `most`, so that the count is of what was left out for it.
+/// and what has no time last. A session with no title is a row like the others here (the list arranges it behind `No title (N)`).
 pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: usize) -> Shown {
     let mut all: Vec<Said> = Vec::new();
     for cache in caches {
@@ -768,20 +762,8 @@ pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: u
         }
     }
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.agent.cmp(&b.agent)).then_with(|| a.id.cmp(&b.id)));
-    let mut untitled: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let mut folded = 0;
-    all.retain(|session| {
-        if session.titled().is_some() {
-            return true;
-        }
-        let count = untitled.entry(session.agent.clone()).or_insert(0);
-        *count += 1;
-        let kept = *count <= FOLD_AFTER;
-        folded += usize::from(!kept);
-        kept
-    });
     all.truncate(most);
-    Shown { rows: all, folded }
+    Shown { rows: all }
 }
 
 /// The sessions that agents keeping no files of their own (`Cursor Agent`, `OpenCode`) said they had in `root`
@@ -1337,10 +1319,10 @@ mod tests {
         assert_eq!(past.at, UNIX_EPOCH + Duration::from_secs(1_700_000_000));
         assert_eq!(past.file, None, "the agent keeps it");
         assert_eq!(past.product.resume(&past.id).as_deref(), Some("cursor-agent --resume 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44"));
-        // With no time and no title it is the one that is called so, and has the beginning of time: it sorts last.
+        // With no time and no title it is called by its agent (mended by `design26_sessions_door` s3: it was `Untitled session`), and has the beginning of time: it sorts last.
         let bare = Said { title: None, at: None, agent: "OpenCode".into(), id: "ses_1".into(), ..said.clone() };
         let past = bare.past(Product::OpenCode);
-        assert_eq!((past.title.as_str(), past.at), (UNTITLED, UNIX_EPOCH));
+        assert_eq!((past.title.as_str(), past.at), (Product::OpenCode.name(), UNIX_EPOCH));
         assert_eq!(past.product.resume(&past.id).as_deref(), Some("opencode --session ses_1"));
     }
 
@@ -1381,7 +1363,7 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!((list[0].id.as_str(), list[0].title.as_deref(), list[0].at), ("s1", Some("Fix it"), Some(1_761_747_735)));
         assert_eq!((list[1].title.clone(), list[1].at), (None, None));
-        assert_eq!(list[1].title_said(), UNTITLED);
+        assert_eq!(list[1].title_said(), UNTITLED, "an answer read here has no agent yet, which the cache says: the last resort");
 
         // Nothing, and nothing to say of why: the agent has no sessions there, and that is an answer.
         assert_eq!(ask_with(says("echo '[]'"), Duration::from_secs(20)), Ok(Vec::new()));
@@ -1744,22 +1726,35 @@ mod tests {
         }
     }
 
+    /// `design26_sessions_door` s2 and s3 (his A668 and A682; it replaces `a_session_with_no_title_is_called_by_its_id_when_it_has_a_time_and_untitled_when_it_has_nothing`):
+    /// a session with no title is called by its agent, whatever it has or has not of a time, and a piece of its id is never its name.
     #[test]
-    fn a_session_with_no_title_is_called_by_its_id_when_it_has_a_time_and_untitled_when_it_has_nothing() {
+    fn a_session_with_no_title_is_called_by_its_agent_and_never_by_a_piece_of_its_id() {
         let row = |id: &str, title: Option<&str>, at: Option<u64>| Said { title: title.map(str::to_string), ..said("dsh", id, "/w", at) };
         let uuid = "1f2e3d4c-aaaa-bbbb-cccc-0123456789ab";
-        assert_eq!(row(uuid, None, Some(5)).title_said(), "Session 1f2e3d4c\u{2026}");
-        assert_eq!(row(&format!("session-{uuid}"), None, Some(5)).title_said(), "Session 1f2e3d4c\u{2026}");
-        assert_eq!(row("abc", None, Some(5)).title_said(), "Session abc", "an id that short is all of it");
-        assert_eq!(row(uuid, Some("Fix the build"), Some(5)).title_said(), "Fix the build");
-        assert_eq!(row(uuid, Some("  "), Some(5)).title_said(), "Session 1f2e3d4c\u{2026}", "a title of nothing is none");
-        // Nothing to go with the id: nothing is said of it.
-        assert_eq!(row(uuid, None, None).title_said(), UNTITLED);
-        assert_eq!(row(uuid, Some("Fix"), None).title_said(), "Fix");
+        for at in [Some(5), None] {
+            assert_eq!(row(uuid, None, at).title_said(), "dsh", "the agent's name, with or without a time");
+            assert_eq!(row(&format!("session-{uuid}"), None, at).title_said(), "dsh");
+            assert_eq!(row("abc", None, at).title_said(), "dsh");
+            assert_eq!(row(uuid, Some("  "), at).title_said(), "dsh", "a title of nothing is none");
+            assert!(row(uuid, None, at).is_untitled() && row(uuid, Some(""), at).is_untitled());
+            assert_eq!(row(uuid, Some("Fix the build"), at).title_said(), "Fix the build");
+            assert!(!row(uuid, Some("Fix the build"), at).is_untitled());
+        }
+        // The same name where the agent is told by the product (what a way back to the session is made from).
+        assert_eq!(row(uuid, None, Some(5)).past(Product::Cursor).title, Product::Cursor.name());
+        // An agent that is not put in (an answer not yet read into a cache) leaves the last resort, which is no id either.
+        let nobody = Said { agent: String::new(), ..row(uuid, None, Some(5)) };
+        assert_eq!(nobody.title_said(), UNTITLED);
+        for title in [row(uuid, None, Some(5)).title_said(), nobody.title_said(), nobody.past(Product::OpenCode).title] {
+            assert!(!title.contains("1f2e3d4c") && !title.starts_with("Session "), "{title}");
+        }
     }
 
+    /// `design26_sessions_door` s2 (it replaces `an_agent_with_many_sessions_that_have_no_title_is_shown_the_newest_eight_and_the_rest_are_counted`, which pinned the
+    /// choice of 2026-10-12): no session is counted away here any more, the ones with no title stay among the rows, the newest first, and the list puts them behind `No title (N)`.
     #[test]
-    fn an_agent_with_many_sessions_that_have_no_title_is_shown_the_newest_eight_and_the_rest_are_counted() {
+    fn every_session_an_agent_said_is_shown_those_with_no_title_too_and_none_is_counted_away() {
         let roots = vec![PathBuf::from("/work/app")];
         let untitled = |agent: &str, count: u64| {
             (0..count).map(|ix| said(agent, &format!("{agent}-u{ix:02}"), "/work/app", Some(1_000 + ix))).collect::<Vec<_>>()
@@ -1769,25 +1764,19 @@ mod tests {
             ..said(agent, &format!("{agent}-t{ix}"), "/work/app", Some(100 + ix))
         };
         let mut dsh = untitled("dsh", 24);
-        // Older than all of them, and still there: what has a title is never left out.
         dsh.extend((0..3).map(|ix| titled("dsh", ix)));
         let caches = vec![cache("dsh", 1, dsh), cache("Cursor Agent", 1, untitled("Cursor Agent", 5))];
         let known = HashSet::new();
         let list = shown(&caches, &roots, &known, 100);
-        assert_eq!(list.folded, 16, "24 and no title, 8 are shown");
-        let dsh_ids: Vec<&str> = list.rows.iter().filter(|row| row.agent == "dsh" && row.title.is_none()).map(|row| row.id.as_str()).collect();
-        assert_eq!(dsh_ids, ["dsh-u23", "dsh-u22", "dsh-u21", "dsh-u20", "dsh-u19", "dsh-u18", "dsh-u17", "dsh-u16"], "the newest");
-        assert_eq!(list.rows.iter().filter(|row| row.agent == "dsh" && row.title.is_some()).count(), 3);
-        assert_eq!(list.rows.iter().filter(|row| row.agent == "Cursor Agent").count(), 5, "five is not many, and it is the other agent's own count");
-        // The fold comes before the list is cut to what there is room for, so that the count is of the fold alone.
-        let cut = shown(&caches, &roots, &known, 12);
-        assert_eq!((cut.rows.len(), cut.folded), (12, 16));
-        // Eight is not folded; nine is, by one.
-        assert_eq!(shown(&[cache("dsh", 1, untitled("dsh", 8))], &roots, &known, 100), Shown { rows: untitled("dsh", 8).into_iter().rev().map(|row| Said { agent: "dsh".into(), ..row }).collect(), folded: 0 });
-        assert_eq!(shown(&[cache("dsh", 1, untitled("dsh", 9))], &roots, &known, 100).folded, 1);
-        // What a file told of already is not shown, and so not counted as folded either.
+        assert_eq!(list.rows.len(), 24 + 3 + 5, "nothing is left out");
+        assert_eq!(list.rows.iter().filter(|row| row.agent == "dsh" && row.is_untitled()).count(), 24, "the 24 with no title are all there");
+        let dsh_ids: Vec<&str> = list.rows.iter().filter(|row| row.agent == "dsh" && row.is_untitled()).map(|row| row.id.as_str()).take(3).collect();
+        assert_eq!(dsh_ids, ["dsh-u23", "dsh-u22", "dsh-u21"], "the newest first");
+        // The cut to what there is room for is the only one.
+        assert_eq!(shown(&caches, &roots, &known, 12).rows.len(), 12);
+        // What a file told of already is not shown.
         let told: HashSet<&str> = ["dsh-u00", "dsh-u01"].into_iter().collect();
-        assert_eq!(shown(&[cache("dsh", 1, untitled("dsh", 10))], &roots, &told, 100).folded, 0);
+        assert_eq!(shown(&[cache("dsh", 1, untitled("dsh", 10))], &roots, &told, 100).rows.len(), 8);
     }
 
     #[test]

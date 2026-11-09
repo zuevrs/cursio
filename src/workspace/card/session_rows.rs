@@ -53,6 +53,9 @@ pub(super) struct Item {
     pub title: String,
     pub cwd: PathBuf,
     pub at: Option<SystemTime>,
+    /// The agent gave it no title (`title` is then the agent's own name): it waits behind the row `No title (N)` unless the person pinned or named it
+    /// (`design26_sessions_door` s2).
+    pub untitled: bool,
 }
 
 impl Item {
@@ -64,6 +67,7 @@ impl Item {
                 title: past.title.clone(),
                 cwd: past.cwd.clone(),
                 at: Some(past.at),
+                untitled: false,
             },
             Seen::Said(said) => Item {
                 key: session_marks::key_of(&said.agent, &said.id),
@@ -71,6 +75,7 @@ impl Item {
                 title: said.title_said(),
                 cwd: PathBuf::from(&said.cwd),
                 at: said.when(),
+                untitled: said.is_untitled(),
             },
         }
     }
@@ -93,6 +98,8 @@ pub(super) struct Filter {
     pub agents: BTreeSet<String>,
     /// The sessions that were archived are listed too (the fold at the foot of the list is open).
     pub archived: bool,
+    /// The sessions with no title are listed too, among the others by time (the fold `No title (N)` at the foot of the list is open).
+    pub untitled: bool,
 }
 
 impl Filter {
@@ -110,6 +117,9 @@ pub(super) struct Arranged {
     /// How many of the sessions that the filter lets through are archived and have not been worked on since: the count of the fold
     /// at the foot. A session that came back (`Standing::Back`) is a row of the list and is not counted.
     pub archived: usize,
+    /// How many of the sessions that the filter lets through have no title, are not archived and are neither pinned nor named by the person: the count of the fold
+    /// `No title (N)` at the foot. They are not in the run (`design26_sessions_door` s2, reversing the choice of 2026-10-12 that listed some of them under an id).
+    pub untitled: usize,
 }
 
 /// Cached merged, sorted, and filtered sessions list on `Card`.
@@ -156,6 +166,13 @@ pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machin
         if marks.standing(&item.key, item.at).in_the_fold() {
             out.archived += 1;
             if !filter.archived {
+                continue;
+            }
+        } else if item.untitled && marks.name(&item.key).is_none() && !marks.pinned(&item.key) {
+            // A session with no title is no row of the run: all of them wait behind ONE row, as the archived ones do. What the person pinned or named has a
+            // title of their own making and stays; an archived one is the archive's.
+            out.untitled += 1;
+            if !filter.untitled {
                 continue;
             }
         }
@@ -365,6 +382,12 @@ pub(super) fn foot_words(count: usize, shown: bool) -> String {
     if shown { format!("Hide archived ({count})") } else { format!("Archived ({count})") }
 }
 
+/// What the row at the foot says of the sessions with no title: how many wait behind it, or how to fold them again when they are listed. The same shape as the
+/// words of the archived ones (`foot_words`), and they stand just above them.
+pub(super) fn untitled_foot_words(count: usize, shown: bool) -> String {
+    if shown { format!("Hide no title ({count})") } else { format!("No title ({count})") }
+}
+
 /// What the line says that stands where the sessions would be when what was searched for is among the archived ones only.
 fn only_archived_words(count: usize) -> String {
     format!("Only in Archived ({count})")
@@ -428,6 +451,8 @@ pub(super) fn row_tip(back: bool, cut: bool, all: bool, title: String, more: &st
 
 /// What the foot of the list and its tip say about archiving, once: the agent keeps the session, only the list of this panel lets go.
 const ARCHIVING_IS_NOT_DELETING: &str = "Archiving is not deleting: the agent keeps these sessions";
+/// What the tip of the row `No title (N)` says: they are all there, only not named.
+const NO_TITLE_IS_NOT_LOST: &str = "The agent never gave these a title: each is called by the agent, and a press lists them by time";
 
 /// The picture of the Archive button of a row: the box, or on a session that is put away already the box with an arrow coming out of it,
 /// as the pin of a pinned session is a filled one (the third audit's S3-18: the two buttons of one row said "on" in two ways, and the
@@ -722,7 +747,7 @@ impl Workspace {
     /// What the head of the list asks for.
     pub(super) fn session_filter(&self, cx: &gpui_kit::App) -> Filter {
         let card = &self.files.card;
-        Filter { text: self.session_query(cx), agents: card.chips.clone(), archived: card.show_archived }
+        Filter { text: self.session_query(cx), agents: card.chips.clone(), archived: card.show_archived, untitled: card.show_untitled }
     }
 
     /// The place the filter is typed in, made the first time the panel is drawn; and the keyboard is given back from a menu
@@ -1146,8 +1171,16 @@ impl Workspace {
                 // What was searched for is among the archived sessions only: a line that says so, and a press of it lists them. "No session
                 // goes with that" would read as gone, with the fold under it counting exactly that session.
                 self.only_in_archived_row(arranged.archived, ringed && card.session_pick == running_len, cx)
+            } else if arranged.untitled > 0 && arranged.archived == 0 {
+                // Every session here is behind `No title (N)`, the row under: it says it, so no line does (design26 s2).
+                div().into_any_element()
             } else {
-                quiet(assets::SEARCH, if filter.narrows() { "No session matches that" } else { "Every session here is archived" }, theme).into_any_element()
+                let words = match (filter.narrows(), arranged.untitled > 0) {
+                    (true, _) => "No session matches that",
+                    (false, true) => "Every session here is archived or has no title",
+                    (false, false) => "Every session here is archived",
+                };
+                quiet(assets::SEARCH, words, theme).into_any_element()
             });
         }
         let now = sessions::wall_now();
@@ -1203,7 +1236,7 @@ impl Workspace {
         // The rows under the last session that a key stops at, and the one that has the ring: they come after the sessions in the walk
         // (`sessions_list_key`), in the order that they are drawn here.
         let folds = folds_back(card.more, filter, arranged.rest.len());
-        let tail = tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.archived > 0);
+        let tail = tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, arranged.archived > 0);
         let ring_on = |stop: &Tail| ringed && tail.iter().position(|one| one == stop).is_some_and(|at| card.session_pick == running_len + ix + at);
         let ask_ring = tail.iter().find(|stop| matches!(stop, Tail::Ask(_)) && ring_on(stop)).and_then(|stop| match stop {
             Tail::Ask(name) => Some(name.clone()),
@@ -1215,6 +1248,9 @@ impl Workspace {
             list = list.child(self.fewer_row(ring_on(&Tail::More), cx));
         }
         list = list.children(self.asked_notes(root, ask_ring.as_deref(), cx));
+        if arranged.untitled > 0 {
+            list = list.child(self.untitled_row(arranged.untitled, filter.untitled, ring_on(&Tail::Untitled), cx));
+        }
         if arranged.archived > 0 {
             list = list.child(self.archived_row(arranged.archived, filter.archived, ring_on(&Tail::Archived), cx));
         }
@@ -1271,6 +1307,25 @@ impl Workspace {
             || "session-only-archived".to_string(),
         )
         .into_any_element()
+    }
+
+    /// The row for the sessions with no title (`design26_sessions_door` s2, his A668 and A682): ONE row, as the archived ones have, so that twenty-five sessions that an
+    /// agent never named are not twenty-five rows that say nothing. A press lists them among the others by time (each called by its agent), a press on it again folds them.
+    fn untitled_row(&self, count: usize, shown: bool, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let row = probe::named(
+            div()
+                .id("session-untitled")
+                .cursor_pointer()
+                .rounded(px(design::R_CONTROL))
+                .hover_tone(&theme, Tone::Raised)
+                .when(focused, |row| ringed_stop(row, theme))
+                .tooltip(widgets::tip("Sessions with no title", Some(NO_TITLE_IS_NOT_LOST), None, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::Untitled, cx)))
+                .child(fold_row(untitled_foot_words(count, shown), theme)),
+            || "session-untitled".to_string(),
+        );
+        div().flex_none().w_full().flex().flex_col().child(row).into_any_element()
     }
 
     /// The foot of the list: the sessions that were archived are counted there, and a press lists them, dimmed, where they were.
@@ -1919,6 +1974,10 @@ impl Workspace {
         if arranged.archived > 0 {
             out.push_str(&format!("sessions foot: {}\n", foot_words(arranged.archived, filter.archived)));
         }
+        // The row for the sessions with no title, said only where there are some, so that every other report is what it was.
+        if arranged.untitled > 0 {
+            out.push_str(&format!("sessions no title: {}\n", untitled_foot_words(arranged.untitled, filter.untitled)));
+        }
         for (ix, &at) in arranged.pinned.iter().chain(arranged.rest.iter()).enumerate() {
             let item = &items[at];
             let mark = card.marks.get(&item.key);
@@ -1962,7 +2021,13 @@ mod tests {
             title: title.to_string(),
             cwd: PathBuf::from(cwd),
             at: Some(UNIX_EPOCH + Duration::from_secs(secs)),
+            untitled: false,
         }
+    }
+
+    /// A session that its agent gave no title: it is called by the agent.
+    fn untitled_item(agent: &str, id: &str, cwd: &str, secs: u64) -> Item {
+        Item { untitled: true, ..item(agent, id, agent, cwd, secs) }
     }
 
     fn items() -> Vec<Item> {
@@ -2039,6 +2104,41 @@ mod tests {
         assert_eq!(ids(&items, &all.pinned), ["Add the cache"]);
         assert_eq!(ids(&items, &all.rest), ["Fix the loader", "Write the changelog", "Tune the build"]);
         assert_eq!(all.archived, 2);
+    }
+
+    /// `design26_sessions_door` s2 (A668, A682): a session with no title is no row of the run: all of them wait behind ONE count, `No title (N)`, and are listed among
+    /// the others by time, each called by its agent, once the fold is asked for; the pinned and the named stay in the run, and an archived one is the archive's.
+    #[test]
+    fn the_sessions_with_no_title_are_counted_and_out_of_the_run_until_the_fold_is_asked_for() {
+        let mut items = items();
+        items.push(untitled_item("Cursor Agent", "u1", "/work/api", 950));
+        items.push(untitled_item("Cursor Agent", "u2", "/work/api", 750));
+        items.push(untitled_item("OpenCode", "u3", "/work/api", 650));
+        let out = arrange(&items, &Marks::default(), &Filter::default(), None);
+        assert_eq!(ids(&items, &out.rest), ["Fix the loader", "Write the changelog", "Add the cache", "Tune the build"], "the run is the four that have a title");
+        assert_eq!((out.untitled, out.archived), (3, 0), "the three wait behind one row");
+        assert_eq!(untitled_foot_words(out.untitled, false), "No title (3)");
+        // Asked for, they are among the others by time, and the row that did it says how to fold them again.
+        let all = arrange(&items, &Marks::default(), &Filter { untitled: true, ..Filter::default() }, None);
+        assert_eq!(
+            ids(&items, &all.rest),
+            ["Cursor Agent", "Fix the loader", "Write the changelog", "Cursor Agent", "Add the cache", "OpenCode", "Tune the build"]
+        );
+        assert_eq!(all.untitled, 3, "and they are still counted");
+        assert_eq!(untitled_foot_words(all.untitled, true), "Hide no title (3)");
+        // The person pinned one and named another: each has a title of the person's making and stays in the run; the count is of the one left.
+        let marks = marked(&[(&items[4], Edit::Pin(true)), (&items[5], Edit::Name(Some("The cache work".to_string())))]);
+        let kept = arrange(&items, &marks, &Filter::default(), None);
+        assert_eq!(kept.pinned, vec![4], "the pinned one stays, in the pinned");
+        assert!(kept.rest.contains(&5), "the named one stays");
+        assert_eq!(kept.untitled, 1);
+        // An archived one is the archive's: counted there and not here.
+        let marks = marked(&[(&items[6], Edit::Archive(true))]);
+        let archived = arrange(&items, &marks, &Filter::default(), None);
+        assert_eq!((archived.archived, archived.untitled), (1, 2));
+        // A filter by words counts what it lets through: the agent's name is a word of each of them.
+        let by_agent = arrange(&items, &Marks::default(), &Filter { text: "opencode".into(), ..Filter::default() }, None);
+        assert_eq!((by_agent.rest.len(), by_agent.untitled), (0, 1));
     }
 
     #[test]
@@ -2336,10 +2436,6 @@ mod empty_sessions_tests;
 mod session_archive_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
-#[path = "session_untitled_note_tests.rs"]
-mod session_untitled_note_tests;
-
-#[cfg(all(test, feature = "offscreen"))]
 #[path = "session_undo_tests.rs"]
 mod session_undo_tests;
 
@@ -2387,3 +2483,7 @@ mod session_block_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "list_earlier_archived_tests.rs"]
 mod list_earlier_archived_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_no_title_tests.rs"]
+mod session_no_title_tests;
