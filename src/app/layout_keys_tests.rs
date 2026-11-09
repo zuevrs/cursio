@@ -110,8 +110,8 @@ fn some_press_runs(cx: &mut TestAppContext, layout: &Layout, chord: &Chord, acti
 }
 
 /// The commands that have no key on a layout, as `every_command_has_a_key_on` words them: none, but one on a Turkish Q keyboard. The key of the comma
-/// arrives there as `cmd-;` under Command and Shift, which was the twin of `cmd-shift-\` (Show all tabs); Ask on the side was given `cmd-;` as it is
-/// written after the audit, and a twin never takes a chord that another binding of the context has (`keymap/layout_tests.rs`, `TAKEN`). Show all tabs
+/// arrives there as `cmd-;` under Command and Shift, which was the twin of `cmd-shift-\` (Show the Board); Ask on the side was given `cmd-;` as it is
+/// written after the audit, and a twin never takes a chord that another binding of the context has (`keymap/layout_tests.rs`, `TAKEN`). Show the Board
 /// is still in the menu and in the palette. The list is exact: a row that is no longer true fails the test, as a new one does.
 fn stranded_on(who: &str) -> Vec<&'static str> {
     match who {
@@ -349,8 +349,8 @@ fn real_window_a_german_keyboard_runs_them_by_the_umlaut_keys(cx: &mut TestAppCo
 fn real_window_a_turkish_q_keyboard_runs_them_by_the_moved_keys(cx: &mut TestAppContext) {
     // `ü` and `ğ` are on the keys of `]` and `[`; the comma of this keyboard is on the key of the backslash.
     let presses = [("]", "cmd-shift"), ("[", "cmd-shift"), ("]", "cmd"), ("[", "cmd"), ("1", "cmd"), ("9", "cmd"), ("\\", "ctrl-shift"), ("\\", "cmd-shift")];
-    // The last key arrives as `cmd-;`, which was the twin of Show all tabs until Ask on the side was given that chord as it is written (`stranded_on`): the
-    // window hears Ask on the side, and Show all tabs has no key on this keyboard.
+    // The last key arrives as `cmd-;`, which was the twin of Show the Board until Ask on the side was given that chord as it is written (`stranded_on`): the
+    // window hears Ask on the side, and Show the Board has no key on this keyboard.
     let mut heard = PRESSED;
     heard[7] = "ask on the side";
     assert_eq!(real_window_hears(cx, "Turkish Q", presses), heard);

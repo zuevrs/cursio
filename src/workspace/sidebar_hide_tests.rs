@@ -805,7 +805,7 @@ fn the_overview_covers_the_window_and_the_drawer_gives_way_to_it(cx: &mut TestAp
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_overview(window, cx))).expect("the window is open");
     settle(cx);
     draw(cx, handle);
-    assert!(read(cx, &workspace, |ws| ws.overview.is_some()), "Show All Tabs is open");
+    assert!(read(cx, &workspace, |ws| ws.overview.is_some()), "the Board is open");
     assert!(!up(cx, &workspace), "the overview has all the room: the drawer goes at once");
     point_at(cx, handle, OVER_THE_PANES, MIDDLE);
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);

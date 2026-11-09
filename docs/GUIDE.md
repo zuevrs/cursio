@@ -30,13 +30,7 @@ An agent starts as a Thread when Settings, Agents says so (`acp_agents`), and om
 
 For Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, pi and OpenCode, `cursio hooks install` puts a few lines in the agent's own settings, keeping what was there; the setup screen does it for you. An agent that is a Thread says exactly how it stands, omp says it by itself (and with `tsp_agents`, which is off, it can describe its screen in the Tern Surface Protocol), and for any other program Cursio goes by its screen falling quiet. [agents.md](agents.md) has each agent: what is changed, what is read, and how to take it back.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="img/all-tabs-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="img/all-tabs-light.png">
-  <img alt="Show All Tabs in Cursio: a card with a live miniature for each tab. The card of claude says Working, the card of codex says Needs you and the card of gemini says Failed." src="img/all-tabs-light.png">
-</picture>
-
-Show All Tabs (⇧⌘\\) puts every tab on one screen as a live miniature, and has two views: Board and Grid. ⌘J goes to the next pane that needs you. While you are somewhere else, Cursio speaks up through the system when something happens: the window is behind another app, or hidden, and a dot on the tab of a pane that wants a look says it in the window. While the window is not in front, the number on the Dock icon is how many agents ask for you.
+Show the Board (⇧⌘\\) puts every tab that has an agent on one screen, in lanes by how it stands. ⌘J goes to the next pane that needs you. While you are somewhere else, Cursio speaks up through the system when something happens: the window is behind another app, or hidden, and a dot on the tab of a pane that wants a look says it in the window. While the window is not in front, the number on the Dock icon is how many agents ask for you.
 
 The rail is a slim pill of glass at the edge of the screen with a circle for every coding agent that runs in Cursio. It is there while agents run and Cursio's window is not in front. A ring says how an agent is: turning is working, breathing is that it needs you, still is done or failed. A click opens a card with what the agent was asked, what it said, its screen, the choices it offers and a field to answer it without going to the window.
 
@@ -88,7 +82,7 @@ Changes shows what has changed in three ways: Uncommitted, Branch and Staged. Th
 
 An agent becomes a Manager when you choose *Make this agent a Manager* in the menu of its pane: it is the lead of the panes it started, and the Board has a card that counts them. *Brief this Manager* puts the words that say where to read how (`cursio --skill`) on its line and never presses Return. A Manager starts helpers with `cursio agent start`, `cursio tab new` or `cursio spawn`, and `[orchestration]` limits how far it may go (`max_depth` 1 and `max_children` 6 unless you say more; `max_children` counts the helpers that are at work, and the ones that have finished are not counted, though a Manager may keep only four times that many open, and never more than 64). These limits are yours: an agent that is refused waits, closes a helper, does the work itself or tells you, and it is told that Cursio's own settings and `config.toml` are not its to change.
 
-The Board is one of the two views of Show All Tabs, the Grid is the other. A tab lies in the column Needs you (an agent asks or has failed, or the checks of its pull request fail or a review of it asks for changes), Working, Review (an agent finished and its folder has changes, or its pull request is open and waits to be looked at) or Done (also a pull request that was merged or closed), and a Manager's card has its helpers under it. [REFERENCE.md](REFERENCE.md) has the order.
+The Board has a card for each tab that has an agent in it. A tab lies in the column Needs you (an agent asks or has failed, or the checks of its pull request fail or a review of it asks for changes), Working, Review (an agent finished and its folder has changes, or its pull request is open and waits to be looked at) or Done (also a pull request that was merged or closed), and a Manager's card has its helpers under it. [REFERENCE.md](REFERENCE.md) has the order.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/board-dark.png">

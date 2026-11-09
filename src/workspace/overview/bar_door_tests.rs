@@ -1,5 +1,5 @@
 //! The bar's door to the overview (build6_board_door, the owner's pictures of 2026-10-20): its glyph opens the Board, a press while it is open
-//! puts it away, and the key of Show All Tabs does the same from either. A real window of GPUI's test platform with the bar drawn, and the clicks
+//! puts it away, and the key of Show the Board does the same from either. A real window of GPUI's test platform with the bar drawn, and the clicks
 //! go through the real input path by the name that the scripts know the glyph by (`bar-board`); two tabs, for the overview has nothing to show
 //! with none.
 
@@ -29,7 +29,7 @@ fn press_the_door(cx: &mut TestAppContext, (_, handle, _): &Opened) {
     popover_kit::click(cx, *handle, "bar-", "bar-board");
 }
 
-/// The key of Show All Tabs, as the window's handler for it takes it (the keymap of the app is not loaded in a test window).
+/// The key of Show the Board, as the window's handler for it takes it (the keymap of the app is not loaded in a test window).
 fn show_all_tabs(cx: &mut TestAppContext, (_, handle, workspace): &Opened) {
     handle
         .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.on_show_all_tabs(&ShowAllTabs, window, cx)))
@@ -58,7 +58,7 @@ fn the_first_press_opens_the_board_and_the_second_puts_it_away(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn the_key_of_show_all_tabs_opens_the_board_and_puts_it_away_as_the_door_does(cx: &mut TestAppContext) {
+fn the_key_of_show_the_board_opens_the_board_and_puts_it_away_as_the_door_does(cx: &mut TestAppContext) {
     let opened = window_of_two(cx);
     show_all_tabs(cx, &opened);
     assert!(open(cx, &opened), "the key opens the Board from a shut overview");
@@ -74,4 +74,5 @@ fn the_key_of_show_all_tabs_opens_the_board_and_puts_it_away_as_the_door_does(cx
     assert!(!open(cx, &opened), "and the door what the key opened");
     // What went with the stack icon is the button; the key and the palette line stay where they were.
     assert_eq!(Command::ShowAllTabs.shortcut(), Some("⇧⌘\\"));
+    assert_eq!(Command::ShowAllTabs.title(), "Show the board");
 }

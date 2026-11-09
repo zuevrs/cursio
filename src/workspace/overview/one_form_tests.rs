@@ -1,5 +1,5 @@
 //! The overview is ONE form, the Board (the owner, 2026-11-09: «зачем мне grid? какую он пользу несет? учитывая что добираться до него в несколько
-//! кликов»; the List and the Timeline went before the Grid). Its head has no choice of form, the key of Show All Tabs opens the Board and a second
+//! кликов»; the List and the Timeline went before the Grid). Its head has no choice of form, the key of Show the Board opens the Board and a second
 //! press puts it away. A real window of GPUI's test platform with two tabs.
 
 use super::*;
@@ -18,7 +18,7 @@ fn window_of_two(cx: &mut TestAppContext) -> Opened {
     })
 }
 
-/// The key of Show All Tabs, as the window's handler for it takes it (the keymap of the app is not loaded in a test window), and one frame.
+/// The key of Show the Board, as the window's handler for it takes it (the keymap of the app is not loaded in a test window), and one frame.
 fn press_the_key(cx: &mut TestAppContext, (_, handle, workspace): &Opened) {
     handle
         .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.on_show_all_tabs(&ShowAllTabs, window, cx)))

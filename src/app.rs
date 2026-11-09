@@ -547,7 +547,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
         ]),
         Menu::new("View").items([
             MenuItem::action("Command Palette", TogglePalette),
-            MenuItem::action("Show All Tabs", ShowAllTabs),
+            MenuItem::action("Show the Board", ShowAllTabs),
             MenuItem::action("Show or Hide Sessions", ToggleSessions),
             MenuItem::action("Show or Hide Files", ToggleFiles),
             MenuItem::action("Show or Hide Tab List", ToggleTabList),
@@ -1057,7 +1057,7 @@ mod tests {
 
         let new_thread = menu_action(cx, "Shell", "New Thread");
         assert!(new_thread.partial_eq(&NewThread));
-        assert!(menu_action(cx, "View", "Show All Tabs").partial_eq(&ShowAllTabs));
+        assert!(menu_action(cx, "View", "Show the Board").partial_eq(&ShowAllTabs));
         assert!(menu_action(cx, "View", "Show or Hide Sessions").partial_eq(&ToggleSessions));
         assert!(menu_action(cx, "View", "Vertical or Horizontal Tabs").partial_eq(&ToggleTabLayout));
         assert!(menu_action(cx, "View", "Show or Hide Tab List").partial_eq(&ToggleTabList));
