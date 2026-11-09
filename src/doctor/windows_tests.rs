@@ -1,7 +1,7 @@
 //! What `cursio doctor` says on Windows (`windows.rs`), read from plain facts so that it is held on every system, and the one thing that asks Windows.
 
 use super::tests::facts;
-use super::windows::{agents_found, not_yet, places, Facts, Shell, NOT_YET};
+use super::windows::{agents_found, not_yet, places, Facts, Shell, NOT_YET, RECYCLE_BIN, SHELLS_WITHOUT_MARKS, SHELLS_WITH_MARKS};
 use super::{lines, render, Line, Mark};
 
 /// A Windows where everything works, as `gather` would find it.
@@ -54,20 +54,68 @@ fn a_windows_that_works_says_where_cursio_writes_what_a_pane_starts_and_that_a_c
     let console = the(&lines, "pseudo-console");
     assert!(console.mark == Mark::Ok && console.says.contains("ConPTY"), "{}", console.says);
     assert_eq!(the(&lines, "pane programs").mark, Mark::Ok);
-    // Six since t5 of build183: git is the sixth, which Worktrees and Changes cannot do without.
-    assert_eq!(places(&windows()).len(), 6, "what Windows says in the place of the command lines: one line for each thing");
+    // Six since t5 of build183 (git is the sixth, which Worktrees and Changes cannot do without), nine with the shells that have marks, the ones that have none and the Recycle Bin.
+    assert_eq!(places(&windows()).len(), 9, "what Windows says in the place of the command lines: one line for each thing");
     // Nothing of a Mac is said: no folder to link into, no Applications folder, no `~`, and no browser, which Windows does not run yet.
     for gone in ["sudo", "ln -sf", "/usr/local", "Applications", "~"] {
         assert!(!text.contains(gone), "{gone} in\n{text}");
     }
     assert!(lines.iter().all(|line| line.what != "browser"), "{text}");
-    // The line about the marks of the shells is the one of what is not there yet, and names no shell that Windows does not run them for.
-    assert_eq!(lines.iter().filter(|line| line.what == "shell integration").count(), 1, "{text}");
-    assert!(the(&lines, "shell integration").says.starts_with("not on Windows yet"), "{text}");
-    // PowerShell and cmd are given the marks of their prompts now (t3 of build178): the line says for which shells it is still not there.
-    assert!(the(&lines, "shell integration").says.contains("a shell other than PowerShell and cmd is given none"), "{text}");
+    // The marks of the shells are told by two lines, the shells that have them and the ones that have none, and the Recycle Bin by one; none of them says "not yet".
+    assert!(lines.iter().all(|line| line.what != "shell integration"), "{text}");
+    for (what, mark) in [("shells with marks", Mark::Ok), ("shells without marks", Mark::Off), ("recycle bin", Mark::Ok)] {
+        assert_eq!(the(&lines, what).mark, mark, "{what}");
+        assert!(!the(&lines, what).says.contains("not on Windows yet"), "{what}");
+    }
     assert!(!text.contains("on for zsh"), "{text}");
     assert!(text.contains(r"%APPDATA%\cursio\config.toml") && text.contains(r"%USERPROFILE%\.claude\settings.json"), "{text}");
+}
+
+#[test]
+fn the_shells_that_the_doctor_says_have_marks_are_given_them_and_the_ones_it_says_have_none_are_not() {
+    use crate::os_shell::{prompt_marks, unix_marks};
+    let marked = |shell: &str| prompt_marks(shell, None).is_some() || unix_marks(shell, r"C:\scripts", None).is_some();
+    // The first line names five, as a person has them: PowerShell 7 and Windows PowerShell by their files, cmd, Git Bash by its place, WSL.
+    for (shell, named) in [
+        (r"C:\Program Files\PowerShell\7\pwsh.exe", "PowerShell 7"),
+        (r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "Windows PowerShell"),
+        (r"C:\Windows\System32\cmd.exe", "cmd"),
+        (r"C:\Program Files\Git\usr\bin\bash.exe", "Git Bash"),
+        (r"C:\Windows\System32\wsl.exe", "WSL"),
+    ] {
+        assert!(marked(shell), "{shell} is given marks");
+        assert!(SHELLS_WITH_MARKS.contains(named), "{named} is not in {SHELLS_WITH_MARKS}");
+    }
+    // The second names what is left, by the same names: none of it is given the marks.
+    for (shell, named) in [
+        ("nu.exe", "nu"),
+        ("xonsh.exe", "xonsh"),
+        ("bash", "a bash named without its folder"),
+        (r"C:\Windows\System32\bash.exe", "the bash.exe in the folder of Windows, which is WSL's"),
+        ("ubuntu.exe", "the launcher of a distribution such as ubuntu.exe"),
+    ] {
+        assert!(!marked(shell), "{shell} is given none");
+        assert!(SHELLS_WITHOUT_MARKS.contains(named), "{named} is not in {SHELLS_WITHOUT_MARKS}");
+    }
+    assert!(SHELLS_WITHOUT_MARKS.contains("zsh or fish in WSL"), "WSL starts them as login shells and gives them no marks (`os_shell::WSL_START`)");
+    // Nothing of a Mac is in the words, and no line says "yet" of what is done.
+    for words in [SHELLS_WITH_MARKS, SHELLS_WITHOUT_MARKS, RECYCLE_BIN] {
+        for mac in ["Mac", "macOS", "Apple", "Finder", "Trash", "Cmd", "Command", "Option", "Dock", "yet"] {
+            assert!(!words.contains(mac), "{mac} in {words}");
+        }
+        assert!(!words.contains('\n') && words.is_ascii(), "one line: {words}");
+    }
+}
+
+#[test]
+fn docs_windows_says_the_same_of_the_shells_and_of_the_recycle_bin_as_the_doctor_does() {
+    let doc = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join("WINDOWS.md")).expect("docs/WINDOWS.md is there");
+    let lines = places(&windows());
+    for what in ["shells with marks", "shells without marks", "recycle bin"] {
+        let line = the(&lines, what);
+        let said = format!("- **{}**: {}", line.what, line.says);
+        assert!(doc.lines().any(|row| row == said), "docs/WINDOWS.md has no line `{said}`");
+    }
 }
 
 #[test]

@@ -67,14 +67,15 @@ Cursio keeps its logs in `%LOCALAPPDATA%\cursio\logs`: `window.log` (when the wi
 What does not work on Windows yet:
 
 - The window has not been looked at by a person on a PC: the caption buttons, dragging, the Windows keys (Ctrl-C and Ctrl-V in a pane), the font of a pane, the taskbar and the picture at 125, 150 and 200 percent are written and tested without a screen, not seen.
-- `cursio screen`, `cursio rail`, `cursio --voice`, the shared Codex server (`app-server`) and the Browser pane (`cursio browser`) are not there. A shell other than PowerShell and cmd gets no command blocks, a program that Cursio did not start cannot be ended by its number, and a picture sent through shared memory is refused.
+- `cursio screen`, `cursio rail`, `cursio --voice`, the shared Codex server (`app-server`) and the Browser pane (`cursio browser`) are not there. A shell other than PowerShell, cmd, Git Bash and bash in WSL gets no command blocks, a program that Cursio did not start cannot be ended by its number, and a picture sent through shared memory is refused.
 - Of the agents only Claude Code runs natively. Codex and OpenCode need WSL and have no install line; Gemini, Grok and dsh are not set up. How an agent's hooks, its plugin files and its launch line are written for Windows, a session's name, and the agents that speak ACP through `npx.cmd` are not done.
 - No `cursio` is put on your PATH: run `cursio.cmd`, or add its folder to your PATH. The installer for one person, `release/windows/cursio.iss`, is written and has not been built.
 - Updates: Cursio tells you that a newer build is out and opens its release page; it downloads nothing on Windows.
 - Open in Editor, Reveal and Open do nothing yet.
 - Some words still say "this Mac" where a PC is meant (the Changes view, the Computers page, Tailscale's).
 - Where Cursio makes a symbolic link, Windows allows it only with Developer Mode on; the tests of those places were not run there.
-- PowerShell and cmd mark their prompts, but cmd cannot say where a command starts or ends; a line can be lost at the top of a pane that is resized while it prints.
+- PowerShell, cmd, Git Bash and bash in WSL mark their prompts, but cmd cannot say where a command starts or ends, and the marks of Git Bash and of WSL are written and tested without those shells, not seen; a line can be lost at the top of a pane that is resized while it prints.
+- Taking a custom look away puts its file in the Recycle Bin: written and tested without the Recycle Bin, not seen.
 - Nothing on GitHub checks Windows (the Windows job waits for a machine), and the whole test suite has never run to the end on Windows: some tests need Unix and fail there.
 
 ## It keeps running
