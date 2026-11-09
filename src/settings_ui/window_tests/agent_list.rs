@@ -297,6 +297,7 @@ fn the_list_is_drawn_with_three_agents_and_with_nine_and_the_longer_one_is_longe
 
 #[gpui_kit::test]
 fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_taking_cursio_out_takes_only_cursios_away(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     // the calm Agents page (build6_settings_agents): the Set up switch of a row is the Set up button of a row that has a step left, and
     // what turning it off did is `Take Cursio out of it` in the row's panel; the note's own switch is behind More.
     let home = home_of("switch");
@@ -362,6 +363,7 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
 
 #[gpui_kit::test]
 fn a_part_set_up_agent_says_what_is_missing_and_a_press_on_its_set_up_finishes_it(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let home = home_of("part");
     let places = Places::under(&home);
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");

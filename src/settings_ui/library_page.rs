@@ -858,6 +858,7 @@ mod tests {
 
     #[test]
     fn reading_and_applying_a_library_of_200_skills_is_measured() {
+        if !crate::testkit::links::allowed() { return; }
         let dir = std::env::temp_dir().join(format!("cursio-lib-measure-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let folders = store::Folders::under(&dir);

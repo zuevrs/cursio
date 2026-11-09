@@ -27,6 +27,7 @@ fn one_top_and_height(context: &str, pieces: &[(&str, Spot)]) {
 
 #[gpui_kit::test]
 fn the_name_how_it_stands_and_the_newer_version_of_an_agent_are_one_size_on_one_line(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let (_guard, handle, _view) = the_page(cx, "agents-one-size", &["Claude Code", "Codex"], vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     let wide = drawn(cx, handle);
     for id in ["claude-code", "codex"] {

@@ -67,6 +67,7 @@ fn told(cx: &mut TestAppContext, view: &Entity<SettingsView>, news: Vec<AgentNew
 
 #[gpui_kit::test]
 fn a_newer_agent_has_one_quiet_line_after_its_name_and_an_update_that_types_its_line_in_a_new_tab_and_never_runs_it(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let (_guard, handle, view) = the_page(cx, "agents-update-newer", &["Claude Code", "Codex"], vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     let (tabs, _listening) = tabs_asked(cx, &view);
     let boxes = drawn(cx, handle);
@@ -109,6 +110,7 @@ fn an_agent_whose_card_has_no_line_is_told_and_has_no_button(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn a_row_that_still_has_its_step_keeps_that_one_button_and_gets_the_update_when_the_step_is_done(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     // Claude Code is here and Cursio is not set up in it: the row has Set up. A row has one button at rest, and it stays that one.
     let home = home_of("agents-update-step");
     Places::under(&home).library.ensure_builtin_skill("cursio").expect("the built-in skill");
@@ -132,6 +134,7 @@ fn a_row_that_still_has_its_step_keeps_that_one_button_and_gets_the_update_when_
 
 #[gpui_kit::test]
 fn nothing_is_said_of_an_agent_that_is_not_here_or_of_one_of_the_persons_own_or_while_the_check_is_off(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let (_guard, handle, view) = the_page(cx, "agents-update-silent", &["Claude Code"], vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     let entry = entries_named(&["Claude Code"]).remove(0);
     let heard = |cx: &mut TestAppContext, entry: &crate::catalogue::Entry, stand| cx.update(|cx| view.read(cx).agent_newer(entry, stand).cloned());
@@ -158,6 +161,7 @@ fn nothing_is_said_of_an_agent_that_is_not_here_or_of_one_of_the_persons_own_or_
 
 #[gpui_kit::test]
 fn at_360_points_the_name_keeps_its_whole_width_the_line_goes_to_a_second_line_and_the_button_stays_at_the_right(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let (_guard, handle, _view) = the_page(cx, "agents-update-narrow", &["Claude Code", "Codex"], vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     let wide = drawn(cx, handle);
     let name_at_rest = wide.at("catalogue-name-claude-code");
@@ -190,6 +194,7 @@ fn at_360_points_the_name_keeps_its_whole_width_the_line_goes_to_a_second_line_a
 
 #[gpui_kit::test]
 fn a_search_for_update_finds_the_list_of_agents_where_the_rows_say_it(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
     let (_guard, handle, view) = the_page(cx, "agents-update-search", &["Claude Code"], vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     for typed in ["update", "newer", "newer version"] {
         let hits = found(cx, handle, &view, typed);

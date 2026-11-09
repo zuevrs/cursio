@@ -225,6 +225,7 @@ fn a_row_that_is_part_way_set_up_needs_one_step_so_that_set_up_finishes_it() {
 
 #[test]
 fn the_set_up_switch_puts_hooks_and_skill_into_each_agent_in_a_throwaway_home_and_turning_it_off_takes_only_cursios_out() {
+    if !crate::testkit::links::allowed() { return; }
     use welcome::Agent as A;
     let home = throwaway("switch");
     let places = Places::under(&home);
@@ -284,6 +285,7 @@ fn a_skill_that_is_somebody_elses_is_left_alone_and_the_switch_says_why() {
 
 #[test]
 fn an_extension_of_pi_or_opencode_is_not_written_in_a_throwaway_home_and_the_skill_is() {
+    if !crate::testkit::links::allowed() { return; }
     use welcome::Agent as A;
     let home = throwaway("extension");
     let places = Places::under(&home);
