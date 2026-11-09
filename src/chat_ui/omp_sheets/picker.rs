@@ -341,7 +341,8 @@ pub(super) enum Means {
     Pass,
 }
 
-/// What the key named `key` (GPUI's name of it) means, with `modifiers` held down, when the search has words (`searching`).
+/// What the key named `key` (GPUI's name of it) means, with the modifiers held down, when the search has words (`searching`). `platform` is the system's secondary
+/// modifier (Command on a Mac, Control on a PC: `windows::secondary`), and `control` the one that is the other system's (`windows::other_than_secondary`).
 /// Up and Down are the sheet's wherever the keyboard is, since the search is one line and has no use for them; Home and End are the
 /// sheet's only when the search is empty (they move the caret of the field otherwise).
 pub(super) fn means(key: &str, shift: bool, control: bool, platform: bool, alt: bool, searching: bool) -> Means {

@@ -1188,7 +1188,7 @@ impl Element for TerminalElement {
                     piece(crate::typeahead::words::ACCEPT, theme.text_faint, word);
                 }
                 // The arrow stands in the middle of the cap, in the ink that a key cap has.
-                let arrow = crate::typeahead::words::KEYS[0].0;
+                let arrow = crate::typeahead::words::ALL_KEY;
                 let run = TextRun {
                     len: arrow.len(),
                     font: regular.clone(),

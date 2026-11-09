@@ -7,7 +7,7 @@
 //! the line under it, `chat-file-N` the whole chip; a sent message has `user-file-` and the box that edits one `msg-edit-file-`.
 use super::*;
 use crate::chat::Input;
-use crate::chat_ui::paste_chip::{HINT, tip_in_field};
+use crate::chat_ui::paste_chip::{hint, tip_in_field};
 use crate::testkit::chords;
 
 /// The smallest picture there is: a 1 x 1 PNG.
@@ -117,7 +117,7 @@ fn a_long_paste_is_one_chip_over_the_field_and_the_field_keeps_what_it_had(cx: &
         assert!(!drawn.contains_key("chat-context-0"), "a paste is a file chip, as the others are named");
         // The chip's first lines are what it says when it is rested on, and the hint is under them.
         let tip = tip_in_field(&path);
-        assert!(tip.starts_with("alpha line 0001: the quick brown fox jumps over it\nalpha line 0002") && tip.ends_with(HINT), "{tip}");
+        assert!(tip.starts_with("alpha line 0001: the quick brown fox jumps over it\nalpha line 0002") && tip.ends_with(&hint()), "{tip}");
         assert!(tip.contains("\u{2026}") && !tip.contains("line 0009"), "eight lines and an ellipsis: {tip}");
     })
     .unwrap();

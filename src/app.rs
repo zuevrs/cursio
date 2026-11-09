@@ -423,6 +423,14 @@ pub(crate) fn keyboard_layout(cx: &gpui_kit::App) -> Option<crate::keymap::layou
 /// move, ⌃D and ⌃H delete a character). This is what runs after the
 /// library's own keys are bound, which is what makes them win.
 fn field_keys() -> Vec<KeyBinding> {
+    field_keys_as(crate::keymap::windows::windows_keys())
+}
+
+/// `field_keys` for a window of a PC (`pc`) or not, so that a test says both. The editor's own keys that the window uses for itself are Command's on a Mac (`⌘]` and `⌘[` are
+/// the panes', `⌘F` is Find) and are taken from it there. On a PC the editor's are Control's, and the window's are Control with Shift (`keymap/windows.rs`), so none of them is in
+/// the way and none is taken (Control-F, the editor's search, is the shell's move to the right below); and the paste of the words as they are is `Ctrl+Shift+V`, which is what
+/// a Windows program calls pasting as plain text. No key of a PC's is Command's, which is the Windows key.
+fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
     use gpui_kit::component::input::{
         Backspace, Delete, DeleteToBeginningOfLine, DeleteToEndOfLine, DeleteToPreviousWordStart, Indent,
         IndentInline, MoveDown, MoveLeft, MovePageDown, MovePageUp, MoveRight, MoveUp, Outdent, OutdentInline,
@@ -433,17 +441,18 @@ fn field_keys() -> Vec<KeyBinding> {
     const COMPOSER: Option<&str> = Some("Composer > Input");
     const OFFERING: Option<&str> = Some("Offering > Input");
     let leave = |keys: &str, action: &dyn Action| KeyBinding::new(keys, Unbind(action.name().into()), IN);
-    vec![
+    let mut all = vec![
         leave("up", &MoveUp),
         leave("down", &MoveDown),
         leave("pageup", &MovePageUp),
         leave("pagedown", &MovePageDown),
         leave("tab", &IndentInline),
         leave("shift-tab", &OutdentInline),
-        leave("cmd-]", &Indent),
-        leave("cmd-[", &Outdent),
-        leave("cmd-f", &Search),
-        leave("cmd-shift-f", &Replace),
+    ];
+    if !pc {
+        all.extend([leave("cmd-]", &Indent), leave("cmd-[", &Outdent), leave("cmd-f", &Search), leave("cmd-shift-f", &Replace)]);
+    }
+    all.extend([
         KeyBinding::new("ctrl-u", DeleteToBeginningOfLine, IN),
         KeyBinding::new("ctrl-k", DeleteToEndOfLine, IN),
         KeyBinding::new("ctrl-w", DeleteToPreviousWordStart, IN),
@@ -455,7 +464,7 @@ fn field_keys() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-r", crate::actions::OpenPromptHistory, COMPOSER),
         // Cursor's key for a paste of the words as they are. In the Thread's field and in the box that edits a message it is the paste that
         // a long text does not fold into a chip; a field that has no use for it takes no action, and the key does nothing there.
-        KeyBinding::new("cmd-shift-v", crate::actions::PasteAsText, IN),
+        KeyBinding::new(if pc { "ctrl-shift-v" } else { "cmd-shift-v" }, crate::actions::PasteAsText, IN),
         // The chat composer is the one editor with more than a line: in it
         // the arrows and the pages move between its lines again. The more
         // specific context and the later place win over the unbinding above.
@@ -471,7 +480,8 @@ fn field_keys() -> Vec<KeyBinding> {
         KeyBinding::new("enter", OfferAccept, OFFERING),
         KeyBinding::new("tab", OfferAccept, OFFERING),
         KeyBinding::new("escape", OfferClose, OFFERING),
-    ]
+    ]);
+    all
 }
 
 thread_local! {

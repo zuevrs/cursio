@@ -195,6 +195,13 @@ pub(super) const MODEL_ROWS_WORDS: &str =
     "model under threads thread rows list second line agent name claude codex sonnet opus haiku vertical tabs sessions panel show hide quiet one more line";
 /// What the row says under its title: where the line stands.
 pub(super) const MODEL_ROWS_ABOUT: &str = "The agent and its model under the name, in the tab list and in Sessions";
+
+/// The line under `Menu bar icon`, in the words of the system (`os_words::system_words`): the Mac's Option-click on the icon, which shows or hides the window at once (`statusbar.rs`),
+/// and on a PC, where the row says that it is not here (`mac_only`), the line that does not name the Mac's Option key. The page and the index of its search both read this, so that
+/// a row is not found by one line and shown with another.
+pub(super) fn menu_bar_about() -> &'static str {
+    crate::os_words::system_words("\u{2325}-click shows or hides the window")
+}
 /// The word of the file that a press on the switch of the row `Model under Threads` writes: on is `with_model`, off is `title`.
 fn model_rows_pick(on: bool) -> Pick {
     Pick::ListRows(config::ListRows::from_switch(on))
@@ -407,7 +414,7 @@ impl SettingsView {
             // The icon is the Mac's menu bar's: on Windows the row keeps its title and says that it is not here, in place of a switch that does nothing (`mac_only`).
             self.row_mac_only(
                 mac_only::MacOnly::MenuBarIcon,
-                Some((SharedString::from(crate::os_words::system_words("\u{2325}-click shows or hides the window")), self.theme.text_dim)),
+                Some((SharedString::from(menu_bar_about()), self.theme.text_dim)),
                 "tray status bar menu list",
                 || self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx),
             ),
@@ -648,7 +655,7 @@ impl SettingsView {
             self.command_line_item(cx),
             self.row(
                 "Show the rest of a command",
-                "\u{2192} takes it, \u{2325}\u{2192} one word",
+                crate::typeahead::words::about(),
                 "suggest autosuggest complete history inline grey continue warp fish",
                 suggest,
             ),

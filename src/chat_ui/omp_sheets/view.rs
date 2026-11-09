@@ -312,7 +312,15 @@ impl PickerSheet {
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         let searching = !self.query(cx).is_empty();
-        let means = picker::means(keys.key.as_str(), keys.modifiers.shift, keys.modifiers.control, keys.modifiers.platform, keys.modifiers.alt, searching);
+        let held = &keys.modifiers;
+        let means = picker::means(
+            keys.key.as_str(),
+            held.shift,
+            crate::keymap::windows::other_than_secondary(held),
+            crate::keymap::windows::secondary(held),
+            held.alt,
+            searching,
+        );
         if means == Means::Pass {
             return;
         }

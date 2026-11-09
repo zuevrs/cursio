@@ -120,13 +120,23 @@ fn the_tooltip_in_the_field_says_what_a_press_does_and_the_key_that_pastes_as_te
     let said = tip_in_field(&path);
     let lines: Vec<&str> = said.lines().collect();
     assert_eq!(&lines[..2], ["first line", "second line"], "{said}");
-    assert_eq!(lines.last(), Some(&HINT), "{said}");
-    assert!(HINT.contains("Show in field") && HINT.contains("\u{21e7}\u{2318}V") && HINT.contains("as text"), "{HINT}");
+    let hint = hint();
+    assert_eq!(lines.last(), Some(&hint.as_str()), "{said}");
+    assert!(hint.contains("Show in field") && hint.contains("\u{21e7}\u{2318}V") && hint.contains("as text"), "{hint}");
     // A file that cannot be read says the hint alone, and a file that is not a text is no worse off.
-    assert_eq!(tip_in_field(&dir.join("paste-gone.txt").to_string_lossy()), HINT);
+    assert_eq!(tip_in_field(&dir.join("paste-gone.txt").to_string_lossy()), hint);
     // What the paste read at once is not read again: the file can go and the chip says the same.
     std::fs::remove_file(&kept.path).unwrap();
     assert_eq!(tip_in_field(&path), said);
+}
+
+/// The key that pastes as text is the one that `field_keys` binds on a PC (Ctrl+Shift+V), said in a PC's words, and a Mac's glyphs are not on the line.
+#[test]
+fn on_a_pc_the_tooltip_in_the_field_names_control_shift_and_v() {
+    assert_eq!(hint(), "Show in field \u{b7} \u{21e7}\u{2318}V pastes as text");
+    crate::keymap::windows::as_a_pc(|| {
+        assert_eq!(hint(), "Show in field \u{b7} Ctrl+Shift+V pastes as text");
+    });
 }
 
 #[cfg(unix)]

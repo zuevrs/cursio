@@ -5,7 +5,7 @@
 
 use super::bindings::given;
 use super::chains::Armed;
-use super::chord::Chord;
+use super::chord::{Chord, Mods};
 use super::edit::Token;
 use super::layout::Layout;
 use super::modes::Modes;
@@ -153,6 +153,40 @@ fn chord_or_as(pc_keys: bool, mac: &'static str, pc: &str) -> &'static str {
     }
 }
 
+/// The name of the modifier that the window calls secondary, as a line that tells a person to hold it says it: `⌘` on a Mac and on Linux, `Ctrl` on a PC (`secondary` of
+/// `windows.rs` is the one that is read, and this is what it is called).
+pub fn secondary_name() -> &'static str {
+    secondary_name_as(windows_keys())
+}
+
+/// `secondary_name` for a window of a PC (`pc`) or not, so that one test says both.
+fn secondary_name_as(pc: bool) -> &'static str {
+    let name = Mods::secondary(pc);
+    kept(if pc { name.pc_words() } else { name.mac_glyphs() })
+}
+
+/// The keys of Go to tab `number` (1 to 9), as a row of the palette says them: the secondary key and the number on a Mac and on Linux (`⌘3`), and on a PC what the window binds
+/// for that tab (`Ctrl+3`, which `windows.rs` gives), or none where a person took the key away.
+pub fn tab_keys(number: usize) -> Option<String> {
+    tab_keys_as(windows_keys(), number)
+}
+
+/// `tab_keys` for a window of a PC (`pc`) or not, so that one test says both.
+fn tab_keys_as(pc: bool, number: usize) -> Option<String> {
+    if pc { hint_as(true, &format!("tab-{number}")) } else { Some(format!("{}{number}", Mods::secondary(false).mac_glyphs())) }
+}
+
+/// The keys of a place that has them on a Mac and no key on a PC (a key that only the Mac's window reads, and no chord of the key table stands for): on a Mac and on Linux the
+/// words that the place has always said (`mac`), and on a PC none, which a tooltip says by saying no keys.
+pub fn mac_only(mac: &'static str) -> Option<&'static str> {
+    mac_only_as(windows_keys(), mac)
+}
+
+/// `mac_only` for a window of a PC (`pc`) or not, so that one test says both.
+fn mac_only_as(pc: bool, mac: &'static str) -> Option<&'static str> {
+    (!pc).then_some(mac)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,5 +236,29 @@ mod tests {
         assert_eq!(chord_or("⌘↵", "ctrl-enter"), "⌘↵");
         // A chord that the key map cannot read is not made into words: the place keeps what it had.
         assert_eq!(chord_or_as(true, "⌘↵", "not a chord"), "⌘↵");
+    }
+
+    #[test]
+    fn the_modifier_that_a_line_tells_a_person_to_hold_is_the_systems_own() {
+        assert_eq!(secondary_name_as(false), "\u{2318}");
+        assert_eq!(secondary_name_as(true), "Ctrl");
+        // The window of a test is a Mac's on every system.
+        assert_eq!(secondary_name(), "\u{2318}");
+    }
+
+    #[test]
+    fn go_to_tab_n_says_the_secondary_key_and_the_number_on_a_mac_and_what_the_window_binds_on_a_pc() {
+        assert_eq!(tab_keys_as(false, 3).as_deref(), Some("\u{2318}3"));
+        assert_eq!(tab_keys_as(true, 3).as_deref(), Some("Ctrl+3"));
+        assert_eq!(tab_keys_as(true, 9).as_deref(), Some("Ctrl+9"));
+        assert_eq!(tab_keys(1).as_deref(), Some("\u{2318}1"), "the window of a test is a Mac's on every system");
+    }
+
+    #[test]
+    fn a_place_that_is_a_macs_alone_says_its_keys_on_a_mac_and_none_on_a_pc() {
+        assert_eq!(mac_only_as(false, "⌥⌘P"), Some("⌥⌘P"));
+        assert_eq!(mac_only_as(true, "⌥⌘P"), None);
+        // The window of a test is a Mac's on every system.
+        assert_eq!(mac_only("⌥⌘P"), Some("⌥⌘P"));
     }
 }

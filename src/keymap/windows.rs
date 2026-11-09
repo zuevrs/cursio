@@ -24,7 +24,7 @@
 use super::bindings as table_bindings;
 use super::table::{Bind, PEEK_CONTEXT, Row};
 use crate::config::KeysConfig;
-use gpui_kit::KeyBinding;
+use gpui_kit::{KeyBinding, Modifiers};
 
 /// What Windows does with one command of the table.
 pub enum Plan {
@@ -209,7 +209,69 @@ pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
 /// of them, which is true on every system; what this file says is pinned by `windows_tests`, which ask `assemble` for the Windows keys on every system too.
 /// What the window says of its keys (the hints of the palette, the menus and the tooltips, the Keyboard page) asks the same, so that it says what is bound.
 pub(crate) fn windows_keys() -> bool {
-    cfg!(windows) && !cfg!(test)
+    #[cfg(test)]
+    {
+        AS_A_PC.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        cfg!(windows)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether the window of this test thread says and reads its keys as a PC's: no, until `as_a_pc` says so for the while that a body runs.
+    static AS_A_PC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `body` as the window of a PC would: while it runs, `windows_keys` answers yes on this thread, so the hints, the tooltips, the lines of the settings and the keys that a
+/// handler reads are the PC's on every system, and a test of the window can press a PC's key and read a PC's words. The window's other tests stay a Mac's: the flag is this
+/// thread's and goes back to what it was when the body ends or fails.
+#[cfg(test)]
+pub(crate) fn as_a_pc<R>(body: impl FnOnce() -> R) -> R {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            AS_A_PC.with(|flag| flag.set(self.0));
+        }
+    }
+    let _back = Back(AS_A_PC.with(|flag| flag.replace(true)));
+    body()
+}
+
+/// Whether the secondary modifier of the system is held: the one that a Mac calls Command and a PC calls Control. A handler that is given a key by hand, where the table
+/// binds none, asks this and never reads `modifiers.platform` for it: that is the Windows key on a PC, which the system keeps for itself and no person holds to ask for a
+/// copy. It follows `windows_keys`, so it is a Mac's Command on Linux (where the table binds `cmd`) and in the window's own tests.
+pub fn secondary(held: &Modifiers) -> bool {
+    secondary_as(windows_keys(), held)
+}
+
+/// `secondary` for a window of a PC (`pc`) or not, so that one test says both.
+pub fn secondary_as(pc: bool, held: &Modifiers) -> bool {
+    if pc { held.control } else { held.platform }
+}
+
+/// Whether the modifier that is the other system's secondary is held: Control on a Mac (the shell's, which a window of Cursio passes on), the Windows key on a PC (the
+/// system's). A handler that lets such a press go on to its program or its field asks this beside `secondary`.
+pub fn other_than_secondary(held: &Modifiers) -> bool {
+    other_than_secondary_as(windows_keys(), held)
+}
+
+/// `other_than_secondary` for a window of a PC (`pc`) or not.
+pub fn other_than_secondary_as(pc: bool, held: &Modifiers) -> bool {
+    if pc { held.platform } else { held.control }
+}
+
+/// Whether the secondary modifier is held and no other of the four is: not Shift, not Alt or Option, and not the modifier that is the other system's secondary (Control on a
+/// Mac, the Windows key on a PC). The handlers that mean one chord of a key and let the others go on read this.
+pub fn secondary_alone(held: &Modifiers) -> bool {
+    secondary_alone_as(windows_keys(), held)
+}
+
+/// `secondary_alone` for a window of a PC (`pc`) or not.
+pub fn secondary_alone_as(pc: bool, held: &Modifiers) -> bool {
+    secondary_as(pc, held) && !other_than_secondary_as(pc, held) && !held.shift && !held.alt
 }
 
 /// The chords that a command has on a PC in its home context, which is what the table's `default_chords` is on a Mac: the first group of this file's list for

@@ -51,7 +51,7 @@ impl BarAction {
     pub(super) fn keys(self) -> Option<&'static str> {
         match self {
             BarAction::Quote => quote_keys(),
-            BarAction::Copy => Some(COPY_KEYS),
+            BarAction::Copy => Some(copy_keys()),
         }
     }
 }
@@ -67,9 +67,11 @@ pub(super) fn quote_keys() -> Option<&'static str> {
     crate::keymap::live::keys_or("quote-selection", "\u{2318}L")
 }
 
-/// Copy's key: the system's own. What it copies while a bar is up is the words that the bar holds (`ChatView::copy_by_key`), unless the field
-/// has a selection of its own, which is the field's.
-pub(super) const COPY_KEYS: &str = "\u{2318}C";
+/// Copy's key: the system's own, `⌘C` on a Mac and `Ctrl+C` on a PC (the library's Copy takes the main modifier of the system). What it copies while a bar is up is the words
+/// that the bar holds (`ChatView::copy_by_key`), unless the field has a selection of its own, which is the field's.
+pub(super) fn copy_keys() -> &'static str {
+    crate::keymap::live::chord_or("\u{2318}C", "ctrl-c")
+}
 
 /// The Thread's key context: `base` as it always was, and the bar's (`BAR_CONTEXT`) in it while a bar is up.
 pub(super) fn key_context(base: &str, bar_up: bool) -> gpui_kit::KeyContext {
@@ -501,6 +503,22 @@ mod tests {
             assert_eq!(caps[0], "\u{2318}");
         }
         assert_ne!(BarAction::Quote.keys(), BarAction::Copy.keys(), "no key does two things");
+    }
+
+    /// On a PC the bar says the keys that the window binds there (Quote is `Ctrl+Shift+L` in the table of Windows, Copy is the system's own, `Ctrl+C`), in the words of a PC and with
+    /// a cap for each, and not a glyph of a Mac's.
+    #[test]
+    fn on_a_pc_the_keys_of_the_bar_are_control_words_and_the_caps_draw_a_cap_for_each() {
+        crate::keymap::windows::as_a_pc(|| {
+            assert_eq!(BarAction::Copy.keys(), Some("Ctrl+C"));
+            assert_eq!(quote_keys(), Some("Ctrl+Shift+L"));
+            for action in [BarAction::Quote, BarAction::Copy] {
+                let keys = action.keys().expect("an action of the bar has a key");
+                assert!(!keys.chars().any(|ch| "\u{2318}\u{2325}\u{21e7}\u{2303}".contains(ch)), "{keys}");
+                assert_eq!(crate::controls::key_caps(keys).first().map(String::as_str), Some("Ctrl"), "{action:?}");
+            }
+            assert_eq!(crate::controls::key_caps("Ctrl+Shift+L"), ["Ctrl", "Shift", "L"]);
+        });
     }
 
     #[test]

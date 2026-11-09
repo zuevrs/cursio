@@ -91,14 +91,16 @@ pub(super) fn tip(words: &str) -> Option<String> {
 }
 
 /// What the last line of the chip's tooltip says in the field: what a press does, and the key that pastes the same words as text, for the
-/// paste with that key is never folded. The keys are said as the menus say them (`⇧⌘V`).
-pub(super) const HINT: &str = "Show in field \u{b7} \u{21e7}\u{2318}V pastes as text";
+/// paste with that key is never folded. The keys are said as the menus say them (`⇧⌘V`, and on a PC `Ctrl+Shift+V`, the chord that `field_keys` binds there).
+pub(super) fn hint() -> String {
+    format!("Show in field \u{b7} {} pastes as text", crate::keymap::live::chord_or("\u{21e7}\u{2318}V", "ctrl-shift-v"))
+}
 
 /// What the chip says when it is rested on in the field: the first lines of its words, where they are known, and then the hint.
 pub(super) fn tip_in_field(path: &str) -> String {
     match preview(path) {
-        Some(lines) => format!("{lines}\n{HINT}"),
-        None => HINT.to_string(),
+        Some(lines) => format!("{lines}\n{}", hint()),
+        None => hint(),
     }
 }
 
