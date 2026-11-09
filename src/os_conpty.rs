@@ -30,13 +30,21 @@
 //! for it, and the end of the pane lets it go. A Ctrl-C written behind a paste that nobody read is read after it, and ends the program.
 //!
 //! A console that is resized (`ResizePseudoConsole`, which `pty::set_size` calls) paints its screen again from the first row, every row cleared to its end:
-//! the rows it had, and empty ones below if it is taller, for it keeps no history (the flags that `CreatePseudoConsole` takes for a resize quirk and for
-//! passthrough change nothing of it on Windows 11 build 26200). A grid that showed the last lines of its history in the new rows would have them painted
-//! over, so a grid is resized by `os_pty::resize_grid`, which leaves the lines that scrolled off where they are. The console takes its size when it reads
-//! the signal, not when the call returns: what a program prints right after (the echo of a key) is in the rows that it paints and the grid has not seen it, so
+//! the rows it had, and empty ones below if it is taller, for it keeps no history. A grid that showed the last lines of its history in the new rows would have
+//! them painted over, so a grid is resized by `os_pty::resize_grid`, which leaves the lines that scrolled off where they are. The console takes its size when it
+//! reads the signal, not when the call returns: what a program prints right after (the echo of a key) is in the rows that it paints and the grid has not seen it, so
 //! a pane resized while its program prints can lose a line at the top of its screen (a key typed at once lost one in 12 of 46 runs of four resizes, and none
 //! in 50 runs that waited for the painting, as `display_tests` does). Colours of 16, 256 and 24 bits, bold and underline, box drawing, wide characters, a
 //! variation selector and a combining mark come out of the console as the grid takes them (`display_tests`).
+//!
+//! The flags that `CreatePseudoConsole` is given are none: `win::open_console` passes 0, as `alacritty_terminal` 0.26 does. Of the four that the call takes only
+//! `PSEUDOCONSOLE_INHERIT_CURSOR` (1) is written in anything that is here to read (`consoleapi.h` of the Windows SDK 10.0.26100.0, the `windows-sys` and `windows` crates);
+//! the other three, `PSEUDOCONSOLE_RESIZE_QUIRK` (2), `PSEUDOCONSOLE_WIN32_INPUT_MODE` (4) and `PSEUDOCONSOLE_PASSTHROUGH_MODE` (8), are the Windows Terminal's, and nothing here
+//! can check their values or what any of them does on a given build. Windows Terminal is said to pass the quirk and the win32 input mode for every console (that is its source
+//! as it was remembered, not read again), and a console with the quirk on might not lose the line, or might not repaint from the top as `resize_grid` counts on. An earlier try is
+//! said to have found that the quirk and passthrough change nothing of the repaint on Windows 11 build 26200, but no test of the tree passes a flag, so that is not held. Whether this
+//! build takes the quirk, and whether it ends the lost line, only a run can say: set the 0 of `open_console` to 2, resize the window four times, quickly, while `1..300 | % { $_ }`
+//! prints, ten times, count the numbers that are missing from what is on the screen and in the history, and run `display_tests` too, which says whether the grid and the console still agree.
 
 #[cfg(any(windows, test))]
 use std::collections::VecDeque;
