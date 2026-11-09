@@ -29,9 +29,50 @@ pub fn thread_cpu_time() -> Duration {
     }
 }
 
-#[cfg(not(unix))]
+/// The same on Windows, from the cycles that the system counts for a thread (`QueryThreadCycleTime`). The time that it keeps for a thread
+/// (`GetThreadTimes`) moves in steps of the scheduler's tick, 15.6 ms, which is more than the work that a yardstick reads and than the room between
+/// a bound and the work that is held to it, and a clock that reads nothing (as this one did) lets every bound hold and makes every wait for so much
+/// CPU last for ever. The cycles are turned into time by the rate that `cycles_per_second` reads once.
+#[cfg(windows)]
 pub fn thread_cpu_time() -> Duration {
-    Duration::ZERO
+    Duration::from_secs_f64(thread_cycles() as f64 / cycles_per_second())
+}
+
+/// The cycles that the calling thread has run.
+#[cfg(windows)]
+fn thread_cycles() -> u64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> *mut std::ffi::c_void;
+        fn QueryThreadCycleTime(thread: *mut std::ffi::c_void, cycles: *mut u64) -> i32;
+    }
+    let mut cycles = 0_u64;
+    // SAFETY: `GetCurrentThread` gives the pseudo handle of the calling thread, which is never closed, and `cycles` is a word that the call writes in place.
+    let read = unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) };
+    assert!(read != 0, "the system tells the cycles that this thread has run");
+    cycles
+}
+
+/// How many of those cycles make a second: read once, by the thread that asks first, from a few short windows of spinning of which the quickest rate
+/// is kept. A thread that the system takes off its core in the middle of a window has fewer cycles in it than the window's wall time says, and never
+/// more, so the quickest is the nearest to the truth.
+#[cfg(windows)]
+fn cycles_per_second() -> f64 {
+    static RATE: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *RATE.get_or_init(|| {
+        let mut quickest = 0.0_f64;
+        for _ in 0..8 {
+            let began = Instant::now();
+            let first = thread_cycles();
+            while began.elapsed() < Duration::from_millis(2) {
+                std::hint::spin_loop();
+            }
+            let cycles = thread_cycles() - first;
+            quickest = quickest.max(cycles as f64 / began.elapsed().as_secs_f64());
+        }
+        assert!(quickest > 0.0, "the cycles of a thread that spun for a few milliseconds are not none");
+        quickest
+    })
 }
 
 /// xorshift64*: enough to pick among a few dozen mutations.
@@ -349,7 +390,26 @@ mod tests {
         run("selftest", &[b"x".to_vec()], 3, 1, |_| panic!("boom"));
     }
 
-    #[cfg_attr(windows, ignore = "the yardsticks of the CPU time and the memory of a thread read nothing on Windows, so the measure is zero")]
+    #[test]
+    fn the_cpu_clock_of_a_thread_moves_in_steps_much_finer_than_a_millisecond_while_it_works_and_never_goes_back() {
+        let begun = thread_cpu_time();
+        let wall_deadline = Instant::now() + Duration::from_secs(5);
+        let mut readings = vec![begun];
+        let mut word = 1_u64;
+        while readings.len() < 200 && Instant::now() < wall_deadline {
+            for _ in 0..20_000 {
+                word = std::hint::black_box(word.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1));
+            }
+            readings.push(thread_cpu_time());
+        }
+        std::hint::black_box(word);
+        assert_eq!(readings.len(), 200, "the clock read {} times in five seconds of wall time: it is not the one of a thread that worked", readings.len());
+        assert!(readings.windows(2).all(|pair| pair[0] <= pair[1]), "a clock of CPU time goes back: {readings:?}");
+        let mut distinct = readings.clone();
+        distinct.dedup();
+        assert!(distinct.len() >= 50, "the readings of 200 short pieces of work have {} values: the clock moves in coarse steps, or not at all", distinct.len());
+    }
+
     #[test]
     fn a_busy_loop_over_the_cpu_bound_is_refused_with_its_input_while_one_under_it_and_a_sleep_are_not() {
         // A busy loop a little under the CPU bound passes.
