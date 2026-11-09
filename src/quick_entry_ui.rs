@@ -756,7 +756,7 @@ impl Render for QuickEntryView {
                 .truncate()
                 .text_size(px(11.0))
                 .text_color(theme.text_faint)
-                .child("Return send, \u{2318}Return send and open"),
+                .child(foot()),
         };
         let field = probe::named(
             div()
@@ -851,12 +851,27 @@ impl Render for QuickEntryView {
     }
 }
 
+/// What the bar says at its foot when it has no note: what Return does, and what the secondary key with Return does, in the words of the system:
+/// `Return` and `\u{2318}Return` on a Mac, `Enter` and `Ctrl+Enter` on a PC (`keymap::live::chord_or`), which is what the window binds there.
+fn foot() -> String {
+    format!(
+        "{} send, {} send and open",
+        crate::keymap::live::chord_or("Return", "enter"),
+        crate::keymap::live::chord_or("\u{2318}Return", "ctrl-enter")
+    )
+}
+
 /// The one name of the screen pointer on the Quick Entry frame button, matching the palette and Settings.
 const FRAME_TIP: &str = "Point at the screen";
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_foot_of_the_bar_says_return_and_command_and_return_on_a_mac_and_in_a_test() {
+        assert_eq!(foot(), "Return send, \u{2318}Return send and open");
+    }
 
     #[test]
     fn the_frame_button_uses_the_one_name_point_at_the_screen() {
