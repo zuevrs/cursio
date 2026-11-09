@@ -1923,7 +1923,7 @@ impl Entry {
             urgent: false,
             tint: None,
             show: Show::Nothing,
-            copy: Some(root.display().to_string()),
+            copy: Some(crate::os_fs::said(root)),
             logo: None,
         }
     }
@@ -4718,6 +4718,17 @@ mod tests {
             assert!(setup.command().starts_with("\"$CURSIO_BIN\" "), "{setup:?}");
         }
         assert_eq!(Setup::Doctor.command(), "\"$CURSIO_BIN\" doctor --machines");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_project_of_windows_is_said_and_copied_without_the_long_spelling_that_canonicalize_gives() {
+        use crate::projects::Kind;
+        let entry = Entry::project(Path::new(r"\\?\C:\work\dockyard"), Some("main"), Kind::Git, None, false);
+        assert_eq!(entry.detail.as_deref(), Some("C:\\work\\dockyard \u{b7} main"));
+        assert_eq!(entry.copy.as_deref(), Some(r"C:\work\dockyard"));
+        // What it opens is the place as it was found.
+        assert_eq!(entry.choice, Choice::Project(PathBuf::from(r"\\?\C:\work\dockyard")));
     }
 
     #[test]

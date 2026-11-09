@@ -510,6 +510,21 @@ fn is_a_name_the_short_spelling_keeps(part: &str) -> bool {
     !(numbered || matches!(stem.as_str(), "con" | "prn" | "aux" | "nul") || part.ends_with('.') || part.ends_with(' '))
 }
 
+/// A place as it is said to a person, or put on the clipboard for them: the words that `Path::display` gives, and on Windows without the `\\?\` that
+/// `canonicalize` puts in front of a path (`\\?\C:\work\app` is `C:\work\app`), where the short spelling names the same place (see `plain_spelling`).
+/// A Unix says what `display` says.
+pub fn said(path: &Path) -> String {
+    let text = path.display().to_string();
+    #[cfg(windows)]
+    {
+        plain_spelling(&text).unwrap_or(text)
+    }
+    #[cfg(not(windows))]
+    {
+        text
+    }
+}
+
 /// A relative path as git spells a name: `/` between the folders on every system, where Windows writes `\`. It is the spelling of what git
 /// prints (`ls-files`, `status`) and of what a project's own files name, so a name that is looked for in them is told this way. A Unix says
 /// the words of the path.
@@ -1264,6 +1279,21 @@ mod tests {
         let far = format!(r"\\?\C:\{}", ["a-folder-of-twenty-letters"; 10].join(r"\"));
         assert!(far.chars().count() >= 248, "{far}");
         assert_eq!(plain_spelling(&far), None, "a path that the short spelling cannot make a file in stays in the long one");
+    }
+
+    #[test]
+    fn a_place_is_said_to_a_person_as_display_says_it_and_on_windows_without_the_long_spelling() {
+        assert_eq!(said(Path::new("/work/app")), Path::new("/work/app").display().to_string(), "a place that is no long spelling is said as it is");
+        #[cfg(windows)]
+        for (long, said_to_a_person) in [
+            (r"\\?\C:\work\app", r"C:\work\app"),
+            (r"\\?\UNC\server\share\app", r"\\server\share\app"),
+            (r"C:\work\app", r"C:\work\app"),
+            // Where the short spelling would name another place the long one is all there is.
+            (r"\\?\C:\a\nul", r"\\?\C:\a\nul"),
+        ] {
+            assert_eq!(said(Path::new(long)), said_to_a_person, "{long}");
+        }
     }
 
     #[test]
