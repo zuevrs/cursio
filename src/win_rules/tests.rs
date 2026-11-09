@@ -123,7 +123,6 @@ const MAC_KEYS: Table = Table {
         ("src/chat_ui/paste_chip.rs", 1, "`HINT` says that the Mac's Shift and Command and V pastes as text"),
         ("src/chat_ui/rich.rs", 1, "the tooltip of the Plan button says the Mac's Option and Command and P"),
         ("src/chat_ui/selection.rs", 1, "`COPY_KEYS` says the Mac's Command and C for the copy button of the bar of a selection, which a Mac's key handler of the bar reads as it says"),
-        ("src/design/gallery.rs", 5, "the gallery is a picture book of the Mac's menus and says their keys as a Mac does, and no person reads it"),
         ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone, and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
         ("src/palette.rs", 1, "the Mac side of the tab rows says the Mac's Command and the number of the tab; the foot and the keys of the list ask `palette::command_key`, which asks the key map"),
         ("src/quick_entry.rs", 1, "Quick Entry is a Mac's alone, and its refusal tells the person to answer in the Thread with the Mac's Command and Return"),

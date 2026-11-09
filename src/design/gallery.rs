@@ -9,6 +9,7 @@
 use crate::assets;
 use crate::controls::{self, FieldState, MenuLook, Phase, Room, State};
 use crate::design::{self, LG, MD, R_CONTROL, R_PANEL, R_SMALL, SM, Surface as _, Tone, XL, XS};
+use crate::keymap::live::{keys_or, tip_keys};
 use crate::probe;
 use crate::scale::px;
 use crate::sessions::Product;
@@ -677,10 +678,10 @@ fn menus(theme: &Theme) -> Div {
         .p(px(6.0))
         .rounded(px(R_CONTROL))
         .tone(theme, Tone::Floating)
-        .child(menu_row(theme, "New Thread", MenuLook { icon: Some(assets::CHAT), keys: Some("\u{2318}N".into()), ..Default::default() }, false))
-        .child(menu_row(theme, "Split right", MenuLook { icon: Some(assets::SPLIT_RIGHT), keys: Some("\u{2318}D".into()), ..Default::default() }, true))
+        .child(menu_row(theme, "New Thread", MenuLook { icon: Some(assets::CHAT), keys: tip_keys("new-thread", "\u{2318}N").map(Into::into), ..Default::default() }, false))
+        .child(menu_row(theme, "Split right", MenuLook { icon: Some(assets::SPLIT_RIGHT), keys: tip_keys("split-right", "\u{2318}D").map(Into::into), ..Default::default() }, true))
         .child(menu_row(theme, "Rename", MenuLook { icon: Some(assets::PENCIL), keys: None, ..Default::default() }, false))
-        .child(menu_row(theme, "Close tab", MenuLook { icon: Some(assets::CLOSE), keys: Some("\u{2318}W".into()), destructive: true, ..Default::default() }, false));
+        .child(menu_row(theme, "Close tab", MenuLook { icon: Some(assets::CLOSE), keys: tip_keys("close-pane", "\u{2318}W").map(Into::into), destructive: true, ..Default::default() }, false));
     let popover = div()
         .w(px(220.0))
         .flex_none()
@@ -718,8 +719,8 @@ fn tooltips(theme: &Theme) -> Div {
                     .flex()
                     .items_center()
                     .gap(px(controls::LG))
-                    .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(named(controls::icon_button("gallery-tip-icon", assets::SPLIT_RIGHT, *theme).tip("Split right", Some("\u{2318}D")), "gallery-tip-icon")))
-                    .child(tip("Split right", Some("\u{2318}D"))),
+                    .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(named(controls::icon_button("gallery-tip-icon", assets::SPLIT_RIGHT, *theme).tip("Split right", keys_or("split-right", "\u{2318}D")), "gallery-tip-icon")))
+                    .child(tip("Split right", keys_or("split-right", "\u{2318}D"))),
             )
             .child(small(theme, "For an icon with no words, or a cut title. 600 ms; beside it, 12 points away.")),
     )
