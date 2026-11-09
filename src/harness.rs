@@ -45,10 +45,11 @@
 //!                     `CURSIO_SCRIPT_WAITS_LOG` and goes on, as `wait_for` does (`CURSIO_SCRIPT_STRICT` ends the run there).
 //!                     DRAWN is not WORKING: a Thread's chips are drawn before its agent is ready and a press then does nothing, so a scene
 //!                     that starts a Thread first waits for the state (`wait_for chat 20000 ready: yes`) and then for the control that follows it
-//! controls /tmp/c.txt [fresh]   the controls that were drawn, each with where it was LAST drawn. A control that is gone (the rows of a list that was put
-//!                     away, a card that was closed) stays in the file until a frame draws its name again: the registry is told what is drawn and
-//!                     never what is gone, and a script that wants to know that something is NOT there asks with `fresh`, which forgets what the
-//!                     registry knew and draws a few frames first, so that the file is only what the window draws now
+//! controls /tmp/c.txt [fresh]   the controls that the last frame of the window drew, each with where. A control that is gone (the rows of a list that was
+//!                     put away, a card that was closed, the Thread that a Terminal took the place of) is not in the file once a frame without it has been
+//!                     drawn, and `ctl NAME` finds no box for it either: a frame forgets the names of its window that it did not paint. Every step starts
+//!                     with a frame, so the file is what the window showed when the step began; `fresh` draws a few frames first and forgets what was
+//!                     known, for a state that is only now being drawn (a change that the step itself just asked for)
 //! keyboard /tmp/k.txt    where the Tab key has the keyboard: the name of the control that holds it (the name `controls` lists), or `none`,
 //!                     and a line of the key contexts along the focused path
 //! opened /tmp/o.txt   what `open` was asked to do with a file (an offscreen build opens nothing)
@@ -2501,13 +2502,20 @@ impl Spread {
 
 /// Lays out and paints the window now, whether or not anyone is looking.
 fn draw_now(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp) {
+    #[cfg(feature = "offscreen")]
+    let number = window.window_id().as_u64();
     let _ = window.update(cx, |_, window, cx| {
         // A picture has no scroll thumb that a move of a list of its own left behind, unless its scene is about the thumb (fix158 t5; `harness/thumb.rs`).
         #[cfg(feature = "offscreen")]
         thumb::keep_away(cx);
         #[cfg(feature = "offscreen")]
         let (began, cpu_began) = (std::time::Instant::now(), thread_cpu_ms());
+        // What the frame paints is what the window shows now: the controls that it leaves out are gone from the registry when it ends (b1070, `probe::end_frame`).
+        #[cfg(feature = "offscreen")]
+        crate::probe::begin_frame(number);
         let needed = window.draw(cx);
+        #[cfg(feature = "offscreen")]
+        crate::probe::end_frame();
         needed.clear(cx);
         #[cfg(feature = "offscreen")]
         record_bench_frame(began.elapsed(), thread_cpu_ms() - cpu_began);
@@ -3390,8 +3398,8 @@ fn stitch_motionstrip(frames: &[image::RgbaImage]) -> Option<image::RgbaImage> {
 }
 
 /// What a `controls` step asks for: the file to write the dump to, and whether it is `fresh`, which is a dump of what the window draws now
-/// (the registry forgets what it knew and a few frames are drawn first). Without the word the dump is what the registry has: it is told what a
-/// frame draws and never what is gone, so the names of a list that was put away stay in it until the same names are drawn again.
+/// (the registry forgets what it knew and a few frames are drawn first). Without the word the dump is what the last frame of the window drew: a
+/// frame forgets the names that it did not paint (`probe::end_frame`), so the names of a list that was put away are not in it.
 #[cfg(any(feature = "offscreen", test))]
 fn controls_request(rest: &str) -> (&str, bool) {
     let mut words = rest.split_whitespace();
