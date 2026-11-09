@@ -3755,12 +3755,7 @@ impl SettingsView {
                     None,
                 ),
                 ("Pane style", terminal_page::PANE_STYLE_ABOUT.to_string(), terminal_page::PANE_STYLE_WORDS, None),
-                (
-                    "Agent icons",
-                    "Tile is a raised card for each pane, and a stack of them for a tab of several panes".to_string(),
-                    "agent icons logo marks plain brand colour color disc tile raised card stack several panes multicolour quiet calm a colour or picture chosen for a tab",
-                    None,
-                ),
+                ("Agent icons", terminal_page::AGENT_ICONS_ABOUT.to_string(), terminal_page::AGENT_ICONS_WORDS, None),
                 (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),
                 (rail_page::SHELL_ROW.0, rail_page::SHELL_ROW.1.to_string(), rail_page::SHELL_ROW.2, None),
                 ("File icons", terminal_page::FILE_ICONS_ABOUT.to_string(), terminal_page::FILE_ICONS_WORDS, None),
