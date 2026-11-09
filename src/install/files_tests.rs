@@ -50,7 +50,6 @@ fn keys_of(text: &str) -> Vec<String> {
 
 // ---- two writers ---------------------------------------------------------------------------------------------------
 
-#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn a_second_writer_waits_for_the_first_and_neither_change_is_lost() {
     let dir = folder("two-writers");
@@ -94,7 +93,6 @@ fn a_file_that_something_else_wrote_meanwhile_is_not_written_over() {
     assert_eq!(keys_of(&read(&path)), ["model", "theme", "cursio"]);
 }
 
-#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_half() {
     let dir = folder("many-writers");
@@ -146,7 +144,6 @@ fn turn_within(dir: &Path, limit: Duration) -> Option<std::fs::File> {
     }
 }
 
-#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
     let dir = folder("turn");
@@ -186,7 +183,6 @@ fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
     assert!(took < bound, "the better of two calls took {took:?}");
 }
 
-#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn two_windows_that_change_the_config_at_once_both_keep_what_they_changed() {
     let dir = folder("config-two");

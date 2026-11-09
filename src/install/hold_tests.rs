@@ -13,7 +13,6 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn a_second_hold_of_a_folder_in_the_thread_that_has_it_does_not_wait_for_itself() {
     let dir = folder("itself");
@@ -32,7 +31,6 @@ fn a_second_hold_of_a_folder_in_the_thread_that_has_it_does_not_wait_for_itself(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn another_thread_still_waits_for_the_turn_and_the_second_hold_that_ends_does_not_give_it_up() {
     let dir = folder("others");
@@ -60,7 +58,6 @@ fn another_thread_still_waits_for_the_turn_and_the_second_hold_that_ends_does_no
 /// b959: a writer whose wait for the turn is over goes on with no turn, as it always did, and now says so: one line, in words that name no file and no folder
 /// of a person's. A hold that has the turn says nothing, and neither does one for a folder that is not there (nobody's turn to wait for). The wait is given
 /// short here and the line is what `say` is told, so that the test neither waits for the 5 s of `HOLD_WAIT` nor writes in a log that other tests share.
-#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn a_hold_that_gave_up_waiting_says_so_once_and_one_that_had_the_turn_or_had_none_to_wait_for_says_nothing() {
     let dir = folder("gave-up");
@@ -95,7 +92,6 @@ fn a_hold_that_gave_up_waiting_says_so_once_and_one_that_had_the_turn_or_had_non
 /// b989: the same, through the real way out: `hold_for` with `window_log::note`, which the test above replaces by a closure so that nothing is written. A hold that
 /// gave up writes ONE line into the window's log and one that had the turn writes none. The log is the test home of this process, which every other test writes
 /// into as well, so the lines are counted by their words, and the wait of 0.3 s is one that no other test here gives.
-#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn a_hold_that_gave_up_writes_one_line_into_the_window_log_and_one_that_had_the_turn_writes_none() {
     let dir = folder("log-line");
@@ -113,6 +109,50 @@ fn a_hold_that_gave_up_writes_one_line_into_the_window_log_and_one_that_had_the_
     drop(other);
     drop(hold_for(&file, Duration::from_millis(300), crate::window_log::note));
     assert_eq!(lines() - before, 1, "a hold that had the turn wrote a line as well");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The folder is the turn, however it is called (`turn_id`: the device and the inode of a Unix, a hash of the whole real path on a Windows): two names
+/// of one folder are one turn, a folder in it is another, and a folder that is not there has none to wait for.
+#[test]
+fn two_names_of_one_folder_are_one_turn_and_a_folder_that_is_not_there_has_none() {
+    let dir = folder("names");
+    let inner = dir.join("inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    let id = turn_id(&dir);
+    assert!(id.is_some(), "a folder that is there has an id");
+    assert_eq!(turn_id(&dir.join(".")), id, "`.` is the folder");
+    assert_eq!(turn_id(&inner.join("..")), id, "`..` of a folder in it is the folder");
+    assert_ne!(turn_id(&inner), id, "a folder in it is not the folder");
+    assert_eq!(turn_id(&dir.join("nowhere")), None, "a folder that is not there has no id");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A Windows names a folder in any case, and the real path that `turn_id` is made of is the same for all of them.
+#[cfg(windows)]
+#[test]
+fn a_folder_named_in_another_case_is_the_same_turn_on_windows() {
+    let dir = folder("case");
+    let loud = PathBuf::from(dir.to_string_lossy().to_uppercase());
+    assert!(turn_id(&dir).is_some(), "the folder is there");
+    assert_eq!(turn_id(&loud), turn_id(&dir), "{} and {} are one folder", dir.display(), loud.display());
+    // And the second name is the same turn for a writer, not only for the list: it waits for the first.
+    let first = hold_within(&dir, Duration::from_secs(1)).expect("the first one has the turn");
+    assert!(hold_within(&loud, Duration::from_millis(100)).is_none(), "the same folder in other letters was given its turn as well");
+    drop(first);
+    assert!(hold_within(&loud, crate::testkit::slack_for(Duration::from_secs(10))).is_some(), "the turn was not free when the first was let go of");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The turn is a lock and nothing is made in the folder for it: the folder may be an agent's own, and a file in it would be one that the agent did not make
+/// (on a Windows, which cannot lock a folder, the lock is on a file of Cursio's own that stands for the folder: `open_turn`).
+#[test]
+fn the_turn_of_a_folder_makes_nothing_in_the_folder() {
+    let dir = folder("nothing-made");
+    let held = hold(&dir.join("settings.json"));
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "a file was made in the folder while the turn was held");
+    drop(held);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "a file was left in the folder when the turn was let go of");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
