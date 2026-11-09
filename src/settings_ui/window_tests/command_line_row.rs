@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::command_link::world::{Made, choose};
+use crate::command_link::LINK_FILE;
 
 /// A window on the Terminal page of this made-up Mac.
 fn on_terminal(cx: &mut TestAppContext, made: Made) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
@@ -60,9 +61,10 @@ fn a_missing_command_shows_one_install_button_and_a_press_links_it_and_offers_th
     click(cx, handle, "command-line-install");
     let after = page_down_to(cx, handle, &view, "command-line-remove");
     assert!(!after.has("command-line-install"), "a linked command has nothing left to install");
+    // (The file of the link is the one of the system: `cursio`, and `cursio.exe` on Windows.)
     assert_eq!(
         the_row_says(cx, &view),
-        "command line: linked, ~/.local/bin/cursio, said \"Linked cursio at ~/.local/bin/cursio: type cursio in a terminal.\""
+        format!("command line: linked, ~/.local/bin/{LINK_FILE}, said \"Linked cursio at ~/.local/bin/{LINK_FILE}: type cursio in a terminal.\"")
     );
 
     click(cx, handle, "command-line-remove");
@@ -70,7 +72,7 @@ fn a_missing_command_shows_one_install_button_and_a_press_links_it_and_offers_th
     // build115 t6: a Remove is the person's word that Cursio makes no link by itself again, and the row says so (`command_link::first_run`).
     assert_eq!(
         the_row_says(cx, &view),
-        "command line: missing, place ~/.local/bin, removed by you, said \"Removed the link at ~/.local/bin/cursio.\"",
+        format!("command line: missing, place ~/.local/bin, removed by you, said \"Removed the link at ~/.local/bin/{LINK_FILE}.\""),
         "the link is gone and the row offers the install again"
     );
 }
@@ -83,14 +85,14 @@ fn a_stale_link_is_mended_by_repair_and_the_row_then_says_it_goes_to_this_app(cx
     assert!(first.at("command-line-repair").x < first.at("command-line-remove").x, "the way forward is first");
     assert_eq!(
         the_row_says(cx, &view),
-        "command line: stale, ~/.local/bin/cursio to /Applications/Cursio Old.app/Contents/MacOS/cursio"
+        format!("command line: stale, ~/.local/bin/{LINK_FILE} to /Applications/Cursio Old.app/Contents/MacOS/cursio")
     );
 
     click(cx, handle, "command-line-repair");
     page_down_to(cx, handle, &view, "command-line-remove");
     assert_eq!(
         the_row_says(cx, &view),
-        "command line: linked, ~/.local/bin/cursio, said \"Mended the link at ~/.local/bin/cursio: it goes to this Cursio again.\""
+        format!("command line: linked, ~/.local/bin/{LINK_FILE}, said \"Mended the link at ~/.local/bin/{LINK_FILE}: it goes to this Cursio again.\"")
     );
 }
 
@@ -103,8 +105,14 @@ fn with_no_place_to_link_the_row_offers_the_command_to_copy_and_a_press_copies_i
 
     click(cx, handle, "command-line-copy");
     let copied = cx.read_from_clipboard().and_then(|item| item.text()).expect("the command was copied");
-    // The place that the made-up Mac names is joined with the separator of the system, and the words of the test are told with `/`.
-    assert_eq!(crate::os_paths::with_slashes(&copied), "sudo ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/usr/local/bin/cursio'");
+    // The place that the made-up Mac names is joined with the separator of the system, and the words of the test are told with `/`. A Unix links with `ln -sf`
+    // (and `sudo`, where it is no folder of the person's), Windows with the `New-Item` of PowerShell, into the folder that a person of Windows has (`~\.local\bin`).
+    let wanted = if cfg!(windows) {
+        "New-Item -ItemType SymbolicLink -Force -Path '/Users/demo/.local/bin/cursio.exe' -Target '/Applications/Cursio.app/Contents/MacOS/cursio'"
+    } else {
+        "sudo ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/usr/local/bin/cursio'"
+    };
+    assert_eq!(crate::os_paths::with_slashes(&copied), wanted);
     assert!(the_row_says(cx, &view).contains("said \"Copied: paste it in a terminal and press Return\""), "{}", the_row_says(cx, &view));
 }
 
@@ -115,7 +123,7 @@ fn a_command_of_somebody_elses_is_said_and_never_touched(cx: &mut TestAppContext
     for button in ["command-line-install", "command-line-repair", "command-line-remove", "command-line-copy"] {
         assert!(!first.has(button), "{button} would touch a file that is not Cursio's");
     }
-    assert_eq!(crate::os_paths::with_slashes(&the_row_says(cx, &view)), "command line: elsewhere, /opt/homebrew/bin/cursio");
+    assert_eq!(crate::os_paths::with_slashes(&the_row_says(cx, &view)), format!("command line: elsewhere, /opt/homebrew/bin/{LINK_FILE}"));
 }
 
 #[gpui_kit::test]
@@ -152,5 +160,5 @@ fn what_a_press_said_is_let_go_when_the_page_is_shown_again(cx: &mut TestAppCont
     assert!(the_row_says(cx, &view).contains("said \""), "{}", the_row_says(cx, &view));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Terminal, window, cx))).unwrap();
     drawn(cx, handle);
-    assert_eq!(the_row_says(cx, &view), "command line: linked, ~/.local/bin/cursio", "the state is read again, and the old words are gone");
+    assert_eq!(the_row_says(cx, &view), format!("command line: linked, ~/.local/bin/{LINK_FILE}"), "the state is read again, and the old words are gone");
 }

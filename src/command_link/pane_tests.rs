@@ -5,6 +5,7 @@
 
 use super::panes::*;
 use super::*;
+#[cfg(unix)]
 use crate::testkit::hostile;
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
@@ -56,7 +57,18 @@ fn target(bin: &Path) -> Option<PathBuf> {
     std::fs::read_link(bin.join(COMMAND)).ok()
 }
 
-#[cfg_attr(windows, ignore = "folders written with a leading slash and no drive are not whole paths on Windows, so the program leaves them out")]
+/// On Windows no link is made (a link asks for a privilege there), so no folder of Cursio's own is put in front of the PATH of a pane, whatever home is said:
+/// a pane there has the folder of `cursio.exe` in front instead (`exe_folder_in_front`, held in `pty/windows_tests.rs`).
+#[cfg(windows)]
+#[test]
+fn no_folder_of_its_own_is_put_in_front_of_the_path_of_a_pane_on_windows() {
+    let me = PathBuf::from(crate::testkit::whole("/Users/me"));
+    assert_eq!(bin_in(Some(OsStr::new(&crate::testkit::whole("/tmp/trial"))), Some(&me)), None, "a trial window's own home has no link either");
+    assert_eq!(bin_in(None, Some(&me)), None);
+    assert_eq!(bin_in(None, None), None);
+}
+
+#[cfg(unix)]
 #[test]
 fn the_folder_is_bin_of_the_home_that_is_said_and_of_dot_cursio_where_none_is() {
     let me = Some(Path::new("/Users/me"));

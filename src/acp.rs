@@ -83,6 +83,8 @@ pub(crate) use self::options::{Options, folder_line, parse_args};
 pub(crate) use self::wire::parse;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use self::wire::usage_of;
+#[cfg(any(test, feature = "gui"))]
+pub(crate) use self::wire::file_uri;
 pub use self::transcript::{Detail, Step, StepStatus};
 #[cfg(feature = "gui")]
 pub use self::write::{ModelUsed, write_within_as};

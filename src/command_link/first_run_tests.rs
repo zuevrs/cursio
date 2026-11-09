@@ -37,10 +37,10 @@ fn the_first_run_in_applications_links_the_command_once_and_leaves_one_word_in_t
     let (app, path, home, disk) = (PathBuf::from(APP), search(), PathBuf::from(HOME), mac());
     let know = know(Some(&app), Some(&path), &home);
     assert_eq!(read(&data), None);
-    assert_eq!(at_first_run(&know, &disk, &data), FirstRun::Linked(PathBuf::from(LOCAL).join(COMMAND)));
+    assert_eq!(at_first_run(&know, &disk, &data), FirstRun::Linked(PathBuf::from(LOCAL).join(LINK_FILE)));
     assert_eq!(read(&data), Some(Marker::Linked));
     assert_eq!(std::fs::read_to_string(file(&data)).unwrap(), "linked\n", "one word and a line end");
-    assert_eq!(state(&know, &disk), State::Linked { at: PathBuf::from(LOCAL).join(COMMAND) });
+    assert_eq!(state(&know, &disk), State::Linked { at: PathBuf::from(LOCAL).join(LINK_FILE) });
     // The second start does nothing: the mark is there.
     assert_eq!(at_first_run(&know, &disk, &data), FirstRun::NotDue);
 }
@@ -52,7 +52,7 @@ fn a_person_who_removes_the_link_is_never_given_one_again_by_cursio_itself() {
     let know = know(Some(&app), Some(&path), &home);
     assert!(matches!(at_first_run(&know, &disk, &data), FirstRun::Linked(_)));
     // What the Remove of Settings does: the link goes and the mark says why.
-    assert_eq!(remove(&know, &disk), Ok(vec![PathBuf::from(LOCAL).join(COMMAND)]));
+    assert_eq!(remove(&know, &disk), Ok(vec![PathBuf::from(LOCAL).join(LINK_FILE)]));
     write(&data, Marker::Removed);
     assert_eq!(state(&know, &disk), State::Missing { place: Some(PathBuf::from(LOCAL)) });
     for _ in 0..3 {
@@ -164,7 +164,6 @@ fn every_marker_is_read_back_as_it_was_written_and_nothing_else_is_a_marker() {
     }
 }
 
-#[cfg_attr(windows, ignore = "the command line joins the folders with a backslash where the test expects a slash")]
 #[test]
 fn a_copy_outside_applications_is_told_apart_by_where_it_stands_and_only_an_ordinary_folder_is_offered_a_line() {
     for (program, kind) in [
@@ -183,7 +182,14 @@ fn a_copy_outside_applications_is_told_apart_by_where_it_stands_and_only_an_ordi
     let know = know(None, Some(&path), &home);
     let running = Path::new("/Users/me/Downloads/It's \u{1f642} Cursio.app/Contents/MacOS/cursio");
     let line = by_hand_outside(running, &know, &disk);
-    assert_eq!(line, "ln -sf '/Users/me/Downloads/It'\\''s \u{1f642} Cursio.app/Contents/MacOS/cursio' '/Users/me/.local/bin/cursio'", "quoted for a shell, into the first folder that the shell searches and Cursio can write to");
+    // The link is in the first of the places that the shell searches and Cursio can write to, and its name is joined with the separator of the system.
+    let link = Path::new(HOME).join(".local").join("bin").join(LINK_FILE).display().to_string();
+    let wanted = if cfg!(windows) {
+        format!("New-Item -ItemType SymbolicLink -Force -Path '{link}' -Target '/Users/me/Downloads/It''s \u{1f642} Cursio.app/Contents/MacOS/cursio'")
+    } else {
+        format!("ln -sf '/Users/me/Downloads/It'\\''s \u{1f642} Cursio.app/Contents/MacOS/cursio' '{link}'")
+    };
+    assert_eq!(line, wanted, "quoted for the shell of the system, into the first folder that the shell searches and Cursio can write to");
     let words = outside_words(Outside::Elsewhere, Some(&line));
     assert!(words.starts_with("This copy is not in Applications, so Cursio left the command alone"), "{words}");
     assert!(words.ends_with(&format!("To link it yourself, run: {line}")), "{words}");
@@ -199,7 +205,9 @@ fn the_made_up_mac_of_a_copy_that_is_outside_says_where_it_stands_and_the_one_in
     let outside = world::World::made_up(world::Made::Outside);
     let (kind, line) = outside.outside().expect("a copy outside says where it stands");
     assert_eq!(kind, Outside::Elsewhere);
-    assert!(line.as_deref().is_some_and(|line| line.starts_with("ln -sf '/Users/demo/Downloads/Cursio.app/Contents/MacOS/cursio'")), "{line:?}");
+    // A Unix links with `ln -sf` and names the program first, Windows with PowerShell's `New-Item`, which names the link first.
+    let begins = if cfg!(windows) { "New-Item -ItemType SymbolicLink -Force -Path " } else { "ln -sf '/Users/demo/Downloads/Cursio.app/Contents/MacOS/cursio'" };
+    assert!(line.as_deref().is_some_and(|line| line.starts_with(begins) && line.contains("/Users/demo/Downloads/Cursio.app/Contents/MacOS/cursio'")), "{line:?}");
     assert_eq!(outside.by_hand(), line, "the button that copies the line copies this one");
     for made in [world::Made::Missing, world::Made::Linked, world::Made::Stale, world::Made::Elsewhere, world::Made::NoPlace, world::Made::Unknown] {
         assert_eq!(world::World::made_up(made).outside(), None, "{made:?}: a copy in Applications is linked, not left");

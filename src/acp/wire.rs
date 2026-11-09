@@ -217,7 +217,7 @@ pub(super) fn mime_of(name: &str) -> Option<&'static str> {
 /// Where a file is, as an address: what is not a letter, a digit, or one of a few marks is written as its bytes. A path of Windows is
 /// written as an address of a file is there (`file:///C:/work/a.png`: slashes for the backslashes, one more before the drive and the
 /// colon of the drive as it is), because the reader of an address looks for that form and not for a drive written as bytes.
-pub(super) fn file_uri(path: &Path) -> String {
+pub(crate) fn file_uri(path: &Path) -> String {
     let (drive, rest) = drive_and_rest(path);
     let mut uri = String::from("file://");
     uri.push_str(&drive);

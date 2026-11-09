@@ -47,7 +47,7 @@ pub fn open(cx: &gpui_kit::App) {
     let program = std::env::current_exe().ok();
     match target(program.as_deref(), crate::update_check::release_repo().as_deref()) {
         Target::Page(url) => crate::links::open(&url, cx),
-        Target::File(file) if std::env::var_os("CURSIO_SCRIPT").is_some() => crate::links::open(&format!("file://{}", file.display()), cx),
+        Target::File(file) if std::env::var_os("CURSIO_SCRIPT").is_some() => crate::links::open(&crate::acp::file_uri(&file), cx),
         Target::File(file) => cx.open_with_system(&file),
     }
 }

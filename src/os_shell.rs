@@ -309,7 +309,7 @@ pub(crate) struct PowerShell;
 impl PowerShell {
     /// `text` in `'`, each quote inside it written twice: the one spelling that PowerShell reads as a string wherever it stands. `quote` leaves a plain word
     /// bare, which is a word in a command's arguments, but where a value is expected (`$env:NAME=`) a bare word is the name of a command and is run.
-    fn single_quoted(text: &str) -> Option<String> {
+    pub(crate) fn single_quoted(text: &str) -> Option<String> {
         if text.chars().any(|ch| ch.is_ascii_control()) {
             return None;
         }

@@ -183,7 +183,7 @@ pub fn open_picture(path: &std::path::Path) {
         if let Some(record) = std::env::var_os("CURSIO_OPENED") {
             use std::io::Write as _;
             if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(record) {
-                let _ = writeln!(file, "file://{}", path.display());
+                let _ = writeln!(file, "{}", crate::acp::file_uri(path));
             }
         }
         return;

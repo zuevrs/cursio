@@ -1391,7 +1391,22 @@ pub fn by_key(word: &str) -> Option<VendorId> {
     None
 }
 
-/// Looks up a vendor by an executable name or path (`"claude"`, `"/usr/local/bin/claude-agent-acp"`, `"cursor-agent"`, …).
+/// A program's file name without the extension that makes a file a program on Windows (`.exe`, `.cmd`, `.bat`, `.ps1`, in any case), so that
+/// `claude.exe` and `codex.CMD` are called `claude` and `codex`. Only for comparing a name with the names that agents go by, and only these
+/// four: `claude.py` is no program of an agent's, and a name that is no more than an extension has nothing left to compare.
+fn without_program_extension(name: &str) -> &str {
+    for extension in [".exe", ".cmd", ".bat", ".ps1"] {
+        let Some(stem) = name.len().checked_sub(extension.len()).filter(|&at| at > 0 && name.is_char_boundary(at)) else {
+            continue;
+        };
+        if name[stem..].eq_ignore_ascii_case(extension) {
+            return &name[..stem];
+        }
+    }
+    name
+}
+
+/// Looks up a vendor by an executable name or path (`"claude"`, `"/usr/local/bin/claude-agent-acp"`, `"cursor-agent"`, `"codex.cmd"`, …).
 pub fn by_binary(bin: &str) -> Option<VendorId> {
     let trimmed = bin.trim().trim_matches(|c| c == '"' || c == '\'').trim();
     if trimmed.is_empty() {
@@ -1401,6 +1416,7 @@ pub fn by_binary(bin: &str) -> Option<VendorId> {
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(trimmed);
+    let base = without_program_extension(base);
     // A package that an `npx` line runs carries its version (`claude-agent-acp@0.99.0`, `pi-acp@0.0.34`, fix153 t1): the program is the name before it.
     let base = npm_spec::split(base).0;
     for &vendor in all() {
@@ -1486,6 +1502,27 @@ mod tests {
         assert_eq!(by_key("unknown-vendor"), None);
         assert_eq!(by_binary(""), None);
         assert_eq!(by_binary("unknown-bin"), None);
+    }
+
+    #[test]
+    fn an_agent_that_is_a_program_of_windows_is_the_agent_in_any_case_of_its_extension() {
+        for &vendor in all() {
+            for &bin in vendor.spec().binaries {
+                for extension in ["exe", "cmd", "bat", "ps1", "EXE", "Cmd", "pS1"] {
+                    assert_eq!(by_binary(&format!("{bin}.{extension}")), Some(vendor), "{bin}.{extension}");
+                    assert_eq!(by_binary(&format!("C:/Users/me/AppData/Roaming/npm/{bin}.{extension}")), Some(vendor), "{bin}.{extension} in a folder");
+                    assert_eq!(by_binary(&format!("\"C:/Program Files/agents/{bin}.{extension}\"")), Some(vendor), "{bin}.{extension} in quotes");
+                }
+                // Only the extension of a program is taken off, and only to compare: any other is part of a name that is no agent's.
+                for other in ["py", "txt", "sh", "dll", "exe.bak", "exe.exe.txt"] {
+                    assert_eq!(by_binary(&format!("{bin}.{other}")), None, "{bin}.{other}");
+                }
+            }
+        }
+        // A name that is only an extension has no name left to be an agent's.
+        for nothing in [".exe", ".CMD", "exe", "cmd.bat", "bat.ps1"] {
+            assert_eq!(by_binary(nothing), None, "{nothing}");
+        }
     }
 
     #[test]
@@ -1831,6 +1868,7 @@ mod tests {
             "interrupt",
             "session_end",
         ] {
+            // The key is a TOML string, so the `\` between the folders of a Windows path is written `\\` there, as the hook's `cmd` is above.
             let key = format!(
                 "[hooks.state.\"{}:{event}:0:0\"]\ntrusted_hash = \"sha256:",
                 home.join(".codex").join("hooks.json").display().to_string().replace('\\', "\\\\")
@@ -1868,7 +1906,6 @@ mod tests {
             expected_grok
         );
 
-            // The key is a TOML string, so the `\` between the folders of a Windows path is written `\\` there, as the hook's `cmd` is above.
         assert_eq!(
             std::fs::read_to_string(home.join(".dsh/cordis.patch.yml")).unwrap(),
             "# cursio-dsh begin: what tells Cursio how dsh is; `cursio hooks uninstall dsh` takes this block out\n- insert:\n    - id: cursio-status\n      name: ./cursio-status.mjs\n# cursio-dsh end\n"

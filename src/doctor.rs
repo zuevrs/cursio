@@ -477,7 +477,7 @@ fn command_line(facts: &CommandFacts) -> Line {
             None,
         ),
         State::Missing { place } => {
-            let dir = place.clone().unwrap_or_else(|| PathBuf::from("/usr/local/bin"));
+            let dir = place.clone().unwrap_or_else(|| command_link::usual_place(home.unwrap_or(Path::new(""))));
             let where_to = match place {
                 Some(place) => format!("Settings, Terminal, Command line links it into {}", shown(place)),
                 None => format!("none of {} is searched by your shell and open to Cursio without a password", command_link::PLACES_WORDS),
@@ -852,12 +852,25 @@ mod tests {
         render(&lines(facts))
     }
 
-    #[cfg_attr(windows, ignore = "the line that links the cursio command is told with a backslash before cursio where the test expects a slash")]
+    /// The line that links the command by hand, for the program of the made-up Mac of `facts()` and the folder `dir`, as the system tells it: `ln -sf` (with
+    /// `sudo` where the folder is no one's of the person's) on a Unix, the `New-Item` of PowerShell, which has no `sudo`, on Windows. The link's own name
+    /// is joined as the system joins it.
+    fn link_line(dir: &Path, sudo: bool) -> String {
+        let at = dir.join(command_link::LINK_FILE).display().to_string();
+        if cfg!(windows) {
+            format!("New-Item -ItemType SymbolicLink -Force -Path '{at}' -Target '/Applications/Cursio.app/Contents/MacOS/cursio'")
+        } else {
+            format!("{}ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '{at}'", if sudo { "sudo " } else { "" })
+        }
+    }
+
     #[test]
     fn shell_integration_is_said_to_be_on_for_which_shells_and_off_when_it_is_off() {
         let mut facts = facts();
         let (text, fine) = says(&facts);
-        assert!(fine && text.contains("shell integration") && text.contains("on for zsh, bash and fish, so that zsh says"), "{text}");
+        // `zsh` is a shell that Cursio gives its marks to where the system has it; on Windows none of the three is a shell there (`shellint::Kind::of`), and the line says so.
+        let covered = if crate::shellint::Kind::of("zsh").is_some() { "so that zsh says" } else { "and zsh is none of them" };
+        assert!(fine && text.contains("shell integration") && text.contains(&format!("on for zsh, bash and fish, {covered}")), "{text}");
         facts.shell = ShellFacts { on: true, name: "nu".into() };
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("and nu is none of them"), "{text}");
@@ -1101,7 +1114,6 @@ mod tests {
         assert!(!text.contains("-> cursio hooks install gemini"), "{text}");
     }
 
-    #[cfg_attr(windows, ignore = "the line that links the cursio command is told with a backslash before cursio where the test expects a slash")]
     #[test]
     fn the_command_is_said_to_be_linked_and_where_it_goes() {
         use command_link::State;
@@ -1116,14 +1128,16 @@ mod tests {
         facts.command.state = State::Missing { place: Some("/Users/me/.local/bin".into()) };
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("--  cursio command") && text.contains("Settings, Terminal, Command line links it into ~/.local/bin"), "{text}");
-        assert!(text.contains("-> ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/Users/me/.local/bin/cursio'"), "{text}");
+        assert!(text.contains(&format!("-> {}", link_line(Path::new("/Users/me/.local/bin"), false))), "{text}");
         facts.command.state = State::Missing { place: None };
         let (text, fine) = says(&facts);
-        assert!(fine && text.contains("none of ~/.local/bin, ~/bin, /usr/local/bin and /opt/homebrew/bin is searched by your shell"), "{text}");
-        assert!(text.contains("-> sudo ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/usr/local/bin/cursio'"), "{text}");
+        assert!(fine && text.contains(&format!("none of {} is searched by your shell", command_link::PLACES_WORDS)), "{text}");
+        // With none of the places on the PATH the usual one is named: `/usr/local/bin` on a Mac, the person's `~\.local\bin` on Windows.
+        #[cfg(unix)]
+        assert!(text.contains("none of ~/.local/bin, ~/bin, /usr/local/bin and /opt/homebrew/bin is searched by your shell"), "{text}");
+        assert!(text.contains(&format!("-> {}", link_line(&command_link::usual_place(Path::new("/Users/me")), true))), "{text}");
     }
 
-    #[cfg_attr(windows, ignore = "the line that links the cursio command is told with a backslash before cursio where the test expects a slash")]
     #[test]
     fn a_link_of_cursios_that_goes_elsewhere_is_to_be_put_right_and_a_cursio_of_somebody_elses_is_not() {
         use command_link::State;
@@ -1132,11 +1146,11 @@ mod tests {
         let (text, fine) = says(&facts);
         assert!(!fine, "{text}");
         assert!(text.contains("!!  cursio command") && text.contains("goes to /Applications/Cursio Old.app/Contents/MacOS/cursio, which is not this Cursio"), "{text}");
-        assert!(text.contains("-> ln -sf '/Applications/Cursio.app/Contents/MacOS/cursio' '/Users/me/.local/bin/cursio'"), "{text}");
+        assert!(text.contains(&format!("-> {}", link_line(Path::new("/Users/me/.local/bin"), false))), "{text}");
         facts.command.state = State::Elsewhere { at: "/opt/homebrew/bin/cursio".into() };
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("--  cursio command") && text.contains("/opt/homebrew/bin/cursio is not a link of Cursio's"), "{text}");
-        assert!(!text.contains("-> ln -sf"), "nothing is offered over a file that is not ours: {text}");
+        assert!(!text.contains("-> ln -sf") && !text.contains("-> New-Item"), "nothing is offered over a file that is not ours: {text}");
     }
 
     #[test]
@@ -1167,7 +1181,7 @@ mod tests {
         facts.command.first_run = Some(Marker::Removed);
         let (text, fine) = says(&facts);
         assert!(fine && text.contains("(you removed the link, so Cursio does not put it back by itself)"), "{text}");
-        assert!(text.contains("-> ln -sf"), "the way to link it again by hand is still given: {text}");
+        assert!(text.contains(&format!("-> {}", link_line(Path::new("/Users/me/.local/bin"), false))), "the way to link it again by hand is still given: {text}");
         facts.command.first_run = None;
         let (text, _) = says(&facts);
         assert!(!text.contains("you removed the link"), "{text}");
@@ -1193,7 +1207,7 @@ mod tests {
         for (kind, word) in [(Outside::Image, "disk image"), (Outside::Moved, "temporary place")] {
             facts.command.outside = Some((kind, None));
             let (text, fine) = says(&facts);
-            assert!(fine && text.contains(word) && !text.contains("-> ln -sf"), "{kind:?}: a link that would not last is not offered: {text}");
+            assert!(fine && text.contains(word) && !text.contains("-> ln -sf") && !text.contains("-> New-Item"), "{kind:?}: a link that would not last is not offered: {text}");
         }
     }
 
