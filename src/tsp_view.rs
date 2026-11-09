@@ -10,6 +10,7 @@
 //! program asked for those) or else into the keys that do the same in the program's own screen.
 
 use crate::design::{self, LG, MD, R_CONTROL, R_FULL, R_PANEL, R_SMALL, SM, Surface as _, Tone, XL, XS};
+use crate::keymap::chord::Mods;
 use crate::menu::Press;
 use crate::probe;
 use crate::scale::px;
@@ -365,13 +366,18 @@ pub fn tab_keys(surface: &tsp::Surface, tabs: &str, item: &str) -> Vec<Press> {
     std::iter::repeat_n(if to >= here { Press::Right } else { Press::Left }, to.abs_diff(here)).collect()
 }
 
-/// What a key of a `kbd` node is written as: the modifiers as their marks, a name as itself with a capital.
+/// What a key of a `kbd` node is written as: a modifier as the keys of the system say it (a Mac's mark, and on a PC the word on its cap: `Mods::glyphs`), a name as itself with a capital.
 fn key_name(key: &str) -> String {
+    let alone = |held: fn(&mut Mods)| {
+        let mut mods = Mods::NONE;
+        held(&mut mods);
+        mods.glyphs()
+    };
     match key.to_lowercase().as_str() {
-        "ctrl" | "control" => "\u{2303}".into(),
-        "alt" | "opt" | "option" => "\u{2325}".into(),
-        "shift" => "\u{21e7}".into(),
-        "cmd" | "super" | "meta" | "command" => "\u{2318}".into(),
+        "ctrl" | "control" => alone(|mods| mods.ctrl = true),
+        "alt" | "opt" | "option" => alone(|mods| mods.alt = true),
+        "shift" => alone(|mods| mods.shift = true),
+        "cmd" | "super" | "meta" | "command" => alone(|mods| mods.cmd = true),
         "enter" | "return" => "\u{23ce}".into(),
         "esc" | "escape" => "Esc".into(),
         "tab" => "Tab".into(),

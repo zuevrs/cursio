@@ -133,8 +133,6 @@ const MAC_KEYS: Table = Table {
         ("src/settings_ui/roots.rs", 1, "`WHAT_IT_IS` says that the Mac's Command and O opens a project"),
         ("src/settings_ui/terminal_page.rs", 2, "the Menu bar icon row and the typeahead row say the Mac's Option"),
         ("src/settings_ui/visits.rs", 2, "the tips of Back and Forward say the Mac's Command and the brackets"),
-        ("src/terminal.rs", 1, "`OPEN_SESSIONS_HINT` says the Mac's Command and Shift and S"),
-        ("src/tsp_view.rs", 4, "`key_name` writes the modifiers of a `kbd` node, in a screen that an agent draws, as the Mac's marks"),
         ("src/typeahead/words.rs", 1, "the keys of the typeahead offer say the Mac's Option and the arrow for one word"),
         ("src/workspace/browser_view.rs", 3, "the browser says the Mac's Command and the full stop in a tip and in two lines, and its key handler reads the Command key alone (`modifiers.platform`), which is the Windows key on a PC"),
     ],
