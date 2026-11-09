@@ -3,8 +3,8 @@ quit | any: cmd-q | any: ctrl-shift-q
 quit-and-end-sessions | any: alt-cmd-q | any: alt-shift-q
 hide | any: cmd-h | no key: Windows has no Hide for an app; Minimize is the nearest thing, and it has a key
 hide-others | any: alt-cmd-h | no key: Windows has nothing that hides the windows of the other apps
-copy | Terminal: cmd-c | Terminal: ctrl-shift-c
-paste | Terminal: cmd-v | Terminal: ctrl-shift-v
+copy | Terminal: cmd-c | Terminal: ctrl-shift-c ctrl-insert
+paste | Terminal: cmd-v | Terminal: ctrl-shift-v shift-insert
 select-all | Terminal: cmd-a | Terminal: ctrl-shift-a
 clear-screen | Terminal: cmd-k | Terminal: ctrl-shift-k
 previous-prompt | Terminal: cmd-up | Terminal: ctrl-up
