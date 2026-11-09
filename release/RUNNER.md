@@ -17,13 +17,13 @@ The jobs take turns on the Mac, and they do not start on a Mac that is busy. A j
 
 ## What keeps the Mac mini calm
 
-The Mac mini has 16 GB of memory. It is also home to the owner's workers and to the checks of a merge round, and one compile of Cursio takes 8 to 11 GB. Two or three of them at once swap against each other and none ends. Four things keep that from a job of the runner, and keep the runner's job from adding to it. The first is in this repository. The others are programs of the owner's own folder `.par/tools/` on the Mac mini, which is not in this repository.
+The Mac mini has 16 GB of memory. It may also be used for other heavy work, such as the checks of a change before it is merged, and one compile of Cursio takes 8 to 11 GB. Two or three of them at once swap against each other and none ends. Three things keep that from a job of the runner, and keep the runner's job from adding to it. The first is in this repository. The other two are set up on the Mac mini itself by whoever looks after it, and are not in this repository.
 
 **1. The wait before a job starts** (`release/runner/wait_quiet.sh`). It looks at the quiet marker, then at the swap, then at the disk, and only then takes the lock. It says one line at once and one every 5 minutes while it waits. Each number is an environment variable of the step that runs the script; one that is not set has its usual value:
 
 | Variable | Usual | What it is |
 | --- | --- | --- |
-| `PAR_QUIET_FILE` | `/private/tmp/cursio-par-quiet.json` | the marker that a round writes while its pictures and times are measured |
+| `PAR_QUIET_FILE` | `/private/tmp/cursio-par-quiet.json` | the marker that a measurement writes while its pictures and times are taken |
 | `WAIT_QUIET_SWAP` | 75 | percent of the swap in use, over which (and with the memory short) a job waits; 0 means never look |
 | `WAIT_QUIET_FREE` | 50 | percent of the memory free, under which the memory is short; 100 means the swap alone decides |
 | `WAIT_QUIET_DISK_GB` | 15 | gigabytes free on the disk, under which a job waits; 0 means never look |
@@ -34,25 +34,9 @@ The Mac mini has 16 GB of memory. It is also home to the owner's workers and to 
 
 A swap that is full of old pages on a Mac with free memory holds no job: only the swap AND a short memory together do. `bash release/runner/wait_quiet.sh status` says what stands now, and exits with 3 when a job would have to wait.
 
-**2. The mini governor** (`.par/tools/mini_governor`). It lets the big compiles run one at a time. Of the `rustc` and `clippy-driver` programs that are older than 20 seconds and hold 3 GB or more, the oldest runs and the others are held: stopped, never ended, and let go when it is their turn. A hold ends by itself after 45 minutes at the latest. A test shard, a cargo, a build script, `cc` and `ld` are never touched. A compile of a job of the runner is held like any other, so the build step of a job can stand still for a while; the 150 minutes of the job count that time too, and nothing is lost. The governor is a launchd job of the user of the Mac mini, `dev.cursio.minigov`: `.par/tools/mini_setup.sh` puts `.par/tools/dev.cursio.minigov.plist` in `~/Library/LaunchAgents` and loads it, only when the file differs from the one in place. It starts at login, is started again 30 seconds after it stops, and stays away while the file `/tmp/mini_governor.off` exists.
+**2. A governor of big compiles** (on the Mac mini, not in this repository). It lets the big compiles run one at a time. Of the `rustc` and `clippy-driver` programs that are older than 20 seconds and hold 3 GB or more, the oldest runs and the others are held: stopped, never ended, and let go when it is their turn. A hold ends by itself after 45 minutes at the latest. A test shard, a cargo, a build script, `cc` and `ld` are never touched. A compile of a job of the runner is held like any other, so the build step of a job can stand still for a while; the 150 minutes of the job count that time too, and nothing is lost. The governor is a launchd job of the user of the Mac mini: it starts at login, is started again 30 seconds after it stops, and stays away while its off file exists. Whoever looks after the Mac mini can read what it holds (names, gigabytes and age, never a command line), stop it (it lets go of everything it holds first) and change its numbers: the size that counts as big (3 GB), the age (20 seconds), how many big compiles run at once (1), the seconds between two looks (8), and the longest hold (45 minutes).
 
-| Lever | What it does |
-| --- | --- |
-| `touch /tmp/mini_governor.off` | stops the governor (it lets go of everything it holds first) and keeps launchd from starting it again; delete the file and it comes back |
-| `python3 .par/tools/mini_governor --status` | reads only: whether it runs, and the big compiles it sees (running, held, under the line), each by name, gigabytes and age, never by command line |
-| `python3 .par/tools/mini_governor --dry` | one look: who would run and who would be held; nothing is sent |
-| `GOV_BIG_GB`, `GOV_MIN_AGE`, `GOV_KEEP`, `GOV_EVERY`, `GOV_MAX_HOLD_MIN`, `GOV_NAMES`, `GOV_HOURS`, `GOV_DIR` | the numbers of the rule, read from the environment when it starts: 3 GB, 20 seconds, 1 compile that runs, 8 seconds between looks, 45 minutes at most for a hold (0 means no cap), `rustc,clippy-driver`, 6 hours until it ends (the job says 0: no end), and `/tmp` for its log `mini_governor.log`, its off file, its lock and `mini_governor.held`, the list of what it holds. The job's own environment is the `EnvironmentVariables` of its plist |
-
-**3. The swap guard of the queue** (`.par/tools/swap.py`). The owner's queue starts and resumes no worker on the Mac mini while the swap of the mini in use is over 75% AND the mini is under pressure now: less than half of its memory free, or its swapouts have grown by more than 2,048 pages since the reading before. A worker that runs is never stopped. It is the same rule as the swap wait of step 1.
-
-| Lever | What it does |
-| --- | --- |
-| `python3 .par/tools/swap.py --mini` | one ssh, reads only: the swap, the free memory and the swapouts of the mini, and whether the queue holds starts there, and why |
-| `.par/queue.mini_swap_off` or `PM_GATE_SWAP=0` | the queue does not look at the mini at all; nothing is asked over ssh (the variable turns the look of the gate's own shards off too) |
-| `.par/queue.swap_off` | the same switch for the owner's own Mac: the queue holds nothing while the file is there |
-| `.par/queue.mini_limit` | how many workers run on the mini at once: one number, read again while the queue runs |
-
-**4. The pool of `mbx` and the tools that measure it.** The cargo of every worker goes through `mbx`, and its compile pool shares the memory of the mini: `mbx settings set scheduler.memory 11GiB` is the size of the pool, and `scheduler.reserve_cpus` and `scheduler.priority` stand beside it (`mbx settings ls` says all of them). Do not change them while a job or a measurement runs. `.par/tools/mini_measure` says which pair of `scheduler.memory` and `queue.mini_limit` finishes the same work soonest without swapping: it waits for a quiet mini before each try, sets `scheduler.memory` for that try and puts the old value back at the end (`--dry` says its plan and runs nothing). `.par/tools/mini_flood` only reads: which folders of the mini write the flood of files. Its answer helps to judge two settings of `mbx`, `cache_links` and `target.lanes`, and it changes neither. `.par/tools/mini_reap --census` says in one line what runs on the mini. `mini_reap --workers --do` ends what the workers that have ended left, and never touches the runner (`Runner.Worker`, anything under `actions-runner`).
+**3. The compile pool.** The cargo of a job and of everything else that builds on the Mac mini shares one pool of compilers, and the pool shares the memory of the machine. Its size is the other lever when the whole machine is slow and its swap is full. Do not change it while a job or a measurement runs.
 
 ## Where the dmg is built, and what the owner does
 
@@ -97,7 +81,6 @@ bash release/runner/runner_mini.sh status        # is it alive, which version, w
 bash release/runner/runner_mini.sh stop          # unload it; refuses while a job runs unless --now
 bash release/runner/runner_mini.sh start         # load it again
 bash release/runner/wait_quiet.sh status         # is the Mac marked quiet, is it swapping, is its disk full, and who holds the lock
-python3 .par/tools/mini_governor --status        # does the governor run, and which big compiles does it hold
 ```
 
 Every word of `runner_mini.sh` takes `--dry-run`, which says what it would do and changes nothing. The first install, on the Mac mini, with the token on standard input (it is shown nowhere and written nowhere):

@@ -48,8 +48,8 @@ jobs:
     if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
     # The tests that wait for a clock stretch their bounds by this (src/testkit/slack.rs): the runner is a Mac at nice 10 with thirteen thousand
-    # tests in one run and a load of ten to thirty beside it, and a bound that a quiet machine keeps is not kept there. The gate and the workers
-    # do not say it. Only the two jobs that run our tests do.
+    # tests in one run and a load of ten to thirty beside it, and a bound that a quiet machine keeps is not kept there. A run on a person's own
+    # machine does not say it. Only the two jobs that run our tests do.
     env:
       CURSIO_TEST_SLACK: "3"
     steps:
@@ -61,7 +61,7 @@ jobs:
         if: runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh
       # GitHub's machines have no compiler of ours: this action installs it. Not on our own Mac: its toolchain is the machine's own, the
-      # workers and the gate build with it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
+      # other builds on the machine use it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         if: runner.environment == 'github-hosted'
         with:
@@ -124,7 +124,7 @@ jobs:
         if: runner.environment == 'self-hosted'
         run: bash release/runner/wait_quiet.sh
       # GitHub's machines have no compiler of ours: this action installs it. Not on our own Mac: its toolchain is the machine's own, the
-      # workers and the gate build with it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
+      # other builds on the machine use it, and the action reinstalls it with the minimal profile (it took clippy out of it under them).
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         if: runner.environment == 'github-hosted'
         with:

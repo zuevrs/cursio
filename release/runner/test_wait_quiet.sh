@@ -1,6 +1,6 @@
 #!/bin/bash
 # test_wait_quiet.sh: proves release/runner/wait_quiet.sh, with a scratch marker, a scratch lock and, where time matters, a stand-in clock
-# (PAR_QUIET_NOW, as in quiet.py: nothing sleeps, the clock moves by the poll time, so 90 minutes of waiting take a second). A few cases
+# (PAR_QUIET_NOW: nothing sleeps, the clock moves by the poll time, so 90 minutes of waiting take a second). A few cases
 # use the real clock on purpose: that it really sleeps, that the lock is taken by ONE of several jobs that start together, and that the
 # end of a job's process frees the lock within one poll. Nothing here touches /private/tmp or a real runner.
 #
@@ -60,7 +60,7 @@ EOF
 chmod +x "$T/bin/ps" "$T/noisy/ps"
 
 # The sysctl of every run is a stand-in too: the real one would give the swap of whatever machine runs this test, and the cases below could
-# not tell a calm mini from a busy one. It says what the real one says for `-n vm.swapusage kern.memorystatus_level`: the swap's line, then the
+# not tell a calm Mac from a busy one. It says what the real one says for `-n vm.swapusage kern.memorystatus_level`: the swap's line, then the
 # percent of the memory that is free. STAND_IN_SWAP is the swap's line (calm when not set; `none`: the call fails and prints nothing),
 # STAND_IN_FREE the free percent (80 when not set; set to nothing, the second line is left out). With STAND_IN_SWAP_FOR=N only the first N
 # calls of a run say STAND_IN_SWAP and the later ones are calm (the swap goes away while a job waits). Each call adds a line to
@@ -155,7 +155,7 @@ no_marker
 no_lock
 g wait
 is "no marker, no lock: goes on at once" "$RC" 0
-has "it says the mini is quiet and free" "$OUT" "the mini is quiet and free: going on"
+has "it says the Mac is quiet and free" "$OUT" "the Mac is quiet and free: going on"
 is "the lock is taken" "$([ -d "$LOCK" ] && echo yes)" yes
 is "the lock carries the job's holder" "$(owner holder)" "$HOLDER"
 is "the lock carries the time" "$(owner since)" "$T0"
@@ -173,7 +173,7 @@ SECONDS=0
 g wait WAIT_QUIET_LIMIT=1800
 is "a window with a short limit: the job fails" "$RC" 1
 has "it gives up with a plain line" "$ERR" "gave up after 30 minutes"
-has "the line names the round" "$ERR" "round r116's checks"
+has "the line names the round" "$ERR" "the measurement r116 runs there"
 has "and says when it was planned to end" "$ERR" "planned to end"
 has "and what to do" "$ERR" "start this job again later"
 is "one line every 5 minutes (at 0, 5, 10, 15, 20 and 25 min)" "$(count_of "$OUT" '^wait_quiet: waiting')" 6
@@ -196,7 +196,7 @@ printf '{"tag": "r7", "since": %s}\n' $((T0 - 60)) >"$MARK"
 g wait WAIT_QUIET_LIMIT=60
 has "a marker with no end is planned as 120 minutes" "$OUT" "119 min from now"
 
-echo "== a marker that does not count (the rules of quiet.py)"
+echo "== a marker that does not count"
 no_lock
 marker r1 $((T0 - 21600)) $((T0 + 60))
 g wait WAIT_QUIET_LIMIT=0
@@ -324,7 +324,7 @@ is "nothing stands: exit 0" "$RC" 0
 has "it says no window" "$OUT" "no quiet window"
 has "and no lock" "$OUT" "no CI lock"
 
-echo "== the swap of the mini (fix166, b606)"
+echo "== the swap of the Mac (fix166, b606)"
 # A swap that holds a job is MORE than WAIT_QUIET_SWAP percent in use (75) AND the memory under 50% free now. 3277 of 4096 MB is 80.0%.
 BUSY="total = 4096.00M  used = 3277.00M  free = 819.00M  (encrypted)"
 no_marker
@@ -339,7 +339,7 @@ fresh
 SECONDS=0
 g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 WAIT_QUIET_LIMIT=1800
 is "a swap over 75% with the memory short: the job waits, and gives up" "$RC" 1
-has "it says how full the swap is" "$ERR" "the mini's swap is 80.0% used (3277 of 4096 MB, over 75%)"
+has "it says how full the swap is" "$ERR" "the Mac's swap is 80.0% used (3277 of 4096 MB, over 75%)"
 has "and that the memory is short now" "$ERR" "its memory is short now: 20% free (under 50%)"
 has "and what to do" "$ERR" "start this job again later"
 is "one line every 5 minutes (at 0, 5, 10, 15, 20 and 25 min)" "$(count_of "$OUT" '^wait_quiet: waiting')" 6
@@ -347,7 +347,7 @@ is "the lock was not taken while the swap held the job" "$([ -d "$LOCK" ] && ech
 is "one call of sysctl for each poll (every 20 s for 30 min, and the one that gave up): no other program is started in the loop" "$(calls)" 91
 [ "$SECONDS" -le 5 ] && ok "a stand-in clock: 30 minutes of waiting took $SECONDS s" || bad "the stand-in clock slept: $SECONDS s"
 g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 GITHUB_ACTIONS=true WAIT_QUIET_LIMIT=60
-has "on a runner the failure is also an error annotation" "$OUT" "::error::wait_quiet: gave up after 1 minutes: the mini's swap is 80.0% used"
+has "on a runner the failure is also an error annotation" "$OUT" "::error::wait_quiet: gave up after 1 minutes: the Mac's swap is 80.0% used"
 g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=65 WAIT_QUIET_LIMIT=60
 is "the same swap with 65% of the memory free is only history: the job goes on" "$RC" 0
 g release
@@ -430,14 +430,14 @@ marker r116 $((T0 - 60)) $((T0 + 3600))
 fresh
 g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 WAIT_QUIET_LIMIT=60
 is "a quiet window comes first: it is what the job says it waits for" "$RC" 1
-has "the line is the window's" "$ERR" "round r116's checks"
+has "the line is the window's" "$ERR" "the measurement r116 runs there"
 hasnt "and not the swap's" "$ERR" "swap is"
 is "and while a window stands sysctl is not called" "$(calls)" 0
 no_marker
 no_lock
 g status STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20
 is "status with a swap that holds: exit 3" "$RC" 3
-has "it says why and that a job would wait" "$OUT" "the mini's swap is 80.0% used (3277 of 4096 MB, over 75%) and its memory is short now: 20% free (under 50%): a job would wait"
+has "it says why and that a job would wait" "$OUT" "the Mac's swap is 80.0% used (3277 of 4096 MB, over 75%) and its memory is short now: 20% free (under 50%): a job would wait"
 is "status does not take the lock" "$([ -d "$LOCK" ] && echo yes || echo no)" no
 g status STAND_IN_SWAP="$BUSY" STAND_IN_FREE=65
 is "status with a full swap and free memory: exit 0" "$RC" 0
@@ -455,9 +455,9 @@ is "an empty limit is the default, 75" "$RC" 0
 g release
 g help
 has "help names the setting" "$OUT" "WAIT_QUIET_SWAP"
-has "and the rule" "$OUT" "While the mini is swapping, the job waits"
+has "and the rule" "$OUT" "While the Mac is swapping, the job waits"
 
-echo "== the disk of the mini (fix167, b610)"
+echo "== the disk of the Mac (fix167, b610)"
 # A disk that holds a job is one with LESS than WAIT_QUIET_DISK_GB (15) gigabytes free on the Data volume; exactly that much is enough.
 # STAND_IN_DISK_KB is what df says is Available, in kilobytes (1048576 of them are a gigabyte); the stand-in says 64 GB when it is not set.
 GB=1048576
@@ -475,8 +475,8 @@ fresh
 SECONDS=0
 g wait STAND_IN_DISK_KB="$LOW" WAIT_QUIET_LIMIT=1800
 is "12.4 GB free: the job waits, and gives up" "$RC" 1
-has "the first line comes at once and says the number" "$OUT" "waiting, 0 of 30 min: the mini's disk has only 12.4 GB free on /System/Volumes/Data (a job waits under 15 GB)"
-has "the last line says it too" "$ERR" "gave up after 30 minutes: the mini's disk has only 12.4 GB free"
+has "the first line comes at once and says the number" "$OUT" "waiting, 0 of 30 min: the Mac's disk has only 12.4 GB free on /System/Volumes/Data (a job waits under 15 GB)"
+has "the last line says it too" "$ERR" "gave up after 30 minutes: the Mac's disk has only 12.4 GB free"
 has "and what to do" "$ERR" "start this job again later"
 is "one line every 5 minutes (at 0, 5, 10, 15, 20 and 25 min)" "$(count_of "$OUT" '^wait_quiet: waiting')" 6
 is "the lock was not taken while the disk held the job" "$([ -d "$LOCK" ] && echo yes || echo no)" no
@@ -484,7 +484,7 @@ is "one call of df for each poll (every 20 s for 30 min, and the one that gave u
 is "and the swap was read at each of them, as before" "$(calls)" 91
 [ "$SECONDS" -le 5 ] && ok "a stand-in clock: 30 minutes of waiting took $SECONDS s" || bad "the stand-in clock slept: $SECONDS s"
 g wait STAND_IN_DISK_KB="$LOW" GITHUB_ACTIONS=true WAIT_QUIET_LIMIT=60
-has "on a runner the failure is also an error annotation" "$OUT" "::error::wait_quiet: gave up after 1 minutes: the mini's disk has only 12.4 GB free"
+has "on a runner the failure is also an error annotation" "$OUT" "::error::wait_quiet: gave up after 1 minutes: the Mac's disk has only 12.4 GB free"
 g wait STAND_IN_DISK_KB=$((15 * GB)) WAIT_QUIET_LIMIT=60
 is "exactly 15 GB free is enough" "$RC" 0
 g release
@@ -557,14 +557,14 @@ no_lock
 lock_of 999 linux "$(alive_pid)" $((T0 - 100))
 g wait STAND_IN_DISK_KB="$LOW" WAIT_QUIET_HOLDER=4001 WAIT_QUIET_LIMIT=60
 is "a disk that is short and a lock that is held: the job waits for the disk first" "$RC" 1
-has "and says the disk" "$ERR" "the mini's disk has only 12.4 GB free"
+has "and says the disk" "$ERR" "the Mac's disk has only 12.4 GB free"
 hasnt "not the lock" "$ERR" "CI lock is held"
 no_lock
 marker r116 $((T0 - 60)) $((T0 + 3600))
 fresh
 g wait STAND_IN_DISK_KB="$LOW" WAIT_QUIET_LIMIT=60
 is "a quiet window comes first: it is what the job says it waits for" "$RC" 1
-has "the line is the window's" "$ERR" "round r116's checks"
+has "the line is the window's" "$ERR" "the measurement r116 runs there"
 hasnt "and not the disk's" "$ERR" "disk has only"
 is "and while a window stands df is not called" "$(dcalls)" 0
 no_marker
@@ -572,13 +572,13 @@ no_lock
 fresh
 g wait STAND_IN_SWAP="$BUSY" STAND_IN_FREE=20 STAND_IN_DISK_KB="$LOW" WAIT_QUIET_LIMIT=60
 is "a swap that holds comes before the disk" "$RC" 1
-has "the line is the swap's" "$ERR" "the mini's swap is 80.0% used"
+has "the line is the swap's" "$ERR" "the Mac's swap is 80.0% used"
 hasnt "and not the disk's" "$ERR" "disk has only"
 is "and while the swap holds df is not called" "$(dcalls)" 0
 no_lock
 g status STAND_IN_DISK_KB="$LOW"
 is "status with a disk that holds: exit 3" "$RC" 3
-has "it says why and that a job would wait" "$OUT" "the mini's disk has only 12.4 GB free on /System/Volumes/Data (a job waits under 15 GB): a job would wait"
+has "it says why and that a job would wait" "$OUT" "the Mac's disk has only 12.4 GB free on /System/Volumes/Data (a job waits under 15 GB): a job would wait"
 has "and that there is no quiet window, as always" "$OUT" "wait_quiet: no quiet window"
 is "status does not take the lock" "$([ -d "$LOCK" ] && echo yes || echo no)" no
 g status
@@ -592,7 +592,7 @@ is "status with a df that fails: exit 0, and it says so" "$RC" 0
 has "in the same words as a job would" "$OUT" "the free space of /System/Volumes/Data cannot be read"
 g help
 has "help names the setting" "$OUT" "WAIT_QUIET_DISK_GB"
-has "and the rule" "$OUT" "While the disk of the mini is nearly full, the job waits"
+has "and the rule" "$OUT" "While the disk of the Mac is nearly full, the job waits"
 
 echo "== the settings"
 g wait WAIT_QUIET_POLL=abc

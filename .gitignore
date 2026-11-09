@@ -1,5 +1,5 @@
 /target
-# The other build shapes get a folder of their own (`--target-dir target-headless`, `target-default`, ...), as AGENTS.md says to alternate them; a clone that has not
+# The other build shapes get a folder of their own (`--target-dir target-headless`, `target-default`, ...) when a person alternates them; a clone that has not
 # got them in its `.git/info/exclude` took 715 files of one into a commit (b691).
 /target-*/
 .DS_Store

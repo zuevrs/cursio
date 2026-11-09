@@ -16,7 +16,7 @@ people who write code are in [../../docs/WINDOWS.md](../../docs/WINDOWS.md).
 | `rr.sh` | Runs scripts of the e2e suite on the PC from Git Bash, each in a throwaway home with stand-in agents and none of the person's variables, and copies the pictures and texts back (written, not run; see "The loop with the PC") |
 | `rc-stub.sh` | A stand-in resource compiler, so that the window shapes can be checked on a Mac (see below) |
 | `test_check_ratchet.sh` | 69 cases that try the three scripts above on made-up text and a stand-in `cargo`; run by hand, `bash release/windows/test_check_ratchet.sh` |
-| `GATE.md` | The lines that put the check into `par gate` and the round, and what each repository variable of the Windows CI does |
+| `GATE.md` | How the Windows check runs in CI and by hand, how its numbers are lowered, and what each repository variable of the Windows CI does |
 | `setup_pc.ps1` | Makes the small Windows 11 PC ready; [../../docs/WINDOWS_PC.md](../../docs/WINDOWS_PC.md) says how |
 | `package.ps1` | Makes the unsigned zip of Cursio for Windows: `cursio-VERSION-windows-x64.zip` and its `.sha256` (see "The Windows image" below) |
 | `cursio.cmd` | The launcher in the zip, for a terminal: it runs the build that the file `current` names, in place when it is given words, and by starting `cursio-launch.exe` when it is given none, as "The launcher and the console" says. `win_install::launcher_text` writes the same text, and a test holds the two together |
@@ -79,7 +79,7 @@ a Windows host and neither is needed: the real tools are there.
 
 2. Without it, the toolchain's own: `rustup target add x86_64-pc-windows-msvc` once.
 
-The CI job installs the target with rustup. A worker whose machine refuses `rustup target add` uses the first way.
+The CI job installs the target with rustup. A machine that refuses `rustup target add` uses the first way.
 
 ## What the check does not see
 
@@ -93,7 +93,7 @@ The CI job installs the target with rustup. A worker whose machine refuses `rust
 
 ## The Windows image
 
-`package.ps1`, `cursio.cmd`, `cursio_launch.rs`, `Read me first.txt` and `cursio.iss` make what a person downloads to run Cursio on a PC. Nothing in them is signed, and no workflow runs them: one PC does, on the orchestrator's word.
+`package.ps1`, `cursio.cmd`, `cursio_launch.rs`, `Read me first.txt` and `cursio.iss` make what a person downloads to run Cursio on a PC. Nothing in them is signed, and no workflow runs them: a release maintainer builds them by hand on the Windows test PC.
 
 ### What `package.ps1` makes
 
@@ -111,14 +111,14 @@ It wants a tree with no change that was not committed (`-AllowDirty` stamps the 
 
 Without `-ReleaseRepo` (or `CURSIO_RELEASE_REPO` in the environment) the program never asks GitHub for a newer build, as with `bundle.sh`.
 
-### `pcrun package REV`
+### Making the zip on the Windows test PC
 
-`pcrun package REV` is the orchestrator's verb; it lives with the orchestrator's tools and not in this repository. It works like this:
+A release maintainer makes the zip of a commit REV on the Windows test PC like this (the steps are done by hand or by a script of the maintainer's own, which is not in this repository):
 
-1. It makes a worktree of REV under `C:\cp\w\` on the PC, so that the tree is clean and the build is stamped with REV.
-2. It holds a job (the PC runs one heavy job at a time) that runs `package.ps1` in that worktree, with the release repository given.
-3. It pulls the zip and its `.sha256` from `C:\cp\out\VERSION\` to `.par/runs/winimage/`.
-4. The orchestrator uploads the two files to the DRAFT release by hand (for example `gh release upload TAG FILE... --repo OWNER/NAME`), after looking at the checksum, and publishes the release once the Mac files are on it too.
+1. Make a worktree of REV under `C:\cp\w\` on the PC, so that the tree is clean and the build is stamped with REV.
+2. Run `package.ps1` in that worktree as one job (the PC runs one heavy job at a time), with the release repository given.
+3. Pull the zip and its `.sha256` from `C:\cp\out\VERSION\` to a folder outside the repository.
+4. Upload the two files to the DRAFT release by hand (for example `gh release upload TAG FILE... --repo OWNER/NAME`), after looking at the checksum, and publish the release once the Mac files are on it too.
 
 Nothing in `.github/workflows` makes or uploads a Windows file. `release.yml` is the Mac release and has no Windows step, and the `windows` job of `windows.yml` stays dormant until `CI_WINDOWS_RUNS_ON` names a machine, and then only builds and checks. `src/win_image_tests/workflows.rs` holds both.
 
@@ -170,7 +170,7 @@ Then, with the launcher starting the stub as the list above says, the sample was
 
 ## What a clean PC needs
 
-What Cursio asks of a Windows that has nothing else on it, and how each fact is known (checked on the laptop where it could be).
+What Cursio asks of a Windows that has nothing else on it, and how each fact is known (checked on a Windows laptop where it could be).
 
 ### Windows
 
@@ -188,7 +188,7 @@ Git for Windows was not found, and Worktrees and Changes need it: get it at http
 
 ### The C runtime: nothing to install
 
-`.cargo/config.toml` links it into the program (`[target.x86_64-pc-windows-msvc]`, `rustflags = ["-C", "target-feature=+crt-static"]`), so a PC without the Visual C++ Redistributable starts it. Measured with `dumpbin /dependents` of the MSVC toolchain on the laptop:
+`.cargo/config.toml` links it into the program (`[target.x86_64-pc-windows-msvc]`, `rustflags = ["-C", "target-feature=+crt-static"]`), so a PC without the Visual C++ Redistributable starts it. Measured with `dumpbin /dependents` of the MSVC toolchain on a Windows laptop:
 
 | What was built | The libraries it imports |
 | --- | --- |
@@ -206,24 +206,24 @@ No pane of Cursio uses WebView2 now, so nothing is to be installed for it and no
 HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}
 ```
 
-on a 64-bit Windows (`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EdgeUpdate\Clients\{...}` on a 32-bit one), and the same under `HKEY_CURRENT_USER\Software\Microsoft\EdgeUpdate\Clients\{...}` for a runtime that was set up for one person. No key, or a `pv` that is empty or `0.0.0.0`, means there is none (Microsoft Learn, "Distribute your app and the WebView2 Runtime", "Detect if a WebView2 Runtime is already installed"). `reg query` on the laptop found the machine-wide key with a `pv` of `157.0.4341.42` and no key for one person, so the name is the one the page gives.
+on a 64-bit Windows (`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EdgeUpdate\Clients\{...}` on a 32-bit one), and the same under `HKEY_CURRENT_USER\Software\Microsoft\EdgeUpdate\Clients\{...}` for a runtime that was set up for one person. No key, or a `pv` that is empty or `0.0.0.0`, means there is none (Microsoft Learn, "Distribute your app and the WebView2 Runtime", "Detect if a WebView2 Runtime is already installed"). `reg query` on a Windows laptop found the machine-wide key with a `pv` of `157.0.4341.42` and no key for one person, so the name is the one the page gives.
 
 ## The loop with the PC
 
 **Written, not run.** It is put together from what is on the PC (`C:\cp\tools`, `C:\cp\cursio.git`), from [../../docs/scripts.md](../../docs/scripts.md)
 and from `rr.sh`. Nothing of it was run by the one who wrote it (fix181), but `bash -n` on `rr.sh` and one dry run of it (`rr.sh -n`, which starts nothing), so the
-first person to run it for real mends this text. The suite itself (`.par/e2e`) is not on the PC; [scripts.md](scripts.md) says what is needed to choose from it.
+first person to run it for real mends this text. The suite of e2e scripts itself is not on the PC; [scripts.md](scripts.md) says what is needed to choose from it.
 
-The window, the e2e suite and the golden check run on the Mac mini. The PC says what only Windows can: does the app start, do the keys and the
-shell panes work, what is drawn. One round, from the Mac, for the branch `par/NAME`:
+The window's scripted checks run on a Mac. The PC says what only Windows can: does the app start, do the keys and the
+shell panes work, what is drawn. One round, from the Mac, for the branch `BRANCH`:
 
-1. **Bundle.** In the worktree of the branch: `git bundle create /tmp/cursio-pc.bundle BASE..par/NAME`, where BASE is a commit the PC has already,
+1. **Bundle.** In the worktree of the branch: `git bundle create /tmp/cursio-pc.bundle BASE..BRANCH`, where BASE is a commit the PC has already,
    then `git bundle verify /tmp/cursio-pc.bundle`.
 2. **Send** it over ssh: `scp /tmp/cursio-pc.bundle USER@PC:C:/cp/in/` (the folder is made once: `ssh USER@PC "mkdir C:\cp\in"`). Git on the PC
    fetches and pushes nothing over a network (`GIT_ALLOW_PROTOCOL=file`), so a file is the way in. (`C:\cp\tools\gup.cmd` and `grp.cmd` are
-   `git upload-pack` and `git receive-pack` of `C:\cp\cursio.git`: the way `pcrun` takes a branch to the PC and back.)
-3. **Take it in** on the PC: `ssh USER@PC "git -C C:\cp\cursio.git fetch C:\cp\in\cursio-pc.bundle par/NAME:par/NAME"`, then a worktree of it:
-   `ssh USER@PC "git -C C:\cp\cursio.git worktree add C:\cp\w\NAME par/NAME"`.
+   `git upload-pack` and `git receive-pack` of `C:\cp\cursio.git`: the way a branch is taken to the PC and back.)
+3. **Take it in** on the PC: `ssh USER@PC "git -C C:\cp\cursio.git fetch C:\cp\in\cursio-pc.bundle BRANCH:BRANCH"`, then a worktree of it:
+   `ssh USER@PC "git -C C:\cp\cursio.git worktree add C:\cp\w\NAME BRANCH"`.
 4. **Build** the offscreen shape (the scripts run on it) in a target folder of its own, with the compiler's environment of `C:\cp\msvc` that
    `C:\cp\tools\wincheck.py` uses (`pcsup.msvc_env`), as a job: a file `C:\cp\jobs\X.cmd` that `C:\cp\tools\job.cmd X` runs, its output going to
    `C:\cp\logs\X.log` and its exit code to `C:\cp\logs\X.exit`. Start it, go away, read the two files. The body of the job, in one line:

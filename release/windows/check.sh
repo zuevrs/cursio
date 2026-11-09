@@ -1,6 +1,6 @@
 #!/bin/bash
 # check.sh: does Cursio still compile for Windows? Run from a Mac or a Linux machine; it starts only rustc, never the app, and needs no
-# Windows machine. CI, the local gate and a worker all run THIS script, so they all count the same lines.
+# Windows machine. CI and a person's own run both run THIS script, so they all count the same lines.
 #
 #   release/windows/check.sh headless     the session server and every `cursio ...` verb (--no-default-features)
 #   release/windows/check.sh window       the app with its window (default features), with the two stand-ins of rc-stub.sh and README.md
@@ -23,7 +23,7 @@
 # cargo-exit=N ...` that ratchet.sh reads.
 #
 # The Windows standard library: with WIN_SYSROOT (a folder that holds lib/rustlib/x86_64-pc-windows-msvc) rustc is given it as its sysroot, which
-# needs no `rustup target add` (a worker's fence refuses that); without it the toolchain's own copy is used when it has one, and the script says
+# needs no `rustup target add` (a sandboxed run may refuse that); without it the toolchain's own copy is used when it has one, and the script says
 # which on stderr; with neither it stops with the two ways to get one. Nothing here reaches the network: cargo does what its own settings say
 # (CARGO_NET_OFFLINE is the caller's).
 #

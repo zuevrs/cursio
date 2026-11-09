@@ -1,5 +1,5 @@
 # Windows only. The C runtime is linked into the program, so that a PC without the "Visual C++ Redistributable" starts it. `dumpbin /dependents`
-# of a hello world on the MSVC toolchain of the laptop: without the flag it needs VCRUNTIME140.dll and six api-ms-win-crt-*.dll besides KERNEL32.dll
+# of a hello world on the MSVC toolchain of a Windows laptop: without the flag it needs VCRUNTIME140.dll and six api-ms-win-crt-*.dll besides KERNEL32.dll
 # and ntdll.dll; with it, only those two (and api-ms-win-core-synch). `release/windows/package.ps1` checks the same of the real program's imports.
 # A RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS in the environment replaces this list whole: the script sets its own, with this flag in it.
 [target.x86_64-pc-windows-msvc]

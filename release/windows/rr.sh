@@ -2,7 +2,7 @@
 # rr.sh: runs scripts of the e2e suite on the Windows PC, from Git Bash, each in a throwaway home, and brings back what they made.
 #
 # WRITTEN, NOT RUN: `bash -n` has parsed it and the dry run (-n) has printed its plan; nobody has started it for real (fix181 t5, from the files on the PC and docs/scripts.md);
-# the suite itself (`.par/e2e`) is not on the PC. The first person who runs it, with -n and then on one script, mends this text.
+# the suite of e2e scripts itself is not on the PC. The first person who runs it, with -n and then on one script, mends this text.
 #
 #   release/windows/rr.sh [-b BINARY] [-o OUTDIR] [-t SECONDS] [-k] [-K] [-n] SCRIPT [SCRIPT ...]
 #

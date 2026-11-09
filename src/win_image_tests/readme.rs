@@ -1,5 +1,5 @@
 //! What `release/windows/README.md` says of the Windows image (t4) and what the README of the repository says of Windows (t6): each fact that a person
-//! or the orchestrator acts on is held, so that a rewrite of the page cannot drop it without a test saying which.
+//! or a release maintainer acts on is held, so that a rewrite of the page cannot drop it without a test saying which.
 
 use super::{read, unix};
 use std::path::Path;
@@ -7,13 +7,15 @@ use std::path::Path;
 const FOLDER_README: &str = "release/windows/README.md";
 
 #[test]
-fn the_readme_of_the_folder_says_how_pcrun_package_makes_the_zip_and_where_it_ends() {
+fn the_readme_of_the_folder_says_how_the_zip_is_made_on_the_test_pc_and_where_it_ends() {
     let text = unix(&read(FOLDER_README));
+    // The page names no tool of the maintainer's own (it used to name the one that made the zip and the folder it pulled the zip into); the steps and the
+    // places on the PC are what is held.
     for needle in [
-        "pcrun package REV",
+        "### Making the zip on the Windows test PC",
         "a worktree of REV under `C:\\cp\\w\\`",
         "`C:\\cp\\out\\VERSION\\`",
-        "`.par/runs/winimage/`",
+        "to a folder outside the repository",
         "DRAFT release by hand",
         "`release.yml` is the Mac release and has no Windows step",
         "`CI_WINDOWS_RUNS_ON`",
