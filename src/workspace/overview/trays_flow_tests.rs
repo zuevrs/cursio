@@ -1,11 +1,11 @@
 //! The measure of the Board after its cards took their numbers from the anatomy of the cards (`build12_cards_flow`, the owner's way A of
 //! `design11_cards`): NOTHING of it moved. Since `design23` (o2) the card is one height (104: one line of words, a foot as high as a button)
-//! and its boxes below are MENDED to that, over each line that moved; the List's are as they were. The Board already was the calm way; what changed is where its numbers live (the corners, the padding,
+//! and its boxes below are MENDED to that, over each line that moved. The Board already was the calm way; what changed is where its numbers live (the corners, the padding,
 //! the room between the parts), that the open part of a card has no line of a point across it (the room of the line is kept, so that every
 //! height that was counted is the height that is drawn), and that the quiet acts of a foot, Stop with them, KEEP the faint box that the Board had (the owner's picture of way A shows `Open` boxed). The boxes
 //! below are the ones that the code measured BEFORE the change, on the commit this slice began from (`549965e9`), in a window of 1440 by 900:
-//! the lanes and their heads, a card at rest, a card that asks (open at rest, with its decision in it), a card open under the pointer and the
-//! rows of the List. They are literals on purpose: a number that is read from the constants again would follow a constant that moved.
+//! the lanes and their heads, a card at rest, a card that asks (open at rest, with its decision in it) and a card open under the pointer.
+//! They are literals on purpose: a number that is read from the constants again would follow a constant that moved.
 
 use super::height_tests::window_with_threads;
 use super::names_tests::{Opened, open};
@@ -42,15 +42,6 @@ const POINTED: &[(&str, [f32; 4])] = &[("overview-card-1", [504.0, 144.0, 432.0,
 
 /// The foot of that card: Open and Stop stand on one row of 28 at the card's padding over its bottom, in the row the foot has at rest.
 const FOOT: &[(&str, f32, f32)] = &[("board-open-1", 208.0, 28.0), ("board-stop-1", 208.0, 28.0)];
-
-/// The List, the same two cards as rows of 64 under their heads.
-const LIST: &[(&str, [f32; 4])] = &[
-    ("board-choose-0-0", [801.0, 154.0, 85.0, 28.0]),
-    ("board-choose-0-1", [922.0, 154.0, 101.0, 28.0]),
-    ("board-choose-0-2", [1059.0, 154.0, 51.0, 28.0]),
-    ("overview-card-0", [304.0, 136.0, 832.0, 64.0]),
-    ("overview-card-1", [304.0, 252.0, 832.0, 64.0]),
-];
 
 /// The pointer comes onto the card of the tab at `ix`: its foot has the buttons of its state, and the card is as high as it was.
 fn point_at(cx: &mut TestAppContext, opened: &Opened, ix: usize) {
@@ -98,10 +89,6 @@ fn the_board_is_as_big_and_stands_where_it_did_before_its_cards_took_their_numbe
     }
     // Open comes first and Stop, the card's main act, after it, as they did.
     assert!(grown["board-open-1"][0] < grown["board-stop-1"][0], "Open then Stop: {:?} {:?}", grown["board-open-1"], grown["board-stop-1"]);
-
-    open(cx, &opened, ViewMode::List);
-    all(cx, &opened);
-    is_where_it_was(&all(cx, &opened), LIST, "the List");
 }
 
 #[test]

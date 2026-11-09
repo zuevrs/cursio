@@ -788,7 +788,7 @@ struct Shared {
     /// Maps a child pane to its `parent_pane` when spawned as a subagent.
     parent_panes: Mutex<HashMap<u32, u32>>,
     /// The whole minutes that a helper at work has shown nothing, from the limit of 15, as the server says (`Reply::Info::quiet`): the cards
-    /// of the Board and the rows of the List say it in place of the state's word. A pane that is not quiet is not in it.
+    /// of the Board say it in place of the state's word. A pane that is not quiet is not in it.
     quiet_panes: Mutex<HashMap<u32, u64>>,
     /// The helpers whose Worktree changed a file that another helper's did too, with who and which (`Reply::Info::same_file`): the cards say
     /// `Same file as NAME` for them. A pane that clashes with none is not in it.

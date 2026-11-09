@@ -1373,7 +1373,7 @@ impl Workspace {
 
     /// What each tab is called (`tab_label`: its whole name and its folder) and what the strip says of it. A tab with no twin says
     /// its name, and that is all. Tabs of one name are told apart by what each is for (the task its agent was asked), else by where
-    /// each is, and by that only when it is not the same for them all (`tabs::strip_words`). The Board, the List and the Timeline name a
+    /// each is, and by that only when it is not the same for them all (`tabs::strip_words`). The Board and the Timeline name a
     /// tab by the title it says here (`tab_titles`), so that one tab has one name wherever it is told.
     pub(super) fn strip_tab_words(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> (Names, Names) {
         let labels: Names = (0..self.tabs.len()).map(|ix| self.tab_label(ix, cx)).collect();
@@ -1535,7 +1535,6 @@ fn door_words(form: overview::ViewMode, alerts: Alerts) -> DoorWords {
     let said = |plain: &str| if alerts.total() == 0 { plain.to_string() } else { alerts.words() };
     let line = match form {
         ViewMode::Board => said("Agents by state"),
-        ViewMode::List => said("Agents by state, as rows"),
         ViewMode::Timeline => said("Each agent's work over time"),
         ViewMode::Grid => GRID_LINE.to_string(),
     };
@@ -1671,13 +1670,11 @@ mod tests {
 
     #[test]
     fn the_door_says_what_waits_for_the_person_or_else_what_the_form_is() {
-        use overview::ViewMode::{Board, Grid, List, Timeline};
+        use overview::ViewMode::{Board, Grid, Timeline};
         let (none, two, three) = (Alerts::default(), Alerts { asking: 2, review: 0 }, Alerts { asking: 0, review: 3 });
         assert_eq!(door_words(Board, none).line, "Agents by state");
         assert_eq!(door_words(Board, two).line, "2 tabs need you");
         assert_eq!(door_words(Board, three).line, "3 to review");
-        assert_eq!(door_words(List, none).line, "Agents by state, as rows");
-        assert_eq!(door_words(List, two).line, "2 tabs need you");
         assert_eq!(door_words(Timeline, none).line, "Each agent's work over time");
         assert_eq!(door_words(Timeline, three).line, "3 to review");
         // The Grid's tip has a key cap, and takes its line as it is written: the number is on the glyph.
@@ -1686,15 +1683,15 @@ mod tests {
 
     #[test]
     fn the_door_names_the_form_a_press_opens_and_only_the_grid_has_a_key_to_say() {
-        use overview::ViewMode::{Board, Grid, List, Timeline};
+        use overview::ViewMode::{Board, Grid, Timeline};
         let none = Alerts::default();
-        for (form, name) in [(Board, "Board"), (List, "List"), (Timeline, "Timeline"), (Grid, "Grid")] {
+        for (form, name) in [(Board, "Board"), (Timeline, "Timeline"), (Grid, "Grid")] {
             assert_eq!(door_words(form, none).form, name, "the tip names the form, in the window's own word for it");
         }
         // The key of Show All Tabs goes to the Grid from any form, so it is said where the press does the same and nowhere else.
         assert_eq!(door_words(Grid, none).key, Command::ShowAllTabs.shortcut());
         assert_eq!(door_words(Grid, none).key, Some("⇧⌘\\"));
-        for form in [Board, List, Timeline] {
+        for form in [Board, Timeline] {
             assert_eq!(door_words(form, none).key, None, "{form:?} has no key of its own");
         }
     }

@@ -467,8 +467,6 @@ fn a_helper_whose_pull_request_is_red_calls_for_the_person_from_under_its_manage
     assert_eq!(laid.calls, [false, true], "the helper calls for the person and the Manager does not");
     assert_eq!(laid.needs(), 1);
     assert_eq!(laid.by_col[0], [0, 1], "the family stands in the first tray, its head first, as it does for a helper that asks");
-    assert_eq!(laid.by_state[0], [1], "the List has the helper under Needs you...");
-    assert_eq!(laid.by_state[1], [0], "...and the Manager under Running");
     assert_eq!(Alerts::of(&laid), Alerts { asking: 1, review: 0 });
     // The Manager's own pull request does not call for it while it works.
     let manager_red = tab(&working, false, 0, red.as_ref(), None);

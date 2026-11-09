@@ -1,4 +1,4 @@
-//! Tab in the overview: it walks the overview's own stops (the overview, then the four buttons of the choice of view) and goes round
+//! Tab in the overview: it walks the overview's own stops (the overview, then the buttons of the choice of view) and goes round
 //! inside it. It neither closes the overview nor goes on to the tabs and panes under it (a stop there is covered, and the keys that the
 //! overview hears took it away), and Return on a button of the choice presses that button and not the card that the arrows are on.
 
@@ -52,7 +52,7 @@ fn tab_in_the_overview_walks_the_choice_of_view_and_goes_round_inside_it(cx: &mu
     let walk = walked(cx, handle, &workspace, "tab", 12);
     assert!(walk.iter().all(|(_, open)| *open), "Tab put the overview away: {walk:?}");
     let names: Vec<&str> = walk.iter().map(|(name, _)| name.as_str()).collect();
-    for button in ["overview-board", "overview-list", "overview-grid", "overview-timeline"] {
+    for button in ["overview-board", "overview-grid", "overview-timeline"] {
         assert!(names.contains(&button), "Tab never came to {button}: {names:?}");
     }
     assert!(
@@ -66,20 +66,20 @@ fn tab_in_the_overview_walks_the_choice_of_view_and_goes_round_inside_it(cx: &mu
 #[gpui_kit::test]
 fn return_on_a_button_of_the_choice_presses_it_and_does_not_take_the_card_under_the_arrows(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = opened(cx, ViewMode::Grid);
-    // Tab until the keyboard is on the button of the List.
-    let mut on_list = false;
+    // The overview opens as the Grid: Tab until the keyboard is on the button of the Board, which is the form that Return then brings.
+    let mut on_board = false;
     for _ in 0..8 {
         let at = walked(cx, handle, &workspace, "tab", 1).remove(0);
-        if at.0 == "overview-list" {
-            on_list = true;
+        if at.0 == "overview-board" {
+            on_board = true;
             break;
         }
     }
-    assert!(on_list, "Tab never came to the button of the List");
+    assert!(on_board, "Tab never came to the button of the Board");
     let after = walked(cx, handle, &workspace, "enter", 1).remove(0);
-    assert!(after.1, "Return on the button of the List put the overview away (it took the card that the arrows were on)");
-    assert_eq!(workspace.read_with(cx, |ws, _| ws.overview.as_ref().map(|overview| overview.mode)), Some(ViewMode::List), "the List is what Return pressed");
-    assert_eq!(after.0, "overview-list", "the keyboard stays on the button that was pressed with the keys");
+    assert!(after.1, "Return on the button of the Board put the overview away (it took the card that the arrows were on)");
+    assert_eq!(workspace.read_with(cx, |ws, _| ws.overview.as_ref().map(|overview| overview.mode)), Some(ViewMode::Board), "the Board is what Return pressed");
+    assert_eq!(after.0, "overview-board", "the keyboard stays on the button that was pressed with the keys");
 }
 
 #[gpui_kit::test]
@@ -89,6 +89,6 @@ fn the_card_under_the_arrows_shows_no_ring_while_a_button_of_the_choice_has_the_
     assert_eq!(on_a_button(cx), Some(false), "the keyboard is in the overview itself when it opens");
     walked(cx, handle, &workspace, "tab", 1);
     assert_eq!(on_a_button(cx), Some(true), "one Tab on, the keyboard is on the first button of the choice, and the ring is its alone");
-    walked(cx, handle, &workspace, "tab", 4);
+    walked(cx, handle, &workspace, "tab", 3);
     assert_eq!(on_a_button(cx), Some(false), "after the last button the keyboard is in the overview again, and the card has its ring back");
 }

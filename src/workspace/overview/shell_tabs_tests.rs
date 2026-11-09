@@ -1,4 +1,4 @@
-//! A plain shell has no card on the Board and no row in the List (S3-12 of the third audit; the owner chose agents only there, 2026-10-20):
+//! A plain shell has no card on the Board (S3-12 of the third audit; the owner chose agents only there, 2026-10-20):
 //! a tab that never ran an agent stood in the Done tray as an empty card, and a shell that rang counted as a tab that needs the person.
 //! The tab stays in the strip, in the sidebar and in the Grid, and a Terminal that runs an agent keeps its card. The windows are of GPUI's
 //! test platform with plain panes that say how they stand (no program starts).
@@ -30,7 +30,6 @@ fn a_tab_of_plain_shells_is_on_no_tray_under_no_head_and_calls_for_nobody() {
     ];
     let laid = lay_out(&tabs);
     assert_eq!(laid.by_col, [vec![0], vec![2], vec![], vec![4]], "the shells are on no tray");
-    assert_eq!(laid.by_state, [vec![0], vec![2], vec![], vec![4]], "and in no row of the List");
     assert_eq!((0..5).map(|ix| laid.shows(ix)).collect::<Vec<_>>(), [true, false, true, false, true]);
     assert_eq!(laid.cards(), 3);
     assert!(laid.kids[2].is_empty() && laid.under[3].is_none(), "the shell the Manager began is not a card under it");
@@ -46,7 +45,7 @@ fn a_tab_of_plain_shells_is_on_no_tray_under_no_head_and_calls_for_nobody() {
 fn a_window_of_plain_shells_alone_has_no_card_and_nothing_waits() {
     let laid = lay_out(&[tab(Column::IdleDone, Stand::Draft, None, true), tab(Column::NeedsInput, Stand::Unread, None, true)]);
     assert_eq!(laid.cards(), 0);
-    assert!(laid.by_col.iter().chain(&laid.by_state).all(Vec::is_empty), "no tray holds a card and no section a row");
+    assert!(laid.by_col.iter().all(Vec::is_empty), "no tray holds a card");
     assert_eq!(Alerts::of(&laid), Alerts { asking: 0, review: 0 });
     assert_eq!(Alerts::of(&laid).badge(), None, "the button of the Board has no number");
 }
@@ -60,8 +59,6 @@ fn keys_that_are_on_no_card_land_on_the_first_card_whichever_way_they_go() {
     }
     // The first tray having none, it is the first card of the next.
     assert_eq!(step_board(&[Vec::new(), vec![5, 6], Vec::new(), Vec::new()], 0, Way::Down), 5);
-    // The List does the same with its rows (it always did).
-    assert_eq!(step_list(&[Vec::new(), vec![5, 6], Vec::new(), vec![1]], 0, Way::Down), 5);
 }
 
 /// Five tabs, the shell in front: 0 an agent that asks, 1 an agent that finished and was seen, 2 a plain shell, 3 a plain shell that rang, 4 an
@@ -114,25 +111,22 @@ fn has_card(dump: &str, ix: usize) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_board_and_the_list_tell_of_agents_only_and_the_grid_of_every_tab(cx: &mut TestAppContext) {
+fn the_board_tells_of_agents_only_and_the_grid_of_every_tab(cx: &mut TestAppContext) {
     let opened = mixed(cx);
-    for mode in [ViewMode::Board, ViewMode::List] {
-        let dump = described(cx, &opened, mode);
-        // three lanes (build6_board_lanes): the Board has three lanes (Review is no lane).
-        // the List in wide rows (build6_board_decide): and so has the List, its rows in the lanes' order under the lanes' three words.
-        let (trays, heads) = ("Needs you [0] | Working [] | Done [1, 4]", "Needs you 1 | Working 0 | Done 2");
-        assert_eq!(line_of(&dump, "overview trays"), trays, "{mode:?}: the agents, in their trays\n{dump}");
-        assert_eq!(line_of(&dump, "overview heads"), heads, "{mode:?}");
-        assert!(line_of(&dump, "overview hint").ends_with("(badge 1)"), "{mode:?}: the shell that rang does not count: {dump}");
-        for agent in [0, 1, 4] {
-            assert!(has_card(&dump, agent), "{mode:?}: the agent in tab {agent} has its card or row:\n{dump}");
-        }
-        for shell in [2, 3] {
-            assert!(!has_card(&dump, shell), "{mode:?}: the shell in tab {shell} has none:\n{dump}");
-        }
-        assert!(!dump.contains("overview empty"), "{mode:?}: a window with agents has no empty words:\n{dump}");
-        assert_eq!(cards_drawn(cx, &opened), ["overview-card-0", "overview-card-1", "overview-card-4"], "{mode:?}: what is drawn is what is said");
+    let dump = described(cx, &opened, ViewMode::Board);
+    // three lanes (build6_board_lanes): the Board has three lanes (Review is no lane).
+    let (trays, heads) = ("Needs you [0] | Working [] | Done [1, 4]", "Needs you 1 | Working 0 | Done 2");
+    assert_eq!(line_of(&dump, "overview trays"), trays, "the agents, in their trays\n{dump}");
+    assert_eq!(line_of(&dump, "overview heads"), heads);
+    assert!(line_of(&dump, "overview hint").ends_with("(badge 1)"), "the shell that rang does not count: {dump}");
+    for agent in [0, 1, 4] {
+        assert!(has_card(&dump, agent), "the agent in tab {agent} has its card:\n{dump}");
     }
+    for shell in [2, 3] {
+        assert!(!has_card(&dump, shell), "the shell in tab {shell} has none:\n{dump}");
+    }
+    assert!(!dump.contains("overview empty"), "a window with agents has no empty words:\n{dump}");
+    assert_eq!(cards_drawn(cx, &opened), ["overview-card-0", "overview-card-1", "overview-card-4"], "what is drawn is what is said");
     // The number on the Board's button in the bar is the same count.
     let badge = opened.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
@@ -148,7 +142,7 @@ fn the_board_and_the_list_tell_of_agents_only_and_the_grid_of_every_tab(cx: &mut
 }
 
 #[gpui_kit::test]
-fn a_window_with_no_agent_says_so_in_every_tray_of_the_board_and_the_list(cx: &mut TestAppContext) {
+fn a_window_with_no_agent_says_so_in_every_lane_of_the_board(cx: &mut TestAppContext) {
     let opened = popover_kit::window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         attach_tab(&mut ws, &pane_info(1, "zsh", None), Some("one"), window, cx);
@@ -159,22 +153,18 @@ fn a_window_with_no_agent_says_so_in_every_tray_of_the_board_and_the_list(cx: &m
         ws.active = 0;
         ws
     });
-    for mode in [ViewMode::Board, ViewMode::List] {
-        let dump = described(cx, &opened, mode);
-        // three lanes (build6_board_lanes): the Board's three lanes say their words.
-        // the List in wide rows (build6_board_decide): the List's three sections say the same words (it had a fourth, Review, with its own).
-        // MENDED to the new fact (`design23`, o2): the Board's lanes are folded into their heads, and each says `nothing` after its word.
-        let board_empty = "Needs you \u{b7} nothing | Working \u{b7} nothing | Done \u{b7} nothing";
-        let (trays, heads) = ("Needs you [] | Working [] | Done []", "Needs you 0 | Working 0 | Done 0");
-        let empty = if mode == ViewMode::Board { board_empty } else { "Nothing needs you | No agent is working | Nothing is done yet" };
-        assert_eq!(line_of(&dump, "overview trays"), trays, "{mode:?}\n{dump}");
-        assert_eq!(line_of(&dump, "overview heads"), heads, "{mode:?}");
-        assert_eq!(line_of(&dump, "overview hint"), "Nothing waits for you (badge none)", "{mode:?}: the shell that rang asks for nobody");
-        // The words of an empty tray, which the List always said, the Board says them in each tray when it has no card at all.
-        assert_eq!(line_of(&dump, "overview empty"), empty, "{mode:?}");
-        assert!(!has_card(&dump, 0) && !has_card(&dump, 1), "{mode:?}: the shells have no card:\n{dump}");
-        assert!(cards_drawn(cx, &opened).is_empty(), "{mode:?}: and nothing is drawn for them");
-    }
+    let dump = described(cx, &opened, ViewMode::Board);
+    // three lanes (build6_board_lanes): the Board's three lanes say their words.
+    // MENDED to the new fact (`design23`, o2): the Board's lanes are folded into their heads, and each says `nothing` after its word.
+    let empty = "Needs you \u{b7} nothing | Working \u{b7} nothing | Done \u{b7} nothing";
+    let (trays, heads) = ("Needs you [] | Working [] | Done []", "Needs you 0 | Working 0 | Done 0");
+    assert_eq!(line_of(&dump, "overview trays"), trays, "{dump}");
+    assert_eq!(line_of(&dump, "overview heads"), heads);
+    assert_eq!(line_of(&dump, "overview hint"), "Nothing waits for you (badge none)", "the shell that rang asks for nobody");
+    // The Board says its empty words in each lane when it has no card at all.
+    assert_eq!(line_of(&dump, "overview empty"), empty);
+    assert!(!has_card(&dump, 0) && !has_card(&dump, 1), "the shells have no card:\n{dump}");
+    assert!(cards_drawn(cx, &opened).is_empty(), "and nothing is drawn for them");
 }
 
 /// A tab for a pane that is already attached.
@@ -242,15 +232,4 @@ fn the_keys_of_a_board_opened_over_a_shell_go_to_cards_and_never_to_a_tab_that_h
     assert_eq!(cursor(cx), Some(4), "down goes to the next card of it");
     press(cx, "down");
     assert_eq!(cursor(cx), Some(1), "and round, over no shell");
-    // The List, the same way: its rows are the agents'.
-    open(cx, &opened, ViewMode::List);
-    opened.2.update(cx, |ws, _| {
-        if let Some(overview) = ws.overview.as_mut() {
-            overview.cursor = 3;
-        }
-    });
-    press(cx, "down");
-    assert_eq!(cursor(cx), Some(0), "the first row of the List");
-    press(cx, "up");
-    assert_eq!(cursor(cx), Some(4), "and the last, over no shell");
 }

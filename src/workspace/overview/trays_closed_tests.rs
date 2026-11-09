@@ -274,15 +274,6 @@ fn a_manager_shows_its_own_helpers_that_are_over_and_never_another_managers(cx: 
 }
 
 #[gpui_kit::test]
-fn the_list_has_no_block_for_the_helpers_that_are_over(cx: &mut TestAppContext) {
-    // Seen and not mended: the rows of the List are not kept in families, so there is no card for a block to stand under.
-    let opened = family(cx, true, vec![gone(7, "writer", End::Done, 300)]);
-    open(cx, &opened, ViewMode::List);
-    let said = dump(cx, &opened);
-    assert!(!said.contains("closed"), "{said}");
-}
-
-#[gpui_kit::test]
 fn the_block_is_drawn_under_its_card_with_a_button_for_each_row_that_has_a_way_back_and_none_for_the_one_that_has_not(cx: &mut TestAppContext) {
     let over = vec![gone(7, "writer", End::Done, 300), lost(6, "tester", End::Lost, 4_000, NoWay::Session)];
     let opened = family(cx, false, over);

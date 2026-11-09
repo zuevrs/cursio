@@ -1,5 +1,5 @@
-//! Two helpers whose Worktrees changed one file (`build28_worktree_overlap`): the card of the Board and the row of the List of BOTH say
-//! `Same file as NAME` where they say how long they have been at work, with the first path in the card's detail; a clash is said before a quiet
+//! Two helpers whose Worktrees changed one file (`build28_worktree_overlap`): the card of the Board of BOTH says
+//! `Same file as NAME` where it says how long they have been at work, with the first path in the card's detail; a clash is said before a quiet
 //! word; a card that asks for the person or that failed keeps its own words; the words take `warn` and the picture keeps what the state says.
 
 use super::names_tests::{Opened, attach_tab, open, pane_info, quiet_workspace, status_of};
@@ -52,18 +52,16 @@ fn line_of(dump: &str, ix: usize, key: &str) -> Option<String> {
 #[gpui_kit::test]
 fn both_helpers_say_who_they_share_a_file_with_in_the_foot_and_the_word_and_the_detail_says_which(cx: &mut TestAppContext) {
     let opened = family_that_clashes(cx);
-    for mode in [ViewMode::Board, ViewMode::List] {
-        let dump = described(cx, &opened, mode);
-        for (ix, other) in [(1, "tester"), (2, "builder")] {
-            let word = line_of(&dump, ix, "word").unwrap();
-            assert_eq!(word, format!("Same file as {other}"), "{mode:?} card {ix}:\n{dump}");
-            let foot = line_of(&dump, ix, "foot").unwrap();
-            assert!(foot.starts_with("play | ") && foot.ends_with(&format!("| Same file as {other}")), "{mode:?}: the picture stays the one of work: {foot}");
-            assert_eq!(line_of(&dump, ix, "detail").as_deref(), Some("Both changed src/x.rs"), "{mode:?}: {dump}");
-        }
-        assert_eq!(line_of(&dump, 4, "word").as_deref(), Some("Working"), "{mode:?}: a helper that clashes with none says what it did:\n{dump}");
-        assert!(line_of(&dump, 4, "detail").is_none(), "{mode:?}: {dump}");
+    let dump = described(cx, &opened, ViewMode::Board);
+    for (ix, other) in [(1, "tester"), (2, "builder")] {
+        let word = line_of(&dump, ix, "word").unwrap();
+        assert_eq!(word, format!("Same file as {other}"), "card {ix}:\n{dump}");
+        let foot = line_of(&dump, ix, "foot").unwrap();
+        assert!(foot.starts_with("play | ") && foot.ends_with(&format!("| Same file as {other}")), "the picture stays the one of work: {foot}");
+        assert_eq!(line_of(&dump, ix, "detail").as_deref(), Some("Both changed src/x.rs"), "{dump}");
     }
+    assert_eq!(line_of(&dump, 4, "word").as_deref(), Some("Working"), "a helper that clashes with none says what it did:\n{dump}");
+    assert!(line_of(&dump, 4, "detail").is_none(), "{dump}");
 }
 
 #[gpui_kit::test]

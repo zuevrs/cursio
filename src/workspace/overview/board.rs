@@ -20,8 +20,8 @@ use std::cell::RefCell;
 
 // ---- how much of what is said is kept ----------------------------------------------------------
 
-/// How many letters of what is said are kept: the card shows one line of it, cut by an ellipsis where the line ends, and a row of the List
-/// and a lane of the Timeline say more of it.
+/// How many letters of what is said are kept: the card shows one line of it, cut by an ellipsis where the line ends, and a lane of the
+/// Timeline says more of it.
 const SAID_CHARS: usize = 110;
 /// How many letters of a branch are kept before it is cut in the middle.
 const BRANCH_CHARS: usize = 28;
@@ -81,11 +81,9 @@ impl Act {
         }
     }
 
-    /// What the button says in a place that is `short` of room for its longer words: while it waits, the words of `reading`, except that
-    /// Stop in a row too narrow for them keeps its own word, dimmed, and the sentence of the row says the rest. A word of a button is never
-    /// cut in the middle, and `Reading...` is short enough where it is.
-    pub(super) fn said(self, busy: bool, short: bool) -> &'static str {
-        if busy && !(short && self == Act::Stop) { self.reading() } else { self.label() }
+    /// What the button says: while it waits, the words of `reading`, else its own label. A word of a button is never cut in the middle.
+    pub(super) fn said(self, busy: bool) -> &'static str {
+        if busy { self.reading() } else { self.label() }
     }
 
     /// What a script calls the button, with the card's number after it (`board-answer-3`).
@@ -395,7 +393,7 @@ fn plain(text: Option<&str>) -> Option<String> {
 
 /// The words of a card that are the agent's own or are what is the matter: what it asks or what failed, what it does, what it said
 /// last, what is wrong with the pull request. None when there are none, and the card falls back to a few words of its own
-/// (`said_line`). What the rows of the List and the lanes of the Timeline say of a task is this, and never the filler, which would be
+/// (`said_line`). What the lanes of the Timeline say of a task is this, and never the filler, which would be
 /// the same on every one of them. A question comes first on a card that asks, and what failed comes first on a card of a run that
 /// failed in whichever tray it lies (it was seen, and a failure that was seen has not gone well); a pull request that is in trouble
 /// comes next on a card that is done, since that is what there is to do about it, and on a card that is in the first tray for no other
@@ -439,7 +437,7 @@ pub(super) struct Glance {
     pub(super) pill: Option<PrPill>,
     pub(super) said: String,
     /// What `said` is when it is the agent's own words or what is the matter and not the filler of a card that has none: the line
-    /// of a task, which the List and the Timeline say too (`told_line`).
+    /// of a task, which the Timeline says too (`told_line`).
     pub(super) told: Option<String>,
     /// What is said is a note of a button and not the usual words.
     pub(super) noted: bool,
@@ -1075,8 +1073,8 @@ impl Workspace {
         }
     }
 
-    /// An offer of the ask on the card of the tab at `ix` was pressed. This is the one place that says what a press does, for the card and
-    /// for the row of the List alike. A Thread answers in its own words, as for a press of its own button (`ChatView::answer_from_board`).
+    /// An offer of the ask on the card of the tab at `ix` was pressed. This is the one place that says what a press does for the card.
+    /// A Thread answers in its own words, as for a press of its own button (`ChatView::answer_from_board`).
     /// A Terminal agent's dialog is on its screen: the press goes to the shell (`WorkspaceEvent::BoardAnswer`), which answers it as it
     /// answers a press on the rail's card, and tells the card by `board_told` when nothing was typed. The arm at the end, which opens the
     /// tab, is what an offer that cannot be pressed from here does (a Thread that does not take it, an agent that is not in the window).

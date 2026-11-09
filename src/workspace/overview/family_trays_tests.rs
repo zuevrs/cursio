@@ -1,7 +1,6 @@
-//! A Manager's family on the Board and in the List (`build4_orch_small`): on the Board the family stays whole in the tray of the member that
-//! most wants the person, each card of it says how it stands itself, and the number on the head of that tray is one that can be checked against
-//! the cards under it (`2 of 4`); in the List each row of the family stands under the heading of its own state, a child with `under <Manager>`
-//! beside its name. The pure parts are tested on plain tabs, the rest in windows of GPUI's test platform whose panes say how they stand (no
+//! A Manager's family on the Board (`build4_orch_small`): the family stays whole in the tray of the member that most wants the person, each
+//! card of it says how it stands itself, and the number on the head of that tray is one that can be checked against the cards under it
+//! (`2 of 4`). The pure parts are tested on plain tabs, the rest in windows of GPUI's test platform whose panes say how they stand (no
 //! program starts).
 
 use super::names_tests::{Opened, attach_tab, open, pane_info, quiet_workspace, status_of};
@@ -125,41 +124,13 @@ fn the_word_of_a_card_of_a_family_is_one_of_the_five_words_of_every_list_of_agen
     }
 }
 
-// ---- the List: each row under its own state -----------------------------------------------------------------------------------------
+// ---- a family is whole in one tray --------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_list_puts_each_row_of_a_family_under_its_own_state_and_the_board_does_not() {
+fn a_family_stays_whole_in_the_one_tray_of_the_member_that_most_wants_the_person_whatever_each_member_is_doing() {
     // The Manager at work, one that asks, one that failed and one that finished and was not looked at (it is in the first tray with the family).
     let family = lay_out(&[tab(Working, Running, None), tab(NeedsInput, NeedsYou, Some(0)), tab(NeedsInput, Failed, Some(0)), unread(IdleDone, Some(0))]);
     assert_eq!(family.by_col, [vec![0, 1, 2, 3], vec![], vec![], vec![]], "the Board keeps the family in one tray");
-    assert_eq!(
-        family.by_state,
-        [vec![1, 2], vec![0], vec![], vec![3]],
-        "the List: what asks and what failed under Needs you, the Manager at work under Running, the one that finished under Done"
-    );
-    // The same when the one that finished was seen: it is in its own tray already.
-    let seen = four();
-    assert_eq!(seen.by_state, [vec![1, 2], vec![0], vec![], vec![3]]);
-    // A Manager that rang while nobody looked is in the first tray too, and it is still at work: its row is under Running, where its word says it is.
-    let rung = lay_out(&[unread(Working, None), tab(NeedsInput, NeedsYou, Some(0)), tab(NeedsInput, Failed, Some(0)), unread(ReviewReady, Some(0))]);
-    assert_eq!(rung.by_state, [vec![1, 2], vec![0], vec![3], vec![]], "a child that finished in a folder with changes is for review");
-    // Each row is counted as the heading says it: the number is the rows under it.
-    assert_eq!((0..4).map(|slot| seen.list_head(slot)).collect::<Vec<_>>(), [2, 1, 0, 1]);
-    assert_eq!(head_as_drawn(NeedsInput, seen.list_head(0), seen.by_state[0].len()), "Needs you 2");
-}
-
-#[test]
-fn a_tab_alone_that_is_unread_stands_under_the_first_heading_in_the_list_as_it_does_on_the_board() {
-    let alone = lay_out(&[unread(IdleDone, None), tab(IdleDone, Done, None), tab(Working, Running, None)]);
-    assert_eq!(alone.by_state, alone.by_col, "no family: the List and the Board lie alike");
-    assert_eq!(alone.by_state, [vec![0], vec![2], vec![], vec![1]]);
-    // A family whose members do not ask or fail has each of its rows where the Board would put the card of a tab alone.
-    let quiet = laid(&[(Working, Running, None), (IdleDone, Done, Some(0)), (Working, Running, Some(0))]);
-    assert_eq!(quiet.by_state, [vec![], vec![0, 2], vec![], vec![1]], "a family's rows stand together where they share a state");
-}
-
-#[test]
-fn every_tab_is_one_row_of_the_list_and_the_first_heading_holds_only_what_calls_for_the_person() {
     // Column, stand and what the tab does itself: asks, failed, unread (of a tab that works, one for review, one that rests), works, review, done.
     let states = [
         (NeedsInput, NeedsYou, NeedsInput),
@@ -179,41 +150,14 @@ fn every_tab_is_one_row_of_the_list_and_the_first_heading_holds_only_what_calls_
                     .map(|&((column, stand, plain), head)| Placed { column, plain, stand, head, shell: false })
                     .collect();
                 let family = lay_out(&placed);
-                let mut rows: Vec<usize> = family.by_state.iter().flatten().copied().collect();
-                rows.sort();
-                assert_eq!(rows, [0, 1, 2], "{placed:?}: each tab is one row");
-                for slot in 0..4 {
-                    assert_eq!(family.list_head(slot), family.by_state[slot].len());
-                }
-                assert!(
-                    family.by_state[0].iter().all(|&ix| family.calls[ix]),
-                    "{placed:?}: a row under Needs you is one that calls for the person, so the number on the heading is its rows"
-                );
-                // What does not call is under what it does itself, and what calls is under the first heading.
-                for (ix, one) in placed.iter().enumerate() {
-                    let want = if family.calls[ix] { 0 } else { Column::ALL.iter().position(|&column| column == one.plain).unwrap() };
-                    assert!(family.by_state[want].contains(&ix), "{placed:?}: tab {ix} is under heading {want}");
-                }
-                // The Board is as it was: all three in the one tray of the member that most wants the person.
+                let mut cards: Vec<usize> = family.by_col.iter().flatten().copied().collect();
+                cards.sort();
+                assert_eq!(cards, [0, 1, 2], "{placed:?}: each tab is one card");
+                // All three in the one tray of the member that most wants the person.
                 assert_eq!(family.by_col.iter().filter(|tray| !tray.is_empty()).count(), 1, "{placed:?}");
             }
         }
     }
-}
-
-#[test]
-fn the_keys_of_the_list_go_through_its_rows_in_the_order_they_are_drawn() {
-    let family = four();
-    // Drawn: Needs you 1, 2, then Working 0, then Done 3. The Board's order would have been 0, 1, 2, 3.
-    let mut at = 1;
-    let mut walked = vec![at];
-    for _ in 0..3 {
-        at = step_list(&family.by_state, at, Way::Down);
-        walked.push(at);
-    }
-    assert_eq!(walked, [1, 2, 0, 3]);
-    assert_eq!(step_list(&family.by_state, 3, Way::Down), 1, "past the last row it is the first");
-    assert_eq!(step_list(&family.by_state, 1, Way::Up), 3);
 }
 
 // ---- the Board, in a window ---------------------------------------------------------------------------------------------------------
@@ -290,61 +234,6 @@ fn the_pill_of_the_head_is_drawn_wide_enough_for_of_four_and_a_plain_number_is_s
     assert!((dot[2] - CHIP_H).abs() < 0.5, "a single digit is a round pill, {} wide", dot[2]);
     assert!(wide[2] > 1.5 * CHIP_H, "`2 of 4` is drawn in a pill of {} points, not in a dot that cuts it", wide[2]);
     assert!((wide[3] - CHIP_H).abs() < 0.5, "and it is as high as the dot, {}", wide[3]);
-}
-
-// ---- the List, in a window ----------------------------------------------------------------------------------------------------------
-
-/// The line `      under: ...` of each row of the dump that has one, with the number of the card above it.
-fn unders_of(dump: &str) -> Vec<(usize, String)> {
-    let mut card = None;
-    let mut found = Vec::new();
-    for line in dump.lines() {
-        if let Some(rest) = line.trim_start_matches([' ', '>']).strip_prefix("card ") {
-            card = rest.split(':').next().and_then(|number| number.trim().parse::<usize>().ok());
-        }
-        if let (Some(head), Some(ix)) = (line.trim_start().strip_prefix("under: "), card) {
-            found.push((ix, head.to_string()));
-        }
-    }
-    found
-}
-
-#[gpui_kit::test]
-fn the_list_puts_each_row_under_its_own_state_and_says_whose_a_child_is(cx: &mut TestAppContext) {
-    let opened = family_window(cx);
-    open(cx, &opened, ViewMode::List);
-    let dump = described(cx, &opened);
-    // What asks and what failed under Needs you, the Manager at work under Running, the one that finished under Done: nothing of the family is
-    // left for a tray that says it is something else, and no heading is empty while a row of its state exists.
-    // the List in wide rows (build6_board_decide): the List has the Board's three lanes for its three headings, as the Board has, and the one
-    // that finished stands under Done; it had a heading Review of its own (four) and Review is no lane.
-    // MENDED to the new fact (build157, item 8): the lane is Working, here and in the pins that follow.
-    assert!(dump.contains("overview trays: Needs you [1, 2] | Working [0] | Done [3]"), "{dump}");
-    assert!(dump.contains("overview heads: Needs you 2 | Working 1 | Done 1"), "{dump}");
-    assert!(dump.contains("overview hint: 2 tabs need you (badge 2)"), "{dump}");
-    // Each child says whose it is, and the Manager's own row says nothing of the kind.
-    assert_eq!(unders_of(&dump), [(1, "claude".to_string()), (2, "claude".to_string()), (3, "claude".to_string())], "{dump}");
-    // The Board of the same window is as before: the family whole in the first tray, and no `under` in its dump.
-    open(cx, &opened, ViewMode::Board);
-    let board = described(cx, &opened);
-    assert!(board.contains("overview trays: Needs you [0, 1, 2, 3] | Working [] | Done []"), "{board}");
-    assert!(unders_of(&board).is_empty(), "{board}");
-}
-
-#[gpui_kit::test]
-fn the_down_key_of_the_list_goes_to_the_next_row_under_the_headings_and_not_the_next_card_of_the_family(cx: &mut TestAppContext) {
-    let opened = family_window(cx);
-    open(cx, &opened, ViewMode::List);
-    let cursor = |cx: &mut TestAppContext| opened.2.update(cx, |ws, _| ws.overview.as_ref().map_or(usize::MAX, |overview| overview.cursor));
-    assert_eq!(cursor(cx), 0, "the keys begin on the tab in front, the Manager, which stands under Running");
-    let down = gpui_kit::KeyDownEvent { keystroke: gpui_kit::Keystroke::parse("down").expect("a key"), is_held: false, prefer_character_input: false };
-    let mut walked = Vec::new();
-    for _ in 0..4 {
-        opened.1.update(cx, |_, window, cx| opened.2.update(cx, |ws, cx| ws.overview_key(&down, window, cx))).expect("the window is open");
-        walked.push(cursor(cx));
-    }
-    // Needs you 1, 2 then Working 0 then Done 3: from the Manager the next row is the one that finished, and then round to the first.
-    assert_eq!(walked, [3, 1, 2, 0]);
 }
 
 /// What a family cost (`build11_family_cost`): the sum on the Manager's card and in what the bar over a Thread's field is given.

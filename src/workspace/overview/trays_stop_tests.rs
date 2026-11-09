@@ -1,6 +1,5 @@
-//! Stop on the card of an agent at work (`build11_board_stop`, the owner's way A): a red `Stop` beside `Open` in the foot of the open card
-//! and in the row of the List, the `Stopping...` that follows a press, the amber line when the agent did not stop, and what happens to a
-//! card whose agent did. The windows are of GPUI's test platform with plain panes that say how they stand (no program starts); the clock is
+//! Stop on the card of an agent at work (`build11_board_stop`, the owner's way A): a red `Stop` beside `Open` in the foot of the open card,
+//! the `Stopping...` that follows a press, the amber line when the agent did not stop, and what happens to a card whose agent did. The windows are of GPUI's test platform with plain panes that say how they stand (no program starts); the clock is
 //! pinned (`step_clock_in_test`) and moved by hand, so that nothing here sleeps.
 
 use super::height_tests::window_with_threads;
@@ -108,7 +107,7 @@ fn lanes_now(cx: &mut TestAppContext, (_, _, workspace): &Opened) -> [Vec<usize>
     workspace.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let laid = ws.board_layout(&agents, cx);
-        lanes_of(&laid.by_state)
+        lanes_of(&laid.by_col)
     })
 }
 
@@ -148,7 +147,7 @@ fn says_done(cx: &mut TestAppContext, (_, _, workspace): &Opened, pane: PaneId) 
 }
 
 #[gpui_kit::test]
-fn a_card_at_work_offers_a_stop_beside_open_in_the_board_and_in_the_list_and_no_other_card_offers_one(cx: &mut TestAppContext) {
+fn a_card_at_work_offers_a_stop_beside_open_in_the_board_and_no_other_card_offers_one(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     // One agent at work, one that asks, one that is done.
     let opened = window_of_agents(cx, (1440.0, 900.0), 600, &[AgentState::Working, AgentState::Waiting, AgentState::Done]);
@@ -166,16 +165,9 @@ fn a_card_at_work_offers_a_stop_beside_open_in_the_board_and_in_the_list_and_no_
     assert!(stop_box[0] > open_box[0] + open_box[2], "Stop stands after Open: {open_box:?} {stop_box:?}");
     assert!((stop_box[1] - open_box[1]).abs() < 0.5 && (stop_box[3] - open_box[3]).abs() < 0.5, "on one line, as high as it: {open_box:?} {stop_box:?}");
     assert!(!board.contains_key("board-stop-1") && !board.contains_key("board-stop-2"), "no other card has one: {:?}", board.keys());
-
-    // The same in the List: the row that the pointer is on has the same two buttons, inside the row.
-    open(cx, &opened, ViewMode::List);
-    point_at(cx, &opened, 0);
-    let list = popover_kit::spots(cx, opened.1, "overview-");
-    let row = list["overview-card-0"];
-    let more = popover_kit::spots(cx, opened.1, "board-");
-    let stop = more["board-stop-0"];
-    assert!(stop[0] > more["board-open-0"][0], "{more:?}");
-    assert!(stop[0] >= row[0] && stop[0] + stop[2] <= row[0] + row[2] && stop[1] >= row[1] && stop[1] + stop[3] <= row[1] + row[3], "{stop:?} in {row:?}");
+    // Both buttons are inside the card.
+    let card = popover_kit::spots(cx, opened.1, "overview-")["overview-card-0"];
+    assert!(stop_box[0] >= card[0] && stop_box[0] + stop_box[2] <= card[0] + card[2] && stop_box[1] >= card[1] && stop_box[1] + stop_box[3] <= card[1] + card[3], "{stop_box:?} in {card:?}");
 }
 
 #[gpui_kit::test]
@@ -361,44 +353,11 @@ fn a_manager_that_is_not_at_work_has_nothing_of_its_own_to_stop_when_only_a_help
 }
 
 #[test]
-fn a_button_that_waits_says_its_longer_word_where_there_is_room_and_stop_where_there_is_not() {
-    assert_eq!(Act::Stop.said(true, false), "Stopping\u{2026}");
-    assert_eq!(Act::Stop.said(true, true), "Stop", "in a row too narrow for the longer word it keeps its own, and never a piece of the other");
-    assert_eq!(Act::Stop.said(false, false), "Stop");
-    assert_eq!(Act::Stop.said(false, true), "Stop");
-    assert_eq!(Act::FixCi.said(true, true), "Reading\u{2026}", "the short word is Stop's alone");
-    assert_eq!(Act::Resume.said(false, true), "Open");
-    // The room: a row that is wide enough has it at every width beyond, the widest row of the List has it and the narrowest does not.
-    let fits: Vec<bool> = (0..=900).map(|width| list::stopping_fits(width as f32)).collect();
-    let from = fits.iter().position(|&fits| fits).expect("a wide row has the room");
-    assert!(fits[from..].iter().all(|&fits| fits), "no width beyond the first that fits is one that does not");
-    assert!(list::stopping_fits(848.0), "the List at its widest says Stopping...");
-    assert!(!list::stopping_fits(288.0), "and a row of the narrowest overview (320 points) keeps the word Stop");
-}
-
-/// The Stop button of the List's row of tab 0 in a window `width` wide, before it is pressed and after, and the row it is in: the boxes
-/// that the window drew, for an agent at work. The window is let go at the end, for the next.
-fn stop_in_the_list(cx: &mut TestAppContext, width: f32, first: PaneId) -> ([f32; 4], [f32; 4], [f32; 4]) {
-    let opened = window_of_agents(cx, (width, 900.0), first, &[AgentState::Working]);
-    open(cx, &opened, ViewMode::List);
-    point_at(cx, &opened, 0);
-    let before = popover_kit::spots(cx, opened.1, "board-")["board-stop-0"];
-    popover_kit::click(cx, opened.1, "board-", "board-stop-0");
-    assert_eq!(card_of(cx, &opened, 0).3, Some(Act::Stop), "the press was heard: the button waits");
-    let after = popover_kit::spots(cx, opened.1, "board-")["board-stop-0"];
-    let row = popover_kit::spots(cx, opened.1, "overview-")["overview-card-0"];
-    (before, after, row)
-}
-
-#[gpui_kit::test]
-fn the_button_of_a_narrow_row_that_waits_keeps_the_word_stop_inside_the_row_and_a_wide_row_says_stopping(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
-    let (before, after, _) = stop_in_the_list(cx, 1440.0, 800);
-    assert!(after[2] > before[2], "in a wide row the button grows to say Stopping...: {before:?} then {after:?}");
-    // The narrowest overview there is: 320 points. The button is dimmed and says the word it had, and is wholly in the row.
-    let (before, after, row) = stop_in_the_list(cx, 320.0, 810);
-    assert_eq!(after[2], before[2], "in a narrow row the button keeps its width, so its word: {before:?} then {after:?}");
-    assert!(after[0] >= row[0] && after[0] + after[2] <= row[0] + row[2], "the button is whole inside the row: {after:?} in {row:?}");
+fn a_button_that_waits_says_its_waiting_word_and_one_that_does_not_says_its_own() {
+    assert_eq!(Act::Stop.said(true), "Stopping\u{2026}");
+    assert_eq!(Act::Stop.said(false), "Stop");
+    assert_eq!(Act::FixCi.said(true), "Reading\u{2026}");
+    assert_eq!(Act::Resume.said(false), "Open");
 }
 
 #[gpui_kit::test]

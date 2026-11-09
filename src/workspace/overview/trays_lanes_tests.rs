@@ -30,10 +30,6 @@ fn a_card_to_look_over_is_in_the_lane_of_what_is_done_ahead_of_the_rest_and_no_c
     assert_eq!(lanes_of(&laid.by_col), [vec![0, 4], vec![1], vec![2, 3]], "three lanes: Review is no lane, its card is the first of Done");
     assert_eq!([lane_count(&laid, 0), lane_count(&laid, 1), lane_count(&laid, 2)], [(2, 2), (1, 1), (2, 2)], "the pills count the cards of the lane");
     assert_eq!([0, 1, 2].map(lane_column), [Column::NeedsInput, Column::Working, Column::IdleDone], "a lane has the name, the head and the words of its tray");
-    // the List in wide rows (build6_board_decide): the layout's data by state keeps its four slots, review among them (the order of the keys of
-    // the List is made from it); the List draws them in the three lanes (`lanes_of(&laid.by_state)`), the review row first in Done.
-    assert_eq!(laid.by_state[2], vec![2], "the layout by state still has its Review slot");
-    assert_eq!(lanes_of(&laid.by_state), [vec![0, 4], vec![1], vec![2, 3]], "and the List draws it in the lane of Done, as the Board does");
 }
 
 #[test]
