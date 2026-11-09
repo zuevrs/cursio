@@ -3672,8 +3672,9 @@ impl Render for TerminalView {
         };
         root
             // The history, when there is one to scroll: it shows while it is
-            // scrolled, and it is taken hold of where it is shown (`terminal.scrollbar`: as the library does it, always, or not at all).
-            .map(|this| match self.scrollbar {
+            // scrolled, and it is taken hold of where it is shown (`terminal.scrollbar`: as the library does it, always, or not at all; where the
+            // system asks for bars that stay, the library's own way is always: `access::scrollbar_followed`).
+            .map(|this| match crate::access::scrollbar_followed(self.scrollbar, crate::access::bars_kept()) {
                 crate::config::ScrollbarSetting::Automatic => {
                     probe::forget_named("terminal-scrollbar");
                     this.vertical_scrollbar(&self.bar)

@@ -111,6 +111,9 @@ pub fn run() {
         gpui_kit::init(cx);
         // What the system says of contrast and transparency is read now, once; the file's word for motion is taken (`access.rs`).
         access::start(config.reduce_motion);
+        // Windows' "Always show scroll bars" is read now, and again each time the window comes to the front (`Shell::activation_changed`).
+        #[cfg(all(windows, not(feature = "offscreen")))]
+        access::set_bars(cx.should_auto_hide_scrollbars());
         // What the system says of motion has been read into the app by now.
         widgets::follow_the_system(cx);
         // A scripted run takes its pictures a moment after, and wants them of how things end up: what glides in the

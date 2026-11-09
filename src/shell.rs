@@ -2357,6 +2357,9 @@ impl Shell {
             if !self.scripted {
                 gpui_kit::base::apply_system_reduce_motion(cx);
                 widgets::follow_the_system(cx);
+                // So is Windows' "Always show scroll bars": the panes read it at their next frame.
+                #[cfg(all(windows, not(feature = "offscreen")))]
+                crate::access::set_bars(cx.should_auto_hide_scrollbars());
             }
             // The system may have brought the window back itself, from the
             // Dock or with ⌘-Tab: it is shown then, as far as the rest of
