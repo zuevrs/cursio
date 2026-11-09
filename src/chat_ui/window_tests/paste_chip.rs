@@ -258,7 +258,7 @@ fn the_x_of_a_chip_takes_away_that_chip_and_none_other_and_the_names_follow_the_
     // is over. The clocks go by before each frame that is read from or pressed at, so that it is the card at rest that is read, whatever the
     // load of the machine (fix280).
     settle_clocks(cx);
-    let at = cx.update_window(handle, |_, window, cx| {
+    cx.update_window(handle, |_, window, cx| {
         let drawn = frames_of(window, cx);
         // The first is `Pasted text`, the next `Pasted text 2`, and the file between them is no pasted text and takes no number.
         assert_eq!(under(&drawn, "chat-file-name-0-"), [slug("Pasted text")]);
@@ -267,7 +267,6 @@ fn the_x_of_a_chip_takes_away_that_chip_and_none_other_and_the_names_follow_the_
         // The x is not shown until the card is rested on; the pointer goes there and the x of the second chip is pressed.
         let at = x_of(&drawn, "chat-file-2");
         move_to(window, cx, ((drawn["chat-file-2"].0 + 20.0), at.1 + 6.0));
-        at
     })
     .unwrap();
     settle_clocks(cx);
