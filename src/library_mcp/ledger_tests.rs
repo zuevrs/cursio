@@ -19,7 +19,6 @@ fn said(lines: &[Line]) -> String {
     lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join("\n")
 }
 
-#[cfg_attr(windows, ignore = "the turn of a folder cannot be taken on Windows (a folder is not locked like a file there), so nobody has it and writers go on at once")]
 #[test]
 fn changes_of_the_files_of_two_agents_at_once_both_stay_in_the_ledger() {
     for round in 0..60 {

@@ -258,10 +258,10 @@ enum Backup {
 /// How long a writer waits for another that is changing a file of the same folder before it goes on without its turn.
 const HOLD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// The turn to change the files of one folder, kept for as long as this lives. The lock is on the folder itself, so that nothing is
-/// made in an agent's folder for it, and it goes with the process that holds it, killed or not. It is the same for two threads of one
-/// Cursio and for two programs (two Cursios, or Cursio and `cursio hooks`): both would read a file as it is, and the one that writes
-/// second would write over what the first changed.
+/// The turn to change the files of one folder, kept for as long as this lives. The lock is on the folder itself (on Windows, which cannot
+/// lock a folder, on a file of Cursio's own that stands for it: `open_turn`), so that nothing is made in an agent's folder for it, and it
+/// goes with the process that holds it, killed or not. It is the same for two threads of one Cursio and for two programs (two Cursios, or
+/// Cursio and `cursio hooks`): both would read a file as it is, and the one that writes second would write over what the first changed.
 ///
 /// A thread that has the turn of a folder and asks for it again (a writer that calls another writer of a file in the same folder) is
 /// held by itself: each lock is on a descriptor of its own, so the second would be refused for the whole of `HOLD_WAIT` by the thread
@@ -297,6 +297,11 @@ impl Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
+        // Windows lets go of the lock of a file that is closed later than the next writer may ask (`os_socket::unlock`), so it is let go of by name.
+        #[cfg(windows)]
+        if let Some(turn) = &self._turn {
+            crate::os_socket::unlock(turn);
+        }
         if let Some(folder) = self.listed {
             HELD_HERE.with(|held| held.borrow_mut().retain(|here| *here != folder));
         }
@@ -304,7 +309,7 @@ impl Drop for Held {
 }
 
 std::thread_local! {
-    /// The folders (by device and inode) whose turn this thread has now: how `hold` knows that it is asked for one of them again.
+    /// The folders (by `turn_id`) whose turn this thread has now: how `hold` knows that it is asked for one of them again.
     static HELD_HERE: std::cell::RefCell<Vec<(u64, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -324,7 +329,7 @@ fn hold_for(file: &Path, wait: std::time::Duration, say: impl FnOnce(&str)) -> H
         return Held::made(None, None, false);
     };
     // The folder as the system knows it, so that two names of one folder (a link) are one turn.
-    let id = std::fs::metadata(folder).ok().and_then(|meta| crate::os_fs::file_identity(&meta));
+    let id = turn_id(folder);
     if id.is_some_and(|id| HELD_HERE.with(|held| held.borrow().contains(&id))) {
         return Held::made(None, None, true);
     }
@@ -362,12 +367,46 @@ enum Taken {
     NoTurn,
 }
 
-/// The turn is a lock on the open folder, asked for with no waiting every 2 ms (`os_socket::try_lock`: `flock` on a Unix). A Windows cannot open a
-/// folder as a file (`File::open` is refused there), so it has no turn to wait for and the writers go on with none, as they do on a disk that
-/// cannot lock.
+/// What a folder is for the turn, whatever it is called (a link, a `..`, a trailing slash): the device and the inode of a Unix. A Windows has
+/// no such number in the standard library, so it is the FNV-1a hash of the folder's whole real path in lower case (a hash that is the same in
+/// every run and build, for two programs must agree on it) and the length of that path. None for a folder that is not there.
+fn turn_id(folder: &Path) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        crate::os_fs::file_identity(&std::fs::metadata(folder).ok()?)
+    }
+    #[cfg(windows)]
+    {
+        let real = crate::os_fs::canonical(folder).ok()?.to_string_lossy().to_lowercase();
+        let bytes = real.encode_utf16().flat_map(u16::to_le_bytes);
+        let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+        Some((hash, real.len() as u64))
+    }
+}
+
+/// The open file whose lock is the turn of `folder`, None when there is none to wait for. On a Unix it is the folder itself, so that nothing
+/// is made in an agent's folder for it. A Windows cannot open a folder as a file with `File::open`, and a folder opened with
+/// `FILE_FLAG_BACKUP_SEMANTICS` is refused every `LockFileEx` (`ERROR_INVALID_PARAMETER`, 87), so there the turn is a lock on a file that holds
+/// nothing, one for each folder, in Cursio's own data folder and named by `turn_id`: never a file in the folder of a person, which may be an agent's own.
+fn open_turn(folder: &Path) -> Option<std::fs::File> {
+    #[cfg(unix)]
+    {
+        std::fs::File::open(folder).ok()
+    }
+    #[cfg(windows)]
+    {
+        let (hash, length) = turn_id(folder)?;
+        let turns = crate::config::data_dir().join("turns");
+        std::fs::create_dir_all(&turns).ok()?;
+        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(turns.join(format!("{hash:016x}-{length:x}.lock"))).ok()
+    }
+}
+
+/// The turn is a lock on the open folder, asked for with no waiting every 2 ms (`os_socket::try_lock`: `flock` on a Unix; see `open_turn` for
+/// what it is on a Windows). A folder that is not there, or a place that cannot lock, has no turn to wait for, and the writers go on with none.
 fn take_turn(folder: &Path, wait: std::time::Duration) -> Taken {
     use crate::os_socket::{Lock, try_lock};
-    let Ok(handle) = std::fs::File::open(folder) else {
+    let Some(handle) = open_turn(folder) else {
         return Taken::NoTurn;
     };
     let started = std::time::Instant::now();
