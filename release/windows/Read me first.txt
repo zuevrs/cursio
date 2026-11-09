@@ -13,6 +13,9 @@ To start it, double-click cursio-launch.exe. In a terminal, type cursio.cmd, or 
 cursio-launch.exe starts the version that the file current names. The program itself is in the folder that is named like the version:
 that folder holds cursio.exe.
 
+Starting it opens Cursio's window and no console window beside it. Closing the window leaves the session server running, with the
+programs in your panes, so that what was running goes on. To end them too, quit with Quit and end all panes (Alt+Shift+Q).
+
 This zip makes no shortcut: no entry in the Start menu (the one that you can pin to the taskbar) and no "Open in Cursio" in the folder
 menu of Explorer. The setup program (cursio-VERSION-windows-x64-setup.exe, on the page where you found this zip) makes both. From the zip you
 start Cursio with cursio-launch.exe, as above, or with cursio.cmd in a terminal.

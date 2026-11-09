@@ -37,3 +37,4 @@ mod resources;
 #[path = "../release/windows/resource.rs"]
 mod resource_script;
 mod manifest;
+mod told;
