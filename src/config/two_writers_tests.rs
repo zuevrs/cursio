@@ -134,7 +134,7 @@ fn a_cursio_that_runs_alone_writes_what_its_memory_says_at_every_save() {
     state.active = 1;
     state.files = true;
     state.projects = vec![PathBuf::from("/work/app")];
-    state.window = Some(WindowState { x: 10.0, y: 20.0, width: 900.0, height: 700.0 });
+    state.window = Some(WindowState { x: 10.0, y: 20.0, width: 900.0, height: 700.0, maximized: false });
     only.saves(&state, &path);
     assert_eq!(State::load_from(&path), state);
     // Back again to what it was: a value that went back is written as it is, and so is one that is gone.

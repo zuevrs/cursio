@@ -5399,6 +5399,11 @@ pub struct WindowState {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    /// Whether the window was maximized, which only a Windows window says (a Mac keeps no word of it). The place above is then the one it
+    /// comes back to when it is made normal again, as the system holds it. Written only when it is true, so a file from before reads as a
+    /// window that is not maximized and a window that is not maximized writes the file it always did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maximized: bool,
 }
 
 /// A screen: where it starts and how big it is.
@@ -5423,7 +5428,59 @@ impl WindowState {
         // Not hanging off the bottom or the right edge by more than a bar.
         let x = self.x.min(sx + sw - 120.0).max(sx - width + 120.0);
         let y = self.y.min(sy + sh - 60.0).max(sy);
-        Some(WindowState { x, y, width, height })
+        Some(WindowState { x, y, width, height, maximized: false })
+    }
+
+    /// The window as it comes back on Windows, against the work area of each screen there is now (what the task bar leaves) and the index of
+    /// the main one (`main`): the screen is the one that shows most of the window, if it shows enough of it to take it by the bar (`GRAB`);
+    /// the window is then whole inside that screen. A screen that went with an unplugged monitor leaves no such place, and the window is put
+    /// whole in the middle of the main screen instead, so that it is never where it cannot be seen. The size is kept within the screen and
+    /// above the smallest the window works at. `maximized` is kept as it was, and the place is fitted all the same: it is where the window
+    /// goes back to when it is made normal. The index of the screen it is put on is given back. None for what is no place, no screen at all,
+    /// or no main screen.
+    pub fn placed(self, screens: &[Screen], main: usize, smallest: (f32, f32)) -> Option<(WindowState, usize)> {
+        const GRAB: (f32, f32) = (120.0, 60.0);
+        let finite = |(x, y, width, height): Screen| [x, y, width, height].iter().all(|value| value.is_finite());
+        if ![self.x, self.y, self.width, self.height].iter().all(|value| value.is_finite()) {
+            return None;
+        }
+        let main_screen = *screens.get(main)?;
+        if !finite(main_screen) {
+            return None;
+        }
+        // How much of the window a screen shows, wide and high.
+        let shown = |(sx, sy, sw, sh): Screen| {
+            (
+                ((self.x + self.width).min(sx + sw) - self.x.max(sx)).max(0.0),
+                ((self.y + self.height).min(sy + sh) - self.y.max(sy)).max(0.0),
+            )
+        };
+        let own = screens
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, screen)| finite(*screen))
+            .filter(|(_, screen)| {
+                let (wide, high) = shown(*screen);
+                wide >= GRAB.0 && high >= GRAB.1
+            })
+            .max_by(|(_, one), (_, other)| {
+                let (one, other) = (shown(*one), shown(*other));
+                (one.0 * one.1).total_cmp(&(other.0 * other.1))
+            });
+        let (index, (sx, sy, sw, sh), at_home) = match own {
+            Some((index, screen)) => (index, screen, true),
+            None => (main, main_screen, false),
+        };
+        let width = self.width.clamp(smallest.0, sw.max(smallest.0));
+        let height = self.height.clamp(smallest.1, sh.max(smallest.1));
+        let (room_x, room_y) = ((sw - width).max(0.0), (sh - height).max(0.0));
+        let (x, y) = if at_home {
+            (self.x.clamp(sx, sx + room_x), self.y.clamp(sy, sy + room_y))
+        } else {
+            (sx + room_x / 2.0, sy + room_y / 2.0)
+        };
+        Some((WindowState { x, y, width, height, maximized: self.maximized }, index))
     }
 }
 
@@ -6135,6 +6192,9 @@ mod font_tests;
 
 #[cfg(test)]
 mod window_tests;
+
+#[cfg(test)]
+mod window_place_tests;
 
 #[cfg(test)]
 pub(crate) mod restore_state_tests;
@@ -7213,7 +7273,7 @@ mod tests {
     fn a_saved_window_is_put_back_only_where_it_can_be_seen() {
         let screens = [(0.0, 0.0, 1512.0, 982.0), (1512.0, 0.0, 1920.0, 1080.0)];
         let smallest = (560.0, 360.0);
-        let at = |x, y, width, height| WindowState { x, y, width, height };
+        let at = |x, y, width, height| WindowState { x, y, width, height, maximized: false };
 
         // Where it was, as it was.
         let kept = at(100.0, 80.0, 1180.0, 760.0).fitted(&screens, smallest);
@@ -7274,6 +7334,7 @@ mod tests {
                 y: 80.0,
                 width: 1000.0,
                 height: 700.0,
+                maximized: true,
             }),
             machines: vec!["devbox".into(), "build".into()],
             machine: Some("build".into()),

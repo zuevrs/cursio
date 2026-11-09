@@ -69,7 +69,8 @@ fn expected(commit: &str, state: &State) {
                 assert!(tab.marks.is_empty() && tab.managers.is_empty() && tab.agents.is_empty());
             }
             assert_eq!((state.appearance.as_deref(), state.font_size), (Some("dark"), Some(15.0)));
-            assert_eq!(state.window, Some(WindowState { x: 120.0, y: 80.0, width: 1280.0, height: 800.0 }));
+            // The file has no word `maximized` (it came after): a window that is not maximized, as it was then.
+            assert_eq!(state.window, Some(WindowState { x: 120.0, y: 80.0, width: 1280.0, height: 800.0, maximized: false }));
             assert_eq!((state.machines.as_slice(), state.machine.as_deref()), (&["mini".to_string()][..], None));
             assert_eq!((state.style, state.fullscreen, state.rail_side), (Some(SummonStyle::Dropdown), Some(true), Some(RailSide::Left)));
         }
@@ -151,7 +152,7 @@ fn expected(commit: &str, state: &State) {
         }
         "ae3cb676" => {
             assert_eq!((state.viewer_width, state.files_width, state.sessions_width), (Some(520.0), Some(380.0), Some(300.0)));
-            assert_eq!(state.window, Some(WindowState { x: 40.0, y: 60.0, width: 1500.0, height: 900.0 }));
+            assert_eq!(state.window, Some(WindowState { x: 40.0, y: 60.0, width: 1500.0, height: 900.0, maximized: false }));
             assert_eq!(at(0).name.as_deref(), Some("thread"));
         }
         // The wake map is the one thing in the file that is not in `State`: it is kept by the path (`State::wake_from`).
