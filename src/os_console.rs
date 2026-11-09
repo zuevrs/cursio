@@ -11,10 +11,10 @@
 //! invalid" (os error 6; measured with `FreeConsole` alone, for every way of starting a child but a piped one). So each of them that was the console's is set to
 //! none, which is what a program with no console has from its start: a write then goes nowhere without a word, as `println!` does there, and a child starts.
 //!
-//! The launcher starts the window with `start /min`, so that the console that Windows makes for it is a blink in the taskbar and not a terminal window on the
-//! screen for most of a second (measured under Windows Terminal). A minimised start is a command in the start-up information of the process, and the first window
-//! that a process shows takes that command in place of the one it asks for, so the window of the app would open in the taskbar too (measured: minimised 5 seconds
-//! after the start). The first call is therefore spent on a window that has no place on the screen (its parent is `HWND_MESSAGE`), and the real window opens as it asks.
+//! The launcher starts the window with `start /min`, so that the console that Windows makes for it opens minimised and not on the screen while the program
+//! starts and lets it go. A minimised start is a command in the start-up information of the process, and the first window that a process shows takes that
+//! command in place of the one it asks for, so the window of the app would open in the taskbar too (measured: minimised 5 seconds after the start). The first
+//! call is therefore spent on a window that has no place on the screen (its parent is `HWND_MESSAGE`), and the real window opens as it asks.
 //!
 //! The calls are declared here, as `os_identity` declares its own, and nothing is linked but the system library that has them. On any other system the
 //! window has no console of its own to let go of, and what this file has outside of tests is nothing.
