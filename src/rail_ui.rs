@@ -346,7 +346,7 @@ fn turning(colour: Hsla, clock: Duration) -> AnyElement {
 fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, theme: Theme, clock: Duration, bare: bool) -> gpui_kit::Div {
     use crate::theme::mix;
     if agent.gone.is_none() && agent.outside.is_none() {
-        let paint = widgets::card_painted(0, agent.tint(), &face_of(agent), true, theme);
+        let paint = widgets::card_painted(widgets::Place::square(size, widgets::tile_corner(size)), agent.tint(), &face_of(agent), true, theme);
         if tile_fill(bare, &paint, theme).is_none() {
             return open_tile(size, paint, face_of(agent), status, theme, clock);
         }

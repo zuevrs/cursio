@@ -12,6 +12,7 @@
 //! - A mark with no colour of its own (a Mono card, a program, a file, a view) is a NEUTRAL card with one ink, the theme's text (MonoCode's `tile_ink`).
 //! - Where the rule of `tab_icon_colour` says the colour does not show, every card is neutral and its ink is the muted one: ONE ink for the whole stack.
 //! - A card behind is a shade deeper than the one before it (`DEEPER`, MonoCode's step).
+//! - The cards of a stack in the looks that are not the raised tile are `flat_card`s (m1): the look's own plate, flat, with this rim and this step, and nothing else.
 
 use super::{Painted, READS, flat_colour};
 use crate::theme::{Appearance, Theme, contrast, mix, over};
@@ -119,6 +120,26 @@ fn lift_of(theme: Theme) -> Hsla {
 fn painted_card(top: Hsla, bottom: Hsla, sheen: f32, on: Hsla, theme: Theme) -> Painted {
     let card = Card { top, bottom, sheen, rim: rim_of(top, bottom, on, theme), lift: lift_of(theme) };
     Painted { plate: mix(top, bottom, 0.5), shaded: false, on, bands: None, card: Some(card) }
+}
+
+/// How much of the raised tile's lift a card of the flat stack keeps (m1, A681 «одинаковые»: no sheen, no lift, no gradient): none. The lift stays as this ONE number so that it can be
+/// put back with a word, 1.0 being the raised tile's own (`lift_of`: black at 0.30 on the dark theme and 0.10 on the light one, a point lower, the card in front only).
+pub const LIFT: f32 = 0.0;
+
+/// The hairline of a flat card: its plate taken 0.28 of the way to the theme's text on the dark themes and 0.30 on the light ones, the two numbers `rim_of` gives a card that is
+/// inked in the text, whatever the picture on the flat card is (a card behind has no picture that it could take its colour from).
+fn flat_rim(plate: Hsla, theme: Theme) -> Hsla {
+    mix(plate, solid(theme.text), if dark(theme) { 0.28 } else { 0.30 })
+}
+
+/// The card of a stack in the looks that are not the raised tile (m1, A681 «стопки везде … одинаковые»): the plate the look chose for the mark, flat, a shade deeper for each card in
+/// front of it (`DEEPER`), and a hairline rim of its own, so that a card behind shows its edge against the one before it. It has no gradient and no sheen, and casts the lift only as
+/// far as `LIFT` says. The picture on it, and the bands of an original that is a gradient, are the look's own.
+pub fn flat_card(paint: Painted, depth: usize, theme: Theme) -> Painted {
+    let plate = behind(solid(paint.plate), depth);
+    let lift = lift_of(theme);
+    let card = Card { top: plate, bottom: plate, sheen: 0.0, rim: flat_rim(plate, theme), lift: Hsla { a: lift.a * LIFT, ..lift } };
+    Painted { plate, shaded: false, card: Some(card), ..paint }
 }
 
 /// The neutral card: MonoCode's lightness, 0.27 to 0.20 on the dark theme and 1.0 to 0.93 on the light, the hue and the saturation of the theme's own card
