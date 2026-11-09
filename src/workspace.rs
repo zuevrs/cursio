@@ -82,7 +82,6 @@ mod empty_window;
 // What the window with no tab keeps beside its card: the bar's buttons that have a door there, and the button that gives the closed tab back (`build156`, D1 to D3).
 mod empty_window_bar;
 mod tab_pulse;
-mod focus_cue;
 // The line over the field of a Thread that offers the next step of git and GitHub, from the window's side (`g1`, `build95_git_where_the_thread_is`).
 mod git_bar;
 // The chips of the links to the project's own issues and pull requests in a Thread: what GitHub says of them is read away from the window (`g5`).
@@ -218,8 +217,6 @@ mod rest_asks_window_tests;
 mod tab_color_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod move_tab_key_tests;
-#[cfg(all(test, feature = "offscreen"))]
-mod focus_cue_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod bell_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -430,10 +427,6 @@ mod tab_bounce_tests;
 mod tab_stack;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_stack_tests;
-// The cards of that stack swinging past each other when the keyboard moves to another pane of the tab (`build147`, t5).
-mod tab_shuffle;
-#[cfg(all(test, feature = "offscreen"))]
-mod tab_shuffle_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_tabs_tests;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).
@@ -714,6 +707,9 @@ mod tabs_side;
 // Where the cards stand for a list at either edge, and a window with the list at the right (`tabs_side`, `build187`, b673).
 #[cfg(all(test, feature = "offscreen"))]
 mod tabs_side_tests;
+// A keyboard move between two panes of one tab is quiet: no strip, no swing of the cards, no frame asked (`build201_tabs_calm` t3, A669).
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_switch_calm_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2154,10 +2150,9 @@ impl Render for Workspace {
         probe::forget_named("pane-drag-");
         probe::forget_named("drop-");
         probe::forget_named("park-");
-        // The empty window's, the gap in the strip and the strip of the keyboard's arrival are there for a while only.
+        // The empty window's and the gap in the strip are there for a while only.
         probe::forget_named("empty-");
         probe::forget_exact("tab-gap");
-        probe::forget_exact("focus-stripe");
         probe::forget_named("focus-ring-");
         probe::forget_named("projects-");
         probe::forget_named("tabs-");

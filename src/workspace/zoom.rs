@@ -244,19 +244,8 @@ impl Workspace {
         }
         // A pane whose agent ended out of sight wears a ring until it is seen, over the panes (`pane_ring`).
         layer.extend(self.render_rings(&ring_panes, window, cx));
-        // Where the keyboard went from one pane of the tab to another, a strip comes to the new one, over the panes (`focus_cue`).
-        if widgets::moves()
-            && !widgets::step_mode()
-            && let Some(tab) = self.tabs.get(self.active)
-        {
-            let memory = window.use_keyed_state("pane-focus-cue-memory", cx, |_, _| focus_cue::FocusMemory::default());
-            let cue = memory.update(cx, |memory, _| memory.look(tab.id, focused, panes, widgets::now()));
-            if let Some(cue) = cue
-                && let Some((_, rect)) = panes.iter().find(|(id, _)| *id == cue.to)
-            {
-                layer.push(focus_cue::stripe(cue, *rect, theme));
-            }
-        }
+        // No strip comes to the pane that gets the keyboard: it did (`focus_cue`, 0.26 s along the top edge and 0.24 s of fade) and was taken out at his word (A669,
+        // `build201_tabs_calm` t3). The pane's own line and the ring of `pane_ring` are what says where the keyboard is.
         layer
     }
 }

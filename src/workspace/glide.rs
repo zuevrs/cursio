@@ -40,8 +40,6 @@ pub(super) const HAND_RISE_CHOSEN: f32 = 16.0;
 pub(super) const PILE_DODGE_OPACITY: f32 = 0.28;
 /// The pile fades in and out over .25 s `--ease`.
 pub(super) const PILE_FADE: Move = Move { time: ms(250), curve: EASE };
-/// The strip of colour that says which pane has the keyboard grows from the side the keyboard came from (.26 s).
-pub(super) const FOCUS_STRIPE: Move = Move { time: ms(260), curve: OUT };
 /// The bell lights a pane for this long (Tern's is .5 s; ours was 300 ms).
 pub(super) const BELL: Duration = ms(500);
 /// A tab that is at work breathes: its tile pulses as a wave that runs along the row (`tab_pulse`), this far apart from tab to tab.

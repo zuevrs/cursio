@@ -1678,8 +1678,7 @@ pub fn brand_card_in(place: Place, tint: impl Into<Tint>, face: Face, ring: Opti
     tile_card(place, paint, face, ring)
 }
 
-/// The paint `brand_card_in` gives the card at `depth` of a stack (0 is the one in front): the look's own paint of the mark. A card that is turned in the shuffle is a path and not a
-/// box (`workspace::tab_shuffle`), and takes its ground and its rim from here, so that a card is the same card at rest and in the air.
+/// The paint `brand_card_in` gives the card at `depth` of a stack (0 is the one in front): the look's own paint of the mark.
 pub fn card_painted(depth: usize, tint: Tint, face: &Face, colour: bool, theme: Theme) -> Painted {
     let look = crate::mark::drawn(agent_icons(), tint.chosen);
     let is_shell = matches!(face, Face::Glyph(path) if *path == crate::assets::PROMPT);

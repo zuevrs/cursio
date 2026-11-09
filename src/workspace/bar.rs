@@ -387,9 +387,8 @@ impl Workspace {
             // While Cmd is held the tabs that a key goes to wear its number at the corner of their tile (`tab_numbers`); none otherwise.
             let numbers = self.tab_numbers_for(|| self.strip_key_order(), window);
             let press = self.sidebar.numbers.press();
-            // A hop that is in the air asks for the next frame (`tab_bounce`), and so does a shuffle of the cards of a stack (`tab_shuffle`).
+            // A hop that is in the air asks for the next frame (`tab_bounce`).
             self.keep_hopping(window);
-            self.sidebar.shuffles.sweep(self.tabs.iter().map(|tab| tab.id));
 
             let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
                 #[cfg(test)]
@@ -716,8 +715,6 @@ impl Workspace {
                     chip.into_any_element()
                 }
             }).collect();
-            // A shuffle begins while its chip is built (`tab_shuffle`), so the next frame is asked for here, once they all are.
-            self.keep_shuffling(window);
 
             // The pinned tabs stand in a row of their own before the strip, which is the one that moves. A picture of a tab that
             // was just closed goes where its chip was: before the chip of the tab that came after it, or at the end of the row it

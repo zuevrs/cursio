@@ -18,7 +18,6 @@ fn every_move_has_the_time_and_the_curve_that_tern_has() {
         ("the pocket grows under a pane", 220, OUT, POCKET),
         ("a card of the hand goes to its place", 300, OUT, HAND_GLIDE),
         ("the pile fades", 250, EASE, PILE_FADE),
-        ("the stripe of the pane with the keyboard grows", 260, OUT, FOCUS_STRIPE),
     ];
     for (what, milliseconds, curve, ours) in table {
         assert_eq!(ours.time, Duration::from_millis(milliseconds), "{what}: the time");
@@ -38,7 +37,7 @@ fn tern_out_is_the_curve_the_frame_calls_out_quint_and_its_ease_is_its_own() {
 
 #[test]
 fn a_move_starts_at_nothing_ends_at_the_whole_and_never_goes_back() {
-    for motion in [DROP_BOX, DROP_IN, STRIP_GAP, LIFT_DIM, CARD_ARRIVE, POCKET, HAND_GLIDE, FOCUS_STRIPE] {
+    for motion in [DROP_BOX, DROP_IN, STRIP_GAP, LIFT_DIM, CARD_ARRIVE, POCKET, HAND_GLIDE] {
         assert_eq!(along(motion, Duration::ZERO), 0.0, "{motion:?} starts at nothing");
         assert_eq!(along(motion, motion.time), 1.0, "{motion:?} ends at the whole");
         assert_eq!(along(motion, motion.time * 3), 1.0, "{motion:?} stays at the end");
