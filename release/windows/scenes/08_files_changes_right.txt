@@ -1,0 +1,13 @@
+# Scene 8: the Files and Changes panel at the right of the window, in a project that has one change and one new file.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+ctl files
+wait 2000
+describe {{OUT}}\describe.txt
+controls {{OUT}}\controls.txt
+dump {{OUT}}\dump.txt
+render {{OUT}}\files.png
+scale {{OUT}}\scale.txt
+quit

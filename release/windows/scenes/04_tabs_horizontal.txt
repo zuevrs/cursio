@@ -1,0 +1,25 @@
+# Scene 4: the tabs along the top with three tabs: three shells, each with something in it (the second tab is opened with a key, the third with the `+`).
+#@ size 1180 760
+#@ config theme = "dark"
+#@ config tabs = "horizontal"
+wait 1500
+wait_for dump 20000 project>
+type cmd /c echo first tab\n
+wait 1200
+key ctrl-shift-t
+wait 2500
+wait_for dump 20000 project>
+type git status -s\n
+wait 1200
+ctl new-tab
+wait 2500
+wait_for dump 20000 project>
+type cmd /c echo third tab\n
+wait 1500
+describe {{OUT}}\describe.txt
+tabnames {{OUT}}\tabnames.txt
+controls {{OUT}}\controls.txt
+dump {{OUT}}\dump.txt
+render {{OUT}}\tabs_horizontal.png
+scale {{OUT}}\scale.txt
+quit

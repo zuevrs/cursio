@@ -1,0 +1,19 @@
+# Scene 12: a menu open: the menu of the `+` of the tab strip (a press with the right button), and then the menu of the `...` button.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+ctlr new-tab
+wait 1200
+describe {{OUT}}\describe.txt
+controls {{OUT}}\controls_plus.txt
+dump {{OUT}}\dump.txt
+render {{OUT}}\plus_menu.png
+key escape
+wait 600
+ctl bar-more
+wait 1200
+controls {{OUT}}\controls_more.txt
+render {{OUT}}\more_menu.png
+scale {{OUT}}\scale.txt
+quit

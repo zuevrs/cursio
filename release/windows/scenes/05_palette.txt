@@ -1,0 +1,16 @@
+# Scene 5: the command palette, opened with the key of this PC (Ctrl+Shift+P) and given a word to look for.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+key ctrl-shift-p
+wait 1200
+describe {{OUT}}\describe.txt
+controls {{OUT}}\controls.txt
+dump {{OUT}}\dump.txt
+render {{OUT}}\palette.png
+type tab
+wait 1200
+render {{OUT}}\palette_typed.png
+scale {{OUT}}\scale.txt
+quit

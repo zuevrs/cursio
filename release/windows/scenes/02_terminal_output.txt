@@ -1,0 +1,20 @@
+# Scene 2: a Terminal with the output of some commands: cmd, git and the shell's own listing.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+type cmd /c echo hello\n
+wait 1500
+type git status -s\n
+wait 1500
+# git is told not to page: a pager that has not ended when the next line is typed can take that line, and the shell stays deaf.
+type git --no-pager log --oneline\n
+wait_for dump 20000 first
+wait 1000
+type dir\n
+wait 2500
+describe {{OUT}}\describe.txt
+dump {{OUT}}\dump.txt
+render {{OUT}}\terminal.png
+scale {{OUT}}\scale.txt
+quit

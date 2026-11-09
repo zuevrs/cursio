@@ -1,0 +1,18 @@
+# Scene 11: the `glass` setting on. A Windows window has no desktop to let through, so the look may not be worn: the pictures say what is shown.
+#@ size 1180 760
+#@ config theme = "dark"
+#@ config interface_style = "glass"
+wait 1500
+wait_for dump 20000 project>
+describe {{OUT}}\describe.txt
+dump {{OUT}}\dump.txt
+render {{OUT}}\glass.png
+key ctrl-,
+wait 1500
+ctl page-appearance
+wait 1200
+describe {{OUT}}\describe_settings.txt
+controls {{OUT}}\controls_settings.txt
+render {{OUT}}\glass_settings.png
+scale {{OUT}}\scale.txt
+quit
