@@ -229,21 +229,21 @@ pub(crate) fn pointer_waits_in_kept_rows(session: &str) -> bool {
 }
 
 pub(crate) fn guess_only_note(label: &str) -> String {
-    let hint = crate::terminal::OPEN_SESSIONS_HINT;
+    let hint = crate::terminal::open_sessions_hint();
     format!(
         "{label} was running here before the restart (no session ID was reported) \u{2014} {hint} to pick a session."
     )
 }
 
 pub(crate) fn missing_command_note(label: &str, binary: &str) -> String {
-    let hint = crate::terminal::OPEN_SESSIONS_HINT;
+    let hint = crate::terminal::open_sessions_hint();
     format!(
         "{label} could not be resumed (`{binary}` was not found on PATH) \u{2014} install `{binary}` or {hint}."
     )
 }
 
 pub(crate) fn missing_session_note(label: &str, session: &str) -> String {
-    let hint = crate::terminal::OPEN_SESSIONS_HINT;
+    let hint = crate::terminal::open_sessions_hint();
     format!(
         "{label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
     )
@@ -1268,11 +1268,11 @@ mod tests {
 
     #[test]
     fn no_source_file_says_sessions_panel_has_cmd_shift_s_shortcut() {
-        let hint = crate::terminal::OPEN_SESSIONS_HINT;
+        let hint = crate::terminal::open_sessions_hint();
         assert_eq!(hint, "open Sessions in the search (\u{2318}\u{21e7}S) or in the Sessions panel");
-        assert!(guess_only_note("omp").contains(hint));
-        assert!(missing_command_note("Claude Code", "claude").contains(hint));
-        assert!(missing_session_note("Claude Code", "sess-1").contains(hint));
+        assert!(guess_only_note("omp").contains(&hint));
+        assert!(missing_command_note("Claude Code", "claude").contains(&hint));
+        assert!(missing_session_note("Claude Code", "sess-1").contains(&hint));
 
         let forbidden_raw = concat!("Sessions panel (", "\u{2318}\u{21e7}S)");
         let forbidden_escaped = concat!("Sessions panel (", "\\u{2318}\\u{21e7}S)");

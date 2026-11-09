@@ -32,9 +32,14 @@ use std::time::{Duration, Instant};
 
 mod across;
 
-/// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S`, `Command::GotoSessions`)
-/// or in the Sessions panel at the left of the window.
-pub(crate) const OPEN_SESSIONS_HINT: &str = "open Sessions in the search (\u{2318}\u{21e7}S) or in the Sessions panel";
+/// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S` on a Mac, `Command::GotoSessions`, and the keys that the
+/// window binds for it on a PC, or none where a person took them away) or in the Sessions panel at the left of the window.
+pub(crate) fn open_sessions_hint() -> String {
+    match crate::keymap::live::keys_or("go-to-session", "\u{2318}\u{21e7}S") {
+        Some(keys) => format!("open Sessions in the search ({keys}) or in the Sessions panel"),
+        None => "open Sessions in the search or in the Sessions panel".to_string(),
+    }
+}
 
 pub enum TerminalEvent {
     /// The title or the foreground program changed.
@@ -918,8 +923,9 @@ impl Terminal {
             self.chat = None;
             self.status = None;
             self.input(b"\x03");
+            let hint = open_sessions_hint();
             let note = format!(
-                "{agent_label} could not resume session {session} (the session is gone) \u{2014} {OPEN_SESSIONS_HINT} to pick another session."
+                "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
             );
             self.note_quiet_line(&note, cx);
             cx.emit(TerminalEvent::Chat);
@@ -1613,8 +1619,9 @@ impl Terminal {
                 if self.agent_session.is_none()
                     && let Some((agent_label, session)) = self.carry_on_pending.take()
                 {
+                    let hint = open_sessions_hint();
                     let note = format!(
-                        "{agent_label} could not resume session {session} (the session is gone) \u{2014} {OPEN_SESSIONS_HINT} to pick another session."
+                        "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
                     );
                     self.note_quiet_line(&note, cx);
                 }
@@ -1742,8 +1749,9 @@ impl Terminal {
             if self.status.as_ref().is_some_and(|s| s.serial == 0) {
                 self.status = None;
             }
+            let hint = open_sessions_hint();
             let note = format!(
-                "{agent_label} could not resume session {session} (the session is gone) \u{2014} {OPEN_SESSIONS_HINT} to pick another session."
+                "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
             );
             self.note_quiet_line(&note, cx);
         }
