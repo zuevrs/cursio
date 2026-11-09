@@ -169,3 +169,115 @@ fn an_ask_is_counted_once_with_the_new_setting_as_with_the_old(cx: &mut TestAppC
     assert_eq!(dock(cx, &o), as_before, "the tab that asks is counted by the queue and not again as a tab that ended");
     crate::notify::pretend_active(None);
 }
+
+// ---- the number on the taskbar button of a window on Windows (`build209`, n5) ---------------------------------------------------------------
+//
+// The Dock icon of a Mac says how many agents ask for the person while the window is away; on Windows the taskbar button does, with a small picture
+// laid over its icon (`os_taskbar`). The number is the Dock's own (`notify::dock_label`, from the same queue and the same setting), so what these read
+// beside the picture is the line that the report keeps for the Dock. The shell touches the button through the one field `Shell::taskbar`, where these put
+// a recorder, so no button of the laptop is touched.
+
+#[cfg(windows)]
+mod taskbar {
+    use super::*;
+    use crate::os_taskbar::{Badge, Button, Overlay, badge, read_out};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// What the button was told, in order: a picture and the words that go with it, or none.
+    #[derive(Clone, Default)]
+    struct Recorder(Rc<RefCell<Vec<Option<(Badge, String)>>>>);
+
+    impl Overlay for Recorder {
+        fn put(&mut self, badge: Option<(&Badge, &str)>) -> Result<(), String> {
+            self.0.borrow_mut().push(badge.map(|(badge, words)| (badge.clone(), words.to_string())));
+            Ok(())
+        }
+    }
+
+    impl Recorder {
+        fn told(&self) -> Vec<Option<(Badge, String)>> {
+            self.0.borrow().clone()
+        }
+    }
+
+    /// A button of the shell that is the recorder's.
+    fn with_a_button(cx: &mut TestAppContext, o: &Opened) -> Recorder {
+        let recorder = Recorder::default();
+        o.shell.update(cx, |shell, _| shell.taskbar = Some(Button::new(Box::new(recorder.clone()) as Box<dyn Overlay>)));
+        recorder
+    }
+
+    /// The window is behind another program: the system says that it is not the one in front.
+    fn behind_another_program(cx: &mut TestAppContext, o: &Opened) {
+        gpui_kit::VisualTestContext::from_window(o.handle, cx).deactivate_window();
+    }
+
+    /// The person comes back to the window: it asks for the front, and the platform gives it.
+    fn comes_back(cx: &mut TestAppContext, o: &Opened) {
+        o.handle.update(cx, |_, window, _| window.activate_window()).expect("the window is open");
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn the_button_carries_the_number_that_the_dock_would_while_the_window_is_away_and_none_when_the_person_is_back(cx: &mut TestAppContext) {
+        let o = opened(cx, None);
+        let recorder = with_a_button(cx, &o);
+        behind_another_program(cx, &o);
+        begin(cx, &o, told());
+        assert!(recorder.told().is_empty(), "nothing asks: the button has nothing put over it, and nothing taken from it");
+        prints(cx, &o, asks());
+        says(cx, &o, AgentState::Waiting, &format!("Permission: {COMMAND}"));
+        let number = dock(cx, &o);
+        assert_eq!(number, "1", "what the Dock would say");
+        let told = recorder.told();
+        assert_eq!(told.len(), 1, "one ask, one picture");
+        assert_eq!(told[0], Some((badge(&number), read_out(&number))), "the picture of that number, and the words for a screen reader");
+        comes_back(cx, &o);
+        assert_eq!(recorder.told().last(), Some(&None), "the person is back: the number is taken away");
+        assert_eq!(recorder.told().len(), 2);
+        crate::notify::pretend_active(None);
+    }
+
+    #[gpui_kit::test]
+    fn with_the_badge_switched_off_the_button_carries_none(cx: &mut TestAppContext) {
+        let o = opened(cx, None);
+        let recorder = with_a_button(cx, &o);
+        o.shell.update(cx, |shell, _| shell.config.dock_badge = Some(false));
+        behind_another_program(cx, &o);
+        begin(cx, &o, told());
+        prints(cx, &o, asks());
+        says(cx, &o, AgentState::Waiting, &format!("Permission: {COMMAND}"));
+        assert_eq!(o.shell.read_with(cx, |shell, _| shell.asks.count()), 1, "an agent asks");
+        assert_eq!(dock(cx, &o), "-", "the Dock would say nothing");
+        assert!(recorder.told().is_empty(), "and the button has nothing put over it");
+        crate::notify::pretend_active(None);
+    }
+
+    #[gpui_kit::test]
+    fn the_button_counts_what_the_setting_counts(cx: &mut TestAppContext) {
+        // The same choice as the Dock's (`dock_badge_counts`): with `waiting_and_done` a tab whose agent ended unseen is counted too.
+        let o = opened(cx, Some(DockCounts::WaitingAndDone));
+        let recorder = with_a_button(cx, &o);
+        behind_another_program(cx, &o);
+        ends_the_turn(cx, &o);
+        let number = dock(cx, &o);
+        assert_eq!(number, "1", "the agent finished and nobody looked");
+        assert_eq!(recorder.told().last(), Some(&Some((badge(&number), read_out(&number)))), "the button says what the Dock would");
+        crate::notify::pretend_active(None);
+    }
+
+    #[gpui_kit::test]
+    fn the_window_of_a_script_has_no_button_of_its_own(cx: &mut TestAppContext) {
+        // No recorder was put in: this is the shell as a script has it, and it makes no button, so a run of the scripts never touches the taskbar of
+        // whoever is at the machine (and never asks the system for the object that the buttons are asked of).
+        let o = opened(cx, None);
+        behind_another_program(cx, &o);
+        begin(cx, &o, told());
+        prints(cx, &o, asks());
+        says(cx, &o, AgentState::Waiting, &format!("Permission: {COMMAND}"));
+        comes_back(cx, &o);
+        assert!(o.shell.read_with(cx, |shell, _| shell.taskbar.is_none()));
+        crate::notify::pretend_active(None);
+    }
+}

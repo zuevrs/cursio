@@ -70,6 +70,9 @@ mod os_exec;
 mod os_fonts;
 mod os_identity;
 mod os_console;
+// The number over the taskbar button of the window, drawn by code and handed to Windows (`build209`, n5).
+#[cfg(any(all(windows, feature = "gui"), test))]
+mod os_taskbar;
 mod kept_pictures;
 mod log_tidy;
 #[cfg(test)]

@@ -158,6 +158,11 @@ objc2-av-foundation = { version = "0.3", optional = true, default-features = fal
 ] }
 raw-window-handle = { version = "0.6", optional = true }
 
+[target.'cfg(windows)'.dependencies]
+# The handle of a window, for the number that is laid over its button on the taskbar (`os_taskbar`, `shell::handle_of`). It is the crate that the Mac side
+# above reads the same thing with and that GPUI has in its own tree: no new crate, and the lock file is as it was.
+raw-window-handle = { version = "0.6", optional = true }
+
 # On a Windows host only, and only for build.rs: the resource compiler's front end that puts the icon of the app (and, next to it, its version block and
 # its manifest) into cursio.exe and cursio-launch.exe, as release/windows/resource.rs says. It is the crate that GPUI's own build uses for its manifest, so
 # the lock has it already, and no other computer builds it.
