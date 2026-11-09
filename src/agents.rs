@@ -650,6 +650,14 @@ pub fn on_path(name: &str) -> PathBuf {
 /// Where a program may be: the PATH of this process (its folders named from the root only: `path_dirs`), which for an app opened
 /// from the Dock is bare, and the places tools of this kind install to.
 pub fn search_dirs() -> Vec<PathBuf> {
+    let dirs = search_dirs_of_the_process();
+    // A test that is about a page and not about the computer puts stand-ins of its own first, for its own thread (`testkit::programs_first`).
+    #[cfg(test)]
+    let dirs = crate::testkit::programs_first::put_first(dirs);
+    dirs
+}
+
+fn search_dirs_of_the_process() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| path_dirs(&path))
         .unwrap_or_default();

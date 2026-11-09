@@ -8,6 +8,7 @@ pub mod git;
 pub mod hostile;
 pub mod matrix;
 pub mod mutate;
+pub mod programs_first;
 pub mod text_folding_pairs;
 
 mod fuzz;
