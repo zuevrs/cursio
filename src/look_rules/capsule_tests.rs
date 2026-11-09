@@ -80,7 +80,6 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/file_beside.rs", "dot 1", "a hairline to resize by, 1 point"),
     ("src/workspace/files_view.rs", "dot 1", "a hairline to resize by, 1 point"),
     ("src/workspace/overview.rs", "state 1, icon 1", "the chip that says a card's state, and the round close face with an icon only"),
-    ("src/workspace/overview/timeline.rs", "dot 3, state 1", "the lane chip says a state; the rest are dots and the live edge, under 8 points"),
     ("src/workspace/overview/trays.rs", "count 1, dot 1", "the count of the cards of a tray, and a dot"),
     ("src/workspace/park/pile.rs", "disc 1", "the pocket under the pile that a carried pane is dropped on is a disc, half of it below the foot of the panes"),
     // build54 (g_asleep): the chip `Asleep` is a state said in a word, the seventh state of a head.

@@ -1,6 +1,5 @@
-//! One tab, one name: the Board and the Timeline call a tab what the tab strip calls it (three Threads of one agent are told
-//! apart by what each was asked, as the strip tells them), and the Timeline's row of a Thread that asks keeps its name whole beside
-//! the chip that says it asks. The windows are of GPUI's test platform, with plain panes that say how they stand (no program starts).
+//! One tab, one name: the Board calls a tab what the tab strip calls it (three Threads of one agent are told apart by what each was
+//! asked, as the strip tells them). The windows are of GPUI's test platform, with plain panes that say how they stand (no program starts).
 
 use super::*;
 use crate::wire::pane_info_for_test;
@@ -111,22 +110,8 @@ fn card_titles(cx: &mut TestAppContext, (_, _, workspace): &Opened, tabs: usize)
     })
 }
 
-/// What the label of each lane of the Timeline calls it, in the order of the lanes, as `describe` says it: `timeline label 1: NAME | CHIP | LINE`.
-fn lane_names(cx: &mut TestAppContext, opened: &Opened) -> Vec<String> {
-    open(cx, opened, ViewMode::Timeline);
-    opened.2.update(cx, |ws, cx| {
-        let mut out = String::new();
-        ws.overview_describe(&mut out, cx);
-        out.lines()
-            .filter_map(|line| line.strip_prefix("timeline label "))
-            .filter_map(|rest| rest.split_once(": ").map(|(_, words)| words))
-            .map(|words| words.split(" | ").next().unwrap_or_default().to_string())
-            .collect()
-    })
-}
-
 #[gpui_kit::test]
-fn three_tabs_of_one_agent_have_three_names_in_the_board_and_the_timeline(cx: &mut TestAppContext) {
+fn three_tabs_of_one_agent_have_three_names_in_the_board(cx: &mut TestAppContext) {
     let tasks = ["toolsb", "markdown", "hello there"];
     let opened = three_of_one_agent(cx, &tasks);
     let (_, _, workspace) = &opened;
@@ -150,13 +135,6 @@ fn three_tabs_of_one_agent_have_three_names_in_the_board_and_the_timeline(cx: &m
         let faces: Vec<String> = (0..3).map(|ix| ws.inbox_face(ix, &laid, &agents, &titles, overview, false, cx).title).collect();
         assert_eq!(faces, tasks, "the faces of the Board");
     });
-
-    // The lanes of the Timeline are three, one for each tab, and each is called what its tab is.
-    let mut lanes = lane_names(cx, &opened);
-    lanes.sort();
-    let mut expected: Vec<String> = tasks.iter().map(|task| task.to_string()).collect();
-    expected.sort();
-    assert_eq!(lanes, expected, "the Timeline");
 }
 
 #[gpui_kit::test]
@@ -179,48 +157,6 @@ fn a_tab_that_has_no_twin_is_called_as_it_always_was_in_every_place(cx: &mut Tes
     assert_eq!(strip, ["claude", "Parser tests"], "a tab with no twin says its name, whatever its agent was asked");
     open(cx, &opened, ViewMode::Board);
     // three lanes (build6_board_lanes): the card of the Board is titled by what its agent was asked (S2: a Terminal agent by its task, as the
-    // hook told it), and a tab that a person named keeps its name over it. The strip and the Timeline say what they said.
+    // hook told it), and a tab that a person named keeps its name over it. The strip says what it said.
     assert_eq!(card_titles(cx, &opened, 2), ["Refactor the parser", "Parser tests"], "the Board");
-    let mut lanes = lane_names(cx, &opened);
-    lanes.sort();
-    let mut expected = strip.clone();
-    expected.sort();
-    assert_eq!(lanes, expected, "the Timeline");
-}
-
-/// How wide `text` is on one line in the window's own font, as the lane's name is set (13 points, medium).
-fn natural_width(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) -> f32 {
-    handle
-        .update(cx, |_, window, _| {
-            let mut style = window.text_style();
-            style.font_weight = gpui_kit::FontWeight::MEDIUM;
-            let run = style.to_run(text.len());
-            f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), gpui_kit::px(13.0), &[run], None).width)
-        })
-        .expect("the window is open")
-}
-
-#[gpui_kit::test]
-fn the_timeline_row_of_a_thread_that_asks_shows_its_title_without_an_ellipsis(cx: &mut TestAppContext) {
-    let title = "Draft migration";
-    let opened = popover_kit::window(cx, |window, cx| {
-        let mut ws = quiet_workspace(window, cx);
-        let asking = pane_info(
-            1,
-            "claude",
-            Some(status_of(AgentState::Waiting, "Needs approval: Run cargo test --locked --release", "Draft the migration of the sessions", 1)),
-        );
-        attach_tab(&mut ws, &asking, Some(title), window, cx);
-        ws.active = 0;
-        ws
-    });
-    open(cx, &opened, ViewMode::Timeline);
-    let boxes = popover_kit::spots(cx, opened.1, "timeline-");
-    let (name, chip) = (boxes["timeline-name-1"], boxes["timeline-needs-1"]);
-    // The title has the room of the whole column: the box it is set in is as wide as the words are, or wider, which is what no ellipsis is.
-    let natural = natural_width(cx, opened.1, title);
-    assert!(natural <= name[2] + 0.5, "'{title}' needs {natural} points and its box is {} wide: {name:?}", name[2]);
-    // The chip that says it asks is under the name, at its start, and not beside it taking the room of the words.
-    assert!(chip[1] >= name[1] + name[3] - 1.0, "the chip {chip:?} stands under the name {name:?}");
-    assert!((chip[0] - name[0]).abs() < 1.5, "the chip {chip:?} begins where the name {name:?} does");
 }

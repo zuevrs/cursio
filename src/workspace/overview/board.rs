@@ -20,8 +20,7 @@ use std::cell::RefCell;
 
 // ---- how much of what is said is kept ----------------------------------------------------------
 
-/// How many letters of what is said are kept: the card shows one line of it, cut by an ellipsis where the line ends, and a lane of the
-/// Timeline says more of it.
+/// How many letters of what is said are kept: the card shows one line of it, cut by an ellipsis where the line ends.
 const SAID_CHARS: usize = 110;
 /// How many letters of a branch are kept before it is cut in the middle.
 const BRANCH_CHARS: usize = 28;
@@ -393,8 +392,7 @@ fn plain(text: Option<&str>) -> Option<String> {
 
 /// The words of a card that are the agent's own or are what is the matter: what it asks or what failed, what it does, what it said
 /// last, what is wrong with the pull request. None when there are none, and the card falls back to a few words of its own
-/// (`said_line`). What the lanes of the Timeline say of a task is this, and never the filler, which would be
-/// the same on every one of them. A question comes first on a card that asks, and what failed comes first on a card of a run that
+/// (`said_line`). It never holds the filler, which would be the same on every card. A question comes first on a card that asks, and what failed comes first on a card of a run that
 /// failed in whichever tray it lies (it was seen, and a failure that was seen has not gone well); a pull request that is in trouble
 /// comes next on a card that is done, since that is what there is to do about it, and on a card that is in the first tray for no other
 /// reason than that its pull request is (`placing.rs`): there is no question to put first on it.
@@ -437,7 +435,7 @@ pub(super) struct Glance {
     pub(super) pill: Option<PrPill>,
     pub(super) said: String,
     /// What `said` is when it is the agent's own words or what is the matter and not the filler of a card that has none: the line
-    /// of a task, which the Timeline says too (`told_line`).
+    /// of a task (`told_line`).
     pub(super) told: Option<String>,
     /// What is said is a note of a button and not the usual words.
     pub(super) noted: bool,

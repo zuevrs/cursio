@@ -484,7 +484,7 @@ impl ChatView {
         if alone { self.ask.field.read(cx).focus.clone() } else { self.ask.focus.clone() }
     }
 
-    /// The thread was opened to answer what it asks (the Answer of a card of the Board, or of a lane of the Timeline; the Open of a card that
+    /// The thread was opened to answer what it asks (the Answer of a card of the Board; the Open of a card that
     /// asks): the keyboard goes to the card at once, so that Enter or Tab works with no click and no Tab before. A permission takes it as
     /// the first Tab does, on its first button with the ring there (and an Enter that is still held down from the press that opened the thread
     /// answers nothing: `permit_press`); a question takes it as it does when it comes up over an empty field, and not over words that were

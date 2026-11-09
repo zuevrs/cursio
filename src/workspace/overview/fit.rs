@@ -1,7 +1,7 @@
 //! What is drawn of a line of words when the room it has is less than it needs. The owner's rule since r42 is that a word a person has to
 //! read is never drawn cut and left at that: a line is said whole; or, where it is the second line of a lane, it is its own beginning to
 //! a whole word and an ellipsis, with the whole of it in the tooltip of the lane; or, where it is the head's hint, it is another form that
-//! is a whole sentence too, and when no form fits nothing is drawn (a hint is not worth a cut). The rest of the Timeline and of the head
+//! is a whole sentence too, and when no form fits nothing is drawn (a hint is not worth a cut). The rest of the head
 //! only draws what is decided here.
 //!
 //! The decisions are arithmetic on widths that the caller measures (`width`), so that the rule is tested with a width of its own making;

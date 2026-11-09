@@ -269,8 +269,8 @@ impl Remark {
 enum FootInk {
     /// The card asks for the person (`Face::asks`): the amber the whole app has for "needs you", as the dots of the tabs have it.
     Asks,
-    /// The card of a run that stopped with an error, on the Board: the red that the chip of a failed agent and the pill of a failed run in
-    /// the Timeline have, moved as little as the words need to be read.
+    /// The card of a run that stopped with an error, on the Board: the red that the chip of a failed agent has, moved as little as the
+    /// words need to be read.
     Failed,
     /// Any other card: its words say it, and no colour does.
     Quiet,
@@ -710,23 +710,6 @@ impl Workspace {
         })
     }
 
-    /// The line of the task that the agent of `pane` is at, in the words that the card of the Board tells it with (`Needs you: <the
-    /// question>`, `Failed: <what failed>`, what it does, what it said last), made the way the card makes them: a lane of the Timeline
-    /// says this for the one agent. None when it has said nothing that is its own.
-    pub(super) fn pane_told(&self, pane: PaneId, agents: &[rail::Agent], overview: &Overview, cx: &gpui_kit::App) -> Option<String> {
-        let ix = self.tabs.iter().position(|tab| self.float.holds(tab, pane))?;
-        let look = rail::look_by_queue(self.card_agent(pane, agents)?.look, self.queue_view.get(&pane));
-        // The tray its look puts a card in (what asks or failed, what works, the rest): it only decides which of the words come first.
-        let column = match look {
-            rail::Look::Waiting | rail::Look::Error => Column::NeedsInput,
-            rail::Look::Working => Column::Working,
-            rail::Look::Done | rail::Look::Idle => Column::IdleDone,
-        };
-        let stands = matches!(look, rail::Look::Waiting | rail::Look::Error | rail::Look::Working);
-        let stand = Stand { disc: None, chip: None, look: stands.then_some(look), pane: Some(pane), asks: look == rail::Look::Waiting, ended: false };
-        self.board_glance(ix, column, &stand, agents, overview, cx).told
-    }
-
     /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, except for the head of
     /// a family, which counts the tabs it began where the others say how long they have been so.
     fn card_foot(&self, ix: usize, column: Column, kin: &Kin, stand: &Stand, agents: &[rail::Agent]) -> String {
@@ -760,12 +743,11 @@ impl Workspace {
     }
 
     /// What the foot of the card of the tab at `ix` is set in, in words for a script (`describe`): `asks` and the colour that is drawn for
-    /// a card that asks for the person, `failed` and its red for a card of the Board whose run stopped (`board`: a lane of the Timeline has
-    /// the quiet words for it), `quiet` and its colour for any other, as they come out on the card (the dim text is a text colour with some of
-    /// itself let through, so it is laid on the card's tone first).
-    pub(in crate::workspace) fn foot_ink_words(&self, ix: usize, agents: &[rail::Agent], board: bool) -> String {
+    /// a card that asks for the person, `failed` and its red for a card whose run stopped, `quiet` and its colour for any other, as they come
+    /// out on the card (the dim text is a text colour with some of itself let through, so it is laid on the card's tone first).
+    pub(in crate::workspace) fn foot_ink_words(&self, ix: usize, agents: &[rail::Agent]) -> String {
         let stand = self.card_stand(ix, agents);
-        let failed = board && stand.look == Some(rail::Look::Error);
+        let failed = stand.look == Some(rail::Look::Error);
         let ink = FootInk::of_card(stand.asks, failed, self.card_remark(ix, &stand, agents).is_some());
         format!("{} {}", ink.word(), hex_of(over(ink.colour(&self.theme), design::fill(&self.theme, Tone::Raised))))
     }
@@ -1513,7 +1495,7 @@ mod window_tests {
         popover_kit::spots(cx, *handle, "overview-")
     }
 
-    const SWITCH: [&str; 3] = ["overview-board", "overview-grid", "overview-timeline"];
+    const SWITCH: [&str; 2] = ["overview-board", "overview-grid"];
 
     #[gpui_kit::test]
     fn the_names_of_the_columns_stay_where_they_are_while_only_the_cards_scroll(cx: &mut TestAppContext) {
@@ -1561,7 +1543,7 @@ mod window_tests {
         let opened = window_of(cx, 3);
         open(cx, &opened, ViewMode::Board);
         let mut first: Option<Vec<[f32; 4]>> = None;
-        for mode in [ViewMode::Board, ViewMode::Grid, ViewMode::Timeline] {
+        for mode in [ViewMode::Board, ViewMode::Grid] {
             pick(cx, &opened, mode);
             let boxes = drawn(cx, &opened);
             let segments: Vec<[f32; 4]> = SWITCH.iter().map(|name| *boxes.get(*name).unwrap_or_else(|| panic!("{name} in {mode:?}: {:?}", boxes.keys()))).collect();
@@ -1594,7 +1576,7 @@ mod window_tests {
         open(cx, &opened, ViewMode::Board);
         let boxes = drawn(cx, &opened);
         let (first, last) = (boxes[Column::NeedsInput.head_name()], boxes[Column::IdleDone.head_name()]);
-        let (new_task, switch) = (boxes["overview-new-task"], boxes["overview-timeline"]);
+        let (new_task, switch) = (boxes["overview-new-task"], boxes["overview-grid"]);
         assert!(first[0] > 400.0, "the window is wide and the trays are centred in it: {first:?}");
         // What a name marks is inside the padding of the control that has it (14 pt of the button, 12 of a word of the pill, 2 of its
         // track): the controls begin and end at the edges of the first tray and the last, and not at the edges of the window, which are
@@ -1609,13 +1591,8 @@ mod window_tests {
     fn a_view_that_is_picked_begins_at_its_top_whatever_the_view_before_it_was_scrolled_to(cx: &mut TestAppContext) {
         let opened = window_of(cx, 24);
         open(cx, &opened, ViewMode::Board);
-        // Each that has more than a window of cards (the Timeline has a lane for each agent and does not) is left scrolled, and the next one
-        // that is picked begins at its top.
-        for (left, picked) in [
-            (ViewMode::Board, ViewMode::Grid),
-            (ViewMode::Grid, ViewMode::Board),
-            (ViewMode::Board, ViewMode::Timeline),
-        ] {
+        // Each that has more than a window of cards is left scrolled, and the next one that is picked begins at its top.
+        for (left, picked) in [(ViewMode::Board, ViewMode::Grid), (ViewMode::Grid, ViewMode::Board)] {
             drawn(cx, &opened);
             scroll_to(cx, &opened, 300.0);
             drawn(cx, &opened);
@@ -1722,7 +1699,7 @@ mod window_tests {
 #[path = "trays_perf_tests.rs"]
 mod perf_tests;
 
-/// One tab, one name, in the Board and the Timeline, in a window of GPUI's test platform.
+/// One tab, one name, on the Board, in a window of GPUI's test platform.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_names_tests.rs"]
 pub(super) mod names_tests;
@@ -1738,7 +1715,7 @@ mod narrow_tests;
 #[path = "family_trays_tests.rs"]
 mod family_tests;
 
-/// One word for an agent that has finished (S3-6): `Done` and how long ago on the Board's foot, `Done` in the Timeline's lane chip, and
+/// One word for an agent that has finished (S3-6): `Done` and how long ago on the Board's foot, the same `Done` in the Sessions list, and
 /// `Idle` for an agent that has said nothing.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "done_word_tests.rs"]

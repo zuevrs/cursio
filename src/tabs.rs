@@ -545,7 +545,7 @@ pub fn strip_words(tabs: &[Wording]) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// What a card of the Board or a lane of the Timeline calls a tab from the `(title, place)` that `strip_words`
+/// What a card of the Board calls a tab from the `(title, place)` that `strip_words`
 /// gave it: the title, and when two tabs in the same folder share that title, the `· 2` that tells the second one from the first
 /// (a folder name is left to the card's foot, which already names the project when more than one is open).
 pub fn title_for_card((title, place): (String, Option<String>)) -> String {

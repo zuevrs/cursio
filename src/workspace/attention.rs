@@ -713,7 +713,7 @@ impl Workspace {
         true
     }
 
-    /// Brings a pane in front to be answered: what the Answer of a card of the Board and of a lane of the Timeline do. It is `reveal`, and
+    /// Brings a pane in front to be answered: what the Answer of a card of the Board does. It is `reveal`, and
     /// the keyboard goes to the card that asks in the thread, so that Enter or Tab works at once (`hand_keyboard_to_card`). A thread that
     /// is opened any other way keeps the keyboard in its field.
     pub(super) fn reveal_to_answer(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {

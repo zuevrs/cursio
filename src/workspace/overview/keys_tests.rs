@@ -52,7 +52,7 @@ fn tab_in_the_overview_walks_the_choice_of_view_and_goes_round_inside_it(cx: &mu
     let walk = walked(cx, handle, &workspace, "tab", 12);
     assert!(walk.iter().all(|(_, open)| *open), "Tab put the overview away: {walk:?}");
     let names: Vec<&str> = walk.iter().map(|(name, _)| name.as_str()).collect();
-    for button in ["overview-board", "overview-grid", "overview-timeline"] {
+    for button in ["overview-board", "overview-grid"] {
         assert!(names.contains(&button), "Tab never came to {button}: {names:?}");
     }
     assert!(
