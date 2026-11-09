@@ -2,15 +2,19 @@
 //! half way, a size limit or a file that is read only must leave the file as it was: whole, bytes compared, with no piece beside it,
 //! and the line that tells the person says what happened in words. The limit is the child's (`kit::run_child`), so no other test meets it.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 fn path_of(test: &str) -> String {
     format!("chat_tools::disk_failure_tests::{test}")
 }
 
+#[cfg(unix)]
 fn names_in(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
@@ -18,6 +22,7 @@ fn names_in(dir: &std::path::Path) -> Vec<String> {
 }
 
 /// A file of about 75 KB of lines that are each their own, so that a hunk finds its place once.
+#[cfg(unix)]
 fn big_file(changed: &str) -> String {
     let mut text = String::new();
     for line in 0..3_000 {
@@ -29,6 +34,7 @@ fn big_file(changed: &str) -> String {
 }
 
 /// The hunk that takes `after` back to `before`, as the hunk of the turn that wrote `after` says it.
+#[cfg(unix)]
 fn hunk(path: &str, before: &str, after: &str) -> ToolHunk {
     ToolHunk {
         index: 0,

@@ -315,6 +315,7 @@ pub fn process_args(pid: Pid) -> Option<Vec<String>> {
 
 /// How many times the arguments of a process are read when the kernel refuses for a moment.
 #[cfg(any(target_os = "macos", test))]
+#[cfg(unix)]
 const ARGS_TRIES: usize = 3;
 
 /// The kernel answers `EIO` (and now and then `EAGAIN`) to a read of the arguments of a process whose memory it is copying at that moment, as a
@@ -323,6 +324,7 @@ const ARGS_TRIES: usize = 3;
 /// start programs), and the next read is answered. So a read that was refused for that is made again, a few times; any other refusal (`EINVAL`:
 /// the process is gone) is the answer at once.
 #[cfg(any(target_os = "macos", test))]
+#[cfg(unix)]
 fn read_args_again(mut read: impl FnMut() -> Result<Vec<u8>, i32>) -> Option<Vec<String>> {
     for _ in 0..ARGS_TRIES {
         match read() {

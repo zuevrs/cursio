@@ -8,6 +8,7 @@ use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 fn names_in(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
@@ -43,6 +44,7 @@ fn a_script_that_a_size_limit_cuts_leaves_the_one_that_was_there_and_says_so_in_
 }
 
 /// An rc file of the person's, open for appending as `put_in_place` opens it, with the mode that the person gave it.
+#[cfg(unix)]
 fn open_rc(dir: &Path, old: &str) -> (PathBuf, std::fs::File) {
     let rc = dir.join(".zshrc");
     std::fs::write(&rc, old).unwrap();

@@ -4,6 +4,7 @@
 //! What these use is the claim itself, with a real socket in a folder of the test's own; the folder of the server (`run_daemon` shuts it to
 //! 0700 whatever it was) is not tested here for `run_daemon` runs the loops of a server and ends the process by itself.
 
+#[cfg(unix)]
 use super::claim::{Claim, claim_within};
 use super::*;
 #[cfg(unix)]
@@ -12,6 +13,7 @@ use crate::testkit::scratch::Scratch;
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 
 /// The claim at `path`, or none where the place does not let a program listen on a socket (said as `SKIPPED`).
+#[cfg(unix)]
 fn claimed(path: &std::path::Path) -> Option<(UnixListener, Option<std::fs::File>)> {
     match claim_within(path, Duration::from_millis(100)) {
         Ok(Claim::Mine { listener, _turn }) => Some((listener, _turn)),

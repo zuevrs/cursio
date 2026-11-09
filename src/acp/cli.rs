@@ -190,6 +190,7 @@ impl Backlog {
     }
 
     #[cfg(test)]
+    #[cfg(unix)]
     fn queued(&self) -> usize {
         self.queued.load(Ordering::Acquire)
     }
@@ -1609,6 +1610,7 @@ mod tests {
     }
 
     /// A backlog as the window has it, for an agent that says little.
+    #[cfg(unix)]
     fn roomy() -> Arc<Backlog> {
         Arc::new(Backlog::new(MOST_QUEUED))
     }
@@ -1667,6 +1669,7 @@ mod tests {
     }
 
     /// What the engine is told by an agent that was started, as words, until it is gone.
+    #[cfg(unix)]
     fn heard_until_gone(rx: &mpsc::Receiver<Ev>) -> Vec<String> {
         let mut heard = Vec::new();
         while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))) {
@@ -1720,6 +1723,7 @@ mod tests {
     }
 
     /// An event of the engine as a word, for what the tests below look at.
+    #[cfg(unix)]
     fn word_of(ev: &Ev) -> String {
         match ev {
             Ev::Gone(code) => format!("gone: {code:?}"),

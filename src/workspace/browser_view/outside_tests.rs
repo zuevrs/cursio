@@ -3,8 +3,11 @@
 //! virtual authenticator that handled a request, and the `NotAllowedError` is the page's own. So the way to the person's own browser is in the address bar of every
 //! block that shows a page, and it hands over that page and only a page at a web address. The windows are GPUI's test platform; nothing here starts a browser.
 use super::*;
+#[cfg(unix)]
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use crate::workspace::popover_kit as kit;
+#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 #[test]
@@ -87,6 +90,7 @@ fn open_page_viewed(
 }
 
 /// What the window asked of the browser that is a way to a page: the commands that would take the block somewhere.
+#[cfg(unix)]
 fn goings(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
     rx.try_iter().filter(|cmd| matches!(cmd, Cmd::Navigate { .. } | Cmd::Open { .. } | Cmd::NewTab { .. })).collect()
 }
@@ -121,10 +125,12 @@ fn a_page_that_is_not_at_a_web_address_has_no_way_out_to_the_system(cx: &mut Tes
 }
 
 /// The browser says something to the window, as its reader does.
+#[cfg(unix)]
 fn told(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, header: Header) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |ws, cx| ws.browser_event(Event::Header(header), cx))).expect("window open");
 }
 
+#[cfg(unix)]
 fn card_is_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> bool {
     kit::spots(cx, handle, "browser-").contains_key("browser-passkey-card")
 }

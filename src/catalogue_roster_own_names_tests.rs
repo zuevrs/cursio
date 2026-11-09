@@ -12,15 +12,20 @@
 //! The program of an entry is never run to ask for a version (`an_agent_of_the_persons_own_comes_after_the_nine_in_the_same_row_and_its_program_is_never_run`
 //! pins that for an entry of any program; the same is asked here of an entry that runs a card's).
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::config::AgentConfig;
 
 /// How long a stand-in is given to answer: the nine are asked for their versions, as in `catalogue_roster_tests`.
+#[cfg(unix)]
 const STAND_IN_WITHIN: Duration = Duration::from_secs(60);
 
+#[cfg(unix)]
 const THE_NINE: [&str; 9] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh"];
 
 /// A folder of the test's own with a `bin` and a `home` in it.
+#[cfg(unix)]
 fn place(name: &str) -> (PathBuf, PathBuf, PathBuf) {
     let root = std::env::temp_dir().join(format!("cursio-roster-own-names-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -42,17 +47,20 @@ fn marked(dir: &Path, name: &str, marker: &Path) {
     crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\necho ran >> '{}'\n", marker.display()));
 }
 
+#[cfg(unix)]
 fn roster_of(bin: &Path, home: &Path, entries: &[(&str, &str)]) -> Vec<RosterEntry> {
     let agents = entries.iter().map(|(name, command)| AgentConfig { name: name.to_string(), command: command.to_string() }).collect();
     let config = Config { agents, ..Default::default() };
     agent_roster_in(&config, &[bin.to_path_buf()], Some(home), STAND_IN_WITHIN)
 }
 
+#[cfg(unix)]
 fn ids_of(roster: &[RosterEntry]) -> Vec<String> {
     roster.iter().map(|entry| entry.id.to_string()).collect()
 }
 
 /// A row as `(id, name, command)`.
+#[cfg(unix)]
 fn row_of(entry: &RosterEntry) -> (String, String, String) {
     (entry.id.to_string(), entry.name.to_string(), entry.command.to_string())
 }

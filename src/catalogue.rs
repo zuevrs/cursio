@@ -254,12 +254,14 @@ thread_local! {
 /// this on for its own thread: the window's tasks run on it, each start of the helpers that go through `spawn_until` (and `asked::run_list`)
 /// is then refused as if the program were not installed, and counted. A thread that did not ask is not touched.
 #[cfg(all(test, feature = "offscreen"))]
+#[cfg(unix)]
 pub(crate) fn refuse_programs(on: bool) {
     REFUSED.set(on.then_some(0));
 }
 
 /// How many starts this thread has refused since `refuse_programs(true)`.
 #[cfg(all(test, feature = "offscreen"))]
+#[cfg(unix)]
 pub(crate) fn programs_refused() -> usize {
     REFUSED.get().unwrap_or(0)
 }
@@ -1573,6 +1575,7 @@ thread_local! {
 /// A test that wants `known_bad_in` to read a stand-in gives the folders of its own for its thread; with none given, a test starts no program at
 /// all, so no real agent is ever asked for its version.
 #[cfg(test)]
+#[cfg(unix)]
 pub(crate) fn search_in_tests(dirs: Option<Vec<PathBuf>>) {
     SEARCH_IN_TESTS.set(dirs);
 }
@@ -2169,8 +2172,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"Stand-in","version":"1.0"},"authMethods":[{"id":"login","name":"Log in","type":"terminal","args":["--login"]}]}}"#;
 
+    #[cfg(unix)]
     fn launch(program: &Path, args: &[&str]) -> Launch {
         Launch { program: program.to_path_buf(), args: args.iter().map(|word| word.to_string()).collect(), cwd: std::env::temp_dir(), launcher: None }
     }

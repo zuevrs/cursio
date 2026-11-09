@@ -2,6 +2,7 @@
 //! inward, s1): a socket that the relay listens on and that hands what it reads to Codex as it is. Who can reach it, and who is told what a
 //! person typed, are pinned here, each with a real socket in a folder of the test's own and a stand-in for the daemon.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
@@ -12,8 +13,10 @@ use crate::os_socket::Listener as UnixListener;
 
 /// What the daemon was told, as it would read it on the proxy's input.
 #[derive(Clone, Default)]
+#[cfg(unix)]
 struct Told(Arc<Mutex<Vec<u8>>>);
 
+#[cfg(unix)]
 impl Write for Told {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.0.lock().unwrap().extend_from_slice(bytes);
@@ -25,6 +28,7 @@ impl Write for Told {
     }
 }
 
+#[cfg(unix)]
 impl Told {
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
@@ -45,6 +49,7 @@ impl Told {
 
 /// A relay on a steering socket, as `cursio app-server` runs one: a daemon that says nothing and keeps what it is told, and an adapter that
 /// is there until the relay is dropped.
+#[cfg(unix)]
 struct Relay {
     told: Told,
     adapter: Option<UnixStream>,
@@ -52,6 +57,7 @@ struct Relay {
     done: Option<std::thread::JoinHandle<i32>>,
 }
 
+#[cfg(unix)]
 impl Relay {
     /// The relay, once its socket is there; none where the place does not let a program listen on a socket (said as `SKIPPED`, as the
     /// other tests of sockets say it). A relay that has no socket for any other reason fails the test.
@@ -89,6 +95,7 @@ impl Relay {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Relay {
     fn drop(&mut self) {
         drop(self.adapter.take());
@@ -98,6 +105,7 @@ impl Drop for Relay {
     }
 }
 
+#[cfg(unix)]
 fn steer_line(id: u64) -> String {
     json!({"jsonrpc": "2.0", "id": id, "method": "turn/steer", "params": {"input": [{"type": "text", "text": "also read Cargo.toml"}]}})
         .to_string()

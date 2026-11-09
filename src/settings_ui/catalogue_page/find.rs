@@ -82,6 +82,7 @@ fn foot_words(look: &Look) -> String {
 impl SettingsView {
     /// A test's section: this source and this place for the copy, in place of the official address and the data folder.
     #[cfg(all(test, feature = "offscreen"))]
+    #[cfg(unix)]
     pub(in crate::settings_ui) fn find_stand_in(&mut self, source: Source, cache: std::path::PathBuf) {
         self.catalogue.find.source = Some(source);
         self.catalogue.find.cache = Some(cache);

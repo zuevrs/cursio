@@ -51,6 +51,7 @@ pub fn host_name(term_program: Option<&str>, bundle: Option<&str>, in_ssh: bool,
 
 /// The app that holds the terminal this program runs in.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn host_here() -> String {
     let var = |name: &str| std::env::var(name).ok();
     host_name(
@@ -133,12 +134,14 @@ fn proc_in_process(pid: u32) -> Option<Proc> {
 
 #[cfg(any(not(windows), test))]
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(unix)]
 fn proc_in_process(_: u32) -> Option<Proc> {
     None
 }
 
 /// The same through `ps`, which tells pids and names and nothing else (never the command line, never the environment).
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 fn proc_by_ps(pid: u32) -> Option<Proc> {
     let out = crate::os_exec::command(crate::agents::on_path("ps"))
         .args(["-o", "ppid=,tty=,comm=", "-p", &pid.to_string()])
@@ -152,6 +155,7 @@ fn proc_by_ps(pid: u32) -> Option<Proc> {
 /// What the system says of a process: asked of the system itself, which takes microseconds, and of `ps` where it
 /// cannot say.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn proc_of(pid: u32) -> Option<Proc> {
     proc_in_process(pid).or_else(|| proc_by_ps(pid))
 }

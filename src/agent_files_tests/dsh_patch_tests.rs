@@ -6,8 +6,10 @@
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
 use std::path::PathBuf;
 
+#[cfg(unix)]
 use super::states::*;
 #[cfg(unix)]
 use crate::install::Hooked;
@@ -19,6 +21,7 @@ use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Patch {
     NoFolder,
     NoFile,
@@ -49,6 +52,7 @@ enum Patch {
     IsAFolder,
 }
 
+#[cfg(unix)]
 const PATCHES: [Patch; 27] = [
     Patch::NoFolder,
     Patch::NoFile,
@@ -79,6 +83,7 @@ const PATCHES: [Patch; 27] = [
     Patch::IsAFolder,
 ];
 
+#[cfg(unix)]
 impl Patch {
     fn name(self) -> &'static str {
         match self {
@@ -121,6 +126,7 @@ impl Patch {
     }
 }
 
+#[cfg(unix)]
 fn rows() -> String {
     format!(
         "# my dsh patches, key {SECRET}\n\
@@ -134,6 +140,7 @@ fn rows() -> String {
     )
 }
 
+#[cfg(unix)]
 struct Dsh {
     folder: PathBuf,
     patch: PathBuf,
@@ -405,6 +412,7 @@ fn exercise(state: Patch) -> (Broken, String) {
     (broken, outcome)
 }
 
+#[cfg(unix)]
 impl Patch {
     /// The states whose patch file has no block and that install cannot add one to: `status` does not look at whether it could.
     fn status_is_quiet(self) -> bool {
@@ -416,6 +424,7 @@ impl Patch {
     }
 }
 
+#[cfg(unix)]
 fn leftovers(folder: &std::path::Path, real: &std::path::Path) -> Vec<String> {
     let mut names = Vec::new();
     for dir in [Some(folder), real.parent()].into_iter().flatten() {

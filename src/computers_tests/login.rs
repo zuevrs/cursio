@@ -10,19 +10,25 @@ use super::{Stand, computer};
 use crate::remote::TALKING_LOGIN;
 #[cfg(unix)]
 use crate::remote::connect_with;
+#[cfg(unix)]
 use std::io::{Read, Write};
+#[cfg(unix)]
 use crate::os_socket::Stream as UnixStream;
+#[cfg(unix)]
 use std::time::Duration;
 #[cfg(unix)]
 use std::time::Instant;
 
 /// A wait that only a bound can end first: far more than any of them takes, so that a test of the bound cannot be ended by the clock.
+#[cfg(unix)]
 const LONG: Duration = Duration::from_secs(30);
 
 /// What a test of a bound allows it to take to end: the bound ends it at once, and this is room for a machine that is very busy.
+#[cfg(unix)]
 const ENDED_BY_THE_BOUND: Duration = Duration::from_secs(20);
 
 /// A script that prints `lines` lines of `width` bytes each (the newline is one more), then says it is ready and goes on as `cat`.
+#[cfg(unix)]
 fn talks_then_greets(lines: usize, width: usize) -> String {
     format!(
         "i=0; while [ $i -lt {lines} ]; do printf '%{width}s\\n' x; i=$((i+1)); done; printf 'cursio-stdio-ready 1\\n'; exec cat"
@@ -30,6 +36,7 @@ fn talks_then_greets(lines: usize, width: usize) -> String {
 }
 
 /// A script that prints `lines` lines of talk and then neither says anything nor ends, for as long as the test allows.
+#[cfg(unix)]
 fn talks_then_waits(lines: usize) -> String {
     format!("i=0; while [ $i -lt {lines} ]; do printf 'Last login: Tue Oct 28 22:14:03 on ttys001\\n'; i=$((i+1)); done; exec sleep 20")
 }
@@ -43,6 +50,7 @@ fn connect(name: &str, script: &str, wait: Duration) -> std::io::Result<UnixStre
 }
 
 /// Whether what is said through the connection comes back as it was said: the far end is `cat` after its greeting.
+#[cfg(unix)]
 fn talks_through(mut socket: UnixStream) {
     socket.set_read_timeout(Some(LONG)).unwrap();
     socket.write_all(b"ping").unwrap();

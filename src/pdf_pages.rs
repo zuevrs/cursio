@@ -598,6 +598,7 @@ pub(crate) mod samples {
     /// `hashlib.md5` and a few lines of RC4, after algorithms 3.2 to 3.4 of the PDF 1.7 specification) for the user password `secret` and the owner
     /// password `owner`, with the identifier of 16 bytes of 0x11 and `/P -4`. The empty password, which is all that the viewer ever tries, does not
     /// open it, so CoreGraphics says the file is locked, as it does for a file that Acrobat wrote. The page's content is not encrypted: nobody reads it.
+    #[cfg(unix)]
     pub fn locked() -> Vec<u8> {
         let owner = "92fe0f4454ad4c9644693f33c07cb54f587dce1e2682fe9ecea6107a1ef630dd";
         let user = "fc2fe2dee9c946193517878449d869e9e797a1e1fc4c6b300460de286c03b489";

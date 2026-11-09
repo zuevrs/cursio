@@ -8,7 +8,9 @@
 //! had asked or the thread's answer, and that is the machine's load. Here the order is made: the stand-in of the agent takes a while to
 //! answer, so that the window has long parked on the card when the answer would come.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 /// A program for `agent` that notes in `ran` that it was run and then takes its time to say its version: what a card that asks the

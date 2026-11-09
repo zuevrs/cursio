@@ -122,6 +122,7 @@ fn curl(dir: &Path, body: &str, exit: i32) -> PathBuf {
     stage::executable(&dir.join("curl"), format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{here}/calls'\ncat '{here}/body'\nexit {exit}\n"))
 }
 
+#[cfg(unix)]
 fn world(name: &str) -> PathBuf {
     let dir = crate::testkit::scratch::fresh(&format!("update-feed-{name}"));
     assert!(!dir.to_string_lossy().contains('\''));

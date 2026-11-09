@@ -1833,6 +1833,7 @@ pub(super) fn forget_pane_hud(key: &rail::Key) {
 /// The panes that the cards of the panes keep something for (`PANE_HUD`), by what they keep: the walk of the window's model looks that
 /// none that it ever had is gone from the window and still here.
 #[cfg(test)]
+#[cfg(unix)]
 pub(super) fn hud_panes_kept() -> Vec<(&'static str, Vec<PaneId>)> {
     PANE_HUD.with(|hud| {
         let hud = hud.borrow();

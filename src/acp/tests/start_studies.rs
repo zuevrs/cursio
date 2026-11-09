@@ -220,6 +220,7 @@ fn a_thread_that_cannot_run_its_agent_leaves_frames_and_the_technical_line_on_it
 
 /// The times that `start_agent_mode` takes to start a stand-in program that waits for input, one at a time, sorted. Each is ended before the
 /// next is started, with a pause between, so that the starts are not a burst.
+#[cfg(unix)]
 fn start_times(times: usize) -> Vec<Duration> {
     let command = vec!["/bin/cat".to_string()];
     let (tx, rx) = mpsc::channel::<Ev>();

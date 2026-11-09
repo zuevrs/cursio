@@ -6,9 +6,12 @@
 
 use super::key_run::Here;
 use crate::keymap::listen;
+#[cfg(unix)]
 use crate::testkit::stage;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
-use crate::workspace::popover_kit::{click, drawn, spots, window};
+use crate::workspace::popover_kit::{click, window};
+#[cfg(unix)]
+use crate::workspace::popover_kit::{drawn, spots};
 use crate::workspace::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -33,6 +36,7 @@ fn fails(dir: &Path) -> PathBuf {
 }
 
 /// The lines that `thing` wrote down: how many times it ran.
+#[cfg(unix)]
 fn ran(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join("seen")).map(|text| text.lines().map(str::to_string).collect()).unwrap_or_default()
 }
@@ -76,6 +80,7 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, at: usize) {
     settle(cx, handle);
 }
 
+#[cfg(unix)]
 fn report(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
     cx.read(|cx| workspace.read(cx).key_run_report())
 }
@@ -84,11 +89,13 @@ fn notice(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<Stri
     workspace.read_with(cx, |ws, _| ws.notice_text_for_test())
 }
 
+#[cfg(unix)]
 fn allowed(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<String> {
     cx.read(|cx| workspace.read(cx).state(cx).key_runs_allowed)
 }
 
 /// The text of a file with one entry that runs `program` (and `more` words of its own: `in`, `cwd`, `name`).
+#[cfg(unix)]
 fn entry(program: &Path, more: &str) -> String {
     format!("[[key_run]]\nkeys = [\"cmd-shift-u\"]\nrun = '{}'\n{more}", program.display())
 }

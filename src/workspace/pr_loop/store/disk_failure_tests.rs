@@ -2,12 +2,16 @@
 //! the disk (`io_words::why` reads the kind of the error, so the error must come back as the system gave it), and the file that is there
 //! stays as it was.
 
+#[cfg(unix)]
 use super::super::Which;
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 fn on() -> Record {
     let mut record = Record::default();
     record.turn(Which::Fix, true);

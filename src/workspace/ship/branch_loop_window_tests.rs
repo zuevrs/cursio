@@ -8,22 +8,30 @@
 //! Every test has the stand-in `gh` of this folder in place, and it says the same of the pull request as the test told the window: the panel
 //! asks GitHub again when it opens, and the loop reads the pull request's reviewers when a switch is on. What is read is never the real `gh`.
 
+#[cfg(unix)]
 use super::*;
-use crate::workspace::card::branch_view::{self, LOOP_ROW};
+#[cfg(unix)]
+use crate::workspace::card::branch_view;
+#[cfg(unix)]
+use crate::workspace::card::branch_view::LOOP_ROW;
+#[cfg(unix)]
 use crate::workspace::pr_loop::Switches;
 
 /// A pull request number of this test's own: what the loop keeps is in a folder that every test of the process shares, by the address of the
 /// pull request, so that no two tests meet in one entry.
+#[cfg(unix)]
 fn number(test: u64) -> u64 {
     9_200_000 + (u64::from(std::process::id()) % 10_000) * 10 + test
 }
 
 /// What the stand-in says to every look at the pull request of this test: every check passed, in the state `state` (`OPEN`, `MERGED`).
+#[cfg(unix)]
 fn says(gh: &StandIn, test: u64, state: &str) {
     gh.view(&view_of(number(test), "feature", "MERGEABLE", &passed()).replace("\"state\":\"OPEN\"", &format!("\"state\":\"{state}\"")));
 }
 
 /// What `describe` says of the loops of the window: a line for each folder whose pull request was looked at.
+#[cfg(unix)]
 fn loop_lines(cx: &mut TestAppContext, scene: &Scene) -> String {
     let mut said = String::new();
     cx.update(|cx| scene.workspace.read(cx).loop_describe(&mut said));
@@ -31,12 +39,14 @@ fn loop_lines(cx: &mut TestAppContext, scene: &Scene) -> String {
 }
 
 /// The switches of the loop of the Thread's folder, as the person left them.
+#[cfg(unix)]
 fn switches_of(cx: &mut TestAppContext, scene: &Scene) -> Switches {
     let root = folder_of(cx, scene);
     cx.update(|cx| scene.workspace.read(cx).loop_view_of(&root)).expect("the folder has a loop").switches
 }
 
 /// The plan of the Branch view of the Thread's folder.
+#[cfg(unix)]
 fn plan_of(cx: &mut TestAppContext, scene: &Scene) -> branch_view::Plan {
     let root = folder_of(cx, scene);
     cx.update(|cx| scene.workspace.read(cx).branch_plan_of(&root, cx)).expect("a plan")
@@ -44,6 +54,7 @@ fn plan_of(cx: &mut TestAppContext, scene: &Scene) -> branch_view::Plan {
 
 /// A window of `window` points with the Branch view open (in the panel where it has room, else as the popover) for the pull request of this
 /// test, in the state the stand-in says, and the boxes that are drawn under `branch-`.
+#[cfg(unix)]
 fn open_view(cx: &mut TestAppContext, window: (f32, f32), repo: &Path, test: u64, state: PrState) -> (Scene, BTreeMap<String, [f32; 4]>) {
     let scene = scene(cx, window, repo, &[PANE], false);
     until(cx, &scene, "the folder of the Thread was never found", |ws| ws.branch_folder_of(PANE).is_some());
@@ -228,6 +239,7 @@ fn the_loop_asks_the_panels_own_poll_to_look_again_for_it_is_the_panel_that_asks
 }
 
 /// Where the keyboard is: the name of the stop of the Tab key that has it (none for the Thread's field), and whether anything has it at all.
+#[cfg(unix)]
 fn keyboard_of(cx: &mut TestAppContext, scene: &Scene) -> (Option<String>, bool) {
     cx.update_window(scene.handle, |_, window, cx| (crate::controls::stop_here(window), window.focused(cx).is_some())).expect("the window is open")
 }

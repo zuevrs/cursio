@@ -5,19 +5,24 @@
 //! else is tried; that the branch and the worktree are left alone; and that the card follows what GitHub says after the merge.
 
 use super::*;
+#[cfg(unix)]
 use crate::gitops::{Checks, Mergeable, Pr, PrState};
 use crate::workspace::door_tests::quiet_workspace;
+#[cfg(unix)]
 use crate::workspace::overview::Act;
 use crate::workspace::popover_kit::window;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use std::cell::RefCell;
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::process::Command;
 use std::rc::Rc;
 
 // ---- a stand-in gh -------------------------------------------------------------------------------------------------------------------
 
 /// What `gh pr view --json statusCheckRollup` prints for a check run.
+#[cfg(unix)]
 fn run_of(name: &str, status: &str, conclusion: &str) -> String {
     format!(
         r#"{{"__typename":"CheckRun","completedAt":"2026-10-21T08:03:00Z","conclusion":"{conclusion}","detailsUrl":"https://github.com/o/r/actions/runs/1/job/{name}","name":"{name}","startedAt":"2026-10-21T08:00:00Z","status":"{status}","workflowName":"CI"}}"#
@@ -25,6 +30,7 @@ fn run_of(name: &str, status: &str, conclusion: &str) -> String {
 }
 
 /// What `gh pr view` prints for pull request `number` of the branch `cursio/fix-parser`.
+#[cfg(unix)]
 fn view_of(number: u64, state: &str, mergeable: &str, checks: &[String]) -> String {
     format!(
         r#"{{"baseRefName":"main","headRefName":"cursio/fix-parser","isDraft":false,"mergeable":"{mergeable}","number":{number},"reviewDecision":"","state":"{state}","statusCheckRollup":[{}],"title":"Keep going after a parse error","url":"https://github.com/o/r/pull/{number}"}}"#,
@@ -33,16 +39,19 @@ fn view_of(number: u64, state: &str, mergeable: &str, checks: &[String]) -> Stri
 }
 
 /// Open, three checks passed, merges cleanly: the pull request that nothing holds back.
+#[cfg(unix)]
 pub(super) fn ready_view(number: u64) -> String {
     view_of(number, "OPEN", "MERGEABLE", &["build", "test", "clippy"].map(|name| run_of(name, "COMPLETED", "SUCCESS")))
 }
 
 /// The same once it is merged.
+#[cfg(unix)]
 pub(super) fn merged_view(number: u64) -> String {
     view_of(number, "MERGED", "UNKNOWN", &["build", "test", "clippy"].map(|name| run_of(name, "COMPLETED", "SUCCESS")))
 }
 
 /// The same, with a check that fails.
+#[cfg(unix)]
 fn failing_view(number: u64) -> String {
     view_of(number, "OPEN", "MERGEABLE", &[run_of("build", "COMPLETED", "SUCCESS"), run_of("clippy", "COMPLETED", "FAILURE")])
 }
@@ -50,10 +59,12 @@ fn failing_view(number: u64) -> String {
 /// A `gh` of the test's own, in a folder of its own: `pr view` prints what the file `view` has (and, once a merge went through, what
 /// `view-after` has, when there is one), `pr merge` says what `merge-err` has and ends as `merge-code` says, and anything else is refused.
 /// Every call is kept, a call to a line.
+#[cfg(unix)]
 pub(super) struct StandIn {
     dir: PathBuf,
 }
 
+#[cfg(unix)]
 impl StandIn {
     #[cfg(unix)]
     pub(super) fn new(name: &str) -> StandIn {
@@ -101,6 +112,7 @@ impl StandIn {
     }
 }
 
+#[cfg(unix)]
 impl Drop for StandIn {
     fn drop(&mut self) {
         gitops::forget_gh_in_tests();
@@ -115,6 +127,7 @@ pub(super) struct Opened {
     pub(super) handle: AnyWindowHandle,
     pub(super) workspace: Entity<Workspace>,
     /// What the window told the person in a line at the foot (`WorkspaceEvent::Tell`).
+    #[cfg(unix)]
     told: Rc<RefCell<Vec<String>>>,
 }
 
@@ -139,11 +152,12 @@ fn opened_with(cx: &mut TestAppContext, tweak: impl FnOnce(&mut Workspace) + 'st
         })
         .detach();
     });
-    Opened { _guard: guard, handle, workspace, told }
+    Opened { _guard: guard, handle, workspace, #[cfg(unix)] told }
 }
 
 /// Puts the sheet in the window as it is when it has looked (or not) at the task in `root`. A test has ONE window: a second one opened while
 /// the first is alive waits for the window lock that the first holds, for ever, so a test that wants several sheets calls this again.
+#[cfg(unix)]
 fn show(cx: &mut TestAppContext, window: &Opened, root: &Path, facts: Option<Result<MergeFacts, String>>) {
     let here = worktree::Here { root: root.to_path_buf(), name: "fix-parser".to_string(), branch: Some("cursio/fix-parser".to_string()) };
     window
@@ -159,12 +173,14 @@ fn show(cx: &mut TestAppContext, window: &Opened, root: &Path, facts: Option<Res
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 pub(super) fn open_sheet(cx: &mut TestAppContext, root: &Path, facts: Option<Result<MergeFacts, String>>) -> Opened {
     let window = opened(cx);
     show(cx, &window, root, facts);
     window
 }
 
+#[cfg(unix)]
 pub(super) fn pr_of(number: u64) -> Pr {
     let checks = ["build", "test", "clippy"].map(|name| gitops::Check { name: name.to_string(), state: gitops::CheckState::Passed, workflow: None, url: None });
     Pr {
@@ -182,14 +198,17 @@ pub(super) fn pr_of(number: u64) -> Pr {
     }
 }
 
+#[cfg(unix)]
 fn state(changed: usize, alone: usize, ahead: usize) -> worktree::State {
     worktree::State { branch: Some("cursio/fix-parser".to_string()), base: "main".to_string(), changed, ahead, alone, merged: false, ..Default::default() }
 }
 
+#[cfg(unix)]
 pub(super) fn looked(pr: Option<Pr>) -> Option<Result<MergeFacts, String>> {
     Some(Ok(MergeFacts { pr, state: state(0, 0, 3) }))
 }
 
+#[cfg(unix)]
 fn key(cx: &mut TestAppContext, window: &Opened, name: &str) {
     let event = gpui_kit::KeyDownEvent { keystroke: gpui_kit::Keystroke::parse(name).expect("a key"), is_held: false, prefer_character_input: false };
     window.handle.update(cx, |_, window_, cx| window.workspace.update(cx, |ws, cx| ws.task_key(&event, window_, cx))).expect("the window is open");
@@ -197,12 +216,14 @@ fn key(cx: &mut TestAppContext, window: &Opened, name: &str) {
 }
 
 /// The sheet's `Merge into main` as the click on it does it.
+#[cfg(unix)]
 pub(super) fn confirm(cx: &mut TestAppContext, window: &Opened) {
     window.handle.update(cx, |_, window_, cx| window.workspace.update(cx, |ws, cx| ws.merge_now(window_, cx))).expect("the window is open");
     cx.run_until_parked();
 }
 
 /// What a click beside the sheet, and Cancel, do.
+#[cfg(unix)]
 fn close(cx: &mut TestAppContext, window: &Opened) {
     window.handle.update(cx, |_, window_, cx| window.workspace.update(cx, |ws, cx| ws.close_task(window_, cx))).expect("the window is open");
     cx.run_until_parked();
@@ -212,15 +233,18 @@ fn report(cx: &mut TestAppContext, window: &Opened) -> String {
     cx.update(|cx| window.workspace.read(cx).task_report(cx))
 }
 
+#[cfg(unix)]
 fn is_open(cx: &mut TestAppContext, window: &Opened) -> bool {
     cx.update(|cx| matches!(window.workspace.read(cx).task, Some(Dialog::Merge(_))))
 }
 
+#[cfg(unix)]
 fn merged_pull(cx: &mut TestAppContext, window: &Opened, root: &Path) -> Option<u64> {
     cx.update(|cx| window.workspace.read(cx).board_merged_pull(root, Some("cursio/fix-parser")))
 }
 
 /// A folder for the sheet that the merge is asked from: `gh` is run in it, and nothing else is.
+#[cfg(unix)]
 pub(super) fn folder(name: &str) -> PathBuf {
     let dir = crate::testkit::scratch::fresh(&format!("merge-folder-{name}"));
     let dir = crate::os_fs::canonical(&dir).unwrap_or(dir);
@@ -229,6 +253,7 @@ pub(super) fn folder(name: &str) -> PathBuf {
 }
 
 /// Runs git for a test's own setup, as nobody in particular and with no hooks of whoever runs the tests.
+#[cfg(unix)]
 fn git(dir: &Path, args: &[&str]) -> String {
     let said = Command::new("git")
         .current_dir(dir)
@@ -243,6 +268,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 /// A project on `main` with a bare origin, and a task of Cursio's in it: a linked worktree on the branch `cursio/fix-parser` with three
 /// commits that were pushed (that is how `worktree::made_in` knows a task, and how git counts what is not in the pull request).
 /// Gives the folder everything is in, the project and the task.
+#[cfg(unix)]
 fn project_with_task(name: &str) -> (PathBuf, PathBuf, PathBuf) {
     let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-project-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
@@ -333,11 +359,13 @@ fn the_sheet_merges_the_pull_request_it_shows_once_as_one_squash_and_the_card_fo
 }
 
 /// When the poll of the Changes panel would next ask GitHub about its pull request, as the panel's watcher says it.
+#[cfg(unix)]
 fn next_look_of_the_panel(cx: &mut TestAppContext, window: &Opened) -> std::time::Duration {
     cx.update(|cx| window.workspace.read(cx).files.card.ship.prs.watcher.next_in(std::time::Instant::now())).expect("the window is shown")
 }
 
 /// The panel read the pull request a moment ago, with its checks done: its next look is the quiet one (`gitops::watcher::QUIET`, two minutes).
+#[cfg(unix)]
 fn the_panel_has_read(cx: &mut TestAppContext, window: &Opened, pr: Pr) {
     window
         .handle
@@ -384,6 +412,7 @@ fn a_merge_that_github_refused_leaves_the_poll_of_the_changes_panel_as_it_was(cx
 }
 
 /// What the Changes panel says of the pull request of its folder: the state of the one it last heard of.
+#[cfg(unix)]
 pub(super) fn panel_says(cx: &mut TestAppContext, window: &Opened) -> Option<PrState> {
     cx.update(|cx| window.workspace.read(cx).files.card.ship.pr().map(|pr| pr.state))
 }
@@ -679,10 +708,13 @@ fn after_the_sheet_merged_it_the_question_of_archiving_that_task_knows_and_is_ca
 // ---- the commit the sheet showed (b857) -----------------------------------------------------------------------------------------------
 
 /// The commit that the sheet looked at, and the name of one that a push made after it.
+#[cfg(unix)]
 const SHOWN: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+#[cfg(unix)]
 const PUSHED: &str = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
 
 /// What `ready_view` prints, with the commit that the branch is at (`headRefOid`) in it.
+#[cfg(unix)]
 fn ready_view_at(number: u64, oid: &str) -> String {
     ready_view(number).replacen("\"headRefName\"", &format!("\"headRefOid\":\"{oid}\",\"headRefName\""), 1)
 }

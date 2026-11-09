@@ -29,6 +29,7 @@ fn bin_with(tag: &str, programs: &[&str]) -> Vec<PathBuf> {
     vec![dir]
 }
 
+#[cfg(unix)]
 fn tidy(dirs: &[PathBuf]) {
     for dir in dirs {
         let _ = std::fs::remove_dir_all(dir);

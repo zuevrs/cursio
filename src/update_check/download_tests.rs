@@ -3,7 +3,9 @@
 //! machine's own `shasum`; no test starts the real `curl`, reaches a network or reads the environment. The file is the three bytes `abc`, whose SHA-256 is a
 //! number that everybody knows, so no sum in here is made by the code under test.
 
-use super::download::{self, Failure, MOST_BYTES, Outcome, Tools, allowed, dmg_name, fetch, file_url, read_sum, tag_for, updates_dir, whole_file};
+use super::download::{self, Failure, Outcome, allowed, dmg_name, file_url, read_sum, tag_for, updates_dir, whole_file};
+#[cfg(unix)]
+use super::download::{MOST_BYTES, Tools, fetch};
 use super::*;
 #[cfg(unix)]
 use crate::testkit::{slack_for, stage};
@@ -15,6 +17,7 @@ const NAME: &str = "Cursio-9.9.9-arm64.dmg";
 const BODY: &[u8] = b"abc";
 /// The SHA-256 of `abc`.
 const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+#[cfg(unix)]
 const SHASUM: &str = "/usr/bin/shasum";
 const NOW: u64 = 1_800_000_000;
 
@@ -66,12 +69,14 @@ exit 0
 }
 
 /// The world of one test: a folder with the stand-in and what it serves, and the folder of Cursio's data.
+#[cfg(unix)]
 struct Net {
     dir: PathBuf,
     root: PathBuf,
     curl: PathBuf,
 }
 
+#[cfg(unix)]
 impl Net {
     #[cfg(unix)]
     fn new(name: &str) -> Net {
@@ -126,12 +131,14 @@ impl Net {
     }
 }
 
+#[cfg(unix)]
 fn names(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).map(|entries| entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
     names.sort();
     names
 }
 
+#[cfg(unix)]
 fn last_word(run: &[String]) -> &str {
     run.last().map(String::as_str).unwrap_or("")
 }
@@ -527,6 +534,7 @@ fn a_folder_that_takes_no_file_ends_in_the_disk_sentence_and_no_half_file() {
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
 }
 
+#[cfg(unix)]
 fn outcome_words(outcome: &Outcome) -> String {
     match outcome {
         Outcome::Failed(failure) => failure.words(),

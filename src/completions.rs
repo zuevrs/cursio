@@ -1052,6 +1052,7 @@ mod tests {
     }
 
     /// What bash would offer, asked as bash asks: the words typed so far, and which of them is being typed.
+    #[cfg(unix)]
     fn bash_offers(typed: &[&str]) -> Option<Vec<String>> {
         let dir = temp(&format!("bash{}", typed.join("_").replace(['-', '/'], "")));
         let file = dir.join("cursio.bash");

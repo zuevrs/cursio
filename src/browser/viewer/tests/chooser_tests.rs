@@ -3,6 +3,7 @@
 //! a chooser that the browser could not name an input for, and an answer that nobody asked for or that comes twice give nothing. The
 //! browser is a pretend one that answers on a pair of pipes; no real browser and no real agent runs.
 
+#[cfg(unix)]
 use super::*;
 
 /// A browser with one page that opens a file chooser when the left button of the mouse comes up in it, which is how a click of the
@@ -42,17 +43,20 @@ fn page_with_a_chooser(calls: Calls, nodes: Vec<Option<i64>>, mode: &'static str
     cdp
 }
 
+#[cfg(unix)]
 fn mouse(kind: &str) -> Cmd {
     Cmd::InputMouse { kind: kind.into(), x: 20.0, y: 30.0, button: "left".into(), buttons: 1, clicks: 1, modifiers: 0 }
 }
 
 /// A click of the person: the button goes down and comes up.
+#[cfg(unix)]
 fn click(window: &Window) {
     window.link.send(&mouse("pressed")).expect("send press");
     window.link.send(&mouse("released")).expect("send release");
 }
 
 /// Everything the view says to the window until `done` is satisfied by what it has said so far, or for five seconds.
+#[cfg(unix)]
 fn heard_until(window: &Window, done: impl Fn(&[Header]) -> bool) -> Vec<Header> {
     let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
     let mut heard = Vec::new();
@@ -64,14 +68,17 @@ fn heard_until(window: &Window, done: impl Fn(&[Header]) -> bool) -> Vec<Header>
     heard
 }
 
+#[cfg(unix)]
 fn offers(heard: &[Header]) -> Vec<(i64, bool)> {
     heard.iter().filter_map(|header| if let Header::FileChooser { node, multiple } = header { Some((*node, *multiple)) } else { None }).collect()
 }
 
+#[cfg(unix)]
 fn refusals(heard: &[Header]) -> Vec<String> {
     heard.iter().filter_map(|header| if let Header::Said { ok: false, text } = header { Some(text.clone()) } else { None }).collect()
 }
 
+#[cfg(unix)]
 fn scratch(name: &str) -> std::path::PathBuf {
     let folder = std::env::temp_dir().join(format!("cursio-viewer-chooser-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
@@ -79,6 +86,7 @@ fn scratch(name: &str) -> std::path::PathBuf {
     folder
 }
 
+#[cfg(unix)]
 fn put(folder: &std::path::Path, name: &str) -> String {
     let at = folder.join(name);
     std::fs::write(&at, b"words").expect("a file");

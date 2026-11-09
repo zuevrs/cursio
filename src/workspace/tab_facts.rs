@@ -99,6 +99,7 @@ impl FactsState {
 #[cfg(test)]
 impl FactsState {
     /// The panes this keeps something for, by what it keeps: the walk of the window's model looks that none is a pane that is gone.
+    #[cfg(unix)]
     pub(super) fn panes_kept(&self) -> Vec<(&'static str, Vec<PaneId>)> {
         vec![("facts.said", self.said.keys().copied().collect()), ("facts.steps", self.steps.keys().copied().collect())]
     }

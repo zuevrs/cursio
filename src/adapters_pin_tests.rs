@@ -3,12 +3,14 @@
 //! `latest` is a number that no card pins, so a version that is taken from it is seen at once.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
 
 /// A stand-in `npm`: `view` says `latest`, `install --prefix DIR PACKAGE@VERSION` writes the package where a real install does, and every call is
 /// one line of `log`.
+#[cfg(unix)]
 const NPM: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$@" >> "$here/log"
@@ -38,13 +40,16 @@ exit 3
 "#;
 
 /// The newest version on the stand-in's registry: no card pins it.
+#[cfg(unix)]
 const NEWEST: &str = "9.9.9";
 
+#[cfg(unix)]
 struct Machine {
     root: Scratch,
     bin: PathBuf,
 }
 
+#[cfg(unix)]
 impl Machine {
     #[cfg(unix)]
     fn new(name: &str) -> Machine {
@@ -73,6 +78,7 @@ impl Machine {
     }
 }
 
+#[cfg(unix)]
 fn nothing() -> impl FnMut(Duration) {
     |_| {}
 }
@@ -86,6 +92,7 @@ fn pin_of(adapter: &Adapter) -> String {
     adapter.pin.clone().unwrap_or_else(|| panic!("the card of {} pins its adapter", adapter.name))
 }
 
+#[cfg(unix)]
 fn words(line: &str) -> Vec<String> {
     line.split_whitespace().map(str::to_string).collect()
 }

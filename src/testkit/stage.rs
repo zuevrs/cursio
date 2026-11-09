@@ -30,29 +30,38 @@ use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 #[cfg(unix)]
 use std::os::unix::io::AsRawFd;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::sync::atomic::AtomicU64;
 #[cfg(unix)]
 use std::sync::atomic::Ordering;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 /// What a program is given: its owner writes it, everyone runs it.
+#[cfg(unix)]
 pub const PROGRAM: u32 = 0o755;
 
 /// How long the wait for a child that holds the file may go on before the helper stops waiting and returns: the program is then
 /// as it would have been with no wait at all (a run of it may be refused). A child holds it from its `fork` to its `exec`, which
 /// is milliseconds; a child that forks and goes on without an `exec` would hold it for good.
+#[cfg(unix)]
 const LET_GO_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long `first_run` gives a program to end: the first run of a program is held back by the system's look at it, one program
 /// at a time over the whole Mac.
+#[cfg(unix)]
 const FIRST_RUN_WITHIN: Duration = Duration::from_secs(60);
 
 /// Whether a file that something holds open for writing is refused when it is run: Linux does, macOS does not.
+#[cfg(unix)]
 const REFUSES_A_FILE_THAT_IS_BEING_WRITTEN: bool = cfg!(not(target_os = "macos"));
 
 /// So that two stagings in one process never share a name.
+#[cfg(unix)]
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// Writes `text` to `path` as a program that can be run the moment this returns, and returns `path`. Panics when it cannot, as
@@ -76,12 +85,14 @@ pub fn with_mode(path: &Path, text: impl AsRef<[u8]>, mode: u32) -> PathBuf {
 /// says and however it ends. For a program that does nothing when it has nothing to read, so that its first run, which the
 /// system holds back, is not the one that something with a short patience waits for. A program that counts its runs or answers
 /// without being asked is not one to run here.
+#[cfg(unix)]
 pub fn first_run(program: &Path) {
     first_run_with(program, |_| {});
 }
 
 /// `first_run` for a program that must be told to end at once (it is run as a program that does something, a stand-in for ssh that holds its
 /// line open, and a switch of its environment says that this run is only its first): `setup` is given the command before it is started.
+#[cfg(unix)]
 pub fn first_run_with(program: &Path, setup: impl FnOnce(&mut Command)) {
     let mut command = Command::new(program);
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -179,6 +190,7 @@ fn wait_until_unheld(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::*;
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
@@ -187,6 +199,7 @@ mod tests {
     #[cfg(unix)]
     use std::sync::{Arc, Barrier};
 
+    #[cfg(unix)]
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-stage-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -194,6 +207,7 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     fn names(dir: &Path) -> Vec<String> {
         let entries = std::fs::read_dir(dir).unwrap().flatten();
         let mut names: Vec<String> = entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
@@ -206,6 +220,7 @@ mod tests {
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
+    #[cfg(unix)]
     fn no_input(program: &Path) -> Command {
         let mut command = Command::new(program);
         command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

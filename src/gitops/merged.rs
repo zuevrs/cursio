@@ -74,6 +74,7 @@ pub fn merged_of<'a>(list: &'a [Merged], branch: &str) -> Option<&'a Merged> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::super::tests::Place;
     use super::*;
 

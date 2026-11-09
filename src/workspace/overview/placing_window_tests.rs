@@ -6,23 +6,39 @@
 //! flight it makes ends and nothing else moves, and the number on the bar's button follows it while the Board is open and is what the agents say
 //! alone when it is not.
 
+#[cfg(unix)]
 use super::board::{ask_again, reads};
+#[cfg(unix)]
 use super::motion::ARRIVE;
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::workspace::door_tests::quiet_workspace;
+#[cfg(unix)]
 use crate::workspace::popover_kit::window;
+#[cfg(unix)]
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, WindowVisibility};
+#[cfg(unix)]
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+#[cfg(unix)]
+use gpui_kit::WindowVisibility;
+#[cfg(unix)]
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Command;
+#[cfg(unix)]
 use std::time::Duration;
 
 // ---- what the stand-in gh says ---------------------------------------------------------------------------------------------------------------
 
 /// What `gh pr view --json statusCheckRollup` prints for a check run.
+#[cfg(unix)]
 fn run_of(name: &str, status: &str, conclusion: &str) -> String {
     format!(
         r#"{{"__typename":"CheckRun","completedAt":"2026-10-21T08:03:00Z","conclusion":"{conclusion}","detailsUrl":"https://github.com/o/r/actions/runs/1/job/{name}","name":"{name}","startedAt":"2026-10-21T08:00:00Z","status":"{status}","workflowName":"CI"}}"#
@@ -30,6 +46,7 @@ fn run_of(name: &str, status: &str, conclusion: &str) -> String {
 }
 
 /// What `gh pr view` prints for pull request `number`, with its state, whether it is a draft, and its checks.
+#[cfg(unix)]
 fn view_of(number: u64, state: &str, draft: bool, checks: &[String]) -> String {
     format!(
         r#"{{"baseRefName":"main","headRefName":"feature","isDraft":{draft},"mergeable":"MERGEABLE","number":{number},"reviewDecision":"","state":"{state}","statusCheckRollup":[{}],"title":"Rename parse to read","url":"https://github.com/o/r/pull/{number}"}}"#,
@@ -37,10 +54,12 @@ fn view_of(number: u64, state: &str, draft: bool, checks: &[String]) -> String {
     )
 }
 
+#[cfg(unix)]
 fn passed() -> Vec<String> {
     ["build", "test"].map(|name| run_of(name, "COMPLETED", "SUCCESS")).to_vec()
 }
 
+#[cfg(unix)]
 fn failed() -> Vec<String> {
     vec![run_of("build", "COMPLETED", "SUCCESS"), run_of("clippy", "COMPLETED", "FAILURE")]
 }
@@ -48,10 +67,12 @@ fn failed() -> Vec<String> {
 /// A `gh` of the test's own: `pr view` prints what the file `view-FOLDER` has, where FOLDER is the name of the folder it is run in, and says
 /// that there is no pull request where there is none; anything else is refused. Every call is kept, a call to a line, after the folder it was
 /// made in.
+#[cfg(unix)]
 struct StandIn {
     dir: PathBuf,
 }
 
+#[cfg(unix)]
 impl StandIn {
     #[cfg(unix)]
     fn new(base: &Path) -> StandIn {
@@ -96,6 +117,7 @@ impl StandIn {
     }
 }
 
+#[cfg(unix)]
 impl Drop for StandIn {
     fn drop(&mut self) {
         crate::gitops::forget_gh_in_tests();
@@ -105,6 +127,7 @@ impl Drop for StandIn {
 // ---- folders and a window ------------------------------------------------------------------------------------------------------------------
 
 /// Runs git for the test's own setup, as nobody in particular and with no hooks of whoever runs the tests.
+#[cfg(unix)]
 fn git(dir: &Path, args: &[&str]) {
     let said = Command::new("git")
         .current_dir(dir)
@@ -116,6 +139,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// A repository called `name` that is on a branch of the same name, one that is not the default and so can have a pull request.
+#[cfg(unix)]
 fn repo(base: &Path, name: &str) -> PathBuf {
     let dir = base.join(name);
     fs::create_dir_all(&dir).unwrap();
@@ -128,6 +152,7 @@ fn repo(base: &Path, name: &str) -> PathBuf {
 }
 
 /// The window, its stand-in `gh` and the folders it is in. What holds the window is dropped last.
+#[cfg(unix)]
 struct Scene {
     handle: AnyWindowHandle,
     workspace: Entity<Workspace>,
@@ -173,6 +198,7 @@ fn open_scene(cx: &mut TestAppContext, names: &[&str]) -> Scene {
 }
 
 /// A frame is drawn `count` times, each after the work that came back between frames is taken in.
+#[cfg(unix)]
 fn frames(cx: &mut TestAppContext, scene: &Scene, count: usize) {
     for _ in 0..count {
         cx.update_window(scene.handle, |_, window, cx| {
@@ -185,6 +211,7 @@ fn frames(cx: &mut TestAppContext, scene: &Scene, count: usize) {
 }
 
 /// Frames until `done` says so: the Board asks, the answer comes back between two frames, and the card is drawn where it lies.
+#[cfg(unix)]
 fn until(cx: &mut TestAppContext, scene: &Scene, what: &str, done: impl Fn(&mut TestAppContext, &Scene) -> bool) {
     for _ in 0..16 {
         frames(cx, scene, 1);
@@ -195,17 +222,20 @@ fn until(cx: &mut TestAppContext, scene: &Scene, what: &str, done: impl Fn(&mut 
     panic!("{what}");
 }
 
+#[cfg(unix)]
 fn open_board(cx: &mut TestAppContext, scene: &Scene) {
     scene.handle.update(cx, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.open_overview(window, cx))).expect("the window is open");
 }
 
 /// The Board is put away, and the frames are drawn until it is gone.
+#[cfg(unix)]
 fn close(cx: &mut TestAppContext, scene: &Scene) {
     scene.handle.update(cx, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.close_overview(window, cx))).expect("the window is open");
     until(cx, scene, "the Board goes", |cx, scene| cx.update(|cx| scene.workspace.read(cx).overview.is_none()));
 }
 
 /// What `describe` says of each card, by the branch of its folder: column, pill and buttons, as `Needs you | #12 Failing | Open, Fix CI`.
+#[cfg(unix)]
 fn cards(cx: &mut TestAppContext, scene: &Scene) -> BTreeMap<String, String> {
     let text = cx.update(|cx| scene.workspace.read(cx).describe(cx));
     text.lines()
@@ -219,6 +249,7 @@ fn cards(cx: &mut TestAppContext, scene: &Scene) -> BTreeMap<String, String> {
 }
 
 /// What the button of the bar counts, as the bar asks it every frame.
+#[cfg(unix)]
 fn alerts(cx: &mut TestAppContext, scene: &Scene) -> Alerts {
     cx.update(|cx| {
         let ws = scene.workspace.read(cx);
@@ -228,6 +259,7 @@ fn alerts(cx: &mut TestAppContext, scene: &Scene) -> Alerts {
 }
 
 /// The folder that the card of the tab at `ix` tells the git of.
+#[cfg(unix)]
 fn root_of(cx: &mut TestAppContext, scene: &Scene, ix: usize) -> PathBuf {
     cx.update(|cx| scene.workspace.read(cx).card_root(ix).map(Path::to_path_buf)).expect("the tab is in a project")
 }

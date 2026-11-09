@@ -561,6 +561,7 @@ mod tests {
     }
 
     /// A file that was written to three days before `now`: after it was changed, which is when it was last written to.
+    #[cfg(unix)]
     fn aged(path: &Path, now: SystemTime) {
         File::options().write(true).open(path).unwrap().set_modified(now - Duration::from_secs(3 * 86_400)).unwrap();
     }

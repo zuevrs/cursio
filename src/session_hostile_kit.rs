@@ -9,10 +9,14 @@ use alacritty_terminal::term::Config;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use std::io::Read as _;
 use std::sync::atomic::AtomicUsize;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 use crate::testkit::slack_for;
+#[cfg(unix)]
 use crate::testkit::stage;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 /// The computer of every test here, as the config would name it.
 pub(super) fn machine() -> MachineConfig {
@@ -45,14 +49,17 @@ pub(super) fn welcome_bytes(server_id: u64, panes: Vec<PaneInfo>) -> Vec<u8> {
 /// server that has nothing to say does). `$D` is the folder of the stand-in. The `cat` that reads what the window says is no `exec`: the
 /// shell keeps its own end of the line while `cat` waits, and `exec cat >/dev/null` closes it at once, so that the window sees the far end
 /// hang up the moment it has said welcome (a race that the first tests lost now and then, as one that is hurried does).
+#[cfg(unix)]
 pub(super) const READY_THEN_WELCOME: &str = "printf 'cursio-stdio-ready 2\\n'; cat \"$D/welcome.bin\"; cat >/dev/null; exit 0";
 
 /// The number of this try of the stand-in, in `$n` (one for the first, a file in `$D` keeps the count): a stand-in that is not the same on
 /// each try, as a computer that is mended meanwhile is not.
+#[cfg(unix)]
 pub(super) const TRY: &str = "n=$(cat \"$D/n\" 2>/dev/null || echo 0); n=$((n+1)); echo $n > \"$D/n\"";
 
 /// The name of the environment switch that makes a stand-in end at once, before it does anything: the first run of a new program (see
 /// `StandIn::new`), which is made only to have the system look at it.
+#[cfg(unix)]
 const WARM_SWITCH: &str = "CURSIO_STAND_IN_WARM";
 
 /// The number that a script keeps in the file `path` (`TRY`), 0 where the file is not there yet. The script truncates the file and writes the
@@ -87,11 +94,13 @@ pub(super) fn alive(pid: i32) -> bool {
 
 /// A stand-in for ssh: a script in a folder of its own, put there whole (`stage::executable`), and what it reads there (the welcome
 /// of the server it pretends to be).
+#[cfg(unix)]
 pub(super) struct StandIn {
     dir: Scratch,
     program: PathBuf,
 }
 
+#[cfg(unix)]
 impl StandIn {
     /// The script `body`, run as `sh` runs a file, for a server that has the number `server_id` and runs `panes`. It is given the folder as
     /// `$D` and its own process number is written to `$D/pid` first (a test looks that a ghost of it is not left).
@@ -458,6 +467,7 @@ pub(super) fn longest_call(session: &Session, rounds: usize) -> Duration {
 
 /// The same measured five times and the smallest taken: one long call that a loaded machine made (a thread that was not run for a
 /// while) is not a call that hangs, and a call that hangs is long every time.
+#[cfg(unix)]
 pub(super) fn longest_call_least(session: &Session) -> Duration {
     (0..5).map(|_| longest_call(session, 50)).min().unwrap_or_default()
 }

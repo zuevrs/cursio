@@ -1159,6 +1159,7 @@ mod tests {
     }
 
     /// What `open` is given for the menu's `Open` of a file, as `files::open` builds it: a test starts no program, so it reads the arguments.
+    #[cfg(unix)]
     fn menu_open_arguments(path: &Path) -> Vec<String> {
         files::open_arguments(path, files::Open::Default).iter().map(|part| part.to_string_lossy().into_owned()).collect()
     }

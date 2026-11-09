@@ -50,6 +50,7 @@ impl Folders {
 
     /// A card that was told to look and whose read has not ended, for a test.
     #[cfg(all(test, feature = "offscreen"))]
+    #[cfg(unix)]
     pub(super) fn mark_asked_for_test(&mut self) {
         self.asked = true;
     }
@@ -85,6 +86,7 @@ impl Folders {
 
     /// Which stop has the keyboard: the place of a folder, the number of folders for the last row, none when a button or the card has it.
     #[cfg(all(test, feature = "offscreen"))]
+    #[cfg(unix)]
     pub(super) fn keyboard_at(&self, window: &Window) -> Option<usize> {
         self.stops.iter().position(|stop| stop.is_focused(window))
     }
@@ -115,6 +117,7 @@ thread_local! {
 
 /// The folders that the next first-run cards of this test find in the history, until the thread's test ends.
 #[cfg(all(test, feature = "offscreen"))]
+#[cfg(unix)]
 pub(crate) fn stand_in_folders(rows: Vec<Folder>) {
     FOLDER_STAND_INS.with(|stand_ins| *stand_ins.borrow_mut() = Some(rows));
 }

@@ -2922,6 +2922,7 @@ mod tests {
     }
 
     /// The number that a stand-in setup wrote of itself (`echo $$`): the leader of its group, since it has a session of its own.
+    #[cfg(unix)]
     fn leader_said_in(file: &Path) -> i32 {
         for _ in 0..500 * crate::testkit::slack() {
             if let Some(number) = fs::read_to_string(file).ok().and_then(|text| text.trim().parse::<i32>().ok()) {
@@ -2958,9 +2959,11 @@ mod tests {
     /// back at the grace and not before, and the test that bounds it by the grace failed. A person's setup is started by a window that has no signal
     /// ignored, so the test is given what the window has. `perl` puts the default back and takes the place of itself with `sh` (the same process, so the same
     /// number and session, which the setup's own `pre_exec` made it the leader of), as a `pre_exec` of the test's own would if the test could reach the command.
+    #[cfg(unix)]
     const HUP_AS_A_WINDOW_HAS_IT: (&str, &[&str]) = ("/usr/bin/perl", &["-e", "$SIG{HUP} = 'DEFAULT'; exec '/bin/sh', '-c', $ARGV[0]", "--"]);
 
     /// Runs `command` as a setup on a thread of its own with `stop`, and gives the leader's number and what the call answers.
+    #[cfg(unix)]
     fn setup_in_background(
         dir: &Path,
         command: &str,

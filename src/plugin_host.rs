@@ -4828,11 +4828,13 @@ pattern = "*.linear"
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    #[cfg(unix)]
     struct TestBackend {
         enabled: Arc<Mutex<HashSet<String>>>,
         user_configs: Arc<Mutex<BTreeMap<String, PluginUserConfig>>>,
     }
 
+    #[cfg(unix)]
     impl HostBackend for TestBackend {
         fn handle_call(&self, _plugin_id: &str, _call: HostCall) -> Result<Value, (String, String)> {
             Ok(json!({"ok": true}))

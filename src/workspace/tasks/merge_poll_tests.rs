@@ -5,13 +5,21 @@
 //! (`merge_sheet_tests`); the scheduler of GPUI's test platform is stepped by hand (`executor().tick()`) for the one thing that has to be
 //! caught half way: asked of `gh`, and not yet delivered to the window.
 
-use super::merge_sheet_tests::{confirm, folder, looked, merged_view, open_sheet, panel_says, pr_of, ready_view, Opened, StandIn};
+#[cfg(unix)]
+use super::merge_sheet_tests::{pr_of, Opened, StandIn};
+#[cfg(unix)]
+use super::merge_sheet_tests::{confirm, folder, looked, merged_view, open_sheet, panel_says, ready_view};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::gitops::PrState;
+#[cfg(unix)]
 use gpui_kit::TestAppContext;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 /// The Changes panel is open on the folder of the task, and read its pull request (open, its checks done) `ago` ago.
+#[cfg(unix)]
 fn the_panel_is_open_on(cx: &mut TestAppContext, window: &Opened, root: &Path, ago: Duration) {
     let then = Instant::now().checked_sub(ago).expect("the machine has been up for that long");
     window
@@ -30,22 +38,26 @@ fn the_panel_is_open_on(cx: &mut TestAppContext, window: &Opened, root: &Path, a
 }
 
 /// The poll of the panel looks at GitHub, as `card_follow` does when its look is due.
+#[cfg(unix)]
 fn the_panel_looks(cx: &mut TestAppContext, window: &Opened, root: &Path) {
     window.handle.update(cx, |_, _, cx| window.workspace.update(cx, |ws, cx| ws.ship_poll(root, cx))).expect("the window is open");
 }
 
 /// Whether the panel has a look out that has not been delivered to it.
+#[cfg(unix)]
 fn a_look_is_out(cx: &mut TestAppContext, window: &Opened) -> bool {
     cx.update(|cx| window.workspace.read(cx).files.card.ship.prs.reading.is_some())
 }
 
 /// How many times the stand-in `gh` was asked for the pull request.
+#[cfg(unix)]
 fn views(gh: &StandIn) -> usize {
     gh.calls().iter().filter(|call| call.starts_with("pr view")).count()
 }
 
 /// Lets the scheduler run until `gh` has been asked `count` times, and no further: the answer is then on its way to the window and has
 /// not been delivered (the task that asked is woken, and is the next to run).
+#[cfg(unix)]
 fn until_asked(cx: &mut TestAppContext, gh: &StandIn, count: usize) {
     for _ in 0..100 {
         if views(gh) >= count {

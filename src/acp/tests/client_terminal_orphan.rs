@@ -9,24 +9,33 @@
 
 #[cfg(unix)]
 use super::client_terminal::Run;
+#[cfg(unix)]
 use super::*;
-use crate::os_process::{self, Pid};
+#[cfg(unix)]
+use crate::os_process;
+#[cfg(unix)]
+use crate::os_process::Pid;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::process::Child;
 #[cfg(unix)]
 use std::process::{Command, Stdio};
 
 /// Set in the process that the test below starts, and the folder that it works in.
+#[cfg(unix)]
 const KILLED: &str = "CURSIO_TEST_TERMINAL_KILLED";
 /// The whole path of the test that is the program that is killed, as the test binary is asked for it.
+#[cfg(unix)]
 const THE_PROGRAM: &str = "acp::tests::client_terminal_orphan::the_program_that_is_killed";
 
+#[cfg(unix)]
 fn slack() -> Duration {
     crate::testkit::slack_for(Duration::from_secs(10))
 }
 
 /// Waits until `ready` says so, looking every 20 ms; a test that waits for what never comes fails with `what`.
+#[cfg(unix)]
 fn within(what: &str, mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + slack();
     while !ready() {
@@ -36,11 +45,13 @@ fn within(what: &str, mut ready: impl FnMut() -> bool) {
 }
 
 /// The program that is killed and the group of its command, ended whatever happens to the test.
+#[cfg(unix)]
 struct Held {
     program: Child,
     group: Option<Pid>,
 }
 
+#[cfg(unix)]
 impl Drop for Held {
     fn drop(&mut self) {
         let _ = self.program.kill();
@@ -52,6 +63,7 @@ impl Drop for Held {
 }
 
 /// The command: a loop that adds a line to `file` once a second, for as long as it runs.
+#[cfg(unix)]
 fn loop_into(file: &Path) -> String {
     format!("while :; do echo tick >> '{}'; sleep 1; done", file.display())
 }

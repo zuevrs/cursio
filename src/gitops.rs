@@ -2276,6 +2276,7 @@ mod tests {
         PLACES.with(|places| places.borrow().clone())
     }
 
+    #[cfg(unix)]
     pub(super) fn set_places(places: Option<Vec<String>>) {
         PLACES.with(|slot| *slot.borrow_mut() = places);
     }
@@ -2364,6 +2365,7 @@ mod tests {
         }
 
         /// The path that the programs of this test are run with, as a window that was started from the Dock has one: `/usr/bin:/bin`.
+        #[cfg(unix)]
         pub(super) fn path_is(&self, path: &str) {
             ENV.with(|env| {
                 let mut env = env.borrow_mut();
@@ -2434,6 +2436,7 @@ mod tests {
         }
 
         /// What the stand-in `gh` prints, what it complains of, and how it ends, from now on.
+        #[cfg(unix)]
         pub(super) fn gh_says(&self, out: &str, err: &str, code: i32) {
             fs::write(self.dir.join("gh-out"), out).unwrap();
             fs::write(self.dir.join("gh-err"), err).unwrap();
@@ -2441,21 +2444,25 @@ mod tests {
         }
 
         /// The arguments of each time the stand-in was run, since `gh_forget`.
+        #[cfg(unix)]
         pub(super) fn gh_args(&self) -> Vec<Vec<String>> {
             let text = fs::read_to_string(self.dir.join("gh-args")).unwrap_or_default();
             text.split("---\n").filter(|call| !call.is_empty()).map(|call| call.lines().map(str::to_string).collect()).collect()
         }
 
+        #[cfg(unix)]
         pub(super) fn gh_forget(&self) {
             let _ = fs::remove_file(self.dir.join("gh-args"));
         }
 
         /// What was written to the stand-in the last time.
+        #[cfg(unix)]
         pub(super) fn gh_stdin(&self) -> String {
             fs::read_to_string(self.dir.join("gh-stdin")).unwrap_or_default()
         }
 
         /// There is no `gh` at all.
+        #[cfg(unix)]
         pub(super) fn no_gh(&self) {
             GH.with(|gh| *gh.borrow_mut() = Some(None));
         }

@@ -14,13 +14,22 @@ use std::collections::BTreeSet;
 /// output (`\n` inside the text is a line break there).
 struct Shape {
     verb: &'static str,
+    // The words and what is said are read by the sweep that runs the far Cursio, which is for a Unix.
+    #[cfg(unix)]
     words: &'static [&'static str],
     ends: i32,
+    #[cfg(unix)]
     says: &'static str,
 }
 
+#[cfg(unix)]
 const fn shape(verb: &'static str, words: &'static [&'static str], ends: i32, says: &'static str) -> Shape {
     Shape { verb, words, ends, says }
+}
+
+#[cfg(not(unix))]
+const fn shape(verb: &'static str, _words: &'static [&'static str], ends: i32, _says: &'static str) -> Shape {
+    Shape { verb, ends }
 }
 
 /// The shapes. Each verb has a fault of the words typed (2), a fault of the place or the thing named (1), and where the verb has them the
@@ -194,6 +203,7 @@ fn a_command_that_works_panes_is_told_when_the_computer_is_not_one_of_the_config
 }
 
 /// How ssh stands, as a command that works panes meets it: the ssh stand-in's words, and what the person must read in what is said.
+#[cfg(unix)]
 const UNREACHED: &[(&str, &str, &[&str])] = &[
     ("a login that is refused", "echo 'me@devbox.example.com: Permission denied (publickey).' >&2; exit 255", &["Permission denied (publickey)", "ssh-copy-id"]),
     ("an ssh that ends with no word", "exit 255", &["me@devbox.example.com closed the connection without saying why"]),

@@ -4,19 +4,30 @@
 //! `terminal_agent::set_test_words` says what the agent under the pane's shell was started with, because the process table is never read in a test.
 //! No program is started, and what the loop would type is the pane's `written_bytes`, which each test reads.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::wire::{AgentState, PaneStatus};
+#[cfg(unix)]
 use crate::workspace::pr_loop::terminal_agent;
 
+#[cfg(unix)]
 pub(super) const CLAUDE_EMPTY: &str = include_str!("../../vendors/fixtures/draft_claude_empty.txt");
+#[cfg(unix)]
 const CLAUDE_PLACEHOLDER: &str = include_str!("../../vendors/fixtures/draft_claude_placeholder.txt");
+#[cfg(unix)]
 pub(super) const CLAUDE_WORDS: &str = include_str!("../../vendors/fixtures/draft_claude_words.txt");
+#[cfg(unix)]
 const CLAUDE_PASTED: &str = include_str!("../../vendors/fixtures/draft_claude_pasted.txt");
+#[cfg(unix)]
 pub(super) const CLAUDE_PERMISSION: &str = include_str!("../../vendors/fixtures/draft_claude_permission.txt");
+#[cfg(unix)]
 const CODEX_PLACEHOLDER: &str = include_str!("../../vendors/fixtures/draft_codex_placeholder.txt");
+#[cfg(unix)]
 const CODEX_WORDS: &str = include_str!("../../vendors/fixtures/draft_codex_words.txt");
 
 /// A window with `program` in its one pane, started as `words` say (a made-up start line), and `screen` on it.
+#[cfg(unix)]
 pub(super) fn agent_in_its_screen(cx: &mut TestAppContext, repo: &Path, program: &'static str, words: &[&str], screen: &str) -> Scene {
     let scene = seated(cx, repo, Seat::Terminal(Some(program)));
     terminal_agent::set_test_words(PANE, Some(words));
@@ -25,11 +36,13 @@ pub(super) fn agent_in_its_screen(cx: &mut TestAppContext, repo: &Path, program:
 }
 
 /// Claude Code in its own screen, started with nothing else, at its empty box.
+#[cfg(unix)]
 fn claude_at_its_box(cx: &mut TestAppContext, repo: &Path) -> Scene {
     agent_in_its_screen(cx, repo, "claude", &["claude"], CLAUDE_EMPTY)
 }
 
 /// What the pane's screen shows: a picture of it as the server sends one. The picture does not clear what was there, so it is put after a clear.
+#[cfg(unix)]
 pub(super) fn show(cx: &mut TestAppContext, scene: &Scene, screen: &str) {
     let picture = format!("\x1b[2J\x1b[H{}", screen.trim_end().replace('\n', "\r\n"));
     cx.update(|cx| {
@@ -41,32 +54,38 @@ pub(super) fn show(cx: &mut TestAppContext, scene: &Scene, screen: &str) {
 }
 
 /// What the agent's hooks last said of how it is, as the rail reads it (none: they said nothing).
+#[cfg(unix)]
 pub(super) fn hooks_say(cx: &mut TestAppContext, scene: &Scene, state: Option<AgentState>) {
     let said = state.map(|state| PaneStatus { state, message: None, serial: 1, task: None, activity: None, agent: None, subagents: Vec::new(), session: None, doing: None });
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.panes[&PANE].terminal.update(cx, |terminal, _| terminal.status = said)));
 }
 
 /// A key that a person pressed in the pane `ago` ago.
+#[cfg(unix)]
 pub(super) fn key_pressed(cx: &mut TestAppContext, scene: &Scene, ago: Duration) {
     cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).typed_for_test(ago));
 }
 
 /// What the loop would keep as the agent's power at the switch.
+#[cfg(unix)]
 fn power_now(cx: &mut TestAppContext, scene: &Scene) -> Option<Power> {
     cx.update(|cx| scene.workspace.read(cx).loop_power_of(PANE, cx))
 }
 
 /// What the loop reads of the pane now, with the power it kept and when it last sent (none: never).
+#[cfg(unix)]
 fn stands(cx: &mut TestAppContext, scene: &Scene, kept: Option<&Power>, own: Option<Duration>) -> (Agent, Typing) {
     let sent = own.and_then(|ago| Instant::now().checked_sub(ago));
     cx.update(|cx| scene.workspace.read(cx).loop_agent_of(Some(PANE), kept, sent, cx))
 }
 
+#[cfg(unix)]
 pub(super) fn typed(cx: &mut TestAppContext, scene: &Scene) -> Vec<Vec<u8>> {
     cx.update(|cx| scene.workspace.read(cx).panes[&PANE].terminal.read(cx).written_bytes())
 }
 
 /// The loop looks at the folder once more, as the timer or a poll would have it do.
+#[cfg(unix)]
 pub(super) fn looks_again(cx: &mut TestAppContext, scene: &Scene, root: &Path) {
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.loop_look(root, cx)));
     cx.run_until_parked();

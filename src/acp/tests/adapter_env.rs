@@ -13,29 +13,37 @@
 //! one, and the second run looks at what the program it starts sees (as `acp::cli::tests` does for b856). A stand-in program prints its own names, never a
 //! real adapter.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use std::collections::BTreeSet;
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::Stdio;
+#[cfg(unix)]
 use std::sync::Arc;
 #[cfg(unix)]
 use std::time::Instant;
 
+#[cfg(unix)]
 const CHILD: &str = "CURSIO_ADAPTER_ENV_TEST_CHILD";
+#[cfg(unix)]
 const THIS: &str = "acp::tests::adapter_env::the_program_of_a_claude_adapter_gets_the_environment_it_came_with_less_a_sessions_names_and_nothing_of_cursios_choosing";
 
 /// What the adapter reads to decide WHICH Claude Code runs and how it thinks and routes (`acp-agent.js` 0.99.0: 676 and 9017, 8864, 8866, 2002 to 2018).
 /// Each is the person's, and each must reach the adapter as they set it (since fix215 Cursio also gives `CLAUDE_CODE_EXECUTABLE` a value where they set none
 /// and their own `claude` is found: the tests below say when).
+#[cfg(unix)]
 const READ_BY_THE_ADAPTER: [&str; 5] =
     ["CLAUDE_CODE_EXECUTABLE", "MAX_THINKING_TOKENS", "CLAUDE_CODE_THINKING_DISPLAY", "CLAUDE_MODEL_CONFIG", "ANTHROPIC_BASE_URL"];
 
 /// What a shell makes up for itself and prints: not a name that Cursio gave.
+#[cfg(unix)]
 const SHELL_OWN: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 
 /// The names that are taken out on the way: the key of this pane, and what a Claude Code session leaves in the environment of what it starts.
+#[cfg(unix)]
 fn taken_out() -> BTreeSet<&'static str> {
     let mut names: BTreeSet<&'static str> = crate::vendors::VendorId::Claude.spec().outer_session_env.iter().copied().collect();
     names.insert(crate::chat::PANE_VARIABLE);
@@ -101,12 +109,15 @@ fn the_program_of_a_claude_adapter_gets_the_environment_it_came_with_less_a_sess
     assert!(out.status.success() && said.contains("1 passed; 0 failed"), "the second run:\n{said}");
 }
 
+#[cfg(unix)]
 const OWN_CHILD: &str = "CURSIO_ADAPTER_OWN_CLAUDE_TEST_FOLDER";
+#[cfg(unix)]
 const OWN_THIS: &str = "acp::tests::adapter_env::a_claude_adapter_is_started_with_the_persons_own_claude_where_one_is_found_and_they_set_none";
 
 /// What `CLAUDE_CODE_EXECUTABLE` is in the environment of the program that `line` starts, as that program says it: `executable=VALUE`, or `executable=unset`
 /// where the name is not there at all (an empty value is a value). The program is `sh`, which prints it and ends; `line` is the words after it that make it
 /// the adapter of one agent or of another for the card (`vendors::acp_vendor`) and for nothing else. `own` is what the person set in their environment.
+#[cfg(unix)]
 fn executable_the_adapter_sees(line: &[&str], own: &dyn Fn(&str) -> bool) -> String {
     let script = r#"printf 'executable=%s\n' "${CLAUDE_CODE_EXECUTABLE-unset}""#;
     let command: Vec<String> = ["sh", "-c", script].into_iter().chain(line.iter().copied()).map(str::to_string).collect();

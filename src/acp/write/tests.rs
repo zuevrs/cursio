@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::sync::Arc;
 
 fn heard(value: Value) -> Message {

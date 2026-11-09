@@ -6,17 +6,25 @@
 //!
 //! This file is a child of `branch_window_tests` and uses its stand-ins (`scene`, `until`, `spots`, `git`, `temp`) and the helpers of `git_bar_window_tests`.
 
+#[cfg(unix)]
 use super::git_bar_window_tests::{beat, dirty, hear};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::chat::{Event, How};
-use crate::chat_ui::issue_chip::{self, Ref, Standing};
+#[cfg(unix)]
+use crate::chat_ui::issue_chip::{self, Ref};
+#[cfg(unix)]
+use crate::chat_ui::issue_chip::Standing;
 
 /// A `gh` of the test's own: `issue view ADDRESS` and `pr view ADDRESS` print what the file named `issues-N` or `pull-N` has (the word of the
 /// address, and its number), and say that there is no such issue where there is no file; anything else is refused. Every call is kept.
+#[cfg(unix)]
 struct ItemGh {
     dir: PathBuf,
 }
 
+#[cfg(unix)]
 impl ItemGh {
     #[cfg(unix)]
     fn new(name: &str) -> ItemGh {
@@ -54,6 +62,7 @@ impl ItemGh {
     }
 }
 
+#[cfg(unix)]
 impl Drop for ItemGh {
     fn drop(&mut self) {
         gitops::forget_gh_in_tests();
@@ -62,18 +71,21 @@ impl Drop for ItemGh {
 }
 
 /// `dirty`, with a remote that is a GitHub address (nothing of it is ever opened: `gh` is the stand-in and git is not asked to fetch).
+#[cfg(unix)]
 fn on_github(name: &str, remote: &str) -> PathBuf {
     let dir = dirty(name);
     git(&dir, &["remote", "add", "origin", remote]);
     dir
 }
 
+#[cfg(unix)]
 fn said(text: &str) -> Vec<Event> {
     vec![Event::Said { text: text.to_string(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]
 }
 
 /// What the Thread's agent says, heard by the pane, and the Thread told that the pane changed: a pane's program does that when it has said
 /// something (`hears` is for the tests of the Thread's own window and leaves it to the one who is listening).
+#[cfg(unix)]
 fn tell(cx: &mut TestAppContext, scene: &Scene, events: &[Event]) {
     hear(cx, scene, PANE, events);
     cx.update(|cx| {
@@ -84,11 +96,13 @@ fn tell(cx: &mut TestAppContext, scene: &Scene, events: &[Event]) {
 }
 
 /// What the stand-in has been asked to read of an issue or a pull request by its address (the window's own `pr view` of the branch is not that).
+#[cfg(unix)]
 fn item_reads(gh: &ItemGh) -> Vec<String> {
     gh.calls().into_iter().filter(|call| call.starts_with("issue view https://") || call.starts_with("pr view https://")).collect()
 }
 
 /// Where a chip that did not come stopped: the Thread's state, how many rows it has, and the folder the window took for it.
+#[cfg(unix)]
 fn stopped_at(cx: &mut TestAppContext, scene: &Scene) -> String {
     cx.update(|cx| {
         let ws = scene.workspace.read(cx);
@@ -104,9 +118,11 @@ fn stopped_at(cx: &mut TestAppContext, scene: &Scene) -> String {
 }
 
 /// What the Thread told the window of its links (`ChatEvent::IssueRefs`), kept by `listen`.
+#[cfg(unix)]
 type Told = std::rc::Rc<std::cell::RefCell<Vec<Vec<Ref>>>>;
 
 /// Listens to the Thread of `PANE` for the links it tells the window of.
+#[cfg(unix)]
 fn listen(cx: &mut TestAppContext, scene: &Scene) -> (Told, gpui_kit::Subscription) {
     let told = Told::default();
     let kept = told.clone();
@@ -123,6 +139,7 @@ fn listen(cx: &mut TestAppContext, scene: &Scene) -> (Told, gpui_kit::Subscripti
 
 /// Frames until what GitHub said of `each` is kept, and then until its chip is drawn: the two are told apart in the failure, with what the
 /// stand-in was asked and what the Thread told.
+#[cfg(unix)]
 fn chip_comes(cx: &mut TestAppContext, scene: &Scene, each: &Ref, gh: &ItemGh, told: &Told) {
     for _ in 0..200 {
         beat(cx, scene);

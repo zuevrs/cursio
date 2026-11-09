@@ -2,10 +2,15 @@
 //! the other buttons of a mouse do nothing new. A script cannot press a button 4 or 5 of a mouse (the harness has the three), so these
 //! tests are the proof: the handler is called through the window's own input path with the events a mouse makes.
 use super::*;
+#[cfg(unix)]
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use crate::workspace::popover_kit as kit;
+#[cfg(unix)]
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, InputEvent as _, NavigationDirection, TestAppContext};
+use gpui_kit::NavigationDirection;
+#[cfg(unix)]
+use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 
 #[test]
 fn the_two_buttons_ask_what_the_arrows_ask_and_no_other_button_asks_anything() {
@@ -46,6 +51,7 @@ fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHa
 }
 
 /// A press and a release of `button` at this point of the window, as a mouse makes them.
+#[cfg(unix)]
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, button: MouseButton, (x, y): (f32, f32)) {
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
     cx.update_window(handle, |_, window, cx| {
@@ -58,6 +64,7 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, button: MouseButton, 
 }
 
 /// What came out of the receiver since it was last looked at, of the two commands that are about the page's history.
+#[cfg(unix)]
 fn history(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
     rx.try_iter().filter(|cmd| matches!(cmd, Cmd::Back | Cmd::Forward)).collect()
 }

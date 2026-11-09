@@ -12,6 +12,7 @@ use crate::install::change;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
+#[cfg(unix)]
 fn says(done: Result<crate::install::Done, String>) -> Option<String> {
     done.err()
 }

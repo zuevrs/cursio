@@ -2,6 +2,7 @@
 //! gets, so a page that stood at one address for five seconds is read once, and the window is told when the page asks for a key and offers a way to sign
 //! in. The time is given to the check as an argument, so nothing here waits; the browser is a pretend one on a pair of pipes.
 
+#[cfg(unix)]
 use super::*;
 
 /// A browser with one page that says `words` when its text is asked for. Every call it is given is kept.
@@ -19,6 +20,7 @@ fn page_saying(calls: Calls, words: &'static str) -> Arc<Cdp> {
 }
 
 /// The two ends of what a view says: the host's `out` and what a window reads of it.
+#[cfg(unix)]
 fn wire() -> (Arc<Mutex<UnixStream>>, mpsc::Receiver<Message>) {
     let (ours, theirs) = UnixStream::pair().expect("a pair");
     let (tx, messages) = mpsc::channel();
@@ -28,6 +30,7 @@ fn wire() -> (Arc<Mutex<UnixStream>>, mpsc::Receiver<Message>) {
     (Arc::new(Mutex::new(ours)), messages)
 }
 
+#[cfg(unix)]
 fn passkeys(messages: &mpsc::Receiver<Message>, for_how_long: Duration) -> Vec<String> {
     let until = Instant::now() + for_how_long;
     let mut told = Vec::new();

@@ -6,10 +6,13 @@
 //! does, so it is one of the pty tests (it is skipped where a pty cannot be opened; its whole path:
 //! `shellint::pane_env_tests::a_program_typed_into_the_shell_of_a_pane_sees_what_the_persons_zshrc_zprofile_and_zshenv_export`).
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 /// What the pane shows after `line` is typed at its first prompt and the shell is left.
+#[cfg(unix)]
 fn shown_after_typing(shell: &str, home: &Path, line: &str) -> String {
     use std::io::Write as _;
     let base = kit::folder("pane-env-run");

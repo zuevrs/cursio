@@ -5,11 +5,18 @@
 //! is the person's own, in a folder that is the person's alone; the program has a home even when the environment has none; and the temporary
 //! folder, which is anyone's where `TMPDIR` names `/tmp`, is used in the places that were looked at and in no other.
 
-use std::io::{BufRead as _, BufReader, Write as _};
+#[cfg(unix)]
+use std::io::BufRead as _;
+#[cfg(unix)]
+use std::io::{BufReader, Write as _};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_socket::Listener as UnixListener;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::path::Path;
+#[cfg(unix)]
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -20,8 +27,10 @@ use crate::testkit::scratch::Scratch;
 /// A folder of one test's own under `/tmp`, with a name that is short: the path of a socket is cut at about a hundred bytes by the system,
 /// and the temporary folder of a Mac is half of that already (`$TMPDIR` is under `/var/folders`). It is the person's alone, and is taken away
 /// with the test.
+#[cfg(unix)]
 struct Short(PathBuf);
 
+#[cfg(unix)]
 impl Short {
     #[cfg(unix)]
     fn new(tag: &str) -> Short {
@@ -34,6 +43,7 @@ impl Short {
     }
 }
 
+#[cfg(unix)]
 impl std::ops::Deref for Short {
     type Target = Path;
 
@@ -42,6 +52,7 @@ impl std::ops::Deref for Short {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Short {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -54,6 +65,7 @@ fn mode_of(path: &Path) -> u32 {
 }
 
 /// A listener at `socket` that answers one line with `reply` and gives the line it was told (None when nobody came within a moment).
+#[cfg(unix)]
 fn answering_once(socket: &Path, reply: &'static str) -> std::thread::JoinHandle<Option<String>> {
     let listener = UnixListener::bind(socket).expect("a socket can be made in a test's folder");
     listener.set_nonblocking(true).unwrap();
@@ -77,6 +89,7 @@ fn answering_once(socket: &Path, reply: &'static str) -> std::thread::JoinHandle
     })
 }
 
+#[cfg(unix)]
 const LINE: &str = r#"{"jsonrpc":"2.0","id":9,"method":"turn/steer","params":{"input":[{"type":"text","text":"what the person typed"}]}}"#;
 
 /// The side channel of a relay carries what the person types to steer the agent. Its name is the number of a process and a count: anyone

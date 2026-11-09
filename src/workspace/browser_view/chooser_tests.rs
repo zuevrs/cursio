@@ -1,10 +1,15 @@
 //! The system's picker for the file chooser of a page (`t6` of `build97_p3_threads_browser_computers`): it opens only when the browser says that the
 //! person's own press opened the chooser (`Header::FileChooser`), one at a time, and what it brings back, or nothing when it was cancelled, goes to the
 //! browser as `Cmd::SetFiles`. The windows are GPUI's test platform, whose picker the test answers; nothing starts a browser.
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use crate::workspace::popover_kit as kit;
+#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+#[cfg(unix)]
 use std::path::PathBuf;
 
 /// A window with the browser card open on a page: what the window sends to the browser comes out of the receiver.
@@ -34,11 +39,13 @@ fn open_block(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowH
 }
 
 /// The browser says something to the window, as its reader does.
+#[cfg(unix)]
 fn said(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, header: Header) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |ws, cx| ws.browser_event(Event::Header(header), cx))).expect("window open");
 }
 
 /// The answers that the window gave to choosers: the input and the files, as the browser is told them.
+#[cfg(unix)]
 fn answers(rx: &mpsc::Receiver<Cmd>) -> Vec<(i64, Vec<String>)> {
     rx.try_iter()
         .filter_map(|cmd| if let Cmd::SetFiles { node, paths } = cmd { Some((node, paths)) } else { None })

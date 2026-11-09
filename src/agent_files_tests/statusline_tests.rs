@@ -6,12 +6,15 @@
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::path::Path;
 
+#[cfg(unix)]
 use serde_json::{Value, json};
 
+#[cfg(unix)]
 use super::states::*;
 #[cfg(unix)]
 use crate::install::usage_command_at;
@@ -21,10 +24,13 @@ use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
 
 /// A program that counts for Cursio's by its name.
+#[cfg(unix)]
 const PROGRAM: &str = "/opt/cursio/cursio";
+#[cfg(unix)]
 const OWN_COMMAND: &str = "~/bin/mystatus.sh --short";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Line {
     NoFolder,
     NoFile,
@@ -49,6 +55,7 @@ enum Line {
     FiveMegabytes,
 }
 
+#[cfg(unix)]
 const LINES: [Line; 21] = [
     Line::NoFolder,
     Line::NoFile,
@@ -73,6 +80,7 @@ const LINES: [Line; 21] = [
     Line::FiveMegabytes,
 ];
 
+#[cfg(unix)]
 impl Line {
     fn name(self) -> &'static str {
         match self {
@@ -102,6 +110,7 @@ impl Line {
 }
 
 /// The person's settings, with their own status line among the keys, or none.
+#[cfg(unix)]
 fn person(line: Option<Value>) -> Value {
     let claude = &json_kinds()[0];
     let base = claude.person(false);
@@ -117,10 +126,12 @@ fn person(line: Option<Value>) -> Value {
     Value::Object(map)
 }
 
+#[cfg(unix)]
 fn own_line() -> Value {
     json!({ "type": "command", "command": OWN_COMMAND, "padding": 2 })
 }
 
+#[cfg(unix)]
 struct Placed {
     path: PathBuf,
     real: PathBuf,
@@ -350,6 +361,7 @@ fn exercise(state: Line) -> Broken {
     broken
 }
 
+#[cfg(unix)]
 fn leftovers(placed: &Placed) -> Vec<String> {
     let mut names = Vec::new();
     for dir in [placed.path.parent(), placed.real.parent(), placed.aside.parent()].into_iter().flatten() {

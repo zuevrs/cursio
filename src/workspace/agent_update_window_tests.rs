@@ -5,29 +5,50 @@
 //! the test holds, so that the test changes it as an update would; no real agent runs. The ten minutes are GPUI's own clock, moved by hand:
 //! nothing here waits.
 
+#[cfg(unix)]
 use super::door_tests::{quiet_workspace, tab_of};
-use super::popover_kit::{spots, window};
+#[cfg(unix)]
+use super::popover_kit::spots;
+#[cfg(unix)]
+use super::popover_kit::window;
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stage;
-use crate::update_check::agents::{self, AgentLook};
-use crate::update_check::follow::{self, Ending, Stage};
+#[cfg(unix)]
+use crate::update_check::agents::AgentLook;
+#[cfg(unix)]
+use crate::update_check::agents;
+#[cfg(unix)]
+use crate::update_check::follow::{Ending, Stage};
+#[cfg(unix)]
+use crate::update_check::follow;
+#[cfg(unix)]
 use crate::update_check::{self, Record};
+#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 const REPO: &str = "cursio-dev/cursio";
+#[cfg(unix)]
 const INSTALLED: &str = "0.1.0-alpha.1";
 
+#[cfg(unix)]
 pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PathBuf);
 
 /// The row of a newer Claude Code: it runs 2.1.2 and 2.1.9 is out.
+#[cfg(unix)]
 fn record() -> Record {
     let look = AgentLook { key: "claude".to_string(), installed: "2.1.2".to_string(), newest: "2.1.9".to_string() };
     Record { agents_answered: update_check::now(), agents: vec![look], ..Record::default() }
 }
 
 /// What Claude Code stand-in says when it is asked for its version: the file `version` of the test's folder, which an update changes.
+#[cfg(unix)]
 fn says(dir: &std::path::Path, version: &str) {
     std::fs::write(dir.join("version"), format!("{version} (Claude Code)\n")).unwrap();
 }
@@ -65,6 +86,7 @@ pub(super) fn open(cx: &mut TestAppContext, name: &str) -> Scene {
 }
 
 /// `Update` on the row at `at`, as the list's button does it.
+#[cfg(unix)]
 pub(super) fn press(cx: &mut TestAppContext, scene: &Scene, at: usize) {
     let (handle, workspace) = (scene.1, &scene.2);
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.update_press(at, window, cx))).expect("the window is open");
@@ -72,11 +94,13 @@ pub(super) fn press(cx: &mut TestAppContext, scene: &Scene, at: usize) {
 }
 
 /// What the window follows: the card's key, the pane and the stage of each.
+#[cfg(unix)]
 pub(super) fn follows(cx: &mut TestAppContext, scene: &Scene) -> Vec<(&'static str, crate::layout::PaneId, Stage)> {
     scene.2.read_with(cx, |ws, _| ws.update.follows.iter().map(|follow| (follow.key, follow.pane, follow.stage.clone())).collect())
 }
 
 /// The stage of the one follow there is.
+#[cfg(unix)]
 pub(super) fn stage_of(cx: &mut TestAppContext, scene: &Scene) -> Stage {
     let all = follows(cx, scene);
     assert_eq!(all.len(), 1, "{all:?}");
@@ -84,6 +108,7 @@ pub(super) fn stage_of(cx: &mut TestAppContext, scene: &Scene) -> Stage {
 }
 
 /// The tab that `Update` opened: its pane and its terminal.
+#[cfg(unix)]
 pub(super) fn the_tab(cx: &mut TestAppContext, scene: &Scene) -> (crate::layout::PaneId, Entity<Terminal>) {
     let pane = scene.2.read_with(cx, |ws, _| ws.active_pane_of_test()).expect("a tab is open");
     let terminal = scene.2.read_with(cx, |ws, _| ws.terminal_of(pane)).expect("it has its terminal");
@@ -91,6 +116,7 @@ pub(super) fn the_tab(cx: &mut TestAppContext, scene: &Scene) -> (crate::layout:
 }
 
 /// What the server tells of a pane: `process` is what is in front of it now. A name that is not a shell is a program.
+#[cfg(unix)]
 pub(super) fn in_front(cx: &mut TestAppContext, terminal: &Entity<Terminal>, process: &str) {
     terminal.update(cx, |terminal, cx| {
         terminal.process = Some(process.to_string());
@@ -100,6 +126,7 @@ pub(super) fn in_front(cx: &mut TestAppContext, terminal: &Entity<Terminal>, pro
 }
 
 /// The words of the row of Claude Code in the list: its second line, and whether its button is there.
+#[cfg(unix)]
 pub(super) fn row(cx: &mut TestAppContext, scene: &Scene) -> (String, bool) {
     scene.2.read_with(cx, |ws, _| {
         let row = ws.update.rows.iter().find(|row| row.name == "Claude Code").expect("the row of Claude Code");
@@ -107,12 +134,14 @@ pub(super) fn row(cx: &mut TestAppContext, scene: &Scene) -> (String, bool) {
     })
 }
 
+#[cfg(unix)]
 pub(super) fn pass(cx: &mut TestAppContext, time: Duration) {
     cx.executor().advance_clock(time);
     cx.run_until_parked();
 }
 
 /// The version was read again: waits for it, and gives the stage that came of it.
+#[cfg(unix)]
 pub(super) fn settled(cx: &mut TestAppContext, scene: &Scene) -> Stage {
     // A deadline that only ends a hang, stretched on a machine that is busy (testkit/slack.rs), not a count of turns.
     let by = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
@@ -371,6 +400,7 @@ fn the_row_of_an_update_that_ended_is_said_once_in_the_list_and_the_next_opening
 }
 
 /// The line runs and ends with the agent saying the version it said before.
+#[cfg(unix)]
 fn runs_ended_without_a_change(cx: &mut TestAppContext, scene: &Scene, terminal: &Entity<Terminal>) {
     in_front(cx, terminal, "claude");
     in_front(cx, terminal, "zsh");
@@ -399,6 +429,7 @@ fn the_agents_page_asks_for_the_same_update_by_the_cards_key_and_an_agent_with_n
 }
 
 /// The line that the new tab was opened with, as the terminal holds it.
+#[cfg(unix)]
 fn typed_in_the_new_tab(cx: &mut TestAppContext, scene: &Scene) -> String {
     let (_, terminal) = the_tab(cx, scene);
     terminal.read_with(cx, |terminal, _| terminal.initial_command().map(str::to_string)).expect("the tab has its line")
@@ -473,6 +504,7 @@ fn a_window_of_a_computer_has_no_row_of_an_agent_so_no_update_is_followed_there(
 }
 
 /// The height of the row of Claude Code in the open list, after the frames have come.
+#[cfg(unix)]
 fn row_height(cx: &mut TestAppContext, scene: &Scene) -> f32 {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);

@@ -100,6 +100,7 @@ impl Project {
         std::fs::set_permissions(self.path(rel), std::fs::Permissions::from_mode(if on { 0o755 } else { 0o644 })).unwrap();
     }
 
+    #[cfg(unix)]
     fn is_exec(&self, rel: &str) -> bool {
         std::fs::metadata(self.path(rel)).unwrap().permissions().mode() & 0o111 != 0
     }
@@ -119,6 +120,7 @@ impl Project {
         out.split(|byte| *byte == 0).filter(|path| !path.is_empty()).map(|path| String::from_utf8_lossy(path).into_owned()).collect()
     }
 
+    #[cfg(unix)]
     fn mode_of(&self, commit: &str, rel: &str) -> String {
         self.run(&["ls-tree", commit, "--", rel]).split(' ').next().unwrap_or("").to_string()
     }
@@ -133,6 +135,7 @@ impl Project {
     }
 
     /// Another repository, added to this one as a submodule at `sub`.
+    #[cfg(unix)]
     fn add_submodule(&self) {
         let other = self.base.join("other");
         std::fs::create_dir_all(&other).unwrap();
@@ -591,6 +594,7 @@ fn bytes_of(p: &Project, rel: &str) -> Vec<u8> {
     std::fs::read(p.path(rel)).unwrap()
 }
 
+#[cfg(unix)]
 fn mode_on_disk(p: &Project, rel: &str) -> u32 {
     std::fs::metadata(p.path(rel)).unwrap().permissions().mode() & 0o777
 }

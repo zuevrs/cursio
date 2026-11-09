@@ -14,22 +14,28 @@
 use super::*;
 #[cfg(unix)]
 use crate::testkit::{scratch, stage};
+#[cfg(unix)]
 use std::path::Path;
 
 /// The Managers that these helpers stand under: no pane stands for them (the caps read the family that the server holds, and a parent that is not
 /// there only has children), and unusual numbers, since a pane's number is the key of stores that every test of the binary shares.
+#[cfg(unix)]
 const STAYS_MANAGER: u32 = 4700;
+#[cfg(unix)]
 const FAILS_MANAGER: u32 = 4701;
+#[cfg(unix)]
 const RC_MANAGER: u32 = 4702;
 const SEATED_BUSY_MANAGER: u32 = 4703;
 const SEATED_IDLE_MANAGER: u32 = 4704;
 
 /// How long the stand-in shell takes to start, in seconds: a shell is in front and idle of any program for this long, and `fix94`'s grace is
 /// 2.5 s of waiting for the prompt and then `START_GRACE`, so its rule would have said done at about 8 s, four seconds before the line is read.
+#[cfg(unix)]
 const SLOW_START: u64 = 12;
 
 /// How many looks the tests take, 50 ms apart: a count and not a stretch of the clock, so that a process that is not run for seconds (a Mac mini
 /// under its load) does not run it out before the thread that is waited for has had its turn. About 35 seconds when nothing is slow.
+#[cfg(unix)]
 const LOOKS: u32 = 700;
 
 fn orch(max_children: u32) -> config::OrchestrationConfig {
@@ -37,6 +43,7 @@ fn orch(max_children: u32) -> config::OrchestrationConfig {
 }
 
 /// A helper of `manager` that is started with the line `line`, as `cursio agent start` does.
+#[cfg(unix)]
 fn start(name: &str, manager: u32, line: &str) -> Launch {
     Launch { cwd: None, name: Some(name.into()), input: Some(line.into()), parent_pane: Some(manager), idem: None }
 }
@@ -52,6 +59,7 @@ fn judged(server: &Server, manager: u32) -> Result<(), String> {
 }
 
 /// A real interactive shell with no startup files of its own, and the flags that say so: the first of zsh and bash that this computer has.
+#[cfg(unix)]
 fn real_shell() -> Option<&'static str> {
     ["/bin/zsh -f -i", "/bin/bash --norc --noprofile -i"].into_iter().find(|line| line.split(' ').next().is_some_and(|program| Path::new(program).exists()))
 }
@@ -70,6 +78,7 @@ pub(super) fn slow_shell(name: &str, seconds: u64) -> Option<String> {
 }
 
 /// Runs `launch` with panes that this thread starts given `shell` in place of the user's.
+#[cfg(unix)]
 pub(super) fn with_shell<T>(shell: &str, launch: impl FnOnce() -> T) -> T {
     TEST_SHELL.with(|slot| *slot.borrow_mut() = Some(shell.to_string()));
     let out = launch();
@@ -78,6 +87,7 @@ pub(super) fn with_shell<T>(shell: &str, launch: impl FnOnce() -> T) -> T {
 }
 
 /// What `fix94`'s rule says of the pane: its line was typed and the shell was found in front `START_GRACE` or more after it.
+#[cfg(unix)]
 fn the_old_rule_says_done(server: &Server, pane: u32) -> bool {
     let pane = server.pane(pane).expect("the pane");
     let inner = lock(&pane.inner);
@@ -89,6 +99,7 @@ fn the_old_rule_says_done(server: &Server, pane: u32) -> bool {
 
 /// When, in seconds from `began`, each thing was first seen of one pane.
 #[derive(Default, Debug)]
+#[cfg(unix)]
 struct Seen {
     /// Its line was typed.
     typed: Option<f64>,
@@ -102,6 +113,7 @@ struct Seen {
     freed_early: Option<f64>,
 }
 
+#[cfg(unix)]
 impl Seen {
     fn look(&mut self, server: &Server, pane: u32, prints: &str, began: Instant) {
         let now = began.elapsed().as_secs_f64();

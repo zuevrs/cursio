@@ -272,6 +272,7 @@ pub fn can_write_into(dir: &Path, enter: bool) -> bool {
 /// places that tell folders apart want a number to keep in a set, which is `file_identity`), so only the tests do; the first place that
 /// asks takes the `cfg(test)` off.
 #[cfg(test)]
+#[cfg(unix)]
 pub fn same_file(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -290,6 +291,7 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
 /// link, a `..` and a trailing slash. None on Windows, where the standard library has no such number: a place that asks is to go on
 /// with the words of the path alone, as `config::project` does.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn file_identity(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
@@ -846,10 +848,13 @@ mod twins {
     pub trait FileTypeExt {
         fn is_socket(&self) -> bool;
         #[cfg(test)]
+        #[cfg(unix)]
         fn is_fifo(&self) -> bool;
         #[cfg(test)]
+        #[cfg(unix)]
         fn is_block_device(&self) -> bool;
         #[cfg(test)]
+        #[cfg(unix)]
         fn is_char_device(&self) -> bool;
     }
 
@@ -858,14 +863,17 @@ mod twins {
             false
         }
         #[cfg(test)]
+        #[cfg(unix)]
         fn is_fifo(&self) -> bool {
             false
         }
         #[cfg(test)]
+        #[cfg(unix)]
         fn is_block_device(&self) -> bool {
             false
         }
         #[cfg(test)]
+        #[cfg(unix)]
         fn is_char_device(&self) -> bool {
             false
         }
@@ -877,6 +885,7 @@ mod twins {
     pub trait FileExt {
         fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize>;
         #[cfg(test)]
+        #[cfg(unix)]
         fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize>;
     }
 
@@ -885,6 +894,7 @@ mod twins {
             std::os::windows::fs::FileExt::seek_read(self, buf, offset)
         }
         #[cfg(test)]
+        #[cfg(unix)]
         fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
             std::os::windows::fs::FileExt::seek_write(self, buf, offset)
         }

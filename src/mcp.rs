@@ -4776,6 +4776,7 @@ mod tests {
 
     // ---- running commands ----
 
+    #[cfg(unix)]
     fn shell(script: &str) -> Call {
         Call {
             argv: words(&["-c", script]),

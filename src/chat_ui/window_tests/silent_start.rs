@@ -12,6 +12,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 /// What an old pi's card says, and OpenCode's: the facts that the live checks of 2026-10-22 found, as the person reads them.
+#[cfg(unix)]
 const PI_WORDS: &str = "This pi may be too old to start. Replace it: npm uninstall -g @mariozechner/pi-coding-agent, then npm install -g @earendil-works/pi-coding-agent.";
 const OPENCODE_WORDS: &str = "OpenCode says nothing until a provider is set up. Set one up in its Terminal.";
 /// What every other agent's line says: with the way to its Terminal where it has one, and without it where it has none.

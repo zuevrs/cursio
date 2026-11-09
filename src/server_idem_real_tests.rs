@@ -5,27 +5,34 @@
 //! more after the pane was closed. These panes are real, so the test needs a real pseudo-terminal, which a Mac that cannot open one in a
 //! test skips.
 
+#[cfg(unix)]
 use super::*;
 
 /// A Manager that no pane stands for (the start is judged by the family that the server holds, and a parent that is not there only has children),
 /// with an unusual number, since a pane's number is the key of stores that every test of the binary shares.
+#[cfg(unix)]
 const MANAGER: u32 = 4700;
 
+#[cfg(unix)]
 const KEY: &str = "review";
 
 /// The stand-in helper: a program that stays for a while and says nothing, typed into the pane's shell as an agent's start line is.
+#[cfg(unix)]
 const COMMAND: &str = "sh -c 'sleep 30'\r";
 
+#[cfg(unix)]
 fn start(command: &str) -> Launch {
     Launch { cwd: None, name: None, input: Some(command.into()), parent_pane: Some(MANAGER), idem: Some(KEY.into()) }
 }
 
 /// What the table remembers for the key of the Manager.
+#[cfg(unix)]
 fn remembered(server: &Server) -> Option<IdemEntry> {
     lock(&server.idem).get(&(Some(MANAGER), KEY.to_string())).cloned()
 }
 
 /// How many panes the server holds.
+#[cfg(unix)]
 fn panes(server: &Server) -> usize {
     lock(&server.panes).len()
 }

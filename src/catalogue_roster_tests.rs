@@ -5,8 +5,10 @@ use super::*;
 /// hundreds of tests that start one, so the 3 s that a person's window waits is hit under load (`left: None, right: Some("claude 2.1.0")`).
 /// The test asks what the stand-ins say and not how soon they start: the time is one that load does not reach, and a stand-in that
 /// never answers still ends the test.
+#[cfg(unix)]
 const STAND_IN_WITHIN: Duration = Duration::from_secs(60);
 
+#[cfg(unix)]
 fn temp_roster_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-roster-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

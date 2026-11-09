@@ -211,9 +211,9 @@ impl Voice {
             match effect {
                 Effect::Listen => {
                     let settings = Settings {
-                        #[cfg(any(target_os = "macos", test))]
+                        #[cfg(target_os = "macos")]
                         language: self.config.language.clone(),
-                        #[cfg(any(target_os = "macos", test))]
+                        #[cfg(target_os = "macos")]
                         on_device: self.config.on_device,
                     };
                     match (self.senses.listen)(&settings, self.sink.clone()) {

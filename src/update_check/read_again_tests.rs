@@ -8,11 +8,13 @@ use super::agents::*;
 use crate::testkit::stage;
 #[cfg(unix)]
 use crate::vendors::VendorId;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::time::Duration;
 
 /// A folder of this test's own: `bin` is where its agents are.
+#[cfg(unix)]
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-read-again-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -41,10 +43,12 @@ fn updatable(dir: &Path, name: &str, now: &str) {
     agent(dir, name, &format!("if [ \"$1\" = \"--version\" ]; then cat '{}/version'; fi", dir.display()));
 }
 
+#[cfg(unix)]
 fn places(dir: &Path) -> Vec<PathBuf> {
     vec![dir.join("bin")]
 }
 
+#[cfg(unix)]
 fn asked(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join("asked")).map_or_else(|_| Vec::new(), |text| text.lines().map(str::to_string).collect())
 }

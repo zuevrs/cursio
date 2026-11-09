@@ -8,6 +8,7 @@
 //! and no mention in `.zshrc` or `.bashrc`), so the way they meet these hooks was not run; what the test pins is what makes a meeting
 //! impossible for zsh's side: the script defines no widget and wraps no function, and it only adds its own names to the hook lists.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::atomic_file::kit;
@@ -18,6 +19,7 @@ use std::time::Duration;
 
 /// The driver: with `hooked` as its first argument the integration is read and the first prompt's hooks run; then each other argument is
 /// run as a line of its own. The environment of the shell is the same in both modes, so that what `env` says is the same too.
+#[cfg(unix)]
 const DRIVER: &str = r#"
 if [[ $1 == hooked ]]; then
   builtin source -- "$CURSIO_SHELL_INTEGRATION_DIR/zsh/cursio-integration.zsh"
@@ -34,12 +36,14 @@ run() {
 for line in "${(@)argv[2,-1]}"; do run "$line"; done
 "#;
 
+#[cfg(unix)]
 struct Heard {
     out: Vec<u8>,
     err: String,
     ended_well: bool,
 }
 
+#[cfg(unix)]
 fn zsh() -> Option<String> {
     ["/bin/zsh", "/usr/bin/zsh", "/opt/homebrew/bin/zsh", "/usr/local/bin/zsh"].iter().find(|path| Path::new(path).exists()).map(|path| path.to_string())
 }
@@ -87,6 +91,7 @@ fn run_zsh(zsh: &str, integration: &Path, home: &Path, script: &str, args: &[&st
 }
 
 /// The marks of the hooks (`OSC 133` and `OSC 7`) in a shell's output, and the output without them.
+#[cfg(unix)]
 fn without_marks(out: &[u8]) -> (Vec<String>, Vec<u8>) {
     let (mut marks, mut rest, mut at) = (Vec::new(), Vec::new(), 0);
     while at < out.len() {

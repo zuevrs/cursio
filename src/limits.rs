@@ -972,6 +972,7 @@ mod tests {
         assert_eq!(rfc3339(""), None);
     }
 
+    #[cfg(unix)]
     fn rollout(dir: &Path, day: &str, name: &str, lines: &[String], modified: &str) -> PathBuf {
         use std::process::Command;
         let folder = dir.join("sessions/2026/10").join(day);
@@ -984,6 +985,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)]
     fn rates(five: f32, week: f32, resets: i64) -> String {
         format!(
             r#"{{"primary":{{"used_percent":{five},"window_minutes":300,"resets_at":{resets}}},"secondary":{{"used_percent":{week},"window_minutes":10080,"resets_at":{}}}}}"#,

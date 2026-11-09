@@ -93,11 +93,13 @@ fn a_path_that_leaves_the_project_is_not_asked_of_git() {
 /// that draws a diff (`diff.external`) and one that turns a file to text first (`diff.NAME.textconv`). Each is `touch`, and `touch` leaves
 /// a trace: the file `2` (its first argument is the version of the protocol), the file `100644` (the mode that git names in the call of an
 /// external diff) and a newer time on `a.txt` (the textconv is given the file).
+#[cfg(unix)]
 struct Traps {
     root: PathBuf,
     old: std::time::SystemTime,
 }
 
+#[cfg(unix)]
 impl Traps {
     fn set(root: &Path) -> Traps {
         let touch = ["/usr/bin/touch", "/bin/touch"].into_iter().find(|path| Path::new(path).is_file()).expect("touch");

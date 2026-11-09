@@ -6,10 +6,13 @@
 //! it has not; each state has the one button that its door is, and `Merge` is never there while anything holds the pull request back.
 
 use super::*;
-use crate::chat_ui::{BranchChip, BranchTone};
+use crate::chat_ui::BranchChip;
+#[cfg(unix)]
+use crate::chat_ui::BranchTone;
 use crate::gitops::{Check, CheckState, Checks, Mergeable, PrState};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{click, drawn, spots};
+#[cfg(unix)]
 use crate::workspace::tasks::Dialog;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions, point, size};
@@ -19,6 +22,7 @@ use std::fs;
 use std::process::Command;
 
 const PANE: PaneId = 61;
+#[cfg(unix)]
 const SECOND: PaneId = 62;
 
 // How the popover from the chip is put away: a press beside it, the chip pressed again, a wheel (`fix150`, b471).
@@ -28,6 +32,7 @@ mod popover_press_tests;
 // ---- a stand-in gh ---------------------------------------------------------------------------------------------------------------------
 
 /// What `gh pr view --json statusCheckRollup` prints for a check run.
+#[cfg(unix)]
 fn run_of(name: &str, status: &str, conclusion: &str) -> String {
     format!(
         r#"{{"__typename":"CheckRun","completedAt":"2026-10-21T08:03:00Z","conclusion":"{conclusion}","detailsUrl":"https://github.com/o/r/actions/runs/1/job/{name}","name":"{name}","startedAt":"2026-10-21T08:00:00Z","status":"{status}","workflowName":"CI"}}"#
@@ -35,6 +40,7 @@ fn run_of(name: &str, status: &str, conclusion: &str) -> String {
 }
 
 /// What `gh pr view` prints for pull request `number` of the branch `head`.
+#[cfg(unix)]
 fn view_of(number: u64, head: &str, mergeable: &str, checks: &[String]) -> String {
     format!(
         r#"{{"baseRefName":"main","headRefName":"{head}","isDraft":false,"mergeable":"{mergeable}","number":{number},"reviewDecision":"","state":"OPEN","statusCheckRollup":[{}],"title":"Rename parse to read","url":"https://github.com/o/r/pull/{number}"}}"#,
@@ -42,16 +48,19 @@ fn view_of(number: u64, head: &str, mergeable: &str, checks: &[String]) -> Strin
     )
 }
 
+#[cfg(unix)]
 fn passed() -> Vec<String> {
     ["build", "test", "clippy"].map(|name| run_of(name, "COMPLETED", "SUCCESS")).to_vec()
 }
 
 /// A `gh` of the test's own, in a folder of its own: `pr view` prints what the file `view` has, or says what `view-err` has and ends with 1
 /// (and where there is neither, that there is no pull request), and anything else is refused. Every call is kept, a call to a line.
+#[cfg(unix)]
 struct StandIn {
     dir: PathBuf,
 }
 
+#[cfg(unix)]
 impl StandIn {
     #[cfg(unix)]
     fn new(name: &str) -> StandIn {
@@ -92,6 +101,7 @@ impl StandIn {
     }
 }
 
+#[cfg(unix)]
 impl Drop for StandIn {
     fn drop(&mut self) {
         gitops::forget_gh_in_tests();
@@ -160,6 +170,7 @@ fn project(name: &str, clash: bool) -> PathBuf {
 
 /// A project on `main` and a task of Cursio's in it: a linked worktree on `cursio/fix-parser` with two commits of its own (the name of the
 /// branch is how `worktree::made_in` knows a task). Gives the folder everything is in, and the task.
+#[cfg(unix)]
 fn task(name: &str) -> (PathBuf, PathBuf) {
     let base = temp().join(format!("cursio-branch-task-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
@@ -283,17 +294,20 @@ fn press_chip(cx: &mut TestAppContext, scene: &Scene) {
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 fn press(cx: &mut TestAppContext, scene: &Scene, name: &str) {
     click(cx, scene.handle, "branch-", name);
     cx.run_until_parked();
 }
 
 /// What is written on the line of the Thread in `pane`.
+#[cfg(unix)]
 fn line_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> String {
     cx.update(|cx| scene.workspace.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_else(|| "(no thread)".to_string()))
 }
 
 /// How many things the Thread has in it: a line that was sent would be one more.
+#[cfg(unix)]
 fn items_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> usize {
     cx.update(|cx| scene.workspace.read(cx).panes[&pane].terminal.read(cx).chat().map_or(0, |log| log.items.len()))
 }
@@ -338,6 +352,7 @@ fn graph(branch: &str) -> Graph {
     serde_json::from_value(json!({ "base": "main", "branch": branch, "rows": rows, "earlier": 0, "capped": false })).unwrap()
 }
 
+#[cfg(unix)]
 fn clashing() -> Probe {
     serde_json::from_value(json!({
         "state": "conflicts", "base": "main", "hunks": 1, "many": false,

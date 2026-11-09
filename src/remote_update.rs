@@ -612,6 +612,7 @@ pub fn program_for(host: &str, theirs: &Platform, ours: &Platform, exe: &Path, d
 /// Script that streams an updated headless `cursio` binary into `$dir/cursio.new`, verifies its byte count
 /// and `--build` stamp, and atomically renames `$dir/cursio.new` -> `$dir/cursio` (and `$dir/cursio-<build>` + `current`).
 #[cfg(test)]
+#[cfg(unix)]
 pub fn atomic_install_script(dir: &str, build: &str, size: u64) -> String {
     let (build_q, file_q) = (quote(build), quote(&format!("cursio-{build}")));
     format!(
@@ -697,6 +698,7 @@ mod windows_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::cell::RefCell;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
@@ -861,6 +863,7 @@ mod tests {
     }
 
     /// Answers in place of the other computer, and says what it was asked.
+    #[cfg(unix)]
     struct Recording {
         said: RefCell<Vec<String>>,
         /// What each call answers, in order: what it printed and the code it ended with.
@@ -868,6 +871,7 @@ mod tests {
         got: RefCell<Vec<u8>>,
     }
 
+    #[cfg(unix)]
     impl Recording {
         fn new(answers: &[(i32, &str, &str)]) -> Recording {
             let answers = answers.iter().rev().map(|(code, out, err)| (*code, out.to_string(), err.to_string())).collect();
@@ -881,6 +885,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Ssh for Recording {
         fn run(&self, script: &str) -> Result<Executed, String> {
             self.answer(script)
@@ -1051,11 +1056,13 @@ mod tests {
     }
 
     /// A stand-in for ssh that runs what it is told to run here, in a home of its own.
+    #[cfg(unix)]
     struct Standin {
         root: PathBuf,
         program: PathBuf,
     }
 
+    #[cfg(unix)]
     impl Standin {
         #[cfg(unix)]
         fn new(name: &str) -> Standin {
@@ -1092,6 +1099,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for Standin {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.root);

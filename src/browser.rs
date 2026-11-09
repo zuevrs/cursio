@@ -168,6 +168,7 @@ impl Cdp {
     }
 
     #[cfg(test)]
+    #[cfg(unix)]
     pub fn listener_count(&self) -> usize {
         lock(&self.listeners).len()
     }
@@ -453,6 +454,7 @@ fn socket_for(profile: &str) -> PathBuf {
 /// ends the process named in it, and neither does this unless that process was started for this very profile: process numbers are
 /// reused within minutes, and a lock can be days old, so the number alone is not proof of anything.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 fn clean_stale_profile_lock(dir: &Path) {
     let lock_path = dir.join("SingletonLock");
     if let Ok(target) = std::fs::read_link(&lock_path)
@@ -483,6 +485,7 @@ fn clean_stale_profile_lock(dir: &Path) {
 /// `launch` gives it. A process whose arguments cannot be read (it is gone, or is another user's, or this process is confined)
 /// is not taken for it.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 fn was_started_for(pid: i32, dir: &Path) -> bool {
     let flag = format!("--user-data-dir={}", dir.display());
     arguments_of(pid).is_some_and(|words| words.contains(&flag))
@@ -491,6 +494,7 @@ fn was_started_for(pid: i32, dir: &Path) -> bool {
 /// The program name and arguments of the process `pid`, as the kernel keeps them: asked of the kernel itself, not of `ps`, which a
 /// confined process (the gate's sandbox, a sandboxed coding agent) is not allowed to run, and which cuts its lines at 80 columns.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 fn arguments_of(pid: i32) -> Option<Vec<String>> {
     #[cfg(target_os = "macos")]
     {
@@ -526,6 +530,7 @@ fn arguments_of(pid: i32) -> Option<Vec<String>> {
 /// Whether this process is already inside a macOS Seatbelt sandbox (e.g. a sandboxed coding agent): macOS forbids nested
 /// `sandbox_init`, so Chromium's helpers would exit with EPERM unless `--no-sandbox` leaves confinement to the outer sandbox.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 fn already_sandboxed() -> bool {
     #[cfg(target_os = "macos")]
     {

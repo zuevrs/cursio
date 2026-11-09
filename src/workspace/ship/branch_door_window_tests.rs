@@ -1,6 +1,7 @@
 //! The door of the sheet `Clean up branches` in the one line under the Branch view: it lies beside the robot's menu over the end of the
 //! words when the line is pointed at, and takes no room from them; a press on it opens the sheet for the folder that the panel shows.
 
+#[cfg(unix)]
 use super::*;
 
 #[cfg(unix)]

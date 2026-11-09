@@ -727,6 +727,7 @@ pub fn retry(machine: &str, local: u16) {
 
 /// One line for each forward that is being made, for a test that reads what runs.
 #[cfg(test)]
+#[cfg(unix)]
 pub fn describe(machine: &str) -> String {
     let mut lines: Vec<(u16, String)> = runs()
         .lock()
@@ -753,6 +754,7 @@ mod tests {
         MachineConfig { name: name.into(), host: "me@devbox.example.com".into(), command: None, ssh_args: Vec::new(), watch: false }
     }
 
+    #[cfg(unix)]
     fn forward(machine: &str, local: u16, remote: u16, on: bool) -> ForwardConfig {
         ForwardConfig { name: format!("{machine}:{local}"), machine: machine.into(), local, remote, label: Some("a label; rm -rf /".into()), on }
     }
@@ -775,11 +777,13 @@ mod tests {
 
     /// A stand-in for ssh, in a folder of its own. It writes how many times it was started to `count`.
     /// Staged by `testkit::stage`, so a concurrent `fork` never sees a half-written script.
+    #[cfg(unix)]
     struct Standin {
         dir: std::path::PathBuf,
         program: String,
     }
 
+    #[cfg(unix)]
     impl Standin {
         #[cfg(unix)]
         fn new(name: &str, body: &str) -> Standin {
@@ -800,6 +804,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for Standin {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
@@ -807,6 +812,7 @@ mod tests {
     }
 
     /// Waits for something to be so; the 30 s ceiling leaves headroom for a busy test machine while a quiet one finishes in milliseconds.
+    #[cfg(unix)]
     fn until(what: &str, mut so: impl FnMut() -> bool) {
         let began = Instant::now();
         while !so() {

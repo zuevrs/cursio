@@ -11,10 +11,12 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::os::unix::fs::PermissionsExt;
 
 /// An executable of the test's own, in a folder that has a space in its name.
+#[cfg(unix)]
 struct Standin {
     root: PathBuf,
 }
 
+#[cfg(unix)]
 impl Standin {
     #[cfg(unix)]
     fn new(name: &str) -> Standin {
@@ -32,6 +34,7 @@ impl Standin {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Standin {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);

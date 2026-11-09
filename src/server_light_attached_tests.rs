@@ -77,6 +77,7 @@ fn print(server: &Arc<Server>, pane: &Arc<Pane>, bytes: &[u8]) {
 }
 
 /// The bytes of the output frames in a window's queue, in order: what the window was sent of what the program printed.
+#[cfg(unix)]
 fn heard(frames: &mpsc::Receiver<Frame>) -> Vec<u8> {
     let kind = wire::output(0, b"")[0];
     let mut out = Vec::new();

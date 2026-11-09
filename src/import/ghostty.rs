@@ -22,6 +22,7 @@ pub fn theme_places(home: &Path, xdg: Option<&Path>, config_file: &Path) -> Vec<
 /// The text of the theme of that name, from the first folder that has it. A name is a file name, and nothing that goes up
 /// or into another folder. The tests use this one: they have no use for the reason a theme was turned away.
 #[cfg(test)]
+#[cfg(unix)]
 pub fn find_theme(places: &[PathBuf], name: &str) -> Option<String> {
     find_theme_noting(places, name, &|_| {})
 }

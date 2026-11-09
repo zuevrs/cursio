@@ -116,6 +116,7 @@ pub fn send(command: Command) {
 
 /// The shortcut for the window went down, or came up.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn shortcut(down: bool) {
     if down {
         send(Command::Toggle);
@@ -124,12 +125,14 @@ pub fn shortcut(down: bool) {
 
 /// The shortcut for dictation went down, or came up.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn dictation_key(down: bool) {
     send(if down { Command::VoiceDown } else { Command::VoiceUp });
 }
 
 /// The shortcut for the inbox went down, or came up.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn inbox_key(down: bool) {
     if down {
         send(Command::Inbox);
@@ -138,6 +141,7 @@ pub fn inbox_key(down: bool) {
 
 /// The shortcut for pointing at the screen went down, or came up.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn region_key(down: bool) {
     if down {
         send(Command::PointAtScreen);
@@ -146,6 +150,7 @@ pub fn region_key(down: bool) {
 
 /// The shortcut for going to the agent that has waited longest went down, or came up.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn next_waiting_key(down: bool) {
     if down {
         send(Command::NextWaiting);
@@ -154,6 +159,7 @@ pub fn next_waiting_key(down: bool) {
 
 /// The shortcut for the quick-entry bar went down, or came up.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn quick_entry_key(down: bool) {
     if down {
         send(Command::QuickEntry);

@@ -2,13 +2,17 @@
 //! install` and the others: the rename would take its place and the mode with it, with a copy kept beside it and nobody asked. It is
 //! refused before anything is made, and the person is told what to do first. Every file is in a folder of the test's own.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 const DARK: &str = "{\"theme\": \"dark\"}\n";
+#[cfg(unix)]
 const LIGHT: &str = "{\"theme\": \"light\"}\n";
 
+#[cfg(unix)]
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-read-only-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -27,6 +31,7 @@ fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
+#[cfg(unix)]
 fn entries(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();

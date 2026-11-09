@@ -110,6 +110,7 @@ fn a_window_has_no_client_for_the_network_so_a_picture_in_an_answer_is_never_fet
 
 #[cfg(feature = "gui")]
 mod clicks {
+    #[cfg(unix)]
     use std::fs;
 
     #[cfg(unix)]

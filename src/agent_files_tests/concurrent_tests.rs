@@ -3,12 +3,18 @@
 //! What is asked: no panic, no hang; the file that is left is the one that ONE install makes, to the byte, not a mix and not a double;
 //! nothing is left beside it; and neither says something went wrong, since the second only had to wait.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::sync::Barrier;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
+#[cfg(unix)]
 use super::states::*;
 use crate::completions::{Plan, RcLines, Shell, put_in_place};
+#[cfg(unix)]
 use crate::plugins::Which;
 use crate::testkit::scratch::Scratch;
 
@@ -28,6 +34,7 @@ fn together<A: Send, B: Send>(first: impl FnOnce() -> A + Send, second: impl FnO
     })
 }
 
+#[cfg(unix)]
 struct Place {
     /// What the writer is given.
     folder: PathBuf,
@@ -36,11 +43,14 @@ struct Place {
 }
 
 /// How a case makes its place in a home of the test's own.
+#[cfg(unix)]
 type Make = Box<dyn Fn(&Path) -> Place + Sync>;
 
 /// A verb on what the writer is given, and the one thing that went wrong with it.
+#[cfg(unix)]
 type Ask = Box<dyn Fn(&Place, &str) -> Option<String> + Sync>;
 
+#[cfg(unix)]
 struct Case {
     name: &'static str,
     make: Make,
@@ -66,6 +76,7 @@ fn json_case(kind: Kind) -> Case {
     }
 }
 
+#[cfg(unix)]
 fn extension_case(which: Which) -> Case {
     Case {
         name: which.word(),
@@ -78,6 +89,7 @@ fn extension_case(which: Which) -> Case {
     }
 }
 
+#[cfg(unix)]
 fn dsh_case() -> Case {
     Case {
         name: "dsh",
@@ -91,6 +103,7 @@ fn dsh_case() -> Case {
     }
 }
 
+#[cfg(unix)]
 fn statusline_case() -> Case {
     Case {
         name: "claude status line",
@@ -105,6 +118,7 @@ fn statusline_case() -> Case {
     }
 }
 
+#[cfg(unix)]
 fn mcp_case() -> Case {
     Case {
         name: "cursor mcp.json",
@@ -135,12 +149,14 @@ fn cases() -> Vec<Case> {
 
 /// What the files say, with the home of the test written as `<home>` (Codex's trust tables name the path of `hooks.json`, and two homes
 /// of a test have two names): the file of the one install is compared with the file of two that ran together.
+#[cfg(unix)]
 fn bytes_of(place: &Place, home: &Path) -> Vec<Option<String>> {
     let plain = home.display().to_string();
     let real = crate::os_fs::canonical(home).map(|path| path.display().to_string()).unwrap_or_else(|_| plain.clone());
     place.files.iter().map(|file| std::fs::read(file).ok().map(|bytes| String::from_utf8_lossy(&bytes).replace(&real, "<home>").replace(&plain, "<home>"))).collect()
 }
 
+#[cfg(unix)]
 fn leftovers_beside(place: &Place) -> Vec<String> {
     let mut found = Vec::new();
     for file in &place.files {
@@ -156,8 +172,10 @@ fn leftovers_beside(place: &Place) -> Vec<String> {
     found
 }
 
+#[cfg(unix)]
 const ROUNDS: usize = 12;
 
+#[cfg(unix)]
 fn round_of(case: &Case, verbs: (&str, &str)) -> Result<(), String> {
     let (original, installed) = {
         let scratch = Scratch::new("agent-files-race-ref");

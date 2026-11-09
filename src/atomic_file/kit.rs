@@ -3,7 +3,9 @@
 //! the test's own.
 
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::path::Path;
 
 thread_local! {
     /// How many writes on this thread waited for the disk (`atomic_file::write`). A test of a writer runs on one thread, so what it
@@ -23,15 +25,18 @@ pub fn synced_here() -> usize {
 }
 
 /// The variable that tells this test binary it was started by `run_child` for one test, and names the folder that the test works in.
+#[cfg(unix)]
 const CHILD: &str = "CURSIO_DISK_FAILURE_CHILD";
 
 /// The folder that this process works in when it is the child of `run_child`, and None in the process of the test run itself: a test
 /// that needs a limit of the whole process (a size limit, a signal) says `if let Some(dir) = child_folder() { ...; return; }` first.
+#[cfg(unix)]
 pub fn child_folder() -> Option<PathBuf> {
     std::env::var_os(CHILD).map(PathBuf::from)
 }
 
 /// What a child process came to.
+#[cfg(unix)]
 pub struct Ended {
     pub success: bool,
     /// The signal that ended it (`SIGKILL` for a crash made on purpose), None where it ended by itself.
@@ -97,6 +102,7 @@ pub fn is_root() -> bool {
 }
 
 /// Temporary files that a write left in a folder: the names that the writers have given the file that is made beside the real one.
+#[cfg(unix)]
 fn leftovers(folder: &Path) -> Vec<String> {
     std::fs::read_dir(folder)
         .into_iter()
@@ -117,6 +123,7 @@ fn leftovers(folder: &Path) -> Vec<String> {
 /// - to a folder: nothing is made in the folder.
 ///
 /// And no temporary file is left in either folder.
+#[cfg(unix)]
 pub fn links_stay_links(path: &Path, old: &[u8], mut save: impl FnMut()) {
     use crate::os_fs::symlink;
     let dir = path.parent().expect("a writer's file is in a folder");

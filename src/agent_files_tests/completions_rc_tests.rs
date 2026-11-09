@@ -7,15 +7,20 @@
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
 use super::states::*;
+#[cfg(unix)]
 use crate::completions::{Plan, RcLines, Shell, put_in_place};
 #[cfg(unix)]
 use crate::testkit::matrix::Matrix;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Rc {
     NoFile,
     Empty,
@@ -34,6 +39,7 @@ enum Rc {
     IsAFolder,
 }
 
+#[cfg(unix)]
 const RCS: [Rc; 15] = [
     Rc::NoFile,
     Rc::Empty,
@@ -52,6 +58,7 @@ const RCS: [Rc; 15] = [
     Rc::IsAFolder,
 ];
 
+#[cfg(unix)]
 impl Rc {
     fn name(self) -> &'static str {
         match self {
@@ -74,10 +81,12 @@ impl Rc {
     }
 }
 
+#[cfg(unix)]
 fn person_rc() -> String {
     format!("# my zshrc, key {SECRET}\nexport EDITOR=vim\nalias ll='ls -l'   # long\nsource ~/.zsh/local.zsh\n")
 }
 
+#[cfg(unix)]
 fn plan_in(home: &Path) -> Plan {
     let dir = home.join(".zsh/completions");
     Plan {
@@ -89,6 +98,7 @@ fn plan_in(home: &Path) -> Plan {
     }
 }
 
+#[cfg(unix)]
 struct Placed {
     rc: PathBuf,
     real: PathBuf,
@@ -145,6 +155,7 @@ fn place(state: Rc, home: &Path) -> Placed {
 }
 
 /// What `cursio completions install --yes` comes to for the plan: the words it said, and whether it failed.
+#[cfg(unix)]
 fn install(home: &Path) -> Told {
     let plan = plan_in(home);
     let mut said = Vec::new();
@@ -237,6 +248,7 @@ fn zsh_rc_file_against_every_state() {
 /// The states of the script that `cursio completions install` writes (`~/.zsh/completions/_cursio`, a file of Cursio's own that the
 /// shell reads each time it starts) and of the folder it goes in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Script {
     NoFolder,
     FolderThere,
@@ -251,6 +263,7 @@ enum Script {
     PathIsAFolder,
 }
 
+#[cfg(unix)]
 const SCRIPTS: [Script; 11] = [
     Script::NoFolder,
     Script::FolderThere,
@@ -265,6 +278,7 @@ const SCRIPTS: [Script; 11] = [
     Script::PathIsAFolder,
 ];
 
+#[cfg(unix)]
 impl Script {
     fn name(self) -> &'static str {
         match self {
@@ -289,6 +303,7 @@ impl Script {
 }
 
 /// The script as a clean home gets it, which is what every state must come to.
+#[cfg(unix)]
 fn the_script() -> Vec<u8> {
     let scratch = Scratch::new("agent-files-script-reference");
     let home = scratch.create().to_path_buf();

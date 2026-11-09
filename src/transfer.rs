@@ -510,16 +510,19 @@ pub fn common(offers: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::cell::RefCell;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
     /// A folder of its own for a test, and a stand-in for ssh that runs what it is told to run here, in a home inside it.
+    #[cfg(unix)]
     struct World {
         root: PathBuf,
         program: PathBuf,
     }
 
+    #[cfg(unix)]
     impl World {
         #[cfg(unix)]
         fn new(name: &str) -> World {
@@ -566,12 +569,14 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for World {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.root);
         }
     }
 
+    #[cfg(unix)]
     static NOT: AtomicBool = AtomicBool::new(false);
 
     #[test]
@@ -874,8 +879,10 @@ mod tests {
     }
 
     /// Answers in place of the far end, and says what it was asked.
+    #[cfg(unix)]
     struct Asked(RefCell<Vec<String>>);
 
+    #[cfg(unix)]
     impl Ssh for Asked {
         fn run(&self, script: &str) -> Result<Executed, String> {
             self.0.borrow_mut().push(script.to_string());

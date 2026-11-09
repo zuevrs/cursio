@@ -685,6 +685,7 @@ pub(crate) fn status_request(pane: u32, told: Told) -> Request {
 /// The longest a hook waits for the server when it is not in a pane: it is an agent that is being held up, and the
 /// word is of use to nobody a moment late.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub const OUTSIDE_WITHIN: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// The socket of a server that is listening for this user, when there is one: a file that is a socket, which one
@@ -1313,13 +1314,16 @@ mod tests {
     }
 
     /// How many calls of the hook are made to a server that is listening.
+    #[cfg(unix)]
     const CALLS: usize = 5;
 
     /// The most times that a call is tried again when it runs out of time, before the test says that none of them got through.
+    #[cfg(unix)]
     const MOST_TRIES: usize = 40;
 
     /// What a call says when the hook gave up on the server: `TimedOut`, or `WouldBlock`, which is what a read or a write that ran out of its time
     /// says on a Unix.
+    #[cfg(unix)]
     fn gave_up(error: &std::io::Error) -> bool {
         matches!(error.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)
     }
@@ -1329,6 +1333,7 @@ mod tests {
     /// thread no time for that long makes it do, so the call is made again; any other fault is a fault, and `MOST_TRIES` of them in a row is a hook
     /// that cannot tell a server that listens. The word of a call that gave up was written before the hook waited, so the server hears it too: the
     /// caller counts the words by the calls.
+    #[cfg(unix)]
     fn told_until_it_got_through(path: &std::path::Path, report: &Value, verdict: impl Fn() -> Verdict) -> usize {
         for tried in 1..=MOST_TRIES {
             match tell_outside("claude", path, report, verdict()) {

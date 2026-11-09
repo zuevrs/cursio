@@ -199,7 +199,8 @@ use headless_rank::goto::{Cand as RankCand, rank as rank_cands};
 pub struct InstallOutcome {
     pub id: String,
     pub manifest: PluginManifest,
-    #[cfg(test)]
+    // Read only by the tests that are for a Unix.
+    #[cfg(all(test, unix))]
     pub source: PluginSource,
     pub summary_text: String,
 }
@@ -1085,7 +1086,7 @@ pub fn install_plugin(
     Ok(InstallOutcome {
         id: manifest.id.clone(),
         manifest,
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         source: source_record,
         summary_text,
     })

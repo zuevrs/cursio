@@ -5,6 +5,7 @@
 #[cfg(unix)]
 use std::sync::OnceLock;
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use unicode_width::UnicodeWidthChar;
@@ -19,6 +20,7 @@ static BEFORE: OnceLock<(i32, libc::termios)> = OnceLock::new();
 /// down four times (a pointer-authentication failure in its EndpointSecurity driver, always with `tcsetattr` as the call, made by the
 /// hang-up handler of `cursio acp`) when a pane's terminal was closed at the very time that the program on it put the terminal back.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 static GONE: AtomicBool = AtomicBool::new(false);
 
 /// What a binary that does not ask a terminal that is gone anything has in it, for the e2e runner to look for before it lets an older one
@@ -27,11 +29,13 @@ pub const TTY_SAFE: &str = "cursio-tty-safe-1";
 
 /// Says that the terminal is gone, so that it is not asked anything from now on. Safe to call from a signal handler.
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 pub fn gone() {
     GONE.store(true, Ordering::SeqCst);
 }
 
 #[cfg(any(not(windows), test))]
+#[cfg(unix)]
 fn is_gone() -> bool {
     GONE.load(Ordering::SeqCst)
 }

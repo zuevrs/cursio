@@ -5,7 +5,9 @@
 use super::door_tests::{quiet_workspace, tab_of};
 #[cfg(unix)]
 use super::model_walk_tests::{replay, replay_and_close};
-use super::model_walk_tests::{FOREIGN_SERVER, Step, restored_workspace, saved_float, saved_tab, sound};
+use super::model_walk_tests::{FOREIGN_SERVER, restored_workspace, saved_float, saved_tab, sound};
+#[cfg(unix)]
+use super::model_walk_tests::Step;
 use super::popover_kit::window;
 use super::*;
 use gpui_kit::test::TestWindowExt as _;

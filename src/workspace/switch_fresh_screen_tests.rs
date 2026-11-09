@@ -12,21 +12,36 @@
 //! session, nothing is spawned). The two that are asked what they have (Cursor Agent and OpenCode) are asked `session/list` for the folder, and
 //! their stand-in says there is none; the other four look into homes made for the test (`sessions::homes_for_test`), never the person's own.
 
+#[cfg(unix)]
 use super::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use super::popover_kit::window;
-use super::switch_unwritten_tests::{Scene, command_of, folder, homes_in, note_of, screen_is_up, with};
+#[cfg(unix)]
+use super::switch_unwritten_tests::{Scene, screen_is_up};
+#[cfg(unix)]
+use super::switch_unwritten_tests::{command_of, folder, homes_in, note_of, with};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::chat;
+#[cfg(unix)]
 use crate::chat_states::{self, State};
-use crate::sessions::{self, Product};
+#[cfg(unix)]
+use crate::sessions::Product;
+#[cfg(unix)]
+use crate::sessions;
+#[cfg(unix)]
 use gpui_kit::TestAppContext;
+#[cfg(unix)]
 use std::path::Path;
 
 /// The agents that have two forms and a screen the window can switch: the four that keep a file for each session, and the two that are asked what
 /// they have (the owner's picture was OpenCode).
+#[cfg(unix)]
 const AGENTS: [Product; 6] = [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::Cursor, Product::OpenCode];
 
 /// The agent that is asked `session/list` for the folder and says it has no session in it, as the stand-in of `forms.rs` says for its empty folder.
+#[cfg(unix)]
 const NO_SESSIONS: &str = "#!/bin/sh\n\
 while IFS= read -r line; do\n\
   case \"$line\" in\n\
@@ -41,6 +56,7 @@ done\n";
 
 /// What was done on the screen before the press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Done {
     /// Nothing: the agent began and is where it opened.
     Nothing,
@@ -54,6 +70,7 @@ enum Done {
     StartedByAnother,
 }
 
+#[cfg(unix)]
 impl Done {
     /// Whether the Thread that comes up says that it began anew: it does where something may have been lost.
     fn says(self) -> bool {
@@ -63,6 +80,7 @@ impl Done {
 
 /// A window with one tab and one pane in it, `pane`: the own screen of `product` in `root`, up, with `done` done on it. The agent of the
 /// config is the stand-in `line`.
+#[cfg(unix)]
 fn screen(cx: &mut TestAppContext, pane: PaneId, product: Product, done: Done, root: &Path, line: String) -> Scene {
     let root = root.to_path_buf();
     window(cx, move |window, cx| {
@@ -86,6 +104,7 @@ fn screen(cx: &mut TestAppContext, pane: PaneId, product: Product, done: Done, r
 }
 
 /// `Err` with what is wrong where `ok` does not hold.
+#[cfg(unix)]
 fn want(ok: bool, what: impl FnOnce() -> String) -> Result<(), String> {
     if ok { Ok(()) } else { Err(what()) }
 }

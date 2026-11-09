@@ -5,17 +5,22 @@
 //! `strings`, not run): no recorded wire holds one. A Thread that is started in a session by omp's own flag cannot ask first (no omp is there to ask
 //! yet): what it is told when omp answers with another session is `resume_began_another`.
 
+#[cfg(unix)]
 use super::omp_standin::*;
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::acp::omp_rpc::{OmpRpcBridge, SESSION_HELD};
 
+#[cfg(unix)]
 const THEIRS: &str = "019a4c2e-7a31-7d11-8f41-5d2c0e8b1a77";
 
+#[cfg(unix)]
 fn kept_by_omp(folder: &Path) -> Vec<OmpSession> {
     vec![OmpSession::new(THEIRS, folder, &[("user", "an old talk"), ("assistant", "an old answer")])]
 }
 
+#[cfg(unix)]
 fn thread_up(folder: &Path, setup: impl FnOnce(&mut FakeOmp)) -> Wired {
     let mut wired = Wired::start_with(omp_rpc_options(folder, None), kept_by_omp(folder), setup);
     let told = wired.heard();
@@ -24,15 +29,18 @@ fn thread_up(folder: &Path, setup: impl FnOnce(&mut FakeOmp)) -> Wired {
 }
 
 /// How many times omp was asked who holds what.
+#[cfg(unix)]
 fn asked(wired: &Wired) -> usize {
     wired.omp.types().iter().filter(|kind| *kind == "get_session_lease").count()
 }
 
+#[cfg(unix)]
 fn waiting_notes(told: &[chat::Event]) -> usize {
     every_note(told).iter().filter(|text| text.contains("waiting for the program that has this session open")).count()
 }
 
 /// One more moment goes by, and the engine asks again for what waits.
+#[cfg(unix)]
 fn a_moment_later(wired: &mut Wired) {
     wired.talk.later(HELD_RETRY_AFTER);
     wired.talk.ev(Ev::Tick);
@@ -106,10 +114,12 @@ fn a_session_nobody_holds_is_gone_to_after_one_question_and_an_omp_that_does_not
     }
 }
 
+#[cfg(unix)]
 fn kinds(lines: &[String]) -> Vec<String> {
     lines.iter().filter_map(|line| serde_json::from_str::<Value>(line).ok()).filter_map(|value| value["type"].as_str().map(str::to_string)).collect()
 }
 
+#[cfg(unix)]
 fn lease_answer(question: &Value, held: &[&str]) -> String {
     json!({"id": question, "type": "response", "command": "get_session_lease", "success": true, "data": {"held": held, "unknown": []}}).to_string()
 }

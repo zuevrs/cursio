@@ -12,7 +12,9 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
 use std::sync::mpsc;
+#[cfg(unix)]
 use std::time::Duration;
 
 /// The commands that must be seen in each cell that has them; `echo first` is the one that a damage glued to the beginning of the
@@ -119,6 +121,7 @@ fn a_fish_history_with_every_damage_of_bytes() {
 }
 
 /// What `load` says of a place that is not a history file: it comes back, with the words a person can use, and never waits.
+#[cfg(unix)]
 fn load_within(kind: Kind, path: PathBuf) -> Result<std::io::Result<Vec<String>>, String> {
     let (sent, received) = mpsc::channel();
     std::thread::spawn(move || {

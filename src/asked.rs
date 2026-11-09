@@ -1366,6 +1366,7 @@ mod tests {
     }
 
     /// A command that says what a real run says, without a real one.
+    #[cfg(unix)]
     fn says(script: &str) -> Command {
         let mut command = Command::new("sh");
         command.arg("-c").arg(script);
@@ -1498,8 +1499,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     const TWO: &str = r#"echo '[{"sessionId":"s1","cwd":"@ROOT@","title":"Fix it","updatedAt":"2025-10-29T14:22:15Z","resume":"session/load"},{"sessionId":"s2","cwd":"@ROOT@/src","resume":"session/resume"}]'"#;
 
+    #[cfg(unix)]
     fn place(programs: &[&str], exe: PathBuf) -> Place {
         Place { candidates: agents::candidates(&Config::default()), found: found(programs), exe }
     }

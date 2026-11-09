@@ -1004,14 +1004,15 @@ impl Setup {
 enum Message {
     RunNow { name: String, reply: Sender<Result<String, String>> },
     /// Only the tests end the thread: the standing server ends with the process.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     Stop,
 }
 
 /// The way to a scheduler thread.
 pub struct Handle {
     sender: Sender<Message>,
-    #[cfg(test)]
+    // Read by `stop`, which is for a Unix.
+    #[cfg(all(test, unix))]
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -1025,7 +1026,7 @@ impl Handle {
     }
 
     /// Ends the thread, and waits for it.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn stop(&self) {
         let _ = self.sender.send(Message::Stop);
         if let Some(thread) = lock(&self.thread).take() {
@@ -1065,7 +1066,7 @@ pub fn start(setup: Setup) -> Handle {
     let _thread = std::thread::Builder::new().name("schedules".into()).spawn(move || work(setup, inbox)).ok();
     Handle {
         sender,
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         thread: Mutex::new(_thread),
     }
 }
@@ -1100,7 +1101,7 @@ fn work(setup: Setup, inbox: Receiver<Message>) {
     loop {
         match inbox.recv_timeout(setup.tick) {
             Err(RecvTimeoutError::Disconnected) => break,
-            #[cfg(test)]
+            #[cfg(all(test, unix))]
             Ok(Message::Stop) => break,
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Message::RunNow { name, reply }) => {

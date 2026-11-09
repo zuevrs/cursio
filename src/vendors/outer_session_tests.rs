@@ -7,6 +7,7 @@ use super::outer_session::forget_from;
 use super::{VendorId, all};
 #[cfg(unix)]
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::process::Command;
 
 /// What a Claude Code session leaves, as the card has it: the pin of the list itself, so that a name taken out of it or put in is a decision.
@@ -105,6 +106,7 @@ fn a_name_that_only_looks_like_one_stays_whole_spellings_only() {
 
 /// The names that `command` runs a program with, and nothing else of it: the program is `sh`, which prints the names of its environment through
 /// `cut` and not a value; the command is given an environment of its own first, so nothing of the process that runs this test is in it.
+#[cfg(unix)]
 fn names_it_runs_with(command: &mut Command) -> Vec<String> {
     let out = command
         .args(["-c", "env | cut -d= -f1"])

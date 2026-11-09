@@ -15,7 +15,11 @@ use std::sync::mpsc::{self, Receiver};
 pub(super) struct Run {
     pub(super) talk: Talk,
     wake: Receiver<Ev>,
+    // The folder goes when this does; the tests that are for a Unix say where it is.
+    #[cfg(unix)]
     folder: Scratch,
+    #[cfg(not(unix))]
+    _folder: Scratch,
     next: u64,
 }
 
@@ -24,6 +28,7 @@ fn slack() -> Duration {
 }
 
 /// Waits until `ready` says so, looking every 20 ms; a test that waits for what never comes fails with `what`.
+#[cfg(unix)]
 fn within(what: &str, mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + slack();
     while !ready() {
@@ -40,7 +45,7 @@ impl Run {
         let mut talk = Talk::new(Options { cwd: folder.path().to_path_buf(), client_terminal: true, ..chatty() });
         talk.engine.listen_for_tools(tx);
         talk.up();
-        Run { talk, wake, folder, next: 0 }
+        Run { talk, wake, #[cfg(unix)] folder, #[cfg(not(unix))] _folder: folder, next: 0 }
     }
 
     /// One request of the agent, as its client sends it; the answer is read by `answer` or waited for by `waits_for`.
@@ -78,11 +83,13 @@ impl Run {
     }
 
     /// A terminal that runs `command`, by the id the engine gave it.
+    #[cfg(unix)]
     pub(super) fn make(&mut self, command: &str, args: &[&str]) -> String {
         let answer = self.call("terminal/create", json!({"command": command, "args": args}));
         answer["result"]["terminalId"].as_str().unwrap_or_else(|| panic!("no terminal was made: {answer}")).to_string()
     }
 
+    #[cfg(unix)]
     fn make_with(&mut self, command: &str, args: &[&str], more: Value) -> String {
         let mut params = json!({"command": command, "args": args});
         for (key, value) in more.as_object().expect("an object") {
@@ -92,11 +99,13 @@ impl Run {
         answer["result"]["terminalId"].as_str().unwrap_or_else(|| panic!("no terminal was made: {answer}")).to_string()
     }
 
+    #[cfg(unix)]
     fn output(&mut self, terminal: &str) -> Value {
         self.call("terminal/output", json!({"terminalId": terminal}))
     }
 
     /// What `terminal/output` has so far, until `ready` says that it has enough.
+    #[cfg(unix)]
     fn output_until(&mut self, terminal: &str, mut ready: impl FnMut(&Value) -> bool) -> Value {
         let deadline = Instant::now() + slack();
         loop {

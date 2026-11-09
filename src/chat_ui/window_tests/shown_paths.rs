@@ -7,6 +7,7 @@
 use super::follow_and_line::began;
 use super::thought_line::{Drawn, at_rest, ended, message, tell};
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 use crate::widgets;
 
@@ -23,6 +24,7 @@ fn width(boxes: &Drawn, item: usize) -> f32 {
 
 /// A folder that is reached through a link: `base/link/proj` is the window's text of it and `base/real/proj` (every link of it resolved) is the agent's.
 /// Where the temporary folder is itself behind a link (a Mac's `/var`) the two texts differ in more than the one link that this makes.
+#[cfg(unix)]
 struct Folder {
     _base: Scratch,
     /// The folder as the window says it.

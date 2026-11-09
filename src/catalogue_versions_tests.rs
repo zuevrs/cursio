@@ -2,10 +2,12 @@
 //! is not asked again while it is the same file. The programs are stand-ins of the tests' own, scripts in a folder of the test's: no agent is run.
 
 use super::*;
+#[cfg(unix)]
 use std::time::SystemTime;
 
 /// How long a stand-in is given: a program that is run for the first time is held back by the system's security software, and the test asks
 /// what the stand-ins say and not how soon they start.
+#[cfg(unix)]
 const STAND_IN_WITHIN: Duration = Duration::from_secs(60);
 
 fn folder(name: &str) -> PathBuf {
@@ -25,19 +27,23 @@ fn counting(dir: &Path, name: &str, said: &str, count: &Path) -> PathBuf {
     )
 }
 
+#[cfg(unix)]
 fn runs(count: &Path) -> usize {
     std::fs::read_to_string(count).map_or(0, |text| text.lines().count())
 }
 
 /// The list as a person's window has it, kept in `file`.
+#[cfg(unix)]
 fn list(dir: &Path, file: &Path) -> Vec<RosterEntry> {
     agent_roster_with(&Config::default(), &[dir.join("bin")], Some(&dir.join("home")), STAND_IN_WITHIN, Some(file))
 }
 
+#[cfg(unix)]
 fn version_of(roster: &[RosterEntry], id: &str) -> Option<String> {
     roster.iter().find(|entry| entry.id == id).and_then(|entry| entry.version.clone())
 }
 
+#[cfg(unix)]
 fn set_changed(program: &Path, to: SystemTime) {
     std::fs::File::options().write(true).open(program).unwrap().set_modified(to).unwrap();
 }
@@ -112,6 +118,7 @@ fn written_for(program: &Path, version: &str, asked_at: u64) -> String {
     )
 }
 
+#[cfg(unix)]
 fn seconds_now() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs()
 }

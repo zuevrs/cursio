@@ -6,7 +6,9 @@
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 use super::states::*;
 #[cfg(unix)]
@@ -17,6 +19,7 @@ use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Toml {
     NoFile,
     Empty,
@@ -41,6 +44,7 @@ enum Toml {
     IsAFolder,
 }
 
+#[cfg(unix)]
 const TOMLS: [Toml; 20] = [
     Toml::NoFile,
     Toml::Empty,
@@ -64,6 +68,7 @@ const TOMLS: [Toml; 20] = [
     Toml::IsAFolder,
 ];
 
+#[cfg(unix)]
 impl Toml {
     fn name(self) -> &'static str {
         match self {
@@ -122,6 +127,7 @@ fn person_text() -> String {
     )
 }
 
+#[cfg(unix)]
 struct Config {
     folder: PathBuf,
     path: PathBuf,
@@ -136,6 +142,7 @@ struct Config {
 /// The states that a config is tidied in on its way back, and why: a line of nothing but spaces is the blank line that Cursio's table is set
 /// apart by (it is taken with the table), a file with no final newline is given one (a table cannot follow a line that has none, and what
 /// was there cannot be told afterwards), and one blank line at the end of a file is the blank line that set the table apart.
+#[cfg(unix)]
 fn is_tidied(state: Toml) -> bool {
     matches!(state, Toml::Spaces | Toml::NoFinalNewline | Toml::BlankTail)
 }
@@ -258,10 +265,12 @@ fn build(state: Toml, home: &Path) -> Config {
     Config { folder, path, real, link, before, wanted }
 }
 
+#[cfg(unix)]
 fn read(config: &Config) -> Option<Vec<u8>> {
     std::fs::read(&config.path).ok()
 }
 
+#[cfg(unix)]
 fn leftovers_of(config: &Config) -> Vec<String> {
     let mut names = Vec::new();
     for dir in [config.path.parent(), config.real.parent()].into_iter().flatten() {

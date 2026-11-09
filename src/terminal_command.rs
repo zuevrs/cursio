@@ -330,10 +330,12 @@ mod tests {
     // ---- where the program is ---------------------------------------------------------------------------------------------------------------
 
     /// A folder of the test's own, with an executable, a file that cannot run, a folder, a link to nothing, and a program in a folder with a space in its name.
+    #[cfg(unix)]
     struct Place {
         root: PathBuf,
     }
 
+    #[cfg(unix)]
     impl Place {
         #[cfg(unix)]
         fn new(name: &str) -> Place {
@@ -356,6 +358,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for Place {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.root);

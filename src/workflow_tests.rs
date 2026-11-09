@@ -407,6 +407,7 @@ fn the_macos_job_runs_on_every_push_and_pull_request_when_the_switch_is_set() {
 }
 
 /// The scripts of `release/runner/`, by name.
+#[cfg(unix)]
 fn runner_scripts() -> Vec<PathBuf> {
     let dir = root().join("release/runner");
     let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)

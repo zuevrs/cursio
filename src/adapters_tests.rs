@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 /// A stand-in `npm`. What it does is told by files that lie beside it (`latest`, `delay`, `fail`, `binstring`), never by the
 /// environment, which every test of the process shares. It writes what a real install leaves where it was told to (`--prefix DIR`), and
 /// one line of what it was asked in `log`.
+#[cfg(unix)]
 const NPM: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$@" >> "$here/log"
@@ -44,11 +45,13 @@ exit 3
 "#;
 
 /// A computer with a stand-in `npx`, `npm` and `node` in one folder, and a folder of the adapters.
+#[cfg(unix)]
 struct Machine {
     root: Scratch,
     bin: PathBuf,
 }
 
+#[cfg(unix)]
 impl Machine {
     #[cfg(unix)]
     fn new(name: &str) -> Machine {
@@ -100,6 +103,7 @@ fn adapter(name: &str) -> Adapter {
     Adapter { pin: None, ..pinned(name) }
 }
 
+#[cfg(unix)]
 fn nothing() -> impl FnMut(Duration) {
     |_| {}
 }
@@ -535,11 +539,13 @@ fn the_listing_says_what_is_there_in_a_table_and_as_data() {
 }
 
 /// `rows` shadows the function inside the test above, which wants both.
+#[cfg(unix)]
 fn rows_of(w: &Where) -> Vec<Row> {
     rows(w)
 }
 
 /// A file of the compile cache, of this size and this age.
+#[cfg(unix)]
 fn cached(home: &Path, name: &str, bytes: usize, age: Duration, now: SystemTime) -> PathBuf {
     let file = compile_cache_in(home).join("v22.12.0-arm64-1f").join(name);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -643,6 +649,7 @@ fn the_listing_says_how_much_the_compile_cache_holds() {
 // ---- put on the computer ahead (build81_thread_ready_start, b4) -------------------------------------------------------------------------
 
 /// What `wanted_ahead` finds, by the names of the agents.
+#[cfg(unix)]
 fn ahead(w: &Where, has: &[&str]) -> Vec<&'static str> {
     wanted_ahead(w, &|adapter| has.contains(&adapter.name)).into_iter().map(|adapter| adapter.name).collect()
 }

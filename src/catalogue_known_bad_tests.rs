@@ -3,6 +3,7 @@
 //! (found with a real pi on 2026-10-22: pi 0.73.1 under pi-acp 0.0.34 never answers, pi 1.3.0 starts at once). The words are shown only for a program
 //! whose own `--version` says it is inside the window: the programs here are stand-ins that print a version and nothing else, and none is a real agent.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
@@ -12,10 +13,12 @@ use crate::testkit::stage;
 use crate::vendors::VendorId;
 
 /// What the row says: it is the text that pi's quirk had, moved into the card word for word.
+#[cfg(unix)]
 const PI_WORDS: &str = "This pi may be too old to start. Replace it: npm uninstall -g @mariozechner/pi-coding-agent, then npm install -g @earendil-works/pi-coding-agent.";
 
 /// How long a stand-in has to say its version: a program that was never run is looked at by the system first, one at a time over the whole Mac, and
 /// a test asks what a program says and not how soon it starts (`agent_roster_in` is given a long time for the same reason).
+#[cfg(unix)]
 const LONG: Duration = Duration::from_secs(30);
 
 /// A program called `name` in `dir` that says `line` for `--version` and fails for anything else.

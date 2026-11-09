@@ -35,6 +35,7 @@ fn names_given(tag: &str, entries: &[(&str, &str)], staged: &[&str]) -> Vec<Stri
     rows.as_array().expect("a list").iter().filter_map(|row| row["name"].as_str().map(str::to_string)).collect()
 }
 
+#[cfg(unix)]
 fn once(names: &[String], name: &str) -> usize {
     names.iter().filter(|listed| listed.as_str() == name).count()
 }

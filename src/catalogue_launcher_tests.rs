@@ -9,6 +9,7 @@ use super::*;
 #[cfg(unix)]
 use std::cell::RefCell;
 
+#[cfg(unix)]
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-catalogue-launcher-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -28,13 +29,16 @@ fn entry_of(command: &str) -> Entry {
     from_config(&own).unwrap()
 }
 
+#[cfg(unix)]
 const LAUNCHERS: [&str; 5] = ["npx", "bunx", "pnpx", "uvx", "pipx"];
 /// Programs that are not launchers, near enough to one to show that it is the name that counts: another runner, a name that begins like one,
 /// one that ends like one, and an agent's own.
+#[cfg(unix)]
 const OTHERS: [&str; 5] = ["cursiox", "npm", "node", "npx-cli", "agent"];
 
 /// What the Check says of a launcher that said nothing (`Reply::Silent`) in the wait it was given: the words of a Thread's launcher
 /// (`acp::tests::launcher_start` has them as the engine says them), here with no button to press, for the row has Check.
+#[cfg(unix)]
 fn held_up(name: &str, registry: &str) -> String {
     format!(
         "`{name}` did not start the agent in 2m: a slow or missing network is the usual cause. It asks {registry} when it starts and downloads a new release first."

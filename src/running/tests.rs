@@ -2,9 +2,13 @@
 //! program that is a plain `sleep` and never an agent.
 
 use super::*;
-use std::io::{BufRead, BufReader};
+#[cfg(unix)]
+use std::io::BufRead;
+#[cfg(unix)]
+use std::io::BufReader;
 #[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+#[cfg(unix)]
 use std::process::{Child, Command, Stdio};
 
 fn secs(n: u64) -> Duration {
@@ -228,8 +232,10 @@ fn the_end_of_an_output_file_is_plain_short_and_has_no_secret() {
 }
 
 /// A stand-in program that a test starts and always ends.
+#[cfg(unix)]
 struct Standin(Child);
 
+#[cfg(unix)]
 impl Drop for Standin {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -237,12 +243,14 @@ impl Drop for Standin {
     }
 }
 
+#[cfg(unix)]
 fn standin(script: &str) -> Standin {
     let mut command = Command::new("/bin/sh");
     command.args(["-c", script]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     Standin(command.spawn().expect("the stand-in starts"))
 }
 
+#[cfg(unix)]
 fn waits_for_the_words(script: &str) -> Standin {
     let mut command = Command::new("/bin/sh");
     command.args(["-c", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -253,10 +261,12 @@ fn waits_for_the_words(script: &str) -> Standin {
     child
 }
 
+#[cfg(unix)]
 fn pid_of(program: &Standin) -> i32 {
     program.0.id() as i32
 }
 
+#[cfg(unix)]
 fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock").as_secs()
 }
@@ -328,6 +338,7 @@ fn a_stop_ends_the_program_that_was_listed_and_not_its_neighbour() {
     assert!(Standin::alive(&other), "the one beside it was not touched");
 }
 
+#[cfg(unix)]
 impl Standin {
     fn alive(program: &Standin) -> bool {
         crate::os_process::is_alive(pid_of(program))

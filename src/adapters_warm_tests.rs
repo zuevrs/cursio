@@ -7,12 +7,14 @@
 //! pipe) for the test to let it go, so that nothing in these tests is told by how long a thing took.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
 
 /// A stand-in `npm`: it puts the package where `--prefix` says and, for the agent whose card names a native program, that program too, copied from
 /// the stand-in that lies beside it (`program`) to the place that `native.AGENT` says. It does what files beside it tell it (`latest`, `fail`).
+#[cfg(unix)]
 const NPM: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$@" >> "$here/log"
@@ -54,6 +56,7 @@ exit 3
 
 /// What the stand-in native program does.
 #[derive(Clone, Copy)]
+#[cfg(unix)]
 enum Program {
     /// Says it began, says a lot to its output and its error (300 KB each: more than a pipe that nobody reads holds), says it ended.
     Quick,
@@ -63,6 +66,7 @@ enum Program {
     Hung,
 }
 
+#[cfg(unix)]
 fn program_text(kind: Program, runs: &Path, gate: &Path) -> String {
     let (runs, gate) = (runs.display(), gate.display());
     let head = format!("#!/bin/sh\necho \"start $$ $*\" >> '{runs}'\n");
@@ -111,6 +115,7 @@ fn nice_of(pid: libc::id_t) -> Option<i32> {
 }
 
 /// Where the card says the program of this agent is, for the machine that runs the test.
+#[cfg(unix)]
 fn card_path(agent: &str) -> &'static str {
     vendors::by_key(agent)
         .unwrap()
@@ -122,11 +127,13 @@ fn card_path(agent: &str) -> &'static str {
 
 /// The adapter with no version pinned: the first run of what an install puts in place is the same whatever the version is. Mended to the new fact of
 /// fix153 t1: the cards pin their adapter now, and these tests install "the newest" (`latest`, 0.9.1 here) and name its folder.
+#[cfg(unix)]
 fn adapter(name: &str) -> Adapter {
     Adapter { pin: None, ..known().into_iter().find(|adapter| adapter.name == name).unwrap() }
 }
 
 /// A computer with a stand-in `npx`, `node`, `npm` and native program, and a folder of the adapters.
+#[cfg(unix)]
 struct Machine {
     root: Scratch,
     bin: PathBuf,
@@ -135,6 +142,7 @@ struct Machine {
     gated: bool,
 }
 
+#[cfg(unix)]
 impl Machine {
     #[cfg(unix)]
     fn new(name: &str, kind: Program) -> Machine {
@@ -199,6 +207,7 @@ impl Drop for Machine {
     }
 }
 
+#[cfg(unix)]
 fn pid_of(line: &str) -> i32 {
     line.split_whitespace().nth(1).and_then(|word| word.parse().ok()).unwrap_or_else(|| panic!("no process number in `{line}`"))
 }

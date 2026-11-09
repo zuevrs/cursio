@@ -17,6 +17,7 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
+#[cfg(unix)]
 fn tag_head(tag: &str) -> String {
     format!("HTTP/2 302 \r\nserver: GitHub.com\r\nlocation: https://github.com/{REPO}/releases/tag/{tag}\r\ncontent-length: 0\r\n\r\n")
 }

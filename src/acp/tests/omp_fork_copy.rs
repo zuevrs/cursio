@@ -82,14 +82,17 @@ impl Rig {
     }
 }
 
+#[cfg(unix)]
 fn rows_of(path: &Path) -> Vec<String> {
     std::fs::read_to_string(path).expect("a file of rows").lines().map(str::to_string).collect()
 }
 
+#[cfg(unix)]
 fn header_of(rows: &[String]) -> Value {
     rows.iter().filter_map(|row| serde_json::from_str::<Value>(row).ok()).find(|row| row["type"] == "session").expect("a header")
 }
 
+#[cfg(unix)]
 fn up_in(told: &[chat::Event], session: &str) -> bool {
     told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, session: Some(known), .. } if known == session))
 }

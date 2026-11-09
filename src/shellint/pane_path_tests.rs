@@ -5,6 +5,7 @@
 //! finds the command when it is typed (the one pty test of this file, which is skipped where a pty cannot be opened, as the others are).
 
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use crate::command_link::{self, COMMAND, RealDisk};
@@ -75,6 +76,7 @@ fn a_plan_that_is_given_no_path_is_the_plan_it_always_was_and_a_test_binary_is_g
 
 /// What the pane shows after `line` is typed at its first prompt and the shell is left: the shell is started as a pane starts it, with the plan of
 /// `prepare_with` for the path that is given, and a home of its own, so that no file of the person's is read.
+#[cfg(unix)]
 fn shown_after_typing(shell: &str, home: &Path, path: &str, line: &str) -> String {
     use std::io::Write as _;
     let base = kit::folder("pane-path-run");
