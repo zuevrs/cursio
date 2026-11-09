@@ -158,6 +158,12 @@ objc2-av-foundation = { version = "0.3", optional = true, default-features = fal
 ] }
 raw-window-handle = { version = "0.6", optional = true }
 
+# On a Windows host only, and only for build.rs: the resource compiler's front end that puts the icon of the app (and, next to it, its version block and
+# its manifest) into cursio.exe and cursio-launch.exe, as release/windows/resource.rs says. It is the crate that GPUI's own build uses for its manifest, so
+# the lock has it already, and no other computer builds it.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [profile.release]
 # Fast incremental rebuilds while iterating; dependencies stay fully optimised.
 incremental = true
