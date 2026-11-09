@@ -723,6 +723,8 @@ pub mod motion {
         Duration::from_millis(n)
     }
 
+    /// Cursor's zero: no move reads it now, and the test of the table that pins every number of it does.
+    #[cfg(test)]
     pub const AT_ONCE: Duration = ms(0);
     pub const INSTANT: Duration = ms(50);
     pub const FAST: Duration = ms(100);

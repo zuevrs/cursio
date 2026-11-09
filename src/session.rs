@@ -1590,13 +1590,6 @@ impl Session {
         }
     }
 
-    #[cfg(test)]
-    pub fn set_feed_for_test(&self, pane: u32, events: Vec<crate::wire::FeedEvent>, now: Instant) {
-        let mut feeds = lock(&self.shared.feeds);
-        feeds.remove(&pane);
-        crate::manager::take_told(feeds.entry(pane).or_default(), events, now);
-    }
-
     /// The pid of the pane's own program on the computer of the server, once the server has said it (when this window
     /// first looked at the pane): the way to it for a pane that this window made, which `panes` does not list.
     pub fn shell_pid(&self, pane: u32) -> Option<u32> {
