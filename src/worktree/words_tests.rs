@@ -48,7 +48,6 @@ fn a_git_that_does_not_answer_in_time_says_to_try_again() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-#[cfg_attr(windows, ignore = "no words are given for a file where the folder of .cursio/worktree.toml should be: Windows says it is not there, not that part of the path is not a folder")]
 #[test]
 fn a_project_file_that_cannot_be_opened_says_why_in_plain_words() {
     let top = folder("settings");

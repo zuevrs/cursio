@@ -364,7 +364,16 @@ fn read_settings(top: &Path) -> (Settings, Option<String>) {
             }
             text
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (Settings::default(), None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // Where a part of the path is a file (`.cursio` is one), a Unix says that part of the path is not a folder and Windows says that the path is not
+            // there, as it says of a project that has no file: so it is told as a Unix tells it, or the file of the project would be left out and nobody told.
+            let through_a_file = crate::start_folder::runs_through_a_file(&path, &error);
+            let trouble = through_a_file.then(|| {
+                let words = crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::NotADirectory));
+                format!("{SETTINGS} cannot be read: {words}")
+            });
+            return (Settings::default(), trouble);
+        }
         Err(error) => return (Settings::default(), Some(format!("{SETTINGS} cannot be read: {}", crate::io_words::why(&error)))),
     };
     if text.len() as u64 > MOST_SETTINGS {
@@ -2330,21 +2339,23 @@ mod tests {
         assert!(tidy_name("a..b").unwrap_err().contains(".."));
     }
 
-    #[cfg_attr(windows, ignore = "a worktree_dir that begins with ~/ is refused as not a whole path on Windows")]
     #[test]
     fn a_task_goes_next_to_the_project_or_where_the_config_says() {
-        let main = Path::new("/home/me/Projects/app");
-        assert_eq!(place(main, "fix", None), Some(PathBuf::from("/home/me/Projects/app-worktrees/fix")));
-        assert_eq!(place(main, "fix", Some(Path::new("/work"))), Some(PathBuf::from("/work/app/fix")));
-        assert_eq!(place(Path::new("/"), "fix", None), None);
-        let home = Some(Path::new("/home/me"));
-        assert_eq!(resolve_dir("~/tasks", home).unwrap(), PathBuf::from("/home/me/tasks"));
-        assert_eq!(resolve_dir("/srv/tasks", home).unwrap(), PathBuf::from("/srv/tasks"));
+        // The places are whole paths of the system that runs the test (`C:\home\me` on Windows, which has no whole path without a drive).
+        use crate::testkit::whole;
+        let main = PathBuf::from(whole("/home/me/Projects/app"));
+        assert_eq!(place(&main, "fix", None), Some(PathBuf::from(whole("/home/me/Projects/app-worktrees/fix"))));
+        assert_eq!(place(&main, "fix", Some(Path::new(&whole("/work")))), Some(PathBuf::from(whole("/work/app/fix"))));
+        assert_eq!(place(Path::new(&whole("/")), "fix", None), None);
+        let home_path = PathBuf::from(whole("/home/me"));
+        let home = Some(home_path.as_path());
+        assert_eq!(resolve_dir("~/tasks", home).unwrap(), PathBuf::from(whole("/home/me/tasks")));
+        assert_eq!(resolve_dir(&whole("/srv/tasks"), home).unwrap(), PathBuf::from(whole("/srv/tasks")));
         assert!(resolve_dir("tasks", home).unwrap_err().contains("whole path"));
         assert!(resolve_dir("~/tasks", None).is_err(), "a ~ that has no home is not a path");
-        assert_eq!(shown(Path::new("/home/me/Projects/app"), home), "~/Projects/app");
-        assert_eq!(shown(Path::new("/srv/x"), home), "/srv/x");
-        assert_eq!(shown(Path::new("/home/me"), home), "~");
+        assert_eq!(shown(&main, home), "~/Projects/app");
+        assert_eq!(shown(Path::new(&whole("/srv/x")), home), whole("/srv/x"));
+        assert_eq!(shown(&home_path, home), "~");
     }
 
     #[test]
