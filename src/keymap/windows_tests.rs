@@ -6,9 +6,9 @@ use super::bindings::{assemble, bindings};
 use super::chord::Chord;
 use super::edit::overlap;
 use super::table::{Bind, ROWS, Row};
-use super::windows::{ENTRIES, Plan, chords_in, plan_of};
+use super::windows::{ENTRIES, Plan, as_a_pc, chords_in, other_than_secondary_as, plan_of, secondary_alone_as, secondary_as, windows_keys};
 use crate::config::KeysConfig;
-use gpui_kit::KeyBinding;
+use gpui_kit::{KeyBinding, Modifiers};
 use std::collections::HashSet;
 
 /// The places of a command as one cell of the audit: each context with the chords it has there (`any` where it works wherever the keyboard is).
@@ -187,4 +187,61 @@ fn control_c_copies_only_what_is_selected_and_control_v_pastes_unless_a_program_
     let chords = every_chord();
     assert!(chords.contains(&("copy", "Terminal", "ctrl-shift-c")) && chords.contains(&("paste", "Terminal", "ctrl-shift-v")));
     assert!(!chords.iter().any(|(_, _, chord)| matches!(*chord, "ctrl-c" | "ctrl-v")), "a command must not take the two keys that the pane decides");
+}
+
+fn held(control: bool, alt: bool, shift: bool, platform: bool) -> Modifiers {
+    Modifiers { control, alt, shift, platform, function: false }
+}
+
+/// The secondary key (`windows::secondary`) is the one that the handlers that are given a key by hand read, and the only place that says which of the four it is.
+#[test]
+fn the_secondary_key_is_control_on_a_pc_and_command_on_a_mac_and_the_other_systems_is_the_one_that_is_passed_on() {
+    let (control, command) = (held(true, false, false, false), held(false, false, false, true));
+    assert!(secondary_as(true, &control) && !secondary_as(true, &command));
+    assert!(secondary_as(false, &command) && !secondary_as(false, &control));
+    assert!(!secondary_as(true, &Modifiers::none()) && !secondary_as(false, &Modifiers::none()));
+    // The other system's is the shell's Control on a Mac, and the system's own Windows key on a PC.
+    assert!(other_than_secondary_as(false, &control) && other_than_secondary_as(true, &command));
+    assert!(!other_than_secondary_as(false, &command) && !other_than_secondary_as(true, &control));
+}
+
+#[test]
+fn the_secondary_key_alone_is_the_one_chord_with_nothing_else_held() {
+    for pc in [false, true] {
+        let (mine, other) = if pc { (held(true, false, false, false), held(false, false, false, true)) } else { (held(false, false, false, true), held(true, false, false, false)) };
+        assert!(secondary_alone_as(pc, &mine), "pc {pc}: the secondary key alone");
+        assert!(!secondary_alone_as(pc, &other), "pc {pc}: the other system's key is not it");
+        assert!(!secondary_alone_as(pc, &Modifiers { shift: true, ..mine }), "pc {pc}: with Shift it is another chord");
+        assert!(!secondary_alone_as(pc, &Modifiers { alt: true, ..mine }), "pc {pc}: with Alt it is another chord");
+        assert!(!secondary_alone_as(pc, &Modifiers { control: true, platform: true, ..mine }), "pc {pc}: both of them is another chord");
+    }
+}
+
+#[test]
+fn the_window_of_a_test_is_a_macs_unless_the_body_says_it_is_a_pcs_and_it_is_one_again_when_the_body_ends_or_fails() {
+    assert!(!windows_keys(), "a test is a Mac's window on every system");
+    as_a_pc(|| assert!(windows_keys()));
+    assert!(!windows_keys());
+    let failed = std::panic::catch_unwind(|| as_a_pc(|| panic!("a body that fails")));
+    assert!(failed.is_err());
+    assert!(!windows_keys(), "a body that failed does not leave the thread a PC's");
+    as_a_pc(|| {
+        as_a_pc(|| ());
+        assert!(windows_keys(), "the body inside ends and the outer one is still a PC's");
+    });
+    assert!(!windows_keys());
+}
+
+/// Everything that the window binds on Windows from the table: not one chord of it names the Windows key (`cmd`), which the system keeps for itself.
+#[test]
+fn no_binding_that_the_table_gives_a_pc_names_the_windows_key() {
+    let bound = assemble(&KeysConfig::default(), chords_in);
+    assert!(bound.len() > 100, "the window's keys are bound: {}", bound.len());
+    let named: Vec<String> = bound
+        .iter()
+        .flat_map(|binding| {
+            binding.keystrokes().iter().filter(|stroke| stroke.modifiers().platform).map(move |stroke| format!("{} -> {}", stroke.inner().unparse(), binding.action().name()))
+        })
+        .collect();
+    assert!(named.is_empty(), "these bindings name the Windows key: {named:?}");
 }

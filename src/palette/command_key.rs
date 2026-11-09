@@ -3,23 +3,14 @@
 //! (`keymap::live::chord_or`), so a PC's words are written there and not a second time here.
 
 use crate::keymap::live::chord_or;
-use crate::keymap::windows::windows_keys;
+use crate::keymap::windows::{secondary_alone, secondary_as, windows_keys};
 use gpui_kit::Modifiers;
 
-/// Whether the key that a Mac calls Command is held: Command there, Control on a PC.
-fn held_as(pc: bool, modifiers: &Modifiers) -> bool {
-    if pc { modifiers.control } else { modifiers.platform }
-}
-
-/// Whether that key is held alone, with no Shift, Option or Alt and not the key that the other system takes for it: the keys that the library's field binds for itself
-/// (`⌘⌫` deletes to the start of the line, `Ctrl+Backspace` a word) are taken from it only for this chord.
+/// Whether the key that a Mac calls Command is held alone, with no Shift, Option or Alt and not the key that the other system takes for it (Command there, Control on a PC;
+/// `windows::secondary_alone`): the keys that the library's field binds for itself (`⌘⌫` deletes to the start of the line, `Ctrl+Backspace` a word) are taken from it only for
+/// this chord.
 pub(super) fn alone(modifiers: &Modifiers) -> bool {
-    alone_as(windows_keys(), modifiers)
-}
-
-fn alone_as(pc: bool, modifiers: &Modifiers) -> bool {
-    let other = if pc { modifiers.platform } else { modifiers.control };
-    held_as(pc, modifiers) && !other && !modifiers.shift && !modifiers.alt
+    secondary_alone(modifiers)
 }
 
 /// What an Enter asks of the palette: the row is copied (`⇧↵`), or it is run, split when Command is held and in the other form when Option or Alt is.
@@ -35,7 +26,7 @@ pub(super) fn enter(modifiers: &Modifiers) -> Enter {
 }
 
 fn enter_as(pc: bool, modifiers: &Modifiers) -> Enter {
-    let command = held_as(pc, modifiers);
+    let command = secondary_as(pc, modifiers);
     if modifiers.shift && !command { Enter::Copy } else { Enter::Run { alternate: command, other: modifiers.alt } }
 }
 
@@ -66,26 +57,6 @@ mod tests {
 
     fn keys(control: bool, alt: bool, shift: bool, platform: bool) -> Modifiers {
         Modifiers { control, alt, shift, platform, function: false }
-    }
-
-    #[test]
-    fn a_pc_takes_control_where_a_mac_takes_command() {
-        let (control, command) = (keys(true, false, false, false), keys(false, false, false, true));
-        assert!(held_as(true, &control) && !held_as(true, &command));
-        assert!(held_as(false, &command) && !held_as(false, &control));
-        assert!(!held_as(true, &Modifiers::none()) && !held_as(false, &Modifiers::none()));
-    }
-
-    #[test]
-    fn the_key_that_is_taken_from_the_field_is_the_one_chord_with_nothing_else_held() {
-        for pc in [false, true] {
-            let (mine, other) = if pc { (keys(true, false, false, false), keys(false, false, false, true)) } else { (keys(false, false, false, true), keys(true, false, false, false)) };
-            assert!(alone_as(pc, &mine), "pc {pc}: Command alone");
-            assert!(!alone_as(pc, &other), "pc {pc}: the other system's key is not it");
-            assert!(!alone_as(pc, &Modifiers { shift: true, ..mine }), "pc {pc}: with Shift it is another chord");
-            assert!(!alone_as(pc, &Modifiers { alt: true, ..mine }), "pc {pc}: with Alt it is another chord");
-            assert!(!alone_as(pc, &Modifiers { control: true, platform: true, ..mine }), "pc {pc}: both of them is another chord");
-        }
     }
 
     #[test]

@@ -540,6 +540,17 @@ pub enum Plan {
     Refuse(String),
 }
 
+/// The key that sends what is written and opens the Thread to go on there: `⌘Return`, and on a PC `Ctrl+Enter` (`key` reads the bar's Command as the secondary modifier of
+/// the system).
+fn open_keys() -> &'static str {
+    crate::keymap::live::chord_or("\u{2318}Return", "ctrl-enter")
+}
+
+/// What the foot of the bar says of its two keys: `Return send, ⌘Return send and open` on a Mac, and on a PC the same in a PC's words (`Enter send, Ctrl+Enter send and open`).
+pub fn foot_words() -> String {
+    format!("{} send, {} send and open", crate::keymap::live::chord_or("Return", "enter"), open_keys())
+}
+
 /// What a send of `text` comes to for `target`; `files` is that files are on the bar, which can go alone, without words.
 pub fn plan(target: &Target, text: &str, files: bool) -> Plan {
     let text = text.trim().to_string();
@@ -556,7 +567,7 @@ pub fn plan(target: &Target, text: &str, files: bool) -> Plan {
             if *words {
                 Plan::Reply { pane: pane.clone(), text }
             } else if choices.is_empty() {
-                Plan::Refuse(format!("{name} asks in its Thread: open it with \u{2318}Return to answer"))
+                Plan::Refuse(format!("{name} asks in its Thread: open it with {} to answer", open_keys()))
             } else {
                 let from_to = if choices.len() == 1 { "1".to_string() } else { format!("1-{}", choices.len()) };
                 Plan::Refuse(format!("{name} asks to choose: press {from_to}, or answer in Cursio"))
@@ -696,6 +707,22 @@ mod tests {
 
     fn plain(n: u32, name: &str) -> Target {
         Target::Agent { pane: key_of(n), name: name.to_string(), place: Some(format!("tab{n}")) }
+    }
+
+    /// The foot of the bar and the refusal that tells a person to open the Thread say the keys of the system: a Mac's as they were, and on a PC `Enter` and `Ctrl+Enter`.
+    #[test]
+    fn the_foot_and_the_refusal_say_the_keys_of_the_system_and_a_pc_has_no_glyph_of_a_macs() {
+        let waiting = Target::Waiting { pane: key_of(1), name: "Claude".into(), place: None, ask: "Run it?".into(), choices: vec![], words: false };
+        let refusal = |target: &Target| match plan(target, "go", false) {
+            Plan::Refuse(said) => said,
+            other => panic!("not a refusal: {other:?}"),
+        };
+        assert_eq!(foot_words(), "Return send, \u{2318}Return send and open");
+        assert_eq!(refusal(&waiting), "Claude asks in its Thread: open it with \u{2318}Return to answer");
+        crate::keymap::windows::as_a_pc(|| {
+            assert_eq!(foot_words(), "Enter send, Ctrl+Enter send and open");
+            assert_eq!(refusal(&waiting), "Claude asks in its Thread: open it with Ctrl+Enter to answer");
+        });
     }
 
     #[test]

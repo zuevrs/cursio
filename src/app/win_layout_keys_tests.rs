@@ -26,7 +26,7 @@ fn bound(cx: &mut TestAppContext) -> usize {
         gpui_kit::init(cx);
         let library = cx.key_bindings().borrow().bindings().count();
         let mut bindings = crate::keymap::bindings::assemble(&crate::config::KeysConfig::default(), crate::keymap::windows::chords_in);
-        bindings.extend(field_keys());
+        bindings.extend(field_keys_as(true));
         cx.bind_keys(bindings);
         library
     })

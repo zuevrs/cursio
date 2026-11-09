@@ -116,22 +116,12 @@ const RENAME: Table = Table {
 
 const MAC_KEYS: Table = Table {
     what: "a string with a Mac's key glyphs in it (\u{2318} \u{2325} \u{21e7} \u{2303}) that a person wrote by hand",
-    why: "a Windows window has no such keys, and says Ctrl+Shift+T where a Mac says \u{21e7}\u{2318}T; ask the key map for the keys of the command (`keymap::live::keys_or`, or `tip_keys` for a tooltip, or `chord_or` for a key that is no command of the table), which says the Mac's words as they were on a Mac and what the window binds on a PC, and for a place that is a Mac's alone say so in the row",
+    why: "a Windows window has no such keys, and says Ctrl+Shift+T where a Mac says \u{21e7}\u{2318}T; ask the key map for the keys of the command (`keymap::live::keys_or`, or `tip_keys` for a tooltip, or `chord_or` for a key that is no command of the table, or `mac_only` for a key that only a Mac's window reads, or `tab_keys` and `secondary_name` for the tab's number and the key that is held), which says the Mac's words as they were on a Mac and what the window binds on a PC, and for a place that is a Mac's alone say so in the row",
     places: mac_key_glyphs,
     rows: &[
-        ("src/chat_ui/omp_sheets/resume.rs", 1, "the New tab action of the resume sheet says the Mac's Command and Return, which a PC reads as the Windows key"),
-        ("src/chat_ui/paste_chip.rs", 1, "`HINT` says that the Mac's Shift and Command and V pastes as text"),
-        ("src/chat_ui/rich.rs", 1, "the tooltip of the Plan button says the Mac's Option and Command and P"),
-        ("src/chat_ui/selection.rs", 1, "`COPY_KEYS` says the Mac's Command and C for the copy button of the bar of a selection, which a Mac's key handler of the bar reads as it says"),
-        ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone, and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
+        ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone (the Settings of a PC says so in place of their rows: `settings_ui::mac_only`), and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
         ("src/os_words.rs", 1, "`system_words_as` is the one function that knows the line of the Menu bar icon row that says the Mac's Option, and the form of it on Windows"),
-        ("src/palette.rs", 1, "the Mac side of the tab rows says the Mac's Command and the number of the tab; the foot and the keys of the list ask `palette::command_key`, which asks the key map"),
-        ("src/quick_entry.rs", 1, "Quick Entry is a Mac's alone, and its refusal tells the person to answer in the Thread with the Mac's Command and Return"),
-        ("src/settings_ui.rs", 2, "the search copy of the Menu bar icon row and of the typeahead row say the Mac's Option"),
-        ("src/settings_ui/rail_page.rs", 1, "the line of the rail says to hold the Mac's Command to see the numbers of the tabs"),
-        ("src/settings_ui/terminal_page.rs", 2, "the Menu bar icon row and the typeahead row say the Mac's Option"),
-        ("src/settings_ui/visits.rs", 2, "the tips of Back and Forward say the Mac's Command and the brackets"),
-        ("src/typeahead/words.rs", 1, "the keys of the typeahead offer say the Mac's Option and the arrow for one word"),
+        ("src/settings_ui/terminal_page.rs", 1, "`menu_bar_about` says the Mac's Option once, for the Menu bar icon row and for the entry of its search, and asks `os_words::system_words` for the form of it on Windows"),
         ("src/workspace/browser_view.rs", 3, "the browser says the Mac's Command and the full stop in a tip and in two lines, and its key handler reads the Command key alone (`modifiers.platform`), which is the Windows key on a PC"),
     ],
 };
@@ -167,10 +157,10 @@ fn in_a_string(code: &str, at: usize) -> bool {
     code.as_bytes().iter().take(at).filter(|&&byte| byte == b'"').count() % 2 == 1
 }
 
-/// Whether the text at byte `at` of a line is the Mac's words given to a call that asks the key map (`keys_or("find", "\u{2318}F")`, `chord_or("\u{2318}\u{21b5}", "ctrl-enter")`): the call is the place that asks, and the
-/// glyphs are what it says on a Mac.
+/// Whether the text at byte `at` of a line is the Mac's words given to a call that asks the key map (`keys_or("find", "\u{2318}F")`, `chord_or("\u{2318}\u{21b5}", "ctrl-enter")`, `mac_only("\u{2325}\u{2318}P")`): the call is the
+/// place that asks, and the glyphs are what it says on a Mac.
 fn asked_of_the_key_map(line: &str, at: usize) -> bool {
-    given_to_a_call(line, at, &["keys_or(", "keys_or_as(", "tip_keys(", "chord_or("])
+    given_to_a_call(line, at, &["keys_or(", "keys_or_as(", "tip_keys(", "chord_or(", "mac_only("])
 }
 
 /// Whether the text at byte `at` of a line is inside the parentheses of one of `calls` (`name(`) that are still open there: the call is the place that asks, and it is on the one line.

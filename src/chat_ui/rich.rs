@@ -1397,7 +1397,7 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
         .py(px(S1 + 2.0))
         .cursor_pointer()
         .hover(|style| style.bg(theme.pill_hover))
-        .tooltip(widgets::tip("Plan", None, Some("\u{2325}\u{2318}P".to_string()), theme))
+        .tooltip(widgets::tip("Plan", None, crate::keymap::live::mac_only("\u{2325}\u{2318}P").map(str::to_string), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
         })

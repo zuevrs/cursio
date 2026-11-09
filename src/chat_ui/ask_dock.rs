@@ -345,7 +345,8 @@ fn written(keys: &Keystroke) -> Option<String> {
 /// and one that it does not get is never lost.
 pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool, pages: bool) -> Keyed {
     let modifiers = &keys.modifiers;
-    if modifiers.platform && !modifiers.control && !modifiers.alt && !modifiers.shift && keys.key == "v" {
+    // Command-V, and on a PC Control-V: the paste of the system (`windows::secondary_alone`).
+    if crate::keymap::windows::secondary_alone(modifiers) && keys.key == "v" {
         return Keyed::Paste;
     }
     // Every other key with Control, Command, Option or Fn is a command, and not text.

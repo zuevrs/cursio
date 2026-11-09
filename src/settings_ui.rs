@@ -96,6 +96,8 @@ mod schedule_agents;
 mod scheme_editor_row;
 // The settings that only a Mac can keep, and the one line that stands in place of their control on Windows (build177, t6).
 mod mac_only;
+#[cfg(test)]
+mod pc_words_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2360,17 +2362,16 @@ impl SettingsView {
             // Back and Forward over the pages that were visited, as the keys of a browser's history are (`visits.rs`). Only the bare keys, and
             // not while a field has the keyboard: a field keeps its keys. In the main window these two keys are Previous and Next pane; this
             // window has none of those, so nothing is taken from anyone.
-            "[" | "]" if held.platform && !held.control && !held.alt && !held.shift && !in_field => {
-                if event.keystroke.key == "[" {
-                    self.visit_back(window, cx);
-                } else {
-                    self.visit_forward(window, cx);
+            key if !in_field && visits::walk_of(crate::keymap::windows::windows_keys(), key, held).is_some() => {
+                match visits::walk_of(crate::keymap::windows::windows_keys(), key, held) {
+                    Some(visits::Walk::Back) => self.visit_back(window, cx),
+                    _ => self.visit_forward(window, cx),
                 }
                 cx.stop_propagation();
             }
-            // Looking for something: a slash, as in a browser, or Cmd-F.
+            // Looking for something: a slash, as in a browser, or Cmd-F (Ctrl-F on a PC).
             "/" if bare && !in_field => self.focus_search(window, cx),
-            "f" if held.platform && !held.control && !held.alt => self.focus_search(window, cx),
+            "f" if crate::keymap::windows::secondary(held) && !crate::keymap::windows::other_than_secondary(held) && !held.alt => self.focus_search(window, cx),
             // The pages, one after the other, with the arrows, while the window itself has the keyboard: a control that has it
             // (a switch, a row of choices) is not turned away from its page by them.
             "down" | "up" if bare && !in_field && self.focus.is_focused(window) && self.search.read(cx).text().is_empty() => {
@@ -3791,7 +3792,7 @@ impl SettingsView {
                     None,
                 ),
                 ("Model under Threads", terminal_page::MODEL_ROWS_ABOUT.to_string(), terminal_page::MODEL_ROWS_WORDS, None),
-                ("Menu bar icon", crate::os_words::system_words("\u{2325}-click shows or hides the window").to_string(), "tray status bar menu list", None),
+                ("Menu bar icon", terminal_page::menu_bar_about().to_string(), "tray status bar menu list", None),
                 (
                     "Open Cursio at login",
                     self.login_item_row().detail.to_string(),
@@ -4002,7 +4003,7 @@ impl SettingsView {
                 ),
                 (
                     "Show the rest of a command",
-                    "\u{2192} takes it, \u{2325}\u{2192} one word".to_string(),
+                    crate::typeahead::words::about().to_string(),
                     "suggest autosuggest complete history inline grey continue warp fish",
                     None,
                 ),
@@ -4199,7 +4200,7 @@ impl SettingsView {
             .into_iter()
             .chain(Self::pack_searchable(&[rail_page::IDLE_ROW, rail_page::EACH_ROW]))
             .chain(Self::pack_searchable(&[rail_page::FILL_ROW]))
-            .chain(Self::pack_searchable(&[rail_page::NUMBERS_ROW]))
+            .chain(Self::pack_searchable(&[rail_page::numbers_row()]))
             .chain(Self::pack_searchable(&[rail_page::BOUNCE_ROW]))
             .collect(),
             Page::Customize => self.customize_searchable(),

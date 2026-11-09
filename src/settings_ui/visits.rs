@@ -77,6 +77,43 @@ impl Visits {
     }
 }
 
+/// Which way a key walks over the pages that were visited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Walk {
+    Back,
+    Forward,
+}
+
+/// The keys that walk back over the pages, and forward: the keys of a browser's history on the system the window runs on, `⌘[` and `⌘]` on a Mac and `Alt+Left` and
+/// `Alt+Right` on a PC (`walk_of` is what `key_down` of the window reads, and the buttons' tips say them).
+pub(super) fn back_keys() -> &'static str {
+    crate::keymap::live::chord_or("\u{2318}[", "alt-left")
+}
+
+pub(super) fn forward_keys() -> &'static str {
+    crate::keymap::live::chord_or("\u{2318}]", "alt-right")
+}
+
+/// The way that `key` walks with `held` down, for a window of a PC (`pc`) or not, and none for a key that is not one of the two. A Mac's are the bare Command with a bracket; a
+/// PC's are the bare Alt with the left or the right arrow, which every browser and Explorer on Windows read the same way. (The windows of Settings have none of the panes' moves,
+/// so Alt with an arrow is nobody else's there.)
+pub(super) fn walk_of(pc: bool, key: &str, held: &gpui_kit::Modifiers) -> Option<Walk> {
+    let (back, forward, alone) = if pc {
+        ("left", "right", held.alt && !held.control && !held.platform && !held.shift)
+    } else {
+        ("[", "]", crate::keymap::windows::secondary_alone_as(false, held))
+    };
+    if !alone {
+        None
+    } else if key == back {
+        Some(Walk::Back)
+    } else if key == forward {
+        Some(Walk::Forward)
+    } else {
+        None
+    }
+}
+
 impl SettingsView {
     /// One step back over the pages that were visited, if there is one (the button `settings-back`, and ⌘[). The page is opened as any page is,
     /// and `go` does not count it as a new visit because it is the one the list stands on.
@@ -100,14 +137,14 @@ impl SettingsView {
         let back = named(
             controls::icon_button("settings-back", assets::ARROW_LEFT, theme)
                 .disabled(!self.visits.can_back())
-                .tip("Back", Some("\u{2318}["))
+                .tip("Back", Some(back_keys()))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.visit_back(window, cx))),
             || "settings-back".to_string(),
         );
         let forward = named(
             controls::icon_button("settings-forward", assets::ARROW_RIGHT, theme)
                 .disabled(!self.visits.can_forward())
-                .tip("Forward", Some("\u{2318}]"))
+                .tip("Forward", Some(forward_keys()))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.visit_forward(window, cx))),
             || "settings-forward".to_string(),
         );
@@ -195,5 +232,52 @@ mod tests {
         let mut expected: Vec<Page> = Page::ALL[..Page::ALL.len() - 1].to_vec();
         expected.reverse();
         assert_eq!(walked, expected);
+    }
+
+    fn held(control: bool, alt: bool, shift: bool, platform: bool) -> gpui_kit::Modifiers {
+        gpui_kit::Modifiers { control, alt, shift, platform, function: false }
+    }
+
+    /// A Mac walks with the bare Command and a bracket, and a PC with the bare Alt and the left or the right arrow, as a browser does: and the other system's key is none of it.
+    #[test]
+    fn a_mac_walks_with_command_and_the_brackets_and_a_pc_with_alt_and_the_arrows() {
+        let (command, alt) = (held(false, false, false, true), held(false, true, false, false));
+        assert_eq!(walk_of(false, "[", &command), Some(Walk::Back));
+        assert_eq!(walk_of(false, "]", &command), Some(Walk::Forward));
+        assert_eq!(walk_of(true, "left", &alt), Some(Walk::Back));
+        assert_eq!(walk_of(true, "right", &alt), Some(Walk::Forward));
+        // The keys of the other system, and the arrows of a Mac and the brackets of a PC, are nobody's here.
+        assert_eq!(walk_of(false, "left", &alt), None);
+        assert_eq!(walk_of(true, "[", &held(true, false, false, false)), None, "a PC's Ctrl and the bracket is not the history");
+        assert_eq!(walk_of(true, "[", &alt), None);
+        assert_eq!(walk_of(false, "[", &held(true, false, false, false)), None, "a Mac's Control and the bracket is not the history");
+        // Nothing else held: with Shift, Control or the Windows key it is another chord (Alt with Shift and the arrow selects in a field).
+        assert_eq!(walk_of(true, "left", &held(false, true, true, false)), None);
+        assert_eq!(walk_of(true, "left", &held(true, true, false, false)), None);
+        assert_eq!(walk_of(true, "left", &held(false, true, false, true)), None);
+        assert_eq!(walk_of(true, "left", &gpui_kit::Modifiers::none()), None);
+        assert_eq!(walk_of(false, "[", &held(false, false, true, true)), None);
+    }
+
+    /// The tips of the two buttons say what the window reads: nothing of a Mac's on a PC.
+    #[test]
+    fn the_tips_of_back_and_forward_say_the_keys_of_the_system_and_not_a_macs_on_a_pc() {
+        assert_eq!((back_keys(), forward_keys()), ("\u{2318}[", "\u{2318}]"), "a test is a Mac's window");
+        crate::keymap::windows::as_a_pc(|| {
+            assert_eq!((back_keys(), forward_keys()), ("Alt+Left", "Alt+Right"));
+        });
+    }
+
+    /// The keys that the tips say are the ones that `walk_of` reads: the chord of a tip, parsed, is the press that walks.
+    #[test]
+    fn the_keys_of_a_pcs_tips_are_the_presses_that_walk() {
+        let alt = held(false, true, false, false);
+        crate::keymap::windows::as_a_pc(|| {
+            for (said, key, walk) in [(back_keys(), "left", Walk::Back), (forward_keys(), "right", Walk::Forward)] {
+                assert!(said.starts_with("Alt+"), "{said}");
+                assert!(said.to_lowercase().ends_with(key), "{said} is the {key} arrow");
+                assert_eq!(walk_of(true, key, &alt), Some(walk));
+            }
+        });
     }
 }
