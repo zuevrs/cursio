@@ -665,8 +665,8 @@ pub fn programs_at<M: Clone>(lines: &[PaneLine<M>], home: Option<&Path>) -> Vec<
     order.into_iter().map(|(at, kid)| row_of(&lines[at], kid, home)).collect()
 }
 
-/// The rows of the card of a tab in the raised-tile look (`build147`, t4): ONE row for each pane, in the order of `lines`, a shell at its prompt too. The
-/// list of programs (`programs`) leaves such a pane out because nobody told what it is at, but the tile look draws a card for every pane of the tab, so the
+/// The rows of the card of a tab of several panes (`build147`, t4): ONE row for each pane, in the order of `lines`, a shell at its prompt too. The
+/// list of programs (`programs`) leaves such a pane out because nobody told what it is at, but the stack draws a card for every pane of the tab, so the
 /// card that is rested on lists them all. `own` are the panes of the tab itself: a pane that stands in another tab is a step in, as it is in the list of
 /// programs. A tab with one pane has no list (its line of how it stands says it).
 pub fn pane_rows<M: Clone>(lines: &[PaneLine<M>], own: &[u32]) -> Vec<ProgramRow<M>> {

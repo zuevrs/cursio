@@ -26,25 +26,10 @@ pub(super) fn opacity(ix: usize, since: Duration) -> f32 {
     if falling { 1.0 - (1.0 - LOW) * step } else { LOW + (1.0 - LOW) * step }
 }
 
-/// The tile of the tab at place `ix` of the row as it is drawn: `mark::tile` itself while the tab is not at work, or where motion is not wanted,
-/// else the plate breathing at its moment of the wave, with the dots of `mark::tile_with` (the same size, the same corner) over it. `colour` is
-/// whether the icon shows its colour (`tab_icon_colour`: `mark::colour_shows`).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn tile(
-    size: f32,
-    tint: impl Into<widgets::Tint>,
-    face: widgets::Face,
-    status: Option<Status>,
-    theme: Theme,
-    id: impl Into<gpui_kit::ElementId>,
-    ix: usize,
-    colour: bool,
-) -> gpui_kit::Div {
-    tile_at(widgets::Place::square(size, widgets::tile_corner(size)), tint, face, status, theme, id, ix, colour)
-}
-
-/// `tile` for a card of `place` (`build147`: the front card of a stack is 24 x 20 and the one of a pile in the list is 20 x 20 with cards behind it): the same
-/// breath and the same dots, over the card that the place describes. A card that breathes fades whole, its rim and its lift with it.
+/// The tile of the tab at place `ix` of the row as it is drawn, for a card of `place` (`build147`: the front card of a stack is 24 x 20 and the one of a pile in the
+/// list is 20 x 20 with cards behind it): `mark::tile_at` itself while the tab is not at work, or where motion is not wanted, else the plate breathing at its moment of
+/// the wave, with the dots of `mark::tile_with` (the same size, the same corner) over it. A card that breathes fades whole, its rim with it. `colour` is whether the
+/// icon shows its colour (`tab_icon_colour`: `mark::colour_shows`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tile_at(
     place: widgets::Place,

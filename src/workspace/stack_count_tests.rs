@@ -215,20 +215,22 @@ fn a_tab_of_two_idle_threads_and_a_program_is_a_pile_of_three_in_the_list_the_st
 /// His own file says `agent_icons = "plain"` (and the trial window copies it): the look that draws ONE tile for a tab, and in the list the two bands of build133's
 /// pile above it. The tab counts the same three panes there; only the drawing is another, which is why a stack of cards (the `tile` look) did not show in his window.
 #[gpui_kit::test]
-fn in_the_plain_look_the_same_tab_counts_three_panes_and_draws_the_old_bands_and_no_stack(cx: &mut TestAppContext) {
+fn in_the_plain_look_the_same_tab_counts_three_panes_and_draws_the_same_stack(cx: &mut TestAppContext) {
+    // m2 of A681 (mended to the NEW fact: this test said that Plain drew the old bands and one tile with a `+2`): the stack is every look's.
     let (_guard, handle, workspace) = open_threads(cx, AgentIcons::Plain);
     set(cx, &workspace, |ws| ws.config.tabs = TabsLayout::Vertical);
     let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
-    assert_eq!(rows[0].panes, 3, "the same count as in the tile look");
-    assert_eq!(crate::sidebar::cards_behind(rows[0].panes), 2, "two bands behind the tile");
+    assert_eq!(rows[0].panes, 3, "the same count as in the raised look");
+    assert_eq!(crate::sidebar::cards_behind(rows[0].panes), 2, "two cards behind the front one");
     let list = spots(cx, handle, "side-");
     assert!(list.contains_key("side-tab-0"), "the row of the tab is drawn: {:?}", list.keys().collect::<Vec<_>>());
-    assert!(!list.contains_key("side-pile-0"), "no stack of cards is drawn in the plain look: {:?}", list.keys().collect::<Vec<_>>());
+    assert!(list.contains_key("side-pile-0"), "the stack of cards is drawn in the plain look too: {:?}", list.keys().collect::<Vec<_>>());
     set(cx, &workspace, |ws| ws.config.tabs = TabsLayout::Horizontal);
     let strip = spots(cx, handle, "tab-");
-    assert!(strip.contains_key("tab-disc-0-0"), "the tab's tile is drawn: {:?}", strip.keys().collect::<Vec<_>>());
-    assert!(!strip.contains_key("tab-disc-0-1"), "the strip draws ONE tile: {:?}", strip.keys().collect::<Vec<_>>());
-    assert!(strip.contains_key("tab-more-0"), "and counts the rest in a quiet `+2`: {:?}", strip.keys().collect::<Vec<_>>());
+    for card in 0..3 {
+        assert!(strip.contains_key(&format!("tab-disc-0-{card}")), "the strip draws a card for each of the three panes: {:?}", strip.keys().collect::<Vec<_>>());
+    }
+    assert!(!strip.contains_key("tab-more-0"), "and three panes have no `+N`: {:?}", strip.keys().collect::<Vec<_>>());
 }
 
 // ---- A667: a Thread and a shell at its prompt are a pile of two: ONE count of the panes in every place -----------------------------------------------------

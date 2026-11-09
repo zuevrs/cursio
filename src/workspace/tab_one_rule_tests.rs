@@ -13,16 +13,18 @@ fn code_of(source: &str) -> String {
 
 #[test]
 fn the_strip_the_list_and_the_overview_ask_one_rule_for_the_colour_of_a_tab_and_none_asks_the_config_itself() {
+    // Mended to the new fact (m2 of A681): the strip's marks are the stack of `tab_stack.rs` in every look and `bar.rs` draws no tile of its own any more, so only the stack's file must ask
+    // `tab_in_colour`; `bar.rs` is still held to the part of the rule that says what it must not do.
     let places = [
-        ("the strip", code_of(include_str!("bar.rs"))),
-        ("the strip's stack", code_of(include_str!("tab_stack.rs"))),
-        ("the list", code_of(include_str!("sidebar.rs"))),
-        ("the overview", code_of(include_str!("overview.rs"))),
+        ("the strip", code_of(include_str!("bar.rs")), false),
+        ("the strip's stack", code_of(include_str!("tab_stack.rs")), true),
+        ("the list", code_of(include_str!("sidebar.rs")), true),
+        ("the overview", code_of(include_str!("overview.rs")), true),
     ];
-    for (place, code) in &places {
+    for (place, code, draws) in &places {
         assert!(!code.contains("colour_shows("), "{place} asks `mark::colour_shows` itself: it asks `tab_in_colour`, the one place that does");
         assert!(!code.contains("tab_icon_colour"), "{place} reads the config's `tab_icon_colour` itself: it asks `tab_in_colour`");
-        assert!(code.contains("tab_in_colour("), "{place} draws the tiles of tabs and takes whether their colour shows from `tab_in_colour`");
+        assert!(!*draws || code.contains("tab_in_colour("), "{place} draws the tiles of tabs and takes whether their colour shows from `tab_in_colour`");
     }
 }
 

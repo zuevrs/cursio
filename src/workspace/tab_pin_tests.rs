@@ -22,7 +22,7 @@ fn the_pin_of_a_pinned_tab_is_a_button_inside_its_compact_chip_and_off_its_tile(
         let scene = open(cx, width, true);
         let all = strip(cx, &scene);
         let (chip, tile) = (all["tab-0"], all["tab-disc-0-0"]);
-        assert_eq!(chip[2], tabs::PINNED_WIDTH, "at {width} a pinned tab is the compact chip");
+        assert_eq!(chip[2], tabs::pinned_width(crate::mark::stack::width(crate::mark::stack::STRIP, 3)), "at {width} a pinned tab is the compact chip that its stack of three needs (mended to the NEW fact, m2: it was `PINNED_WIDTH` round one tile)");
         let pin = *all.get("tab-pin-0").unwrap_or_else(|| panic!("at {width} the pin has a box: {:?}", all.keys().collect::<Vec<_>>()));
         assert!(inside(tile, chip), "at {width} the tile is inside the chip: chip {chip:?}, tile {tile:?}");
         assert!(inside(pin, chip), "at {width} the pin is inside the chip, not spilled out of its fill: chip {chip:?}, pin {pin:?}");

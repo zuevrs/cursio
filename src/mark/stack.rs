@@ -50,8 +50,7 @@ pub fn more(panes: usize) -> usize {
     panes.saturating_sub(MOST)
 }
 
-/// What a tab says after its stack when it has more panes than cards: `+N` for N panes more than three, nothing otherwise (`tabs::more_words` is the
-/// same words for the looks that draw ONE tile).
+/// What a tab says after its stack when it has more panes than cards: `+N` for N panes more than three, nothing otherwise.
 pub fn more_words(panes: usize) -> Option<String> {
     (more(panes) > 0).then(|| format!("+{}", more(panes)))
 }

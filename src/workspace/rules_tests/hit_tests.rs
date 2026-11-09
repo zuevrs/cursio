@@ -27,8 +27,9 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     // MENDED to the new fact (the lane that holds nothing is folded into its head, one line): the word it says and the room it no longer has.
     ("overview-nothing-*", "the word `nothing` after the name of a lane that holds no card: words, never pressed"),
     ("overview-col-*", "the room of a lane under its head, where its cards stand: a card takes the press (`overview-card-*`), and a lane with nothing is folded into its head and has no room (0 high)"),
-    ("tab-more-*", "the `+N` after a tab's marks (`tabs::more_words` after one tile, `mark::stack::more_words` after a stack of cards, `build133`, `build147`): words to read, and the tab (`tab-N`) takes the press"),
+    ("tab-more-*", "the `+N` after a tab's marks (`mark::stack::more_words` after a stack of cards, `build133`, `build147`; `tabs::more_words` after one tile went out with m2): words to read, and the tab (`tab-N`) takes the press"),
     ("side-more-*", "the `+N` at the end of a list row's title line (`mark::stack::more_words`, b992): words to read, and the row (`side-tab-N`) takes the press"),
+    ("overview-stack-*", "the stack of cards that is the mark of an overview card (A621; drawn in every look since m2 of A681): pictures, 20 high, and the card (`overview-card-*`) takes the press"),
     ("overview-more-*", "the `+N` after the stack of an overview card (`mark::stack::more_words`, b992): words to read, and the card (`overview-card-*`) takes the press"),
     ("side-far-more-*", "the `+N` at the end of the title line of a row of another computer (`mark::stack::more_words`, b1004): words to read, and the row (`side-far-tab-IX-N`) takes the press"),
     ("side-pile-*", "the stack of cards that is the mark of a list row (b991): pictures, 20 high, and the row (`side-tab-N`) takes the press"),
@@ -55,7 +56,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     // Pressed, and left under 24 on purpose.
     ("sessions-edge", "the edge that is dragged to size the Sessions panel: 10 wide down the whole panel, found by a drag, and a wider one would take the panes' room"),
     ("files-edge", "the edge that is dragged to size the Files panel: as the Sessions one"),
-    ("tab-disc-*", "the mark of a tab is 20 points high in its chip: one tile, the pane in front (`build133`), or in the tile look a card 24 by 20 and, behind it, a strip of 5 points for each card (`mark::stack`, `build147`): a bigger box would take the press from the chip round it, and a press next to a card selects the tab"),
+    ("tab-disc-*", "the mark of a tab is 20 points high in its chip: the pane in front is a card 24 by 20 and, behind it, a strip of 5 points for each card (`mark::stack`, `build147`; every look's since m2 of A681): a bigger box would take the press from the chip round it, and a press next to a card selects the tab"),
 ];
 
 /// A thread that has said something, in the pane `pane`: what a program that began a conversation would have told.

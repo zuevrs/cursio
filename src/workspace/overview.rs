@@ -901,31 +901,27 @@ impl Workspace {
         // The tile has no ring: where the agent stands is said by the place of the card and by the words at its foot.
         // The first is the pane in front of the tab, and its colour shows as the rule of `tab_icon_colour` says for it.
         let colour = self.tab_in_colour(ix, true);
-        let disc = if mark::stacked() {
-            // The raised tile (`build147`, t3): the mark of a tab of several panes is the strip's stack of cards, and the colour of each card follows the rule
-            // for its own pane (the one in front is the keyboard's).
-            let behind = self.tab_in_colour(ix, false);
-            (!badges.is_empty()).then(|| {
-                let cards = mark::stack::stack(mark::stack::STRIP, badges.len(), |slot| match badges.get(slot.depth) {
-                    Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, if slot.depth == 0 { colour } else { behind }, theme).into_any_element(),
-                    None => div().into_any_element(),
-                });
-                // The stack has a name of its own: its box is as wide as the cards it holds, and a test reads how many (`stack_count_tests`, A621).
-                let cards = probe::named(cards, move || format!("overview-stack-{ix}"));
-                // The `+N` for the panes that the cards do not stand for, after the stack as the strip says it (`tab_stack::more_label`, b992); a tab of three or fewer has none.
-                match mark::stack::more_words(badges.len()) {
-                    Some(words) => div()
-                        .flex()
-                        .items_center()
-                        .gap(px(controls::XS))
-                        .child(cards)
-                        .child(probe::named(super::tab_stack::more_label(words, theme), move || format!("overview-more-{ix}"))),
-                    None => cards,
-                }
-            })
-        } else {
-            badges.into_iter().next().map(|badge| widgets::brand_tile_in(20.0, design::R_SMALL, badge.tint, badge.face, None, colour, theme))
-        };
+        // The mark of a tab is the strip's stack of cards in every look (`build147`, t3; m2), and the colour of each card follows the rule for its own pane (the one in
+        // front is the keyboard's).
+        let behind = self.tab_in_colour(ix, false);
+        let disc = (!badges.is_empty()).then(|| {
+            let cards = mark::stack::stack(mark::stack::STRIP, badges.len(), |slot| match badges.get(slot.depth) {
+                Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, if slot.depth == 0 { colour } else { behind }, theme).into_any_element(),
+                None => div().into_any_element(),
+            });
+            // The stack has a name of its own: its box is as wide as the cards it holds, and a test reads how many (`stack_count_tests`, A621).
+            let cards = probe::named(cards, move || format!("overview-stack-{ix}"));
+            // The `+N` for the panes that the cards do not stand for, after the stack as the strip says it (`tab_stack::more_label`, b992); a tab of three or fewer has none.
+            match mark::stack::more_words(badges.len()) {
+                Some(words) => div()
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::XS))
+                    .child(cards)
+                    .child(probe::named(super::tab_stack::more_label(words, theme), move || format!("overview-more-{ix}"))),
+                None => cards,
+            }
+        });
         Stand { disc, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting) }
     }
 

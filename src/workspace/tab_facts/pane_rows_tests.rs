@@ -138,8 +138,9 @@ fn a_shell_at_its_prompt_is_called_terminal_in_the_card_and_a_program_in_front_o
 }
 
 #[gpui_kit::test]
-fn a_tab_of_one_pane_has_no_rows_and_the_other_looks_keep_the_card_they_had(cx: &mut TestAppContext) {
-    for (look, panes, rows) in [(AgentIcons::Tile, 1, 0), (AgentIcons::Plain, 3, 0), (AgentIcons::Brand, 3, 0), (AgentIcons::Colour, 3, 0), (AgentIcons::Tile, 2, 2)] {
+fn a_tab_of_one_pane_has_no_rows_and_a_tab_of_several_has_a_row_for_each_in_every_look(cx: &mut TestAppContext) {
+    // m2 of A681 (mended to the NEW fact: the other three looks kept the card they had, with no rows of panes; the stack, and the card that goes with it, are every look's).
+    for (look, panes, rows) in [(AgentIcons::Tile, 1, 0), (AgentIcons::Plain, 1, 0), (AgentIcons::Plain, 3, 3), (AgentIcons::Brand, 3, 3), (AgentIcons::Colour, 3, 3), (AgentIcons::Tile, 2, 2)] {
         widgets::set_agent_icons(look);
         let (_guard, _handle, view) = window(cx, move |window, cx| {
             let mut ws = quiet_workspace(window, cx);

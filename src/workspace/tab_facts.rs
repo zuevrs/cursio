@@ -529,8 +529,7 @@ struct FactsCard {
     procs: Vec<(PaneId, ProcRow)>,
     /// The pane that Answer goes to when it is not one of the tab's own: a pane that one of them began, which asks.
     answer: Option<PaneId>,
-    /// The card of panes of the tile look: a row for each pane, in the place of `programs` and `procs` (both are empty then). Empty for the other looks
-    /// and for a tab of one pane.
+    /// The card of panes: a row for each pane, in the place of `programs` and `procs` (both are empty then). Empty for a tab of one pane.
     entries: Vec<PaneEntry>,
 }
 
@@ -542,7 +541,7 @@ struct Listed {
     link: bool,
 }
 
-/// A row of the card of panes in the raised-tile look (`build147`, t4): one for each pane of the tab, the pane that has the keyboard first (the order of the strip's
+/// A row of the card of panes (`build147`, t4; every look's since m2 of A681): one for each pane of the tab, the pane that has the keyboard first (the order of the strip's
 /// stack), every pane the tab holds and a shell at its prompt too. It is the doors of the list of programs and the rows of what runs, in one list.
 #[derive(Clone)]
 struct PaneEntry {
@@ -733,7 +732,7 @@ impl Render for FactsCard {
             });
             probe::named(div().flex().flex_col().gap(px(anatomy::ROW_GAP)), move || format!("tab-card-procs-{tab}")).children(rows).children(more)
         });
-        // The card of panes of the tile look (`build147`, t4; Rex's popover): a row for each pane, the pane in front first as the stack stands: Rex's plain glyph of the
+        // The card of panes (`build147`, t4; Rex's popover): a row for each pane, the pane in front first as the stack stands: Rex's plain glyph of the
         // pane (its mark with no card behind it), the name and the folder dim under it (and between them what its agent said last, when it has said something), and
         // at the right how the pane stands in the colour its dot has, or else what it holds in memory, never both. A press on a row brings its pane in front and the card goes, as a press on a row of the list of programs does.
         let pane_list = (!self.entries.is_empty()).then(|| {
@@ -909,7 +908,7 @@ struct CardState {
     more: usize,
     /// What runs in the tab's panes (see `Workspace::tab_proc_rows`).
     procs: Vec<(PaneId, ProcRow)>,
-    /// The rows of the card of panes (`Workspace::pane_entries`): only in the tile look and for a tab of two panes or more.
+    /// The rows of the card of panes (`Workspace::pane_entries`): for a tab of two panes or more.
     entries: Vec<PaneEntry>,
 }
 
@@ -965,11 +964,11 @@ impl Workspace {
         let procs = self.tab_proc_rows(ix, &listed, cx);
         // A password is given in the pane, to the program that reads it, and never to a button of a card: no Answer for it.
         let asks = look == rail::Look::Waiting && reason != Some(crate::reason::Reason::Password);
-        let entries = if mark::stacked() { self.pane_entries(ix, &lines, &badges, cx) } else { Vec::new() };
+        let entries = self.pane_entries(ix, &lines, &badges, cx);
         Some(CardState { line, asks, programs, answer: asking.map(|(line, _)| line.pane), more, procs, entries })
     }
 
-    /// The rows of the card of panes (`PaneEntry`) for the tab at `ix`, in the raised-tile look and when the tab holds two panes or more: the pane that has the keyboard
+    /// The rows of the card of panes (`PaneEntry`) for the tab at `ix`, in every look and when the tab holds two panes or more: the pane that has the keyboard
     /// first and the others in the order they lie (the order of the strip's stack), then the panes those began that stand in other tabs. A pane that stands at
     /// nothing (a shell, an agent that has said nothing) has what its programs hold in memory at the right instead of a word, where the window can look at them.
     fn pane_entries(&self, ix: usize, lines: &[facts::PaneLine<Mark>], badges: &[Badge], cx: &gpui_kit::App) -> Vec<PaneEntry> {
@@ -1005,8 +1004,8 @@ impl Workspace {
     ) -> Option<impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static + use<>> {
         let found = self.tab_facts(ix, cx);
         let inactive = ix != self.active && !self.tabs.get(ix).is_some_and(|tab| tab.pinned);
-        // In the tile look a tab of two panes or more is a stack, and its card is the list of its panes whatever the panes say.
-        let a_stack = mark::stacked() && self.tabs.get(ix).is_some_and(|tab| self.float.panes(tab).len() >= 2);
+        // A tab of two panes or more is a stack, and its card is the list of its panes whatever the panes say.
+        let a_stack = self.tabs.get(ix).is_some_and(|tab| self.float.panes(tab).len() >= 2);
         // The tab in front says nothing of itself when it has no facts, unless it has programs to list, or something runs in it.
         if found.is_empty()
             && !inactive
