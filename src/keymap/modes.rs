@@ -364,8 +364,16 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
         for key in &defined.keys {
             let Some(chord) = Chord::parse(&key.chord) else {
                 out.push(match Token::parse(&key.chord) {
-                    Some(_) => format!("key_mode \"{name}\": {} is not a single chord: a key of a mode is one chord, like cmd-j: it is left out", key.chord),
-                    None => format!("key_mode \"{name}\": {} is not a key (they are written like h or cmd-j): it is left out", key.chord),
+                    Some(_) => format!(
+                        "key_mode \"{name}\": {} is not a single chord: a key of a mode is one chord, like {}: it is left out",
+                        key.chord,
+                        crate::os_words::example_chord("cmd-j")
+                    ),
+                    None => format!(
+                        "key_mode \"{name}\": {} is not a key (they are written like h or {}): it is left out",
+                        key.chord,
+                        crate::os_words::example_chord("cmd-j")
+                    ),
                 });
                 continue;
             };

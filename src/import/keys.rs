@@ -194,7 +194,7 @@ pub(crate) fn modifier(word: &str) -> Option<Result<Modifier, String>> {
         // `super` is the Windows key on another system and Command on a Mac: the one that a shortcut of the window is made with.
         "cmd" | "command" | "super" | "win" => Ok(Modifier::Cmd),
         "hyper" => Err("Cursio has no Hyper key".to_string()),
-        "meta" => Err("Cursio has no Meta key apart from Option".to_string()),
+        "meta" => Err(format!("Cursio has no Meta key apart from {}", crate::os_words::alt_key())),
         "caps_lock" | "num_lock" | "fn" | "function" => Err(format!("Cursio takes no shortcut with {lowered}")),
         _ => return None,
     })
@@ -250,7 +250,7 @@ impl Stroke {
     pub fn chord(&self) -> Result<String, String> {
         let function = self.key.strip_prefix('f').is_some_and(|number| number.parse::<u8>().is_ok());
         if !(function || self.ctrl || self.alt || self.cmd) {
-            return Err("A key with no Command, Control or Option: Cursio would take it from every program in a pane".to_string());
+            return Err(format!("A key with no {}: Cursio would take it from every program in a pane", crate::os_words::held_with()));
         }
         Ok(format!("{}{}", self.mods_word(), self.key_text()))
     }

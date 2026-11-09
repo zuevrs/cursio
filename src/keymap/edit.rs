@@ -689,8 +689,11 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
                 }
                 out.push(match Token::parse(word) {
                     // A key after the prefix and a double tap are keys of a command, and an entry that types a key takes one chord at a time.
-                    Some(_) => format!("keys.{id}: \"{word}\" is more than one chord: an entry that types a key takes single chords, like cmd-shift-u: it is left out"),
-                    None => format!("keys.{id}: \"{word}\" is not a key (they are written like cmd-shift-u): it is left out"),
+                    Some(_) => format!(
+                        "keys.{id}: \"{word}\" is more than one chord: an entry that types a key takes single chords, like {}: it is left out",
+                        crate::os_words::example_chord("cmd-shift-u")
+                    ),
+                    None => format!("keys.{id}: \"{word}\" is not a key (they are written like {}): it is left out", crate::os_words::example_chord("cmd-shift-u")),
                 });
             }
             continue;
@@ -710,7 +713,7 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
             if Token::parse(word).is_none() {
                 out.push(match Token::too_long(word) {
                     Some(count) => format!("keys.{id}: \"{word}\" is {count} chords one after another and a sequence has at most {SEQUENCE_MOST}: it is left out"),
-                    None => format!("keys.{id}: \"{word}\" is not a key (they are written like cmd-shift-p): it is left out"),
+                    None => format!("keys.{id}: \"{word}\" is not a key (they are written like {}): it is left out", crate::os_words::example_chord("cmd-shift-p")),
                 });
             }
         }

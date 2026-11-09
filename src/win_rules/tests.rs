@@ -135,7 +135,20 @@ const FILE_MANAGER_WORDS: Table = Table {
     ],
 };
 
-const TABLES: [&Table; 10] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &MAC_KEYS, &FILE_MANAGER_WORDS];
+const MAC_KEY_WORDS: Table = Table {
+    what: "a string that names a Mac's modifier keys in words (Cmd, Option, Command-, Command+, Command key) to a person",
+    why: "a Windows window says Ctrl and Alt where a Mac says Command and Option; give the line to `os_words::system_words`, or say the key with `os_words::alt_key`, `held_with`, `prompt_keys` or `example_chord`, or ask the key map (`keymap::live`), which say the system's own words, and for a string that is no words for a person (a setting or a menu of another program, named as that program names it) say so in the row",
+    places: mac_key_words,
+    rows: &[
+        ("src/chat_ui/send_ways.rs", 1, "`send_describe` is the line of the scripted app's `chat` step, which a Mac runs (`CURSIO_SCRIPT`), and the tests of the step pin it"),
+        ("src/highlight/code.rs", 1, "`RUST` lists `Option` among the type names of Rust that the highlighter colours: a word of the language, not of a key"),
+        ("src/import.rs", 4, "`Imported::comes` names the Option key setting of the Mac program that is imported from, as that program names it"),
+        ("src/import/plist.rs", 1, "`Option Key Sends` is the name of an iTerm2 setting in its property list, read as it is written there"),
+        ("src/os_words.rs", 8, "`system_words_as` and the three functions beside it (`held_with_as`, `alt_key_as`, `prompt_keys_as`) are the one place that knows the Mac's words and what each says on Windows"),
+    ],
+};
+
+const TABLES: [&Table; 11] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &MAC_KEYS, &FILE_MANAGER_WORDS, &MAC_KEY_WORDS];
 
 /// The width in bytes of the Mac modifier glyph that starts `rest`, as itself or as the escape `\u{2318}` in program text, or 0 when none does.
 fn mac_glyph_at(rest: &str) -> usize {
@@ -173,6 +186,27 @@ fn mac_file_words(line: &str, code: &str) -> usize {
     ["Finder", "Reveal", "Trash"]
         .iter()
         .map(|word| line.match_indices(word).filter(|&(at, _)| in_a_string(code, at) && !given_to_a_call(line, at, &["file_words("])).count())
+        .sum()
+}
+
+/// How many names of a Mac's modifier keys a line says in words inside a string (`Cmd`, `Option` as words of their own, `Command-` and `Command+` as in `Command-K`, `Command key`), and
+/// not the line that is given to a call that says the system's own words (`system_words(`) or asks the key map (`keys_or(`, `chord_or(`, `mac_only(`).
+fn mac_key_words(line: &str, code: &str) -> usize {
+    const NAMES: [&str; 5] = ["Cmd", "Option", "Command-", "Command+", "Command key"];
+    const CALLS: [&str; 6] = ["system_words(", "keys_or(", "keys_or_as(", "tip_keys(", "chord_or(", "mac_only("];
+    NAMES
+        .iter()
+        .map(|name| {
+            line.match_indices(name)
+                .filter(|&(at, _)| {
+                    // A word of its own, and not the type of the language (`"Option::is_none"` of an attribute, `Option<String>` in a string of code).
+                    let rest = &line[at + name.len()..];
+                    let whole = !name.ends_with(|last: char| last.is_ascii_alphabetic()) || (!rest.starts_with("::") && !rest.starts_with('<') && rest.bytes().next().is_none_or(|next| !is_word(next)));
+                    let starts = at == 0 || !is_word(line.as_bytes()[at - 1]);
+                    starts && whole && in_a_string(code, at) && !given_to_a_call(line, at, &CALLS)
+                })
+                .count()
+        })
         .sum()
 }
 
@@ -1092,6 +1126,42 @@ fn a_string_with_a_macs_key_glyphs_is_a_place_and_the_words_given_to_a_call_that
         "}\n",
     );
     assert_eq!(found_in("src/a.rs", text, &MAC_KEYS), vec![2, 3, 3, 7], "{:?}", blanked(text).0);
+}
+
+#[test]
+fn a_name_of_a_macs_key_in_a_string_is_a_place_and_the_line_given_to_a_call_that_says_the_systems_own_a_comment_and_the_type_of_the_language_are_not() {
+    let text = concat!(
+        "fn f() {\n",
+        "    let a = \"Hold Option and click\";\n",
+        "    let b = \"Press Command-K, or Cmd+K\";\n",
+        "    let c = system_words(\"Option as Meta\");\n",
+        "    // \"Option\" in a comment\n",
+        "    let d = \"Option::is_none and Option<u8> and Optional and MyOption\";\n",
+        "    let e = chord_or(\"\\u{2325}\", \"alt\"); let f = \"Command key\";\n",
+        "    let g: Option<u8> = None; let h = \"Command and Control\";\n",
+        "}\n",
+    );
+    assert_eq!(found_in("src/a.rs", text, &MAC_KEY_WORDS), vec![2, 3, 3, 7], "{:?}", blanked(text).0);
+}
+
+/// A line that a place gives `system_words` has a form for Windows: the function says a line that it does not know as it was, and that would leave a Mac's word in a Windows window.
+#[test]
+fn every_line_that_a_place_gives_system_words_has_a_form_for_windows() {
+    let (call, mut same) = ("system_words(\"", Vec::new());
+    for source in program_sources(root()) {
+        for (at, (line, code)) in source.text.lines().zip(source.code.lines()).enumerate() {
+            if source.kept.get(at) != Some(&true) {
+                continue;
+            }
+            for (found, _) in line.match_indices(call) {
+                let words = line[found + call.len()..].split('"').next().unwrap_or_default();
+                if code.as_bytes().get(found) == line.as_bytes().get(found) && crate::os_words::system_words_as(true, words) == words {
+                    same.push(format!("{}:{}: `{words}` has no form for Windows (src/os_words.rs, `system_words_as`)", source.name, at + 1));
+                }
+            }
+        }
+    }
+    assert!(same.is_empty(), "a line that goes through `system_words` and has no form there is said as the Mac says it:\n{}", same.join("\n"));
 }
 
 /// A call that asks the key map for a command that the key table does not have says nothing on a PC (and the Mac's words on a Mac), and nothing else would tell.
