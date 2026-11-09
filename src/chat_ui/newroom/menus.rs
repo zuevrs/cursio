@@ -142,13 +142,18 @@ pub(in crate::chat_ui) fn first(control: &ModelControl, extras: usize, agent_row
     let forced = control.forced.as_ref().filter(|_| !block);
     let forced_height = forced.map_or(0.0, |forced| 2.0 * S1 + MENU_WORDS_LINE + BETWEEN + lines(&forced.words, FORCED_WIDTH) * MENU_SMALL_LINE);
     let rule_forced = forced.is_some() && shown + extras > 0;
+    // Where the agent's own report says its last turn ran at another level than the one that was set (`ModelControl::ran`) one quiet line stands last, under the block or the forced level's line,
+    // with no hairline: the air over and under it, and its words counted in lines as a note is.
+    let ran = control.ran.as_deref();
+    let ran_height = ran.map_or(0.0, |ran| 2.0 * S1 + lines(ran, FORCED_WIDTH) * MENU_SMALL_LINE);
     let rows = shown + extras;
     let rules = usize::from(rule_model) + usize::from(rule_extras) + usize::from(rule_block) + usize::from(rule_forced);
-    let children = rows + rules + usize::from(block) + usize::from(forced.is_some());
+    let children = rows + rules + usize::from(block) + usize::from(forced.is_some()) + usize::from(ran.is_some());
     FIRST_AROUND
         + rows as f32 * MENU_ROW
         + rules as f32 * RULE
         + if block { EFFORT_BLOCK + if words { EFFORT_NOTE } else { 0.0 } } else { 0.0 }
         + forced_height
+        + ran_height
         + BETWEEN * children.saturating_sub(1) as f32
 }

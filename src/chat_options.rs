@@ -75,6 +75,11 @@ pub struct ModelControl {
     /// A level of effort that the agent's own settings force (`footer_in`, `vendors::forced_effort`): the levels are then no choice, and `levels`, `levels_id` and `levels_note` are
     /// empty, so the menu has no row of Effort and no slider; the chip says the level in force (`level`, `Max`) and the menu says where it is set in one quiet line. None everywhere else.
     pub forced: Option<ForcedLevel>,
+    /// The words of ONE quiet line under the block of the levels (or under the line of a forced level) where the agent's own report says that its last turn ran at another level than the one
+    /// that was set (`footer_ran`, `build203_claude_level_in_force`): `Claude ran max`. The chip says that level then (`level`). None where the turn ran at the level that was set, where no
+    /// report has come (no hook of the agent's in the person's file, a first turn, a pick made since the report), where the pick is `default` (nothing it can have gone against), and for
+    /// an agent whose hook says nothing of it.
+    pub ran: Option<String>,
 }
 
 /// What the Thread says of a level that the agent's own settings force (`ModelControl::forced`), where it would have offered levels (`build176_switch_keeps_the_picks`, s3).
@@ -618,6 +623,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             fast,
             context: context_of(settings, context_at, Some(setting), window),
             forced: None,
+            ran: None,
         })
     } else if !who.is_empty() {
         Some(ModelControl {
@@ -634,6 +640,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             fast,
             context: context_of(settings, context_at, None, None),
             forced: None,
+            ran: None,
         })
     } else {
         None
@@ -683,14 +690,31 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
 /// setting, and a setting that is not set (or says `auto`) give `footer` exactly, and so does a Thread whose agent runs on another computer (`cwd` is None): its settings files are there,
 /// nothing here can say what they hold, and no level is called forced for it.
 pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>) -> Footer {
+    footer_ran(who, settings, cwd, None)
+}
+
+/// `footer_in` for a Thread whose agent has said what its last turn ran at (`ran`, `build203_claude_level_in_force`): where that is another level than the one that was SET (the level that is
+/// forced where one is, else the pick) the chip says the level that RAN and the control has the words of one quiet line under the block of the levels (`ModelControl::ran`, `Claude ran max`).
+/// Nothing changes, and the footer is exactly `footer_in`'s, where the turn ran at the level that was set, where no report has come, where the report is no word of the agent's own levels,
+/// where the pick is not what it was when the report came (a report belongs to its turn: a pick made since is none of its business), where the pick is `default` and nothing is forced
+/// (a turn can have gone against no level), and for an agent whose card does not say that its hook tells it (`ForcedEffort` is the card's own mark of that, Claude Code's).
+pub fn footer_ran(who: &str, settings: &[chat::Setting], cwd: Option<&str>, ran: Option<&Ran>) -> Footer {
     let mut footer = footer(who, settings);
-    let Some(cwd) = cwd else { return footer };
-    let Some(model) = footer.model.as_mut() else { return footer };
-    if model.levels.is_empty() {
-        return footer;
+    let forced = cwd.and_then(|cwd| force_in(&mut footer, who, cwd));
+    if let Some(ran) = ran {
+        say_ran(&mut footer, who, settings, ran, forced.as_deref());
     }
-    let Some(id) = model.levels_id.clone() else { return footer };
-    let Some(forced) = crate::vendors::forced_effort::forced_effort_of(who, cwd) else { return footer };
+    footer
+}
+
+/// What `footer_in` makes of a level that the agent's own settings force in the folder `cwd`, done to `footer`: the word of the level where the footer was changed (`max`).
+fn force_in(footer: &mut Footer, who: &str, cwd: &str) -> Option<String> {
+    let model = footer.model.as_mut()?;
+    if model.levels.is_empty() {
+        return None;
+    }
+    let id = model.levels_id.clone()?;
+    let forced = crate::vendors::forced_effort::forced_effort_of(who, cwd)?;
     // The level's own name, as the agent's list has it (`Max`), or its word where the list does not have it (a level newer than the list).
     let name = model
         .levels
@@ -703,7 +727,26 @@ pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>) -> Fo
     model.levels.clear();
     model.levels_id = None;
     model.levels_note = None;
-    footer
+    Some(forced.level)
+}
+
+/// What `footer_ran` makes of a report of the level that the last turn ran at, done to `footer`. `forced` is the word of the level that the settings force, where one is.
+fn say_ran(footer: &mut Footer, who: &str, settings: &[chat::Setting], ran: &Ran, forced: Option<&str>) {
+    let Some(model) = footer.model.as_mut() else { return };
+    // Only a card that names a setting that forces a level is of an agent whose hook tells what the turn ran at (Claude Code's): its levels are the words that a report can be, and its name
+    // for its settings is the one that the line says (`Claude`).
+    let Some(card) = crate::vendors::acp_vendor(&[], who, false).and_then(|spec| spec.forced_effort.as_ref()) else { return };
+    let pick = effort_pick(settings);
+    if !card.levels.contains(&ran.level.as_str()) || ran.pick != pick {
+        return;
+    }
+    // What the turn was SET to: the level that is forced where one is (the pick is outranked by it), else the pick; `default` picks no level, and a turn that went against none says nothing.
+    let Some(set) = forced.or(pick.as_deref()) else { return };
+    if set.eq_ignore_ascii_case(&ran.level) {
+        return;
+    }
+    model.level = Some(capitalize_first(&ran.level));
+    model.ran = Some(format!("{} ran {}", card.settings_name, ran.level));
 }
 
 /// What an agent said its last turn RAN at, and the pick that the Thread had when it said so (`Terminal::ran`, from `Reply::Ran`; `build203_claude_level_in_force`): Claude Code's own `Stop`
@@ -1445,6 +1488,7 @@ mod tests {
                     fast: None,
                     context: None,
                     forced: None,
+                    ran: None,
                 }),
                 mode: Some(ModeControl {
                     id: "mode".into(),
@@ -1596,6 +1640,7 @@ mod tests {
                     fast: None,
                     context: None,
                     forced: None,
+                    ran: None,
                 }),
                 mode: None,
                 others: vec![],
