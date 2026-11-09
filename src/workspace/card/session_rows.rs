@@ -359,8 +359,9 @@ fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> gpui_kit::Di
         .when(count > 0, |line| line.child(controls::menu_aside(count.to_string(), &theme)))
 }
 
-/// What the foot of the list says: how many are archived, or how to fold them again when they are listed.
-fn foot_words(count: usize, shown: bool) -> String {
+/// What the foot of the list says: how many are archived, or how to fold them again when they are listed. The last row of the tab list's group `Earlier` says the same
+/// words (`list_earlier.rs`, `build201_tabs_calm` t4).
+pub(super) fn foot_words(count: usize, shown: bool) -> String {
     if shown { format!("Hide archived ({count})") } else { format!("Archived ({count})") }
 }
 
@@ -2382,3 +2383,7 @@ mod text_folding_sessions_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_block_tests.rs"]
 mod session_block_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "list_earlier_archived_tests.rs"]
+mod list_earlier_archived_tests;
