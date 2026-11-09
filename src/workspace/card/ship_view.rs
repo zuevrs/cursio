@@ -972,9 +972,12 @@ impl Workspace {
         let tip: TipOf = match (blocked, who) {
             (Some(why), _) => Box::new(widgets::tip(why, None, None, theme)),
             (None, Some(who)) => {
-                Box::new(widgets::tip_with("Commit what is staged".to_string(), format!("As {who}. \u{2318}\u{21b5} does it from the box"), theme))
+                Box::new(widgets::tip_with("Commit what is staged".to_string(), format!("As {who}. {} does it from the box", ship::commit_key()), theme))
             }
-            (None, None) => Box::new(widgets::tip("Commit what is staged", Some("\u{2318}\u{21b5} does it from the box"), None, theme)),
+            (None, None) => {
+                let hint = SharedString::from(format!("{} does it from the box", ship::commit_key()));
+                Box::new(widgets::tip_rows_of(vec![(SharedString::from("Commit what is staged"), None)], Some(hint), theme))
+            }
         };
         let can_commit = blocked.is_none();
         let go = self.card_stop(

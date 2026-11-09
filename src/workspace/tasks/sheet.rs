@@ -454,7 +454,7 @@ impl Workspace {
             let key = crate::theme::mix(primary.ink, primary.fill, 0.35);
             let start = widgets::button("task-create", self.task_card_button(form), widgets::Kind::Primary, theme)
                 .tab_index(1)
-                .child(div().ml(px(design::XS)).text_size(px(11.5)).text_color(key).child("\u{2318}\u{21b5}"))
+                .child(div().ml(px(design::XS)).text_size(px(11.5)).text_color(key).child(crate::keymap::live::chord_or("\u{2318}\u{21b5}", "ctrl-enter")))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.create_task(window, cx)));
             anatomy::foot([probe::named(start, || "task-create".to_string()).into_any_element()])
         };

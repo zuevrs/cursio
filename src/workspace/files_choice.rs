@@ -93,6 +93,11 @@ fn files_in(rows: &[files::Row]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The key that is held to pick more files: the library's secondary key (`Modifiers::secondary`, which the list reads), as the keys of the system say it: Command on a Mac and Control on a PC.
+fn pick_more_key() -> String {
+    crate::keymap::chord::Mods::secondary(crate::keymap::windows::windows_keys()).glyphs()
+}
+
 /// What the button of the bar says: how many files it adds to a prompt (nothing is sent: the person adds the question and sends it).
 fn send_words(count: usize) -> String {
     // The one name of the act (`card::ADD_TO_PROMPT`), with how many files it adds in the middle of it.
@@ -293,10 +298,9 @@ impl Workspace {
                     small_button("files-send-agent", send_words(count), true, theme)
                         .flex_1()
                         .justify_center()
-                        .tooltip(widgets::tip(
-                            "Put their names on the line of the agent",
-                            Some("Hold ⌘ to pick more, Shift for a run"),
-                            None,
+                        .tooltip(widgets::tip_rows_of(
+                            vec![(SharedString::from("Put their names on the line of the agent"), None)],
+                            Some(SharedString::from(format!("Hold {} to pick more, Shift for a run", pick_more_key()))),
                             theme,
                         ))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.choice_send(window, cx))),

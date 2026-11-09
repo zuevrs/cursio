@@ -990,7 +990,7 @@ impl Workspace {
                 return;
             }
         }
-        let no_agent = "No agent open \u{2014} copied to clipboard (paste with \u{2318}V)".to_string();
+        let no_agent = format!("No agent open \u{2014} copied to clipboard (paste with {})", crate::keymap::live::chord_or("\u{2318}V", "ctrl-v"));
         browser::viewer::cursio_log(format!("browser_deliver: target=clipboard (no agent) len={}", text.len()));
         self.browser_say(no_agent.clone(), cx);
         self.say_here(no_agent, false, cx);
