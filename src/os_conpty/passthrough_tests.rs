@@ -12,6 +12,7 @@ use super::screen::Screen;
 use super::win::spawn;
 use super::win_tests::{environment, read_to_the_end};
 use crate::marks;
+use crate::osc::{self, Heard};
 
 /// What the program writes: three marks between four words, each word to tell where the marks stand in what comes back.
 const PROBE: &str = "$e=[string][char]27;$b=[string][char]7;[Console]::Out.Write($e+']133;A'+$b+'MARK1'+$e+']9;9;C:\\x'+$b+'MARK2'+$e+']8;;https://example.com'+$b+'link text'+$e+']8;;'+$b+'MARK3')";
@@ -154,6 +155,34 @@ fn the_console_of_this_windows_passes_osc_133_osc_9_9_and_osc_8_to_the_terminal_
     assert_eq!(link.uri(), "https://example.com");
     assert!(screen.cell(line, column + "link text".len() - 1).hyperlink().is_some(), "the last letter of it is too");
     assert!(screen.cell(line, column + "link text".len()).hyperlink().is_none(), "the letter after it is not");
+}
+
+/// What the program writes for the next test: the frame that a Thread is told by (`OSC 7700 ; key ; json`, see `chat`), once ended by BEL and once by ST, between
+/// three words. The frames that a window answers a Thread with (`OSC 7701`) go the other way, into the console's input, and cannot be measured here.
+const CHAT_PROBE: &str = "$e=[string][char]27;$b=[string][char]7;[Console]::Out.Write('CHAT1'+$e+']7700;0123456789abcdef0123456789abcdef;{t:hello}'+$b+'CHAT2'+$e+']7700;{t:bare}'+$e+'\\'+'CHAT3')";
+
+/// A console of this Windows hands the frames that a Thread is told by to the terminal whole, each ended the way it was written (measured on Windows 11 build 26200 with
+/// `--nocapture`: both came before the words that were written round them, which the console paints afterwards), and the reader of a pane hears both of them as the
+/// conversation of a Thread. So a Thread that does not come up on Windows is not kept from it by the console: `cursio acp` holds no key there (`ttyio::Raw::on` never
+/// says yes on a Windows console, so it is not interactive, and a program that is not interactive writes no frame, see `acp::cli::run`) and the window is told nothing.
+#[test]
+fn the_console_of_this_windows_passes_the_frames_that_a_thread_is_told_by_whole_and_the_reader_of_a_pane_hears_them() {
+    let raw = run_powershell(CHAT_PROBE);
+    let came: Vec<(String, End)> = commands(&raw).into_iter().filter(|(_, body, _)| body.starts_with("7700;")).map(|(_, body, end)| (body, end)).collect();
+    assert_eq!(
+        came,
+        [("7700;0123456789abcdef0123456789abcdef;{t:hello}".to_string(), End::Bell), ("7700;{t:bare}".to_string(), End::St)],
+        "this Windows' console does not pass the frame of a Thread whole: {}",
+        shown(&raw)
+    );
+    let heard = osc::Scanner::with_limit(osc::REPORT_LIMIT).hear(&raw);
+    let chat: Vec<&Heard> = heard.iter().filter(|heard| matches!(heard, Heard::Chat(_))).collect();
+    assert_eq!(
+        chat,
+        [&Heard::Chat("0123456789abcdef0123456789abcdef;{t:hello}".to_string()), &Heard::Chat("{t:bare}".to_string())],
+        "the reader of a pane does not hear what the console passed: {}",
+        shown(&raw)
+    );
 }
 
 #[test]
