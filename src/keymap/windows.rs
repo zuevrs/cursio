@@ -94,7 +94,8 @@ pub static ENTRIES: &[Entry] = &[
             at("QuickEntry", &["ctrl-shift-w"]),
         ],
     ),
-    keys("close-tab", &[at(WORKSPACE, &["alt-shift-w"])]),
+    // Control-F4 is the close of a tab that a Windows program has (a browser, an editor); Control-W cannot be it, a shell reads it as the deletion of a word.
+    keys("close-tab", &[at(WORKSPACE, &["alt-shift-w", "ctrl-f4"])]),
     keys("reopen-closed-tab", &[at(WORKSPACE, &["alt-shift-t"])]),
     keys("pin-tab", &[at(WORKSPACE, &["alt-shift-p"])]),
     keys("split-right", &[at(WORKSPACE, &["ctrl-shift-d"])]),
@@ -363,5 +364,23 @@ pub fn right_click_as(pc: bool, selection: bool, shift: bool) -> RightClick {
         (false, _, _) | (true, true, _) => RightClick::Menu,
         (true, false, true) => RightClick::Copy,
         (true, false, false) => RightClick::Paste,
+    }
+}
+
+/// Whether a press is one that Windows answers itself when a window leaves it alone: Alt-F4 closes the window, Alt-Space opens its system menu, Alt-Escape goes on to the next window and
+/// Control-Escape opens the Start menu. A key that no listener took is handed to the system, so a pane that wrote one of these to its program as bytes (`ESC [ 1 ; 3 S` for Alt-F4, which no
+/// program reads) would eat it, and a window with the keyboard in a pane could not be closed by the system's own key. Windows Terminal leaves all four to the system as well. The table binds
+/// none of them (`SYSTEM` in `windows_tests`), and the pane lets them go. A Mac has none of the four: its Command-Q and Command-W are the window's, and Command-Space is Spotlight's.
+pub fn left_to_the_system(key: &str, held: &Modifiers) -> bool {
+    left_to_the_system_as(windows_keys(), key, held)
+}
+
+/// `left_to_the_system` for a window of a PC (`pc`) or not, so that one test says both.
+pub fn left_to_the_system_as(pc: bool, key: &str, held: &Modifiers) -> bool {
+    let only = |alt: bool, control: bool| held.alt == alt && held.control == control && !held.shift && !held.platform;
+    pc && match key {
+        "f4" | "space" => only(true, false),
+        "escape" => only(true, false) || only(false, true),
+        _ => false,
     }
 }

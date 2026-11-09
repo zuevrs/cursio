@@ -652,6 +652,9 @@ mod layout_keys_tests;
 mod win_layout_keys_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
+mod menu_doors_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 mod keys_edit_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
