@@ -29,7 +29,9 @@ pub const UPDATE_LINE: &str =
 /// The words of the one switch.
 pub const SWITCH_WORDS: &str = "Let Cursio watch and teach my agents";
 
-/// The line under the marks when no program of an agent is on this computer: a PC says PC where a Mac says Mac (`os_words`).
+/// The line under the marks when no program of an agent is on this computer: a PC says PC where a Mac says Mac (`os_words`). Only the window says it
+/// (`os_words` is the window's), so the session server, which has no first screen, has no such line.
+#[cfg(feature = "gui")]
 pub fn none_found() -> &'static str {
     crate::os_words::system_words("No agent found on this Mac")
 }
