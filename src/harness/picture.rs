@@ -47,5 +47,5 @@ pub fn region_pixels(region: [f32; 4], scale: f32, width: u32, height: u32) -> O
     }
     let (left, top) = (x.max(0.0).round(), y.max(0.0).round());
     let (right, bottom) = ((x + across).min(width as f32).round(), (y + down).min(height as f32).round());
-    (right > left && bottom > top).then(|| (left as u32, top as u32, (right - left) as u32, (bottom - top) as u32))
+    (right > left && bottom > top).then_some((left as u32, top as u32, (right - left) as u32, (bottom - top) as u32))
 }

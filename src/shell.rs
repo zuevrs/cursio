@@ -189,8 +189,9 @@ pub struct Shell {
     restore_front: Option<String>,
     focus: FocusHandle,
     /// The system's number for the window, which the `shot` step hands to the program that takes a screen's picture of it. Windows has no such
-    /// program (its `shot` is the offscreen build's own picture), so nothing there reads it.
-    #[cfg_attr(windows, allow(dead_code))]
+    /// program (its `shot` is the offscreen build's own picture), so nothing there reads it and the field is not there (`dead_rules`: what one system reads
+    /// stands behind that system's `cfg`, not behind `allow(dead_code)`).
+    #[cfg(not(windows))]
     pub window_number: Option<u32>,
 
     /// A test: nothing outside the window is touched.
@@ -341,7 +342,7 @@ impl Shell {
     ) -> Self {
         #[cfg(target_os = "macos")]
         let window_number = crate::macos::window_number(window);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(all(not(target_os = "macos"), not(windows)))]
         let window_number = None;
 
         // A family that the file does not name is the one this Mac is best at: its text system is asked, once.
@@ -432,6 +433,7 @@ impl Shell {
             active: 0,
             restore_front: state.machine.clone(),
             focus: cx.focus_handle(),
+            #[cfg(not(windows))]
             window_number,
             scripted,
             resident: false,
