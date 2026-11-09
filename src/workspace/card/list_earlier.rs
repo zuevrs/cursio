@@ -1,10 +1,12 @@
 //! The last group of the list of tabs, `Earlier` (`build130_tab_list_one_list`): where the Sessions section that shared the column with the tabs
 //! went. The list is ONE list now and its last group is the project's earlier sessions: closed it is one row, the word `Earlier`; open it is
 //! that row, the five newest sessions in the grammar of a tab (the agent's tile, the name on one line, the age only under the pointer) and one
-//! more row, `All sessions`, which opens the one search in its Sessions mode, and, when some sessions are archived, one last row, `Archived (N)`, which opens the
-//! Sessions panel with its fold of them open (`build201_tabs_calm` t4). A press on a session goes back to it as the panel's row does
-//! (`session_default_go`), a right press has the panel's menu for that session (`open_session_menu`), and the keys walk on into the rows from the
-//! last tab (`focus_areas.rs`). The panel at the left (filter, funnel, pins, the archive) is not touched: this is its first rows, nothing more.
+//! more row, `All sessions`, which opens the Sessions panel (a press on it again, with the panel open, puts the keyboard in the panel's filter), and, when some
+//! sessions are archived, one last row, `Archived (N)`, which opens the Sessions panel with its fold of them open (`build201_tabs_calm` t4). A press on a session
+//! goes back to it as the panel's row does (`session_default_go`), a right press has the panel's menu for that session (`open_session_menu`), and the keys walk on
+//! into the rows from the last tab (`focus_areas.rs`). The panel at the left (filter, funnel, pins, the archive) is not touched: this is its door, not a copy of it
+//! (`design26_sessions_door` s1, his A668 and A682): while the panel is open it lists the sessions, so the open group lists none, keeps its word with how many
+//! there are, `All sessions` and `Archived (N)`, and a session is never drawn twice on the screen.
 //!
 //! The sessions are read while the list is drawn even when no panel is open (`earlier_follow`), by the files only and once a minute, and so is
 //! what the agents that keep no file of their own (Cursor Agent, OpenCode, dsh) said they had the last time they were asked: that is on the disk as
@@ -34,11 +36,13 @@ type EarlierRead = (Vec<Seen>, Vec<Item>, Vec<usize>, usize);
 /// What the group `Earlier` is in a frame: whether it is open, how many sessions the project has to list, and the ones it lists.
 pub(in crate::workspace) struct EarlierList {
     open: bool,
+    /// The Sessions panel is open: it lists the sessions, so the open group lists none (`sidebar::earlier_rows`) and its word says how many there are.
+    panel: bool,
     /// How many sessions there are to list (those the person did not archive): what the closed word stands for.
     total: usize,
     /// How many are archived and have not been worked on since: what the last row says. The panel's foot counts the same ones (`Arranged::archived`).
     archived: usize,
-    /// The newest ones, the pinned first, at most `EARLIER_SESSIONS` and only while the group is open.
+    /// The newest ones, the pinned first, at most `EARLIER_SESSIONS` and only while the group is open and the panel is not.
     shown: Vec<(Item, Seen)>,
     /// How much taller than a tab's row a session of the group is: the room of the line of its agent and model (`session_model_room`), which every one of
     /// them has with `list_rows = "with_model"` as the sessions of the panel do (b885), and none otherwise.
@@ -48,7 +52,7 @@ pub(in crate::workspace) struct EarlierList {
 impl EarlierList {
     /// The rows of the group, top to bottom (`sidebar::earlier_rows`).
     pub(in crate::workspace) fn rows(&self) -> Vec<EarlierRow> {
-        model::earlier_rows(self.open, self.total, self.archived)
+        model::earlier_rows(self.open, self.panel, self.total, self.archived)
     }
 
     /// How tall a row of the group is: the word is a heading of the list, the others are the rows of a tab, and a session is taller by the room of its line
@@ -128,12 +132,14 @@ impl Workspace {
             return None;
         }
         let open = self.sidebar.earlier_open;
-        let shown = if open {
+        // The panel lists the sessions when it is open: the group is its door and lists none (`design26_sessions_door` s1).
+        let panel = self.files.sessions.open;
+        let shown = if open && !panel {
             order.iter().take(model::EARLIER_SESSIONS).map(|&at| (items[at].clone(), rows[at].clone())).collect()
         } else {
             Vec::new()
         };
-        Some(EarlierList { open, total: order.len(), archived, shown, room: self.session_model_room() })
+        Some(EarlierList { open, panel, total: order.len(), archived, shown, room: self.session_model_room() })
     }
 
     /// What was read of the file of a session, when it has been (it comes a little after the list): the line of the model is told by it. An agent that keeps no
@@ -162,7 +168,7 @@ impl Workspace {
     }
 
     /// What a press, or Return, on a row of the group does: the word opens or closes the group, a session is gone back to as the panel's row does it,
-    /// and `All sessions` opens the one search in its Sessions mode.
+    /// and `All sessions` opens the Sessions panel (and, with it open, puts the keyboard in its filter).
     pub(in crate::workspace) fn earlier_enter(&mut self, row: EarlierRow, window: &mut Window, cx: &mut Context<Self>) {
         match row {
             EarlierRow::Head => self.toggle_earlier(cx),
@@ -174,7 +180,13 @@ impl Workspace {
             }
             EarlierRow::All => {
                 self.areas.let_go();
-                self.run_command(Command::GoToSession, window, cx);
+                // The door: a press opens the Sessions panel, and a press on it again, with the panel open, puts the keyboard in its filter.
+                if self.files.sessions.open {
+                    self.session_filter_focus(window, cx);
+                } else {
+                    self.card_open(View::Sessions, window, cx);
+                }
+                cx.notify();
             }
             EarlierRow::Archived => {
                 self.areas.let_go();
@@ -198,10 +210,12 @@ impl Workspace {
             return "  earlier: none\n".to_string();
         };
         let mut out = format!(
-            "  earlier: {} | {} sessions | {} rows{}\n",
+            "  earlier: {} | {} sessions | {} rows{}{}\n",
             if list.open { "open" } else { "closed" },
             list.total,
             list.rows().len(),
+            // Said only with the panel open, so that every report with it shut is what it was.
+            if list.panel { " | panel open" } else { "" },
             self.areas.earlier().map(|place| format!(" | picked {place}")).unwrap_or_default()
         );
         let now = sessions::wall_now();
@@ -226,7 +240,8 @@ impl Workspace {
         let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
         for (place, row) in list.rows().into_iter().enumerate() {
             rows.push(match row {
-                EarlierRow::Head => self.earlier_head(list.open, ringed(place), cx),
+                // With the panel open the sessions are in the panel and the word says how many there are.
+                EarlierRow::Head => self.earlier_head(list.open, (list.open && list.panel).then_some(list.total), ringed(place), cx),
                 EarlierRow::Session(at) => {
                     let (item, seen) = &list.shown[at];
                     self.earlier_row(at, item, seen, now, width, ringed(place), window, cx)
@@ -238,8 +253,9 @@ impl Workspace {
         probe::named(div().w_full().flex_none().flex().flex_col().children(rows), || "side-earlier".to_string()).into_any_element()
     }
 
-    /// The word `Earlier` as a heading of the list that is pressed: small and quiet, with the chevron that says which way it goes.
-    fn earlier_head(&self, open: bool, ringed: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The word `Earlier` as a heading of the list that is pressed: small and quiet, with the chevron that says which way it goes, and, while the Sessions panel
+    /// lists the sessions that the open group does not, `count` of them in the word's own quiet ink.
+    fn earlier_head(&self, open: bool, count: Option<usize>, ringed: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let head = div()
             .id("side-earlier-head")
@@ -259,6 +275,7 @@ impl Workspace {
             .text_color(theme.text_faint)
             .hover(move |style| style.text_color(theme.text_dim))
             .child(div().min_w_0().truncate().child("Earlier"))
+            .children(count.map(|count| probe::named(div().flex_none().child(count.to_string()), || "side-earlier-count".to_string())))
             .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, controls::ICON_SMALL, theme.text_faint))
             .when(ringed, |this| {
                 this.child(div().absolute().top_0().left_0().size_full().rounded(px(design::R_CONTROL)).shadow(design::focus_ring(&theme)))

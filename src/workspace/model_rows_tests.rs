@@ -288,6 +288,14 @@ fn with_panel(cx: &mut TestAppContext, rows: ListRows, tabs: Vec<(&'static str, 
     opened
 }
 
+/// The panel is put away or brought back. `design26_sessions_door` s1 (A682): the group `Earlier` lists its sessions only while the Sessions panel is SHUT (the
+/// panel lists them when it is open, and a session is never drawn twice), and the rows at work are the panel's, so a test that reads both takes the panel away for the
+/// group and brings it back for the rows (it used to read the two together, with the panel open beside the group).
+fn panel_open(cx: &mut TestAppContext, workspace: &gpui_kit::Entity<Workspace>, open: bool) {
+    cx.update(|cx| workspace.update(cx, |ws, cx| { ws.files.sessions.open = open; cx.notify() }));
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 fn the_rows_at_work_and_the_group_earlier_have_the_line_where_they_know_the_model(cx: &mut TestAppContext) {
     let tabs = vec![("Claude Code", vec![SONNET]), ("Codex", vec![CODEX]), ("term", vec![TERM])];
@@ -340,6 +348,8 @@ fn the_rows_at_work_and_the_group_earlier_have_the_line_where_they_know_the_mode
         assert!(line[1] >= row[1] && line[1] + line[3] <= row[1] + row[3], "the line {line:?} is inside its row {row:?}");
     }
     // In the group `Earlier` of the list: every session has the line (the agent alone where its file was not read), and is a tab's row and the room of it.
+    // The panel is put away first: with it open the group lists no session (mended by `design26_sessions_door` s1, the group is the panel's door).
+    panel_open(cx, &workspace, false);
     let tab = crate::scale::row_height(crate::scale::Row::Tab);
     let group = spots(cx, handle, "side-earlier-");
     for place in 0..2 {
@@ -351,9 +361,11 @@ fn the_rows_at_work_and_the_group_earlier_have_the_line_where_they_know_the_mode
     assert!(report.contains("earlier 0: Claude Code | Refactor the parser |") && report.contains("[model line: Claude Code]"), "{report}");
     // The default choice draws what it always drew: no line, the old heights, and a report that says nothing of a line.
     cx.update(|cx| workspace.update(cx, |ws, cx| { ws.config.list_rows = ListRows::Title; cx.notify() }));
+    panel_open(cx, &workspace, true);
     let boxes = spots(cx, handle, "session-running-");
     assert!(!boxes.keys().any(|name| name.starts_with("session-running-model-")), "no line at work: {:?}", boxes.keys().collect::<Vec<_>>());
     assert!(rows.iter().all(|ix| boxes[&format!("session-running-{ix}")][3] == short), "the rows at work are what they were");
+    panel_open(cx, &workspace, false);
     let group = spots(cx, handle, "side-earlier-");
     assert!(!group.keys().any(|name| name.starts_with("side-earlier-model-")), "no line in the group: {:?}", group.keys().collect::<Vec<_>>());
     assert!((0..2).all(|place| group[&format!("side-earlier-row-{place}")][3] == tab), "the sessions of the group are a tab's row");

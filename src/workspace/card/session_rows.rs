@@ -741,8 +741,8 @@ impl Workspace {
         }
     }
 
-    /// The keyboard goes to the filter.
-    fn session_filter_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The keyboard goes to the filter (the group `Earlier`'s `All sessions` does it too once the panel is open).
+    pub(super) fn session_filter_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(field) = self.files.card.filter.clone() {
             let focus = field.read(cx).focus.clone();
             window.focus(&focus, cx);

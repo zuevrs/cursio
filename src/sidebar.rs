@@ -125,7 +125,8 @@ pub enum EarlierRow {
     Head,
     /// The session at this place among the ones listed (the newest first).
     Session(usize),
-    /// `All sessions`: opens the one search in its Sessions mode.
+    /// `All sessions`: opens the Sessions panel, the door to all of them; a press on it again, with the panel open, puts the keyboard in the panel's filter
+    /// (`design26_sessions_door` s1, A682).
     All,
     /// `Archived (N)`: the sessions that were put away, which the group does not list. The last row of the open group: a press goes to where they are listed, the Sessions
     /// panel with its fold of the archived ones open (`build201_tabs_calm` t4, A670).
@@ -136,13 +137,19 @@ pub enum EarlierRow {
 /// it is ONE row, the word; open it is the word, the newest `EARLIER_SESSIONS` and `All sessions`, which stands under them even when fewer than that are listed (it is
 /// the way to the rest, and to the Sessions panel's filter), and then, only when some are archived, `Archived (N)` as the LAST row: the sessions that a person put away are
 /// not lost, and this is where to look for them (`build201_tabs_calm` t4). A project whose sessions are all archived has the group still, for that row.
-pub fn earlier_rows(open: bool, sessions: usize, archived: usize) -> Vec<EarlierRow> {
+///
+/// The group is the Sessions panel's DOOR and not a copy of it (`design26_sessions_door` s1, A668 and A682: the tab list and the panel listed the same five sessions
+/// side by side): with the panel open (`panel`) the sessions are in the panel, so the open group lists none and a session is never drawn twice; it keeps the word (which says
+/// how many there are), `All sessions` and `Archived (N)`.
+pub fn earlier_rows(open: bool, panel: bool, sessions: usize, archived: usize) -> Vec<EarlierRow> {
     if sessions == 0 && archived == 0 {
         return Vec::new();
     }
     let mut rows = vec![EarlierRow::Head];
     if open {
-        rows.extend((0..sessions.min(EARLIER_SESSIONS)).map(EarlierRow::Session));
+        if !panel {
+            rows.extend((0..sessions.min(EARLIER_SESSIONS)).map(EarlierRow::Session));
+        }
         rows.push(EarlierRow::All);
         if archived > 0 {
             rows.push(EarlierRow::Archived);
@@ -1015,11 +1022,11 @@ mod tests {
     #[test]
     fn the_group_earlier_is_one_row_closed_and_adds_six_more_when_it_is_open() {
         // Closed: the word and nothing else, however many sessions there are.
-        assert_eq!(earlier_rows(false, 1, 0), vec![EarlierRow::Head]);
-        assert_eq!(earlier_rows(false, 40, 0), vec![EarlierRow::Head]);
+        assert_eq!(earlier_rows(false, false, 1, 0), vec![EarlierRow::Head]);
+        assert_eq!(earlier_rows(false, false, 40, 0), vec![EarlierRow::Head]);
         // Open with more sessions than it lists: the word, the five newest and `All sessions`, which is six rows more than the word alone.
-        let open = earlier_rows(true, 40, 0);
-        assert_eq!(open.len(), earlier_rows(false, 40, 0).len() + 6);
+        let open = earlier_rows(true, false, 40, 0);
+        assert_eq!(open.len(), earlier_rows(false, false, 40, 0).len() + 6);
         assert_eq!(open[0], EarlierRow::Head);
         assert_eq!(&open[1..6], &[0, 1, 2, 3, 4].map(EarlierRow::Session));
         assert_eq!(open[6], EarlierRow::All);
@@ -1027,28 +1034,41 @@ mod tests {
 
     #[test]
     fn a_project_with_few_sessions_lists_them_all_and_one_with_none_has_no_group() {
-        assert_eq!(earlier_rows(true, 2, 0), vec![EarlierRow::Head, EarlierRow::Session(0), EarlierRow::Session(1), EarlierRow::All]);
-        assert_eq!(earlier_rows(true, EARLIER_SESSIONS, 0).len(), 2 + EARLIER_SESSIONS);
-        for open in [false, true] {
-            assert!(earlier_rows(open, 0, 0).is_empty(), "no session and none archived, no group (open {open})");
+        assert_eq!(earlier_rows(true, false, 2, 0), vec![EarlierRow::Head, EarlierRow::Session(0), EarlierRow::Session(1), EarlierRow::All]);
+        assert_eq!(earlier_rows(true, false, EARLIER_SESSIONS, 0).len(), 2 + EARLIER_SESSIONS);
+        for (open, panel) in [(false, false), (true, false), (false, true), (true, true)] {
+            assert!(earlier_rows(open, panel, 0, 0).is_empty(), "no session and none archived, no group (open {open}, panel {panel})");
         }
     }
 
     /// `build201_tabs_calm` t4 (A670): the sessions that were put away have a row, the last of the open group, and only while there are some.
     #[test]
     fn archived_sessions_are_the_last_row_of_the_open_group_and_only_while_there_are_some() {
-        assert_eq!(earlier_rows(false, 3, 2), vec![EarlierRow::Head], "closed, the group is the word whatever it holds");
-        let open = earlier_rows(true, 3, 2);
+        assert_eq!(earlier_rows(false, false, 3, 2), vec![EarlierRow::Head], "closed, the group is the word whatever it holds");
+        let open = earlier_rows(true, false, 3, 2);
         assert_eq!(open.last(), Some(&EarlierRow::Archived), "{open:?}");
         assert_eq!(open[open.len() - 2], EarlierRow::All, "`All sessions` stands above it");
-        assert_eq!(open.len(), earlier_rows(true, 3, 0).len() + 1, "one row more, no more");
-        assert!(!earlier_rows(true, 3, 0).contains(&EarlierRow::Archived), "none archived, no row");
+        assert_eq!(open.len(), earlier_rows(true, false, 3, 0).len() + 1, "one row more, no more");
+        assert!(!earlier_rows(true, false, 3, 0).contains(&EarlierRow::Archived), "none archived, no row");
     }
 
     #[test]
     fn a_project_whose_sessions_are_all_archived_has_the_group_for_the_row_that_leads_to_them() {
-        assert_eq!(earlier_rows(false, 0, 4), vec![EarlierRow::Head]);
-        assert_eq!(earlier_rows(true, 0, 4), vec![EarlierRow::Head, EarlierRow::All, EarlierRow::Archived]);
+        assert_eq!(earlier_rows(false, false, 0, 4), vec![EarlierRow::Head]);
+        assert_eq!(earlier_rows(true, false, 0, 4), vec![EarlierRow::Head, EarlierRow::All, EarlierRow::Archived]);
+    }
+
+    /// `design26_sessions_door` s1 (A668, A682): with the Sessions panel open the open group is its door and not a copy of it: the word, `All sessions` and, where some are
+    /// archived, `Archived (N)`, and no session, so that the five that the panel lists first are not drawn a second time beside it. Closed it is the word whatever the panel does.
+    #[test]
+    fn with_the_panel_open_the_open_group_lists_no_session_and_keeps_its_two_doors() {
+        assert_eq!(earlier_rows(true, true, 40, 0), vec![EarlierRow::Head, EarlierRow::All]);
+        assert_eq!(earlier_rows(true, true, 3, 2), vec![EarlierRow::Head, EarlierRow::All, EarlierRow::Archived]);
+        assert_eq!(earlier_rows(true, true, 0, 4), earlier_rows(true, false, 0, 4), "all archived: the same rows with or without the panel");
+        assert_eq!(earlier_rows(false, true, 40, 2), vec![EarlierRow::Head], "closed is the word, whatever the panel does");
+        for sessions in [1, 2, EARLIER_SESSIONS, 40] {
+            assert!(!earlier_rows(true, true, sessions, 0).iter().any(|row| matches!(row, EarlierRow::Session(_))), "{sessions} sessions, none drawn twice");
+        }
     }
 
     #[test]
