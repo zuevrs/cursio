@@ -267,6 +267,110 @@ fn the_component_library_binds_control_and_alt_on_windows_only_with_the_two_arro
     assert!(kit.iter().all(|chord| chord.starts_with("ctrl-alt-up ->") || chord.starts_with("ctrl-alt-down ->")), "{kit:?}");
 }
 
+/// What the window adds to the keys of a text field on Windows (k6), the Russian layout first: Control-Insert copies, Shift-Insert pastes, Shift-Delete cuts, and Control-Shift-Z redoes. The
+/// letter is the press that the layout makes of the key of Z under Control and Shift, and the others are keys with a name; none is a key of a context but the field's.
+#[gpui_kit::test]
+fn a_text_field_has_the_insert_pair_shift_delete_and_control_shift_z_on_every_layout(cx: &mut TestAppContext) {
+    use gpui_kit::component::input::{Copy, Cut, Paste, Redo};
+    let library = bound(cx);
+    for (who, _, layout) in russian_first() {
+        cx.update(|cx| install(cx, library, Some(&layout)));
+        let redo = letter(&layout, "z", "ctrl-shift");
+        assert!(runs(cx, &redo, "Input").is_some_and(|ran| ran.partial_eq(&Redo)), "{who}: Control, Shift and Z redo in a field");
+        assert!(runs(cx, &named("ctrl-insert"), "Input").is_some_and(|ran| ran.partial_eq(&Copy)), "{who}: Control-Insert copies in a field");
+        assert!(runs(cx, &named("shift-insert"), "Input").is_some_and(|ran| ran.partial_eq(&Paste)), "{who}: Shift-Insert pastes in a field");
+        assert!(runs(cx, &named("shift-delete"), "Input").is_some_and(|ran| ran.partial_eq(&Cut)), "{who}: Shift-Delete cuts in a field");
+        for words in ["shift-delete", "ctrl-shift-z"] {
+            assert!(runs(cx, &named(words), "Workspace").is_none(), "{who}: {words} is a field's, not the window's");
+        }
+    }
+}
+
+/// The keys of a text field that a Windows program has and the component library has too (k6): the library's own, as they are on Windows (its table is per system, so this is the
+/// Windows host's to check; the keys that the window adds are the test above). Each is looked up in the context a field is in.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn the_component_library_has_the_editing_keys_of_a_windows_field(cx: &mut TestAppContext) {
+    use gpui_kit::component::input::{
+        Copy, Cut, DeleteToNextWordEnd, DeleteToPreviousWordStart, MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, Paste, Redo, SelectAll, SelectToEnd,
+        SelectToEndOfLine, SelectToNextWordEnd, SelectToPreviousWordStart, SelectToStart, SelectToStartOfLine, Undo,
+    };
+    bound(cx);
+    let has: [(&str, Box<dyn Action>); 18] = [
+        ("ctrl-a", Box::new(SelectAll)),
+        ("ctrl-c", Box::new(Copy)),
+        ("ctrl-x", Box::new(Cut)),
+        ("ctrl-v", Box::new(Paste)),
+        ("ctrl-z", Box::new(Undo)),
+        ("ctrl-y", Box::new(Redo)),
+        ("ctrl-backspace", Box::new(DeleteToPreviousWordStart)),
+        ("ctrl-delete", Box::new(DeleteToNextWordEnd)),
+        ("ctrl-left", Box::new(MoveToPreviousWord)),
+        ("ctrl-right", Box::new(MoveToNextWord)),
+        ("ctrl-home", Box::new(MoveToStart)),
+        ("ctrl-end", Box::new(MoveToEnd)),
+        ("ctrl-shift-left", Box::new(SelectToPreviousWordStart)),
+        ("ctrl-shift-right", Box::new(SelectToNextWordEnd)),
+        ("ctrl-shift-home", Box::new(SelectToStart)),
+        ("ctrl-shift-end", Box::new(SelectToEnd)),
+        ("shift-home", Box::new(SelectToStartOfLine)),
+        ("shift-end", Box::new(SelectToEndOfLine)),
+    ];
+    for (words, action) in has {
+        assert!(runs(cx, &named(words), "Input").is_some_and(|ran| ran.partial_eq(action.as_ref())), "{words} in a field");
+    }
+}
+
+/// What a text field does not do on Windows, and the library alone could (k6): no key selects a page up or down with Shift (the library has the actions of the keys of a page
+/// moving the cursor and none that selects), and none opens the field's own menu (`menu` and `shift-f10` are the window's: its context menu). A key added to the library
+/// that reaches one of them fails here, and the row is mended to what the library does then.
+#[gpui_kit::test]
+fn the_keys_that_a_text_field_has_no_action_for_are_bound_to_nothing_in_it(cx: &mut TestAppContext) {
+    bound(cx);
+    for words in ["shift-pageup", "shift-pagedown", "ctrl-shift-pageup", "ctrl-pageup", "menu", "shift-f10"] {
+        let found = runs(cx, &named(words), "Input");
+        assert!(found.is_none(), "{words} in a field is nothing, and is {:?}", found.map(|found| found.name()));
+    }
+}
+
+/// The keys of the dropdowns, the popover and the dialog of the component library (k6), which are the same on every system but for the main modifier: Escape closes a Popover, and Enter or
+/// Space of it confirm; Up, Down, Enter, Ctrl-Enter (the secondary one) and Escape are those of a Select and of a Combobox; Escape and Enter are those of a Dialog. The list is exact. Alt-Down,
+/// F4, Home, End and the page keys, which a Windows list has, are not the library's, and in the window the first is Focus pane down, since the context of the window is the root of every stack.
+#[gpui_kit::test]
+fn the_dropdowns_the_popover_and_the_dialog_of_the_library_have_the_keys_that_the_list_says(cx: &mut TestAppContext) {
+    let library = bound(cx);
+    let words_in = |cx: &mut TestAppContext, context: &str| -> Vec<String> {
+        let mut words: Vec<String> = cx.update(|cx| {
+            cx.key_bindings()
+                .borrow()
+                .bindings()
+                .take(library)
+                .filter(|binding| binding.predicate().is_some_and(|predicate| predicate.to_string() == context))
+                .filter_map(|binding| {
+                    let [stroke] = binding.keystrokes() else { return None };
+                    Some(stroke.inner().unparse())
+                })
+                .collect()
+        });
+        words.sort();
+        words
+    };
+    let mut select = vec!["up", "down", "enter", if cfg!(target_os = "macos") { "cmd-enter" } else { "ctrl-enter" }, "escape"];
+    select.sort();
+    assert_eq!(words_in(cx, "Popover"), ["enter", "escape", "space"], "the keys of a Popover");
+    assert_eq!(words_in(cx, "Select"), select, "the keys of a Select");
+    assert_eq!(words_in(cx, "Combobox"), select, "a Combobox has what a Select has");
+    assert_eq!(words_in(cx, "Dialog"), ["enter", "escape"], "the keys of a Dialog");
+    for words in ["alt-down", "f4", "home", "end", "pageup", "pagedown"] {
+        for context in ["Select", "Combobox", "Popover"] {
+            let found = runs(cx, &named(words), context);
+            assert!(found.is_none(), "{words} in a {context} is the library's to bind, and is {:?}", found.map(|found| found.name()));
+        }
+    }
+    let in_the_window = runs(cx, &named("alt-down"), "Workspace > Select").expect("bound by the window");
+    assert!(in_the_window.partial_eq(&FocusPaneDown), "in a window the dropdown's Alt-Down is Focus pane down, which is not a gap of ours to close");
+}
+
 /// What a window that hears the actions of some commands is told, in words.
 struct Probe {
     told: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
