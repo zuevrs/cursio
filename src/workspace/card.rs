@@ -189,6 +189,8 @@ pub(super) struct Card {
     all_folders: bool,
     /// The sessions that were archived are listed too, dimmed (the fold at the foot of the list is open).
     show_archived: bool,
+    /// The sessions with no title are listed too, among the others by time (the fold `No title (N)` is open; `design26_sessions_door` s2).
+    show_untitled: bool,
     /// The sessions under the first rows of the days are listed.
     more: bool,
     /// The menu of a session, and where the keyboard was before it.
@@ -896,8 +898,8 @@ fn failed_tip_body(failed: &[(&str, &String)]) -> String {
 }
 
 /// A row that stands for the ones that are not listed: the three dots where a mark would be, and how many there are. It is the look of a
-/// press, and what builds it gives it one (`more_row`, `only_in_archived_row`, `archived_row`): a line that only SAYS something about
-/// what is left out is no such row, and is `said` (`untitled_words`).
+/// press, and what builds it gives it one (`more_row`, `only_in_archived_row`, `untitled_row`, `archived_row`): a line that only SAYS something about
+/// what is left out is no such row, and is `said` (`cut_words`).
 fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
         .w_full()
@@ -910,23 +912,6 @@ fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
         .gap(px(10.0))
         .child(div().size(px(22.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint)))
         .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(text.into()))
-}
-
-/// What the list says of the sessions with no title that an agent has and that are not listed (`asked::FOLD_AFTER`: the newest few of each
-/// agent are, and a row for each of the rest would be all there is to see). It says what is so and not "more", the word of the row that IS
-/// pressed (`More sessions (27)`): two of them under each other read as two buttons, one of which is dead (2026-10-23).
-fn untitled_words(count: usize) -> String {
-    match count {
-        1 => "1 session with no title is not listed".to_string(),
-        count => format!("{count} sessions with no title are not listed"),
-    }
-}
-
-/// The line under the earlier sessions that says it: quiet words as every note of `asked_notes` is, with no dots and no row's height,
-/// because nothing in it is pressed. The Thread's `and 120 more in Review` is the same thing in the same way. Named for the scripts
-/// and the window tests, which look for where it is and that a press on it does nothing.
-fn untitled_note(count: usize, theme: Theme) -> gpui_kit::AnyElement {
-    probe::named(said(untitled_words(count), theme), || "state-sessions-untitled".to_string()).into_any_element()
 }
 
 /// What the last row says when the read of the sessions stopped at its bound (build164 s4): the list is the newest of what there is, and
@@ -2209,9 +2194,9 @@ impl Workspace {
         (!names.is_empty()).then_some(names)
     }
 
-    /// What goes under the earlier sessions about the agents that were asked: how many sessions with no title are not
-    /// shown, which agents are being asked, why one did not tell (one quiet line), and a row for each agent that is asked
-    /// only when a click says so.
+    /// What goes under the earlier sessions about the agents that were asked: which agents are being asked, why one did not tell
+    /// (one quiet line), and a row for each agent that is asked only when a click says so. (The sessions with no title are no line
+    /// of it: they are one row, `No title (N)`, drawn after these by the list: `design26_sessions_door` s2.)
     fn asked_notes(&self, root: &Path, ringed: Option<&str>, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let mut notes: Vec<gpui_kit::AnyElement> = Vec::new();
@@ -2223,13 +2208,6 @@ impl Workspace {
         // Which agents are not of all folders, where the list is of all (build164 s8): a quiet line.
         if let Some(names) = self.scope_names() {
             notes.push(probe::named(said(scope_words(&names), theme), || "state-sessions-scope".to_string()).into_any_element());
-        }
-        // The sessions with no title that are not shown, said quietly: there are more of them than rows are worth. A line and not a row:
-        // the row that is pressed to list the rest is `More sessions`, above, and these are not among the ones it lists.
-        if let Some(shown) = self.asked_shown(root)
-            && shown.folded > 0
-        {
-            notes.push(untitled_note(shown.folded, theme));
         }
         // A computer whose Cursio is older says so in one line, for all its agents; one that is not reached has said so in the
         // list already (the sessions of its files are asked the same way), and is not said twice.
@@ -2712,13 +2690,6 @@ impl Workspace {
                                 .collect();
                             if !when.is_empty() {
                                 out.push_str(&format!("sessions asked times: {}\n", when.join("; ")));
-                            }
-                            if let Some(shown) = sessions_root.as_deref().and_then(|root| self.asked_shown(root))
-                                && shown.folded > 0
-                            {
-                                out.push_str(&format!("sessions folded: {}\n", shown.folded));
-                                // What the quiet line under the list says of them (a line: nothing in it is pressed).
-                                out.push_str(&format!("sessions note: {}\n", untitled_words(shown.folded)));
                             }
                         }
                         (None, _) => out.push_str("sessions earlier: reading\n"),
