@@ -158,6 +158,36 @@ fn run_an_agent_in(cx: &mut TestAppContext, (_, handle, workspace): &Opened, ix:
         .expect("the window is open");
 }
 
+/// Every pane of the window is in `found`, as the panes of a tab are that was opened in a folder that git, or only a person, made a project:
+/// the blue button of the Board is a New task for a repository and not for anything else.
+fn put_in(cx: &mut TestAppContext, (_, handle, workspace): &Opened, found: Option<crate::projects::Found>) {
+    handle
+        .update(cx, |_, _, cx| {
+            workspace.update(cx, |ws, cx| {
+                for pane in ws.panes.values_mut() {
+                    pane.project = found.clone();
+                }
+                cx.notify();
+            })
+        })
+        .expect("the window is open");
+}
+
+/// The panes of the window are in a git repository.
+fn in_a_repository(cx: &mut TestAppContext, opened: &Opened) {
+    put_in(cx, opened, Some(crate::projects::Found::new(std::path::PathBuf::from("/tmp/project"), Some("main".to_string()))));
+}
+
+/// What the dump of the window says the blue button of the Board's header is called.
+fn button_word(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> String {
+    handle
+        .update(cx, |_, _, cx| {
+            let dump = workspace.read(cx).describe(cx);
+            dump.lines().find_map(|line| line.strip_prefix("overview new: ")).unwrap_or("no word in the dump").to_string()
+        })
+        .expect("the window is open")
+}
+
 /// The names of the controls that a frame drew, of those that start with `prefix`.
 fn drawn(cx: &mut TestAppContext, (_, handle, _): &Opened, prefix: &str) -> Vec<String> {
     popover_kit::drawn(cx, *handle, prefix)
@@ -166,6 +196,7 @@ fn drawn(cx: &mut TestAppContext, (_, handle, _): &Opened, prefix: &str) -> Vec<
 /// The Board with the keys on its second card, and the form of a new task over it, as New Task of the Board's header makes it.
 fn form_over_board(cx: &mut TestAppContext) -> Opened {
     let opened = window_of(cx, 3);
+    in_a_repository(cx, &opened);
     board_on(cx, &opened, 1);
     let before = seen(cx, &opened);
     assert!(before.overview && !before.form && before.cursor == Some(1), "the Board is up with the keys on the second card: {before:?}");
@@ -286,4 +317,62 @@ fn a_form_put_away_over_no_overview_gives_the_keyboard_to_the_pane_in_front_as_i
         })
         .expect("the window is open");
     assert!(pane_has_it, "the keyboard is in the pane in front");
+}
+
+#[gpui_kit::test]
+fn the_blue_button_is_new_task_in_a_repository_and_says_what_it_makes_in_every_other_place(cx: &mut TestAppContext) {
+    // The tabs of this window are in /tmp/project, which no project was found for: a Task is a Worktree of a git repository and there is none.
+    let opened = window_of(cx, 3);
+    board_on(cx, &opened, 1);
+    assert_eq!(button_word(cx, &opened), "New Thread", "no project: the button makes a new tab, a Thread");
+    // The folder is a project that a person opened, with no git in it: the same.
+    put_in(cx, &opened, Some(crate::projects::Found { root: "/tmp/project".into(), branch: None, kind: crate::projects::Kind::Folder, copy: None }));
+    frames(cx, &opened);
+    assert_eq!(button_word(cx, &opened), "New Thread", "a folder that is no repository: {}", button_word(cx, &opened));
+    // A repository: the button is the New task of the Board, as it was.
+    in_a_repository(cx, &opened);
+    frames(cx, &opened);
+    assert_eq!(button_word(cx, &opened), "New task");
+    // A window of another computer has no folder here to make a Task from, whatever its tabs are in: the button makes a new tab there.
+    let (_, handle, workspace) = &opened;
+    handle.update(cx, |_, _, cx| workspace.update(cx, |ws, cx| ws.machine = Some("devbox".to_string()))).expect("the window is open");
+    frames(cx, &opened);
+    assert_eq!(button_word(cx, &opened), "New Thread", "another computer");
+    // Where the settings say that a new tab is a Terminal the button says that, for it opens one.
+    handle
+        .update(cx, |_, _, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.config.new_tab = Some(crate::config::NewTabOpens::Terminal);
+                cx.notify();
+            })
+        })
+        .expect("the window is open");
+    frames(cx, &opened);
+    assert_eq!(button_word(cx, &opened), "New Terminal", "a new tab that is a Terminal");
+}
+
+#[gpui_kit::test]
+fn in_a_folder_that_is_no_repository_the_blue_button_opens_a_new_tab_as_the_key_does_and_no_form(cx: &mut TestAppContext) {
+    let opened = window_of(cx, 3);
+    board_on(cx, &opened, 1);
+    assert_eq!(button_word(cx, &opened), "New Thread");
+    click(cx, &opened, "overview-", "overview-new-task");
+    frames(cx, &opened);
+    let after = seen(cx, &opened);
+    assert!(!after.form, "no form of a Task comes up over a folder that has no git: {after:?}");
+    assert_eq!((after.tabs, after.active), (4, 3), "a new tab opened and is in front, as the New Tab key makes it: {after:?}");
+    assert!(!after.overview, "the Board goes by itself when the tab in front is another, as it does for the key: {after:?}");
+}
+
+#[gpui_kit::test]
+fn in_a_repository_the_blue_button_still_opens_the_form_of_a_task_and_makes_no_tab(cx: &mut TestAppContext) {
+    let opened = window_of(cx, 3);
+    in_a_repository(cx, &opened);
+    board_on(cx, &opened, 1);
+    assert_eq!(button_word(cx, &opened), "New task");
+    click(cx, &opened, "overview-", "overview-new-task");
+    frames(cx, &opened);
+    let after = seen(cx, &opened);
+    assert!(after.form && after.overview, "the form is up over the Board: {after:?}");
+    assert_eq!((after.tabs, after.active), (3, 0), "no tab was made: {after:?}");
 }

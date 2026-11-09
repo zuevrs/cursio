@@ -1747,6 +1747,7 @@ impl Workspace {
             out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
             let alerts = Alerts::of(laid);
             out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
+            out.push_str(&format!("overview new: {}\n", self.board_new_word()));
             // A Board with no card at all (no agent in any tab) says it in each lane: three heads, each folded to its word and `nothing`.
             if overview.mode == ViewMode::Board && laid.cards() == 0 {
                 let words: Vec<String> = (0..trays::LANES).map(|slot| trays::folded_line(trays::lane_column(slot))).collect();
