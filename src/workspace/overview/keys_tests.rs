@@ -89,6 +89,7 @@ fn the_card_under_the_arrows_shows_no_ring_while_a_button_of_the_choice_has_the_
     assert_eq!(on_a_button(cx), Some(false), "the keyboard is in the overview itself when it opens");
     walked(cx, handle, &workspace, "tab", 1);
     assert_eq!(on_a_button(cx), Some(true), "one Tab on, the keyboard is on the first button of the choice, and the ring is its alone");
-    walked(cx, handle, &workspace, "tab", 3);
+    // The choice has two buttons now (the Board and the Grid): the first Tab is on the first, one more is on the second, the next is the overview.
+    walked(cx, handle, &workspace, "tab", 2);
     assert_eq!(on_a_button(cx), Some(false), "after the last button the keyboard is in the overview again, and the card has its ring back");
 }

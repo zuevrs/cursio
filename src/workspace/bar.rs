@@ -1167,7 +1167,7 @@ impl Workspace {
 
     /// What the bar keeps for the person's own flows, next to the search: a new task (a worktree of its own, and an agent started in
     /// it), and ONE door to the agents' overview, which opens the form that was used last (the Board the first time) with the number of
-    /// what waits for the person said on it in words and in the colour of what it is, and no fill. The Grid is one of the four forms
+    /// what waits for the person said on it in words and in the colour of what it is, and no fill. The Grid is the other of the two forms
     /// (the switch inside the overview), and the key `Show All Tabs` and its palette line still open it. The browser, the
     /// schedules and the rest are in the bar's one menu (`bar_menu.rs`). `new_task_on` and `board_on` say which of the two is drawn: a
     /// person may hide either (`chrome_buttons`), and the room may take them away.

@@ -335,7 +335,7 @@ fn the_blue_button_is_new_task_in_a_repository_and_says_what_it_makes_in_every_o
     assert_eq!(button_word(cx, &opened), "New task");
     // A window of another computer has no folder here to make a Task from, whatever its tabs are in: the button makes a new tab there.
     let (_, handle, workspace) = &opened;
-    handle.update(cx, |_, _, cx| workspace.update(cx, |ws, cx| ws.machine = Some("devbox".to_string()))).expect("the window is open");
+    handle.update(cx, |_, _, cx| workspace.update(cx, |ws, _| ws.machine = Some("devbox".to_string()))).expect("the window is open");
     frames(cx, &opened);
     assert_eq!(button_word(cx, &opened), "New Thread", "another computer");
     // Where the settings say that a new tab is a Terminal the button says that, for it opens one.

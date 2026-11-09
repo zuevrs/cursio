@@ -2268,7 +2268,6 @@ pub struct Dur;
 
 // The table is Cursor's whole, whether or not each of its entries is the time of a move yet.
 impl Dur {
-    pub const AT_ONCE: Duration = crate::design::motion::AT_ONCE;
     /// What answers at once.
     pub const INSTANT: Duration = crate::design::motion::INSTANT;
     /// What answers a pointer.
