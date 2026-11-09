@@ -13,7 +13,7 @@ use super::*;
 use crate::keymap::chord::Mods;
 use crate::keymap::layout::{Layout, POSITIONS};
 use crate::keymap::win_layout_fixtures_tests::layouts;
-use gpui_kit::{Keystroke, Modifiers, TestAppContext};
+use gpui_kit::{Action, Keystroke, Modifiers, TestAppContext};
 
 fn layout(who: &str) -> Layout {
     layouts().into_iter().find(|(name, _, _)| *name == who).unwrap_or_else(|| panic!("no layout {who}")).2
@@ -154,6 +154,67 @@ fn a_twin_never_takes_a_chord_from_another_command_and_the_library_keeps_its_key
         let press = Keystroke { modifiers: Modifiers::control(), key: ";".into(), key_char: None };
         let found = runs(cx, &press, "Workspace").expect("the chord is bound");
         assert!(found.partial_eq(&AskOnTheSide), "{who}");
+    }
+}
+
+/// The press that a layout makes of a letter with the modifiers of `words` (`ctrl-shift`): the key whose name arrives as the letter. It is the key of that letter on a US keyboard on most layouts
+/// (a Russian keyboard's `с` is the key of C, and GPUI names it by its Latin place), and another key on a few: the Z of a German keyboard is where a US keyboard has Y, and a Dvorak keyboard
+/// has C and V in other places altogether.
+fn letter(layout: &Layout, letter: &str, words: &str) -> Keystroke {
+    (0..POSITIONS.len())
+        .map(|position| keystroke_of(layout, position, with(words)))
+        .find(|press| press.key == letter)
+        .unwrap_or_else(|| panic!("no key of this layout arrives as {letter} with {words}"))
+}
+
+/// The modifiers of the words of a chord (`ctrl-shift`).
+fn with(words: &str) -> Mods {
+    words.split('-').fold(Mods::NONE, |mods, word| match word {
+        "ctrl" => Mods { ctrl: true, ..mods },
+        "alt" => Mods { alt: true, ..mods },
+        "shift" => Mods { shift: true, ..mods },
+        other => panic!("{other} is not a modifier"),
+    })
+}
+
+/// The keystroke of a key that has a name (an arrow, Insert, F4), which is the same on every layout.
+fn named(words: &str) -> Keystroke {
+    Keystroke::parse(words).expect("a keystroke")
+}
+
+/// The layouts of the fixtures with the Russian one first: it is the first that every check of a key is made on.
+fn russian_first() -> Vec<(&'static str, &'static str, Layout)> {
+    let mut all = layouts();
+    all.sort_by_key(|(who, _, _)| *who != "Russian");
+    assert_eq!(all[0].0, "Russian", "the Russian layout is the first one asked");
+    all
+}
+
+/// The keys of the pane on every layout, the Russian first (k5): the press that a layout makes of Control and Shift with the key of C is Copy, and with the key of V it is Paste;
+/// Control with either key alone is bound to nothing, for the pane reads it (the interrupt, a copy of what is selected, the paste a program asks for); Control-Insert and
+/// Shift-Insert are Copy and Paste in the pane and in no other context, a named key being the same on every layout; Control-Shift-T is New tab and Alt-Shift-N is New terminal.
+#[gpui_kit::test]
+fn the_panes_copy_and_paste_keys_are_met_on_the_russian_layout_first_and_on_the_others(cx: &mut TestAppContext) {
+    let library = bound(cx);
+    for (who, _, layout) in russian_first() {
+        cx.update(|cx| install(cx, library, Some(&layout)));
+        let met = |cx: &mut TestAppContext, key: &str, words: &str, context: &str, action: &dyn Action| {
+            runs(cx, &letter(&layout, key, words), context).is_some_and(|ran| ran.partial_eq(action))
+        };
+        assert!(met(cx, "c", "ctrl-shift", "Terminal", &CopySelection), "{who}: Control, Shift and the key of C copy");
+        assert!(met(cx, "v", "ctrl-shift", "Terminal", &PasteClipboard), "{who}: Control, Shift and the key of V paste");
+        for key in ["c", "v"] {
+            let found = runs(cx, &letter(&layout, key, "ctrl"), "Terminal");
+            assert!(found.is_none(), "{who}: Control and {key} are the pane's own, and no command's: {:?}", found.map(|found| found.name()));
+        }
+        assert!(met(cx, "t", "ctrl-shift", "Terminal", &NewTab), "{who}: Control, Shift and the key of T open a tab");
+        assert!(met(cx, "n", "alt-shift", "Terminal", &NewTerminal), "{who}: Alt, Shift and the key of N open a terminal");
+        // The Insert pair: the key of its own name, the same on every layout, and the pane's alone.
+        assert!(runs(cx, &named("ctrl-insert"), "Terminal").is_some_and(|ran| ran.partial_eq(&CopySelection)), "{who}: Control-Insert copies");
+        assert!(runs(cx, &named("shift-insert"), "Terminal").is_some_and(|ran| ran.partial_eq(&PasteClipboard)), "{who}: Shift-Insert pastes");
+        for words in ["ctrl-insert", "shift-insert"] {
+            assert!(runs(cx, &named(words), "Workspace").is_none(), "{who}: {words} is the pane's alone");
+        }
     }
 }
 

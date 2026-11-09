@@ -1912,7 +1912,17 @@ impl TerminalView {
         }
 
         if button == Button::Right {
-            cx.emit(TerminalViewEvent::Menu(event.position));
+            // The menu of the pane on a Mac, and on Windows what Windows Terminal's right click does: copy what is selected, paste when nothing is (`windows::right_click`; Shift
+            // with the click, the menu key and Shift-F10 are the ways to the menu there).
+            use crate::keymap::windows::{RightClick, right_click};
+            let selection = self.terminal.read(cx).selection_rows().is_some();
+            match right_click(selection, event.modifiers.shift) {
+                RightClick::Menu => cx.emit(TerminalViewEvent::Menu(event.position)),
+                RightClick::Copy => {
+                    self.copy_selection(cx);
+                }
+                RightClick::Paste => self.paste_text(cx),
+            }
             return;
         }
         if button == Button::Left {

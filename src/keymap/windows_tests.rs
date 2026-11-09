@@ -6,7 +6,7 @@ use super::bindings::{assemble, bindings};
 use super::chord::Chord;
 use super::edit::overlap;
 use super::table::{Bind, ROWS, Row};
-use super::windows::{ENTRIES, Plan, arrives_as, as_a_pc, chords_in, other_than_secondary_as, plan_of, secondary_alone_as, secondary_as, windows_keys};
+use super::windows::{ENTRIES, Plan, arrives_as, as_a_pc, chords_in, home_chords, other_than_secondary_as, plan_of, secondary_alone_as, secondary_as, windows_keys};
 use crate::config::KeysConfig;
 use gpui_kit::{KeyBinding, Modifiers};
 use std::collections::HashSet;
@@ -271,4 +271,61 @@ fn a_sign_that_a_handler_reads_by_hand_is_met_at_the_key_of_its_place_on_a_russi
         assert!(arrives_as(true, Some(layout), ".", ".", &control), "{who}: the sign as written is always read");
         assert!(!arrives_as(true, Some(layout), ".", "\u{0}", &control), "{who}");
     }
+}
+
+/// The keys of the pane as Windows Terminal has them (k5 of `build205_win_native_keys`): Control-Shift-C and Control-Shift-V first, as before, and Control-Insert and Shift-Insert
+/// beside them, in the pane and nowhere else; Control-Shift-T is New tab and no other command's, and New terminal is Alt-Shift-N (the Mac's Option-Command-T has no form with
+/// Control and Alt, which is AltGr). Alt-Enter and F11 are no command's: a program in the pane hears them.
+#[test]
+fn the_pane_has_the_insert_pair_beside_the_shifted_letters_and_control_shift_t_is_new_tab_alone() {
+    let chords = every_chord();
+    let of = |id: &str, context: &str| -> Vec<&str> { chords.iter().filter(|(who, place, _)| *who == id && *place == context).map(|(_, _, chord)| *chord).collect() };
+    assert_eq!(of("copy", "Terminal"), ["ctrl-shift-c", "ctrl-insert"]);
+    assert_eq!(of("paste", "Terminal"), ["ctrl-shift-v", "shift-insert"]);
+    assert_eq!(home_chords("copy"), ["ctrl-shift-c", "ctrl-insert"], "the hint of Copy is the first chord");
+    assert_eq!(home_chords("paste"), ["ctrl-shift-v", "shift-insert"], "the hint of Paste is the first chord");
+    for chord in ["ctrl-insert", "shift-insert"] {
+        let owners: Vec<_> = chords.iter().filter(|(_, _, one)| *one == chord).collect();
+        assert_eq!(owners.len(), 1, "{chord} is one command's: {owners:?}");
+        assert_eq!(owners[0].1, "Terminal", "{chord} is the pane's alone");
+    }
+    // New tab has Control, Shift and T, and nothing else has them; New terminal has the letter of New thread's pair.
+    let t: Vec<_> = chords.iter().filter(|(_, _, chord)| *chord == "ctrl-shift-t").collect();
+    assert_eq!(t, [&("new-tab", "Workspace", "ctrl-shift-t")]);
+    assert_eq!(of("new-terminal", "Workspace"), ["alt-shift-n"]);
+    assert_eq!(of("reopen-closed-tab", "Workspace"), ["alt-shift-t"], "the Mac's Option-Shift-T has its twin on Alt and Shift as well");
+    // No command has Alt and Enter or F11 (the keys that Windows Terminal makes the full screen of): the program hears both.
+    assert!(!chords.iter().any(|(_, _, chord)| matches!(*chord, "alt-enter" | "f11")), "a program in a pane is given Alt-Enter and F11");
+    // The Mac's rows are what they were.
+    let mac = |id: &str| ROWS.iter().find(|row| row.id == id).expect("a row").default_chords();
+    assert_eq!(mac("copy"), ["cmd-c"]);
+    assert_eq!(mac("paste"), ["cmd-v"]);
+    assert_eq!(mac("new-tab"), ["cmd-t"]);
+}
+
+/// What a click of the right button does in a pane: on a Mac the menu, as always; on a PC what Windows Terminal does (copy what is selected, paste when nothing is), and the menu
+/// with Shift. A pane that a program has the mouse in is not asked: the click is the program's, unless Shift is held.
+#[test]
+fn a_right_click_is_the_menu_on_a_mac_and_copies_or_pastes_on_a_pc_and_the_menu_with_shift() {
+    use super::windows::{RightClick::{Copy, Menu, Paste}, right_click, right_click_as};
+    // Whether the window is a PC's, whether something is selected, whether Shift is held, and what comes of the click.
+    let table = [
+        (true, false, false, Paste),
+        (true, true, false, Copy),
+        (true, false, true, Menu),
+        (true, true, true, Menu),
+        (false, false, false, Menu),
+        (false, true, false, Menu),
+        (false, false, true, Menu),
+        (false, true, true, Menu),
+    ];
+    for (pc, selection, shift, want) in table {
+        assert_eq!(right_click_as(pc, selection, shift), want, "pc {pc}, selection {selection}, shift {shift}");
+    }
+    assert_eq!(right_click(false, false), Menu, "the window of a test is a Mac's");
+    as_a_pc(|| {
+        assert_eq!(right_click(false, false), Paste);
+        assert_eq!(right_click(true, false), Copy);
+        assert_eq!(right_click(true, true), Menu);
+    });
 }

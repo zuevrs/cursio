@@ -66,9 +66,10 @@ pub static ENTRIES: &[Entry] = &[
     keys("quit-and-end-sessions", &[at(ANY, &["alt-shift-q"])]),
     no_key("hide", "Windows has no Hide for an app; Minimize is the nearest thing, and it has a key"),
     no_key("hide-others", "Windows has nothing that hides the windows of the other apps"),
-    // Control-C and Control-V are the terminal's own and are decided where the key is read; these two always copy and always paste.
-    keys("copy", &[at(TERMINAL, &["ctrl-shift-c"])]),
-    keys("paste", &[at(TERMINAL, &["ctrl-shift-v"])]),
+    // Control-C and Control-V are the terminal's own and are decided where the key is read; these two always copy and always paste. Control-Insert and Shift-Insert are the pair that
+    // every Windows program had before them, and Windows Terminal takes both: they come second, so that the hint of the command stays the first chord.
+    keys("copy", &[at(TERMINAL, &["ctrl-shift-c", "ctrl-insert"])]),
+    keys("paste", &[at(TERMINAL, &["ctrl-shift-v", "shift-insert"])]),
     keys("select-all", &[at(TERMINAL, &["ctrl-shift-a"])]),
     keys("clear-screen", &[at(TERMINAL, &["ctrl-shift-k"])]),
     // Between the prompts, and the output of a command: no arrow with Control and Shift (they are the parked panes' and the park's), so these take
@@ -332,5 +333,35 @@ pub fn press(control: Control, selection: bool, alt_screen: bool) -> PaneDo {
         Control::C if selection => PaneDo::Copy,
         Control::V if !alt_screen => PaneDo::Paste,
         Control::C | Control::V => PaneDo::Send,
+    }
+}
+
+/// What a click of the right button comes to in a pane that no program has taken the mouse in (a program that did is given the click, unless Shift is held, as on every system).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RightClick {
+    /// The menu of the pane (Copy, Paste, Select all, Find, Close pane and the rest), where the pointer is.
+    Menu,
+    /// What is selected goes to the clipboard.
+    Copy,
+    /// What is on the clipboard goes in as a paste.
+    Paste,
+}
+
+/// What a right click does in a pane, as Windows Terminal does it with its settings as they come (`copyOnSelect` and `rightClickContextMenu` both off): it copies what is
+/// selected and pastes when nothing is, and the menu is for Shift with the click, and for the menu key and Shift-F10 (`context-menu`, which Windows Terminal has no menu for).
+/// A Mac has the menu on the right click as it always had.
+///
+/// Windows Terminal clears the selection when a right click has copied it, so that the next click pastes; here the selection stays for the flash of the copy (`copy_flash`
+/// lights the cells while they are selected), and a click of the left button or a key ends it, as after Control-Shift-C.
+pub fn right_click(selection: bool, shift: bool) -> RightClick {
+    right_click_as(windows_keys(), selection, shift)
+}
+
+/// `right_click` for a window of a PC (`pc`) or not, so that one test says both.
+pub fn right_click_as(pc: bool, selection: bool, shift: bool) -> RightClick {
+    match (pc, shift, selection) {
+        (false, _, _) | (true, true, _) => RightClick::Menu,
+        (true, false, true) => RightClick::Copy,
+        (true, false, false) => RightClick::Paste,
     }
 }
