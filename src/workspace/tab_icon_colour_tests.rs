@@ -76,7 +76,9 @@ fn a_row_shows_its_colour_by_the_pane_that_speaks_for_its_tab(cx: &mut TestAppCo
     let (_guard, _handle, workspace) = open(cx, TabIconColour::ActivePanes);
     // No agent: the pane that speaks for the tab is the one that has the keyboard, so the tab in front has its colour and the other has none.
     assert_eq!(colours(cx, &workspace), [true, false]);
-    // An agent at work in the second pane speaks for the tab, and the keyboard is in the first: the icon is not the pane's that has it.
+    // An agent at work in the second pane speaks for the tab (its dot is the row's), and the keyboard is in the first. Mended to the new fact (`build201_tabs_calm` t1, A667): the
+    // list counts the PANES of a tab as the strip does, so a tab of two is a pile whatever they hold, and the card in front of a pile is the pane that the title names, the one with
+    // the keyboard, as in the strip. It used to count the programs, a plain terminal was none, and this tab was no pile: its tile was the agent's, which has no keyboard, and was grey.
     let status = PaneStatus {
         state: AgentState::Working,
         message: None,
@@ -92,7 +94,8 @@ fn a_row_shows_its_colour_by_the_pane_that_speaks_for_its_tab(cx: &mut TestAppCo
         let terminal = workspace.read(cx).panes[&B].terminal.clone();
         terminal.update(cx, |terminal, _| terminal.status = Some(status));
     });
-    assert_eq!(colours(cx, &workspace), [false, false], "active_panes: the icon of the tab in front is the other pane's, so it is grey too");
+    assert_eq!(cx.update(|cx| workspace.read(cx).sidebar_rows(cx)[0].panes), 2, "the tab holds two panes, so its row is a pile");
+    assert_eq!(colours(cx, &workspace), [true, false], "active_panes: the card in front of the pile is the pane that has the keyboard, in colour as it is in the strip");
     rule(cx, &workspace, TabIconColour::ActiveTabs);
     assert_eq!(colours(cx, &workspace), [true, false], "active_tabs: every icon of the tab in front has its colour");
     rule(cx, &workspace, TabIconColour::Always);
