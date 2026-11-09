@@ -46,7 +46,8 @@ const OPEN_DOORS: [(&str, usize, &str); 15] = [
     ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),
     ("src/links.rs", 1, "the one place that calls the library's `open_url`, after the file of this Mac is shown instead"),
     ("src/settings_ui/about_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
-    ("src/settings_ui/catalogue_page.rs", 1, "the homepage of an agent: a fixed address of the program's own table"),
+    // Mended in r228 to the new fact: the open card of an agent moved to `catalogue_page/card.rs` (a2), and the `Open homepage` button went with it.
+    ("src/settings_ui/catalogue_page/card.rs", 1, "the homepage of an agent: a fixed address of the program's own table"),
     (
         "src/settings_ui/catalogue_page/find.rs",
         1,
