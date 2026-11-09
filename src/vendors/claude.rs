@@ -189,17 +189,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Anthropic's order for the level of a session (the Claude Code docs): `CLAUDE_CODE_EFFORT_LEVEL` first, then the level picked in the session, then `--effort`, then the settings' own level,
     // then the model's default. The variable is read from Cursio's own environment and from the `env` object of the person's settings file, the folder's `.claude/settings.json` and its
     // `.claude/settings.local.json` (a local file wins over the folder's, and both over the person's); `auto` and `unset` say no level. Its key is the one that was seen in the owner's own
-    // `~/.claude/settings.json` (`cfg_keys`, the value never read out) and forced `max` over his Thread's pick (A635, A636).
+    // `~/.claude/settings.json` (`cfg_keys`, the value never read out) and forced `max` over his Thread's pick (A635, A636). Cursio stays out of that level (`fix294_claude_forced_level_respected`,
+    // A675, the owner's third time): the card has NO way to beat it, neither the flag layer's `env` through the adapter's `_meta` nor `--settings` on the screen's line, which build196 had and which
+    // overruled the person's own file (`.par/ref/claude_effort/others.md`: nobody else does it). The Thread says the level in force, and the screen's line carries none (`TerminalPicks::words_in`).
     forced_effort: Some(super::forced_effort::ForcedEffort {
         key: "CLAUDE_CODE_EFFORT_LEVEL",
         levels: &["low", "medium", "high", "xhigh", "max"],
         home_file: "settings.json",
         folder_files: &[".claude/settings.local.json", ".claude/settings.json"],
         settings_name: "Claude",
-        // No door (`fix294_claude_forced_level_respected`, A675: the owner's third time after A635 and A656). build196 told the level of a Thread's pick through the flag layer, the adapter's
-        // `_meta` and `--settings` on the screen's line, and that overruled the person's own file: he called it a bicycle, and nobody else does it (`.par/ref/claude_effort/others.md`). The level
-        // that the file forces is the person's: the Thread says it, in the chip and in one line of the menu, and stays out of it; the screen's line carries none (`TerminalPicks::words_in`).
-        door: None,
     }),
     // The plan's table (section 4): native on Windows. Its places are those of `claude_setup.html:1748-1793` of the plan's saved pages: the installer
     // puts `claude.exe` under `.local\bin` and the versions of the program under `.local\share\claude`; the agent keeps `.claude` and `.claude.json`.

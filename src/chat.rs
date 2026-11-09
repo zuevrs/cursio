@@ -568,10 +568,6 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         refused: Vec<(String, u64)>,
     },
-    /// The agent's adapter has the door through which a pick of the effort outranks a level that the person's own settings force (`vendors::forced_effort::LevelDoor`,
-    /// `build196_claude_pick_beats_forced`): told once for each connection, by an adapter that has it and by none other, and again to a window that comes later. The menu then
-    /// keeps its slider for such a Thread, and not the line that says where the level is set (`chat_options::footer_in`).
-    LevelDoor { open: bool },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1486,8 +1482,6 @@ pub struct ChatLog {
     pub waking: bool,
     /// The agent said, when it started, that it can come back from its session (`Event::Wakeable`); false until it says so.
     pub can_wake: bool,
-    /// The agent's adapter said that it has the door for a level that the person's own settings force (`Event::LevelDoor`); false until it says so.
-    pub level_door: bool,
     /// The first rows are a preview of the session (`Event::Preview`): what it says, until the agent is up and tells the session itself.
     pub preview: Option<Preview>,
     /// How many times the first rows were replaced whole (the preview, by the session's own replay, or taken away). A window that has
@@ -1847,7 +1841,6 @@ impl ChatLog {
                     takes_in_turn: self.takes_in_turn,
                     no_images: self.no_images,
                     can_wake: self.can_wake,
-                    level_door: self.level_door,
                     seam: self.seam.take(),
                     ..ChatLog::default()
                 };
@@ -1895,7 +1888,6 @@ impl ChatLog {
                 self.tree = Some(Tree { seq, turns: all, complete, error });
             }
             Event::Wakeable { can } => self.can_wake = can,
-            Event::LevelDoor { open } => self.level_door = open,
             Event::Running { items } => self.running = items,
             Event::Preview { rows } => self.preview_with(rows),
             Event::PreviewKept => self.keep_preview(),

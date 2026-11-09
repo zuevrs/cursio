@@ -23,7 +23,6 @@ mod own_files;
 mod change_hold;
 mod tray;
 mod model_wait;
-mod level_door;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -179,8 +178,6 @@ pub(super) struct Telling {
     /// Whether the agent is let go of, and whether it can come back (`asleep.rs`): states of the Thread, told again to a window that comes later.
     asleep: Option<chat::Event>,
     wakeable: Option<chat::Event>,
-    /// Whether the agent's adapter has the door for a level that the person's own settings force (`Event::LevelDoor`, `level_door.rs`): told again to a window that comes later.
-    level_door: Option<chat::Event>,
     /// Whether the agent takes a message into the turn that is at work (`Event::TakesInTurn`): told again to a window that comes later.
     takes_in_turn: Option<chat::Event>,
     /// What the agent left running, as it was last told (`tray.rs`): a state of the Thread, told again to a window that comes later.
@@ -752,8 +749,6 @@ pub struct Engine {
     /// The agent takes more folders for a session than the one it works in (`sessionCapabilities.additionalDirectories`): the git folders of
     /// a Worktree are told to it that way (`session.rs`, `extra_dirs`).
     can_extra_dirs: bool,
-    /// The door for the level that the person's own settings force on an agent that has one, and what is told through it (`level_door.rs`).
-    level: level_door::Level,
     can_image: bool,
     /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
     can_embed: bool,
@@ -954,7 +949,6 @@ impl Engine {
             can_load: false,
             can_resume: false,
             can_extra_dirs: false,
-            level: level_door::Level::default(),
             can_image: false,
             can_embed: false,
             replaying: false,
@@ -1078,7 +1072,6 @@ impl Engine {
             Ev::Tick => {
                 // Before the rest of the tick, which may end the run: what is told of a change is told before that.
                 self.take_back_unanswered(&mut out);
-                self.level_tick(&mut out);
                 self.release_change_holds(&mut out);
                 self.model_wait_tick(&mut out);
                 self.expire_tool_asks(&mut out);
@@ -1253,7 +1246,6 @@ impl Engine {
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
-            chat::Event::LevelDoor { .. } => self.chat.level_door = Some(event.clone()),
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
             chat::Event::Asleep { .. } => self.chat.asleep = Some(event.clone()),
             chat::Event::Running { .. } => self.chat.running = Some(event.clone()),
@@ -1446,9 +1438,6 @@ impl Engine {
         }
         if let Some(wakeable) = self.chat.wakeable.clone() {
             out.push(Out::Chat(wakeable));
-        }
-        if let Some(door) = self.chat.level_door.clone() {
-            out.push(Out::Chat(door));
         }
         if let Some(takes_in_turn) = self.chat.takes_in_turn.clone() {
             out.push(Out::Chat(takes_in_turn));

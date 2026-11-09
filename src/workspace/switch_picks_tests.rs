@@ -52,13 +52,6 @@ struct Trip {
 /// the screen turns out to be: its own, as it should, unless the person ran another one there) and back, and the agent of the Thread that comes back
 /// says `comes_back_with` when it is up.
 fn there_and_back(cx: &mut TestAppContext, label: &str, product: Product, messages: usize, picks: Vec<Setting>, comes_back_with: Vec<Setting>, in_front: Option<Product>) -> Trip {
-    trip_of(cx, label, product, messages, picks, comes_back_with, in_front, false)
-}
-
-/// `there_and_back`, where `door` is that the adapter of the Thread that comes back says that it has the door for a level that the person's settings force
-/// (`Event::LevelDoor`, `build196_claude_pick_beats_forced`): a real Claude adapter of 0.99.0 says it in `initialize`, before anything else.
-#[allow(clippy::too_many_arguments)]
-fn trip_of(cx: &mut TestAppContext, label: &str, product: Product, messages: usize, picks: Vec<Setting>, comes_back_with: Vec<Setting>, in_front: Option<Product>, door: bool) -> Trip {
     let came_to = in_front.unwrap_or(product);
     let dir = folder(&format!("picks-{label}"));
     let (root, session) = (dir.join("project"), session_of(product));
@@ -87,9 +80,7 @@ fn trip_of(cx: &mut TestAppContext, label: &str, product: Product, messages: usi
     });
     assert_ne!(thread, opening, "{label}: the Thread takes the place of the screen");
     // What a program that starts says: that the conversation begins, its options, and that it is ready with this session.
-    let mut said = vec![Event::Reset];
-    said.extend(door.then_some(Event::LevelDoor { open: true }));
-    said.extend([Event::Settings { items: comes_back_with }, Event::Hello { who: came_to.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(session) }]);
+    let said = [Event::Reset, Event::Settings { items: comes_back_with }, Event::Hello { who: came_to.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(session) }];
     comes_up(cx, &workspace, handle, thread, &said);
     let _ = std::fs::remove_dir_all(&dir);
     Trip { screen, asked: asked_for(thread, label) }
@@ -217,16 +208,6 @@ fn forced_max(name: &str) -> (std::path::PathBuf, crate::procinfo::HomePin, crat
     std::fs::write(person.join("home/.claude/settings.json"), r#"{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}"#).unwrap();
     let home = crate::procinfo::pin_home_in_test(person.join("home"));
     (person, home, crate::vendors::forced_effort::pin_environment_in_test(&[]))
-}
-
-#[gpui_kit::test]
-fn a_level_that_the_agents_settings_force_is_asked_of_the_thread_that_comes_back_where_its_adapter_has_the_door(cx: &mut TestAppContext) {
-    // The same person and the same file as above, but the adapter of the Thread that comes back says it has the door: a pick outranks the file there, so the level that
-    // the person picked is theirs to have and the Thread is asked for it (`build196_claude_pick_beats_forced`, e3), after the model as always.
-    let (person, _home, _environment) = forced_max("picks-door-person");
-    let trip = trip_of(cx, "door", Product::Claude, 1, picked(), defaults(), None, true);
-    assert_eq!(trip.asked, [pair("model", "opus"), pair("effort", "xhigh")], "the level is asked for where a pick can have it");
-    let _ = std::fs::remove_dir_all(&person);
 }
 
 // ---- the line of the screen where the settings force a level (`fix294_claude_forced_level_respected`) -----------------------------------------

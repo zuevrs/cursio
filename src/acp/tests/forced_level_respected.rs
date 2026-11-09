@@ -77,7 +77,7 @@ fn footer_of(talk: &Talk) -> chat_options::Footer {
         log.apply(event.clone());
     }
     assert!(log.ready, "the Thread is up: {:?}", talk.chat);
-    chat_options::footer_in(&log.who, &log.settings, log.folder_text_here(true).as_deref(), log.level_door)
+    chat_options::footer_in(&log.who, &log.settings, log.folder_text_here(true).as_deref())
 }
 
 fn no_meta(talk: &Talk, method: &str) {

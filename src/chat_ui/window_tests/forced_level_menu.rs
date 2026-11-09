@@ -1,13 +1,14 @@
-//! The model's first menu of Claude Code where the person's own settings force a level of effort (`build196_claude_pick_beats_forced`, e3; A635 and A656): the Thread's
-//! pick outranks the file through the door that the adapter has (`vendors::forced_effort::LevelDoor`, told by `chat::Event::LevelDoor`), so the menu has its slider as for any
-//! agent and says nothing of where the level is set; an adapter that has no door keeps the one quiet line that says so.
+//! The model's first menu of Claude Code where the person's own settings force a level of effort (`fix294_claude_forced_level_respected`, which took out build196's door; A635, A656, A675): the
+//! Thread does not try to beat the file, so the chip says the level that is in force, and the menu has no slider and says in one quiet line where the level is set.
 
 use super::effort_card::{FIVE, settings_with, without_motion};
 use super::effort_menu_block::menu_as;
 use super::*;
 
 #[gpui_kit::test]
-fn the_menu_of_claude_code_has_its_slider_where_the_persons_file_forces_max_once_the_adapter_says_it_has_the_door(cx: &mut TestAppContext) {
+fn the_menu_of_claude_code_has_one_line_and_no_slider_where_the_persons_file_forces_max_and_the_chip_says_the_level(cx: &mut TestAppContext) {
+    // MENDED to the new fact (rule 8): this had a second half where the adapter said that it had the door (`Event::LevelDoor`) and the slider came back. There is no door any more; the half that
+    // stays is the line and no slider, and the chip says the level in force after the model's name.
     // The person's home is a folder of this run with a settings file of its own that forces `max`; it is the home of this thread before the window takes its lock, which
     // would put a throwaway home there.
     let dir = crate::testkit::scratch::dir("forced-level-menu");
@@ -18,17 +19,11 @@ fn the_menu_of_claude_code_has_its_slider_where_the_persons_file_forces_max_once
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     without_motion(cx, |cx| {
         let items = settings_with(&FIVE, "medium");
-        // The adapter has said nothing of a door: the file wins, and the menu says so in one line, where it has no slider.
         let boxes = menu_as(cx, handle, &terminal, &view, "Claude Code", &items);
         let names = names_with(&boxes, "chat-");
-        assert!(boxes.contains_key("chat-effort-forced") && !boxes.contains_key("chat-effort-card"), "no door: the line and no slider: {names:?}");
-        cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
-        // The adapter says, when it starts, that it has the door: the slider is in the menu with a stop for each level, and the line is gone.
-        cx.update_window(handle, |_, _, cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::LevelDoor { open: true }], cx))).unwrap();
-        let boxes = menu_as(cx, handle, &terminal, &view, "Claude Code", &items);
-        let names = names_with(&boxes, "chat-");
-        assert!(boxes.contains_key("chat-effort-card") && !boxes.contains_key("chat-effort-forced"), "the door: the slider and no line: {names:?}");
-        assert_eq!(names_with(&boxes, "chat-effort-stop-").len(), 5, "a stop for each of the agent's levels: {names:?}");
+        assert!(boxes.contains_key("chat-effort-forced") && !boxes.contains_key("chat-effort-card"), "the line and no slider: {names:?}");
+        assert!(names_with(&boxes, "chat-effort-stop-").is_empty(), "no stop of a track either: {names:?}");
+        assert!(boxes.contains_key("chat-model-level"), "the chip says the level in force after the model's name: {names:?}");
         cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     });
     let _ = std::fs::remove_dir_all(&dir);

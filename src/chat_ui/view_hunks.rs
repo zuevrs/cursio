@@ -48,7 +48,7 @@ impl ChatView {
     /// agent has nothing forced.
     fn forced_level_of(&self, id: &str, cx: &App) -> Option<chat_options::ForcedLevel> {
         let log = self.terminal.read(cx).chat()?;
-        chat_options::footer_in(&log.who, &log.settings, log.folder_text_here(self.agent_is_here()).as_deref(), log.level_door).model?.forced.filter(|forced| forced.id == id)
+        chat_options::footer_in(&log.who, &log.settings, log.folder_text_here(self.agent_is_here()).as_deref()).model?.forced.filter(|forced| forced.id == id)
     }
 
     // ---- what can be changed
