@@ -11,10 +11,10 @@
 //! invalid" (os error 6; measured with `FreeConsole` alone, for every way of starting a child but a piped one). So each of them that was the console's is set to
 //! none, which is what a program with no console has from its start: a write then goes nowhere without a word, as `println!` does there, and a child starts.
 //!
-//! The launcher starts the window with `start /min`, so that the console that Windows makes for it opens minimised and not on the screen while the program
-//! starts and lets it go. A minimised start is a command in the start-up information of the process, and the first window that a process shows takes that
-//! command in place of the one it asks for, so the window of the app would open in the taskbar too (measured: minimised 5 seconds after the start). The first
-//! call is therefore spent on a window that has no place on the screen (its parent is `HWND_MESSAGE`), and the real window opens as it asks.
+//! What a double-click starts is `cursio-launch.exe` (`release/windows/cursio_launch.rs`), a program of the window subsystem that starts this one with
+//! `CREATE_NO_WINDOW`: the console that Windows still makes for this program has no window to be seen, is this program's alone, and is let go of here. The
+//! launcher does the same for a start with no words. Nothing of ours starts the window minimised, so a window that a person started minimised (a shortcut
+//! of their own that runs it so) opens minimised, as they asked.
 //!
 //! The calls are declared here, as `os_identity` declares its own, and nothing is linked but the system library that has them. On any other system the
 //! window has no console of its own to let go of, and what this file has outside of tests is nothing.
@@ -27,17 +27,8 @@ fn is_alone(programs: u32) -> bool {
     programs == 1
 }
 
-/// Whether the start-up information of a process says that its first window is to open minimised: `flags` is the `dwFlags` and `show` the `wShowWindow` of
-/// `STARTUPINFO`, which says anything only when `STARTF_USESHOWWINDOW` (1) is in the flags. The commands that leave a window minimised are
-/// `SW_SHOWMINIMIZED` (2), `SW_MINIMIZE` (6), `SW_SHOWMINNOACTIVE` (7), which is what `start /min` gives, and `SW_FORCEMINIMIZE` (11).
-#[cfg(any(all(windows, feature = "gui"), test))]
-fn starts_minimised(flags: u32, show: u16) -> bool {
-    flags & 1 != 0 && matches!(show, 2 | 6 | 7 | 11)
-}
-
-/// Lets go of the console of the window when it is the window's alone, and of the standard handles that led to it, and then sees that the minimised start that
-/// the launcher asks for, for the sake of that console, does not reach the window. It is asked once, before anything else of the window starts, and writes
-/// nothing anywhere; a console that is shared, or none, is left as it is.
+/// Lets go of the console of the window when it is the window's alone, and of the standard handles that led to it. It is asked once, before anything else of
+/// the window starts, and writes nothing anywhere; a console that is shared, or none, is left as it is.
 #[cfg(all(windows, feature = "gui"))]
 pub fn let_go_when_alone() {
     use std::ffi::c_void;
@@ -77,84 +68,6 @@ pub fn let_go_when_alone() {
             let _ = unsafe { SetStdHandle(which, std::ptr::null_mut()) };
         }
     }
-    spend_a_minimised_start();
-}
-
-/// When the program was started minimised (what the launcher's `start /min` does, for the sake of its console), shows a window that cannot be seen, so that
-/// the first call of `ShowWindow` of the process, which takes the minimised command of the start-up information, is spent there and not on the real window.
-/// Only an overlapped window takes it, and one whose parent is `HWND_MESSAGE` is never on the screen. A program started any other way is left as it is.
-#[cfg(all(windows, feature = "gui"))]
-fn spend_a_minimised_start() {
-    use std::ffi::c_void;
-
-    // `STARTUPINFOW`, of which only `flags` and `show` are read; the others are there for the size and the places of the rest.
-    #[repr(C)]
-    struct StartupInfo {
-        _size: u32,
-        _reserved: *mut u16,
-        _desktop: *mut u16,
-        _title: *mut u16,
-        _position: [u32; 2],
-        _extent: [u32; 2],
-        _characters: [u32; 2],
-        _fill: u32,
-        flags: u32,
-        show: u16,
-        _reserved_size: u16,
-        _reserved_bytes: *mut u8,
-        _input: *mut c_void,
-        _output: *mut c_void,
-        _error: *mut c_void,
-    }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetStartupInfoW(info: *mut StartupInfo);
-    }
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn CreateWindowExW(
-            extended: u32,
-            class: *const u16,
-            name: *const u16,
-            style: u32,
-            x: i32,
-            y: i32,
-            width: i32,
-            height: i32,
-            parent: *mut c_void,
-            menu: *mut c_void,
-            instance: *mut c_void,
-            parameter: *mut c_void,
-        ) -> *mut c_void;
-        fn ShowWindow(window: *mut c_void, command: i32) -> i32;
-        fn DestroyWindow(window: *mut c_void) -> i32;
-    }
-
-    const WS_EX_TOOLWINDOW: u32 = 0x80;
-    const SW_SHOWNORMAL: i32 = 1;
-    // The parent that makes a window a message window: -3 as the pointer that a call takes.
-    const HWND_MESSAGE: isize = -3;
-
-    // SAFETY: an all-zero start-up information is a valid one to fill in (null pointers, zero numbers), and the call writes no more than its size says.
-    let mut info: StartupInfo = unsafe { std::mem::zeroed() };
-    info._size = std::mem::size_of::<StartupInfo>() as u32;
-    unsafe { GetStartupInfoW(&mut info) };
-    if !starts_minimised(info.flags, info.show) {
-        return;
-    }
-    let class: Vec<u16> = "STATIC".encode_utf16().chain(Some(0)).collect();
-    let none = std::ptr::null_mut();
-    // SAFETY: a window of a class that the system has, of no size and with no parent but the message one, made and ended here, on this thread, before any other window.
-    let window = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, HWND_MESSAGE as *mut c_void, none, none, none) };
-    if window.is_null() {
-        return;
-    }
-    // SAFETY: the window is this thread's own and is ended at once.
-    unsafe {
-        ShowWindow(window, SW_SHOWNORMAL);
-        DestroyWindow(window);
-    }
 }
 
 #[cfg(test)]
@@ -167,17 +80,5 @@ mod tests {
         assert!(is_alone(1), "made for this program alone (Explorer, a shortcut, `start`): the window lets it go");
         assert!(!is_alone(2), "a shell that a person types in shares it: it stays the terminal");
         assert!(!is_alone(9), "so does a console with many programs in it");
-    }
-
-    #[test]
-    fn a_start_is_minimised_when_the_start_up_information_asks_for_it_and_only_then() {
-        for minimising in [2, 6, 7, 11] {
-            assert!(starts_minimised(1, minimising), "`start /min` is 7; the other commands that leave a window minimised are the same: {minimising}");
-        }
-        for other in [0, 1, 3, 4, 5, 8, 9, 10] {
-            assert!(!starts_minimised(1, other), "a command that shows the window, or leaves it as it is: {other}");
-        }
-        assert!(!starts_minimised(0, 7), "without the flag that says the command is to be read, the number is nothing");
-        assert!(starts_minimised(0x101, 7), "the other flags of the start-up information do not matter");
     }
 }

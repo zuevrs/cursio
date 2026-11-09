@@ -32,6 +32,9 @@ pub const CURRENT: &str = "current";
 pub const PREVIOUS: &str = "previous";
 /// The launcher that runs what `CURRENT` names: it is what a `command` or a link names, and it is the same file for every build.
 pub const LAUNCHER: &str = "cursio.cmd";
+/// What a double-click starts: a program of the window subsystem (`release/windows/cursio_launch.rs`) beside the launcher, the same file for every build. It
+/// starts the program that `CURRENT` names with no console window of its own to be seen, and the launcher starts it when it is given no words.
+pub const STUB: &str = "cursio-launch.exe";
 /// What says when a build was put there or chosen again, in the folder of the build: the newest build is the one that this was written for last.
 /// A file of its own and not the program, which cannot be written to while it runs.
 pub const STAMP: &str = ".kept";
@@ -69,14 +72,13 @@ pub fn read_pointer(bytes: &[u8]) -> Option<String> {
 
 /// The launcher, as the file `LAUNCHER` is written: it runs the program of the build that `CURRENT` names, beside it. Given words (a verb) it runs
 /// the program in place, in the console it was started from, with the words as they were given, and ends with the program's own code. Given none
-/// (the window: a double-click on this file itself; the shortcut and the zip name `cursio-launch.exe` for that, a program of the window subsystem
-/// that does the same with no console of its own) it starts the program apart with `start`, which gives it a console of its own, minimised (the window
-/// itself still opens as it asks: `os_console` sees to that), and ends at once with 0. The program lets go of that console when it is alone in it,
-/// and the launcher's own console goes when the launcher ends, so no console stays beside the window for a person to close, which would end the
-/// app with no word in its log. It says in words, on the error output, when no build is current or the one that is has no program (9009 is what
-/// the system says of a program that is not there). It reads the name with `set /p`, which takes the first line of a file with no program of any
-/// other kind (the pointer is written whole, with no mark, by `Install::apply`), and it uses no block of parentheses, in which a folder with `(x86)`
-/// in its path would end the block.
+/// (the window) it starts `STUB`, which stands beside it, with `start`, and ends at once with 0: the stub is a program of the window subsystem, and it
+/// starts the program with no console window of its own to be seen, so none stands beside the window for a person to close, which would end the app
+/// with no word in its log. (A double-click on this file itself still shows the console that Windows makes for a batch file, there while the launcher
+/// runs: the zip and the installer name the stub for a double-click.) It says in words, on the error output, when no build is current, when the one that
+/// is has no program, or when the stub is not there (9009 is what the system says of a program that is not there). It reads the name with `set /p`,
+/// which takes the first line of a file with no program of any other kind (the pointer is written whole, with no mark, by `Install::apply`), and it
+/// uses no block of parentheses, in which a folder with `(x86)` in its path would end the block.
 pub fn launcher_text() -> String {
     [
         "@echo off".to_string(),
@@ -90,13 +92,17 @@ pub fn launcher_text() -> String {
         format!("\"%ROOT%%VERSION%\\{EXE}\" %*"),
         "exit /b %ERRORLEVEL%".to_string(),
         ":window".to_string(),
-        format!("start \"\" /min \"%ROOT%%VERSION%\\{EXE}\""),
+        format!("if not exist \"%ROOT%{STUB}\" goto nostub"),
+        format!("start \"\" \"%ROOT%{STUB}\""),
         "exit /b 0".to_string(),
         ":none".to_string(),
         "echo cursio: no build is current in \"%ROOT%\" 1>&2".to_string(),
         "exit /b 9009".to_string(),
         ":missing".to_string(),
         "echo cursio: the build \"%VERSION%\" is not in \"%ROOT%\" 1>&2".to_string(),
+        "exit /b 9009".to_string(),
+        ":nostub".to_string(),
+        format!("echo cursio: {STUB} is not in \"%ROOT%\" 1>&2"),
         "exit /b 9009".to_string(),
         String::new(),
     ]
@@ -345,13 +351,13 @@ mod tests {
         assert!(text.contains("\"%ROOT%%VERSION%\\cursio.exe\" %*"), "the words are passed on as they came");
         assert!(text.contains("set /p VERSION=<\"%ROOT%current\""), "what current says is what is run");
         assert!(!text.contains('(') && !text.contains(')'), "no block of parentheses: a path with (x86) in it would end it");
-        assert_eq!(text.matches("exit /b 9009").count(), 2, "no build current, and a build that is not there");
+        assert_eq!(text.matches("exit /b 9009").count(), 3, "no build current, a build that is not there, and no stub beside the launcher");
         let install = Install::in_local(r"C:\Users\x\AppData\Local");
         assert!(install.root().ends_with(r"Programs\Cursio") && install.launcher() == install.root().join("cursio.cmd"), "{:?}", install.root());
     }
 
     #[test]
-    fn the_launcher_starts_the_window_apart_so_that_no_console_of_its_own_stays_beside_it_and_runs_a_verb_in_place() {
+    fn the_launcher_starts_the_stub_for_the_window_so_that_no_console_of_the_program_is_made_and_runs_a_verb_in_place() {
         let text = launcher_text();
         let lines: Vec<&str> = text.split("\r\n").collect();
         let at = |wanted: &str| lines.iter().position(|line| *line == wanted).unwrap_or_else(|| panic!("no line `{wanted}` in the launcher:\n{text}"));
@@ -362,11 +368,17 @@ mod tests {
         // A verb ends with the program's own code, and the label of the window follows that line, so that a verb never falls into it.
         assert_eq!(lines[in_place + 1], "exit /b %ERRORLEVEL%");
         assert_eq!(lines[in_place + 2], ":window");
-        // The window is started with a console of its own (`start`), minimised, the title left empty so that the program is not taken for it, and the launcher
-        // ends at once with 0: what `start` leaves in `%ERRORLEVEL%` is what was there before it, not a word of its own, so the code is not read from there.
-        assert_eq!(lines[in_place + 3], "start \"\" /min \"%ROOT%%VERSION%\\cursio.exe\"");
-        assert_eq!(lines[in_place + 4], "exit /b 0");
-        assert_eq!(lines.iter().filter(|line| line.contains("cursio.exe")).count(), 3, "the test that it is there, one run in place and one `start`");
+        // The window is the stub, which stands beside the launcher: it is looked for first, and said in words when it is not there. It is started with `start`,
+        // the title left empty so that the program is not taken for it, and the launcher ends at once with 0: what `start` leaves in `%ERRORLEVEL%` is what was
+        // there before it, not a word of its own, so the code is not read from there. There is no `/min`: the stub makes the program no console window to minimise.
+        assert_eq!(lines[in_place + 3], "if not exist \"%ROOT%cursio-launch.exe\" goto nostub");
+        assert_eq!(lines[in_place + 4], "start \"\" \"%ROOT%cursio-launch.exe\"");
+        assert_eq!(lines[in_place + 5], "exit /b 0");
+        assert!(!text.contains("/min"), "nothing is started minimised: the program has no console of its own to keep off the screen");
+        assert_eq!(STUB, "cursio-launch.exe");
+        // The program is named twice: the test that it is there, and the one run in place. The window's own start names the stub and not the program.
+        assert_eq!(lines.iter().filter(|line| line.contains("cursio.exe")).count(), 2);
+        assert_eq!(lines.iter().filter(|line| line.contains("cursio-launch.exe")).count(), 3, "the test that it is there, the `start`, and the words when it is not");
     }
 
     /// What a stand-in for `cursio.exe` is when the next tests run it: this test program, which says where it runs from and ends with the code
@@ -495,6 +507,11 @@ mod tests {
         let (code, out, err) = run("0");
         assert_eq!(code, Some(0), "{out}{err}");
         assert!(ran(&out, "v2") && !ran(&out, "v1"), "{out}{err}");
+        // Given no words (the window) and with no stub beside it, nothing is started, and the words say which file is not there and where.
+        let done = std::process::Command::new(install.launcher()).stdin(std::process::Stdio::null()).output().unwrap();
+        let (out, err) = (String::from_utf8_lossy(&done.stdout).into_owned(), String::from_utf8_lossy(&done.stderr).into_owned());
+        assert_eq!(done.status.code(), Some(9009), "{out}{err}");
+        assert!(err.contains("cursio-launch.exe is not in") && err.contains("Program Files (x86)") && !out.contains("RAN"), "{out}{err}");
     }
 
     #[test]
