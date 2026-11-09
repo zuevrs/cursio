@@ -109,6 +109,9 @@ pub fn run() {
     application.on_open_urls(|urls| crate::open_paths::hand_over_urls(&urls));
     application.run(move |cx| {
         gpui_kit::init(cx);
+        // Windows posts a banner only for a program that has told GPUI who it is (`os_identity`): told here, before any window could ask for one.
+        #[cfg(windows)]
+        crate::os_identity::tell_gpui(cx);
         // What the system says of contrast and transparency is read now, once; the file's word for motion is taken (`access.rs`).
         access::start(config.reduce_motion);
         // Windows' "Always show scroll bars" is read now, and again each time the window comes to the front (`Shell::activation_changed`).

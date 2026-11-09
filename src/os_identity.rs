@@ -5,10 +5,26 @@
 //!
 //! The call is declared here, as `os_time` declares its own, and nothing is linked but the system library that has it. On any other system there is
 //! nothing to set, and what this file has outside of tests is nothing.
+//!
+//! The same identity is what a banner of the system is posted under. GPUI posts one only when it has been told who the program is
+//! (`tell_gpui`): without it the Windows platform logs `cannot show a system notification without an app identity` and drops the banner
+//! (`gpui-pre-windows` 0.3.9, `system_notifications.rs:141-147`), so the Welcome sheet promised banners that never came. Telling it writes
+//! nothing: what Windows keeps of an unpackaged program's identity is written by GPUI itself, when the first banner is posted.
 
 /// The identity: the one the program has on a Mac as the identifier of its bundle (`bundle.sh`, `screen.rs`), so that it is one on every system.
 #[cfg(any(all(windows, feature = "gui"), test))]
-const APP_USER_MODEL_ID: &str = "dev.cursio.terminal";
+pub(crate) const APP_USER_MODEL_ID: &str = "dev.cursio.terminal";
+
+/// The name a banner is headed with, the one of the window's title. GPUI keeps it as the second word of `App::set_app_identity` and writes it as
+/// `DisplayName` under the identity's key when the first banner is posted.
+///
+/// There is no word for an icon to go with it, and none can be given from here: `set_app_identity(identifier, name)` takes two words
+/// (`gpui-pre` 0.3.9, `app.rs:1829`), the key it writes has a `DisplayName` and nothing else (`gpui-pre-windows` 0.3.9, `system_notifications.rs:190-199`)
+/// and a banner is made of text and buttons with no image (`:157-188`). The icon of a banner is the one of a Start menu shortcut that carries the
+/// same identity, and only the installer makes that (`release/windows/cursio.iss`, `[Icons]`: its entry has no `AppUserModelID` yet). The
+/// crate is not copied to add one: a test pins the version that was read (`tests`), so that a newer one is read again.
+#[cfg(any(all(windows, feature = "gui"), test))]
+pub(crate) const DISPLAY_NAME: &str = "Cursio";
 
 /// The identity as the call takes it: UTF-16, ended by a zero.
 #[cfg(any(all(windows, feature = "gui"), test))]
@@ -30,6 +46,13 @@ pub fn set() {
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(id.as_ptr()) };
 }
 
+/// Tells GPUI who the program is, for the banners it posts: the identity above, and the name of the program. It is asked once, as the app starts and
+/// before a banner could be posted. GPUI names the process to the taskbar with the same identity once more, which `set` has done already.
+#[cfg(all(feature = "gui", any(windows, test)))]
+pub fn tell_gpui(cx: &gpui_kit::App) {
+    cx.set_app_identity(APP_USER_MODEL_ID, DISPLAY_NAME);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -49,4 +72,32 @@ mod tests {
         assert_eq!(said.iter().filter(|&&unit| unit == 0).count(), 1, "one zero, at the end");
         assert_eq!(String::from_utf16(&said[..said.len() - 1]).expect("it is UTF-16"), APP_USER_MODEL_ID);
     }
+
+    #[test]
+    fn a_banner_is_headed_with_the_name_of_the_window() {
+        assert_eq!(DISPLAY_NAME, "Cursio");
+        assert!(
+            include_str!("app.rs").contains(&format!("title: Some(\"{DISPLAY_NAME}\".into())")),
+            "the window's title (`app.rs`) is not the name that a banner is headed with"
+        );
+    }
+
+    #[test]
+    fn the_gpui_that_was_read_for_the_icon_of_a_banner_is_the_one_that_is_pinned() {
+        // The pinned GPUI takes the name of the program and no icon (see `DISPLAY_NAME` for the lines). When Cargo.lock moves to another
+        // version, this fails so that those lines are read again: it may take an icon by then, and the program is to give it.
+        let lock = include_str!("../Cargo.lock").replace("\r\n", "\n");
+        for name in ["gpui-pre", "gpui-pre-windows"] {
+            let pinned = format!("name = \"{name}\"\nversion = \"0.3.9\"\n");
+            assert!(
+                lock.contains(&pinned),
+                "Cargo.lock no longer pins `{name}` at 0.3.9: read `App::set_app_identity` and `register_app_user_model_id` again for an icon to give, \
+                 then change the version here"
+            );
+        }
+    }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "os_identity/toast_tests.rs"]
+mod toast_tests;
