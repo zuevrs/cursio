@@ -75,6 +75,7 @@ impl Forms {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::testkit::scratch::Scratch;
 
     /// The forms of `/tmp/proj` as the window says it, with no disk and no real form.

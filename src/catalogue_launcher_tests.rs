@@ -6,6 +6,7 @@
 //! line is made from a program that hangs and a talk that is given a limit of its own.
 
 use super::*;
+#[cfg(unix)]
 use std::cell::RefCell;
 
 fn temp(name: &str) -> PathBuf {

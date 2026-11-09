@@ -4,6 +4,7 @@
 //! that reads its output may run late). These tests give the code the order of events directly, so none of them waits on how fast a
 //! program starts.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use std::os::fd::{FromRawFd, OwnedFd};

@@ -1,8 +1,11 @@
 //! The names of an outer session (b856, I05): the card that lists them, what is never taken out, and a program that really starts without them.
 //! A test names variables and never prints a value; none changes the environment of the process that runs it (a program is given its own).
 
-use super::outer_session::{forget_from, is_left_by_an_outer_session};
+use super::outer_session::is_left_by_an_outer_session;
+#[cfg(unix)]
+use super::outer_session::forget_from;
 use super::{VendorId, all};
+#[cfg(unix)]
 use std::ffi::OsString;
 use std::process::Command;
 

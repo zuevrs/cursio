@@ -3,6 +3,7 @@
 //! `curl`, reaches a network or reads the environment: the program and the repository are given.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 const REPO: &str = "cursio-dev/cursio";

@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use super::*;
 
 /// Stages an executable script with `testkit::stage`: it is whole under its name, and no other thread's `fork` holds it open for

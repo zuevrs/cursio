@@ -16,6 +16,7 @@ mod words;
 
 use crate::config::{Config, MachineConfig};
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 /// A folder of stand-in programs that goes away with the test (a pass or a panic alike).

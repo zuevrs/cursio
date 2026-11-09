@@ -13,6 +13,7 @@ use super::*;
 use crate::accounts;
 use crate::sessions::Product;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 use std::sync::Arc;
 

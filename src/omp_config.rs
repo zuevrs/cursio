@@ -756,6 +756,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+    #[cfg(unix)]
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A ~30-setting hand-cut fixture from `.par/ref/omp_config/list_clean.*` covering all ten

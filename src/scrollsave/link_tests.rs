@@ -2,7 +2,9 @@
 //! transcript): when the person keeps their dotfiles in a repository and a file is a link into it, it is a link after it is written
 //! again, and the file that it points at has the bytes.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 #[cfg(unix)]

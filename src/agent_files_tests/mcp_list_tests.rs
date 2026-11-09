@@ -5,15 +5,21 @@
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
 use super::states::*;
+#[cfg(unix)]
 use crate::install::Wrote;
-use crate::mcp_setup::{Agent, Listed, listed_in, write_entry};
+use crate::mcp_setup::Agent;
+#[cfg(unix)]
+use crate::mcp_setup::{Listed, listed_in, write_entry};
+#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 const EXE: &str = "/opt/cursio/cursio";

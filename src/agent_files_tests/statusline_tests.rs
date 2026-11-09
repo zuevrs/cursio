@@ -4,14 +4,20 @@
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::path::Path;
 
 use serde_json::{Value, json};
 
 use super::states::*;
+#[cfg(unix)]
 use crate::install::usage_command_at;
+#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 /// A program that counts for Cursio's by its name.

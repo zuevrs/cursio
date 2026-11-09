@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 #[cfg(unix)]

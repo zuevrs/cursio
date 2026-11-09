@@ -4,7 +4,9 @@
 //! `agent_list` passes on to a Manager. Each row is said once, under the name the person gave it, with the line that starts it.
 
 use super::*;
+#[cfg(unix)]
 use crate::config::AgentConfig;
+#[cfg(unix)]
 use std::time::Duration;
 
 /// The list as the verb says it, in words and in JSON, where the programs in `staged` are on the folders that are looked in and the person's `[[agents]]`

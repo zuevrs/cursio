@@ -9,10 +9,13 @@
 //! the one that `chat::context_dir()` names for this process, and each file has a name of its own.
 
 use super::*;
+#[cfg(unix)]
 use crate::acp::engine::use_folder;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+#[cfg(unix)]
 use crate::os_fs::symlink;
 use std::sync::atomic::{AtomicU32, Ordering};
 

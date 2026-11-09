@@ -9,6 +9,7 @@
 
 use super::light_tests::window;
 use super::*;
+#[cfg(unix)]
 use crate::testkit::{scratch, stage};
 
 /// What a window was told since it was last asked.

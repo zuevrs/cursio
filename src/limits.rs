@@ -802,6 +802,7 @@ pub fn left_tip(said: &Said) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs::OpenOptions;
 
     const NOW: i64 = 1_790_000_000;

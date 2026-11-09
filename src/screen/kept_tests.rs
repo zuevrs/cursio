@@ -1,7 +1,10 @@
 //! What `cursio screen` keeps (t3 of the outbound audit): the title of a window and the labels of what is in it, and the log of what an agent did
 //! on the screen, each for the person alone (the tree whole as well).
 
-use super::tree::{TreeRef, TreeSnapshot, load_snapshot, save_snapshot};
+use super::tree::{TreeRef, TreeSnapshot};
+#[cfg(unix)]
+use super::tree::{load_snapshot, save_snapshot};
+#[cfg(unix)]
 use super::{log_path, note};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;

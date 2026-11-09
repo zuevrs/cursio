@@ -5,6 +5,7 @@
 
 use super::download::{self, Failure, MOST_BYTES, Outcome, Tools, allowed, dmg_name, fetch, file_url, read_sum, tag_for, updates_dir, whole_file};
 use super::*;
+#[cfg(unix)]
 use crate::testkit::{slack_for, stage};
 
 const REPO: &str = "cursio-dev/cursio";

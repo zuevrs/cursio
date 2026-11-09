@@ -3,8 +3,11 @@
 //! again by the next second's tick (a disk that stays full would otherwise be hit once a second for each pane, and each time the whole
 //! history would be cut out of the terminal first), and the next thing the program prints is saved whole, which clears the failure.
 
+#[cfg(unix)]
 use super::light_tests::{feed, pane_of};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 #[cfg(unix)]

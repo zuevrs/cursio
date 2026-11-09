@@ -3,12 +3,17 @@
 //! busy until it comes back). The programs are stand-ins of the test, `sh` scripts in a folder of the test's own that is the whole PATH,
 //! named as the agent's program is looked for; never a real `claude`, `codex` or `pi`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use super::states::*;
+#[cfg(unix)]
 use crate::mcp_setup::{self, Agent, Line};
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 use crate::testkit::slack_for;
 #[cfg(unix)]

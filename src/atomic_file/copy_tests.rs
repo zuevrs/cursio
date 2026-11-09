@@ -3,8 +3,11 @@
 //! `write` makes a file: a link at its place stays a link. The three places that keep one (`install`, `library_mcp`, `vendors::dsh`) call
 //! it, and their own tests pin what each of them keeps and when. Every file is in a folder of the test's own.
 
-use super::kit::{folder, links_stay_links, synced_here};
+use super::kit::{folder, synced_here};
+#[cfg(unix)]
+use super::kit::links_stay_links;
 use super::*;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
 fn mode_of(path: &Path) -> u32 {

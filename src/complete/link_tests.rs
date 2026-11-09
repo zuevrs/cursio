@@ -1,7 +1,9 @@
 //! The file that the aliases of the person's zsh are kept in for the shell that completes, when the person keeps their dotfiles in a
 //! repository and the file is a link into it: it is a link after the aliases are kept again, and the file that it points at has them.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 #[cfg(unix)]

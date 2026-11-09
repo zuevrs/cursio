@@ -4,7 +4,9 @@
 use crate::acp::omp_rpc::OmpModelConfig;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::path::Path;
 
 fn folder(name: &str) -> PathBuf {
     crate::testkit::scratch::fresh(&format!("omp-config-{name}"))

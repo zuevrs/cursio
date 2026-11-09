@@ -9,8 +9,11 @@
 //! impossible for zsh's side: the script defines no widget and wraps no function, and it only adds its own names to the hook lists.
 
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::time::Duration;
 
 /// The driver: with `hooked` as its first argument the integration is read and the first prompt's hooks run; then each other argument is

@@ -1,8 +1,11 @@
 //! The second channel's reader (`feed.rs`, `build135_updates_download` t5): what a feed of releases says, on literal feeds, and what a hostile one cannot make it
 //! say. What runs `curl` is tried on a stand-in program of the test's own; no test reaches a network.
 
-use super::feed::{self, MOST_ENTRIES, MOST_FEED_BYTES, read_feed};
+use super::feed::{self, MOST_ENTRIES, read_feed};
+#[cfg(unix)]
+use super::feed::MOST_FEED_BYTES;
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 const REPO: &str = "cursio-dev/cursio";

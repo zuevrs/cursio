@@ -22,6 +22,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::time::SystemTime;
 // `Path`, `Duration` and `Instant` come with `super::*`.
 

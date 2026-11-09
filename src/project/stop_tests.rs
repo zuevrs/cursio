@@ -2,10 +2,14 @@
 //! and a `sleep` that was told to ignore SIGTERM before it began (a signal that is ignored stays ignored across an exec), as a server that
 //! waits for its connections to close does.
 
-use super::{is_running, pane_process_stats, stop_processes};
+use super::pane_process_stats;
+#[cfg(unix)]
+use super::{is_running, stop_processes};
 #[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(unix)]
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// A program that runs for ten minutes unless it is ended. `ignores_term`: one that does not go when it is asked to.

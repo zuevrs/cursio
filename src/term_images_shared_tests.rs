@@ -10,6 +10,7 @@
 use super::*;
 use crate::atomic_file::kit;
 use std::path::Path;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn png(width: u32, height: u32) -> Vec<u8> {

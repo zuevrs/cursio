@@ -5,6 +5,7 @@ use super::*;
 use crate::acp::traffic::{Traffic, Way};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::sync::Arc;
 
 /// A file of this run's own for a record.

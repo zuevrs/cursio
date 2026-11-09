@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 /// A stand-in `npm`: it puts the package where `--prefix` says and, for the agent whose card names a native program, that program too, copied from

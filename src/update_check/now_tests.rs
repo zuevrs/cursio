@@ -4,6 +4,7 @@
 
 use super::now::{self, Press, curl_words, head_words, press, said};
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 const REPO: &str = "cursio-dev/cursio";

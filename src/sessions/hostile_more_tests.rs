@@ -14,14 +14,18 @@
 
 use super::*;
 use crate::handoff::Origin;
+#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use std::ffi::CString;
+#[cfg(unix)]
 use std::io::Write as _;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt as _;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
 const ROOT: &str = "/w/app";

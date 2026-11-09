@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 pub use crate::vendors::claude::claude_path;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub use crate::vendors::claude::claude_add;
 #[cfg(test)]
 pub use crate::vendors::cursor::cursor_add;

@@ -1,4 +1,6 @@
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::config::{AgentConfig, Config};
 
 // `agent_list` with an agent of the person's own that runs a card's program (b884, `fix204` t2). The tool runs `cursio agent list --json` and passes what it

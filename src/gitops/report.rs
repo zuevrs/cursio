@@ -604,6 +604,7 @@ mod tests {
     use super::super::tests::Place;
     use super::*;
     use std::fs;
+    #[cfg(unix)]
     use std::path::PathBuf;
 
     fn pull() -> Pull {

@@ -7,7 +7,9 @@
 //! test's own folder; no real git is started and no environment variable is set.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 const WITHIN: Duration = Duration::from_secs(30);

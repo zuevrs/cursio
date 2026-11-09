@@ -791,8 +791,10 @@ mod hostile_tests;
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::super::tests::Place;
     use super::*;
+    #[cfg(unix)]
     use std::fs;
 
     /// What `gh pr view --json ...` prints for a pull request, with the checks it is given.

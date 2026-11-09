@@ -3,6 +3,7 @@
 //! Nothing here starts a program: a folder of files is read, and the engine that is asked for its list is never run.
 
 use super::*;
+#[cfg(unix)]
 use crate::plugin_build::build_words;
 use crate::plugin_proto::{PluginManifest, PluginSource};
 use crate::testkit::scratch::Scratch;

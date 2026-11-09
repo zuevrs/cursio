@@ -7,11 +7,15 @@
 //! `sh` that adds a line to a file every second. No agent runs: the agent's side is the lines that the test hears, as in `client_terminal.rs`. Whatever
 //! happens to the test, a guard's `Drop` ends the program and the command, so a test that fails leaves nothing running.
 
+#[cfg(unix)]
 use super::client_terminal::Run;
 use super::*;
 use crate::os_process::{self, Pid};
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(unix)]
+use std::process::{Command, Stdio};
 
 /// Set in the process that the test below starts, and the folder that it works in.
 const KILLED: &str = "CURSIO_TEST_TERMINAL_KILLED";

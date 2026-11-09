@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::kit::{Recorder, Said, connect, door, door_within, post, post_within, raw, read_answer, request, rpc, wait_for};
+use super::kit::{Recorder, Said, connect, door, door_within, post, post_within, read_answer, rpc, wait_for};
+#[cfg(unix)]
+use super::kit::{raw, request};
 use crate::mcp::ask::{Answer, Asker, Question, Said as Told};
 use crate::mcp::{Call, Cancel, Options, Outcome, Runner, Server};
 use crate::mcp_http::door::{MOST_BODY, MOST_LIVE};

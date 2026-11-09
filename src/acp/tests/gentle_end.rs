@@ -3,6 +3,7 @@
 //! Claude Code out: the agent saves its login or its state when its input ends, and the signal stops the child that does the saving.
 
 use super::*;
+#[cfg(unix)]
 use crate::os_process;
 use std::path::{Path, PathBuf};
 

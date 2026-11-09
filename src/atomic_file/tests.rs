@@ -1,8 +1,11 @@
 //! `atomic_file`: a file is written whole or not at all, the link at a path is the link that it was, and only `write` waits for the disk.
 //! Every file is in a folder of the test's own.
 
-use super::kit::{folder, links_stay_links, synced_here};
+use super::kit::{folder, synced_here};
+#[cfg(unix)]
+use super::kit::links_stay_links;
 use super::*;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
 fn mode_of(path: &Path) -> u32 {

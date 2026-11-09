@@ -5,12 +5,14 @@
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 use std::path::PathBuf;
 
 use super::states::*;
 use crate::install::Hooked;
 use crate::plugins::Which;
+#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
 

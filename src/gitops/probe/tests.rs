@@ -1,6 +1,7 @@
 use super::*;
 use crate::gitops::tests::Place;
 use serde_json::Value;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 // ---- what git said, read by hand ----------------------------------------------------------

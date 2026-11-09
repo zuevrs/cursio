@@ -1,9 +1,14 @@
 //! What the look at the agents and the feeds start and ask (`fix102_security_inbound`, s7). The programs are stand-ins that the test stages
 //! in a folder of its own, and the one server is a listener of the test's own on the loopback: no real agent and no network.
 
-use super::agents::{self, AgentLook};
+use super::agents::{self};
+#[cfg(unix)]
+use super::agents::AgentLook;
+#[cfg(unix)]
 use super::Record;
+#[cfg(unix)]
 use crate::program_doors_tests::from_here;
+#[cfg(unix)]
 use crate::testkit::{scratch::Scratch, stage};
 use crate::vendors::update_feed::Feed;
 use std::ffi::OsStr;
@@ -12,6 +17,7 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Duration;
 
 const NOW: u64 = 1_800_000_000;

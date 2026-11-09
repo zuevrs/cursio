@@ -5,9 +5,11 @@
 
 use super::agents::*;
 use super::{latest_url, Record, DAY};
+#[cfg(unix)]
 use crate::testkit::stage;
 use crate::vendors::{update_feed::Feed, VendorId};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
 const NOW: u64 = 1_800_000_000;

@@ -1,9 +1,12 @@
 //! `set_aside`: a file that cannot be read is kept beside itself as `NAME.bad` before a write takes its place, whole or not at all, for
 //! the person alone and on the disk; and what the log says of it. Every file is in a folder of the test's own.
 
-use super::kit::{folder, synced_here};
+use super::kit::folder;
+#[cfg(unix)]
+use super::kit::synced_here;
 use super::*;
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use crate::os_fs::symlink;
 
 fn mode_of(path: &Path) -> u32 {

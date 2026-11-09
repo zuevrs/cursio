@@ -4,6 +4,7 @@
 //! The limit is the child's (`kit::run_child`).
 
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;

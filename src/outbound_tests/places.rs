@@ -12,7 +12,9 @@ use crate::os_socket::Listener as UnixListener;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(unix)]
 use crate::codex_bridge::send_steer_via_socket;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 /// A folder of one test's own under `/tmp`, with a name that is short: the path of a socket is cut at about a hundred bytes by the system,

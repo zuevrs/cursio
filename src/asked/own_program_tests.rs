@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 /// A place that has no agent to ask, and `exe` for the program that asks.

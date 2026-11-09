@@ -1805,7 +1805,10 @@ fn send_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::browser::stream::{Message, Parser};
+    use crate::browser::stream::Message;
+    #[cfg(unix)]
+    use crate::browser::stream::Parser;
+    #[cfg(unix)]
     use std::collections::HashMap;
 
     #[test]

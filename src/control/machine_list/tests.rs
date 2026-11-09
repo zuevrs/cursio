@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::cli_contract_tests::shapes_tests::conforms;
+#[cfg(unix)]
 use crate::computers_tests::{Stand, computer};
+#[cfg(unix)]
 use std::time::Instant;
 
 fn shape() -> Value {

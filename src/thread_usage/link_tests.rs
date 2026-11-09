@@ -2,6 +2,7 @@
 //! link after a record is added, and the file that it points at has the record.
 
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 use crate::sessions::{Product, Usage};
 

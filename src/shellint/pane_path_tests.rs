@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use crate::command_link::{self, COMMAND, RealDisk};
 
 fn env_of(plan: &Plan, name: &str) -> Option<String> {

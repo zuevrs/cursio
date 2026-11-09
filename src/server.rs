@@ -26,11 +26,12 @@ use alacritty_terminal::term::{Osc52, Term};
 use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
 use std::collections::{BTreeMap, HashMap};
 // The tests make a pane's master from a `File`; a pane's own is `pty::Master`, which is that on a Unix.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use std::fs::File;
 use std::io::{BufReader, Read as _, Write as _};
 #[cfg(unix)]
 use std::os::fd::AsRawFd as _;
+#[cfg(unix)]
 use crate::os_fs::{DirBuilderExt as _, PermissionsExt as _};
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};

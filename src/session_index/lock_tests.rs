@@ -6,12 +6,15 @@
 //! `Busy` by a lock that nobody used (`goto_words_tests`, red in six of ten runs of its group, green alone). The close-on-exec flag is set
 //! already (the standard library opens every file with it) and cannot help: it takes the copy away at the `exec`, which is what is waited for.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use std::os::fd::AsRawFd as _;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 
 /// A child of this process that has a copy of `fd` and keeps it for as long as it lives, started by a thread of its own: what any program

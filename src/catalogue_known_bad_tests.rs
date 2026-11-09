@@ -4,8 +4,11 @@
 //! whose own `--version` says it is inside the window: the programs here are stand-ins that print a version and nothing else, and none is a real agent.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use crate::vendors::VendorId;
 
 /// What the row says: it is the text that pi's quirk had, moved into the card word for word.

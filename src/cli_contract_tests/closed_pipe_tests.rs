@@ -2,7 +2,9 @@
 //! write that met the closed pipe was a panic, `failed printing to stdout: Broken pipe (os error 32)`, and the code 101, for 194 of the
 //! 293 runs of the matrix (the rest print nothing). What the real binary does at a real pipe is `e2e/cli_contract_gui.sh`.
 
-use crate::closed_pipe::{install_with, is_closed_pipe};
+use crate::closed_pipe::install_with;
+#[cfg(unix)]
+use crate::closed_pipe::is_closed_pipe;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 fn said_by_std(label: &str, error: std::io::Error) -> String {

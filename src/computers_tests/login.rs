@@ -5,11 +5,16 @@
 //! The far end is a stand-in ssh that prints what a login prints and then, or never, the line that a far Cursio prints when it is ready
 //! (`stdio::ready_line`), and goes on as `cat` so that the test can talk through the connection.
 
+#[cfg(unix)]
 use super::{Stand, computer};
-use crate::remote::{TALKING_LOGIN, connect_with};
+use crate::remote::TALKING_LOGIN;
+#[cfg(unix)]
+use crate::remote::connect_with;
 use std::io::{Read, Write};
 use crate::os_socket::Stream as UnixStream;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 /// A wait that only a bound can end first: far more than any of them takes, so that a test of the bound cannot be ended by the clock.
 const LONG: Duration = Duration::from_secs(30);
