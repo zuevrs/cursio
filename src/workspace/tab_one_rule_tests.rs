@@ -3,7 +3,6 @@
 //! `Earlier` has no eye in it. The pile's own count is `stack_count_tests`; what the grey of his pictures was is in the report (the look of his window, `agent_icons = "plain"`).
 
 use super::stack_count_tests::open_pair;
-use super::*;
 use crate::config::AgentIcons;
 use gpui_kit::TestAppContext;
 
