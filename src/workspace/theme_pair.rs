@@ -7,7 +7,13 @@ use crate::theme::Appearance;
 
 /// What the system is in now: dark for its dark looks, light for every other.
 pub(crate) fn system_appearance(cx: &gpui_kit::App) -> Appearance {
-    match cx.window_appearance() {
+    appearance_of(cx.window_appearance())
+}
+
+/// The side of light and dark that what the platform says of its look is on: dark for its two dark words, light for every other. The one reading of that word, for the
+/// app (`system_appearance`) and for a window that is told the word when the system turns (`Shell::follow_the_system_look`), so that a test says each of the words to it.
+pub(crate) fn appearance_of(said: gpui_kit::WindowAppearance) -> Appearance {
+    match said {
         gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark => Appearance::Dark,
         _ => Appearance::Light,
     }

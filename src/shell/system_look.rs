@@ -2,14 +2,22 @@
 //! macOS and sends `summon::Command::SystemLook`; the script step `system` calls the same function with no macOS to ask.
 
 use super::*;
+use crate::theme::Appearance;
 
 impl Shell {
-    /// The system turned light or dark, or the pair of looks in the file was edited: every window in `auto` with a look of its own for
-    /// a side (`Workspace::follow_system`) puts on the look of the side the system is on, and what shows the look (the settings, the
-    /// welcome, the import sheet, the rail) is told as it is when the file changes the look. A window that is not in `auto`, or has a
-    /// look picked by hand, stays as it is. Nothing is written.
+    /// The system turned light or dark, or the pair of looks in the file was edited: the shell asks what the system is in now
+    /// (`theme_pair::system_appearance`) and puts the windows on that side (`system_look_is`).
     pub(crate) fn system_look_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let system = crate::workspace::theme_pair::system_appearance(cx);
+        self.system_look_is(system, window, cx);
+    }
+
+    /// The system is on the side `system`: every window in `auto` with a look of its own for a side (`Workspace::follow_system`) puts on
+    /// the look of that side, and what shows the look (the settings, the welcome, the import sheet, the rail) is told as it is when the
+    /// file changes the look. A window that is not in `auto`, or has a look picked by hand, stays as it is. Nothing is written. The side
+    /// is a value that is given, not read here, so that a test says each of the two (a test platform is always light) and a window of
+    /// Windows, which is told the side by the system, says the side it was told (`follow_the_system_look`).
+    pub(crate) fn system_look_is(&mut self, system: Appearance, window: &mut Window, cx: &mut Context<Self>) {
         let mut moved = false;
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
@@ -39,5 +47,16 @@ impl Shell {
         }
         self.refresh_rail(window, cx);
         cx.notify();
+    }
+
+    /// A window of Windows is told by the system when it turns light or dark (the platform's `ImmersiveColorSet` message, which GPUI turns into
+    /// a change of the window's appearance), and follows it at once, with no restart, as a Mac's does by the watcher of `system_look.rs`:
+    /// the appearance of the window is the system's there, and `appearance_of` reads it as the side. The subscription lives as long as the shell.
+    #[cfg(windows)]
+    pub(crate) fn follow_the_system_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._subscriptions.push(cx.observe_window_appearance(window, |shell, window, cx| {
+            let system = crate::workspace::theme_pair::appearance_of(window.appearance());
+            shell.system_look_is(system, window, cx);
+        }));
     }
 }
