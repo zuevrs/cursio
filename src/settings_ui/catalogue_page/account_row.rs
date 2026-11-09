@@ -54,7 +54,9 @@ pub(in crate::settings_ui) fn refusal(name: &str, taken: &[String]) -> Option<St
 /// What is typed in the new tab, and what the person does there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::settings_ui) struct SignIn {
-    /// The agent's sign-in line, behind `env VARIABLE=folder`: the variable is set for that one program and for nothing else.
+    /// The agent's sign-in line, behind the variable that names the folder, in the words of the shell of the new tab (`os_shell::Typed::with_variable`): where
+    /// the tab's shell is a POSIX one, `env VARIABLE=folder`, which sets the variable for that one program and for nothing else; PowerShell and `cmd` have no
+    /// `env`, so on Windows the variable is set first, `$env:VARIABLE='folder'; ` or `set "VARIABLE=folder" && `, in that tab's shell only.
     pub(in crate::settings_ui) line: String,
     /// Whether the line is run. An agent that has no command for signing in (omp asks on its screen, `/login`) is only typed, so that the
     /// person starts it.
@@ -66,11 +68,17 @@ pub(in crate::settings_ui) struct SignIn {
 /// The sign-in of `product` into the folder `dir` (`firstrun::sign_in_line` is the line the first screen uses). None where the agent has no
 /// variable for its folder, which is where it has no accounts.
 pub(in crate::settings_ui) fn sign_in(product: Product, dir: &std::path::Path) -> Option<SignIn> {
+    sign_in_for(crate::os_shell::typed_form(), product, dir)
+}
+
+/// `sign_in` in the words of the shell that the new tab starts (`os_shell::typed_form`), which a test names: a Windows tab is PowerShell or `cmd`, and
+/// neither has `env`. A folder that has no spelling in that shell (a control character in it) gives no line, as a variable that is not there does.
+pub(in crate::settings_ui) fn sign_in_for(form: &dyn crate::os_shell::Typed, product: Product, dir: &std::path::Path) -> Option<SignIn> {
     let var = accounts::env_var(product)?;
     let agent = welcome::Agent::from(product.spec().id);
     let command = firstrun::sign_in_line(agent);
     let runs = command != agent.word();
-    let line = format!("env {var}={} {command}", crate::agents::quoted(&dir.display().to_string()));
+    let line = form.with_variable(var, &dir.display().to_string(), &command)?;
     let then = if runs { "Sign in as the other account in the new tab." } else { "In the new tab press Return, then type /login." };
     Some(SignIn { line, runs, then })
 }

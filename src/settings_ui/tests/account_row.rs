@@ -6,7 +6,8 @@ use crate::accounts;
 use crate::atomic_file::kit;
 use crate::catalogue::{self, Entry};
 use crate::sessions::Product;
-use catalogue_page::account_row::{has_switch, made_words, product_of, refusal, rotation_words, sign_in};
+use crate::os_shell::{Cmd, Posix, PowerShell};
+use catalogue_page::account_row::{has_switch, made_words, product_of, refusal, rotation_words, sign_in_for};
 
 fn entry(name: &str) -> Entry {
     Entry {
@@ -51,23 +52,45 @@ fn a_name_is_refused_with_its_reason_and_the_same_name_in_another_case_is_taken(
     }
 }
 
+/// The line of a tab whose shell is a POSIX one, which is the only one that a Mac or a Linux has: the line is as it always was.
 #[test]
 fn the_sign_in_line_sets_the_variable_of_that_agent_for_that_one_program_and_quotes_a_folder_with_a_space() {
     let dir = std::path::Path::new("/tmp/cursio accounts/claude/work");
-    let claude = sign_in(Product::Claude, dir).unwrap();
+    let claude = sign_in_for(&Posix, Product::Claude, dir).unwrap();
     assert_eq!(claude.line, "env CLAUDE_CONFIG_DIR='/tmp/cursio accounts/claude/work' claude auth login");
     assert!(claude.runs);
     let plain = std::path::Path::new("/tmp/a/codex/work");
-    assert_eq!(sign_in(Product::Codex, plain).unwrap().line, "env CODEX_HOME=/tmp/a/codex/work codex login");
-    assert_eq!(sign_in(Product::Cursor, plain).unwrap().line, "env CURSOR_CONFIG_DIR=/tmp/a/codex/work cursor-agent login");
-    assert_eq!(sign_in(Product::OpenCode, plain).unwrap().line, "env OPENCODE_CONFIG_DIR=/tmp/a/codex/work opencode auth login");
+    assert_eq!(sign_in_for(&Posix, Product::Codex, plain).unwrap().line, "env CODEX_HOME=/tmp/a/codex/work codex login");
+    assert_eq!(sign_in_for(&Posix, Product::Cursor, plain).unwrap().line, "env CURSOR_CONFIG_DIR=/tmp/a/codex/work cursor-agent login");
+    assert_eq!(sign_in_for(&Posix, Product::OpenCode, plain).unwrap().line, "env OPENCODE_CONFIG_DIR=/tmp/a/codex/work opencode auth login");
     // omp has no command to sign in by: its line only starts it, is typed and not run, and the words say what to type there.
-    let omp = sign_in(Product::Omp, plain).unwrap();
+    let omp = sign_in_for(&Posix, Product::Omp, plain).unwrap();
     assert_eq!(omp.line, "env PI_CODING_AGENT_DIR=/tmp/a/codex/work omp");
     assert!(!omp.runs);
     assert_eq!(made_words("work", &omp), "Account work is made and not switched to. In the new tab press Return, then type /login.");
     assert_eq!(made_words("work", &claude), "Account work is made and not switched to. Sign in as the other account in the new tab.");
-    assert_eq!(sign_in(Product::Pi, plain), None, "no variable, no line");
+    assert_eq!(sign_in_for(&Posix, Product::Pi, plain), None, "no variable, no line");
+}
+
+/// The line of a Windows tab: PowerShell and `cmd` have no `env`, so each sets the variable first, in its own words, and the whole path is one word.
+#[test]
+fn the_sign_in_line_of_a_windows_tab_sets_the_variable_first_in_the_words_of_powershell_or_cmd() {
+    let work = std::path::Path::new(r"C:\Users\me\AppData\Local\Cursio\accounts\claude\work");
+    let claude = sign_in_for(&PowerShell, Product::Claude, work).unwrap();
+    assert_eq!(claude.line, r"$env:CLAUDE_CONFIG_DIR='C:\Users\me\AppData\Local\Cursio\accounts\claude\work'; claude auth login");
+    assert!(claude.runs);
+    assert_eq!(
+        sign_in_for(&Cmd, Product::Claude, work).unwrap().line,
+        r#"set "CLAUDE_CONFIG_DIR=C:\Users\me\AppData\Local\Cursio\accounts\claude\work" && claude auth login"#
+    );
+    // A folder with a space and a quote in it, and omp, whose line is only typed.
+    let odd = std::path::Path::new(r"C:\Users\Ann O'Neil\Cursio accounts\omp\second");
+    let omp = sign_in_for(&PowerShell, Product::Omp, odd).unwrap();
+    assert_eq!(omp.line, r"$env:PI_CODING_AGENT_DIR='C:\Users\Ann O''Neil\Cursio accounts\omp\second'; omp");
+    assert!(!omp.runs);
+    assert_eq!(sign_in_for(&Cmd, Product::Omp, odd).unwrap().line, r#"set "PI_CODING_AGENT_DIR=C:\Users\Ann O'Neil\Cursio accounts\omp\second" && omp"#);
+    assert_eq!(sign_in_for(&PowerShell, Product::Pi, odd), None, "no variable, no line");
+    assert_eq!(sign_in_for(&Cmd, Product::Codex, std::path::Path::new("C:\\a\"b")), None, "cmd has no way to write a quote in the value, so nothing is typed");
 }
 
 #[test]
