@@ -389,3 +389,5 @@ mod tabs_side_row;
 mod agents_heard_row;
 // The card of an agent whose version is known not to work: `Needs an update` and an Update that types the card's line (`fix292_pi_card_honest`, A677).
 mod agents_outdated_card;
+// The row `Agent icons` says what the stack of cards is, and is found by the words that a person looks for it by (`build201_tabs_calm` t2, A667).
+mod agent_icons_words;

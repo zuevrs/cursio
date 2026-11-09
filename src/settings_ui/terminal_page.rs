@@ -209,6 +209,13 @@ pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head h
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = "Colour tints the icon of a file by its type and puts one before each name in Changes";
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
+/// What the row `Agent icons` says under its title, and what the search matches it against (`build201_tabs_calm` t2, A667: he looked for the stack of cards and found no setting, and thought it
+/// was the default). It is: the stack is a part of the look `Tile`, which Cursio has when nothing is chosen, so there is no switch for it and the line says where it comes from, in the page's
+/// one sentence (no full stop, no more than 72 letters). The page's row and the search's table share both, and the words are the ones a person looks for the stack by (`stack`, `stacked`,
+/// `pile`, `cards`, `tabs`, `more`) as well as what the row has always been found by.
+pub(super) const AGENT_ICONS_ABOUT: &str = "Tile, the default, is a card for each pane: several panes make a stack";
+pub(super) const AGENT_ICONS_WORDS: &str =
+    "agent icons logo marks plain brand colour color disc tile raised card cards stack stacked pile tabs several panes more multicolour quiet calm a colour or picture chosen for a tab";
 
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -376,12 +383,7 @@ impl SettingsView {
             // What was one card of twelve rows (`Tabs and menu bar`) is three, each under the word that says what its rows are for (build170 p1):
             // the icons, the list of the tabs, and what happens when Cursio starts. Light and Dark go before the icons while Auto is the theme.
             Item::Heading("Icons"),
-            self.row(
-                "Agent icons",
-                "Tile is a raised card for each pane, and a stack of them for a tab of several panes",
-                "agent icons logo marks plain brand colour color disc tile raised card stack several panes multicolour quiet calm a colour or picture chosen for a tab",
-                agent_icons,
-            ),
+            self.row("Agent icons", AGENT_ICONS_ABOUT, AGENT_ICONS_WORDS, agent_icons),
             self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),
             self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),
             // The icons of the other two lists stand beside the icons of the tabs: Calm is what they always were (build148).
