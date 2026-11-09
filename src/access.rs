@@ -7,6 +7,8 @@
 //!   is there again at the next start when the system no longer asks: `glass_shown`, `glass_on`).
 //! - Increase contrast makes the strokes firmer: the edge of a box and a divider take more of the text's colour
 //!   (`design::edge_step` and `design::line_step`).
+//! - On Windows "Always show scroll bars" is asked too (`bars_kept`): the bar over a pane's history, which the library shows only while the history moves
+//!   or is pointed at, stays shown (`scrollbar_followed`). It is asked at the start and again each time the window comes to the front, as motion is.
 //! - `reduce_motion = "auto" | "on" | "off"` (`config::ReduceMotion`) says on or off over what the system asks (`motion_reduced`);
 //!   `widgets::follow_the_system` applies it each time it follows the system, and a change of the key in the file is applied
 //!   when the window takes the file up.
@@ -19,7 +21,7 @@
 //! never depends on the settings of the Mac it ran on. (A script of the offscreen build may be TOLD what the system would say, by
 //! `CURSIO_ACCESS`: `read` has it, for the pictures of Reduce transparency and of a firm edge; a test never reads it.)
 
-use crate::config::ReduceMotion;
+use crate::config::{ReduceMotion, ScrollbarSetting};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// What System Settings says of contrast and transparency at the moment of a reading.
@@ -81,6 +83,33 @@ pub fn glass_on(asked: bool) -> bool {
 static CONTRAST: AtomicBool = AtomicBool::new(false);
 static TRANSPARENCY: AtomicBool = AtomicBool::new(false);
 static MOTION: AtomicU8 = AtomicU8::new(0);
+static BARS: AtomicBool = AtomicBool::new(false);
+
+/// Whether the system asks for scroll bars that stay: Windows' "Always show scroll bars" (Settings, Accessibility, Visual effects) is on. It is off on a Mac, in a
+/// test and in a picture, and until `set_bars` says otherwise (`scrollbar_followed` is what a pane makes of it).
+pub fn bars_kept() -> bool {
+    BARS.load(Ordering::Relaxed)
+}
+
+/// The setting of `[terminal] scrollbar` as the system it runs on has it (`build207` c4, G27): where the system asks for scroll bars that stay (`bars_kept`),
+/// `automatic`, which is the library's own way and shows the bar only while the history is moved or pointed at, is `always`. What the person's own word is
+/// (`always`, `never`) stays whatever the system says, and a system that hides its bars (the Mac, and Windows by default) leaves every setting as it is. A function
+/// of the setting and of the one word of the system, so that a test says each pair.
+pub fn scrollbar_followed(setting: ScrollbarSetting, system_keeps_bars: bool) -> ScrollbarSetting {
+    match setting {
+        ScrollbarSetting::Automatic if system_keeps_bars => ScrollbarSetting::Always,
+        setting => setting,
+    }
+}
+
+/// Takes what the platform says of hiding scroll bars: `auto_hide` is `cx.should_auto_hide_scrollbars()`, which is true unless the person turned
+/// "Always show scroll bars" on (Windows reads it from `UISettings.AutoHideScrollBars`, the view of the setting `HKCU\Control Panel\Accessibility\DynamicScrollbars`).
+/// A function of that one word, so that a test says each of the two. A test that says false puts it back to true. (Where the app asks: Windows and not a picture,
+/// as `read` is; the places that call it are gated so.)
+#[cfg(any(all(windows, not(feature = "offscreen")), test))]
+pub fn set_bars(auto_hide: bool) {
+    BARS.store(!auto_hide, Ordering::Relaxed);
+}
 
 /// Whether Increase contrast was on when Cursio started.
 pub fn increase_contrast() -> bool {
@@ -151,6 +180,20 @@ mod tests {
         assert_eq!(display_of_words("Reduce-Transparency"), Display::default(), "the words are in lower case");
         // In a test the system is never asked, and no variable is read: a test never depends on the Mac it ran on.
         assert_eq!(read(), Display::default());
+    }
+
+    // `build207` c4 (G27): the table of what a system that keeps its bars (Windows with "Always show scroll bars") and one that hides them (the Mac, Windows by default)
+    // make of each of the three settings. Only `automatic` moves, and only toward `always`.
+    #[test]
+    fn a_system_that_keeps_its_bars_makes_automatic_the_bar_that_stays_and_the_persons_own_word_is_never_moved() {
+        for (setting, keeps, hides) in [
+            (ScrollbarSetting::Automatic, ScrollbarSetting::Always, ScrollbarSetting::Automatic),
+            (ScrollbarSetting::Always, ScrollbarSetting::Always, ScrollbarSetting::Always),
+            (ScrollbarSetting::Never, ScrollbarSetting::Never, ScrollbarSetting::Never),
+        ] {
+            assert_eq!(scrollbar_followed(setting, true), keeps, "{setting:?}, the system keeps its bars");
+            assert_eq!(scrollbar_followed(setting, false), hides, "{setting:?}, the system hides its bars");
+        }
     }
 
     #[test]

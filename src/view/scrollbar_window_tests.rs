@@ -82,6 +82,50 @@ fn automatic_and_never_lay_no_such_layer_and_the_pane_still_draws(cx: &mut TestA
     }
 }
 
+/// The system hides its bars again when the test is over, however it ends: the next test of a window finds it as a test's is (`access::bars_kept` is off).
+struct BarsHidden;
+
+impl Drop for BarsHidden {
+    fn drop(&mut self) {
+        crate::access::set_bars(true);
+    }
+}
+
+// `build207` c4 (G27): where the system asks for scroll bars that stay (Windows with "Always show scroll bars"), the pane's `automatic` is the bar that stays, as `always` is; the
+// person's `never` and `always` are not moved by it. The system is a word that a test says (`access::set_bars`, true for "hide them"), each of its two values.
+#[gpui_kit::test]
+fn automatic_is_the_bar_that_stays_while_the_system_keeps_its_bars_and_never_and_always_are_what_they_were(cx: &mut TestAppContext) {
+    let scene = Scene::open(cx, ScrollbarSetting::Automatic);
+    let _hidden = BarsHidden;
+    assert_eq!(scene.layer(), None, "a test's system hides its bars: automatic is the library's own layer, as it always was");
+    for (setting, auto_hide, laid) in [
+        (ScrollbarSetting::Automatic, false, true),
+        (ScrollbarSetting::Automatic, true, false),
+        (ScrollbarSetting::Always, true, true),
+        (ScrollbarSetting::Always, false, true),
+        (ScrollbarSetting::Never, false, false),
+        (ScrollbarSetting::Never, true, false),
+        (ScrollbarSetting::Automatic, false, true),
+    ] {
+        crate::access::set_bars(auto_hide);
+        cx.update(|cx| scene.view.update(cx, |view, cx| view.set_scrollbar(setting, cx)));
+        scene.draw(cx);
+        let system = if auto_hide { "hides its bars" } else { "keeps its bars" };
+        assert_eq!(scene.layer().is_some(), laid, "{setting:?}, the system {system}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_system_that_changes_its_mind_while_the_pane_is_open_is_taken_up_by_the_next_frame(cx: &mut TestAppContext) {
+    let scene = Scene::open(cx, ScrollbarSetting::Automatic);
+    let _hidden = BarsHidden;
+    for (auto_hide, laid) in [(false, true), (true, false), (false, true)] {
+        crate::access::set_bars(auto_hide);
+        scene.draw(cx);
+        assert_eq!(scene.layer().is_some(), laid, "auto_hide {auto_hide}: the setting of the pane did not change, the system did");
+    }
+}
+
 #[gpui_kit::test]
 fn a_change_while_the_pane_is_open_is_taken_up_by_the_next_frame_each_way(cx: &mut TestAppContext) {
     let scene = Scene::open(cx, ScrollbarSetting::Automatic);
