@@ -1710,10 +1710,8 @@ pub struct Workspace {
     /// What the find bar looked for last, offered again when it is reopened.
     last_find: String,
 
-    /// Every tab at once, as pictures, while it is open.
+    /// The Board, while it is open.
     overview: Option<overview::Overview>,
-    /// The form the overview was in last (the Board until one is picked): the one door of the bar opens it again.
-    overview_last: overview::ViewMode,
     /// The design gallery over the window (see `design::gallery`).
     gallery: bool,
 

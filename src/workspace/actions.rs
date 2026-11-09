@@ -195,7 +195,7 @@ impl Workspace {
             }
             // The two doors that the calm top bar leaves to the palette and the menus (`chrome_buttons`): the menu of Customize View, and the Board.
             Command::CustomizeView => self.open_customize_default(window, cx),
-            Command::OpenBoard => self.open_board(window, cx),
+            Command::OpenBoard => self.toggle_overview(window, cx),
             // The blocks of a shell that says where its commands are: the pane in front does it.
             Command::PreviousPrompt
             | Command::NextPrompt

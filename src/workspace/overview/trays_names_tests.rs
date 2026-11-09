@@ -91,8 +91,8 @@ fn three_of_one_agent(cx: &mut TestAppContext, tasks: &[&str]) -> Opened {
     })
 }
 
-pub(in crate::workspace::overview) fn open(cx: &mut TestAppContext, (_, handle, workspace): &Opened, mode: ViewMode) {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview_in(mode, window, cx))).expect("the window is open");
+pub(in crate::workspace::overview) fn open(cx: &mut TestAppContext, (_, handle, workspace): &Opened) {
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview(window, cx))).expect("the window is open");
 }
 
 /// The card lines `describe` gives for the tabs in this view: `card 0: toolsb [Running]` as the title it says and how it stands.
@@ -126,7 +126,7 @@ fn three_tabs_of_one_agent_have_three_names_in_the_board(cx: &mut TestAppContext
     });
 
     // The cards of the Board say the same words, and so do their faces.
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     assert_eq!(card_titles(cx, &opened, 3), tasks, "the Board");
     workspace.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
@@ -155,7 +155,7 @@ fn a_tab_that_has_no_twin_is_called_as_it_always_was_in_every_place(cx: &mut Tes
         ws.strip_tab_words(&agents, cx).1.into_iter().map(|(title, _)| title).collect()
     });
     assert_eq!(strip, ["claude", "Parser tests"], "a tab with no twin says its name, whatever its agent was asked");
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     // three lanes (build6_board_lanes): the card of the Board is titled by what its agent was asked (S2: a Terminal agent by its task, as the
     // hook told it), and a tab that a person named keeps its name over it. The strip says what it said.
     assert_eq!(card_titles(cx, &opened, 2), ["Refactor the parser", "Parser tests"], "the Board");

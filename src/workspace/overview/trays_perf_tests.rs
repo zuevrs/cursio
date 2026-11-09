@@ -100,10 +100,7 @@ mod window_tests {
                     let overview = ws.overview.as_ref().expect("the overview is open");
                     let to = gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-down));
                     // three lanes (build6_board_lanes): the page of the Board only goes sideways, its lanes scroll by themselves.
-                    match overview.mode {
-                        ViewMode::Board => overview.inbox.lanes.iter().for_each(|lane| lane.set_offset(to)),
-                        _ => overview.scroll.set_offset(to),
-                    }
+                    overview.inbox.lanes.iter().for_each(|lane| lane.set_offset(to));
                     cx.notify();
                 });
             })
@@ -115,7 +112,7 @@ mod window_tests {
         let opened = window_of(cx, 100);
         let (_, handle, workspace) = &opened;
         handle
-            .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview_in(ViewMode::Board, window, cx)))
+            .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview(window, cx)))
             .expect("the window is open");
         let board_top = popover_kit::spots(cx, *handle, "overview-card-");
         assert!(board_top.contains_key("overview-card-0"), "the first card of the Board is drawn at the top");

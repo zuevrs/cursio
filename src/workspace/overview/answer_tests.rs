@@ -104,7 +104,7 @@ fn the_answer_of_a_card_of_the_board_puts_the_keyboard_on_the_card_and_enter_ans
         .1
         .update(cx, |_, window, cx| {
             opened.2.update(cx, |ws, cx| {
-                ws.open_overview_in(ViewMode::Board, window, cx);
+                ws.open_overview(window, cx);
                 // The card of the tab that holds the thread.
                 ws.board_do(Act::Answer, 1, window, cx);
                 assert_eq!(ws.active, 1, "the thread is in front");
@@ -122,7 +122,7 @@ fn the_open_of_a_card_that_asks_brings_the_thread_up_with_the_keyboard_on_the_ca
         .1
         .update(cx, |_, window, cx| {
             opened.2.update(cx, |ws, cx| {
-                ws.open_overview_in(ViewMode::Board, window, cx);
+                ws.open_overview(window, cx);
                 ws.board_do(Act::Resume, 1, window, cx);
                 assert_eq!(ws.active, 1);
             });
@@ -158,7 +158,7 @@ fn the_open_of_a_card_that_asks_nothing_opens_its_thread_as_ever(cx: &mut TestAp
         .1
         .update(cx, |_, window, cx| {
             opened.2.update(cx, |ws, cx| {
-                ws.open_overview_in(ViewMode::Board, window, cx);
+                ws.open_overview(window, cx);
                 ws.board_do(Act::Resume, 1, window, cx);
                 assert_eq!(ws.active, 1);
             });

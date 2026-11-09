@@ -1,4 +1,4 @@
-//! What moves in the Board and the Grid, as plain functions with no window: one thing, and it says something true. A card that comes to a
+//! What moves in the Board, as plain functions with no window: one thing, and it says something true. A card that comes to a
 //! lane it was not in, or a tab that was not there a frame ago, comes in with ONE fade where it stands (`ARRIVE`); the first frame of an
 //! overview draws every card whole, since the cards were there before the person looked; and nothing flies, grows, bounces or stacks.
 //! Where motion is not wanted (`on` is false, which `widgets::moves()` says) nothing fades at all and every card is whole from its first
@@ -19,7 +19,7 @@ pub(super) fn grown_card(answering: Option<u64>, pointed: Option<u64>, keyed: Op
 }
 
 /// Where each card stood in the last frame and which have come in since, so that a frame can say how whole each card is. A card is known by
-/// its tab's number and its place is its lane (the Grid has one place for every tab). It is told every card there is, built or not.
+/// its tab's number and its place is its lane. It is told every card there is, built or not.
 #[derive(Default)]
 pub(super) struct Arrivals {
     /// The lane of each card in the last frame; empty before the first frame, which is how the first frame is told from the others.
@@ -59,12 +59,6 @@ impl Arrivals {
         self.since.values().any(|since| now.saturating_duration_since(*since) < ARRIVE)
     }
 
-    /// Forgets every card: the next frame is a first one, which draws all of them whole. The overview does this when it is laid out another
-    /// way, since a card that is in another place in another form has not come anywhere.
-    pub(super) fn forget(&mut self) {
-        self.placed.clear();
-        self.since.clear();
-    }
 }
 
 #[cfg(test)]
@@ -143,18 +137,6 @@ mod tests {
         moving.settle(&[(1, 0), (2, 1)], true, start);
         moving.settle(&[(1, 1), (2, 1), (3, 1)], true, at(start, 10));
         assert!(moving.moving(at(start, 10)));
-    }
-
-    #[test]
-    fn laying_the_overview_out_another_way_is_a_first_frame_and_nothing_comes_in() {
-        let start = Instant::now();
-        let mut arrivals = Arrivals::default();
-        arrivals.settle(&[(1, 0), (2, 1)], true, start);
-        arrivals.forget();
-        // The Grid has one place for every tab: in it the cards of the lanes are where they were all along.
-        arrivals.settle(&[(1, 0), (2, 0)], true, at(start, 10));
-        assert!(!arrivals.moving(at(start, 10)));
-        assert_eq!((arrivals.way(1, at(start, 10)), arrivals.way(2, at(start, 10))), (1.0, 1.0));
     }
 
     #[test]

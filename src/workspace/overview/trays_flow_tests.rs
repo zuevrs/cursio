@@ -73,7 +73,7 @@ fn is_where_it_was(measured: &BTreeMap<String, [f32; 4]>, expected: &[(&str, [f3
 fn the_board_is_as_big_and_stands_where_it_did_before_its_cards_took_their_numbers_from_the_anatomy(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let opened = window_with_threads(cx, (1440.0, 900.0), FIRST, 1, 1);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     all(cx, &opened);
     is_where_it_was(&all(cx, &opened), BOARD, "the Board at rest");
 

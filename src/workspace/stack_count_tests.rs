@@ -4,7 +4,6 @@
 //! look (`widgets::set_agent_icons`: a test starts with the plain one).
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::overview::ViewMode;
 use super::popover_kit::{spots, window};
 use super::*;
 use crate::config::{AgentIcons, TabsLayout};
@@ -38,7 +37,7 @@ fn at_work(name: &str) -> PaneStatus {
     }
 }
 
-/// A window of 1100 x 700 with a tab for each of `COUNTS` (the first in front) holding that many agents at work, drawn as the vertical list, and with `overview` as the Grid.
+/// A window of 1100 x 700 with a tab for each of `COUNTS` (the first in front) holding that many agents at work, drawn as the vertical list, and with `overview` as the Board.
 fn open(cx: &mut TestAppContext, overview: bool) -> Opened {
     widgets::set_agent_icons(AgentIcons::Tile);
     let (guard, handle, workspace) = window(cx, move |window, cx| {
@@ -65,7 +64,7 @@ fn open(cx: &mut TestAppContext, overview: bool) -> Opened {
         window.resize(gpui_kit::size(gpui_kit::px(1100.0), gpui_kit::px(700.0)));
         window.bounds_changed(cx);
         if overview {
-            workspace.update(cx, |ws, cx| ws.open_overview_in(ViewMode::Grid, window, cx));
+            workspace.update(cx, |ws, cx| ws.open_overview(window, cx));
         }
         window.render_frame(cx);
     })
@@ -121,10 +120,10 @@ fn the_card_of_the_overview_says_how_many_agents_more_than_three_a_tab_holds_aft
             continue;
         }
         let more = said.unwrap_or_else(|| panic!("the card of a tab of {panes} agents says `+{}`: {:?}", panes - 3, all.keys().collect::<Vec<_>>()));
-        let (title, close) = (all[&format!("overview-title-name-{n}")], all[&format!("overview-close-{n}")]);
-        assert!(more[0] + more[2] <= title[0] + 0.5, "the `+N` of the card of {panes} agents is before the title, after the stack: {more:?}, title {title:?}");
-        assert!(more[0] + more[2] <= close[0], "and well before the close button: {more:?}, close {close:?}");
-        assert!((more[1] + more[3] / 2.0 - (title[1] + title[3] / 2.0)).abs() <= 3.0, "and on the line of the title, at the card's foot: {more:?}, title {title:?}");
+        let (card, stack) = (all[&format!("overview-card-{n}")], all[&format!("overview-stack-{n}")]);
+        assert!(more[0] >= stack[0] + stack[2] - 0.5, "the `+N` of the card of {panes} agents is after its stack: {more:?}, stack {stack:?}");
+        assert!(more[0] + more[2] <= card[0] + card[2] + 0.5, "and inside the card: {more:?}, card {card:?}");
+        assert!((more[1] + more[3] / 2.0 - (stack[1] + stack[3] / 2.0)).abs() <= 3.0, "and on the line of the stack: {more:?}, stack {stack:?}");
     }
 }
 
@@ -197,7 +196,7 @@ fn cards_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Ent
     set(cx, workspace, |ws| ws.tabs[0].pinned = true);
     let chip_width = spots(cx, handle, "tab-").get("tab-0").map_or(0.0, |chip| chip[2]);
     let chip = (1..=stack::MOST).find(|cards| (tabs::pinned_width(stack::width(stack::STRIP, *cards)) - chip_width).abs() < 0.5).unwrap_or(0);
-    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview_in(ViewMode::Grid, window, cx))).expect("the window is open");
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_overview(window, cx))).expect("the window is open");
     let overview = cards_of(stack::STRIP, spots(cx, handle, "overview-stack-").get("overview-stack-0"));
     [list, strip, chip, overview]
 }

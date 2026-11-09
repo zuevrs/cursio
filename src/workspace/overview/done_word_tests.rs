@@ -23,8 +23,8 @@ fn three_states(cx: &mut TestAppContext) -> Opened {
 }
 
 /// What `describe` says in a view.
-fn described(cx: &mut TestAppContext, opened: &Opened, mode: ViewMode) -> String {
-    open(cx, opened, mode);
+fn described(cx: &mut TestAppContext, opened: &Opened) -> String {
+    open(cx, opened);
     opened.2.update(cx, |ws, cx| {
         let mut out = String::new();
         ws.overview_describe(&mut out, cx);
@@ -41,7 +41,7 @@ fn foot_of(dump: &str, ix: usize) -> String {
 #[gpui_kit::test]
 fn a_card_of_the_board_says_done_and_not_finished_for_an_agent_that_ended_well(cx: &mut TestAppContext) {
     let opened = three_states(cx);
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     let foot = foot_of(&dump, 0);
     // The word is the one of every list of agents, the age after it as the ladder says it (`just now` here: the agent ended a moment ago).
     assert!(foot.ends_with("| Done just now"), "{foot}");
@@ -51,7 +51,7 @@ fn a_card_of_the_board_says_done_and_not_finished_for_an_agent_that_ended_well(c
 #[gpui_kit::test]
 fn an_agent_that_has_said_nothing_is_idle_on_the_board_and_has_no_check(cx: &mut TestAppContext) {
     let opened = three_states(cx);
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     // `quiet` has finished nothing: it is not `Done`, and the check is for an agent that finished, so its foot has a dash.
     assert_eq!(foot_of(&dump, 1), "dash | Idle", "{dump}");
     assert!(foot_of(&dump, 0).starts_with("check | "), "what finished keeps its check: {dump}");
@@ -61,7 +61,7 @@ fn an_agent_that_has_said_nothing_is_idle_on_the_board_and_has_no_check(cx: &mut
 #[gpui_kit::test]
 fn the_sessions_word_and_the_board_foot_are_one_word_for_the_state(cx: &mut TestAppContext) {
     let opened = three_states(cx);
-    let board = described(cx, &opened, ViewMode::Board);
+    let board = described(cx, &opened);
     opened.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let word_of = |pane: PaneId| agents.iter().find(|agent| agent.key == (ws.machine.clone(), pane)).map(|agent| agent.word()).expect("an agent");

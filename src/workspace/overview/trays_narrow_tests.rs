@@ -81,7 +81,7 @@ fn the_first_column_of_the_board_is_whole_in_a_narrow_window(cx: &mut TestAppCon
     // three lanes (build6_board_lanes): 600, where it was 700 with four trays.
     let width = 600.0;
     let opened = window_of_two(cx, (width, 700.0));
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let at_rest = boxes(cx, &opened);
     let first = Column::NeedsInput;
     // The row begins at the left margin, and what calls the person is in the window with its head, its count and its card.
@@ -117,7 +117,7 @@ fn a_window_that_holds_the_three_lanes_has_the_board_as_it_always_was(cx: &mut T
     // three lanes (build6_board_lanes): the test was `a_window_that_holds_the_four_trays...`, with four trays of a window of 1320.
     let width = 1320.0;
     let opened = window_of_two(cx, (width, 836.0));
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let at_rest = boxes(cx, &opened);
     // The three lanes, their two gaps and the margin at each end are the window, exactly: there is nowhere to go sideways.
     let tray_w = (width - 2.0 * PANEL_PAD - 2.0 * TRAY_GAP) / 3.0;
@@ -141,7 +141,7 @@ fn the_keys_that_walk_onto_a_card_in_a_tray_out_of_sight_bring_that_tray_in(cx: 
     // three lanes (build6_board_lanes): 600, where it was 700 with four trays.
     let width = 600.0;
     let opened = window_of_two(cx, (width, 700.0));
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let at_rest = boxes(cx, &opened);
     assert!(at_rest[Column::IdleDone.probe_name()][0] + TRAY_MIN > width, "the last tray is out of sight");
     // Right goes from the card that asks (tab 0) to the agent that finished, in the last tray.

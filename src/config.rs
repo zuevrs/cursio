@@ -6262,8 +6262,8 @@ mod tests {
     #[test]
     fn a_layout_from_the_days_the_overview_was_remembered_is_read_whole_and_its_word_is_not_written_again() {
         // What a Cursio that remembered how the overview was laid out kept: the word `overview` among the rest, whichever form it named,
-        // among them the List and the Timeline, which are gone: a word that names no form any more is no error and opens nothing.
-        for word in ["board", "list", "timeline"] {
+        // among them the List, the Timeline and the Grid, which are gone: a word that names no form any more is no error and opens the Board, the one form.
+        for word in ["board", "list", "timeline", "grid"] {
             let dir = state_folder("overview_word");
             let path = dir.join("state.json");
             std::fs::write(&path, format!(r#"{{"server_id":9,"files":true,"overview":"{word}"}}"#)).unwrap();

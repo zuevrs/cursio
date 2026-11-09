@@ -205,7 +205,7 @@ mod tests {
     }
 
     /// The inputs of the card of the Board, which has a foot: the column the tab lies in and the look its card stands in (`Stand::look`,
-    /// which a failure keeps whether or not it was seen). The grid has no foot: it says `Failed` in the chip of its title.
+    /// which a failure keeps whether or not it was seen).
     #[test]
     fn a_run_that_failed_says_stopped_in_every_column_before_and_after_it_was_seen() {
         use rail::Look::{Done, Error, Waiting, Working};

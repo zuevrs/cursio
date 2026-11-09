@@ -17,7 +17,7 @@ use gpui_kit::TestAppContext;
 /// A window of the Board with one Thread that asks leave to run a command, in the pane `pane`.
 fn board_with_an_ask(cx: &mut TestAppContext, pane: PaneId) -> Opened {
     let opened = window_with_threads(cx, (1440.0, 900.0), pane, 1, 0);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     boxes(cx, &opened);
     opened
 }
@@ -99,7 +99,7 @@ fn an_offer_that_no_agent_in_the_window_can_take_opens_the_tab_as_ever(cx: &mut 
         ws.active = 1;
         ws
     });
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     ChatView::forget_told();
     // a Terminal agent's offer for a pane that is gone, and a Thread's offer for a pane whose Thread does not take it (it asks nothing)
     for (ix, pane, thread) in [(0, 999, false), (0, 350, true)] {

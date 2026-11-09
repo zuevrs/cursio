@@ -1074,12 +1074,6 @@ impl Workspace {
         })
     }
 
-    /// The caption of a tab in the overview: its branch and its last message, on one line, when there is anything to say
-    /// and the person wants it said.
-    pub(super) fn facts_caption(&self, ix: usize, width: f32, cx: &gpui_kit::App) -> Vec<facts::Piece> {
-        facts::line(&self.tab_facts(ix, cx), self.config.tab_facts, room_for(width + 60.0))
-    }
-
     /// What each tab says of itself, one line each, for scripts: the line as the sidebar draws it at a width of 80, and then
     /// the rows of the card, then what each agent of its list said last (`Said:`, the name and the sentence, in the order of the rows),
     /// and last what runs in the tab, under the one word for it (`Processes`, `words_running`): a row each, what stands under another with a

@@ -1,6 +1,6 @@
 //! A plain shell has no card on the Board (S3-12 of the third audit; the owner chose agents only there, 2026-10-20):
 //! a tab that never ran an agent stood in the Done tray as an empty card, and a shell that rang counted as a tab that needs the person.
-//! The tab stays in the strip, in the sidebar and in the Grid, and a Terminal that runs an agent keeps its card. The windows are of GPUI's
+//! The tab stays in the strip and in the sidebar, and a Terminal that runs an agent keeps its card. The windows are of GPUI's
 //! test platform with plain panes that say how they stand (no program starts).
 
 use super::names_tests::{Opened, attach_seen_tab, attach_tab, open, pane_info, quiet_workspace, status_of};
@@ -81,8 +81,8 @@ fn mixed(cx: &mut TestAppContext) -> Opened {
 }
 
 /// What `describe` says in a view.
-fn described(cx: &mut TestAppContext, opened: &Opened, mode: ViewMode) -> String {
-    open(cx, opened, mode);
+fn described(cx: &mut TestAppContext, opened: &Opened) -> String {
+    open(cx, opened);
     opened.2.update(cx, |ws, cx| {
         let mut out = String::new();
         ws.overview_describe(&mut out, cx);
@@ -111,9 +111,9 @@ fn has_card(dump: &str, ix: usize) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_board_tells_of_agents_only_and_the_grid_of_every_tab(cx: &mut TestAppContext) {
+fn the_board_tells_of_agents_only(cx: &mut TestAppContext) {
     let opened = mixed(cx);
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     // three lanes (build6_board_lanes): the Board has three lanes (Review is no lane).
     let (trays, heads) = ("Needs you [0] | Working [] | Done [1, 4]", "Needs you 1 | Working 0 | Done 2");
     assert_eq!(line_of(&dump, "overview trays"), trays, "the agents, in their trays\n{dump}");
@@ -133,11 +133,7 @@ fn the_board_tells_of_agents_only_and_the_grid_of_every_tab(cx: &mut TestAppCont
         ws.board_alerts(&agents, cx).badge()
     });
     assert_eq!(badge.as_deref(), Some("1"));
-    // The Grid, and the strip, still have every tab: the shells are tabs.
-    let grid = described(cx, &opened, ViewMode::Grid);
-    for tab in 0..5 {
-        assert!(has_card(&grid, tab), "the Grid has a miniature of tab {tab}:\n{grid}");
-    }
+    // The shells are tabs still: the strip and the list have them, and the Board has no card for them.
     assert_eq!(opened.2.update(cx, |ws, _| ws.tabs.len()), 5);
 }
 
@@ -153,7 +149,7 @@ fn a_window_with_no_agent_says_so_in_every_lane_of_the_board(cx: &mut TestAppCon
         ws.active = 0;
         ws
     });
-    let dump = described(cx, &opened, ViewMode::Board);
+    let dump = described(cx, &opened);
     // three lanes (build6_board_lanes): the Board's three lanes say their words.
     // MENDED to the new fact (`design23`, o2): the Board's lanes are folded into their heads, and each says `nothing` after its word.
     let empty = "Needs you \u{b7} nothing | Working \u{b7} nothing | Done \u{b7} nothing";
@@ -222,7 +218,7 @@ fn the_keys_of_a_board_opened_over_a_shell_go_to_cards_and_never_to_a_tab_that_h
         opened.1.update(cx, |_, window, cx| opened.2.update(cx, |ws, cx| ws.overview_key(&event, window, cx))).expect("the window is open");
     };
     // The Board is opened over the shell in tab 2, which is where the keys begin: on no card.
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     assert_eq!(cursor(cx), Some(2));
     press(cx, "down");
     assert_eq!(cursor(cx), Some(0), "the first arrow lands on the first card of the first tray");

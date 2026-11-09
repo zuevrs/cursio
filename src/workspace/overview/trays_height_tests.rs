@@ -105,7 +105,7 @@ fn counted(cx: &mut TestAppContext, (_, _, workspace): &Opened, width: f32) -> (
 fn a_card_that_asks_has_its_decision_in_it_and_is_as_high_as_the_layout_counted_it(cx: &mut TestAppContext) {
     // Two Threads ask leave to run a command, and one works.
     let opened = window_with_threads(cx, (1440.0, 900.0), FIRST, 2, 1);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let drawn = boxes(cx, &opened);
     let buttons = popover_kit::spots(cx, opened.1, "board-choose-");
     let (lanes, heights) = counted(cx, &opened, 1440.0);
@@ -145,7 +145,7 @@ fn a_card_that_asks_has_its_decision_in_it_and_is_as_high_as_the_layout_counted_
 #[gpui_kit::test]
 fn a_lane_of_five_asks_scrolls_down_and_back_and_the_first_card_is_where_it_was(cx: &mut TestAppContext) {
     let opened = window_with_threads(cx, (1440.0, 700.0), FIRST + 10, 5, 0);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let at_rest = boxes(cx, &opened);
     let (lanes, heights) = counted(cx, &opened, 1440.0);
     let needs = lane_column(0).probe_name();

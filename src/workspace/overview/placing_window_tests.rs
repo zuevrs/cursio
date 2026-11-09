@@ -1,7 +1,7 @@
 //! The Board follows the pull request, in a window of GPUI's test platform (`build144_board_follows_pr`, t3, t4 and t5): three tabs that each run
 //! an agent, in folders that are git repositories of the test's own (real git), and a stand-in `gh` that keeps every call it is run with and answers
 //! what the test tells it to; the real `gh` is never run and GitHub is never reached. What is pinned: nothing is asked while the Board is not open,
-//! nor in the Grid, nor while the window cannot be seen; once the Board is open each folder is asked once and no faster than the watcher allows; a
+//! nor while the window cannot be seen; once the Board is open each folder is asked once and no faster than the watcher allows; a
 //! card goes to the tray its pull request puts it in at the first answer that says so and not before (Needs you, then Review, then Done), the
 //! flight it makes ends and nothing else moves, and the number on the bar's button follows it while the Board is open and is what the agents say
 //! alone when it is not.
@@ -195,8 +195,8 @@ fn until(cx: &mut TestAppContext, scene: &Scene, what: &str, done: impl Fn(&mut 
     panic!("{what}");
 }
 
-fn open_in(cx: &mut TestAppContext, scene: &Scene, mode: ViewMode) {
-    scene.handle.update(cx, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.open_overview_in(mode, window, cx))).expect("the window is open");
+fn open_board(cx: &mut TestAppContext, scene: &Scene) {
+    scene.handle.update(cx, |_, window, cx| scene.workspace.update(cx, |ws, cx| ws.open_overview(window, cx))).expect("the window is open");
 }
 
 /// The Board is put away, and the frames are drawn until it is gone.
@@ -245,13 +245,8 @@ fn the_board_reads_no_pull_request_until_it_is_open_and_then_at_the_pace_of_the_
     frames(cx, &scene, 6);
     assert_eq!(scene.gh.looks(), 0, "a Board that has never been open asks nothing");
     assert_eq!(alerts(cx, &scene), Alerts { asking: 0, review: 0 });
-    // The Grid is not one of the Board's forms: it reads nothing either, and the bar still counts the agents alone.
-    open_in(cx, &scene, ViewMode::Grid);
-    frames(cx, &scene, 6);
-    assert_eq!(scene.gh.looks(), 0, "the Grid asks nothing");
-    assert_eq!(alerts(cx, &scene), Alerts { asking: 0, review: 0 });
     // The Board: each folder is asked, two in a pass.
-    open_in(cx, &scene, ViewMode::Board);
+    open_board(cx, &scene);
     until(cx, &scene, "every folder is asked", |_, scene| scene.gh.looks() >= 3);
     frames(cx, &scene, 6);
     assert_eq!(scene.gh.looks(), 3, "each folder is asked once, and not again sooner than the watcher says");
@@ -271,7 +266,7 @@ fn the_board_reads_no_pull_request_until_it_is_open_and_then_at_the_pace_of_the_
 fn a_card_goes_where_its_pull_request_puts_it_at_the_first_answer_that_says_so_and_not_before(cx: &mut TestAppContext) {
     let scene = open_scene(cx, &["fix-parser", "docs-tidy", "spike"]);
     scene.gh.say("fix-parser", view_of(12, "OPEN", false, &failed()));
-    open_in(cx, &scene, ViewMode::Board);
+    open_board(cx, &scene);
     until(cx, &scene, "every folder is asked", |_, scene| scene.gh.looks() >= 3);
     let root = root_of(cx, &scene, 0);
     assert_eq!(cards(cx, &scene)["fix-parser"], "Needs you | #12 Failing | Open, Fix CI");
@@ -303,7 +298,7 @@ fn a_card_goes_where_its_pull_request_puts_it_at_the_first_answer_that_says_so_a
     frames(cx, &scene, 6);
     assert_eq!(scene.gh.looks(), 4, "a Board that is closed asks nothing");
     assert_eq!(alerts(cx, &scene), Alerts { asking: 0, review: 0 }, "the bar counts what the agents say alone while the Board is closed");
-    open_in(cx, &scene, ViewMode::Board);
+    open_board(cx, &scene);
     frames(cx, &scene, 6);
     assert_eq!(scene.gh.looks(), 4, "what it kept is believed: nothing is asked at once");
     assert_eq!(cards(cx, &scene)["fix-parser"], "Review | #12 Passing | Review, Ship");

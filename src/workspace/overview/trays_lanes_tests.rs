@@ -181,7 +181,7 @@ fn each_lane_scrolls_by_itself_while_the_others_keep_their_cards_and_the_heads_s
     let mut agents = vec![Agent::Asks, Agent::Works];
     agents.extend(std::iter::repeat_n(Agent::Done, 12));
     let opened = window_with(cx, (1440.0, 900.0), &agents);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let at_rest = boxes(cx, &opened);
     let wells = [0, 1, 2].map(|lane| at_rest[lane_column(lane).probe_name()]);
     let (first, last) = (wells[0], wells[2]);
@@ -213,7 +213,7 @@ fn each_lane_scrolls_by_itself_while_the_others_keep_their_cards_and_the_heads_s
 #[gpui_kit::test]
 fn in_a_window_an_empty_lane_is_folded_into_its_head_and_the_overview_describes_the_words_of_each_lane(cx: &mut TestAppContext) {
     let opened = window_with(cx, (1440.0, 900.0), &[Agent::Asks, Agent::Asks]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let at_rest = boxes(cx, &opened);
     for lane in [1, 2] {
         let well = at_rest[lane_column(lane).probe_name()];
@@ -232,7 +232,7 @@ fn an_agent_that_finished_while_nobody_looked_stays_in_the_first_lane_and_one_th
     // Which lane a card is in does not change with the lanes: what ended unseen still wants a look (it is told with what asks), and it
     // is in Done once it was seen.
     let opened = window_with(cx, (1440.0, 900.0), &[Agent::Unseen, Agent::Done, Agent::Works, Agent::Asks]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let words = described(cx, &opened);
     // MENDED to the new fact (build157, item 8): the lane is Working, here and in the pin of the heads below.
     assert!(words.lines().any(|line| line == "overview trays: Needs you [3, 0] | Working [2] | Done [1]"), "{words}");
@@ -243,7 +243,7 @@ fn an_agent_that_finished_while_nobody_looked_stays_in_the_first_lane_and_one_th
 fn a_window_of_900_has_three_lanes_that_fill_it_and_one_of_1440_has_them_wider(cx: &mut TestAppContext) {
     for (width, lane_w) in [(900.0, (900.0 - 2.0 * PANEL_PAD - 2.0 * TRAY_GAP) / 3.0), (1440.0, (1440.0 - 2.0 * PANEL_PAD - 2.0 * TRAY_GAP) / 3.0)] {
         let opened = window_with(cx, (width, 700.0), &[Agent::Asks, Agent::Works, Agent::Done]);
-        open(cx, &opened, ViewMode::Board);
+        open(cx, &opened);
         let at_rest = boxes(cx, &opened);
         for lane in 0..LANES {
             let well = at_rest[lane_column(lane).probe_name()];
@@ -261,7 +261,7 @@ fn the_keys_go_across_the_lanes_and_the_card_they_come_to_is_in_sight_in_its_lan
     let mut agents = vec![Agent::Asks; 9];
     agents.extend([Agent::Works, Agent::Works, Agent::Done, Agent::Done]);
     let opened = window_with(cx, (1440.0, 700.0), &agents);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let at_rest = boxes(cx, &opened);
     let (needs, running, done) = (lane_column(0).probe_name(), lane_column(1).probe_name(), lane_column(2).probe_name());
     assert!(at_rest[needs][3] > at_rest[running][3] + 100.0, "the first lane holds more than the window: {:?}", at_rest[needs]);
@@ -299,7 +299,7 @@ fn the_keys_go_across_the_lanes_and_the_card_they_come_to_is_in_sight_in_its_lan
 #[gpui_kit::test]
 fn the_cards_of_a_lane_are_one_below_the_other_with_a_gap_and_no_card_overlaps_the_next(cx: &mut TestAppContext) {
     let opened = window_with(cx, (1440.0, 900.0), &[Agent::Works, Agent::Works, Agent::Works, Agent::Works]);
-    open(cx, &opened, ViewMode::Board);
+    open(cx, &opened);
     let at_rest = boxes(cx, &opened);
     let well = at_rest[lane_column(1).probe_name()];
     let cards: Vec<[f32; 4]> = (0..4).map(|ix| at_rest[&format!("overview-card-{ix}")]).collect();

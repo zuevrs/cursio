@@ -1,13 +1,12 @@
-//! All the tabs at once, as small cards, each with a live miniature of what its screen shows. With six agents going the
-//! one that needs you is found by seeing it, and not by reading names.
+//! The Board: every tab that has an agent as a card, in the lane of what it needs from the person, so that with six agents going the one
+//! that needs you is found by its place and not by reading names. It is the one form of the overview (the List, the Timeline and the Grid
+//! of live miniatures were taken out): a panel over the panes, under the bar. Closed, nothing of it runs.
 //!
-//! It is a panel over the panes, under the bar, with the panes dimmed behind it. While it is open the cards are made
-//! again every half second (the tabs go on working); closed, there is no timer and no miniature is made. Only the
-//! rows of cards that are in view are drawn, so that forty tabs open as quickly as six.
+//! The miniature of a pane (`Art`, `thumbnail`) is still drawn here for the hover card of a tab in the strip.
 
 use super::*;
 use crate::design::{self, Surface as _, Tone};
-use crate::theme::{mix, to_hsla};
+use crate::theme::to_hsla;
 use crate::thumb;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Div, Pixels, fill, quad, size};
@@ -15,8 +14,8 @@ use gpui_kit::{BorderStyle, Bounds, ContentMask, Corners, Div, Pixels, fill, qua
 /// The cards of the Board: their facts, their buttons, and what is read for them.
 mod board;
 /// What a button of a card does: the card of a tab on the strip, which asks for the person, has the two of the Board's. `OfferPressed` is
-/// an offer of an ask that was pressed (the Board's `Pressed`, which this file's `Pressed` of the bar's door is not), which the bar over a
-/// Manager's field presses the same way (`Workspace::family_choose`).
+/// an offer of an ask that was pressed (the Board's `Pressed`), which the bar over a Manager's field presses the same way
+/// (`Workspace::family_choose`).
 pub(super) use board::{Act, Pressed as OfferPressed};
 /// Stop on the card of an agent at work: how a press stands (`Stop`), what the card says while it waits, and what it does to the agents.
 mod stop;
@@ -35,61 +34,32 @@ mod fit;
 /// A form that comes up over the overview and goes, in a window of GPUI's test platform.
 #[cfg(all(test, feature = "offscreen"))]
 mod form_over;
-/// The bar's one door: what a press does from each form, the key of Show All Tabs, and when the glyph is lit.
+/// The key of Show the Board, the bar's button, and when the glyph is lit: one form, so both open and put away the same overview, and its
+/// head has no choice of form.
 #[cfg(all(test, feature = "offscreen"))]
 mod bar_door_tests;
+/// The overview is one form: the key opens the Board and puts it away, and its head has no choice of form.
+#[cfg(all(test, feature = "offscreen"))]
+mod one_form_tests;
 /// The Answer and the Open of the Board, and where the keyboard is in the thread they bring up.
 #[cfg(all(test, feature = "offscreen"))]
 mod answer_tests;
 /// The card of a tab whose folder has no git: no "clean", no Review and no Ship.
 #[cfg(all(test, feature = "offscreen"))]
 mod board_folder_tests;
-/// Tab in the overview: its own stops, no leaving it, and Return on a button of the choice of view.
+/// Tab in the overview: its own stop and no leaving it.
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_tests;
-/// H, J, K and L in the overview go where the arrows go (`build96`, t6).
+/// H, J, K and L in the overview go where the arrows go.
 #[cfg(all(test, feature = "offscreen"))]
 mod hjkl_tests;
-/// The card of a tab whose programs all ended: its picture veiled, what became of it in words, a Restart button, and a close button that shows (`b506`).
-#[cfg(all(test, feature = "offscreen"))]
-mod ended_tests;
 /// Where a card lies once the pull request of its branch is one of the facts: the one function that says it (`classify_tab` is its first step).
 mod placing;
 
-/// How wide a card is let be: the grid has as many columns as fit at the least, and the cards fill the width up to the
-/// most.
-const CARD_MIN: f32 = 220.0;
-const CARD_MAX: f32 = 280.0;
-const CARD_GAP: f32 = 12.0;
 /// The room between the panel's edge and the cards.
 const PANEL_PAD: f32 = 24.0;
-/// Where the grid's first row begins: under the line that the pill of the ways to tell the tabs stands in. That line is as high as the
-/// header of the Board (`trays::HEADER_H`, where "New task" is), so that the pill is in one place in all four ways and not 10 points
-/// higher in this one.
-const GRID_TOP: f32 = trays::HEADER_H;
-/// The room under the last row, for the line of keys.
-const FOOT_ROOM: f32 = PANEL_PAD + 14.0;
-/// How much of the panes behind the Grid hides: all of it. The panes are still drawn under it, but a ground that let five parts in a hundred
-/// through showed the head and the first line of the active pane above the cards, like a layer that did not go away (audit of 2026-10-20,
-/// S3-16).
-const VEIL: f32 = 1.0;
-/// The row under the picture: the mark, the title, how it stands, the close button.
-const TITLE_HEIGHT: f32 = 34.0;
-/// The picture of a card is 16 wide to 10 high.
-const PICTURE_RATIO: f32 = 0.625;
-/// The corner of a card of the overview, in its Grid and its Board: the corner of a card that stands in a tray of cards
-/// (`anatomy::CORNER_IN`).
+/// The corner of a card of the Board: the corner of a card that stands in a tray of cards (`anatomy::CORNER_IN`).
 const CARD_CORNER: f32 = crate::design::card::CORNER_IN;
-/// How often the miniatures are made again while the overview is open.
-const REPAINT_EVERY: Duration = Duration::from_millis(500);
-/// What the Grid stands on when it is whole: black on a dark window, and on a light one the paper a little greyed so that the cards
-/// stand out of it (dark text on a black veil would stay dark). Opaque, so that no text of the pane under it is among what the Grid shows.
-pub(super) fn grid_ground(theme: &Theme) -> Hsla {
-    match theme.appearance {
-        Appearance::Dark => gpui_kit::black().opacity(VEIL),
-        Appearance::Light => mix(to_hsla(theme.term.bg), gpui_kit::black(), 0.07).opacity(VEIL),
-    }
-}
 
 /// Whether the overview is over by itself, asked before each frame: the palette is up (it has the keyboard), another tab is in front than the
 /// one it was opened over (a click on the strip), or the keyboard is somewhere that is not the overview, which means the person has moved on.
@@ -97,20 +67,6 @@ pub(super) fn grid_ground(theme: &Theme) -> Hsla {
 /// went on purpose, over the overview and not away from it, and the form gives the keyboard back when it goes (`keyboard_after_form`).
 pub(super) fn overview_left(palette_open: bool, front_is_active: bool, focused: bool, form_open: bool) -> bool {
     palette_open || !front_is_active || !(focused || form_open)
-}
-
-/// Whether the half-second overview timer asks for a new frame: only the miniature grid draws live screens, and only
-/// when at least one visible tab's pane has changed since the last grid frame.
-pub(super) fn overview_ticks(mode: ViewMode, any_visible_changed: bool) -> bool {
-    mode == ViewMode::Grid && any_visible_changed
-}
-
-/// How many cards lie in a row of a panel `width` wide, and how wide each is: as many as fit at the least width, filling
-/// the room up to the most. A window narrower than a card gets one, as wide as the window.
-pub(super) fn columns_for(width: f32) -> (usize, f32) {
-    let cols = (((width + CARD_GAP) / (CARD_MIN + CARD_GAP)).floor() as usize).max(1);
-    let card = (width - CARD_GAP * (cols - 1) as f32) / cols as f32;
-    (cols, if width < CARD_MIN { width.max(1.0) } else { card.clamp(CARD_MIN, CARD_MAX) })
 }
 
 /// Which way an arrow goes.
@@ -122,28 +78,6 @@ pub(super) enum Way {
     Down,
 }
 
-/// Where an arrow takes the keyboard among `count` cards that lie `cols` to a row. Left and right go card by card and
-/// wrap round the whole grid; up and down go by rows and wrap round the column: past the last row it is the first, and
-/// where the row that is gone to is short, its last card is.
-pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
-    if count == 0 {
-        return 0;
-    }
-    let cols = cols.clamp(1, count);
-    let at = at.min(count - 1);
-    let last_row = (count - 1) / cols;
-    match way {
-        Way::Left => (at + count - 1) % count,
-        Way::Right => (at + 1) % count,
-        Way::Down if at + cols < count => at + cols,
-        // On the last row: round to the top of the column. Above it, and the row below is short: its last card.
-        Way::Down if at / cols == last_row => at % cols,
-        Way::Down => count - 1,
-        Way::Up if at >= cols => at - cols,
-        Way::Up => (last_row * cols + at).min(count - 1),
-    }
-}
-
     /// Where an arrow takes the keyboard among the lanes of the Board (three: `trays::lanes_of`; any number of columns will do).
     /// Up and down move within the current lane and wrap; left and right jump to the nearest non-empty lane in that
     /// direction (wrapping around) at the same row index, clamped to that lane's length.
@@ -153,8 +87,7 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
         if non_empty.is_empty() {
             return 0;
         }
-        // Keys that are on no card (the Board was opened over a plain shell, which has none, S3-12; or the "+" card of the Grid) land on
-        // the first card and do not step from it.
+        // Keys that are on no card (the Board was opened over a plain shell, which has none) land on the first card and do not step from it.
         let Some((col, row)) = (0..lanes).find_map(|c| by_col[c].iter().position(|&ix| ix == at).map(|r| (c, r))) else {
             return by_col[non_empty[0]][0];
         };
@@ -207,8 +140,8 @@ pub(super) struct Placed {
     pub(super) plain: Column,
     pub(super) stand: crate::activity::Stand,
     pub(super) head: Option<usize>,
-    /// There is no agent in the tab, only plain shells: it has no card on the Board, which tells of agents (S3-12).
-    /// It stays in the tab strip, in the sidebar and in the Grid.
+    /// There is no agent in the tab, only plain shells: it has no card on the Board, which tells of agents.
+    /// It stays in the tab strip and in the sidebar.
     pub(super) shell: bool,
 }
 
@@ -364,108 +297,6 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
     Laid { by_col, under, kids, own: tabs.iter().map(|placed| placed.column).collect(), calls, shown: (0..count).map(shown).collect() }
 }
 
-/// The rows (first, and one past the last) that show in a room `room` high when the grid is scrolled `top` down, with
-/// rows of `row_h`: the ones that are even partly in view.
-pub(super) fn visible_rows(top: f32, room: f32, row_h: f32, rows: usize) -> (usize, usize) {
-    if rows == 0 || row_h <= 0.0 {
-        return (0, 0);
-    }
-    let first = ((top.max(0.0) / row_h).floor() as usize).min(rows - 1);
-    let last = (((top + room).max(0.0) / row_h).ceil() as usize).clamp(first + 1, rows);
-    (first, last)
-}
-
-/// How the overview lays out the tabs: the grid of miniatures, or the lanes of the agent Kanban board.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ViewMode {
-    Grid,
-    Board,
-}
-
-impl ViewMode {
-    /// Where the button of this way stands among the ones that choose between them, in the order that they are drawn: the place of its
-    /// stop of Tab in `Overview::modes`.
-    fn button(self) -> usize {
-        match self {
-            ViewMode::Board => 0,
-            ViewMode::Grid => 1,
-        }
-    }
-
-    /// Whether the tabs are told as an inbox (the Board) and not as miniatures: what the inbox needs read
-    /// for it, and the header over it (the button for a new task, what waits for the person, the choice of view).
-    pub(super) fn inbox(self) -> bool {
-        self == ViewMode::Board
-    }
-
-    /// What the bar's button says it opens.
-    pub(super) fn title(self) -> &'static str {
-        match self {
-            ViewMode::Grid => "Grid",
-            ViewMode::Board => "Board",
-        }
-    }
-
-    /// What a script's `describe` calls it.
-    pub(super) fn word(self) -> &'static str {
-        match self {
-            ViewMode::Grid => "grid",
-            ViewMode::Board => "board",
-        }
-    }
-}
-
-/// The two ways into the overview. The bar has ONE button (the owner, 2026-10-20: two icons that led to the Board or the Grid were
-/// one too many): it opens the form that was used last, the Board the first time, and puts the overview away from any form. Show All
-/// Tabs (the key, the palette) still opens the Grid, one of the forms the switch inside the window moves between.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Door {
-    /// Show All Tabs (the key, the palette): a live picture of every tab.
-    AllTabs,
-    /// The button of the bar: the form that was used last.
-    Board,
-}
-
-/// What pressing a door does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Pressed {
-    /// Nothing is open: the overview opens in this view.
-    Open(ViewMode),
-    /// Another view is open: the overview goes over to this one and stays open, as the switch inside it does.
-    Switch(ViewMode),
-    /// The door's own view is the one that is open: it is put away.
-    Close,
-}
-
-impl Door {
-    /// The view this door opens: the Grid for Show All Tabs, and for the bar's button the form that was `last` used.
-    pub(super) fn view(self, last: ViewMode) -> ViewMode {
-        match self {
-            Door::AllTabs => ViewMode::Grid,
-            Door::Board => last,
-        }
-    }
-
-    /// What pressing it does while `open` is the view on the screen (`None`: the overview is not open, or is on its way out). The bar's
-    /// button puts the overview away from any of its forms; the key of Show All Tabs puts the Grid away and goes over to it from the rest.
-    pub(super) fn pressed(self, open: Option<ViewMode>, last: ViewMode) -> Pressed {
-        match (self, open) {
-            (_, None) => Pressed::Open(self.view(last)),
-            (Door::Board, Some(_)) => Pressed::Close,
-            (Door::AllTabs, Some(ViewMode::Grid)) => Pressed::Close,
-            (Door::AllTabs, Some(_)) => Pressed::Switch(ViewMode::Grid),
-        }
-    }
-
-    /// Whether the button of this door is lit while `open` is the view on the screen: when pressing it puts the overview away.
-    pub(super) fn lit(self, open: Option<ViewMode>) -> bool {
-        match self {
-            Door::Board => open.is_some(),
-            Door::AllTabs => open == Some(ViewMode::Grid),
-        }
-    }
-}
-
 /// Which column of the agent Kanban board a tab belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Column {
@@ -584,24 +415,6 @@ impl Alerts {
     }
 }
 
-/// How plainly the close button of a card is drawn before the pointer is on it: the picked card shows it, and so does the card of a tab whose
-/// programs ended, for closing it is the way out that the card offers. On every other card it is there, in its place, and not seen.
-fn close_opacity(picked: bool, ended: bool) -> f32 {
-    if picked || ended { 0.7 } else { 0.0 }
-}
-
-/// What a card says of a tab whose programs all ended (`Workspace::ended_of`).
-pub(super) struct Ended {
-    /// What became of it, in the words of the pane's head, with a capital.
-    pub words: String,
-    /// The pane in front, which a restart is for.
-    pub pane: PaneId,
-    /// A press can start its shell again: the shell ended, the server serves a restart and the link is up.
-    pub restart: bool,
-    /// It ended badly (a code other than 0, or the server went away): the words are in the colour of a failure.
-    pub bad: bool,
-}
-
 /// What a pane of a card shows.
 enum Show {
     Screen(thumb::Picture),
@@ -634,40 +447,21 @@ pub(super) fn art_from_terminal(terminal: &Terminal, shows_chat: bool, rect: Rec
 
 /// The overview, while it is open.
 pub(super) struct Overview {
-    /// Whether the overview shows the miniature grid or the four-column Kanban board.
-    mode: ViewMode,
-    /// The card the keys are on: a tab's, or the one after them all, which makes a new tab.
+    /// The card the keys are on: a tab's.
     cursor: usize,
     /// The tab in front when it was last looked at: when another comes to the front from somewhere else, it is over.
     front: usize,
-    /// The overview as a whole: the arrows, Return and Esc are heard here, and it is the first stop of Tab (the cards are walked by the
-    /// arrows, one at a time, and not by Tab). The stops of the choice of view stand after it (`modes`).
+    /// The overview as a whole: the arrows, Return and Esc are heard here, and it is its one stop of Tab (the cards are walked by the
+    /// arrows, one at a time, and not by Tab).
     focus: FocusHandle,
-    /// The buttons of the choice of view, each a stop of Tab, in the order that they are drawn in (`ViewMode::button`).
-    modes: [FocusHandle; 2],
-    /// Whether a button of the choice of view had the keyboard in the last frame: the card that the arrows are on then shows no ring (the
-    /// keyboard is in one place and so is its ring).
-    on_a_button: Cell<bool>,
+    /// The Board's page, which goes sideways in a window too narrow for its three lanes.
     scroll: ScrollHandle,
-    /// How the cards lie, as the last frame worked it out: the arrows and the scrolling are by it.
-    cols: usize,
-    card_w: f32,
     room: f32,
     /// How wide the window was at the last frame (design points): the Board is taken sideways by it, when the keys walk into a tray
     /// that is out of sight.
     width: f32,
-    /// What the last frame cost, for a script to see that a long list is not drawn whole and what a repaint takes: how
-    /// many cards it drew, how many runs those were, how long the cards took to make, and how long to paint.
+    /// How many cards the last frame drew, for a script to see that a long lane is not drawn whole.
     drawn: Cell<usize>,
-    runs: Cell<usize>,
-    /// How many runs or blocks each card that was drawn was made of, by its place.
-    marks: std::cell::RefCell<Vec<(usize, usize)>>,
-    built: Cell<Duration>,
-    painted: Rc<Cell<Duration>>,
-    /// Makes the miniatures again every little while. It ends with the overview.
-    _tick: Task<()>,
-    /// When the miniature grid was last drawn, so the half-second tick repaints only if a visible pane printed since then.
-    last_grid_frame: Cell<Instant>,
     /// What the Board has going while it is open: what it reads for its cards, and what their buttons are doing.
     board: board::Board,
     /// How the trays of the Board stand: which card the pointer is on, how far each is open, where each lay.
@@ -675,27 +469,6 @@ pub(super) struct Overview {
 }
 
 impl Overview {
-    /// Scrolls so that the card the keys are on is in view, with some room round it. How far the grid can go is worked
-    /// out here from how the cards lie, and not asked of the scroll area, which does not know it until it has been laid
-    /// out once: and the card of the tab in front has to be in view from the first frame, with forty tabs.
-    fn reveal(&self, cards: usize) {
-        let cols = self.cols.max(1);
-        let card_h = self.card_w * PICTURE_RATIO + TITLE_HEIGHT;
-        let row_h = card_h + CARD_GAP;
-        let top = GRID_TOP + (self.cursor / cols) as f32 * row_h;
-        let bottom = top + card_h;
-        let seen = -f32::from(self.scroll.offset().y);
-        let seen = if top - GRID_TOP < seen {
-            top - GRID_TOP
-        } else if bottom + FOOT_ROOM > seen + self.room {
-            bottom + FOOT_ROOM - self.room
-        } else {
-            seen
-        };
-        let most = (GRID_TOP + cards.div_ceil(cols) as f32 * row_h - CARD_GAP + FOOT_ROOM - self.room).max(0.0);
-        self.scroll.set_offset(point(px(0.0), px(-seen.clamp(0.0, most))));
-    }
-
     /// Takes the Board sideways, in a window that shows only part of its row of lanes, so that the lane at `slot` is whole in sight: the
     /// keys came to a card there, and a card must not be half out of the window (`trays::seen_with_tray`).
     fn reveal_tray(&self, slot: usize) {
@@ -719,20 +492,16 @@ impl Overview {
     }
 }
 
-/// How a tab stands, as its card tells it: what its panes are doing, which pane that is about, and the mark and the word the
-/// title shows for it.
+/// How a tab stands, as its card tells it: what its panes are doing, which pane that is about, and the mark the title shows for it.
 struct Stand {
     /// The mark of the agent of the pane in front, ringed by how it stands.
     disc: Option<Div>,
-    /// The word for what the tab's panes do, and its colours: what asks, else what failed, else what is at work.
-    chip: Option<(&'static str, Hsla, Hsla)>,
-    /// What the panes do, as that word says it, and the pane that does it.
+    /// What the panes do: what asks, else what failed, else what is at work.
     look: Option<rail::Look>,
+    /// The pane that does it.
     pane: Option<PaneId>,
     /// A pane asks the person something: the outline of the card says so.
     asks: bool,
-    /// Every program of the tab ended (`ended_of`): the card's close button is not hidden, for it is the way out that the card offers.
-    ended: bool,
 }
 
 impl Workspace {
@@ -740,107 +509,34 @@ impl Workspace {
         self.run_command(Command::ShowAllTabs, window, cx);
     }
 
-    /// Show All Tabs, from the key and the palette (the bar has no button for it since its one door): the live pictures of every tab.
-    /// The key that opens them puts them away too, and from any other form it goes over to them.
+    /// Show the Board, from the key, the palette and the bar's button: the overview opens, and the same press puts it away.
     pub(super) fn toggle_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.press_door(Door::AllTabs, window, cx);
-    }
-
-    /// The bar's one button: the overview in the form that was used last (the Board until another is chosen). The same button puts the
-    /// overview away from any of its forms.
-    pub(super) fn open_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.press_door(Door::Board, window, cx);
-    }
-
-    /// The view that is on the screen: none when the overview is closed (a door pressed then opens its own).
-    fn open_view(&self) -> Option<ViewMode> {
-        self.overview.as_ref().map(|overview| overview.mode)
-    }
-
-    /// Whether the overview is open in the view of `door`: its button in the bar is lit while it is, and a press puts it away.
-    pub(super) fn door_is_open(&self, door: Door) -> bool {
-        door.lit(self.open_view())
-    }
-
-    fn press_door(&mut self, door: Door, window: &mut Window, cx: &mut Context<Self>) {
-        match door.pressed(self.open_view(), self.overview_last) {
-            Pressed::Open(mode) => self.open_overview_in(mode, window, cx),
-            Pressed::Switch(mode) => self.set_overview_mode(mode, window, cx),
-            Pressed::Close => self.close_overview(window, cx),
+        if self.overview.is_some() {
+            self.close_overview(window, cx);
+        } else {
+            self.open_overview(window, cx);
         }
     }
 
-    /// The overview, open in `mode`.
-    pub(super) fn open_overview_in(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
+    /// The overview, open.
+    pub(super) fn open_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.is_empty() {
             return;
         }
-        self.overview_last = mode;
         let focus = cx.focus_handle().tab_stop(true);
-        let modes = [(); 2].map(|_| cx.focus_handle().tab_stop(true));
         window.focus(&focus, cx);
-        // The tick is the only thing that runs while it is open, and it goes with it.
-        let tick = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(REPAINT_EVERY).await;
-                let open = this.update(cx, |this, cx| {
-                    let Some(overview) = this.overview.as_ref() else {
-                        return false;
-                    };
-                    let changed = overview.mode == ViewMode::Grid && this.grid_visible_changed(overview, cx);
-                    if overview_ticks(overview.mode, changed) {
-                        cx.notify();
-                    }
-                    true
-                });
-                if !open.unwrap_or(false) {
-                    break;
-                }
-            }
-        });
         self.overview = Some(Overview {
-            mode,
             cursor: self.active,
             front: self.active,
             focus,
-            modes,
-            on_a_button: Cell::new(false),
             scroll: ScrollHandle::new(),
-            cols: 1,
-            card_w: CARD_MIN,
             room: 0.0,
             width: 0.0,
             drawn: Cell::new(0),
-            runs: Cell::new(0),
-            marks: Default::default(),
-            built: Cell::new(Duration::ZERO),
-            painted: Rc::default(),
-            _tick: tick,
-            last_grid_frame: Cell::new(Instant::now()),
             board: Default::default(),
             inbox: Default::default(),
         });
         cx.notify();
-    }
-
-    /// Whether any visible tab in the miniature grid has printed or changed its status since the last grid frame.
-    fn grid_visible_changed(&self, overview: &Overview, cx: &gpui_kit::App) -> bool {
-        let since = overview.last_grid_frame.get().elapsed();
-        let cols = overview.cols.max(1);
-        let card_h = overview.card_w * PICTURE_RATIO + TITLE_HEIGHT;
-        let row_h = card_h + CARD_GAP;
-        let count = self.tabs.len() + 1;
-        let rows = count.div_ceil(cols);
-        let top = -f32::from(overview.scroll.offset().y) - GRID_TOP;
-        let (first, last) = visible_rows(top, overview.room, row_h, rows);
-        (first * cols..(last * cols).min(self.tabs.len())).any(|ix| {
-            self.float.panes(&self.tabs[ix]).into_iter().any(|id| {
-                self.panes.get(&id).is_some_and(|pane| {
-                    let terminal = pane.terminal.read(cx);
-                    terminal.silent_for() <= since || terminal.status_quiet() <= since
-                })
-            })
-        })
     }
 
     /// The overview is over: it is gone in the next frame, with nothing drawn on the way out, since a card was just picked and the person
@@ -877,8 +573,8 @@ impl Workspace {
 
     /// A tab was opened (`open_tab`, which takes the front) while the overview is open, and the person is not to be taken to it: the tab that was
     /// in front (`front`, from `overview_front` before the opening) is brought back, whatever place it has now, the keys are on the card of the
-    /// new tab, which is how it is found (the Board grows the card the keys are on, the grid rings it and scrolls to it), and the keyboard is the
-    /// overview's again. False, and nothing changed, when there is no new tab, or the overview or the tab that was in front is gone.
+    /// new tab, which is how it is found (the Board grows the card the keys are on), and the keyboard is the overview's again. False, and
+    /// nothing changed, when there is no new tab, or the overview or the tab that was in front is gone.
     pub(super) fn stay_in_overview(&mut self, front: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(opened) = self.tabs.get(self.active).map(|tab| tab.id).filter(|opened| *opened != front) else {
             return false;
@@ -886,7 +582,6 @@ impl Workspace {
         let (Some(was), Some(at)) = (self.tabs.iter().position(|tab| tab.id == front), self.tabs.iter().position(|tab| tab.id == opened)) else {
             return false;
         };
-        let cards = self.tabs.len() + 1;
         let Some(overview) = self.overview.as_mut() else {
             return false;
         };
@@ -894,9 +589,6 @@ impl Workspace {
         overview.front = was;
         overview.cursor = at;
         overview.inbox.keyed.set(true);
-        if overview.mode == ViewMode::Grid {
-            overview.reveal(cards);
-        }
         let focus = overview.focus.clone();
         window.focus(&focus, cx);
         // What `open_tab` did for a tab that is in front, undone for the one that is: the visited order, the strip, the history it holds.
@@ -907,48 +599,11 @@ impl Workspace {
         true
     }
 
-    /// The overview is laid out another way, for as long as it is open, and the bar's door opens this form the next time. The keys stay in it.
-    fn set_overview_mode(&mut self, mode: ViewMode, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_overview_mode_by(mode, false, window, cx);
-    }
-
-    /// The same, and `by_key`: it was pressed with Return or Space on its own stop of Tab, which keeps the keyboard (the next button of the
-    /// choice is one Tab away), where a press of the mouse puts the keyboard in the overview itself, for the arrows.
-    fn set_overview_mode_by(&mut self, mode: ViewMode, by_key: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let tabs = self.tabs.len();
-        let Some(overview) = self.overview.as_mut() else {
-            return;
-        };
-        self.overview_last = mode;
-        if overview.mode != mode {
-            // A card that is in another place in another form has not come anywhere: the form that is picked draws every card whole.
-            overview.inbox.forget();
-            // All four ways of telling the tabs share one scroll area, so the one that is picked would begin wherever the last was left (a
-            // Board of two cards under a Grid that was scrolled to its fifth row shows nothing at all): each begins at its top.
-            overview.scroll.set_offset(point(px(0.0), px(0.0)));
-            for lane in &overview.inbox.lanes {
-                lane.set_offset(point(px(0.0), px(0.0)));
-            }
-        }
-        overview.mode = mode;
-        if mode.inbox() {
-            // The board has no card after the tabs for a new one.
-            overview.cursor = overview.cursor.min(tabs.saturating_sub(1));
-        }
-        if !by_key {
-            let focus = overview.focus.clone();
-            window.focus(&focus, cx);
-        }
-        cx.notify();
-    }
-
-    /// A card is taken: its tab comes to the front, or the "+" card makes a new one; and the overview is over.
+    /// A card is taken: its tab comes to the front, and the overview is over.
     fn pick_card(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.end_overview();
         if ix < self.tabs.len() {
             self.select_tab_at(ix, window, cx);
-        } else {
-            self.open_new_tab(window, cx);
         }
         self.focus_current(window, cx);
         cx.notify();
@@ -973,12 +628,7 @@ impl Workspace {
         if ix < overview.cursor {
             overview.cursor -= 1;
         }
-        let max_cursor = match overview.mode {
-            ViewMode::Grid => count,
-            ViewMode::Board => count.saturating_sub(1),
-        };
-        overview.cursor = overview.cursor.min(max_cursor);
-        overview.reveal(count + 1);
+        overview.cursor = overview.cursor.min(count.saturating_sub(1));
         let focus = overview.focus.clone();
         window.focus(&focus, cx);
         cx.notify();
@@ -986,7 +636,7 @@ impl Workspace {
 
     /// The keys of the overview: the arrows move, Return takes the card, Escape puts it away.
     pub(super) fn overview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((mode, cursor)) = self.overview.as_ref().map(|overview| (overview.mode, overview.cursor)) else {
+        let Some(cursor) = self.overview.as_ref().map(|overview| overview.cursor) else {
             return;
         };
         let way = match event.keystroke.key.as_str() {
@@ -995,23 +645,18 @@ impl Workspace {
                 self.close_overview(window, cx);
                 return;
             }
-            // The arrows and Return belong to the overview itself: a button of the choice of view that has the keyboard is pressed by Return,
-            // and it must not take the card that the arrows are on instead.
+            // The arrows and Return belong to the overview itself: a field over it that has the keyboard keeps them.
             _ if !self.overview.as_ref().is_some_and(|overview| overview.focus.is_focused(window)) => return,
             "enter" => {
                 cx.stop_propagation();
-                let at = match mode {
-                    ViewMode::Grid => cursor,
-                    ViewMode::Board => cursor.min(self.tabs.len().saturating_sub(1)),
-                };
-                self.pick_card(at, window, cx);
+                self.pick_card(cursor.min(self.tabs.len().saturating_sub(1)), window, cx);
                 return;
             }
             "left" => Way::Left,
             "right" => Way::Right,
             "up" => Way::Up,
             "down" => Way::Down,
-            // H, J, K and L go where the arrows go (`build96`, t6), bare: with Cmd, Ctrl or Alt held they are other keys (Cmd-H hides the app).
+            // H, J, K and L go where the arrows go, bare: with Cmd, Ctrl or Alt held they are other keys (Cmd-H hides the app).
             // They are the overview's only while it has the keyboard: a field over it (the palette) has the letters.
             "h" if !event.keystroke.modifiers.modified() => Way::Left,
             "l" if !event.keystroke.modifiers.modified() => Way::Right,
@@ -1020,32 +665,21 @@ impl Workspace {
             _ => return,
         };
         cx.stop_propagation();
-        match mode {
-            ViewMode::Grid => {
-                let count = self.tabs.len() + 1;
-                if let Some(overview) = self.overview.as_mut() {
-                    overview.cursor = step(overview.cursor, count, overview.cols, way);
-                    overview.reveal(count);
-                }
-            }
-            ViewMode::Board => {
-                let agents = self.agents(cx);
-                let laid = self.board_layout(&agents, cx);
-                // The Board goes through its three lanes, a family whole: left and right between the lanes, up and down inside one.
-                let lanes = trays::lanes_of(&laid.by_col);
-                let next = step_board(&lanes, cursor, way);
-                // Where that card lies in its lane, for the lane to be scrolled to it.
-                let place = self.overview.as_ref().and_then(|overview| self.lane_place(next, &lanes, &laid, &agents, overview.width, cx));
-                if let Some(overview) = self.overview.as_mut() {
-                    overview.cursor = next;
-                    // The keys have moved it: that card is the one that is open, where the pointer is on none.
-                    overview.inbox.keyed.set(true);
-                    // A window that shows only part of the Board brings the lane of that card into sight, and the lane brings the card.
-                    if let Some((slot, top, bottom, content_h)) = place {
-                        overview.reveal_tray(slot);
-                        overview.reveal_in_lane(slot, top, bottom, content_h);
-                    }
-                }
+        let agents = self.agents(cx);
+        let laid = self.board_layout(&agents, cx);
+        // The Board goes through its three lanes, a family whole: left and right between the lanes, up and down inside one.
+        let lanes = trays::lanes_of(&laid.by_col);
+        let next = step_board(&lanes, cursor, way);
+        // Where that card lies in its lane, for the lane to be scrolled to it.
+        let place = self.overview.as_ref().and_then(|overview| self.lane_place(next, &lanes, &laid, &agents, overview.width, cx));
+        if let Some(overview) = self.overview.as_mut() {
+            overview.cursor = next;
+            // The keys have moved it: that card is the one that is open, where the pointer is on none.
+            overview.inbox.keyed.set(true);
+            // A window that shows only part of the Board brings the lane of that card into sight, and the lane brings the card.
+            if let Some((slot, top, bottom, content_h)) = place {
+                overview.reveal_tray(slot);
+                overview.reveal_in_lane(slot, top, bottom, content_h);
             }
         }
         cx.notify();
@@ -1068,40 +702,14 @@ impl Workspace {
             }
             return;
         }
-        let (cols, card_w) = columns_for((viewport.0 - 2.0 * PANEL_PAD).max(1.0));
-        let room = (viewport.1 - bar_h).max(0.0);
-        let moved = (overview.cols, overview.card_w, overview.room) != (cols, card_w, room);
-        (overview.cols, overview.card_w, overview.room) = (cols, card_w, room);
+        overview.room = (viewport.1 - bar_h).max(0.0);
         overview.width = viewport.0;
         if !widgets::step_mode() && overview.inbox.moving(now) {
             window.request_animation_frame();
         }
-        let max_cursor = match overview.mode {
-            ViewMode::Grid => self.tabs.len(),
-            ViewMode::Board => self.tabs.len().saturating_sub(1),
-        };
-        overview.cursor = overview.cursor.min(max_cursor);
-        // The first frame, and a window that was made another size: the card the keys are on stays in view.
-        if moved && overview.mode == ViewMode::Grid {
-            overview.reveal(self.tabs.len() + 1);
-        }
+        overview.cursor = overview.cursor.min(self.tabs.len().saturating_sub(1));
         // The Board reads, away from the window, what its cards say of the tabs' folders.
         self.board_keep(ship::branch::seen(window.is_visible()), cx);
-    }
-
-    /// The pictures of the panes of `tab` in a miniature of `picture`: the panes as they are split, a hairline between them (a tab with a zoomed
-    /// pane is the picture of that one), and over them the floats, each in its corner (`build81`).
-    pub(super) fn tab_arts(&self, tab: &Tab, picture: Rect, cx: &gpui_kit::App) -> Vec<Art> {
-        let mut arts: Vec<Art> = tab.root.layout_zoomed(picture, 1.0, tab.zoomed).panes.into_iter().filter_map(|(id, rect)| self.art_of(id, rect, cx)).collect();
-        arts.extend(self.float.miniatures(tab, picture).into_iter().filter_map(|(id, rect)| self.art_of(id, rect, cx)));
-        arts
-    }
-
-    /// The picture a pane has in a card.
-    fn art_of(&self, id: PaneId, rect: Rect, cx: &gpui_kit::App) -> Option<Art> {
-        let pane = self.panes.get(&id)?;
-        let terminal = pane.terminal.read(cx);
-        Some(art_from_terminal(terminal, pane.shows_chat(), rect, self.theme))
     }
 
     /// What the panes of the tab at `ix` look like and whether one of them wants a look that its agent does not say (it rang, or its
@@ -1189,7 +797,7 @@ impl Workspace {
     }
 
     /// Whether the tab at `ix` has an agent in it, which is what gives it a card on the Board (S3-12: the owner chose
-    /// agents only there; a plain shell stays in the strip, the sidebar and the Grid). An agent is what `agents()` says it is, so a Terminal
+    /// agents only there; a plain shell stays in the strip and the sidebar). An agent is what `agents()` says it is, so a Terminal
     /// that runs one (its hooks, the process poll, the words on its screen) has a card for as long as it does. A few panes are an agent's
     /// that `agents()` does not list for the moment (`pane_unlisted_agent`) and keep their card.
     pub(super) fn tab_has_agent(&self, ix: usize, agents: &[rail::Agent], cx: &gpui_kit::App) -> bool {
@@ -1226,111 +834,44 @@ impl Workspace {
                     || terminal.process.as_deref().is_some_and(|process| self.is_agent(process))))
     }
 
-    /// The whole overview: the panel over the panes, with the grid of cards or the lanes of the Kanban board in it.
+    /// The whole overview: the panel over the panes, with the lanes of the Board in it.
     pub(super) fn render_overview(&self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let Some(overview) = self.overview.as_ref() else {
             return div().into_any_element();
         };
         let theme = self.theme;
-        let mode = overview.mode;
-        let (cols, card_w) = (overview.cols, overview.card_w);
-        let card_h = card_w * PICTURE_RATIO + TITLE_HEIGHT;
-        let row_h = card_h + CARD_GAP;
-        let count = self.tabs.len() + 1;
-        let rows = count.div_ceil(cols);
         let bar_h = self.bar_height();
         let room = (viewport.1 - bar_h).max(0.0);
-        // The rows start under the pill of the modes.
-        let top = -f32::from(overview.scroll.offset().y) - GRID_TOP;
-        let (first, last) = visible_rows(top, room, row_h, rows);
-        let began = widgets::now();
-        overview.runs.set(0);
-        overview.marks.borrow_mut().clear();
-        overview.painted.set(Duration::ZERO);
-        overview.on_a_button.set(overview.modes.iter().any(|stop| stop.is_focused(window)));
         let agents = self.agents(cx);
-        let (heads, body) = match mode {
-            ViewMode::Grid => {
-                overview.last_grid_frame.set(Instant::now());
-                // Every tab has its one place in the Grid, built or not: the rows out of sight are not drawn, and a tab that scrolls into view
-                // was there all along and does not come in.
-                let places: Vec<(u64, usize)> = self.tabs.iter().map(|tab| (tab.id, 0)).collect();
-                overview.inbox.arrive(&places, widgets::moves(), began);
-                let mut drawn = 0;
-                let mut lines: Vec<gpui_kit::AnyElement> = Vec::new();
-                for row in first..last {
-                    let cards: Vec<gpui_kit::AnyElement> = (row * cols..((row + 1) * cols).min(count))
-                        .map(|ix| {
-                            drawn += 1;
-                            if ix < self.tabs.len() {
-                                // A tab that was not there in the last frame comes in with the one fade, where it stands.
-                                let card = self.overview_card(ix, card_w, overview, &agents, cx);
-                                trays::fade_in(card, overview.inbox.way(self.tabs[ix].id, began), div().w(px(card_w)).h(px(card_h)).flex_none())
-                            } else {
-                                self.new_card(card_w, card_h, overview.cursor == ix, cx)
-                            }
-                        })
-                        .collect();
-                    lines.push(div().h(px(row_h)).flex_none().flex().gap(px(CARD_GAP)).children(cards).into_any_element());
-                }
-                overview.drawn.set(drawn);
-                let grid = div()
-                    .w(px(cols as f32 * card_w + (cols - 1) as f32 * CARD_GAP))
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .child(div().h(px(first as f32 * row_h)).flex_none())
-                    .children(lines)
-                    .child(div().h(px((rows - last) as f32 * row_h)).flex_none());
-                (None, div().w_full().flex().justify_center().pt(px(GRID_TOP)).pb(px(FOOT_ROOM)).child(grid).into_any_element())
-            }
-            ViewMode::Board => self.render_inbox(viewport, overview, &agents, cx),
-        };
+        let (heads, body) = self.render_inbox(viewport, overview, &agents, cx);
         // A card that has just begun to fade in was given its time in the pass above, and the settling before the frame could not know
         // it: the next frame is asked for here, until nothing is on its way.
-        let after = widgets::now();
-        if !widgets::step_mode() && overview.inbox.moving(after) {
+        if !widgets::step_mode() && overview.inbox.moving(widgets::now()) {
             window.request_animation_frame();
         }
-        overview.built.set(after.saturating_duration_since(began));
         // The Board in a window that cannot hold its three lanes goes sideways, and says so with a bar at its foot. Its lanes scroll up
-        // and down by themselves (`trays::lane_cap` keeps each in the room there is), so its page goes sideways only; any other way of
-        // telling the tabs is one page that scrolls up and down.
-        let sideways = mode == ViewMode::Board && trays::most_sideways(viewport.0) > 0.0;
+        // and down by themselves (`trays::lane_cap` keeps each in the room there is), so its page goes sideways only.
+        let sideways = trays::most_sideways(viewport.0) > 0.0;
         let area = div()
             .id("overview-scroll")
             .size_full()
-            .when(mode == ViewMode::Board, |area| area.overflow_y_hidden())
-            .when(mode != ViewMode::Board, |area| area.overflow_y_scroll())
+            .overflow_y_hidden()
             .when(sideways, |area| area.overflow_x_scroll())
             .track_scroll(&overview.scroll)
             .child(body);
         let area = if sideways { widgets::scrolling_both(area, &overview.scroll) } else { widgets::scrolling(area, &overview.scroll) };
-        let inbox = mode.inbox();
-        let modes = self.overview_modes(mode, cx);
-        let content = if inbox {
-            // The header is a line of its own over the trays, and what scrolls goes under it, and under the heads of the Board's columns.
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(self.inbox_header(viewport.0, &agents, modes, &overview.inbox, cx))
-                .children(heads)
-                .child(area)
-        } else {
-            div()
-                .size_full()
-                .relative()
-                .flex()
-                .flex_col()
-                .child(area)
-                // The pill is in the line that the header of the Board has, at its end, and what scrolls goes under it.
-                .child(trays::head_line(viewport.0, div().justify_end().child(modes)).absolute().top_0().left_0())
-        };
-        let root = div()
+        // The header is a line of its own over the trays, and what scrolls goes under it, and under the heads of the Board's columns.
+        let content = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.inbox_header(viewport.0, &agents, &overview.inbox, cx))
+            .children(heads)
+            .child(area);
+        div()
             .id("overview")
-            // Tab walks the overview and goes round: its own stop, then the buttons of the choice of view, and back. It must not
-            // leave it for the panes under the ground (the keys that it hears then would close it, and the stops there are not in sight).
+            // Tab stays in the overview: its own stop, and round again. It must not leave it for the panes under the ground (the keys that
+            // it hears then would close it, and the stops there are not in sight).
             .focus_trap("overview-trap", &overview.focus)
             .absolute()
             .top(px(bar_h))
@@ -1338,56 +879,15 @@ impl Workspace {
             .w(px(viewport.0))
             .h(px(room))
             .occlude()
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.overview_key(event, window, cx)));
-        let root = if inbox {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.overview_key(event, window, cx)))
             // The Board stands on the ground of the window, and nothing of the panes shows through.
-            root.bg(design::fill(&theme, Tone::Ground))
-        } else {
-            // The panes stay under it, but nothing of them shows, not in the gaps and not above the cards (it was a shade at 95 percent, and
-            // the shade was the pane's head and first line).
-            root.bg(grid_ground(&theme))
-        };
-        root.child(content).into_any_element()
+            .bg(design::fill(&theme, Tone::Ground))
+            .child(content)
+            .into_any_element()
     }
 
-    /// The choice of how the tabs are told: a track with a raised pill on what is chosen.
-    fn overview_modes(&self, mode: ViewMode, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let stops = self.overview.as_ref().map(|overview| overview.modes.clone());
-        let choice = |target: ViewMode, label: &'static str, name: &'static str, cx: &mut Context<Self>| {
-            let segment = controls::segment(name, label, mode == target, theme)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.set_overview_mode_by(target, event.is_keyboard(), window, cx);
-                }));
-            // A button of Tab, with a ring where the keyboard is on it: the choice was a thing for the mouse only.
-            let segment = match stops.as_ref() {
-                Some(stops) => controls::key_stop(segment, &stops[target.button()], name, &theme),
-                None => segment,
-            };
-            probe::named(segment, move || name.to_string())
-        };
-        controls::segmented(theme)
-            .child(choice(ViewMode::Board, "Board", "overview-board", cx))
-            .child(choice(ViewMode::Grid, "Grid", "overview-grid", cx))
-    }
-
-    /// What marks the card the keys are on: the ring of the keyboard, over the card, taking no room. A card that asks is told by the word
-    /// on it and not by a line round it.
-    fn card_outline(&self, picked: bool) -> Div {
-        let theme = self.theme;
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .rounded(px(CARD_CORNER))
-            .when(picked, |ring| ring.shadow(design::focus_ring(&theme)))
-    }
-
-    /// How the tab at `ix` stands, as the list of tabs puts it: what asks, else what failed, else what is at work. Both the card
-    /// of the grid and the card of the board tell it in their title.
+    /// How the tab at `ix` stands, as the list of tabs puts it: what asks, else what failed, else what is at work. The card tells it in its
+    /// title.
     fn card_stand(&self, ix: usize, agents: &[rail::Agent]) -> Stand {
         let theme = self.theme;
         let tab = &self.tabs[ix];
@@ -1398,12 +898,6 @@ impl Workspace {
         let looks: Vec<(PaneId, rail::Look)> = badges.iter().map(|badge| (badge.pane, badge.look)).collect();
         let stands = trays::card_looks(&looks, self.failed_pane(ix, agents));
         let look = stands.map(|(look, _)| look);
-        let chip = look.map(|look| match look {
-            rail::Look::Waiting => (look.word(), theme.warn, mix(design::fill(&theme, Tone::Raised), theme.waiting, 0.2)),
-            rail::Look::Error => (look.word(), theme.danger, mix(design::fill(&theme, Tone::Raised), theme.danger, 0.16)),
-            // accent: owed — the chip that says how an agent stands (B6)
-            _ => (look.word(), theme.accent, mix(design::fill(&theme, Tone::Raised), theme.accent, 0.16)),
-        });
         // The tile has no ring: where the agent stands is said by the place of the card and by the words at its foot.
         // The first is the pane in front of the tab, and its colour shows as the rule of `tab_icon_colour` says for it.
         let colour = self.tab_in_colour(ix, true);
@@ -1432,415 +926,98 @@ impl Workspace {
         } else {
             badges.into_iter().next().map(|badge| widgets::brand_tile_in(20.0, design::R_SMALL, badge.tint, badge.face, None, colour, theme))
         };
-        Stand { disc, chip, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting), ended: false }
+        Stand { disc, look, pane: stands.map(|(_, pane)| pane), asks: look == Some(rail::Look::Waiting) }
     }
 
-    /// The title of a card: the mark of the pane in front, the name of the tab and its folder, how it stands, and a button to
-    /// close it. It is the same on the card of the grid and on the card of the board.
-    fn card_title(
-        &self,
-        ix: usize,
-        picked: bool,
-        group: SharedString,
-        label: (String, Option<String>),
-        stand: Stand,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let theme = self.theme;
-        let (name, folder) = label;
-        let Stand { disc, chip, ended, .. } = stand;
-        let close_group = SharedString::from(format!("{group}-close"));
-        div()
-            .h(px(TITLE_HEIGHT))
-            .flex_none()
-            .pl(px(9.0))
-            .pr(px(5.0))
-            .flex()
-            .items_center()
-            .gap(px(7.0))
-            .children(disc)
-            // The name and its folder are one line in one size (`name_and_rest`): the folder was 11 points beside a name of 12.5 and stood
-            // on a line of its own, 0.6 points off.
-            .child(
-                super::name_and_rest::name_and_rest(
-                    12.5,
-                    6.0,
-                    (SharedString::from(name), theme.text, gpui_kit::FontWeight::MEDIUM),
-                    folder.map(|folder| (SharedString::from(folder), theme.text_faint)),
-                    ("overview-title", ix),
-                )
-                .flex_1(),
-            )
-            .when_some(chip, |this, (word, colour, fill)| {
-                this.child(
-                    div()
-                        .flex_none()
-                        .px(px(7.0))
-                        .py(px(1.0))
-                        .rounded_full()
-                        .bg(fill)
-                        .text_size(px(11.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(colour)
-                        .child(word),
-                )
-            })
-            // Drawn 18 points and found in 24 (`controls::hit_box`): the fills of the pointer are the drawn circle's, by the box's own group.
-            .child(probe::named(
-                controls::hit_box(("overview-close", ix), (18.0, 18.0))
-                    .group(close_group.clone())
-                    .opacity(close_opacity(picked, ended))
-                    .group_hover(group, |style| style.opacity(0.9))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.close_card(ix, event.click_count() > 1, window, cx);
-                    }))
-                    .child(
-                        div()
-                            .id(("overview-close-face", ix))
-                            .size(px(18.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .group_hover(close_group.clone(), |style| style.bg(theme.pill_hover))
-                            .group_active(close_group, |style| style.bg(crate::design::press(&theme)))
-                            .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_dim)),
-                    ),
-                move || format!("overview-close-{ix}"),
-            ))
-    }
-
-    /// What became of the tab if every program in it ended (a shell that exited, a pane whose server went away): none for a tab where one still
-    /// runs, and for one that has no panes. The words are the pane's own, those of the line in its head (`pane_view::ended_words`), said for the
-    /// pane in front, so that the card and the pane tell one story.
-    pub(super) fn ended_of(&self, tab: &Tab, cx: &gpui_kit::App) -> Option<Ended> {
-        let panes = self.float.panes(tab);
-        let dead = |id: &PaneId| {
-            self.panes.get(id).is_some_and(|pane| {
-                let terminal = pane.terminal.read(cx);
-                terminal.exited.is_some() || terminal.lost
-            })
-        };
-        if panes.is_empty() || !panes.iter().all(dead) {
-            return None;
-        }
-        let front = if panes.contains(&tab.focused) { tab.focused } else { panes[0] };
-        let terminal = self.panes.get(&front)?.terminal.read(cx);
-        let words = super::pane_view::ended_words(terminal.exited, terminal.lost, false, false)?;
-        let mut letters = words.chars();
-        let words: String = letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default();
-        Some(Ended {
-            words,
-            pane: front,
-            restart: terminal.exited.is_some() && !terminal.lost && self.restart_not_now(front, cx).is_none(),
-            bad: terminal.lost || terminal.exited != Some(0),
-        })
-    }
-
-    /// What a card says over the veiled picture of a tab whose programs ended: what happened, and one press to start the shell again where that
-    /// can be done. The way out is the card's close button, which is not hidden on such a card.
-    fn ended_overlay(&self, ix: usize, ended: &Ended, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        // What failed is said in the colour of a failure, what ended quietly in the quiet one; both stand on a fill, as the facts line does.
-        let tone = if ended.bad { theme.danger } else { theme.text_dim };
-        let restart = ended.restart.then(|| {
-            let pane = ended.pane;
-            probe::named(
-                controls::chip(("overview-restart", ix), "Restart", theme)
-                    .on(Tone::Raised)
-                    .bright(true)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.restart_shell(pane, false, cx);
-                    })),
-                move || format!("overview-restart-{ix}"),
-            )
-        });
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .px(px(10.0))
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(8.0))
-            .child(probe::named(
-                div()
-                    // The longest words (the server went away) are wider than the least card leaves, so they wrap inside it and are never cut.
-                    .max_w_full()
-                    .px(px(8.0))
-                    .py(px(3.0))
-                    .rounded(px(design::R_SMALL))
-                    .tone(&theme, Tone::Raised)
-                    .text_size(px(11.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(tone)
-                    .text_center()
-                    .child(SharedString::from(ended.words.clone())),
-                move || format!("overview-ended-{ix}"),
-            ))
-            .children(restart)
-            .into_any_element()
-    }
-
-    /// The card of the tab at `ix`: the miniature of its panes, and under it the mark, the title, how it stands, and a
-    /// button to close it.
-    fn overview_card(&self, ix: usize, card_w: f32, overview: &Overview, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let picked = overview.cursor == ix && !overview.on_a_button.get();
-        let tab = &self.tabs[ix];
-        // A tab of another Computer says which, in the quiet words after its name (`trays::host_label`).
-        let label = trays::host_label(self.tab_label(ix, cx), self.card_host());
-        let caption = self.facts_caption(ix, card_w, cx);
-        let picture_h = card_w * PICTURE_RATIO;
-        let arts = self.tab_arts(tab, Rect::new(0.0, 0.0, card_w, picture_h), cx);
-        let made: usize = arts
-            .iter()
-            .map(|art| match &art.show {
-                Show::Screen(picture) => picture.runs(),
-                Show::Chat(blocks) => blocks.len(),
-            })
-            .sum();
-        overview.runs.set(overview.runs.get() + made);
-        overview.marks.borrow_mut().push((ix, made));
-        let ended = self.ended_of(tab, cx);
-        let mut stand = self.card_stand(ix, agents);
-        stand.ended = ended.is_some();
-        let group = SharedString::from(format!("overview-{ix}"));
-        let ground = to_hsla(theme.term.bg);
-        let card = div()
-            .id(("overview-card", ix))
-            .group(group.clone())
-            .relative()
-            .w(px(card_w))
-            .h(px(picture_h + TITLE_HEIGHT))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .rounded(px(CARD_CORNER))
-            .overflow_hidden()
-            .tone(&theme, Tone::Raised)
-            .when(picked, |card| card.selected_tone(&theme, Tone::Raised))
-            .cursor_pointer()
-            .hover_tone(&theme, Tone::Raised)
-            // What is on a card is not "anywhere else".
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_card(ix, window, cx)))
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.close_card(ix, event.click_count > 1, window, cx);
-                }),
-            )
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .h(px(picture_h))
-                    .flex_none()
-                    // The card's corners are round and an overflow that is hidden is clipped square: the picture is
-                    // round at the top itself, or its corners would stand out of the card's.
-                    .rounded_t(px(CARD_CORNER))
-                    .bg(ground)
-                    .child(thumbnail(arts, theme, overview.painted.clone()))
-                    // What became of a tab whose programs ended, and the way back, over its veiled picture (`ended_of`).
-                    .when_some(ended, |this, ended| this.child(self.ended_overlay(ix, &ended, cx)))
-                    // Its branch and its last message, on the bottom of the picture, where a prompt waits.
-                    .when(!caption.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .bottom_0()
-                                .px(px(9.0))
-                                .py(px(3.0))
-                                .bg(design::fill(&theme, Tone::Raised))
-                                .child(super::tab_facts::facts_line(caption, theme, 11.0)),
-                        )
-                    }),
-            )
-            .child(self.card_title(ix, picked, group, label, stand, cx))
-            .child(self.card_outline(picked));
-        let card = probe::named(card, move || format!("overview-card-{ix}"));
-        probe::named(card, move || format!("overview-tab-{ix}")).into_any_element()
-    }
-
-    /// The card after the others: a click on it makes a new tab.
-    fn new_card(&self, card_w: f32, card_h: f32, picked: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let card = div()
-            .id("overview-new-card")
-            .relative()
-            .w(px(card_w))
-            .h(px(card_h))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(6.0))
-            .rounded(px(CARD_CORNER))
-            .cursor_pointer()
-            // Solid: what is under the panel must not show through a card.
-            .tone(&theme, Tone::Sunken)
-            .hover_tone(&theme, Tone::Sunken)
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                let at = this.tabs.len();
-                this.pick_card(at, window, cx);
-            }))
-            .child(glyph(assets::PLUS, controls::ICON_LARGE, theme.text_dim))
-            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("New tab"))
-            .child(self.card_outline(picked));
-        probe::named(card, || "overview-new".to_string()).into_any_element()
-    }
-
-    /// What the overview says of itself, for a script: whether it is open, how the cards lie, where the keys are, how
-    /// many cards were drawn, and a line for each card.
+    /// What the overview says of itself, for a script: whether it is open, where the keys are, how many cards were drawn, how the lanes lie, and a
+    /// line for each card.
     pub(super) fn overview_describe(&self, out: &mut String, cx: &gpui_kit::App) {
         let Some(overview) = &self.overview else {
             return;
         };
-        out.push_str(&format!(
-            "overview: open, {} tabs, {} to a row, cards {:.0} wide, on {}, drawn {}\n",
-            self.tabs.len(),
-            overview.cols,
-            overview.card_w,
-            if overview.cursor < self.tabs.len() { format!("card {}", overview.cursor) } else { "the new card".to_string() },
-            overview.drawn.get(),
-        ));
-        // On a line of its own: the line above is read by scripts that match what is in it.
-        out.push_str(&format!("overview view: {}\n", overview.mode.word()));
-        out.push_str(&format!(
-            "overview cost: {} runs, made in {:.2} ms, painted in {:.2} ms\n",
-            overview.runs.get(),
-            overview.built.get().as_secs_f64() * 1000.0,
-            overview.painted.get().as_secs_f64() * 1000.0,
-        ));
+        out.push_str(&format!("overview: open, {} tabs, on card {}, drawn {}\n", self.tabs.len(), overview.cursor, overview.drawn.get()));
         let agents = self.agents(cx);
         // What the cards of the Board call each tab: the title that the strip says for it.
-        let titles = overview.mode.inbox().then(|| self.tab_titles(&agents, cx));
+        let titles = self.tab_titles(&agents, cx);
         // How the Board lies: the tabs of each tray in the order they are drawn, a family together, its head first.
-        let laid = overview.mode.inbox().then(|| self.board_layout(&agents, cx));
-        if let Some(laid) = &laid {
-            // The Board says its three lanes with a family whole: the tabs to look over are the first of the lane of what is done.
-            let lanes = trays::lanes_of(&laid.by_col);
-            let trays: Vec<String> = lanes.iter().enumerate().map(|(slot, members)| format!("{} {:?}", trays::lane_column(slot).label(), members)).collect();
-            out.push_str(&format!("overview trays: {}\n", trays.join(" | ")));
-            // What the heads over the trays say of them, and what the hint over the Board's button and the number on it say of the cards
-            // that call for the person.
-            let heads: Vec<String> = (0..trays::LANES)
-                .map(|slot| {
-                    let (number, cards) = trays::lane_count(laid, slot);
-                    head_as_drawn(trays::lane_column(slot), number, cards)
-                })
-                .collect();
-            out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
-            let alerts = Alerts::of(laid);
-            out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
-            out.push_str(&format!("overview new: {}\n", self.board_new_word()));
-            // A Board with no card at all (no agent in any tab) says it in each lane: three heads, each folded to its word and `nothing`.
-            if overview.mode == ViewMode::Board && laid.cards() == 0 {
-                let words: Vec<String> = (0..trays::LANES).map(|slot| trays::folded_line(trays::lane_column(slot))).collect();
-                out.push_str(&format!("overview empty: {}\n", words.join(" | ")));
-            }
-            // A lane of the Board with no card, while the others have some, is a head with `nothing` after its word and nothing under it, as
-            // it is drawn (a line of its own: the one above is for a Board with no card at all).
-            if overview.mode == ViewMode::Board && laid.cards() > 0 {
-                let words: Vec<String> = lanes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, members)| members.is_empty())
-                    .map(|(slot, _)| trays::folded_line(trays::lane_column(slot)))
-                    .collect();
-                if !words.is_empty() {
-                    out.push_str(&format!("overview lane words: {}\n", words.join(" | ")));
-                }
-            }
-            // What the line over the trays drew of it in the last frame: the form that its room was wide enough for, or none.
-            out.push_str(&format!("overview head hint: {}\n", overview.inbox.hint.borrow().describe()));
+        let laid = self.board_layout(&agents, cx);
+        // The Board says its three lanes with a family whole: the tabs to look over are the first of the lane of what is done.
+        let lanes = trays::lanes_of(&laid.by_col);
+        let trays: Vec<String> = lanes.iter().enumerate().map(|(slot, members)| format!("{} {:?}", trays::lane_column(slot).label(), members)).collect();
+        out.push_str(&format!("overview trays: {}\n", trays.join(" | ")));
+        // What the heads over the trays say of them, and what the hint over the Board's button and the number on it say of the cards
+        // that call for the person.
+        let heads: Vec<String> = (0..trays::LANES)
+            .map(|slot| {
+                let (number, cards) = trays::lane_count(&laid, slot);
+                head_as_drawn(trays::lane_column(slot), number, cards)
+            })
+            .collect();
+        out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
+        let alerts = Alerts::of(&laid);
+        out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
+        out.push_str(&format!("overview new: {}\n", self.board_new_word()));
+        // A Board with no card at all (no agent in any tab) says it in each lane: three heads, each folded to its word and `nothing`.
+        if laid.cards() == 0 {
+            let words: Vec<String> = (0..trays::LANES).map(|slot| trays::folded_line(trays::lane_column(slot))).collect();
+            out.push_str(&format!("overview empty: {}\n", words.join(" | ")));
         }
-        for ix in 0..self.tabs.len() {
-            // A tab of plain shells has no card on the Board (S3-12): nothing is said of it there.
-            if overview.mode == ViewMode::Board && laid.as_ref().is_some_and(|laid| !laid.shows(ix)) {
-                continue;
+        // A lane of the Board with no card, while the others have some, is a head with `nothing` after its word and nothing under it, as
+        // it is drawn (a line of its own: the one above is for a Board with no card at all).
+        if laid.cards() > 0 {
+            let words: Vec<String> =
+                lanes.iter().enumerate().filter(|(_, members)| members.is_empty()).map(|(slot, _)| trays::folded_line(trays::lane_column(slot))).collect();
+            if !words.is_empty() {
+                out.push_str(&format!("overview lane words: {}\n", words.join(" | ")));
             }
+        }
+        // What the line over the trays drew of it in the last frame: the form that its room was wide enough for, or none.
+        out.push_str(&format!("overview head hint: {}\n", overview.inbox.hint.borrow().describe()));
+        for ix in (0..self.tabs.len()).filter(|&ix| laid.shows(ix)) {
             // How the card stands, as its title and its foot say it: a failure that the person has seen is still `Failed`.
             let word = self.card_stand(ix, &agents).look.map(|look| format!(" [{}]", look.word())).unwrap_or_default();
-            let marks = overview
-                .marks
-                .borrow()
-                .iter()
-                .find(|(card, _)| *card == ix)
-                .map(|(_, made)| format!(" ({made} marks)"))
-                .unwrap_or_default();
-            let title = titles.as_ref().map_or_else(|| self.tab_label(ix, cx).0, |titles| titles[ix].clone());
             // The card of the Board is titled by what its agent was asked (`card_title_for`): the title that is drawn is the one that is said.
-            let title = match overview.mode {
-                ViewMode::Board => self.card_title_for(ix, &self.card_stand(ix, &agents), &agents, title, cx),
-                _ => title,
-            };
-            out.push_str(&format!("  {} card {ix}: {title}{word}{marks}\n", if overview.cursor == ix { ">" } else { " " }));
-            // A tab whose programs all ended says so under its card's line, and whether a press restarts it (no line for any other tab).
-            if let Some(ended) = self.ended_of(&self.tabs[ix], cx) {
-                out.push_str(&format!("      ended: {} (restart: {})\n", ended.words, if ended.restart { "yes" } else { "no" }));
-            }
+            let title = self.card_title_for(ix, &self.card_stand(ix, &agents), &agents, titles[ix].clone(), cx);
+            out.push_str(&format!("  {} card {ix}: {title}{word}\n", if overview.cursor == ix { ">" } else { " " }));
             // What a card of the Board says under its title, in the words it uses, for a script to read.
-            if overview.mode.inbox() {
-                let column = self.tab_column(ix, &agents, cx);
-                let glance = self.board_glance(ix, column, &self.card_stand(ix, &agents), &agents, overview, cx);
-                out.push_str(&format!("      board: {}\n", glance.describe(column)));
-                // The line of the task that the card was given (`-` when the card has only its filler).
-                out.push_str(&format!("      told: {}\n", glance.told.as_deref().unwrap_or("-")));
-                // What the Board's card says under its facts: `-` for a card that is done and has no words of its own (a shell in a tab).
-                out.push_str(&format!("      said: {}\n", if glance.said.is_empty() { "-" } else { glance.said.as_str() }));
-                if let Some(laid) = &laid {
-                    out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, laid, &agents), laid.own[ix].label()));
-                    // How a card of a family says it stands itself at the end of its title (`-` for a card in the tray of its own state).
-                    out.push_str(&format!("      word: {}\n", self.word_words(ix, laid, &agents)));
-                    out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents, cx)));
-                    // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
-                    out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents)));
-                    // Which file two Worktrees share, for a card that says `Same file as NAME` (no line for any other).
-                    if let Some(same) = self.session.same_file(self.tabs[ix].focused) {
-                        out.push_str(&format!("      detail: {}\n", steps::same_file_detail(&same.path)));
-                    }
-                    // The helpers of the Manager that are over, when this card is the last of its family and carries their block.
-                    if overview.mode == ViewMode::Board
-                        && let Some(block) = self.closed_block(ix, laid)
-                    {
-                        for line in block.describe() {
-                            out.push_str(&format!("      {line}\n"));
-                        }
-                    }
+            let column = self.tab_column(ix, &agents, cx);
+            let glance = self.board_glance(ix, column, &self.card_stand(ix, &agents), &agents, overview, cx);
+            out.push_str(&format!("      board: {}\n", glance.describe(column)));
+            // The line of the task that the card was given (`-` when the card has only its filler).
+            out.push_str(&format!("      told: {}\n", glance.told.as_deref().unwrap_or("-")));
+            // What the Board's card says under its facts: `-` for a card that is done and has no words of its own.
+            out.push_str(&format!("      said: {}\n", if glance.said.is_empty() { "-" } else { glance.said.as_str() }));
+            out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, &laid, &agents), laid.own[ix].label()));
+            // How a card of a family says it stands itself at the end of its title (`-` for a card in the tray of its own state).
+            out.push_str(&format!("      word: {}\n", self.word_words(ix, &laid, &agents)));
+            out.push_str(&format!("      foot: {}\n", self.foot_words(ix, &laid, &agents, cx)));
+            // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
+            out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents)));
+            // Which file two Worktrees share, for a card that says `Same file as NAME` (no line for any other).
+            if let Some(same) = self.session.same_file(self.tabs[ix].focused) {
+                out.push_str(&format!("      detail: {}\n", steps::same_file_detail(&same.path)));
+            }
+            // The helpers of the Manager that are over, when this card is the last of its family and carries their block.
+            if let Some(block) = self.closed_block(ix, &laid) {
+                for line in block.describe() {
+                    out.push_str(&format!("      {line}\n"));
                 }
             }
         }
-        out.push_str(&format!("  {} card +\n", if overview.cursor >= self.tabs.len() { ">" } else { " " }));
     }
 }
 
 /// Paints the miniature of a tab inside its hover card.
 pub(super) fn hover_thumbnail(arts: Vec<Art>, theme: Theme) -> impl IntoElement {
-    thumbnail(arts, theme, Rc::new(Cell::new(Duration::ZERO)))
+    thumbnail(arts, theme)
 }
 
 /// The miniature of a tab, painted straight to the screen: the bars of text, the blocks, the cursor, over the pane's own
 /// colour. Nothing is shaped, so a card is a few hundred rectangles.
-fn thumbnail(arts: Vec<Art>, theme: Theme, painted: Rc<Cell<Duration>>) -> impl IntoElement {
+fn thumbnail(arts: Vec<Art>, theme: Theme) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
-            let began = widgets::now();
             let width = crate::scale::design(f32::from(bounds.size.width));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 for art in &arts {
@@ -1859,7 +1036,6 @@ fn thumbnail(arts: Vec<Art>, theme: Theme, painted: Rc<Cell<Duration>>) -> impl 
                     }
                 }
             });
-            painted.set(painted.get() + widgets::now().saturating_duration_since(began));
         },
     )
     .absolute()
@@ -1951,66 +1127,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_width_has_as_many_columns_as_fit_at_the_least_and_the_cards_fill_it_up_to_the_most() {
-        // 1000 wide: four at 241 (a fifth would be 188).
-        let (cols, card) = columns_for(1000.0);
-        assert_eq!(cols, 4);
-        assert!((card - 241.0).abs() < 0.5, "{card}");
-        // The cards are never narrower than the least, nor wider than the most, wherever the width falls.
-        for width in (220..3000).step_by(7) {
-            let (cols, card) = columns_for(width as f32);
-            assert!((CARD_MIN..=CARD_MAX).contains(&card), "{width}: {cols} of {card}");
-            assert!(cols as f32 * card + (cols - 1) as f32 * CARD_GAP <= width as f32 + 0.01, "{width}: {cols} of {card}");
-        }
-        // Few columns would be wider than the most: they stop there.
-        assert_eq!(columns_for(300.0), (1, CARD_MAX));
-        // Just enough for two, and just short of it.
-        assert_eq!(columns_for(2.0 * CARD_MIN + CARD_GAP).0, 2);
-        assert_eq!(columns_for(2.0 * CARD_MIN + CARD_GAP - 1.0).0, 1);
-        // A window narrower than a card gets one, as wide as the window.
-        assert_eq!(columns_for(180.0), (1, 180.0));
-    }
-
-    #[test]
-    fn left_and_right_go_card_by_card_and_wrap_round_the_whole_grid() {
-        // Seven cards, three to a row: 0 1 2 / 3 4 5 / 6.
-        assert_eq!(step(0, 7, 3, Way::Right), 1);
-        assert_eq!(step(2, 7, 3, Way::Right), 3, "the end of a row goes on to the next");
-        assert_eq!(step(6, 7, 3, Way::Right), 0, "the last wraps to the first");
-        assert_eq!(step(0, 7, 3, Way::Left), 6, "the first wraps to the last");
-        assert_eq!(step(4, 7, 3, Way::Left), 3);
-    }
-
-    #[test]
-    fn up_and_down_go_by_rows_and_wrap_round_the_column() {
-        assert_eq!(step(1, 7, 3, Way::Down), 4);
-        assert_eq!(step(4, 7, 3, Way::Up), 1);
-        // Down from the last row is the top of the column; up from the top is the bottom of it.
-        assert_eq!(step(6, 7, 3, Way::Down), 0);
-        assert_eq!(step(0, 7, 3, Way::Up), 6);
-        // The last row is short: below the second column there is nothing, and its last card is what is gone to.
-        assert_eq!(step(5, 7, 3, Way::Down), 6);
-        assert_eq!(step(1, 7, 3, Way::Up), 6);
-        assert_eq!(step(2, 7, 3, Way::Up), 6);
-        // A full last row keeps the column.
-        assert_eq!(step(4, 6, 3, Way::Down), 1);
-        assert_eq!(step(1, 6, 3, Way::Up), 4);
-    }
-
-    #[test]
-    fn the_arrows_are_safe_with_one_card_none_and_a_cursor_past_the_end() {
-        for way in [Way::Left, Way::Right, Way::Up, Way::Down] {
-            assert_eq!(step(0, 1, 4, way), 0);
-            assert_eq!(step(0, 0, 4, way), 0);
-            assert!(step(99, 5, 2, way) < 5);
-            // One column is a list: left and right are as up and down but for the wrap.
-            assert!(step(2, 5, 1, way) < 5);
-        }
-        assert_eq!(step(2, 5, 1, Way::Down), 3);
-        assert_eq!(step(4, 5, 1, Way::Down), 0);
-    }
-
-    #[test]
     fn a_pane_has_the_cards_corner_only_where_it_meets_the_cards_top_corners() {
         let (small, big) = (px(design::R_SMALL), px(CARD_CORNER));
         // The one pane of a tab fills the picture: round at the top as the card is, a small round below, where the title row is.
@@ -2024,23 +1140,6 @@ mod tests {
         // A pane that is under another is at no top corner at all.
         let below = corners_of(&Rect::new(0.0, 62.5, 200.0, 62.5), 200.0);
         assert_eq!((below.top_left, below.top_right), (small, small));
-    }
-
-    #[test]
-    fn only_the_rows_in_view_are_drawn() {
-        let row = 196.0;
-        // At the top of a room that holds two rows and a bit: three rows touch it.
-        assert_eq!(visible_rows(0.0, 500.0, row, 10), (0, 3));
-        // Scrolled a row and a half down: the second row is half in view, and three more follow.
-        assert_eq!(visible_rows(1.5 * row, 500.0, row, 10), (1, 5));
-        // At the end there is no more than there is.
-        assert_eq!(visible_rows(9.0 * row, 500.0, row, 10), (9, 10));
-        // Forty tabs, four to a row: eleven rows, and a room of five of them draws five or six, not all.
-        let (first, last) = visible_rows(0.0, 5.0 * row, row, 11);
-        assert_eq!((first, last), (0, 5));
-        assert_eq!(visible_rows(0.0, 500.0, row, 0), (0, 0));
-        // Always at least the row it is at.
-        assert_eq!(visible_rows(0.0, 0.0, row, 3), (0, 1));
     }
 
     #[test]
@@ -2096,8 +1195,8 @@ mod tests {
         // Left jumps to the previous non-empty column.
         assert_eq!(step_board(&by_col, 0, Way::Left), 1, "skips empty ReviewReady column going left");
         assert_eq!(step_board(&by_col, 2, Way::Left), 0, "wraps left from NeedsInput row 0 to IdleDone row 0");
-        // Out-of-bounds cursor (e.g. tabs.len() from Grid '+' card) snaps into the first non-empty column, onto its first card: any arrow
-        // lands there (it was the second card of that column for Down: the step was taken from nowhere).
+        // A cursor on no card (a plain shell, which has none, or past the end) snaps into the first non-empty column, onto its first card: any
+        // arrow lands there (it was the second card of that column for Down: the step was taken from nowhere).
         assert_eq!(step_board(&by_col, 6, Way::Down), 2);
     }
 
@@ -2245,58 +1344,6 @@ mod tests {
         }
     }
 
-    /// What is on the screen after `door` was pressed with `open` on it and `last` the form used last, as the window does it: opened or
-    /// switched to the door's view, or put away.
-    fn after(open: Option<ViewMode>, door: Door, last: ViewMode) -> Option<ViewMode> {
-        match door.pressed(open, last) {
-            Pressed::Open(view) | Pressed::Switch(view) => Some(view),
-            Pressed::Close => None,
-        }
-    }
-
-    #[test]
-    fn the_bars_one_door_opens_the_form_that_was_used_last_and_show_all_tabs_opens_the_grid() {
-        for last in [ViewMode::Board, ViewMode::Grid] {
-            assert_eq!(Door::Board.pressed(None, last), Pressed::Open(last));
-            assert_eq!(Door::AllTabs.pressed(None, last), Pressed::Open(ViewMode::Grid));
-            assert_eq!((Door::AllTabs.view(last), Door::Board.view(last)), (ViewMode::Grid, last));
-        }
-    }
-
-    #[test]
-    fn the_bars_door_puts_the_overview_away_from_any_of_its_forms() {
-        for open in [ViewMode::Board, ViewMode::Grid] {
-            assert_eq!(Door::Board.pressed(Some(open), ViewMode::Board), Pressed::Close, "{open:?}");
-        }
-    }
-
-    #[test]
-    fn show_all_tabs_puts_the_grid_away_and_goes_over_to_it_from_the_other_forms() {
-        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Grid), ViewMode::Grid), Pressed::Close);
-        assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Board), ViewMode::Board), Pressed::Switch(ViewMode::Grid));
-    }
-
-    #[test]
-    fn the_bars_door_after_the_grid_was_used_is_the_grid_and_the_first_time_it_is_the_board() {
-        // The owner's words (2026-10-20): one door, and it opens where the person was last.
-        assert_eq!(after(None, Door::Board, ViewMode::Board), Some(ViewMode::Board), "the first time it is the Board");
-        assert_eq!(after(None, Door::Board, ViewMode::Grid), Some(ViewMode::Grid));
-        assert_eq!(after(Some(ViewMode::Grid), Door::Board, ViewMode::Grid), None, "and the same button puts it away");
-    }
-
-    #[test]
-    fn the_bars_door_is_lit_while_any_form_is_open_and_show_all_tabs_only_for_the_grid() {
-        for (open, all_tabs, board) in [
-            (None, false, false),
-            (Some(ViewMode::Grid), true, true),
-            (Some(ViewMode::Board), false, true),
-        ] {
-            assert_eq!((Door::AllTabs.lit(open), Door::Board.lit(open)), (all_tabs, board), "{open:?}");
-            for door in [Door::AllTabs, Door::Board] {
-                assert_eq!(door.lit(open), door.pressed(open, ViewMode::Board) == Pressed::Close, "{door:?} with {open:?}");
-            }
-        }
-    }
 
     #[test]
     fn the_keyboard_in_the_form_of_a_task_over_the_overview_is_not_the_person_moving_on() {
@@ -2331,12 +1378,6 @@ mod tests {
         let words: Vec<&str> = Column::ALL.into_iter().map(Column::label).collect();
         // MENDED to the new fact (build157, item 8): the Board's lane for an agent that works is `Working`.
         assert_eq!(words, ["Needs you", "Working", "Review", "Done"]);
-    }
-
-    #[test]
-    fn the_views_say_what_they_are_to_a_script_and_only_the_board_is_the_inbox() {
-        assert_eq!([ViewMode::Grid, ViewMode::Board].map(ViewMode::word), ["grid", "board"]);
-        assert!(ViewMode::Board.inbox() && !ViewMode::Grid.inbox());
     }
 
     #[test]
@@ -2477,20 +1518,8 @@ mod tests {
 }
 
 #[cfg(test)]
-#[path = "overview/perf_tests.rs"]
-mod perf_tests;
-
-#[cfg(test)]
 #[path = "overview/sentences_tests.rs"]
 mod sentences_tests;
-
-#[cfg(test)]
-#[path = "overview/grid_ground_tests.rs"]
-mod grid_ground_tests;
-
-#[cfg(all(test, feature = "offscreen"))]
-#[path = "overview/hits_tests.rs"]
-mod hits_tests;
 
 /// What puts a tab in Review, and so into the number on the Board's button.
 #[cfg(test)]
