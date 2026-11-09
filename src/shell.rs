@@ -120,6 +120,16 @@ fn flash_the_button(window: &Window) {
 #[cfg(windows)]
 fn leave_alone(_: &Window) {}
 
+/// The handle (`HWND`) that the system knows a window of GPUI by, as the number it is: zero when GPUI cannot say, as a window of a test.
+#[cfg(windows)]
+fn handle_of(window: &Window) -> isize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).map(|handle| handle.as_raw()) {
+        Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
+        _ => 0,
+    }
+}
+
 fn config_stamp() -> Option<Stamp> {
     let meta = std::fs::metadata(crate::config::config_path()).ok()?;
     if !meta.is_file() {
@@ -229,6 +239,10 @@ pub struct Shell {
     /// so that a test puts a recorder where the system would be called.
     #[cfg(windows)]
     flash: fn(&Window),
+    /// Windows: the number laid over the taskbar button of the window (`os_taskbar`), as the Mac's badge is on the Dock icon. It is made when it is
+    /// first wanted, because it wants the handle of the window, and only for a window that a person uses: a script has none (a test puts one in).
+    #[cfg(windows)]
+    taskbar: Option<crate::os_taskbar::Button<Box<dyn crate::os_taskbar::Overlay>>>,
     /// Dictation: the microphone, the words, and the pill that shows them.
     voice: Voice,
     #[cfg(target_os = "macos")]
@@ -464,6 +478,8 @@ impl Shell {
             notifier: Notifier::new(!scripted),
             #[cfg(windows)]
             flash: if scripted { leave_alone } else { flash_the_button },
+            #[cfg(windows)]
+            taskbar: None,
             voice,
             #[cfg(target_os = "macos")]
             voice_hotkey: None,
@@ -2485,9 +2501,32 @@ impl Shell {
     #[cfg(not(windows))]
     fn flash_if_asked(&mut self, _: &Window) {}
 
+    /// Windows: the number that the Dock icon would carry is laid over the taskbar button of the window. It is `notify::dock_label`, the one function of
+    /// the number, of the same count (`dock_number`) and the same setting: none while the window is in front, none with the badge off, `99+` past 99.
+    /// The button is touched only when the text changes (`os_taskbar::Button`). The button is made for a window that a person uses; a script has none
+    /// (and so touches no taskbar), and a test puts one with a recorder in its place.
+    #[cfg(windows)]
+    fn show_number_on_the_taskbar(&mut self, window: &Window, cx: &App) {
+        if self.taskbar.is_none() && !self.scripted {
+            let overlay = crate::os_taskbar::Taskbar::new(handle_of(window));
+            self.taskbar = Some(crate::os_taskbar::Button::new(Box::new(overlay) as Box<dyn crate::os_taskbar::Overlay>));
+        }
+        if self.taskbar.is_none() {
+            return;
+        }
+        let active = window.is_window_active();
+        let asking = self.dock_number(active, cx);
+        let label = notify::dock_label(self.config.dock_badge(), asking, active);
+        if let Some(button) = self.taskbar.as_mut() {
+            button.show(label.as_deref());
+        }
+    }
+
     /// The Dock icon and the menu bar icon say that something waits for a
     /// look, while the window is away.
     fn refresh_attention(&mut self, window: &Window, cx: &App) {
+        #[cfg(windows)]
+        self.show_number_on_the_taskbar(window, cx);
         if self.scripted {
             return;
         }
