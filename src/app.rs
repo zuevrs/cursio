@@ -346,16 +346,7 @@ pub fn run() {
             }
         })
         .detach();
-        // A notification was pressed, on its body or on one of its buttons: the shell does what that asks (`Shell::banner_pressed`). This is
-        // the one handler there is (a second registration replaces the first), so it is told once, here, and not for each banner.
-        cx.on_system_notification_response({
-            let shell = shell.clone();
-            move |response, cx| {
-                let _ = window.update(cx, |_, window, cx| {
-                    shell.update(cx, |shell, cx| shell.banner_pressed(&response.tag, response.action_id.as_deref(), window, cx))
-                });
-            }
-        });
+        answer_banners(window, &shell, cx);
 
         if let Ok(path) = std::env::var("CURSIO_SCRIPT") {
             harness::run(path, shell, window, cx);
@@ -370,6 +361,26 @@ struct SavedPlace {
     maximized: bool,
     /// The screen that `bounds` is on, said to the system where it has to be told (Windows only).
     display: Option<gpui_kit::DisplayId>,
+}
+
+/// A notification was pressed, on its body or on one of its buttons: the shell does what that asks (`Shell::banner_pressed`), in the window that has
+/// it. This is the one handler there is (a second registration replaces the first), so it is told once, at the start, and not for each banner.
+/// What it is given is only what the system says of the press, the banner's own name and the id of the button when it was a button, so a test hands
+/// it a press that no system made (`TestAppContext::simulate_system_notification_response`).
+///
+/// What the press does to the window is the shell's (`Shell::show`, through `bring_forward`): GPUI's `activate_window`, which on Windows restores a
+/// window that is minimized, makes it the active one and asks for the front (`gpui-pre-windows` 0.3.9, `window.rs:815-866`). Windows lets only a
+/// program that has just had the person's input take the front, so that call sends a key of its own first (an Alt press and release, which counts
+/// as input); when the system still refuses, it flashes the button on the taskbar and leaves the window where it is, and that is all a program
+/// can ask. The banner gives the program no grant of the front that this code could count on: the banners of GPUI are the kind whose handler is
+/// told from a thread of the system's, and what Windows documents as a grant belongs to a packaged program or to the activation of a COM server.
+pub(crate) fn answer_banners(window: gpui_kit::AnyWindowHandle, shell: &gpui_kit::Entity<Shell>, cx: &mut gpui_kit::App) {
+    let shell = shell.clone();
+    cx.on_system_notification_response(move |response, cx| {
+        let _ = window.update(cx, |_, window, cx| {
+            shell.update(cx, |shell, cx| shell.banner_pressed(&response.tag, response.action_id.as_deref(), window, cx))
+        });
+    });
 }
 
 /// Where the window was last time, if that place can still be seen. The

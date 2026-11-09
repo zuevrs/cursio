@@ -2193,19 +2193,7 @@ impl Shell {
             crate::macos::remember_front();
         }
         if !self.scripted {
-            match self.style {
-                SummonStyle::Window => {
-                    self.stop_motion();
-                    #[cfg(target_os = "macos")]
-                    {
-                        crate::macos::set_spaces(window, self.over_fullscreen);
-                        self.come_to_the_pointer(window, cx);
-                    }
-                    cx.activate(true);
-                    window.activate_window();
-                }
-                SummonStyle::Dropdown => self.drop_down(!window.is_window_active(), window, cx),
-            }
+            self.bring_forward(window, cx);
         }
         match self.workspace() {
             Some(workspace) => workspace.update(cx, |workspace, cx| workspace.focus(window, cx)),
@@ -2214,6 +2202,25 @@ impl Shell {
         self.refresh_rail(window, cx);
         self.follow_secure_input(window, cx);
         cx.notify();
+    }
+
+    /// The calls that put the window in front of the person, in the style it is in: the app becomes the active one and the window asks for the
+    /// front. The window's own `activate_window` is what restores a window that is minimized, on Windows, and what brings one that is behind
+    /// others to the front; the app's `activate` is the Mac's word, which Windows ignores. A scripted run never makes these calls (`show`).
+    fn bring_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.style {
+            SummonStyle::Window => {
+                self.stop_motion();
+                #[cfg(target_os = "macos")]
+                {
+                    crate::macos::set_spaces(window, self.over_fullscreen);
+                    self.come_to_the_pointer(window, cx);
+                }
+                cx.activate(true);
+                window.activate_window();
+            }
+            SummonStyle::Dropdown => self.drop_down(!window.is_window_active(), window, cx),
+        }
     }
 
     /// Sends the window away, and the keyboard back to where it was.
@@ -2300,9 +2307,12 @@ impl Shell {
         }));
     }
 
+    /// Where there is no menu bar to drop from the window is shown as it is, and it is asked for the front as the style of a window asks (`bring_forward`):
+    /// the app's `activate` is the Mac's word, which Windows ignores, so alone it left a window that was behind others, or minimized, where it was.
     #[cfg(not(target_os = "macos"))]
-    fn drop_down(&mut self, _: bool, _: &mut Window, cx: &mut Context<Self>) {
+    fn drop_down(&mut self, _: bool, window: &mut Window, cx: &mut Context<Self>) {
         cx.activate(true);
+        window.activate_window();
     }
 
     /// Takes the dropped window back up, and then the app out of the way.
