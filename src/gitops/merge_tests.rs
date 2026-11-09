@@ -298,8 +298,9 @@ fn a_thread_that_names_no_gh_is_refused_the_gh_that_the_machine_has_and_none_is_
     let (other_program, other_ran) = std::thread::spawn(move || ask(root, places)).join().expect("the thread that names no gh did not panic");
     for (whose, program, ran) in [("the test's own thread", own_program, own_ran), ("a thread that the test started", other_program, other_ran)] {
         let Err(Error::GhFailed { code: None, output }) = program else { panic!("{whose}: the gh that the machine has was given to a thread that named none: {program:?}") };
-        assert!(output.contains("Standing rule 3"), "{whose}: the refusal names the rule: {output}");
-        assert!(matches!(&ran, Err(Error::GhFailed { code: None, output }) if output.contains("Standing rule 3")), "{whose}: a call is refused the same way: {ran:?}");
+        // The refusal says its reason in words; it used to name a numbered rule of the workshop, which a stranger cannot read (fix296 took the number out).
+        assert!(output.contains("a test is never given the real gh"), "{whose}: the refusal says why: {output}");
+        assert!(matches!(&ran, Err(Error::GhFailed { code: None, output }) if output.contains("a test is never given the real gh")), "{whose}: a call is refused the same way: {ran:?}");
     }
     assert!(!marker.exists(), "the gh of the machine was run by a test");
 }
