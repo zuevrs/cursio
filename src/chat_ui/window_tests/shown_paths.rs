@@ -40,7 +40,7 @@ fn folder_by_a_link() -> Folder {
     std::fs::create_dir_all(path.join("real/proj/src")).unwrap();
     std::os::unix::fs::symlink(path.join("real"), path.join("link")).unwrap();
     let said = path.join("link/proj").to_string_lossy().into_owned();
-    let real = crate::os_fs::canonical(&path.join("real/proj")).unwrap().to_string_lossy().into_owned();
+    let real = crate::os_fs::canonical(path.join("real/proj")).unwrap().to_string_lossy().into_owned();
     assert_ne!(said, real, "the two texts are two");
     Folder { _base: base, said, real }
 }

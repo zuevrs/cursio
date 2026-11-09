@@ -1785,7 +1785,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_window_asks_a_computer_which_agents_it_can_ask_and_what_they_listed_and_keeps_it_as_that_computers() {
-        let folder = crate::os_fs::canonical(&std::env::temp_dir()).unwrap();
+        let folder = crate::os_fs::canonical(std::env::temp_dir()).unwrap();
         let root = text_of(&folder);
         let exe = asked::stand_in_cursio(
             "far-two",

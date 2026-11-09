@@ -68,7 +68,7 @@ pub(super) struct StandIn {
 impl StandIn {
     #[cfg(unix)]
     pub(super) fn new(name: &str) -> StandIn {
-        let dir = crate::os_fs::canonical(&std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-sheet-{name}-{}", std::process::id()));
+        let dir = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir()).join(format!("cursio-merge-sheet-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("bin")).unwrap();
         let script = [

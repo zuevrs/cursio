@@ -1510,7 +1510,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_computer_asked_about_an_agent_knows_it_by_name_and_runs_nothing_for_what_is_not_there() {
-        let folder = crate::os_fs::canonical(&std::env::temp_dir()).unwrap();
+        let folder = crate::os_fs::canonical(std::env::temp_dir()).unwrap();
         let root = folder.to_string_lossy().into_owned();
         let ran = std::env::temp_dir().join(format!("cursio-asked-ran-{}", std::process::id()));
         let _ = std::fs::remove_file(&ran);
@@ -1552,7 +1552,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_computer_tells_the_sessions_the_agent_listed_and_why_when_there_are_none_or_it_is_not_a_list() {
-        let folder = crate::os_fs::canonical(&std::env::temp_dir()).unwrap();
+        let folder = crate::os_fs::canonical(std::env::temp_dir()).unwrap();
         let root = folder.to_string_lossy().into_owned();
         let two = stand_in_cursio("two", &TWO.replace("@ROOT@", &root));
         let told = place(&["cursor-agent"], two).ask(&root, "Cursor Agent", false).expect("two sessions");
@@ -1575,8 +1575,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_session_that_the_agent_said_in_a_folder_through_a_link_is_told_in_the_folder_that_was_asked_about() {
-        let real = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-asked-real-{}", std::process::id()));
-        let link = crate::os_fs::canonical(&std::env::temp_dir()).unwrap().join(format!("cursio-asked-link-{}", std::process::id()));
+        let real = crate::os_fs::canonical(std::env::temp_dir()).unwrap().join(format!("cursio-asked-real-{}", std::process::id()));
+        let link = crate::os_fs::canonical(std::env::temp_dir()).unwrap().join(format!("cursio-asked-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&real);
         let _ = std::fs::remove_file(&link);
         std::fs::create_dir_all(real.join("src")).unwrap();
