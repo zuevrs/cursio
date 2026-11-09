@@ -69,6 +69,7 @@ mod os_shell;
 mod os_exec;
 mod os_fonts;
 mod os_identity;
+mod os_console;
 mod kept_pictures;
 mod log_tidy;
 #[cfg(test)]
@@ -984,6 +985,10 @@ fn list_panes() {
 
 #[cfg(feature = "gui")]
 fn run_app() {
+    // Windows: a console that was made for the window alone (a double-click, a shortcut, `start`) is let go of before anything else, so that no console
+    // window stands beside the app; one that a person typed the program into stays that terminal's (`os_console`). The verbs never come here.
+    #[cfg(windows)]
+    os_console::let_go_when_alone();
     // Windows: the taskbar is told what the program is before the first window is made, so that the pinned icon and the window are one.
     #[cfg(windows)]
     os_identity::set();
