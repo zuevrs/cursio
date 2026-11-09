@@ -9,7 +9,7 @@
 //! each pane and types the line into the shell, and the loop that looks at the panes (`watch_panes`) runs, since it is what finds the shell. The
 //! shell is a stand-in that is slow to start (`slow_shell`: a script that does nothing for some seconds, with the terminal as the system made it,
 //! and then becomes a real interactive shell with no startup files), and the lines are `sh -c ...` stand-ins, never an agent. The two that open a
-//! pseudo-terminal belong in `.par/pty-tests.txt`, which a Mac that cannot open one in a test skips.
+//! pseudo-terminal need a real pseudo-terminal, which a Mac that cannot open one in a test skips.
 
 use super::*;
 #[cfg(unix)]
@@ -28,7 +28,7 @@ const SEATED_IDLE_MANAGER: u32 = 4704;
 /// 2.5 s of waiting for the prompt and then `START_GRACE`, so its rule would have said done at about 8 s, four seconds before the line is read.
 const SLOW_START: u64 = 12;
 
-/// How many looks the tests take, 50 ms apart: a count and not a stretch of the clock, so that a process that is not run for seconds (the mini
+/// How many looks the tests take, 50 ms apart: a count and not a stretch of the clock, so that a process that is not run for seconds (a Mac mini
 /// under its load) does not run it out before the thread that is waited for has had its turn. About 35 seconds when nothing is slow.
 const LOOKS: u32 = 700;
 

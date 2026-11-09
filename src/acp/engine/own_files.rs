@@ -17,8 +17,8 @@
 //!   is not: where it is not, nothing of Cursio's is in it);
 //! - the agent offers the allow-ONCE answer: an offer that allows for good is never taken for it.
 //!
-//! The harness of the real checks has its own rule for what it allows (`.par/tools/real_rows.py` `allow()` and `allow_offer()`): any path under
-//! its roots, by the offer that allows once. This one is narrower, so what the harness allowed it still allows, with no card to answer.
+//! The checks that run a real agent have a rule of their own for what they allow: any path under
+//! the roots they are given, by the offer that allows once. This one is narrower, so what those checks allowed it still allows, with no card to answer.
 
 use super::*;
 use serde_json::Value;

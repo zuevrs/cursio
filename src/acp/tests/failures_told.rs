@@ -1,7 +1,7 @@
 //! What a person is told when an agent fails or takes a question back (`fix184`), by the way the failure came: a sentence that is the answer
 //! (Cursor Agent), a login that ran out, a turn that retried and gave up (pi), the kind of a failure, a notice that was worded as a thought,
 //! a question that was withdrawn. Each is read through the engine as a window hears it, with no real agent: the agent's side is the lines it
-//! was seen to send (the adapters' own sources, kept in `.par/ref/fix137_material/adapters/`, and `src/vendors/fixtures/`).
+//! was seen to send (the adapters' own sources, and `src/vendors/fixtures/`).
 
 use super::*;
 

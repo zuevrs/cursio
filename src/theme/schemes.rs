@@ -442,7 +442,7 @@ mod tests {
     /// surfaces a field lies on (the four tones of the ladder and the composer's own fill, which is lighter than all of them on a dark scheme)
     /// reads at least 3 to 1, and over the worst desktop behind a glass window it does too. It is not the accent: its colour is the text's,
     /// only its alpha is its own (so a scheme with a soft or a warm text has a soft or a warm ring, and no ring has the accent's hue). The
-    /// accent is for what you can press (`.par/ref/design_calm.md`, rule 5). The lowest reading is named, as the test of the focus mark names its own.
+    /// accent is for what you can press (the calm rules of the design, rule 5). The lowest reading is named, as the test of the focus mark names its own.
     #[test]
     fn the_ring_of_the_keyboard_is_the_schemes_own_grey_and_reads_3_to_1_on_every_surface() {
         use crate::design::{Tone, fill};

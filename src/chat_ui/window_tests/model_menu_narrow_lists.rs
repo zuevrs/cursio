@@ -362,7 +362,7 @@ fn in_a_pane_from_300_to_690_no_list_covers_its_row_in_a_thread_with_a_turn_in_i
 
 // The pane of the app is less than its window by a rail at the left and a margin at the right, and the library keeps a list inside the WINDOW; a list that stands
 // over the menu's rows is kept inside the PANE, as the menu is (`inside`), and does not go over the rail (the window is 50 wider than the pane, as the scripts
-// that run on the mini have it), unless it is wider than the pane's room: then it is kept inside the window, over the rail, and not cut off at the window's edge.
+// that run on a Mac mini have it), unless it is wider than the pane's room: then it is kept inside the window, over the rail, and not cut off at the window's edge.
 #[gpui_kit::test]
 fn in_a_pane_that_is_narrower_than_its_window_the_list_over_the_menus_rows_stays_inside_the_pane(cx: &mut TestAppContext) {
     let (wrong, met) = table(cx, a_turn(), &[760.0], (24.0, 26.0));

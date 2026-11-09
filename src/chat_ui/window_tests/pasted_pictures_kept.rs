@@ -20,7 +20,7 @@ const TINY_PNG: [u8; 67] = [
     0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
 
-/// A picture that no other test, run or worker has: the tiny picture, with a tail that is this process's and this call's own (a decoder stops at the end
+/// A picture that no other test or run has: the tiny picture, with a tail that is this process's and this call's own (a decoder stops at the end
 /// of the picture), so that the file that is kept for it, which is named by what it is made of, is this test's alone.
 fn a_picture_of_its_own(tag: &str) -> Vec<u8> {
     let mut bytes = TINY_PNG.to_vec();

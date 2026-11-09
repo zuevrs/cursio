@@ -5,7 +5,7 @@
 //!
 //! These panes are real: the server opens a pseudo-terminal for each and types the line of the helper into its shell, the stand-ins are `sh -c ...`,
 //! and the loop that looks at the panes (`watch_panes`) runs, since it is what finds the shell idle at its prompt. The last test, which opens them,
-//! belongs in `.par/pty-tests.txt`, which a Mac that cannot open a pseudo-terminal in a test skips; the other two seat panes by hand and run everywhere.
+//! needs a real pseudo-terminal, which a Mac that cannot open one in a test skips; the other two seat panes by hand and run everywhere.
 //! Since `fix96` (p1) a shell that is only in front is not enough, it must be found IDLE (its echo off) to count as a program that ended, so that a
 //! shell that is slow to start is not taken for one: what `seated` stamps says so, and `slow_shell_tests` has the shells that are only in front.
 
@@ -16,7 +16,7 @@ use super::*;
 const QUITTERS_MANAGER: u32 = 4600;
 const SLEEPERS_MANAGER: u32 = 4601;
 
-/// How many looks `waited_for` takes, 50 ms apart: a count and not a stretch of the clock, so that a process that is not run for seconds (the mini
+/// How many looks `waited_for` takes, 50 ms apart: a count and not a stretch of the clock, so that a process that is not run for seconds (a Mac mini
 /// under its load) does not run it out before the thread that is waited for has had its turn. About 20 seconds when nothing is slow.
 const LOOKS: u32 = 400;
 

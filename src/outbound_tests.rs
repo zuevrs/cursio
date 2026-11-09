@@ -1,5 +1,5 @@
 //! The security audit of what Cursio starts, installs, keeps, copies and pushes (`fix103_security_outbound`): one file for each item
-//! of the pack, so that a later worker adds to a file of its own topic and no two of them meet on the same `mod` line.
+//! of the pack, so that a later change adds to a file of its own topic and no two of them meet on the same `mod` line.
 //!
 //! Every test here is headless (no window type is named), starts no real agent, no real `gh`, no real `ssh` and reaches no network: a
 //! program that a test starts is `git` in a temporary folder (with no config of the person's, `testkit::git::hermetic`) or a

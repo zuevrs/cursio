@@ -593,7 +593,7 @@ fn a_probe_that_could_not_be_told_says_so_to_a_person() {
 // ---- how long ------------------------------------------------------------------------------
 
 /// Not run with the others: how long a probe takes in a repository that `big_repo.py` made
-/// (`.par/ref/research10_branch_card/tools/`), with the time it is given and with a minute. `CURSIO_PROBE_REPO` is the folder, on the
+/// (a script of the study `research10_branch_card`), with the time it is given and with a minute. `CURSIO_PROBE_REPO` is the folder, on the
 /// branch, and `CURSIO_PROBE_BASE` the base (`main`). Run with `cargo test ... how_long_the_probe -- --ignored --nocapture`.
 #[test]
 #[ignore = "measures a repository that big_repo.py made: CURSIO_PROBE_REPO=DIR [CURSIO_PROBE_BASE=main]"]

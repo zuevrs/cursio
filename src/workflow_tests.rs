@@ -170,7 +170,7 @@ const HOSTED_LABELS: &[(&str, &str, &str)] = &[
 
 /// The one job that runs on a Windows machine and never on our Mac (build114): it reads its runner from CI_WINDOWS_RUNS_ON, so the
 /// variable that sends every other job to the Mac mini does not send it there, and it does not run the Mac's lock script (`wait_quiet.sh`
-/// is written for the mini's /private/tmp and its marker). It is dormant until that variable names a machine. A job added to this list is a
+/// is written for the Mac mini's /private/tmp and its marker). It is dormant until that variable names a machine. A job added to this list is a
 /// new fact for the owner to look at, not a quiet edit.
 const ON_A_WINDOWS_MACHINE: &[(&str, &str)] = &[(".github/workflows/windows.yml", "windows")];
 
@@ -332,7 +332,7 @@ fn every_job_that_checks_out_starts_with_the_quiet_guard_and_lets_go_at_the_end(
             assert_eq!(at, 0, "{path}: job `{}`: the checkout is the first step (the guard is a file of the repository)", job.id);
             if ON_A_WINDOWS_MACHINE.contains(&(path.as_str(), job.id.as_str())) {
                 // It never reaches our Mac (its runner is CI_WINDOWS_RUNS_ON, pinned above), so there is no quiet window to wait for and no lock to
-                // let go; the script that does both is the mini's and must not be among its steps.
+                // let go; the script that does both is the Mac mini's and must not be among its steps.
                 assert!(!steps.iter().flatten().any(|line| line.contains("wait_quiet")), "{path}: job `{}` runs on a Windows machine and cannot run the Mac's lock script", job.id);
                 continue;
             }
@@ -355,11 +355,11 @@ fn what_is_for_githubs_image_stays_off_our_own_runner() {
             for step in job.steps() {
                 if uses(&step, "dtolnay/rust-toolchain@") {
                     toolchains += 1;
-                    assert_eq!(field(&step, "if").as_deref(), Some("runner.environment == 'github-hosted'"), "{path}: job `{}`: the toolchain action reinstalls the compiler of the machine it runs on with the minimal profile, which took clippy out of the mini's own toolchain under its workers (2026-10-30 16:50); our own Mac keeps its toolchain", job.id);
+                    assert_eq!(field(&step, "if").as_deref(), Some("runner.environment == 'github-hosted'"), "{path}: job `{}`: the toolchain action reinstalls the compiler of the machine it runs on with the minimal profile, which took clippy out of the Mac mini's own toolchain under its other jobs (2026-10-30 16:50); our own Mac keeps its toolchain", job.id);
                 }
                 if uses(&step, "Swatinem/rust-cache@") {
                     caches += 1;
-                    assert_eq!(field(&step, "if").as_deref(), Some("runner.environment == 'github-hosted'"), "{path}: job `{}`: the cache action is for GitHub's runners (the mini has mbx's own cache)", job.id);
+                    assert_eq!(field(&step, "if").as_deref(), Some("runner.environment == 'github-hosted'"), "{path}: job `{}`: the cache action is for GitHub's runners (the Mac mini has mbx's own cache)", job.id);
                 }
                 if uses(&step, "EmbarkStudios/cargo-deny-action@") {
                     assert_eq!(field(&step, "if").as_deref(), Some("runner.environment == 'github-hosted'"), "{path}: job `{}`: that action is a container; it cannot run on a Mac", job.id);

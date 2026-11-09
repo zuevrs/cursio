@@ -3,7 +3,7 @@
 //! typed into the login shell of the pane and the engine starts the agent with the environment it has, `acp::cli::start_agent_in`, which
 //! clears nothing), so the name the person exported in `.zshrc` alone has to be in the agent's environment. The stand-in is a script that says
 //! what it sees: no agent runs. This opens a pty and starts a real zsh, as `shellint::tests::a_real_zsh_says_its_marks_and_reads_the_persons_files`
-//! does, so it is one of the pty tests (the list `.par/pty-tests.txt` takes its whole path:
+//! does, so it is one of the pty tests (it is skipped where a pty cannot be opened; its whole path:
 //! `shellint::pane_env_tests::a_program_typed_into_the_shell_of_a_pane_sees_what_the_persons_zshrc_zprofile_and_zshenv_export`).
 
 use super::*;

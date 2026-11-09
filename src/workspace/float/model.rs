@@ -1,6 +1,6 @@
 //! A float as plain arithmetic: where it sits in a tab, how big it is, which way it goes back into the split, and what it covers. The window's
 //! drawing (`frame.rs`) and its hands (`mod.rs`, `drag.rs`) only read these, so that `float_tests.rs` can pin each number against Tern 0.9.5's
-//! picture in picture (`.par/runs/research18_tern_tabs_panes/evidence/css_pip.txt`, `css_drag_drop.txt`): an inset of 12 points from the tab's
+//! picture in picture (the evidence of the study `research18_tern_tabs_panes`: `css_pip.txt`, `css_drag_drop.txt`): an inset of 12 points from the tab's
 //! edges, about 38 per cent of its width and 34 per cent of its height, never under 260 by 150 nor over half the tab, a slim head of 26.
 
 use crate::layout::{Axis, Direction, Node, PaneId, Place, Rect, Side};

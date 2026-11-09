@@ -112,7 +112,7 @@ fn note(text: &str, bad: bool) -> Event {
     Event::Note { text: text.into(), bad }
 }
 
-/// Every kind of note that a Thread has (the list is `notes_list.md` of the worker `fix3_thread_calm`), as the window is told it, with
+/// Every kind of note that a Thread has (the list is `notes_list.md` of the task `fix3_thread_calm`), as the window is told it, with
 /// the place where it is read and the words that it shows there.
 fn the_kinds_of_notes() -> Vec<(&'static str, Event, Place)> {
     // fix125: the note says it in plain words now (it said `native session fork` and `replaying the transcript`), as the engine says it.

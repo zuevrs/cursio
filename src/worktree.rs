@@ -2922,7 +2922,7 @@ mod tests {
     }
 
     /// The program and the flags that a stand-in setup is started with (fix161 t7, b498): `sh -c`, with the hang-up at its default first. A test that is
-    /// run under `nohup` (a worker, a gate that has to outlive its terminal) has the hang-up IGNORED, and a signal that is ignored stays so in every program
+    /// run under `nohup` (an automated job, a run that has to outlive its terminal) has the hang-up IGNORED, and a signal that is ignored stays so in every program
     /// that is started, so the stand-in's shell never heard the hang-up that `end_group` says first and was ended by the kill after `STOP_GRACE`: the call came
     /// back at the grace and not before, and the test that bounds it by the grace failed. A person's setup is started by a window that has no signal
     /// ignored, so the test is given what the window has. `perl` puts the default back and takes the place of itself with `sh` (the same process, so the same

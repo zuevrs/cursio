@@ -241,7 +241,7 @@ const S5: f32 = 24.0;
 /// of stretching the lines. A pane that is narrower has all of it.
 const COLUMN: f32 = 780.0;
 /// How big what is said is, and how far apart its lines are (a multiple of its size). These are the numbers of Cursor's glass window, which the
-/// owner chose over its classic ones on 2026-10-23 (`.par/ref/build14_thread_type/`, way B): the conversation's text is 15 points on a line of
+/// owner chose over its classic ones on 2026-10-23 (`build14_thread_type`, way B): the conversation's text is 15 points on a line of
 /// 24 (1.6). (The classic window's 14 on 22.4 stood here from r62, and the 13 on 1.5 before it.) Cursor sets its letters 0.24 points closer
 /// than GPUI can, so a line holds a few characters fewer here than in Cursor: that is not made up for. This is the Thread's alone: the prose,
 /// what the user said, a thought's words, the field and what the Thread shows while it loads, fails or is empty (`chat_states`, which reads

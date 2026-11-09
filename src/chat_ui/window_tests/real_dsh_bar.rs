@@ -1,6 +1,6 @@
 //! A Thread of dsh as the adapter of 2026-10-29 shapes it (fix130, g2): a `session/new` with the options `model` and `reasoning_effort`, NO `modes` and NO
-//! option of the category `mode` (dsh 0.1.5-rc.2 started as `dsh --profile acp`, which is `deepseek-harness-acp 0.0.1`; the owner's canary of that day, `.par/ref/
-//! real_checks_2026-10-29.md`). The card of dsh still names two modes, `agent` and `plan`, for the older package `@deepseek-ai/dsh-acp` and for a newer dsh, so this
+//! option of the category `mode` (dsh 0.1.5-rc.2 started as `dsh --profile acp`, which is `deepseek-harness-acp 0.0.1`; the owner's canary of that day). The
+//! card of dsh still names two modes, `agent` and `plan`, for the older package `@deepseek-ai/dsh-acp` and for a newer dsh, so this
 //! says what the Thread does TODAY with none: nothing is drawn for a mode, in the bar or in the first menu, and the older frame beside it is the proof that the
 //! test would see a mode if there were one. No agent runs: the settings are what `learn_settings` made of a `session/new` shaped as the fact (ids and names only;
 //! the models are `model-a` and `model-b`), and nothing is said to an agent.

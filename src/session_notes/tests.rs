@@ -74,11 +74,11 @@ fn a_session_on_a_computer_has_a_note_of_its_own_in_this_file() {
     let path = dir.join(FILE);
     edit(&path, None, "codex:one", Some("here"), 1).1.unwrap();
     edit(&path, Some("studio"), "codex:one", Some("on the studio"), 2).1.unwrap();
-    edit(&path, Some("mini"), "codex:one", Some("on the mini"), 3).1.unwrap();
+    edit(&path, Some("mini"), "codex:one", Some("on a server"), 3).1.unwrap();
     let notes = load(&path);
     assert_eq!(notes.get(None, "codex:one"), Some("here"));
     assert_eq!(notes.get(Some("studio"), "codex:one"), Some("on the studio"));
-    assert_eq!(notes.get(Some("mini"), "codex:one"), Some("on the mini"));
+    assert_eq!(notes.get(Some("mini"), "codex:one"), Some("on a server"));
     assert_eq!(notes.get(Some("other"), "codex:one"), None, "another computer with the same id shares nothing");
     // A computer with no name is no computer.
     assert_eq!(notes.get(Some("  "), "codex:one"), Some("here"));

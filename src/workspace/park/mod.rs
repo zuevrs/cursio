@@ -1,5 +1,5 @@
 //! Parking a pane: it leaves its tab and its program runs on. It stands as a card in a pile at the foot of the panes (`pile.rs`) and is
-//! dealt back by a key, by a click, or by dropping its card where it should stand (Tern 0.6 to 0.9: `.par/runs/research18_tern_tabs_panes/`).
+//! dealt back by a key, by a click, or by dropping its card where it should stand (Tern 0.6 to 0.9: the study `research18_tern_tabs_panes`).
 //!
 //! The pane stays in `Workspace::panes` (so the rail, the Board, ⌘J and the tools of a Manager find it by its number, as they find any pane)
 //! and on the server, which is told that it is parked (`Request::Park`) so that a second window skips it when it comes up. A parked pane

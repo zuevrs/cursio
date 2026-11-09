@@ -894,7 +894,7 @@ mod tests {
     }
 
     /// A shell on a pty of its own, and what the server would read of it: `master`. It is the one test that reads the settings of a real pty,
-    /// so it is in `.par/pty-tests.txt` (a Mac of macOS 26 does not start programs on a pty).
+    /// so it needs a real pseudo-terminal, which a Mac of macOS 26 does not give a test (it does not start programs on a pty).
     #[cfg(unix)]
     #[test]
     fn a_pty_whose_program_reads_a_line_with_the_echo_off_is_a_password_prompt_and_a_raw_or_an_echoing_one_is_not() {
@@ -930,7 +930,7 @@ mod tests {
         assert!(!seen_as_prompt, "a raw terminal with no echo is a screen program, not a password prompt");
         // The masters are closed BEFORE the shell is waited for: nothing here reads them, and a program that ends with unread output on
         // its terminal is not let go of (not reaped) until that output is read or the master is closed, so `wait` stood here for ever
-        // on the mini (macOS 15) while every assertion above had passed.
+        // on a Mac mini (macOS 15) while every assertion above had passed.
         let mut child = spawned.child;
         let _ = child.kill();
         drop(keyboard);

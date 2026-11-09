@@ -1,5 +1,5 @@
-//! The moves that tabs, panes and the pile of parked panes make, with the numbers that Tern 0.9.5 uses (`.par/runs/research18_tern_tabs_panes/
-//! evidence/`: `css_drag_drop.txt`, `css_park.txt`, `css_tabswipe.txt`, `small_things.tsv`), said once here: a call site names the move, and
+//! The moves that tabs, panes and the pile of parked panes make, with the numbers that Tern 0.9.5 uses (the evidence of the study `research18_tern_tabs_panes`:
+//! `css_drag_drop.txt`, `css_park.txt`, `css_tabswipe.txt`, `small_things.tsv`), said once here: a call site names the move, and
 //! `glide_tests.rs` pins each number against the study's table. Tern's `--out` is `cubic-bezier(0.16, 1, 0.3, 1)`, which is the frame's own
 //! `Curve::OUT_QUINT`; its `--ease` is `cubic-bezier(0.2, 0.7, 0.2, 1)`. Every move asks `widgets::moves()` before it runs: where motion is
 //! not wanted (reduced motion, a scripted run) the thing is at its end at once.

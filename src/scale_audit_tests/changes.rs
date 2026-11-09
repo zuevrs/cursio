@@ -72,7 +72,7 @@ pub(super) fn diff_parse() -> Grown {
 }
 
 #[test]
-#[ignore = "the sizes of a real folder; the orchestrator runs it alone on a quiet mini with CURSIO_FULL_OPT=1 (`.par/runs/night_scaling_not_quadratic/real_sizes.md`)"]
+#[ignore = "the sizes of a real folder; run it alone on a quiet machine with CURSIO_FULL_OPT=1 (the study `night_scaling_not_quadratic` says how)"]
 fn the_changes_rows_at_the_sizes_of_a_person() {
     once("changes/parse_status", 20_000, status_work);
     once("changes/diff_parse", 3_500, diff_work);

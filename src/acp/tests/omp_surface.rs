@@ -1,6 +1,6 @@
 //! The audit of omp 18.16.0's RPC surface, held against the bridge (`build153`, A5). The table is what a person reads when a new omp comes out: which of
 //! its commands the bridge speaks (`RpcCommand`), which it does not and why, and that omp's own list of host UI methods is all named. It was read from the
-//! text that omp's program carries (`strings`, nothing run; `.par/runs/research32_tern_omp_deep/omp_rpc_parity.md`), so a test here cannot say that a
+//! text that omp's program carries (`strings`, nothing run; the study `research32_tern_omp_deep`), so a test here cannot say that a
 //! command WORKS, only that the table and the code say the same thing: a variant that is added to `RpcCommand` or taken out of it without a row here fails
 //! `the_bridge_names_exactly_the_commands_it_was_audited_for`, and the header of `omp_rpc.rs` is held to the numbers of this table.
 

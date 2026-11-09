@@ -1,4 +1,4 @@
-//! Parking a pane (`park/`, `t3`): the numbers of the pile and the hand against Tern 0.9.5's (`.par/runs/research18_tern_tabs_panes/table.tsv`, rows
+//! Parking a pane (`park/`, `t3`): the numbers of the pile and the hand against Tern 0.9.5's (the table of the study `research18_tern_tabs_panes`, rows
 //! `park`), what a card says by how its pane stands, and what the wire and the saved layout say of a parked pane. The window's own part,
 //! with real keys and clicks, is `park_window_tests.rs`; the traps that Tern fell into on the way to 0.9.5 each have a test in one of the two,
 //! and the names say which.

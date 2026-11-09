@@ -1,5 +1,5 @@
 //! A Codex home that is made up, for tests: the files that Codex Desktop writes, in the shapes that were seen of them (the kinds of
-//! line and their order, the keys, the rough sizes: `.par/ref/codex/README.md` says what they are), with words that no person
+//! line and their order, the keys, the rough sizes), with words that no person
 //! wrote. Nothing here is, or was taken from, anyone's session.
 //!
 //! The home has eight sessions in `sessions/`, one put away in `archived_sessions/`, `session_index.jsonl`, and (where `sqlite3`

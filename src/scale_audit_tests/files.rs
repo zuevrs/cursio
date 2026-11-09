@@ -84,7 +84,7 @@ pub(super) fn tree_lines() -> Grown {
 }
 
 #[test]
-#[ignore = "the sizes of a real project; the orchestrator runs it alone on a quiet mini with CURSIO_FULL_OPT=1 (`.par/runs/night_scaling_not_quadratic/real_sizes.md`)"]
+#[ignore = "the sizes of a real project; run it alone on a quiet machine with CURSIO_FULL_OPT=1 (the study `night_scaling_not_quadratic` says how)"]
 fn the_files_rows_at_the_sizes_of_a_person() {
     once("files/watch_burst", 20_000, watch_work);
     once("files/tree_lines", 1_000, tree_work);

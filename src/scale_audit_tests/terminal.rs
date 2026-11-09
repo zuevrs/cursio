@@ -147,7 +147,7 @@ pub(super) fn resize_reflow() -> Grown {
 }
 
 #[test]
-#[ignore = "the sizes of a real terminal; the orchestrator runs it alone on a quiet mini with CURSIO_FULL_OPT=1 (`.par/runs/night_scaling_not_quadratic/real_sizes.md`)"]
+#[ignore = "the sizes of a real terminal; run it alone on a quiet machine with CURSIO_FULL_OPT=1 (the study `night_scaling_not_quadratic` says how)"]
 fn the_terminal_rows_at_the_sizes_of_a_person() {
     once("terminal/feed_output", 100 << 10, feed_work);
     once("terminal/feed_prompts", 16_000, prompts_work);

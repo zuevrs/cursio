@@ -1,5 +1,5 @@
 //! A session in which nothing was said is no session (fix130, g5): a file or a folder that an agent makes when a session begins, with its header and no turn
-//! after it, is no row of a list. The facts are the orchestrator's canary of 2026-10-29 (`.par/ref/real_checks_2026-10-29.md`): a run of omp leaves a session file
+//! after it, is no row of a list. The facts are those of the canary of 2026-10-29: a run of omp leaves a session file
 //! and a run of dsh leaves a session folder. omp's own list had it (with only an id, a folder and a time); dsh's own `session/list` had it in the canary's report
 //! of 02:03 (with only an id and a folder) and had no item in the raw handshake before it, so the list that the Sessions card shows is cut as well as the files.
 //! omp's file here is shaped as its real ones are (`live.rs` has the same lines): a `title` record with no title (`source: auto`), then the `session` header with

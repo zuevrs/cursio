@@ -1,7 +1,7 @@
 //! The design gallery: a designer's sheet of the parts of the frame in the states they have, so that one picture says whether the
 //! frame is calm. It is made of the primitives (`controls`, `widgets`) and of recipes, and of nothing else: a part that has no
 //! primitive yet (a tab, a row of the sidebar, an item of the rail, a row of a list, a card of the board) is a function here that
-//! takes tones, corners and spaces from `design` and writes no stroke and no alpha. The next worker copies a recipe from here.
+//! takes tones, corners and spaces from `design` and writes no stroke and no alpha. The next change that needs a recipe copies it from here.
 //!
 //! It is not part of the product. The palette lists "Design gallery" only while a script runs or `CURSIO_DESIGN` is set, and the
 //! harness step `gallery` opens it over the window.

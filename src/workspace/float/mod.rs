@@ -3,7 +3,7 @@
 //!
 //! A float is in no tree: `Node::remove` took its leaf out as the park does, so the tiled panes share the whole room, but the pane stays in
 //! `Workspace::panes` with its program, name and colour, and in the tab by what this module keeps. The floats of a tab are kept here, by the
-//! tab's id, and not as a field of `Tab`: about twenty `Tab { .. }` literals (most in other workers' tests) would each need the new field.
+//! tab's id, and not as a field of `Tab`: about twenty `Tab { .. }` literals (most in the tests of other changes) would each need the new field.
 //! Every place that asked a tab "which panes are yours" through `tab.root.leaves()` or `tab.root.contains(id)` now asks `Floats::panes` or
 //! `Floats::holds` when it means EVERY pane (the agents in the tab, the programs to end with it, where a pane is, what names the tab) and keeps
 //! the tree only where it means the tiled ones (geometry: the layout, the dividers, a split, the zoom, a drop beside a pane). The table of

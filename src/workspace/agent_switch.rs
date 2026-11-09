@@ -114,7 +114,7 @@ pub(super) fn same_agent(entry: &catalogue::Entry, who: &str) -> bool {
 
 /// Whether an agent of the catalogue is a row of the Thread's list of agents (`build162_agent_list_plain`, the owner's A610: "зачем все 22 агента еще если мы под
 /// них ничего не настраивали и не тестили"). ONE rule, said here: it is installed (`State::can_start`) AND Cursio has a card for it (`vendors::by_name`: its
-/// launch, its hooks, its sessions, what it can and cannot do, and for seven of the nine a real check in `.par/ref/real_checks_matrix.md`). A program that is
+/// launch, its hooks, its sessions, what it can and cannot do, and for seven of the nine a real check). A program that is
 /// installed and that no card knows is not a row, and neither is an agent that is not installed. The one exception is the person's own: an agent that stands in
 /// their config (`[[acp_agent]]`, `Entry::own`) was added by hand, so it is a row where its program is found. The agent a Thread is with is a row whatever this
 /// says (`agent_rows`).

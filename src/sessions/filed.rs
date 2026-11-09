@@ -3,7 +3,7 @@
 //! The lookups of a project (`earlier`, `live_in`) read the folders that are named after the project's, and the sessions whose own header says
 //! they were in it: that is what a list of a project is. A Thread asks another thing: it KNOWS the session by its id, and wants to know whether the
 //! agent wrote it. The folder it was begun in is not always where the agent filed it: omp does not work in the home folder, it moves itself to
-//! `/tmp` and files the session under `--private-tmp--` with `/tmp` in its header (`.par/ref/real_checks_2026-11-02.md`, C54), and an agent may say
+//! `/tmp` and files the session under `--private-tmp--` with `/tmp` in its header (the real check of 2026-11-02, C54), and an agent may say
 //! a folder by another spelling than the pane's. So when the folders of the project have no session of that id, every folder of the agent is
 //! looked into, by the NAMES of its files only: each agent puts the id in the name of the file, and only the one file that has it is opened.
 

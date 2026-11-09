@@ -2,7 +2,7 @@
 //! real sweep (2026-11-04, row 19) saw three `settings` events for ONE change of the model: the new value at once (the engine tells what was
 //! chosen before the agent answers), the OLD value when omp's answer to `session/set_config_option` came with the options as they were, and the new
 //! value again when omp said it a moment later in a `config_option_update`. A person saw the chip flick back and forth, and the harness of the real
-//! checks (`settled()` of `.par/tools/real_rows.py`) read it as an agent that takes a change and takes it back.
+//! checks (the `settled()` of their harness) read it as an agent that takes a change and takes it back.
 //!
 //! omp's card says that its answers hold the old value (`old_value_in_change_answer`), and the engine then holds the setting at what the person
 //! chose until the agent says it itself or `CHANGE_UPDATE_WITHIN` of the engine's own clock has gone (no test here sleeps: the clock is the

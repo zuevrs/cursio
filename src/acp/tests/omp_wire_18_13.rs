@@ -1,5 +1,5 @@
 //! The seven commands that omp 18.13.0 added to its RPC and the two frames of a side question, as `RpcCommand` and `RpcEvent` of omp's
-//! `pi-coding-agent/src/modes/rpc/rpc-types.ts` word them (copies of that file are in `.par/runs/research18_tern_omp_surfaces/evidence/`).
+//! `pi-coding-agent/src/modes/rpc/rpc-types.ts` word them (copies of that file were kept with the study `research18_tern_omp_surfaces`).
 //! Before them the bridge dropped a line of a window that named one of the commands, without a word, and did not read the frames.
 
 use super::*;

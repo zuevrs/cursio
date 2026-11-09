@@ -1,6 +1,6 @@
 //! Where the cards of the parked panes stand, in the pile and in the hand, how the pocket under the pile is laid and what colours a card: plain
-//! arithmetic of counts and sizes, so that `park_tests.rs` can pin each number against Tern 0.9.5's (`.par/runs/research18_tern_tabs_panes/
-//! table.tsv`, rows `park`). The window's drawing (`pile.rs`, `hand.rs`) only reads them.
+//! arithmetic of counts and sizes, so that `park_tests.rs` can pin each number against Tern 0.9.5's (the table of the study `research18_tern_tabs_panes`,
+//! rows `park`). The window's drawing (`pile.rs`, `hand.rs`) only reads them.
 
 use crate::layout::Rect;
 use crate::mark::Status;

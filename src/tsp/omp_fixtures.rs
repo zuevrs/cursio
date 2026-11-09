@@ -1,7 +1,7 @@
 //! What omp 18.13.0 describes, written from its source and not recorded from a run (omp is never run here): the shapes that the
 //! tests of the host feed it. The Ask dialog is `pi-tui/src/overlays/ask-dialog.ts` `describe()`, the events are
-//! `pi-wire/src/tsp.ts` and the hello is `pi-tui/src/native/encode.ts` (their copies are in
-//! `.par/runs/research18_tern_omp_surfaces/evidence/omp-18.13.0/`).
+//! `pi-wire/src/tsp.ts` and the hello is `pi-tui/src/native/encode.ts` (copies of omp 18.13.0's are kept
+//! with the study `research18_tern_omp_surfaces`).
 
 use super::*;
 

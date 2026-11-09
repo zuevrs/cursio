@@ -8,7 +8,7 @@
 //!
 //! The screens are what the agents draw, as far as their SHAPE goes (the question, the folder, the offers): they are stand-ins written from the
 //! shape, never copied from a real run, and no real agent was started. Whether `claude`, `codex` and `cursor-agent` ask at all in a fresh Worktree,
-//! and in which words, is a check that the orchestrator owes (`.par/ref/real_checks_owed.md`).
+//! and in which words, is a real check that is still owed.
 
 use crate::server::{HeldInput, InputDecision, Server};
 use std::sync::Arc;

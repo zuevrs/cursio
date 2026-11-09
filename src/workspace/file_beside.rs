@@ -9,8 +9,8 @@
 //!
 //! The rule is two least widths and the gap between: the Thread keeps `THREAD_LEAST` (its words wrap in a column that reads, and the
 //! foot of its field keeps the model, the thinking level and Send in one row), the file keeps `FILE_LEAST` (the head with its one
-//! button, four digits of numbers, and a line of code that is worth reading). The pictures that set the numbers are in
-//! `.par/ref/build9_file_beside/`. With the Files panel open at the right, a window of 990 points has 714 of panes, which is not
+//! button, four digits of numbers, and a line of code that is worth reading). The pictures that set the numbers were drawn for
+//! `build9_file_beside`. With the Files panel open at the right, a window of 990 points has 714 of panes, which is not
 //! enough: the panel is what makes it narrow, so shutting it (`toggle_files`) leaves a file that would then be beside, and puts away
 //! one that would not, as it always did.
 //!

@@ -587,7 +587,7 @@ fn a_long_graph_says_how_many_commits_are_after_its_rows_and_a_capped_one_says_o
 
 // ---- how long ------------------------------------------------------------------------------
 
-/// Not run with the others: how long the graph takes in a repository that `big_repo.py` made (`.par/ref/research10_branch_card/tools/`).
+/// Not run with the others: how long the graph takes in a repository that `big_repo.py` made (a script of the study `research10_branch_card`).
 /// `CURSIO_PROBE_REPO` is the folder, on the branch, and `CURSIO_PROBE_BASE` the base (`main`). Run with
 /// `cargo test ... how_long_the_graph -- --ignored --nocapture`.
 #[test]

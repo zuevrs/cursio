@@ -90,7 +90,7 @@ fn the_groups_hold_the_tabs_that_a_search_through_the_groups_for_each_tab_put_in
 }
 
 #[test]
-#[ignore = "the sizes of a real window; the orchestrator runs it alone on a quiet mini with CURSIO_FULL_OPT=1 (`.par/runs/night_scaling_not_quadratic/real_sizes.md`)"]
+#[ignore = "the sizes of a real window; run it alone on a quiet machine with CURSIO_FULL_OPT=1 (the study `night_scaling_not_quadratic` says how)"]
 fn the_rail_rows_at_the_sizes_of_a_person() {
     once("rail/sidebar_sections", 300, sections_work);
 }

@@ -1,5 +1,5 @@
 //! The creature's cells, which `engine` and the painter read and nothing else does. Made once, offline, by `make_tables.py` of the study
-//! `design12_mascot_empty_thread` (`.par/ref/design12_mascot_empty_thread/tools/`; the script is not part of the product) from the owner's two
+//! `design12_mascot_empty_thread` (the script is not part of the product) from the owner's two
 //! pictures of the icon's creature, `icon/art/mascot_light.png` (black) and `mascot_dark.png` (white). The data below is that output with each
 //! row on a line of its own, so that the creature can be seen in the source; the cells and the places of the eyes are as it made them, and only the
 //! three numbers of an eye (`eye_len`, `eye_wid`, `lean`) of each look were set by hand afterwards (`build173_mascot_matte_everywhere`): to the matte

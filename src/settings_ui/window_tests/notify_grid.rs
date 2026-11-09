@@ -24,7 +24,7 @@ fn press_cell(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
 #[gpui_kit::test]
 fn the_grid_is_four_rows_of_four_cells_in_the_order_of_the_states_and_the_ways_inside_the_card_at_every_width(cx: &mut TestAppContext) {
     // The settings stand over the window with 10 points on each side: 680 is a window of 700 points, 390 one of 410, and 330 the narrowest, of 350
-    // (what is narrower is not promised: `AGENTS.md` leaves the faults of 200 to 400 points).
+    // (what is narrower is not promised: the faults of 200 to 400 points are left alone).
     for width in [680.0, 390.0, 330.0] {
         let (_guard, handle, _view) = settings_window(cx, Page::Notifications, &Config::default());
         let boxes = narrow(cx, handle, width, 1400.0);

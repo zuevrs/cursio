@@ -1,7 +1,7 @@
 //! `waitctl NAME [MS]`: a step that waits until a control has been DRAWN, and not until a clock says that it should have been (fix115, p2).
 //!
 //! A scene that opens a Thread and presses its model chip used to say `wait 2200` and then `ctl chat-setting-model`. 2.2 s is how long a quiet
-//! mini takes to start the stand-in agent and draw the chip; beside a worker's build it takes longer, the press found no control or a Thread with
+//! mini takes to start the stand-in agent and draw the chip; beside another build it takes longer, the press found no control or a Thread with
 //! no menu was drawn, and fourteen pictures of one run differed for nothing (r115). This step looks at the registry of the controls that a
 //! frame drew (`probe`), draws a frame between the looks, and goes on in the look that finds the box, so a quiet mini loses no time and a busy
 //! one loses no picture. When the time is out it says so on stderr in a line that holds `gave up` (what `lanes` and `golden` count), adds a

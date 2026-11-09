@@ -92,13 +92,13 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0x2144D0, glow: 0x5B7CF8 },
     },
     // `unknown`: it stops for an approval (its `waiting` event) and its `agent` mode is worded "Default coding agent" and no more
-    // (its own `--help`, read on 2026-10-28 for fix120 d2, `.par/ref/agent_help/dsh.help.txt`, names no flag of power: `--profile` and `--patch`
+    // (its own `--help`, read on 2026-10-28 for fix120 d2, names no flag of power: `--profile` and `--patch`
     // choose WHAT is booted, and the app's own flags are in `dsh --profile <name> --help`, which was not read)
     // (`chat_options.rs` fixture `dsh`); our code names no start word of dsh that changes what it may do without asking. No floor and no word,
     // as `NO_POWER` says; the one thing it knows (build76) is its read-only `plan` mode, so a dsh Manager that the person put in plan mode is `Safe`
     // and refuses a wider helper, and in any other mode it is `unknown` as before.
     // The two rows of `mode_power` are for a dsh that SENDS modes, and the one that was read on 2026-10-29 (dsh 0.1.5-rc.2 started as
-    // `dsh --profile acp`, which is `deepseek-harness-acp 0.0.1`; `.par/ref/real_checks_2026-10-29.md`) sends none: its `session/new` has the options
+    // `dsh --profile acp`, which is `deepseek-harness-acp 0.0.1`) sends none: its `session/new` has the options
     // `model` and `reasoning_effort`, no `modes` and no option of the category `mode`. So with that profile (fix130, g2) nothing reaches them: a Thread of
     // dsh has no Mode chip and no Mode row (`chat_options::footer` has no mode to give), the server never hears a mode (`PaneInner::hear_mode`), so a dsh
     // Manager is read by its start words, which are `unknown`, and is never refused; and the `side` below is not reached either, because it stops one step
@@ -172,11 +172,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     client_terminal: false,
     outer_session_env: &[],
     draft_frame: None,
-    // Named by dsh's own `--help` (`-V, --version`; `.par/ref/agent_help/dsh.help.txt`). It has no feed, so no row asks for it yet.
+    // Named by dsh's own `--help` (`-V, --version`). It has no feed, so no row asks for it yet.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // Its own `--help` (`.par/ref/agent_help/dsh.help.txt`) names no flag for the model or how much it thinks (its screen is a profile): nothing is put on its line.
+    // Its own `--help` names no flag for the model or how much it thinks (its screen is a profile): nothing is put on its line.
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
     // The plan's table (section 4) did not check dsh on Windows: nothing is written.
@@ -323,7 +323,7 @@ impl VendorAcpQuirks for DshQuirks {
         crate::acp::dsh_history::load(session, cwd).map(|h| h.updates)
     }
 
-    /// Seen in row 20 of the first real sweep (2026-11-04): a command that dsh was running went on for 15 s after the Stop. Its `--help` (`.par/ref/agent_help/dsh.help.txt`)
+    /// Seen in row 20 of the first real sweep (2026-11-04): a command that dsh was running went on for 15 s after the Stop. Its `--help`
     /// says nothing of how to end a command, so this card has no note about where to end it (`stop_leaves_commands_note`): the line of the Stop says that
     /// the command may still be running, and a second line would say the same.
     fn stop_leaves_commands(&self) -> bool {

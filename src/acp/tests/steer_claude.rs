@@ -5,7 +5,7 @@
 //! is moved to the background and goes on, and the turn's one `session/prompt` is answered once, later. With no turn at work it answers
 //! `promptRequired` when the request carries `_meta.steering.idleBehavior: promptRequired`, and WITHOUT that opt-in it begins a turn of its own
 //! that nobody can follow (`startedNewTurn`). `Adapter` below is as strict as that code (`acp-agent.js` lines 240-300 and 2618-2720 of the copy
-//! kept under `.par/ref/fix137_material/adapters/`), so a request that the real one would refuse is refused here too, and the `RECORDED_*` lines
+//! that was read for `fix137`), so a request that the real one would refuse is refused here too, and the `RECORDED_*` lines
 //! are the ones of the session that was recorded with the real adapter (`claude-0.99.0-steer.jsonl`, lines 31, 32, 172 and 173).
 
 use super::*;

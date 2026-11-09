@@ -1,4 +1,4 @@
-//! b727: Codex's own question never reaches the Thread. In the raw wire of 2026-11-03 (C63, `.par/ref/wire_codex_ask_2026-11-03.jsonl`, the updates of it
+//! b727: Codex's own question never reaches the Thread. In the raw wire of 2026-11-03 (C63, the updates of it
 //! are copied here word for word) the adapter `@agentclientprotocol/codex-acp@2.3.0` sends NO ask, NO elicitation and NO call for the question that the
 //! model asks the person with its `request_user_input` tool: only thoughts titled `Waiting for your response` and the like, over and over, and a count of
 //! tokens; the prompt does not end. Nothing in the engine is wrong, and the Thread has to say what is true: that the agent may be waiting for an answer,

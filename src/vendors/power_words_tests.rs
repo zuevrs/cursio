@@ -1,4 +1,4 @@
-//! The start words that the cards name since b191 (`power.rs`): what each agent's own `--help` says, as the orchestrator read it on 2026-10-25
+//! The start words that the cards name since b191 (`power.rs`): what each agent's own `--help` says, as it was read on 2026-10-25
 //! (`claude`, `codex`, `cursor-agent`, `opencode`, `omp`) and as the public page of Gemini CLI says it. For each word a start line that has it
 //! and the same flag with a value that does not raise; a plain start of every agent asks for nothing; a flag of one agent is no flag of another.
 //! Pure, like `power_tests.rs` (which holds the pins of the table as a whole and the way a line is read).

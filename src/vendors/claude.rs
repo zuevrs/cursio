@@ -34,7 +34,7 @@ const LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 use super::effort_look::{CREATURE, EffortLook, Handle, Hue, Show};
 /// What Claude Code keeps of the seven kinds of the Customize view and where (`customize.rs`). The places are the ones its own documents name
-/// (`.par/ref/study_rex_video/src/agents/claude_*.md`) and its `--help` (`--agents`, `--plugin-dir`); `plugins/installed_plugins.json` is what
+/// (copied for the study of Rex's video) and its `--help` (`--agents`, `--plugin-dir`); `plugins/installed_plugins.json` is what
 /// its own installer writes on this Mac. A project's AGENTS.md is not listed: it is read only where there is no CLAUDE.md (the agent sheet says so).
 const CUSTOMIZE: super::customize::Customize = {
     use super::customize::{Base, Cell, Customize, HOOKS_NESTED, MD, Place, Shape, Spot};
@@ -180,11 +180,11 @@ pub const SPEC: VendorSpec = VendorSpec {
         "CLAUDE_AGENT_SDK_VERSION",
     ],
     draft_frame: Some(&DRAFT_FRAME),
-    // Named by Claude Code's own `--help` (`-v, --version`; `.par/ref/agent_help/claude.help.txt`).
+    // Named by Claude Code's own `--help` (`-v, --version`).
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
-    // Its own `--help` (`.par/ref/agent_help/claude.help.txt`): `--model <model>` (line 134) and `--effort <level>`, "(low, medium, high, xhigh, max)" (lines 84-85).
+    // Its own `--help`: `--model <model>` (line 134) and `--effort <level>`, "(low, medium, high, xhigh, max)" (lines 84-85).
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
         effort: Some(super::terminal_picks::EffortFlag { flag: "--effort", key: None, levels: LEVELS }),
@@ -194,7 +194,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `.claude/settings.local.json` (a local file wins over the folder's, and both over the person's); `auto` and `unset` say no level. Its key is the one that was seen in the owner's own
     // `~/.claude/settings.json` (`cfg_keys`, the value never read out) and forced `max` over his Thread's pick (A635, A636). Cursio stays out of that level (`fix294_claude_forced_level_respected`,
     // A675, the owner's third time): the card has NO way to beat it, neither the flag layer's `env` through the adapter's `_meta` nor `--settings` on the screen's line, which build196 had and which
-    // overruled the person's own file (`.par/ref/claude_effort/others.md`: nobody else does it). The Thread says the level in force, and the screen's line carries none (`TerminalPicks::words_in`).
+    // overruled the person's own file (the study `claude_effort`: nobody else does it). The Thread says the level in force, and the screen's line carries none (`TerminalPicks::words_in`).
     forced_effort: Some(super::forced_effort::ForcedEffort {
         key: "CLAUDE_CODE_EFFORT_LEVEL",
         levels: LEVELS,
@@ -248,12 +248,12 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
 /// What the words of a Claude Code start line mean for its power (`power`). In its default mode Claude asks before it changes anything
 /// (`chat_options.rs` fixture `claude_code`: "prompts for dangerous operations"; the sheet below calls the default `Ask`), so it is at least
 /// `Safe`. The words are the one our own code names (`--dangerously-skip-permissions`) and, since b191, what `claude --help` says of
-/// `--permission-mode` (the choices acceptEdits, auto, bypassPermissions, manual, dontAsk and plan) and of the flags next to it, as the
-/// orchestrator read it on 2026-10-25. A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`, so that nobody
+/// `--permission-mode` (the choices acceptEdits, auto, bypassPermissions, manual, dontAsk and plan) and of the flags next to it, as it
+/// was read on 2026-10-25. A row at `Safe` is a flag that is NAMED and raises nothing, with its reason in `why`, so that nobody
 /// adds it by habit: `--allowedTools` is the one that looks wide and is not read as wide, because the help does not say. `auto` was the second
 /// until fix130 (g1, 2026-10-29): the adapter now offers it in a Thread and words it, and the sources say that its classifier can refuse, so it is
 /// `Edits` (the row `auto` of `mode_power` below), by the start word and by the JSON of `--settings` alike.
-/// Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/claude.help.txt`): nothing else raises by its own words; `--allowed-tools` is the
+/// Read again on 2026-10-28 (fix120, d2): nothing else raises by its own words; `--allowed-tools` is the
 /// second spelling of `--allowedTools`, and `--add-dir` is named. `--settings` (a file or a JSON string "to load additional settings from") can
 /// carry a permission mode: `permissions.defaultMode` is the key of Claude Code's own settings that holds the mode it starts in (the sheet below).
 /// Since fix127 (r5) a JSON word that sets that key to a value that raises is read as the `--permission-mode` of the same value is (`power::says`);
@@ -375,7 +375,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             id: "auto",
             name: "auto",
             level: super::power::Level::Edits,
-            why: "the adapter 0.99.0 words it \"Claude handles permission decisions\" (the canary's frame of 2026-10-29, `.par/ref/wires_raw_2026-10-29/`; the fixture `claude` of `src/vendors/fixtures/` keeps its id and name only): a classifier decides each call, so the person is asked for nothing that it lets through, and it CAN refuse (`claude --help` lists `auto-mode`, \"Inspect or reset auto mode classifier configuration\", `.par/ref/agent_help/claude.help.txt` line 273, and Claude Code's hooks page has `PermissionDenied`, \"When auto mode denies a tool call\", `.par/ref/study_rex_video/src/agents/claude_hooks.md` line 45): not `Full`, which is `bypassPermissions` that refuses nothing, and not `Safe`, which would hold a helper under what the mode allows; `Edits` as `acceptEdits` is, and `--permission-mode auto` above says the same (fix130, g1)",
+            why: "the adapter 0.99.0 words it \"Claude handles permission decisions\" (the canary's frame of 2026-10-29; the fixture `claude` of `src/vendors/fixtures/` keeps its id and name only): a classifier decides each call, so the person is asked for nothing that it lets through, and it CAN refuse (`claude --help` lists `auto-mode`, \"Inspect or reset auto mode classifier configuration\", line 273 of that help, and Claude Code's hooks page has `PermissionDenied`, \"When auto mode denies a tool call\", line 45 of that page): not `Full`, which is `bypassPermissions` that refuses nothing, and not `Safe`, which would hold a helper under what the mode allows; `Edits` as `acceptEdits` is, and `--permission-mode auto` above says the same (fix130, g1)",
         },
         // Kept for an older adapter, on purpose (fix130, g1): claude-agent-acp 0.99.0 (read on 2026-10-29) offers `auto` where the adapters of
         // `chat_options.rs` fixture `claude_code` offered `dontAsk`, and Claude Code itself still has the mode (its hooks page lists it). One adapter's
@@ -396,7 +396,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 };
 
 /// What the settings sheet says of Claude Code (`agent_sheet`). `model` and `env` were seen on a real `~/.claude/settings.json`;
-/// `permissions.defaultMode` and `alwaysThinkingEnabled` are Claude Code's documented settings (`.par/ref/study_rex_video/src/agents/`).
+/// `permissions.defaultMode` and `alwaysThinkingEnabled` are Claude Code's documented settings (copied for the study of Rex's video).
 /// `AGENTS.md` is read only where no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the folder or above it (its memory page).
 const SHEET: SettingsSheet = SettingsSheet {
     door: "Claude Code settings",
@@ -443,7 +443,7 @@ const SHEET: SettingsSheet = SettingsSheet {
 /// How the result of a command begins when Claude Code moved it to the background so that a message could reach the agent (Send now, `fix137`
 /// i1): `Command was moved to the background (ID: b5x7dnp52) so that a message that arrived while it was running can reach you; it was not
 /// interrupted. ...`, in the row of the command, which ends `completed` with those words (recorded with the real adapter 0.99.0, C49 and C52 of
-/// `.par/ref/real_checks_2026-10-29.md`). The part before the number of the task is all that is kept: the rest of the sentence is the adapter's to change.
+/// the real checks of 2026-10-29). The part before the number of the task is all that is kept: the rest of the sentence is the adapter's to change.
 const MOVED_TO_THE_BACKGROUND: &str = "Command was moved to the background (ID: ";
 
 /// Whether this result of a command is the adapter's words for a command that it moved to the background: the result BEGINS with them, as the
@@ -482,7 +482,7 @@ impl VendorAcpQuirks for ClaudeQuirks {
     /// The words are the adapter's own, read from the command's result in the turn, never a guess: the Thread says nothing for a command that was
     /// never moved. It does not say whether the command still runs (the adapter tells the model when it ends, and the Thread is not told), so the
     /// line says what the Stop did not do. It offers the two ways that Codex's line does; that closing the Thread ends a background task of
-    /// Claude Code was NOT tried with the real adapter (only the orchestrator starts a real agent), and asking the agent to end it was (C49:
+    /// Claude Code was NOT tried with the real adapter (a real agent is started only by a person's own check), and asking the agent to end it was (C49:
     /// the model's own `TaskStop`). The first sentence is what a narrow pane shows of a note and the rest is behind `Details` (`chat_ui/notes.rs`):
     /// it was `The command it moved to the background goes on.`, 47 letters, which a pane of 410 points cut at `The command it moved to the
     /// background…` with the words that matter behind the button (b474, `stop_note_narrow.rs`), so it says only that the command goes on, in

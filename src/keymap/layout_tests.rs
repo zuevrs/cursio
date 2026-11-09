@@ -2,7 +2,7 @@
 //! Colemak, Greek, Hebrew) and against the chords of the window's keymap as they were when the audit was made (`old_keys.txt`, one binding a line:
 //! chord, action, context, as `bind_keys` registered them before the table of k2).
 //!
-//! `audit_golden.txt` is the audit's answer written by a SECOND program (a Python port of GPUI's rule, `.par/runs/build83_keys_layer/layouts/golden.py`,
+//! `audit_golden.txt` is the audit's answer written by a SECOND program (a Python port of GPUI's rule, kept with the study `build83_keys_layer`,
 //! which reads the same layouts the fixtures were made from): every chord that is not fired as it is written, on each layout, and what fires it. The
 //! Rust model has to say the same, line for line, so two programs written apart agree on what a French or a German keyboard needs.
 

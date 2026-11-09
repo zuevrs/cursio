@@ -1,7 +1,7 @@
 //! The raw streams of the real agents, replayed through the app's own emulator (`fix203_real_screens` t8, part b).
 //!
 //! `real_screens/` holds, for each agent, every byte it wrote in a session (`.raw`), the screen as text at each state (`.txt`) and where the cursor stood
-//! (`_index.json`). The text and the index were taken by the orchestrator's capture tool, which is not the app. This replays each stream, up to the
+//! (`_index.json`). The text and the index were taken by a capture tool of the test harness, which is not the app. This replays each stream, up to the
 //! `raw_bytes` that the index gives for a state, through a bare `alacritty_terminal::Term` set up as the app sets it (`osc::emulator`), reads the screen
 //! as the window reads it (`snapshot::live_screen`, the one function behind `Terminal::screen_and_cursor_at_rest`), and compares the text and the cursor
 //! with the file and the index. Where they agree, what the table says a reader of the box finds is what the app would hold, not what another emulator

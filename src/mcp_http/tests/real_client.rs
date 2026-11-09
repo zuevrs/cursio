@@ -1,4 +1,4 @@
-//! What a REAL client does at the door, as it was seen (build90, the orchestrator's check of dsh, `dsh-mcp-client 0.0.1`, which is the MCP
+//! What a REAL client does at the door, as it was seen (build90, a real check of dsh, `dsh-mcp-client 0.0.1`, which is the MCP
 //! TypeScript SDK's streamable-HTTP client): the headers it sends, the order of its requests, and the one answer of the door that it goes on
 //! after. No real agent is run here: this is its traffic, written down.
 //!

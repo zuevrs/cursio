@@ -4,7 +4,7 @@
 //!
 //! The halo of a shadow is READ here and not guessed: `fs_shadow` of `gpui-pre-wgpu`'s `shaders.wgsl` is written out below step for step (four samples of the gaussian
 //! down the box, the `erf` of GPUI along it), and the alpha of the dark `SHADOW_POP` is the one that leaves the pane 25 (give or take 5) per cent darker at the box's
-//! edge and under 10 within 6 points below and 3 at the side. `.par/runs/build166_surfaces_halo_menus/tools/halo.py model` is the same arithmetic in Python.
+//! edge and under 10 within 6 points below and 3 at the side. A small Python model in the study `build166_surfaces_halo_menus` is the same arithmetic.
 
 use super::*;
 use gpui_kit::{AbsoluteLength, StyleRefinement};

@@ -1,7 +1,7 @@
 //! The doors of the lenses over a command block's output (`terminal.lens_json`, `lens_stacktrace`, `lens_long`) in a window of GPUI's test platform:
 //! a block that printed JSON or a stack trace offers its lens while the lens's switch is on and none while it is off, a lens that is at work on a block
 //! keeps the line that undoes it whatever the switch says, and the door of a long output follows its fold. The More list that these lines are in is
-//! a script of the mini; what each line does is pinned in `cmdblocks`.
+//! a script that runs on a Mac mini; what each line does is pinned in `cmdblocks`.
 
 use super::*;
 use crate::blocks::OutputLens;

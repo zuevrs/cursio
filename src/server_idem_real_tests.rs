@@ -2,7 +2,7 @@
 //! entry into the table by hand, since a start that opens a pseudo-terminal is not run by the unit tests of every Mac, and so nothing looked at the
 //! one place where `Server::launch` writes the key: after the start, with the pane that it made and the line that it typed. Here the stand-in is
 //! `sh -c 'sleep 30'`, started under a Manager as `cursio agent start --idem` starts a helper, and the key is read back, used again, and used once
-//! more after the pane was closed. These panes are real, so the test belongs in `.par/pty-tests.txt`, which a Mac that cannot open a pseudo-terminal in a
+//! more after the pane was closed. These panes are real, so the test needs a real pseudo-terminal, which a Mac that cannot open one in a
 //! test skips.
 
 use super::*;

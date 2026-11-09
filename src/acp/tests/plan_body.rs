@@ -1,6 +1,6 @@
 //! b723 (the engine's part): the plan that a call to leave planning brings reaches a window WHOLE and as the agent wrote it, whoever the agent is.
 //! Claude Code's adapter gives it as the text of the call and as `rawInput.plan`; Codex gives it only as `rawInput.plan` (the call has no content) and
-//! says the same words as a message just before (the real wire of 2026-11-03, `.par/ref/wire_codex_plan_2026-11-03.jsonl`, line 3, is copied here word
+//! says the same words as a message just before (line 3 of the real wire of 2026-11-03 is copied here word
 //! for word). The lines that the printed screen is made of (`details`, which drop the blank lines) stay as they were. No real agent runs here.
 
 use super::*;

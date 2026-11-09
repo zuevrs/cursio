@@ -582,7 +582,7 @@ pub fn lock_window() -> WindowGuard {
 mod tests {
     use super::*;
 
-    /// The words of the file the gate reads (`.par/tools/gateshard.py`, `read_locks`): the name of the test, a tab, the seconds with three decimals, one line for each hold; a
+    /// The words of the file that the tool which deals the tests into shards reads (`read_locks`): the name of the test, a tab, the seconds with three decimals, one line for each hold; a
     /// thread with no name adds nothing; a folder that is not there adds nothing and is no fault.
     #[test]
     fn a_hold_of_the_window_lock_is_a_line_of_the_name_of_the_test_and_its_seconds() {

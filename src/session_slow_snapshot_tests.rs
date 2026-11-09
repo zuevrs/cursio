@@ -106,7 +106,7 @@ fn slow_picture_once() -> Result<(), String> {
 fn a_snapshot_that_is_slow_to_come_is_waited_for_and_the_line_is_not_cut() {
     // What this pins is certain, not a matter of luck: before b469 a line that was bringing the picture was cut EVERY time and the picture was sent
     // again from its first byte, for ever (5 connections in 10 s). What a loaded machine adds is a pause of the thread that counts the bytes, or of
-    // the server's, that is longer than the heartbeat's 0.3 s: run 41088504840 of CI on our own runner (nice 10, beside six workers) failed this one
+    // the server's, that is longer than the heartbeat's 0.3 s: run 41088504840 of CI on our own runner (nice 10, beside six other jobs) failed this one
     // test of 13,177 once, with that very message. So a try that is cut is made again, up to three times, each with a server of its own, and the test
     // fails only when every try is cut, as the fault would cut it. What the tries were not enough for, on a runner whose timers wake late (a Mac's background
     // thread: 150 ms after the 10 ms it asked), is a heartbeat of 0.3 s as wide as its own pauses over a line that brought a sixteenth of its speed: both are the
@@ -165,7 +165,7 @@ fn the_first_screen_of_a_far_pane_is_told_by_its_sink_and_how_long_the_wait_for_
     // `Terminal::loading_from` says `Loading from NAME` after `LOADING_AFTER` of a pane that is blank, and takes the line away with the first screen (`t5`
     // of `build97_p3_threads_browser_computers`). What it needs is this: the sink knows the moment the picture is whole, and not before. The wait is
     // measured as the person has it, from the window's ask to the picture: over this line (4,000 bytes a second, ten thousand bytes of picture) 3.3 s
-    // on the mini (2026-10-31, the printed `t5 measured`), eight times what a pane waits before it says so, and over a fast line a few milliseconds,
+    // on a Mac mini (2026-10-31, the printed `t5 measured`), eight times what a pane waits before it says so, and over a fast line a few milliseconds,
     // which the pane never says anything for. The pace is the slack's (`pace`) and the line's speed is its own on the clock (`slow_piece`): what is measured is the
     // wait for the picture, and a loaded machine that wakes its threads late is neither a cut line nor a slow one (b983).
     let (far, _inputs) = far_with_a_picture(Filter::Slow(4_000));

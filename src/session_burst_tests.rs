@@ -1,6 +1,6 @@
 //! What a window is asked while a program prints a great deal (r3 of `build82_terminal_feel`): the output of a burst wakes the window ONCE until
 //! it has looked, so thousands of chunks are one frame's work and not thousands, and nothing that is printed is lost or put out of order.
-//! The measure of a whole window under 50 MB (frames and keys) is a script (`heavy_output_gui.sh`, on the mini: it counts time).
+//! The measure of a whole window under 50 MB (frames and keys) is a script (`heavy_output_gui.sh`, on a Mac mini: it counts time).
 
 use super::*;
 use alacritty_terminal::index::{Column, Line};

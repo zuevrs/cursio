@@ -759,7 +759,7 @@ mod tests {
     #[cfg(unix)]
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// A ~30-setting hand-cut fixture from `.par/ref/omp_config/list_clean.*` covering all ten
+    /// A ~30-setting hand-cut fixture from omp's own settings list, covering all ten
     /// visible tabs, every `Kind` (`Bool`, `Number`, `Choice`, `Text`, `List`, `Record`), a
     /// 3-choice enum (`unicode|nerd|ascii`), a redacted credential (`images.urls.credentials`),
     /// an `internal` setting (`compaction.enabled`), and one malformed line.

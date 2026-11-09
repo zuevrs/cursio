@@ -1,4 +1,4 @@
-//! The quiet `+N` of a tab that holds more agents than its stack has cards (b992; `.par/ref/pack_window_leftovers_g/stack_notes.md`: the strip says `+2` at five agents, the
+//! The quiet `+N` of a tab that holds more agents than its stack has cards (b992: the strip says `+2` at five agents, the
 //! vertical list and the overview said nothing). The list says it at the end of the row's title line and the overview card at its foot, after the stack, in the muted ink of the
 //! strip's; a tab of three or fewer says nothing new. A window of GPUI's test platform with stand-in panes whose agents are set as the server tells them, in the raised-tile
 //! look (`widgets::set_agent_icons`: a test starts with the plain one).

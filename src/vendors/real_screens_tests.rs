@@ -1,6 +1,6 @@
 //! The screens that the agents REALLY draw, as one table (`fix203_real_screens` t1, backlog b891 and b892).
 //!
-//! The orchestrator started each agent for real on 2026-11-05 (checks C102, C103 and C104 of `.par/ref/real_checks_matrix.md`: Claude Code 2.1.295, Codex
+//! Each agent was started for real on 2026-11-05 (checks C102, C103 and C104: Claude Code 2.1.295, Codex
 //! 0.166.0, omp 18.16.0, OpenCode 1.19.0, Cursor Agent 2026.11.05) in a scratch folder, typed the words below WITHOUT sending them, and kept the whole
 //! screen as text for each state. The folder `real_screens/` is a copy of those captures and is never edited: a newer version of an agent is a NEW
 //! capture beside these. One capture is three kinds of file:
@@ -240,7 +240,7 @@ fn every_file_of_the_folder_is_in_a_table_and_every_row_of_a_table_has_its_file(
     let mut once = expected.clone();
     once.dedup();
     assert_eq!(once, expected, "a file is named by two rows");
-    assert_eq!(SCREENS.len(), 44, "the number of screens the orchestrator captured");
+    assert_eq!(SCREENS.len(), 44, "the number of screens that were captured");
     assert_eq!(STREAMS.len(), 7);
 }
 
@@ -322,7 +322,7 @@ fn each_agent_has_the_states_that_the_readme_says_it_kept() {
 
 #[test]
 fn the_table_of_words_is_the_one_the_readme_of_the_captures_names() {
-    // The exact words that were typed (the README of `.par/ref/real_screens/`).
+    // The exact words that were typed (the README of the captured screens).
     assert_eq!(HALF, "half typed words here");
     assert_eq!(TWO.lines().collect::<Vec<_>>(), ["first line of two", "second line of two"]);
     let words: Vec<&str> = FORTY.split(' ').collect();

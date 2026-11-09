@@ -464,7 +464,7 @@ fn what_the_parser_kept_of_a_text_it_keeps_when_the_pipes_are_in() {
 
 #[test]
 fn the_tables_of_the_golden_scenes_and_the_stand_in_agents_come_back_as_they_were() {
-    // Every table that the golden pictures and the scripts draw has its outer pipes (`.par/ui-kit/scenes`, `.par/e2e`), so the pass hands
+    // Every table that the golden pictures and the scripts draw has its outer pipes (the scenes of the golden pictures and the scripts of the e2e suite), so the pass hands
     // the very text back for them, and no picture of a table moves with this change.
     for text in [
         "| a | b |\\n|---|---|\\n| 1 | 2 |\\n",

@@ -3,7 +3,7 @@
 //!
 //! Everything Cursio knows of an agent is written in its card (`src/vendors/*.rs`) and is proved against a stand-in that was written from the
 //! agent's documents or from one look. When the agent updates, the stand-in still passes and the real one has changed. The canary
-//! (`.par/live/canary.py`) asks each real agent the questions that cost no tokens and sets the answers beside this document, so what it
+//! (a check that is run by hand, outside the tests) asks each real agent the questions that cost no tokens and sets the answers beside this document, so what it
 //! compares with must come out of the binary, never from a copy that goes stale.
 //!
 //! Both are read only and print no path of the person's, no key and nothing of the environment. The document of the cards is the same on

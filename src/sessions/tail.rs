@@ -173,7 +173,7 @@ fn said_at(product: Product, line: &Value) -> Option<u64> {
             message.or(own)
         }
         // Cursor Agent, OpenCode, Gemini CLI and dsh write no time that reads here; `Product` is a view of the cards, so a card that is added later
-        // has none until a worker writes where its time is.
+        // has none until someone writes down where its time is.
         _ => None,
     }
 }

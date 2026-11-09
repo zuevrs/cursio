@@ -1,7 +1,7 @@
 //! The Thread's rows: what the log of a conversation does as events come into it, at the sizes of a long day and of a session that comes back from
 //! its file. The list's own passes (slots, signatures, the find, the swap of a preview for a replay) live in `chat_ui` and are reached by the rows of
 //! `thread_view.rs`. The size that a person meets is a Thread of 20,000 updates (the one number that failed once the machine changed: a swap of
-//! that many took 166 ms in the gate of r120 and 322 to 464 ms alone on a Mac that swaps, `.par/ref/pins.md`).
+//! that many took 166 ms in the gate of r120 and 322 to 464 ms alone on a Mac that swaps).
 
 use super::events::{many_turns, one_turn, session_back};
 use crate::chat::{ChatLog, Event};
@@ -61,7 +61,7 @@ pub(super) fn log_replay_swap() -> Grown {
 }
 
 #[test]
-#[ignore = "the sizes of a real Thread; the orchestrator runs it alone on a quiet mini with CURSIO_FULL_OPT=1 (`.par/runs/night_scaling_not_quadratic/real_sizes.md`)"]
+#[ignore = "the sizes of a real Thread; run it alone on a quiet machine with CURSIO_FULL_OPT=1 (the study `night_scaling_not_quadratic` says how)"]
 fn the_thread_rows_at_the_sizes_of_a_person() {
     once("thread/log_one_long_turn", 6_000, one_long_turn);
     once("thread/log_asks_in_a_turn", 4_000, asks_in_a_turn);

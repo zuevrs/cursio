@@ -3,7 +3,7 @@
 //! for them on the disk from the last call back, and it stops at three that are there. Where the files that the calls name are not there (an
 //! agent on another computer, a folder that was moved, files taken away since) it never has three, so it went back over ALL the calls of the
 //! turn and asked the disk about each: two or three `stat`s a call, a thousand times an update at the hundred-thousandth `stat` (on the real
-//! window at 6,000 rows it was half of the main thread: `.par/runs/pack_perf_watch/report.md`). The cost of an update must not depend on how
+//! window at 6,000 rows it was half of the main thread, by a measure of the performance watch). The cost of an update must not depend on how
 //! many calls the turn already has: the exponent of the row is the one of a flat line (0), where a loop over the turn gives 1.
 
 use super::*;

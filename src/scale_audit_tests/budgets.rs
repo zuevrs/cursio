@@ -5,13 +5,13 @@
 //! The table says for each row the CPU of its LARGEST size at opt-level 0: the most that any run of 2026-10-29 showed on the Mac mini, whose load went
 //! from 5 to 17 meanwhile (the thread's own CPU clock is robust to a load and not immune to one; each figure is the median of three runs,
 //! `testkit::scale`). The bound is twice that, never under `FLOOR` (below a few tens of milliseconds the clock and the allocator are not exact),
-//! TIMES how much slower than the mini this machine runs a thread while the row is measured (`scale::slowness_both`, the yardstick of fix134 t2: a
+//! TIMES how much slower than the Mac mini this machine runs a thread while the row is measured (`scale::slowness_both`, the yardstick of fix134 t2: a
 //! fixed piece of work that is no part of the app, read on the thread's CPU clock; a laptop that swaps cost the six rows that failed on it in
 //! r123 1.2 to 2 times their bounds, which is 2.4 to 4 times the table's figure, with no change in the code, and a bound that was twice the
 //! figure could never be met there). The factor is never under 1,
-//! so the bound is never tighter than the mini's; the exponents are ratios and are not scaled.
+//! so the bound is never tighter than the Mac mini's; the exponents are ratios and are not scaled.
 //! The exponent of time is held to `LINEAR_TIME` for every row; a row that is looser has a REASON written beside it, which
-//! is the one way for the table to go up. A row that costs more than a second at its largest size is `#[ignore]`d and is the orchestrator's alone:
+//! is the one way for the table to go up. A row that costs more than a second at its largest size is `#[ignore]`d and is run alone, by hand:
 //! none does today. The sizes of the rows are fixed (`scale::fixed`), so that a faster machine does not make a row larger than the one that was measured.
 //!
 //! The rows that need no window are run here, all of them by one test. The rows of the Thread's list need a window and are run by their own tests
@@ -27,7 +27,7 @@ pub(crate) struct Budget {
     pub row: &'static str,
     /// The first size of the row (it has three: this, four times it and sixteen times it); a row that is given another size is measured again.
     pub n: usize,
-    /// The most CPU of the three sizes, in milliseconds, at opt-level 0 on the mini.
+    /// The most CPU of the three sizes, in milliseconds, at opt-level 0 on the Mac mini.
     pub ms: u64,
     /// The exponent of time under which the row stays. `LINEAR_TIME` unless there is a reason.
     pub exponent: f64,
@@ -42,9 +42,9 @@ pub(crate) struct Budget {
 /// A bound is never under this: below it, noise decides.
 pub(crate) const FLOOR: Duration = Duration::from_millis(20);
 
-/// The CPU that a row may cost at its largest size on a machine that runs a thread `slowness` times slower than the mini does (`scale::slowness_both`):
+/// The CPU that a row may cost at its largest size on a machine that runs a thread `slowness` times slower than the Mac mini does (`scale::slowness_both`):
 /// twice the table's figure, never under `FLOOR`, times `slowness`, which counts as 1 when it is less, so that the bound is never tighter than
-/// the mini's.
+/// the Mac mini's.
 pub(crate) fn bound_of(budget: &Budget, slowness: f64) -> Duration {
     Duration::from_millis(budget.ms.saturating_mul(2)).max(FLOOR).mul_f64(slowness.max(1.0))
 }
@@ -104,19 +104,19 @@ pub(crate) fn check(grown: &Grown) -> Result<(), String> {
     let bound = bound_of(budget, grown.slowness);
     let mut said = Vec::new();
     if grown.n[0] != budget.n {
-        said.push(format!("the row ran at {} and the table says {}: a row that is given another size is measured again on the mini, and the table is made new (with a reason in the commit)", grown.n[0], budget.n));
+        said.push(format!("the row ran at {} and the table says {}: a row that is given another size is measured again on the Mac mini, and the table is made new (with a reason in the commit)", grown.n[0], budget.n));
     }
     if grown.skipped {
         said.push(format!("the largest size was not run (it was projected over the guard of a few seconds): the row is a loop in a loop now, read {}", budget.reads));
     }
     if grown.largest() > bound {
         said.push(format!(
-            "it costs {:.0} ms of CPU at its largest size ({} units) and the bound is {} ms (twice the {} ms that it cost on the mini{}): read {}",
+            "it costs {:.0} ms of CPU at its largest size ({} units) and the bound is {} ms (twice the {} ms that it cost on the Mac mini{}): read {}",
             grown.largest().as_secs_f64() * 1000.0,
             grown.n[2],
             bound.as_millis(),
             budget.ms,
-            if grown.slowness > 1.0 { format!(", times {:.2}, which is how many times slower than the mini this machine ran the yardstick meanwhile", grown.slowness) } else { String::new() },
+            if grown.slowness > 1.0 { format!(", times {:.2}, which is how many times slower than the Mac mini this machine ran the yardstick meanwhile", grown.slowness) } else { String::new() },
             budget.reads
         ));
     }
@@ -248,7 +248,7 @@ fn budget_of(row: &str) -> &'static Budget {
 }
 
 /// A row as the audit would have measured it: a loop of `largest` ms at its largest size on a machine that runs the yardstick `slowness` times as
-/// slowly as the mini.
+/// slowly as the Mac mini.
 fn measured(row: &str, largest: u64, slowness: f64) -> Grown {
     let budget = budget_of(row);
     let ms = Duration::from_millis;
@@ -270,8 +270,8 @@ fn measured(row: &str, largest: u64, slowness: f64) -> Grown {
 #[test]
 fn the_bound_is_the_minis_on_the_mini_and_grows_with_the_machines_slowness_and_never_goes_under_the_minis() {
     let sidebar = budget_of("rail/sidebar_sections");
-    assert_eq!(bound_of(sidebar, 1.0), Duration::from_millis(66), "twice the 33 ms of the table on a machine that is the mini");
-    assert_eq!(bound_of(sidebar, 0.4), Duration::from_millis(66), "a quicker machine is held to the mini's bound, and to no tighter one");
+    assert_eq!(bound_of(sidebar, 1.0), Duration::from_millis(66), "twice the 33 ms of the table on a machine that is the Mac mini");
+    assert_eq!(bound_of(sidebar, 0.4), Duration::from_millis(66), "a quicker machine is held to the Mac mini's bound, and to no tighter one");
     assert_eq!(bound_of(sidebar, 2.0), Duration::from_millis(132));
     let tiny = budget_of("text/highlight_spans");
     assert_eq!(bound_of(tiny, 1.0), FLOOR, "a row of 4 ms is held to the floor");
@@ -281,9 +281,9 @@ fn the_bound_is_the_minis_on_the_mini_and_grows_with_the_machines_slowness_and_n
 #[test]
 fn the_cpu_that_is_over_the_bound_of_the_mini_is_told_on_the_mini_and_passes_on_a_machine_that_runs_that_much_slower() {
     // 100 ms at the largest size of a row whose bound is 66 ms.
-    let on_the_mini = check(&measured("rail/sidebar_sections", 100, 1.0)).expect_err("100 ms is over 66 ms on the mini");
+    let on_the_mini = check(&measured("rail/sidebar_sections", 100, 1.0)).expect_err("100 ms is over 66 ms on the Mac mini");
     assert!(on_the_mini.contains("the bound is 66 ms"), "{on_the_mini}");
-    assert!(!on_the_mini.contains("yardstick"), "a machine that is the mini has no factor to say: {on_the_mini}");
+    assert!(!on_the_mini.contains("yardstick"), "a machine that is the Mac mini has no factor to say: {on_the_mini}");
     check(&measured("rail/sidebar_sections", 100, 1.6)).expect("the same CPU where the yardstick says 1.6 times is within 106 ms");
     let still_over = check(&measured("rail/sidebar_sections", 110, 1.6)).expect_err("and 110 ms is over even that");
     assert!(still_over.contains("the bound is 105 ms") && still_over.contains("times 1.60"), "{still_over}");
@@ -316,7 +316,7 @@ fn burn(target: Duration) {
 /// is then 1.5 times the bound, light work 0.67 of it), which is more than a CPU clock's overshoot of a burn can eat; a bound that moved by more is no
 /// longer the one that the work was sized by, and the verdict is no longer the audit's to give.
 /// A load that moves a thread between a quick core and a slow one makes the yardstick read several times more on the slow one (0.5 ms on a quick
-/// core of the mini and 1.3 to 4.4 ms on a slow one, fix134 t2), and one reading is no steadier than that against the next (b425: the proof failed
+/// core of the Mac mini and 1.3 to 4.4 ms on a slow one, fix134 t2), and one reading is no steadier than that against the next (b425: the proof failed
 /// in the gate of r127 and passed alone).
 const STEADY: f64 = 2.0;
 
@@ -412,7 +412,7 @@ fn programmed_reading() -> Duration {
     })
 }
 
-/// The hostile case of b425: the machine reads 0.5 ms (a factor of 1, a quick core of the mini) when the work is sized and 4 ms (a factor of 5, the slow
+/// The hostile case of b425: the machine reads 0.5 ms (a factor of 1, a quick core of the Mac mini) when the work is sized and 4 ms (a factor of 5, the slow
 /// cores beside a load) while it is measured. The proof as it was made one try, and that try said that three times the bound is WITHIN the bound of five
 /// times it: the proof failed on a machine that had done nothing wrong. Now such a try is not counted and the next one, on a machine that holds still,
 /// is.

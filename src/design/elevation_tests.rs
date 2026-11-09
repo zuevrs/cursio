@@ -1,4 +1,4 @@
-//! The three steps of what floats, as data (`build165` s1, from the study of surfaces `research39`, `.par/ref/research39_surfaces_and_motion/language.md`):
+//! The three steps of what floats, as data (`build165` s1, from the study of surfaces `research39`, its `language.md`):
 //! Pop, Card and Sheet each say a frame's corner, its ring, its shadow and its room, and `elevated` draws all of it from one place. `halo_and_line` (s3)
 //! gave what floats the shadow of Pop and the ring of 12 per cent (`halo_tests.rs`); nothing else asks for a step yet, so the arrivals are the ones the
 //! window has today, and a test below says so.

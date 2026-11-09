@@ -120,9 +120,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // The words of a start line that raise it, and what it is at least: `POWER` below (b191).
     power: POWER,
-    // omp's own `omp update` reads the same npm package (`.par/ref/omp/CHANGELOG.md`: it reads `/<package>/latest` and falls back to GitHub).
+    // omp's own `omp update` reads the same npm package (omp's changelog: it reads `/<package>/latest` and falls back to GitHub).
     update_feed: super::update_feed::Feed::Npm("@oh-my-pi/pi-coding-agent"),
-    // `omp --help` lists `update`: "Check for and install updates" (`.par/ref/omp/help.txt`).
+    // `omp --help` lists `update`: "Check for and install updates".
     update_line: Some("omp update"),
     // Its mode `plan`. omp's own words say it "drafts a plan to a markdown file before any code changes": the mode is read-only for the project, and
     // where that file is was not read (the caveat). It is true of `omp acp` ONLY: the fixtures are the session start of omp's ACP, which names the mode.
@@ -132,11 +132,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Since fix174 a side over rpc is held to reading by what omp is started WITHOUT: `omp --help` lists `--no-tools` ("Disable all built-in tools")
     // and `--no-extensions` ("Disable extension discovery"), both on the side's line (`flags`), and the bridge tells the engine the mode `plan` only for
     // a start that has both (`OmpRpcBridge::config_options`). That the two flags leave omp nothing that changes a file (an MCP tool of Cursio's own
-    // is not given to a side: `--tools none`) was not run against a real omp: it is owed (`.par/ref/real_checks_owed.md`).
+    // is not given to a side: `--tools none`) was not run against a real omp: it is still owed.
     side: Some(
         super::side::plan(
             "Read-only planning mode that drafts a plan to a markdown file before any code changes",
-            "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan` of `omp acp`); over `omp --mode rpc` `--no-tools --no-extensions` of `.par/ref/omp/help.txt`",
+            "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan` of `omp acp`); over `omp --mode rpc` `--no-tools --no-extensions` of omp's own `--help`",
             Some("over `omp --mode rpc` a side runs with no tools and no extensions and is told the mode `plan` by Cursio, not by omp; only a real omp can prove that it then changes nothing"),
         )
         .with_flags(&["--no-tools", "--no-extensions"]),
@@ -167,7 +167,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     extension: None,
     hook_words: super::hook_words::HookWords::NONE,
     // omp 18.14.0 started in the person's HOME folder moves itself to `/tmp` before it does anything (its sessions are filed under `--private-tmp--`
-    // with the header `cwd: /tmp`), and its own flag `--cwd=<dir>` is honoured (measured: `.par/ref/real_checks_2026-11-02.md`, C53 and C54, and the
+    // with the header `cwd: /tmp`), and its own flag `--cwd=<dir>` is honoured (measured on 2026-11-02, C53 and C54, and the
     // probe of b714: HOME with `--cwd=<home>` files under the slot `-` with the home in the header). `acp/cli.rs::command_to_start` puts the flag in.
     launch_folder: super::launch_folder::LaunchFolder { leaves_home: true, flag: Some("--cwd") },
     own_places: &[],
@@ -182,7 +182,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // a Thread that says `It has not answered yet` at 20 s says it of a start that is only slow.
     typical_start_secs: 45,
     customize: CUSTOMIZE,
-    // Its own `--help` (`.par/ref/agent_help/omp.help.txt`): `--model=<value>` (line 10; its own example, line 86, is `omp --model opus`) and `--thinking=<value>`, "off, minimal, low, medium,
+    // Its own `--help`: `--model=<value>` (line 10; its own example, line 86, is `omp --model opus`) and `--thinking=<value>`, "off, minimal, low, medium,
     // high, xhigh, max, auto" (line 45).
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
@@ -220,9 +220,9 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
 /// values its help lists. What omp does when it is started plain is not read (the help names no default for `--approval-mode`, and the
 /// card's own note says its default mode has "Full tool access to edit files and run commands", `OMP_DEFAULT_MODE_NOTE`): a plain start asks
 /// for nothing, and as a Manager counts as `Safe`, as every agent with such a value does (`vendors/power.rs`). The words are from `omp --help` as
-/// the orchestrator read it on 2026-10-25 (b191); before that this card said nothing and every start of it was unknown. `--plan-yolo-into` is
+/// it was read on 2026-10-25 (b191); before that this card said nothing and every start of it was unknown. `--plan-yolo-into` is
 /// named only inside the help line of `--plan-yolo`, with no line of its own, so it is not a word here. A row at `Safe` is a flag that is NAMED
-/// and raises nothing, with its reason in `why`. Read again on 2026-10-28 (fix120, d2, `.par/ref/agent_help/omp.help.txt`): `--approval-mode` now
+/// and raises nothing, with its reason in `why`. Read again on 2026-10-28 (fix120, d2): `--approval-mode` now
 /// lists a fourth value, `always-ask-cached`, and the help names `--allow-home` and `--add-dir`; all three are named and raise nothing. `--goal`
 /// ("Start fresh in goal mode") and `--mode` (an OUTPUT mode: text, json, rpc) say nothing of power and are not words.
 const POWER: super::power::PowerTable = super::power::PowerTable {

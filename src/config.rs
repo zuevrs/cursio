@@ -3242,7 +3242,7 @@ pub struct Config {
     /// switches it and the file remembers it.
     pub diff_view: DiffView,
     /// A prototype, off unless asked for: the change over the panes is drawn by the kit's `Diff` (virtual list, split view,
-    /// selection and copy) and not by Cursio's own rows. See `.par/runs/diffkit/kit-vs-ours.md` for why it is not the default.
+    /// selection and copy) and not by Cursio's own rows. The study `diffkit` (the kit's against ours) says why it is not the default.
     pub diff_kit: bool,
     /// `auto` (the default) or `manual`: whether the browser panel comes up by itself when an agent opens a page with
     /// `cursio browser open`. `auto` never takes the keyboard, and needs the room; `manual` shows it only when asked.

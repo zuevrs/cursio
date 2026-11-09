@@ -1,8 +1,8 @@
 //! The options that the adapters of 2026-10-29 offer, and the two shapes in which the schema lets a change of one be sent (fix130, g4): `ultracode` of
 //! `claude-agent-acp 0.99.0` (a boolean of the category `model_config`), `fast-mode` of `codex-acp 2.3.0` (a boolean with a dash in its id) and its
 //! `collaboration_mode` (a select of a category that no card names). The facts are the owner's canary of that day, ids and names only
-//! (`.par/ref/real_checks_2026-10-29.md`). Nothing is dropped; a switch is two values, `true` and `false`; and a change of a switch is sent as the schema's boolean
-//! variant of `SetSessionConfigOptionRequest` (`.par/ref/acp/v1-schema.json`): `type` AND `value` are both required there, and a `value` that is a boolean with no
+//! (the real checks of 2026-10-29). Nothing is dropped; a switch is two values, `true` and `false`; and a change of a switch is sent as the schema's boolean
+//! variant of `SetSessionConfigOptionRequest` (the ACP v1 schema): `type` AND `value` are both required there, and a `value` that is a boolean with no
 //! `type` fits no variant, since the other one takes a string only. A change of a select is its value id, as it always was.
 
 use super::*;

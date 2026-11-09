@@ -1,5 +1,5 @@
 //! A stand-in for omp's own protocol (`omp --mode rpc`) that answers the way omp 18.14.0 answered when it was measured by hand
-//! (`.par/ref/real_checks_2026-11-02.md`, C53), joined to the engine through the bridge of `omp_rpc.rs`, so that a test goes the whole way
+//! (the real checks of 2026-11-02, C53), joined to the engine through the bridge of `omp_rpc.rs`, so that a test goes the whole way
 //! that a Thread goes when it is asked to go back to a session: the engine's lines, the bridge, the commands that reach omp, omp's answers, the
 //! bridge again, the engine. No real omp is run; this plays what was measured, with its old mistake in it:
 //! - `switch_session` with a bare id takes the id for a RELATIVE PATH: it answers `success`, begins a new empty session, and leaves a file
@@ -118,7 +118,7 @@ impl FakeOmp {
         omp
     }
 
-    /// The folder omp works in once it has started (omp 18.14.0, C54 of `.par/ref/real_checks_2026-11-02.md`): the one its own flag `--cwd` names, in
+    /// The folder omp works in once it has started (omp 18.14.0, C54 of the real checks of 2026-11-02): the one its own flag `--cwd` names, in
     /// either spelling, and else the folder it was started in, except that omp started in the HOME folder moves itself to `/tmp` before it does anything.
     fn runs_in(started_in: &Path, argv: &[String]) -> PathBuf {
         let named = argv.iter().enumerate().find_map(|(at, word)| match word.strip_prefix("--cwd=") {

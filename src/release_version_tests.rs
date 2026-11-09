@@ -173,7 +173,7 @@ fn the_lock_and_the_shell_scripts_read_the_version_of_the_manifest() {
 
 #[test]
 fn the_version_line_is_the_one_the_scenes_read() {
-    // `.par/ui-kit/scenes/version_stand.sh` and four scripts of the suite take `cursio X.Y.Z-alpha.N` out of `--version`: the shape is theirs to rely on.
+    // The scene set-up `version_stand.sh` and four scripts of the suite take `cursio X.Y.Z-alpha.N` out of `--version`: the shape is theirs to rely on.
     // Since build104 t4 the line is made by `version_info::version_line` (the one place that Copy Version Info reads too), and `main.rs` prints it as it
     // is: the pin follows to the new fact, which is that function's bytes and the call that prints them, and it is no looser than it was.
     assert_eq!(crate::version_info::version_line(), format!("cursio {}", env!("CARGO_PKG_VERSION")));
@@ -296,7 +296,7 @@ fn scenes_and_scripts_that_named_a_version_ask_the_binary() {
     }
     println!("{checked} of {} scenes and scripts checked, none holds a version by hand\n{}", SCENE_SETUPS.len() + SUITE_SCRIPTS.len(), said.join("\n"));
     if checked > 0 {
-        assert!(par.join("ui-kit/scenes/version_stand.sh").is_file(), "the set-ups of the scenes source version_stand.sh and it is not in .par/ui-kit/scenes");
+        assert!(par.join("ui-kit/scenes/version_stand.sh").is_file(), "the set-ups of the scenes source version_stand.sh and it is not in the scenes folder of the workshop");
     }
 }
 

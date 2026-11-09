@@ -1,7 +1,7 @@
 //! The npm adapters that Claude Code, Codex and pi speak ACP through, installed once and started as `node FILE` (fix105, `w2`).
 //!
 //! `npx -y PACKAGE` asks the registry every time it starts, and may fetch a new release first: 3.5 to 10 s before the adapter says a
-//! word, where the same adapter started as `node FILE` took 0.8 to 1.8 s (real adapters, `initialize` alone, `.par/ref/adapter_init_probe.py`).
+//! word, where the same adapter started as `node FILE` took 0.8 to 1.8 s (real adapters, `initialize` alone).
 //! So each adapter is put on this computer once, beside the other files of Cursio, and started from there. The cards pin the version
 //! (`npx -y PACKAGE@VERSION`, fix153 t1: the one that was read and tried with the real agent): that one is installed, a newer one is never
 //! looked for, and a version moves with a release of Cursio (`docs/RELEASE.md`). Where a card names none, a newer one is looked for in the

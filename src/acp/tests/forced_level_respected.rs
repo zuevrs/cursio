@@ -1,7 +1,7 @@
 //! A Claude Code whose own settings force a level of effort is left to them (`fix294_claude_forced_level_respected`; A635, A656, A675).
 //!
 //! Claude Code itself ranks `CLAUDE_CODE_EFFORT_LEVEL` above every pick (its docs: the variable, the level picked in a session, `--effort`, the settings), and nobody else reaches into the
-//! person's file to beat a level that the person forced there on purpose (`.par/ref/claude_effort/others.md`). `build196` had a door for it, the flag layer's `env` in the `_meta` of the
+//! person's file to beat a level that the person forced there on purpose (the study `claude_effort`). `build196` had a door for it, the flag layer's `env` in the `_meta` of the
 //! requests that open a session; it is out. What is left is what the Thread SAYS: the chip says the level that is in force, the menu says in one line where it is set and has no slider, and
 //! nothing is told to the adapter to beat the file. The stand-in is the adapter that the door was made for (`claude-agent-acp` 0.99.0, the first to read those settings), so that a request that
 //! carried them would be seen.

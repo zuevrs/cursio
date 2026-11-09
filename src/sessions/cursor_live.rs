@@ -162,7 +162,7 @@ mod tests {
         assert!(!crate::sessions::live::written_of(Product::Cursor, None, cwd, ID), "a Thread that never filed its session has nothing to go back to");
         thread_with(&base, Some("Code Word Remembered"));
         assert!(crate::sessions::live::written_of(Product::Cursor, None, cwd, ID));
-        // OpenCode is still taken as written: its own screen does see a Thread's session (the orchestrator's check in the window said so).
+        // OpenCode is still taken as written: its own screen does see a Thread's session (a check in the window said so).
         assert!(crate::sessions::live::written_of(Product::OpenCode, None, cwd, "no-such-session"));
     }
 

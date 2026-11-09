@@ -1885,7 +1885,7 @@ mod tests {
 
     /// The tests that start a shell on a pty are one at a time. Side by side, on every core, each of them asks again
     /// whenever a busy machine made it too slow, and many programs started while terminals are being set is what macOS
-    /// 26.5.1 went down on, five times (AGENTS.md).
+    /// 26.5.1 went down on, five times.
     fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())

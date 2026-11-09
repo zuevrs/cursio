@@ -1,4 +1,4 @@
-//! The mark of a row of the vertical list when its tab holds several agents (b991; the pictures of `.par/ref/pack_window_leftovers_g/stack_notes.md`, 3 and 5 agents in one tab).
+//! The mark of a row of the vertical list when its tab holds several agents (b991; the pictures of 3 and 5 agents in one tab).
 //! The card in front of the stack is the pane that the row's title names, the one that has the keyboard, as the strip's card in front is, while the dot at its corner is
 //! still the pane that needs the person; and the cards behind it stand clear of the title instead of touching its first letter. A window of GPUI's test platform with
 //! stand-in panes whose agents are set as the server tells them, in the raised-tile look (`widgets::set_agent_icons`: a test starts with the plain one).

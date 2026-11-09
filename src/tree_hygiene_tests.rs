@@ -1,9 +1,9 @@
-//! What the repository must not carry: a path under `.par/` (`fix291_repo_has_no_workshop_files`, the owner's A678 of 2026-11-09).
+//! What the repository must not carry: a path under the folder of the workshop (`fix291_repo_has_no_workshop_files`, the owner's A678 of 2026-11-09).
 //!
-//! `.par/` is the workshop: the orchestrator's tools, its scripts for the harness, its notes and the run folders of the workers. It lives in the workspace folder ABOVE this repository,
-//! which is not in git. On 2026-10-29 a worker's commit (`7ea08996a`) put one of those scripts, `.par/live/computers_real.sh`, into the repository, and it stayed there eleven days, because
-//! nothing looked at what the tree HOLDS under that name (`tree_tests` is the look at build folders and big files). The rule has no exception and no switch: a tracked path whose first
-//! part is `.par` is a fault, and the way out is to keep the file in the run folder and to `git rm --cached` it from the commit.
+//! The workshop is the folder `.par` of the workspace ABOVE this repository: the tools of whoever runs the builds, the scripts of the checks, the notes and the run folders. It is not in git. On
+//! 2026-10-29 one commit (`7ea08996a`) put one of those scripts into the repository, and it stayed there eleven days, because nothing looked at what the tree HOLDS under that name (`tree_tests` is the
+//! look at build folders and big files). The rule has no exception and no switch: a tracked path whose first part is `.par` is a fault, and the way out is to keep the file in the run folder and to
+//! `git rm --cached` it from the commit.
 //!
 //! The test is skipped where there is no `git`, no git folder (a source archive) or no way to start git, and says so.
 
@@ -35,6 +35,6 @@ fn no_tracked_path_is_a_workshop_file() {
     let listed = String::from_utf8_lossy(&ran.stdout);
     assert!(
         listed.trim().is_empty(),
-        "a path under .par/ is a workshop file: it belongs to the workspace folder above the repository, not to the product\n{listed}`git rm --cached PATH` takes it out of the commit and keeps it on the disk"
+        "a path under the folder of the workshop is a workshop file: it belongs to the workspace folder above the repository, not to the product\n{listed}`git rm --cached PATH` takes it out of the commit and keeps it on the disk"
     );
 }

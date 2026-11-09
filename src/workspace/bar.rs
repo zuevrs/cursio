@@ -1567,7 +1567,7 @@ pub(super) fn bar_caption_room(edges_right: f32, caption: f32) -> f32 {
 }
 
 /// Builds up to `MAX_STRIP_THUMB_CARDS` (`168x96pt`) live thumbnail cards around `active` for the horizontal tab strip
-/// ONLY while `expanded` is true. When `expanded` is false, `build_one` is never invoked (`AGENTS.md`: when closed, nothing runs).
+/// ONLY while `expanded` is true. When `expanded` is false, `build_one` is never invoked (the rule of the window: when closed, nothing runs).
 #[cfg(test)]
 pub(super) fn build_strip_thumbnail_cards<F>(
     expanded: bool,
