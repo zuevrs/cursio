@@ -1,7 +1,7 @@
 //! `release/windows/cursio.iss` makes the installer of one person (t2): it puts the builds where `win_install` keeps them, writes nothing outside the person's profile, and
 //! is held here as text because Inno Setup's compiler (`ISCC.exe`) is on no computer that runs these tests: that it compiles is owed to one that has it.
 
-use super::{read, unix};
+use super::{STUB, read, unix};
 use crate::win_install::{CURRENT, EXE, LAUNCHER, PREVIOUS, UNDER_LOCAL, pointer_text};
 
 const SCRIPT: &str = "release/windows/cursio.iss";
@@ -55,21 +55,31 @@ fn the_files_it_installs_are_the_tree_that_package_ps1_makes_with_the_pointer_la
     let text = unix(&read(SCRIPT));
     let files = section(&text, "Files");
     let sources: Vec<&str> = files.iter().map(|line| line.trim()).filter(|line| line.starts_with("Source:")).collect();
-    assert_eq!(sources.len(), 4, "{sources:?}");
-    // The folder of the build with all that is in it, the read-me, the launcher, and last the pointer: until it is written the build that was current still is.
+    assert_eq!(sources.len(), 5, "{sources:?}");
+    // The folder of the build with all that is in it, the read-me, the launcher, the program that a double-click starts, and last the pointer: until
+    // it is written the build that was current still is.
     assert!(sources[0].starts_with("Source: \"{#Source}\\{#Version}\\*\"; DestDir: \"{app}\\{#Version}\""), "{}", sources[0]);
     assert!(sources[2].starts_with(&format!("Source: \"{{#Source}}\\{LAUNCHER}\"; DestDir: \"{{app}}\"")), "{}", sources[2]);
-    assert!(sources[3].starts_with(&format!("Source: \"{{#Source}}\\{CURRENT}\"; DestDir: \"{{app}}\"")), "the pointer is the last file: {}", sources[3]);
+    assert!(sources[3].starts_with(&format!("Source: \"{{#Source}}\\{STUB}\"; DestDir: \"{{app}}\"")), "{}", sources[3]);
+    assert!(sources[4].starts_with(&format!("Source: \"{{#Source}}\\{CURRENT}\"; DestDir: \"{{app}}\"")), "the pointer is the last file: {}", sources[4]);
     // Each of them is one that package.ps1 writes into the tree, by the same name.
     let package = read("release/windows/package.ps1");
-    for name in [LAUNCHER, CURRENT, "Read me first.txt"] {
+    for name in [LAUNCHER, STUB, CURRENT, "Read me first.txt"] {
         assert!(package.contains(&format!("'{name}'")), "package.ps1 does not write {name}, which the installer installs");
         assert!(text.contains(&format!("\\{name}\"")), "{SCRIPT} does not install {name}");
     }
-    // The shortcut, the icon of the entry and the start of the app after the setup name the launcher and the program of the build, as win_install does.
+    // The icon of the entry names the program of the build, as win_install does. The shortcut and the start of the app after the setup run the
+    // stub, which follows `current` and starts the program of that build, and not a program of one build and not the launcher: a double-click on
+    // the launcher makes the console of a batch file, which is what the stub is there to spare. A console that is not there needs no `runminimized`.
     assert!(text.contains(&format!("UninstallDisplayIcon={{app}}\\{{#Version}}\\{EXE}")));
-    assert!(text.contains(&format!("Filename: \"{{app}}\\{LAUNCHER}\"")), "the entries run the launcher, which follows `current`, and not a program of one build");
     assert!(text.contains(&format!("IconFilename: \"{{app}}\\{{#Version}}\\{EXE}\"")));
+    let entries: Vec<String> = ["Icons", "Run"].iter().flat_map(|name| section(&text, name)).filter(|line| line.contains("Filename:")).collect();
+    assert_eq!(entries.len(), 2, "the Start menu entry and the start after the setup: {entries:?}");
+    for entry in &entries {
+        assert!(entry.contains(&format!("Filename: \"{{app}}\\{STUB}\"")), "the entries run the stub: {entry}");
+        assert!(!entry.contains("runminimized"), "no console is made for the stub, so there is none to keep in the taskbar: {entry}");
+    }
+    assert!(!text.contains(&format!("Filename: \"{{app}}\\{LAUNCHER}\"")), "no entry runs the launcher: it is for a terminal");
 }
 
 #[test]

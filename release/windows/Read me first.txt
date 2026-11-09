@@ -9,8 +9,9 @@ This build is not signed yet, so Windows may stop it the first time:
 It asks once for each build. A file that you unpacked from a zip that you downloaded is asked about, so right-click the zip
 before you unpack it, choose Properties, and tick "Unblock" if you want to be asked less.
 
-To start it, double-click cursio.cmd, or type cursio in a terminal once the folder of cursio.cmd is on your PATH.
-The program itself is in the folder that is named like the version: that folder holds cursio.exe.
+To start it, double-click cursio-launch.exe. In a terminal, type cursio.cmd, or cursio once this folder is on your PATH.
+cursio-launch.exe starts the version that the file current names. The program itself is in the folder that is named like the version:
+that folder holds cursio.exe.
 
 Cursio needs Git for Windows for its Worktrees and its Changes. Get it at https://git-scm.com/download/win and install it with
 its default choices. It does not need anything else installed (no Visual C++ redistributable, no WebView2).
@@ -23,9 +24,9 @@ To update a Cursio that is already here (Cursio never replaces itself):
   1. Close it with Quit and end all panes (Alt+Shift+Q), which also ends its session server. Closing the window leaves the server
      running; then run  cursio.cmd --kill-server  in this folder before step 2.
   2. Unpack the new zip into the same folder as the old one (in Explorer, Extract All asks where: give it this folder). It adds the
-     folder of the new version and leaves the old one as it is. Replace the files it asks about: cursio.cmd, current and this text.
-     The file current names the version to run, and now names the new one.
-  3. Start cursio.cmd. Windows asks about the new build once again (the steps above).
+     folder of the new version and leaves the old one as it is. Replace the files it asks about: cursio.cmd, cursio-launch.exe, current
+     and this text. The file current names the version to run, and now names the new one.
+  3. Start cursio-launch.exe. Windows asks about the new build once again (the steps above).
   4. When the new version works, delete the folder of the old one.
 
 Your settings (%APPDATA%\cursio\config.toml) and what Cursio keeps (%LOCALAPPDATA%\cursio) are not in this folder and stay where they are.

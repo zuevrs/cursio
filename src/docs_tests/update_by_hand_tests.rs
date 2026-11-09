@@ -6,6 +6,7 @@
 //! says which text to mend. Only text is read: `keymap` is a window module, and these tests run headless too.
 
 use super::{root, section};
+use crate::win_image_tests::STUB;
 use crate::win_install::{CURRENT, EXE, LAUNCHER};
 
 fn read(relative: &str) -> String {
@@ -89,8 +90,8 @@ fn the_by_hand_steps_for_a_mac_are_the_ones_the_app_has() {
     assert!(remove.contains("~/.config/cursio") && remove.contains("~/Library/Application Support/Cursio"), "section 8 names other folders than the by-hand part");
 }
 
-/// The steps of Windows: close so that the server ends too, unpack the zip over the old folder, start `cursio.cmd`, delete the old folder of a version. The zip holds
-/// what the part says it holds, and the keys and folders are the app's own.
+/// The steps of Windows: close so that the server ends too, unpack the zip over the old folder, start `cursio-launch.exe` (what a double-click starts; `cursio.cmd` does
+/// the same in a terminal), delete the old folder of a version. The zip holds what the part says it holds, and the keys and folders are the app's own.
 #[test]
 fn the_by_hand_steps_for_windows_are_the_ones_the_zip_and_the_app_have() {
     let install = read("docs/INSTALL.md");
@@ -100,11 +101,15 @@ fn the_by_hand_steps_for_windows_are_the_ones_the_zip_and_the_app_have() {
     assert_eq!(steps.len(), 5, "the steps for Windows are five: check, close, unpack, start, delete the old folder: {steps:?}");
     assert!(steps[1].contains("Alt+Shift+Q") && steps[1].contains("Ctrl+Shift+Q") && steps[1].contains(&format!("`{LAUNCHER} --kill-server`")), "step 2: {}", steps[1]);
     assert!(steps[2].contains("same folder as the old one") && steps[2].contains("say yes"), "step 3 unpacks over the old folder: {}", steps[2]);
-    assert!(steps[3].contains("SmartScreen") && steps[3].contains(&format!("`{LAUNCHER}`")) && steps[3].contains(&format!("`{CURRENT}`")), "step 4: {}", steps[3]);
+    assert!(
+        steps[3].contains("SmartScreen") && steps[3].contains(&format!("`{STUB}`")) && steps[3].contains(&format!("`{LAUNCHER}`")) && steps[3].contains(&format!("`{CURRENT}`")),
+        "step 4: {}",
+        steps[3]
+    );
     assert!(steps[4].contains("delete the folder of the old one"), "step 5: {}", steps[4]);
     // What the zip holds is what `package.ps1` writes at its root and in the folder of the version.
     let script = read("release/windows/package.ps1");
-    for name in [LAUNCHER, "Read me first.txt", CURRENT] {
+    for name in [LAUNCHER, STUB, "Read me first.txt", CURRENT] {
         assert!(script.contains(&format!("(Join-Path $Stage '{name}')")), "package.ps1 puts no `{name}` at the root of the zip");
         assert!(steps[2].contains(&format!("`{name}`")), "step 3 does not name `{name}`, which the zip holds");
     }
@@ -137,7 +142,7 @@ fn the_two_read_me_texts_say_how_to_update_and_to_replace() {
     assert!(mac.contains("Replace") && mac.contains("Applications"), "the Mac's read-me ends in the drag onto Applications and Replace");
     assert!(mac.contains("INSTALL.md") && mac.contains("By hand"), "the Mac's read-me points to the part of INSTALL.md");
     assert!(windows.contains("Alt+Shift+Q") && windows.contains(&format!("{LAUNCHER} --kill-server")), "the Windows read-me names the key and the command");
-    for name in [LAUNCHER, CURRENT] {
+    for name in [LAUNCHER, STUB, CURRENT] {
         assert!(windows.contains(name), "the Windows read-me does not name {name}");
     }
     assert!(windows.contains(r"%APPDATA%\cursio\config.toml") && windows.contains(r"%LOCALAPPDATA%\cursio"), "the Windows read-me names the folders that stay");

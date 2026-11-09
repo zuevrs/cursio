@@ -1,9 +1,12 @@
 ; Cursio for Windows: the installer of one person (Inno Setup 6.3 or newer, https://jrsoftware.org/isinfo.php).
 ;
 ; It puts what release\windows\package.ps1 made (its stage folder, the tree that the zip holds) in %LOCALAPPDATA%\Programs\Cursio, which is
-; the place that src\win_install.rs keeps the builds in: cursio.cmd and the pointer `current` beside one folder for each build,
-; <version>\cursio.exe. It asks for no administrator, adds an entry to the Start menu and (if the person leaves it ticked) the folder to the
-; PATH of the person, and has an uninstaller that takes both away.
+; the place that src\win_install.rs keeps the builds in: cursio.cmd, cursio-launch.exe and the pointer `current` beside one folder for each
+; build, <version>\cursio.exe. It asks for no administrator, adds an entry to the Start menu and (if the person leaves it ticked) the folder
+; to the PATH of the person, and has an uninstaller that takes both away.
+;
+; The entry of the Start menu and the start after the setup run cursio-launch.exe, which is of the window subsystem (Windows makes no console
+; for it): it starts the program of the build that `current` names, and ends. cursio.cmd stays for a terminal, where the words are typed.
 ;
 ; Make it, after package.ps1 (nothing in the repository runs this; ISCC.exe is not on every computer):
 ;
@@ -11,6 +14,7 @@
 ;
 ; and it writes <Output>\cursio-<version>-windows-x64-setup.exe, which is not signed (SmartScreen asks about it as it does about the zip).
 ; The names here are the ones of src\win_install.rs (a test of the repository holds them to it): UNDER_LOCAL, EXE, CURRENT, PREVIOUS, LAUNCHER.
+; The name cursio-launch.exe is the one of Cargo.toml and package.ps1, which another test holds it to.
 
 #if VER < EncodeVer(6, 3, 0)
   #error This installer needs Inno Setup 6.3 or newer
@@ -66,14 +70,16 @@ Name: "path"; Description: "Put Cursio on my PATH, so that typing cursio works i
 Source: "{#Source}\{#Version}\*"; DestDir: "{app}\{#Version}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Source}\Read me first.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\cursio.cmd"; DestDir: "{app}"; Flags: ignoreversion
+; What a double-click starts. It is the same for every build, as the launcher is: it reads the pointer.
+Source: "{#Source}\cursio-launch.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; The pointer is the last file: until it is written the build that was current still is, so a setup that stops half way leaves what ran.
 Source: "{#Source}\current"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio.cmd"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\{#Version}\cursio.exe"; Flags: runminimized
+Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio-launch.exe"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\{#Version}\cursio.exe"
 
 [Run]
-Filename: "{app}\cursio.cmd"; Description: "Start Cursio"; WorkingDir: "{%USERPROFILE}"; Flags: nowait postinstall skipifsilent runminimized
+Filename: "{app}\cursio-launch.exe"; Description: "Start Cursio"; WorkingDir: "{%USERPROFILE}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // A folder without the backslash that ends it, so that two ways of writing one folder are the same.
