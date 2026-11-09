@@ -254,7 +254,7 @@ mod tests {
         std::fs::write(folder.join("agent.cmd"), "@echo off\r\n").unwrap();
         std::fs::write(folder.join("notes.txt"), "text").unwrap();
         let text = |name: &str| folder.join(name).to_string_lossy().into_owned();
-        assert_eq!(resolve("agent", None, &[folder.clone()]), Ok(folder.join("agent.cmd")), "a bare name, by its ending");
+        assert_eq!(resolve("agent", None, std::slice::from_ref(&folder)), Ok(folder.join("agent.cmd")), "a bare name, by its ending");
         assert_eq!(resolve(&text("agent"), None, &[]), Ok(folder.join("agent.cmd")), "a way with no ending");
         assert_eq!(resolve(&text("agent.cmd"), None, &[]), Ok(folder.join("agent.cmd")), "a way with backslashes that names the file");
         assert!(matches!(resolve(&text("notes.txt"), None, &[]), Err(Why::NotAProgram(_))));
