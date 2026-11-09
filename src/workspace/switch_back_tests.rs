@@ -407,6 +407,9 @@ fn the_hand_off_door_stays_on_the_pane_head_while_a_switch_is_in_flight(cx: &mut
     let (_guard, handle, workspace) = scene(cx, 50, Form::Chat, "steady-door", false);
     with(cx, handle, &workspace, |ws, window, cx| {
         ws.config.agents.push(crate::config::AgentConfig { name: "Codex".to_string(), command: "codex".to_string() });
+        // A door is there where another agent can be started, and which programs the computer has is what the window found at its start: a
+        // computer with no agent on it has none, so the test says which there are.
+        ws.found.extend(["codex", "npx"].map(str::to_string));
         assert!(ws.has_door(50, cx), "before the switch the pane has a hand-off door");
         ws.switch_form_with(50, None, false, window, cx);
         let opening = ws.tabs[0].focused;

@@ -332,20 +332,25 @@ mod tests {
 
     #[test]
     fn the_folder_that_was_typed_is_a_whole_folder_that_is_named_and_not_walked_to() {
-        let (parent, home) = (PathBuf::from("/h/Projects"), PathBuf::from("/h"));
+        // A path from the root is a whole path on Windows only under a drive: `whole` is the folder as the system spells it, and `slashed` is how a person
+        // there types it, with `/` between the names, as a person on a Unix does.
+        let whole = |text: &str| PathBuf::from(crate::testkit::whole(text));
+        let slashed = |text: &str| crate::testkit::whole(text).replace('\\', "/");
+        let (parent, home) = (whole("/h/Projects"), whole("/h"));
         let folder = |typed: &str| folder_for(typed, "repo", &parent, Some(&home));
-        assert_eq!(folder(""), Ok(PathBuf::from("/h/Projects/repo")), "nothing typed is the folder that was offered");
-        assert_eq!(folder("   "), Ok(PathBuf::from("/h/Projects/repo")));
-        assert_eq!(folder("mine"), Ok(PathBuf::from("/h/Projects/mine")), "a name alone goes where projects are kept");
-        assert_eq!(folder("~/Code/x"), Ok(PathBuf::from("/h/Code/x")));
-        assert_eq!(folder("~"), Ok(PathBuf::from("/h")), "it is a folder that is there: it is refused where that is looked at");
-        assert_eq!(folder("/srv/git/x"), Ok(PathBuf::from("/srv/git/x")));
-        assert_eq!(folder("/srv//git/./x/"), Ok(PathBuf::from("/srv/git/x")), "spelled once");
+        assert_eq!(folder(""), Ok(whole("/h/Projects/repo")), "nothing typed is the folder that was offered");
+        assert_eq!(folder("   "), Ok(whole("/h/Projects/repo")));
+        assert_eq!(folder("mine"), Ok(whole("/h/Projects/mine")), "a name alone goes where projects are kept");
+        assert_eq!(folder("~/Code/x"), Ok(whole("/h/Code/x")));
+        assert_eq!(folder("~"), Ok(whole("/h")), "it is a folder that is there: it is refused where that is looked at");
+        assert_eq!(folder(&slashed("/srv/git/x")), Ok(whole("/srv/git/x")));
+        assert_eq!(folder(&slashed("/srv//git/./x/")), Ok(whole("/srv/git/x")), "spelled once");
         for bad in ["rel/x", "./x", "../x", "~other/x", "/a/../b", "/a/b/..", "..", "/", "x\ny", "/a/b\u{202e}c", "/a/\u{0}"] {
-            assert!(folder(bad).is_err(), "{bad:?} was taken: {:?}", folder(bad));
+            let bad = if bad.starts_with('/') { slashed(bad) } else { bad.to_string() };
+            assert!(folder(&bad).is_err(), "{bad:?} was taken: {:?}", folder(&bad));
         }
         assert!(folder("../x").unwrap_err().contains("whole path"));
-        assert!(folder("/a/../b").unwrap_err().contains("not walked to"));
+        assert!(folder(&slashed("/a/../b")).unwrap_err().contains("not walked to"));
     }
 
     #[test]

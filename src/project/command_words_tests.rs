@@ -174,6 +174,31 @@ fn the_hook_that_an_agent_runs_is_a_helper_as_the_program_and_as_the_shell_that_
     }
 }
 
+/// What an agent runs for a hook on Windows: the one PowerShell line that Cursio writes there (`os_shell::hook_line`), through `cmd /c`, through a Git Bash
+/// with `-c`, or as the PowerShell that the line itself starts (`powershell.exe FLAGS -Command BODY`). Each is Cursio's, as the shell of a Unix is.
+#[test]
+fn the_powershell_line_of_a_hook_is_cursios_as_the_shell_that_runs_it_and_as_the_powershell_that_it_starts() {
+    for agent in ["claude", "codex", "gemini"] {
+        let line = crate::os_shell::hook_line(agent);
+        let body = line.split_once(" -Command ").map(|(_, body)| body.trim_matches('"').to_string()).expect("the line has a command");
+        assert!(is_cursio_helper(&args(&["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", &body])), "powershell {agent}: {body}");
+        assert!(is_cursio_helper(&args(&["POWERSHELL.EXE", "-noprofile", "-c", &body])), "a flag is read in any case and cut short: {body}");
+        assert!(is_cursio_helper(&args(&["pwsh", "-com", &body])), "pwsh {body}");
+        assert!(is_cursio_helper(&args(&["bash", "-c", &line])), "bash -c {line}");
+        assert!(is_cursio_helper(&args(&["/bin/zsh", "-lc", &line])), "zsh -lc {line}");
+        let mut through_cmd = args(&["cmd.exe", "/c"]);
+        through_cmd.extend(line.split_whitespace().map(str::to_string));
+        assert!(is_cursio_helper(&through_cmd), "cmd /c {line}");
+    }
+    // What only speaks of a hook, or runs another command, is the person's, whichever shell it is run by.
+    for body in ["Write-Output hook claude", "Get-ChildItem hook", "& ([Environment]::GetEnvironmentVariable('CURSIO_BIN')) screen windows", ""] {
+        assert!(!is_cursio_helper(&args(&["powershell.exe", "-NoProfile", "-Command", body])), "powershell {body}");
+        assert!(!is_cursio_helper(&args(&["cmd.exe", "/c", body])), "cmd /c {body}");
+    }
+    assert!(!is_cursio_helper(&args(&["powershell.exe", "-NoProfile"])));
+    assert!(!is_cursio_helper(&args(&["powershell.exe", "-NonInteractive", "-NoProfile"])), "no line is no hook, and a flag with a `c` in it is not the flag of a line");
+}
+
 // ---- what an agent keeps for itself (fix181_agents_by_hand, t4, b716) -------------------------------------------------------------------------------
 
 /// The arguments of a process as the system keeps them: a line split at its spaces.

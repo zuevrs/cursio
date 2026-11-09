@@ -235,13 +235,17 @@ pub fn command_line(shell: &Path, program: &str, args: &[String]) -> Vec<String>
     words
 }
 
+/// How the line of a hook (`hook_line`) names the program that runs it: the variable `CURSIO_BIN`, as PowerShell reads it. What tells a process that
+/// runs that line from one that does not looks for these words, so they are said once.
+pub const HOOK_BIN: &str = "[Environment]::GetEnvironmentVariable('CURSIO_BIN')";
+
 /// What an agent is set to run as its hook where only the environment says which program that is (`CURSIO_BIN`): one PowerShell line,
 /// so that it is read the same by `cmd`, by PowerShell and by a Git Bash, which are the shells that an agent on Windows runs a hook
 /// with. It has no `$` and no `%`, which each of them would read by its own rules; nothing runs where `CURSIO_BIN` is not set, and
 /// Gemini CLI, which wants an object on standard output from whoever runs the command, is given one.
 #[cfg(any(windows, test))]
 pub fn hook_line(agent: &str) -> String {
-    let bin = "[Environment]::GetEnvironmentVariable('CURSIO_BIN')";
+    let bin = HOOK_BIN;
     let otherwise = if agent == "gemini" { " else { Write-Output '{}' }" } else { "" };
     format!(r#"powershell.exe -NoProfile -NonInteractive -Command "if ({bin}) {{ & ({bin}) hook {agent} }}{otherwise}""#)
 }
