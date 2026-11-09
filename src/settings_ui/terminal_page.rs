@@ -602,7 +602,7 @@ impl SettingsView {
             ),
             self.row(
                 "Let programs copy to the clipboard",
-                "tmux and vim over ssh copy to this Mac, only while you are in their pane",
+                crate::os_words::system_words("tmux and vim over ssh copy to this Mac, only while you are in their pane"),
                 "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                 programs_copy,
             ),
@@ -615,7 +615,7 @@ impl SettingsView {
                 body: self.trusted_links_block(cx).into_any_element(),
             },
             Item::Heading("Keyboard"),
-            self.row("Option as Meta", OPTION_KEY.0, OPTION_KEY.1, meta),
+            self.row(crate::os_words::system_words("Option as Meta"), OPTION_KEY.0, OPTION_KEY.1, meta),
             self.row(
                 "Secure Keyboard Entry",
                 "Other programs on this Mac cannot read what you type in Cursio",

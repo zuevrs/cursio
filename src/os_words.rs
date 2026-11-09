@@ -41,6 +41,25 @@ pub(crate) fn file_words_as(windows: bool, words: &str) -> &str {
     }
 }
 
+/// A line of the settings that names a key or a thing that only a Mac has, in the words of the system that the window is on: a Mac has an Option key and a Dock, and a PC has an
+/// Alt key and calls itself a computer. `words` is the line as a Mac says it, and it stays so on a Mac and in a test of the window. The row that says the line (a title, its words
+/// under it, and the entry of the search that finds it) asks here, so that the three say one thing; a line that goes through it needs a form here (a test reads every one).
+pub(crate) fn system_words(words: &str) -> &str {
+    system_words_as(windows_words(), words)
+}
+
+/// `system_words` for a system that is Windows (`windows`) or is not, so that one test says both.
+pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
+    match (windows, words) {
+        (true, "Option as Meta") => "Alt as Meta",
+        (true, "tmux and vim over ssh copy to this Mac, only while you are in their pane") => "tmux and vim over ssh copy to this computer, only while you are in their pane",
+        // The click on the icon of the menu bar is a Mac's (the row says that it is not here), and so is the key that shows the window then: the line says what a click does.
+        (true, "Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window") => "Opens the Quick Entry bar, or the menu. A right click always opens the menu",
+        (true, "The number on the Dock icon, for the states ticked under Badge") => "The number on the icon of the app, for the states ticked under Badge",
+        _ => words,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,5 +92,42 @@ mod tests {
             assert!(!["Finder", "Reveal", "Trash"].iter().any(|word| windows.contains(word)), "{windows}: no word of the Mac's is left");
         }
         assert_eq!(file_words_as(true, "Copy path"), "Copy path", "a line that has no word of the file manager is not touched");
+    }
+
+    /// The lines that go through `system_words`, as a Mac says them and as Windows does.
+    const SETTINGS_LINES: [(&str, &str); 4] = [
+        ("Option as Meta", "Alt as Meta"),
+        ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
+        (
+            "Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window",
+            "Opens the Quick Entry bar, or the menu. A right click always opens the menu",
+        ),
+        ("The number on the Dock icon, for the states ticked under Badge", "The number on the icon of the app, for the states ticked under Badge"),
+    ];
+
+    #[test]
+    fn a_line_of_the_settings_that_names_a_key_or_a_thing_of_a_mac_says_the_pc_s_on_windows_and_is_a_mac_s_byte_for_byte_elsewhere() {
+        for (mac, windows) in SETTINGS_LINES {
+            assert_eq!(system_words_as(false, mac), mac, "a Mac says it as it was written");
+            assert_eq!(system_words_as(true, mac), windows, "Windows says its own");
+            assert_eq!(system_words(mac), mac, "the window of a test is a Mac's on every system");
+            assert!(!["Option", "Dock", "Mac", "Finder", "\u{2318}"].iter().any(|word| windows.contains(word)), "{windows}: a word of the Mac's is left");
+        }
+        assert_eq!(system_words_as(true, "Scroll speed"), "Scroll speed", "a line that has no such word is not touched");
+    }
+
+    #[test]
+    fn the_rows_that_say_a_line_of_the_settings_ask_for_its_form_and_say_none_of_it_twice_by_hand() {
+        // The pages say the three lines (title or words under it, and the entry of the search that finds it) through one call each, and none by hand.
+        let pages = [
+            ("src/settings_ui.rs", include_str!("settings_ui.rs")),
+            ("src/settings_ui/terminal_page.rs", include_str!("settings_ui/terminal_page.rs")),
+        ];
+        for (mac, _) in SETTINGS_LINES {
+            let said: usize = pages.iter().map(|(_, text)| text.matches(&format!("\"{mac}\"")).count()).sum();
+            let asked: usize = pages.iter().map(|(_, text)| text.matches(&format!("system_words(\"{mac}\")")).count()).sum();
+            assert_eq!(said, asked, "`{mac}` is said {said} times in the pages and {asked} of them go through `os_words::system_words`");
+            assert!(asked >= 1, "`{mac}` is not said by any page");
+        }
     }
 }

@@ -9,9 +9,16 @@ use super::*;
 use gpui_kit::component::button::Button;
 use std::path::PathBuf;
 
-/// The page's one sentence: what a project is, and what the folders under it are for. (`projects::WHAT_A_PROJECT_IS` is the same thing
-/// said in the row of the palette that opens a folder, in other words, and stays there.)
-pub(super) const WHAT_IT_IS: &str = "A project is a folder with your code. Cursio finds yours in the folders below, so \u{2318}O opens any of them.";
+/// The page's one sentence: what a project is, and what the folders under it are for. The key that opens any of them is the one of `go-to-project`, as the system writes
+/// it (a Mac's `⌘O`, a PC's `Ctrl+O`), and a window where the person took that key away says it with no key. (`projects::WHAT_A_PROJECT_IS` is the same thing said in the
+/// row of the palette that opens a folder, in other words, and stays there.)
+pub(super) fn what_it_is() -> &'static str {
+    let line = match crate::keymap::live::keys_or("go-to-project", "\u{2318}O") {
+        Some(keys) => format!("A project is a folder with your code. Cursio finds yours in the folders below, so {keys} opens any of them."),
+        None => "A project is a folder with your code. Cursio finds yours in the folders below, so the list of projects opens any of them.".to_string(),
+    };
+    crate::keymap::live::kept(line)
+}
 
 /// What the quiet button under the folders says while the field of a typed path is behind it, and while it is shown.
 pub(super) const TYPE_A_PATH: &str = "Type a path\u{2026}";
@@ -103,7 +110,7 @@ impl SettingsView {
             .children(chips)
             .child(type_button);
         let mut items = vec![
-            Item::About(WHAT_IT_IS),
+            Item::About(what_it_is()),
             Item::Card {
                 label: "Project folders",
                 words: ROOT_WORDS,
@@ -140,7 +147,8 @@ impl SettingsView {
     /// of the Worktrees rows (`clean_describe`).
     pub(super) fn projects_describe(&self) -> String {
         format!(
-            "  projects: {WHAT_IT_IS} [field: {}] [ssh line: {}]\n{}",
+            "  projects: {} [field: {}] [ssh line: {}]\n{}",
+            what_it_is(),
             if self.roots_field_shown() { "shown" } else { "behind Type a path" },
             if self.config.machines.is_empty() { "none" } else { "shown" },
             self.clean_describe(),

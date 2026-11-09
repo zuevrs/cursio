@@ -129,7 +129,6 @@ const MAC_KEYS: Table = Table {
         ("src/quick_entry_ui.rs", 1, "Quick Entry is a Mac's alone, and its foot says the Mac's Command and Return"),
         ("src/settings_ui.rs", 2, "the search copy of the Menu bar icon row and of the typeahead row say the Mac's Option"),
         ("src/settings_ui/rail_page.rs", 1, "the line of the rail says to hold the Mac's Command to see the numbers of the tabs"),
-        ("src/settings_ui/roots.rs", 1, "`WHAT_IT_IS` says that the Mac's Command and O opens a project"),
         ("src/settings_ui/terminal_page.rs", 2, "the Menu bar icon row and the typeahead row say the Mac's Option"),
         ("src/settings_ui/visits.rs", 2, "the tips of Back and Forward say the Mac's Command and the brackets"),
         ("src/typeahead/words.rs", 1, "the keys of the typeahead offer say the Mac's Option and the arrow for one word"),
