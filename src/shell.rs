@@ -188,6 +188,9 @@ pub struct Shell {
     /// once it is connected, unless the user went somewhere else meanwhile.
     restore_front: Option<String>,
     focus: FocusHandle,
+    /// The system's number for the window, which the `shot` step hands to the program that takes a screen's picture of it. Windows has no such
+    /// program (its `shot` is the offscreen build's own picture), so nothing there reads it.
+    #[cfg_attr(windows, allow(dead_code))]
     pub window_number: Option<u32>,
 
     /// A test: nothing outside the window is touched.
