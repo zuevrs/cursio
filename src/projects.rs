@@ -297,7 +297,7 @@ pub fn shown(path: &Path, home: Option<&Path>) -> String {
             return if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(rest) };
         }
     }
-    path.display().to_string()
+    crate::os_fs::said(path)
 }
 
 /// Whether a folder is the project or inside it.
@@ -917,6 +917,16 @@ mod tests {
         assert_eq!(shown(Path::new("/Users/me/code"), None), "/Users/me/code");
         // Not a prefix of the name, but of the folders.
         assert_eq!(shown(Path::new("/Users/meow/x"), Some(home)), "/Users/meow/x");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_project_is_said_to_a_person_without_the_long_spelling_that_canonicalize_gives_on_windows() {
+        assert_eq!(shown(Path::new(r"\\?\C:\work\app"), None), r"C:\work\app");
+        assert_eq!(shown(Path::new(r"\\?\UNC\server\share\app"), None), r"\\server\share\app");
+        assert_eq!(shown(Path::new(r"C:\work\app"), None), r"C:\work\app");
+        // Under a home that was given in the long spelling too, the tilde still stands for it.
+        assert_eq!(shown(Path::new(r"\\?\C:\Users\me\code"), Some(Path::new(r"\\?\C:\Users\me"))), shown(Path::new(r"C:\Users\me\code"), Some(Path::new(r"C:\Users\me"))));
     }
 
     #[test]
