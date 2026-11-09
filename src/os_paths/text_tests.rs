@@ -192,3 +192,46 @@ fn what_follows_a_folder_is_told_the_same_with_the_separator_of_windows() {
     assert_eq!(inside(r"C:\work\app/src/a.rs", r"C:\work\app"), Some("src/a.rs"));
     assert_eq!(inside(r"C:\work\apple\a.rs", r"C:\work\app"), None);
 }
+
+/// The same words on a Unix, where the answer has not changed: `/` is the only separator, and the capital and the small letter of a name are two.
+#[test]
+#[cfg(unix)]
+fn what_follows_a_folder_is_found_by_the_exact_words_on_a_unix() {
+    assert_eq!(inside("/work/app/a.rs", "/work/app"), Some("a.rs"));
+    assert_eq!(inside("/work/App/a.rs", "/work/App/"), Some("a.rs"));
+    assert_eq!(inside("/Work/App/a.rs", "/work/app"), None);
+    assert_eq!(inside(r"/work/app\a.rs", "/work/app"), None, "a backslash is a letter of a name there");
+    assert_eq!(inside("/work/app/a.rs", r"/work\app"), None);
+}
+
+/// The row of the audit: a folder opened as `c:\work\App` and a shell that reports `C:\Work\app` are one place to Windows, so a path in the one is
+/// shown relative to the other. What follows keeps the spelling it was written in.
+#[test]
+#[cfg(windows)]
+fn what_follows_a_folder_is_found_when_windows_calls_the_two_spellings_one_place() {
+    assert_eq!(inside(r"C:\Work\app\src\a.rs", r"c:\work\App"), Some(r"src\a.rs"));
+    // `/` and `\` alike, in the path, in the folder and mixed in one.
+    assert_eq!(inside("C:/Work/app/src/a.rs", r"C:\work\app"), Some("src/a.rs"));
+    assert_eq!(inside(r"C:\work\app\src\a.rs", "C:/work/app"), Some(r"src\a.rs"));
+    assert_eq!(inside(r"C:\work/app\src/a.rs", "c:/WORK\\app"), Some("src/a.rs"));
+    // The drive letter in either case, and the folder with a separator at its end, or with two.
+    assert_eq!(inside(r"c:\work\app\a.rs", r"C:\work\app\"), Some("a.rs"));
+    assert_eq!(inside(r"C:\work\app\a.rs", r"c:\work\app\\"), Some("a.rs"));
+    // The root of a drive keeps its separator, and a path with nothing after it is not inside it.
+    assert_eq!(inside(r"c:\a.rs", r"C:\"), Some("a.rs"));
+    assert_eq!(inside(r"C:\", r"c:\"), Some(""));
+    assert_eq!(inside("C:", r"C:\"), None);
+    // The folder itself, another drive, a name that only begins as the folder's, and one in the other case.
+    assert_eq!(inside(r"C:\WORK\app", r"c:\work\app"), None);
+    assert_eq!(inside(r"D:\work\app\a.rs", r"C:\work\app"), None);
+    assert_eq!(inside(r"C:\WORK\Apple\a.rs", r"c:\work\app"), None);
+    // A share, by its server and its name; a path made whole with `\\?\`, in front of either; one on a share made whole with `\\?\UNC\`.
+    assert_eq!(inside(r"\\Server\Share\dir\a.rs", r"\\server\share\DIR"), Some("a.rs"));
+    assert_eq!(inside(r"\\server\share2\a.rs", r"\\server\share"), None);
+    assert_eq!(inside(r"\\?\C:\work\app\a.rs", r"c:\work\app"), Some("a.rs"));
+    assert_eq!(inside(r"C:\work\app\a.rs", r"\\?\c:\WORK\app"), Some("a.rs"));
+    assert_eq!(inside(r"\\?\UNC\server\share\dir\a.rs", r"\\SERVER\share\dir"), Some("a.rs"));
+    // A Russian name: its capital and small letters are one name here, as they are on the disk.
+    assert_eq!(inside(r"C:\Работа\Проект\Файл.txt", r"c:\РАБОТА\проект"), Some("Файл.txt"));
+    assert_eq!(inside(r"C:\Работа\Проектор\Файл.txt", r"c:\РАБОТА\проект"), None);
+}
