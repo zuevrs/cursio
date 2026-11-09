@@ -2,12 +2,13 @@
 //! every mark, and what the plate is where the original has no colour or does not read on the tinted tile.
 
 use super::*;
+use crate::config::AgentIcons;
 use crate::theme::{Appearance, Theme, contrast, luminance, mix, schemes};
 use crate::vendors::{self, MarkInk};
-use crate::widgets::{Face, GLYPH_BANDS, READS, Tint, on_tint, original_bands, painted, painted_quiet, painted_tinted, quiet_tile};
+use crate::widgets::{Face, GLYPH_BANDS, READS, Tint, on_tint, original_bands, painted, painted_chosen, quiet_tile};
 use gpui_kit::Hsla;
 
-const LOOKS: [AgentIcons; 3] = [AgentIcons::Plain, AgentIcons::Brand, AgentIcons::Colour];
+const LOOKS: [AgentIcons; 2] = [AgentIcons::Plain, AgentIcons::Colour];
 
 /// Every theme the window can have: each scheme, and each with its glass.
 fn themes() -> Vec<(String, Theme)> {
@@ -60,22 +61,29 @@ fn a_mark_of_an_agent_that_has_a_card_is_never_drawn_in_a_colour_that_is_not_its
                     (AgentIcons::Plain, _) | (_, MarkInk::Mono) => {
                         assert_eq!((paint.plate, paint.shaded, paint.on), (quiet, false, theme.text), "{who}: the quiet tile and the text");
                     }
-                    (AgentIcons::Brand, _) => {
+                    (AgentIcons::Colour, _) => {
                         assert!(of_the_card(paint.on), "{who}: {:?} is not the card's colour", paint.on);
                         assert!(
                             paint.plate == quiet || stops.iter().any(|stop| mix(quiet, *stop, 0.22) == paint.plate),
                             "{who}: the plate is the quiet tile, or the quiet tile with a touch of the card's colour and of nobody else's"
                         );
                     }
-                    (AgentIcons::Colour, _) => {
-                        assert!(stops.contains(&paint.plate) && paint.shaded, "{who}: the filled disc is the card's colour");
-                        assert_eq!(paint.on, on_tint(paint.plate), "{who}");
-                    }
-                    // `LOOKS` holds the three looks that draw a plate. The raised tile (`build147`) has a card and not a plate: what it draws for every card of
-                    // every vendor is `widgets::tile_look_tests`.
-                    (AgentIcons::Tile, _) => unreachable!("{who}: the raised tile is not one of the looks of this table"),
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn a_colour_that_a_person_chose_is_a_filled_disc_of_it_in_both_looks_and_the_muted_tile_where_the_colour_is_not_to_show() {
+    for (name, theme) in themes() {
+        for (colour, rgb) in TINTS {
+            let ink = MarkInk::Solid(rgb);
+            let own: Hsla = gpui_kit::rgb(rgb).into();
+            let disc = painted_chosen(ink, theme, true);
+            assert!(disc.plate == own && disc.shaded && disc.bands.is_none() && disc.card.is_none(), "{name}: {colour}: the filled disc of the colour");
+            assert_eq!(disc.on, on_tint(own), "{name}: {colour}: white or dark on it, whichever reads");
+            assert_eq!(painted_chosen(ink, theme, false), crate::widgets::Painted::muted(theme), "{name}: {colour}: taken away it is the muted tile like the rest");
         }
     }
 }
@@ -93,8 +101,8 @@ fn a_mark_with_no_colour_of_its_own_is_the_quiet_tile_with_the_text_on_it_in_eve
     // White on the dark theme and black on the light one: the one version of a black and white original that reads on both, with no
     // colour invented for it.
     let (dark, light) = (dark(), light());
-    assert!(luminance(painted(AgentIcons::Brand, MarkInk::Mono, dark).on) > luminance(quiet_tile(dark)));
-    assert!(luminance(painted(AgentIcons::Brand, MarkInk::Mono, light).on) < luminance(quiet_tile(light)));
+    assert!(luminance(painted(AgentIcons::Colour, MarkInk::Mono, dark).on) > luminance(quiet_tile(dark)));
+    assert!(luminance(painted(AgentIcons::Colour, MarkInk::Mono, light).on) < luminance(quiet_tile(light)));
 }
 
 #[test]
@@ -102,27 +110,27 @@ fn an_original_colour_is_drawn_as_it_is_where_it_reads_and_is_moved_towards_the_
     let claude = MarkInk::Solid(0xD77757);
     let own: Hsla = gpui_kit::rgb(0xD77757).into();
     // On the dark theme Claude's orange stands out against the quiet tile (3.8 to 1), so it is drawn as it is, on the tile with a touch of it.
-    let on_dark = painted(AgentIcons::Brand, claude, dark());
+    let on_dark = painted(AgentIcons::Colour, claude, dark());
     assert_eq!(on_dark.on.to_rgb(), own.to_rgb());
     assert_eq!(on_dark.plate, mix(quiet_tile(dark()), own, 0.22));
     // On the light theme it does not (2.6 to 1): the plate stays the quiet tile, and the orange is moved towards the text in small steps
     // until it is seen on that, and is still orange in kind.
-    let on_light = painted(AgentIcons::Brand, claude, light());
+    let on_light = painted(AgentIcons::Colour, claude, light());
     assert_eq!(on_light.plate, quiet_tile(light()));
     assert!(luminance(on_light.on) < luminance(own));
     assert!(contrast(on_light.on, on_light.plate) >= READS);
     assert!(on_light.on.to_rgb().r > on_light.on.to_rgb().b, "still orange in kind");
-    // The filled look is the original colour itself, with white or dark on it, whichever reads.
-    let filled = painted(AgentIcons::Colour, claude, light());
+    // What a person chose is the colour itself, filled, with white or dark on it, whichever reads (`painted_chosen`).
+    let filled = painted_chosen(claude, light(), true);
     assert_eq!((filled.plate, filled.shaded, filled.on), (own, true, on_tint(own)));
 
     // DeepSeek's blue (`dsh`, #4D6BFE): check which plate `painted` gives it in Dark and Light by the 3 to 1 rule.
     let dsh = vendors::dsh::SPEC.mark.ink;
     let dsh_own: Hsla = gpui_kit::rgb(0x4D6BFE).into();
-    let dsh_light = painted(AgentIcons::Brand, dsh, light());
+    let dsh_light = painted(AgentIcons::Colour, dsh, light());
     assert_eq!(dsh_light.on.to_rgb(), dsh_own.to_rgb(), "on the light theme #4D6BFE reads on the quiet tile as it is");
     assert_eq!(dsh_light.plate, mix(quiet_tile(light()), dsh_own, 0.22), "so it gets the tinted plate on the light theme");
-    let dsh_dark = painted(AgentIcons::Brand, dsh, dark());
+    let dsh_dark = painted(AgentIcons::Colour, dsh, dark());
     assert!(contrast(dsh_dark.on, quiet_tile(dark())) >= READS, "reads on the dark quiet tile");
     if contrast(dsh_own, quiet_tile(dark())) >= READS {
         assert_eq!(dsh_dark.plate, mix(quiet_tile(dark()), dsh_own, 0.22));
@@ -159,7 +167,7 @@ fn a_plate_is_tinted_only_where_every_colour_of_the_original_is_seen_on_the_quie
         let mut inks: Vec<(String, MarkInk)> = TINTS.iter().map(|(colour, rgb)| (colour.to_string(), MarkInk::Solid(*rgb))).collect();
         inks.extend(vendors::all().iter().map(|id| (id.spec().key.to_string(), id.spec().mark.ink)));
         for (who, ink) in inks {
-            let paint = painted(AgentIcons::Brand, ink, theme);
+            let paint = painted(AgentIcons::Colour, ink, theme);
             let who = format!("{name}: {who}");
             let drawn: Vec<Hsla> = paint.bands.map_or_else(|| vec![paint.on], |bands| bands.to_vec());
             // Whatever the plate is, the picture is seen on the quiet tile, which every look measures it against: the original colour is
@@ -185,51 +193,16 @@ fn a_plate_is_tinted_only_where_every_colour_of_the_original_is_seen_on_the_quie
 }
 
 #[test]
-fn the_other_way_to_plate_a_mark_is_the_quiet_tile_with_the_original_on_it() {
-    for (name, theme) in themes() {
-        let quiet = quiet_tile(theme);
-        for &id in vendors::all() {
-            let spec = id.spec();
-            let paint = painted_quiet(spec.mark.ink, theme);
-            assert_eq!((paint.plate, paint.shaded), (quiet, false), "{name}: {}", spec.key);
-            for colour in paint.bands.map_or_else(|| vec![paint.on], |bands| bands.to_vec()) {
-                assert!(contrast(colour, quiet) >= READS, "{name}: {}: {colour:?} on the quiet tile", spec.key);
-            }
-        }
-    }
-}
-
-#[test]
-fn the_third_way_to_plate_a_mark_has_the_colour_of_the_original_in_the_plate_whether_or_not_it_is_seen_there() {
-    for (name, theme) in themes() {
-        let quiet = quiet_tile(theme);
-        for &id in vendors::all() {
-            let spec = id.spec();
-            let (tinted, on_quiet) = (painted_tinted(spec.mark.ink, theme), painted_quiet(spec.mark.ink, theme));
-            // The picture is the one the quiet tile has: moved only as far as the quiet tile needs, never for the plate.
-            assert_eq!((tinted.on, tinted.bands), (on_quiet.on, on_quiet.bands), "{name}: {}", spec.key);
-            // The plate has the colour the original is told by (the middle one of a gradient), and a mark with none has none to give.
-            let stops = stops_of(spec.mark.ink);
-            match stops.get(stops.len() / 2) {
-                Some(colour) => assert!(near(tinted.plate, mix(quiet, *colour, 0.22)), "{name}: {} has its colour in the plate", spec.key),
-                None => assert_eq!(tinted.plate, quiet, "{name}: {} has no colour to put in a plate", spec.key),
-            }
-        }
-    }
-}
-
-#[test]
-fn an_original_that_is_a_gradient_is_painted_in_bands_from_its_top_stop_to_its_bottom_one_in_the_brand_look_only() {
+fn an_original_that_is_a_gradient_is_painted_in_bands_from_its_top_stop_to_its_bottom_one_in_the_colour_look_only() {
     let codex = vendors::codex::SPEC.mark.ink;
     let MarkInk::Gradient(stops) = codex else { panic!("Codex's original is a gradient: {codex:?}") };
     for (name, theme) in themes() {
-        for look in [AgentIcons::Plain, AgentIcons::Colour] {
-            assert_eq!(painted(look, codex, theme).bands, None, "{name}: {look:?} draws it in one colour");
-        }
+        assert_eq!(painted(AgentIcons::Plain, codex, theme).bands, None, "{name}: plain draws it in one colour");
+        assert_eq!(painted_chosen(codex, theme, true).bands, None, "{name}: a chosen colour is one colour");
         for ink in [MarkInk::Mono, MarkInk::Solid(0xD77757)] {
-            assert_eq!(painted(AgentIcons::Brand, ink, theme).bands, None, "{name}: {ink:?} is one colour");
+            assert_eq!(painted(AgentIcons::Colour, ink, theme).bands, None, "{name}: {ink:?} is one colour");
         }
-        assert_eq!(painted(AgentIcons::Brand, codex, theme).bands.map(|bands| bands.len()), Some(GLYPH_BANDS), "{name}");
+        assert_eq!(painted(AgentIcons::Colour, codex, theme).bands.map(|bands| bands.len()), Some(GLYPH_BANDS), "{name}");
     }
     // What the original has at each band: the stops spread evenly from the top, each band the colour at its middle.
     let rgb = |colour: Hsla| {
@@ -247,6 +220,6 @@ fn an_original_that_is_a_gradient_is_painted_in_bands_from_its_top_stop_to_its_b
     assert!(solid.iter().all(|band| band.to_rgb() == solid[0].to_rgb()));
     assert_eq!(original_bands(MarkInk::Mono), None);
     // On the dark theme the picture goes from the light of the top stop to a deeper colour at the bottom, as the original does.
-    let bands = painted(AgentIcons::Brand, codex, dark()).bands.expect("bands");
+    let bands = painted(AgentIcons::Colour, codex, dark()).bands.expect("bands");
     assert!(luminance(bands[0]) > luminance(bands[GLYPH_BANDS - 1]), "light at the top, deeper at the bottom");
 }

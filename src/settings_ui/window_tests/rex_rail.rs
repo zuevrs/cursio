@@ -127,10 +127,10 @@ fn the_choice_of_tab_icon_colour_stands_under_agent_icons_says_what_plain_does_a
     assert_eq!(title, "Tab icon colour", "the new row is the one beside Agent icons");
     assert_eq!(detail.as_deref(), Some("Plain icons have no colour to take away"), "the row says what the plain look does with it");
     let (picked, _listening) = listen(cx, &view);
-    // Mended to the new fact (`build169`, k2): the two choices of four words are selects, so the page draws their chips and the words stand in
-    // the list of the colour (under their old names) while it is open.
+    // Mended to the new fact (`build169`, k2; m3 of A681): the choice of four words is a select, so the page draws its chip and the words stand in the list of the colour (under their old
+    // names) while it is open; the choice of agent icons has two looks now and is a pair of segments, `agent-icons-plain` and `agent-icons-colour`.
     let boxes = super::agent_list::scrolled_to(cx, handle, &view, "select-tab-icon-colour");
-    let (agent, always) = (boxes.at("select-agent-icons"), boxes.at("select-tab-icon-colour"));
+    let (agent, always) = (boxes.at("agent-icons-plain"), boxes.at("select-tab-icon-colour"));
     assert!(agent.bottom() <= always.y + 1.0, "the new choice is under Agent icons: {agent:?} {always:?}");
     click(cx, handle, "select-tab-icon-colour");
     let list = drawn(cx, handle);

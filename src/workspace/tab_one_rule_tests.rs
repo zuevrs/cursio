@@ -36,7 +36,7 @@ fn the_group_earlier_is_drawn_from_the_sessions_alone_and_no_eye_is_asked_in_it(
 
 #[gpui_kit::test]
 fn the_row_says_the_title_and_the_colour_the_strip_says_in_both_modes_of_the_eye(cx: &mut TestAppContext) {
-    let (_guard, _handle, workspace) = open_pair(cx, AgentIcons::Tile);
+    let (_guard, _handle, workspace) = open_pair(cx, AgentIcons::Plain);
     // The first line and whether the tile has its colour, as the list has them; and what the strip names the tab and says of its colour.
     let said = |cx: &mut TestAppContext| {
         cx.update(|cx| {

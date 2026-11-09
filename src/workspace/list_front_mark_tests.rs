@@ -1,7 +1,7 @@
 //! The mark of a row of the vertical list when its tab holds several agents (b991; the pictures of 3 and 5 agents in one tab).
 //! The card in front of the stack is the pane that the row's title names, the one that has the keyboard, as the strip's card in front is, while the dot at its corner is
 //! still the pane that needs the person; and the cards behind it stand clear of the title instead of touching its first letter. A window of GPUI's test platform with
-//! stand-in panes whose agents are set as the server tells them, in the raised-tile look (`widgets::set_agent_icons`: a test starts with the plain one).
+//! stand-in panes whose agents are set as the server tells them, in the plain look (`widgets::set_agent_icons`; a test starts in it, and the stack is every look's since A681).
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
@@ -38,7 +38,7 @@ fn status(name: &str, state: AgentState) -> PaneStatus {
 
 /// A window of 1000 x 700 with the vertical list, a tab for each of `counts` (the first in front) holding that many agents, each at work.
 fn open(cx: &mut TestAppContext, counts: &'static [usize]) -> Opened {
-    widgets::set_agent_icons(AgentIcons::Tile);
+    widgets::set_agent_icons(AgentIcons::Plain);
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         for (n, panes) in counts.iter().enumerate() {

@@ -2,8 +2,8 @@
 //! pane up to three, the pane that has the keyboard in front and the others behind it, each peeking out to the right; more than three say `+N` for the rest.
 //! The stack lies inside the tab's chip at 410, 700 and 1100 points and for 1, 2, 3 and 6 panes, the title moves by the stack's width once, the compact chip of a
 //! pinned tab grows to hold the whole stack and never cuts a card, and a press on a card behind brings its pane in front. Every look draws the stack (m2 of A681).
-//! A window of GPUI's test platform with stand-in panes, in the raised look unless a test says another (`widgets::set_agent_icons`: a test starts with the plain
-//! one, and each test is a thread of its own).
+//! A window of GPUI's test platform with stand-in panes, in the plain look unless a test says another (`widgets::set_agent_icons`: a test starts with it, and each test is a
+//! thread of its own).
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click_at, spots, window};
@@ -49,7 +49,7 @@ fn open_in(cx: &mut TestAppContext, look: AgentIcons, width: f32, panes: usize, 
 }
 
 fn open(cx: &mut TestAppContext, width: f32, panes: usize, pinned: bool) -> Scene {
-    open_in(cx, AgentIcons::Tile, width, panes, pinned)
+    open_in(cx, AgentIcons::Plain, width, panes, pinned)
 }
 
 fn strip(cx: &mut TestAppContext, scene: &Scene) -> BTreeMap<String, [f32; 4]> {
@@ -204,7 +204,7 @@ fn a_press_on_a_card_behind_brings_its_pane_in_front_and_the_stack_follows(cx: &
 /// square tile and a `+2` after it for three panes; now every look draws the stack, a tab of one pane is the front card alone, and a pinned chip is as wide as its stack.
 #[gpui_kit::test]
 fn every_look_draws_the_same_stack_and_none_keeps_the_one_tile_and_the_plus(cx: &mut TestAppContext) {
-    for look in [AgentIcons::Plain, AgentIcons::Brand, AgentIcons::Colour, AgentIcons::Tile] {
+    for look in [AgentIcons::Plain, AgentIcons::Colour] {
         let scene = open_in(cx, look, 700.0, 3, false);
         let all = strip(cx, &scene);
         // One window at a time: a scene holds the window lock until it is dropped, and the pinned one below takes it again.
@@ -224,7 +224,7 @@ fn every_look_draws_the_same_stack_and_none_keeps_the_one_tile_and_the_plus(cx: 
 }
 
 #[gpui_kit::test]
-fn the_rule_for_the_colour_of_a_tabs_icons_decides_each_card_and_never_is_a_stack_of_neutral_cards_one_ink_a_shade_deeper_each_step(cx: &mut TestAppContext) {
+fn the_rule_for_the_colour_of_a_tabs_icons_decides_each_card_and_never_is_a_stack_of_quiet_cards_one_ink_a_shade_deeper_each_step(cx: &mut TestAppContext) {
     use crate::config::TabIconColour::{ActivePanes, ActiveTabs, Always, Never};
     let scene = open(cx, 700.0, 3, false);
     // The tab in front: the pane that has the keyboard, then the panes behind it; then the same for the tab that is not in front.
@@ -243,24 +243,26 @@ fn the_rule_for_the_colour_of_a_tabs_icons_decides_each_card_and_never_is_a_stac
         });
         assert_eq!(got, expected, "{rule:?}: the pane in front and the panes behind in the tab in front, then in the other tab");
     }
-    // What a card is with that answer: the colour of its program where it is true; where it is false, the neutral card with the muted ink.
+    // What a card is with that answer: the colour of its program where it is true (the colour look, in which a card has some); where it is false, the quiet card with the muted ink.
     let theme = cx.update(|cx| scene.view.read(cx).theme);
     let spec = crate::vendors::all().iter().map(|id| id.spec()).find(|spec| spec.key == "claude").expect("Claude has a card");
     let (tint, face) = (widgets::Tint::from(crate::mark::auto_rgb(spec.key)), widgets::Face::Logo(spec.logo));
-    let paint = |depth: usize, colour: bool| widgets::card_painted(widgets::Place { depth, ..widgets::Place::square(20.0, 6.0) }, tint, &face, colour, theme);
-    let neutral = |depth: usize| widgets::tile_look::neutral(theme, theme.text_dim, depth);
-    assert_ne!(paint(0, true).card, neutral(0).card, "shown, the card is Claude's own");
+    widgets::set_agent_icons(AgentIcons::Colour);
+    let paint = |depth: usize, colour: bool| widgets::card_painted(widgets::Place { depth, ..stack::front(stack::STRIP) }, tint, &face, colour, theme);
+    assert_ne!(paint(0, true).on, theme.text_dim, "shown, the picture on the card is Claude's own colour");
+    assert_ne!(paint(0, true).on, paint(0, false).on, "and not the muted ink");
     for depth in 0..3 {
-        assert_eq!(paint(depth, false).card, neutral(depth).card, "with no colour the card at depth {depth} is the neutral one");
-        assert_eq!(paint(depth, false).on, theme.text_dim, "and its ink is the one muted ink");
+        let card = paint(depth, false);
+        assert!(card.card.is_some() && card.bands.is_none() && !card.shaded, "with no colour the card at depth {depth} is a flat card of the stack");
+        assert_eq!(card.on, theme.text_dim, "and its ink is the one muted ink");
     }
-    let tops: Vec<f32> = (0..3).map(|depth| paint(depth, false).card.expect("a card").top.l).collect();
-    assert!(tops[0] > tops[1] && tops[1] > tops[2], "each card behind is a shade deeper than the one before it: {tops:?}");
+    let plates: Vec<f32> = (0..3).map(|depth| paint(depth, false).plate.l).collect();
+    assert!(plates[0] > plates[1] && plates[1] > plates[2], "each card behind is a shade deeper than the one before it: {plates:?}");
 }
 
 #[gpui_kit::test]
 fn the_titles_of_the_vertical_list_stand_on_one_line_whatever_stack_is_beside_them_and_no_row_grows(cx: &mut TestAppContext) {
-    widgets::set_agent_icons(AgentIcons::Tile);
+    widgets::set_agent_icons(AgentIcons::Plain);
     let counts = [1usize, 2, 3, 6];
     let (_guard, handle, _view) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);

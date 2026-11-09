@@ -397,15 +397,10 @@ fn tile_fill(bare: bool, paint: &widgets::Painted, theme: Theme) -> Option<Hsla>
     if bare && neutral_ground(paint, theme) { None } else { Some(paint.plate) }
 }
 
-/// Whether a tile's paint is the neutral ground and no colour of an agent: the neutral card of the tile look (`tile_look::neutral`, what `painted` makes
-/// of a mark with no colour, or none that an ink reads on), or, in the other looks, the quiet well itself.
+/// Whether a tile's paint is the neutral ground and no colour of an agent: the quiet well itself (what `painted` makes of every mark in the plain look, and in the colour
+/// look of a mark with no colour or one whose colour is not seen on the well as it is).
 fn neutral_ground(paint: &widgets::Painted, theme: Theme) -> bool {
-    match paint.card {
-        Some(card) => widgets::tile_look::neutral(theme, paint.on, 0)
-            .card
-            .is_some_and(|neutral| neutral.top == card.top && neutral.bottom == card.bottom),
-        None => paint.plate == widgets::quiet_tile(theme),
-    }
+    paint.plate == widgets::quiet_tile(theme)
 }
 
 /// The tile of the agent whose slot is the open one, with no ground, no rim and no lift of its own: the glyph and the mark at the corner (a dot, or

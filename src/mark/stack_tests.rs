@@ -99,12 +99,13 @@ fn the_front_place_is_the_place_of_the_card_in_front_of_any_stack() {
 }
 
 #[test]
-fn a_card_behind_that_knows_nothing_of_its_pane_is_a_neutral_card_that_deepens_with_its_place() {
+fn a_card_behind_that_knows_nothing_of_its_pane_is_a_flat_card_that_deepens_with_its_place() {
     use crate::theme::{Appearance, Theme, schemes};
     for theme in [Theme::from_scheme(schemes::default_for(Appearance::Dark)), Theme::from_scheme(schemes::default_for(Appearance::Light))] {
         let place = |depth| slots(LIST, 3).into_iter().find(|slot| slot.depth == depth).expect("a card").place;
-        let (one, two) = (crate::widgets::tile_look::neutral(theme, theme.text_dim, 1).card.expect("a card"), crate::widgets::tile_look::neutral(theme, theme.text_dim, 2).card.expect("a card"));
-        assert!(two.top.l < one.top.l, "the farther card is the deeper");
+        let (one, two) = (super::stack::blank_paint(1, theme), super::stack::blank_paint(2, theme));
+        assert!(one.card.is_some() && two.card.is_some(), "a card of a stack has its rim");
+        assert!(two.plate.l < one.plate.l, "the farther card is the deeper");
         // It draws (nothing here asks a window for a frame; the box is the card's).
         let _ = blank(place(1), theme);
         let _ = blank(place(2), theme);
@@ -116,7 +117,7 @@ fn a_card_behind_that_knows_nothing_of_its_pane_is_a_neutral_card_that_deepens_w
 #[test]
 fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_rim_and_a_shade_deeper() {
     use crate::theme::{Appearance, Theme, mix, schemes};
-    use crate::widgets::{Face, Tint, quiet_tile, tile_look::DEEPER};
+    use crate::widgets::{Face, Tint, quiet_tile, stack_card::DEEPER};
     let claude = crate::vendors::all().iter().map(|id| id.spec()).find(|spec| spec.key == "claude").expect("Claude has a card");
     let (tint, face) = (Tint::from(crate::mark::auto_rgb("claude")), Face::Logo(claude.logo));
     assert_eq!(crate::widgets::agent_icons(), crate::config::AgentIcons::Plain, "a test starts in the plain look");
@@ -133,7 +134,6 @@ fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_
             assert!((paint.plate.l - (quiet.l - DEEPER * depth as f32)).abs() < 1e-4, "{who}: the quiet plate, {DEEPER} deeper for each card in front: {} against {}", paint.plate.l, quiet.l);
             assert_eq!((paint.plate.h, paint.plate.s, paint.plate.a), (quiet.h, quiet.s, 1.0), "{who}: the plate is the quiet one's colour and never see-through");
             assert!(!paint.shaded && paint.bands.is_none() && paint.on == theme.text, "{who}: the picture of Plain is the text's colour on a flat plate");
-            assert_eq!((card.top, card.bottom, card.sheen), (paint.plate, paint.plate, 0.0), "{who}: no gradient and no sheen");
             assert_eq!(card.lift.a, 0.0, "{who}: the card casts no lift");
             // A card behind that nothing is known of is the same card with no picture.
             let blank = super::stack::blank_paint(depth, theme);
@@ -148,11 +148,11 @@ fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_
 /// The lift of the raised tile is kept as ONE number that nothing uses, so that it can be put back with a word (m1): 0 now, and 1 is the raised tile's own.
 #[test]
 fn the_lift_of_a_flat_card_is_one_number_that_is_not_used() {
-    assert_eq!(crate::widgets::tile_look::LIFT, 0.0, "no lift under a card of a stack");
+    assert_eq!(crate::widgets::stack_card::LIFT, 0.0, "no lift under a card of a stack");
 }
 
 /// The hairline of a flat card is told from the plate it is on, in every scheme the window can have and with its glass, and from the chip the tab's marks lie on
-/// (the selected one for the tab in front, the bare strip for the rest) at the same 1.2 : 1 that the raised tile's neutral card is held to.
+/// (the selected one for the tab in front, the bare strip for the rest) at 1.2 : 1, under which a line is lost on a screen of a person who has the brightness down.
 #[test]
 fn the_rim_of_a_flat_card_is_told_from_its_plate_and_from_its_chip_in_every_scheme() {
     use crate::design::{Tone, fill, selected};
@@ -163,8 +163,9 @@ fn the_rim_of_a_flat_card_is_told_from_its_plate_and_from_its_chip_in_every_sche
     for scheme in schemes::all() {
         for (glass, theme) in [("", Theme::from_scheme(scheme)), (" (glass)", Theme::from_scheme(scheme).glassy())] {
             for depth in 0..shown(3) {
-                let card = crate::widgets::tile_look::flat_card(Painted::muted(theme), depth, theme).card.expect("a card");
-                let ratio = contrast(card.rim, card.top);
+                let paint = crate::widgets::stack_card::flat_card(Painted::muted(theme), depth, theme);
+                let card = paint.card.expect("a card");
+                let ratio = contrast(card.rim, paint.plate);
                 note(ratio, format!("{}{glass} depth {depth}, against its plate", scheme.name));
                 assert!(ratio >= 1.2, "{}{glass} depth {depth}: the rim is {ratio:.2} : 1 against its plate, and a line under 1.2 is not seen", scheme.name);
                 for (chip, ground) in [("selected", selected(&theme, Tone::Ground)), ("bare", fill(&theme, Tone::Ground))] {

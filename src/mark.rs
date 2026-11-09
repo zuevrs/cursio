@@ -6,7 +6,6 @@
 //! says what the user wants different. It belongs to the pane, so it stays
 //! while the agent in it is started again, and it is kept with the layout.
 
-use crate::config::AgentIcons;
 use crate::vendors::{MarkInk, VendorId};
 
 /// The colours to choose from: the name that is saved, and the colour. Mid
@@ -108,14 +107,6 @@ impl Mark {
             (None, None) => "none".to_string(),
         }
     }
-}
-
-/// How a mark is drawn, given what the config asks of the agent icons and whether a person chose something for the pane (a colour
-/// or a picture): what was chosen is a filled disc whichever way they are set, as it was chosen to be seen; what was not is drawn
-/// as the config says. In the `tile` look (`build147`) what was chosen is a card of its colour and not a disc, so that a stack of cards is cards all
-/// through: `widgets::tile_look::painted` makes it from the one colour that it is handed.
-pub fn drawn(icons: AgentIcons, chosen: bool) -> AgentIcons {
-    if chosen && icons != AgentIcons::Tile { AgentIcons::Colour } else { icons }
 }
 
 /// The colour a kind of agent has when the user chose none, as a number. An agent that has a card (`vendors`) has what its card says
@@ -621,15 +612,8 @@ mod tests {
     }
 
     #[test]
-    fn what_a_person_chose_is_a_filled_disc_and_what_nobody_chose_is_drawn_as_the_config_says() {
-        for icons in [AgentIcons::Plain, AgentIcons::Brand, AgentIcons::Colour] {
-            assert_eq!(drawn(icons, true), AgentIcons::Colour, "{icons:?}: chosen is always the disc");
-            assert_eq!(drawn(icons, false), icons);
-        }
-        // build147: the tile look keeps a chosen colour as a card of that colour (a stack is cards all through), not as a disc.
-        assert_eq!(drawn(AgentIcons::Tile, true), AgentIcons::Tile);
-        assert_eq!(drawn(AgentIcons::Tile, false), AgentIcons::Tile);
-        // A colour, a picture, or both is a choice; nothing is not.
+    fn a_colour_a_picture_or_both_is_a_choice_and_nothing_is_not() {
+        // What a choice is drawn as is `widgets::painted_chosen` (a filled disc in both looks); what makes it one is here.
         assert!(Mark::default().is_empty());
         assert!(!Mark::default().with_tint(Some(1)).is_empty());
         assert!(!Mark::default().with_glyph(Some(1)).is_empty());
