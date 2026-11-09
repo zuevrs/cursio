@@ -1153,6 +1153,17 @@ impl Workspace {
                 shows_chat && terminal.chat().is_some_and(|log| log.asked().is_some() || crate::chat_states::did_not_open(log)),
             )
         };
+        // Where the name is the name of the program (a shell that has said no title: `Terminal::heading`), the path of that program is what
+        // resting on the name shows; where the pane is named by anything else the path says nothing of it.
+        #[cfg(windows)]
+        let program_path = pane
+            .terminal
+            .read(cx)
+            .program_path()
+            .filter(|path| crate::os_shell::profile::profile_name(path).as_deref() == Some(heading.as_str()))
+            .map(str::to_string);
+        #[cfg(not(windows))]
+        let program_path: Option<String> = None;
         // The tile that the tab has for this pane (an agent's own, as the tab draws it, and a program's picture for a pane that has no
         // agent). It is made for the pane alone, so an agent has its logo here whatever the tab shows when it has more panes.
         let tile = mark::head_tile(self.badges(&[id], &self.agents(cx)).first(), process.as_deref());
@@ -1549,6 +1560,7 @@ impl Workspace {
                             .items_center()
                             .when(door, |name| name.gap(px(2.0)))
                             .cursor_grab()
+                            .when_some(program_path.filter(|_| !door && !menu_open), |name, path| name.tooltip(widgets::tip_of(path, None, theme)))
                             // The name of an agent that another agent could take the session from is the door of a hand-off: a click opens it
                             // under the head, and a small quiet caret after the words says so at rest (inside the name's own room, so the
                             // ellipsis leaves room for it).

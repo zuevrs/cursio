@@ -61,6 +61,8 @@ pub(crate) mod screen;
 #[cfg(all(test, windows))]
 mod passthrough_tests;
 #[cfg(all(test, windows))]
+mod title_tests;
+#[cfg(all(test, windows))]
 mod keys_tests;
 #[cfg(all(test, windows))]
 mod procinfo_tests;

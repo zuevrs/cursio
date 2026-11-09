@@ -110,3 +110,24 @@ fn the_path_of_the_shell_that_a_windows_console_says_as_its_title_is_no_title_an
     called(&terminal, Some(r"C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe"), "zsh", TabTitle::Shell, cx);
     assert_eq!(called(&terminal, Some("billing-service: tests"), "zsh", TabTitle::Shell, cx), "billing-service: tests");
 }
+/// On Windows the console says the path of a program for its title until the program says a word of its own: a pane that has only that is called
+/// by the name that people know the program by (`os_shell::profile`), which is what the tab, the head, the title of the window and `describe` read.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_pane_that_has_only_the_path_of_its_program_for_a_title_is_called_by_the_name_people_know_it_by(cx: &mut TestAppContext) {
+    let (_session, terminal) = attached_pane(64, cx);
+    let powershell = r"C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+    assert_eq!(called(&terminal, Some(powershell), "powershell", TabTitle::Shell, cx), "Windows PowerShell");
+    assert_eq!(called(&terminal, Some(r"C:\Windows\System32\cmd.exe"), "cmd", TabTitle::Shell, cx), "Command Prompt");
+    assert_eq!(called(&terminal, Some(r"C:\Program Files\Git\bin\bash.exe"), "bash", TabTitle::Shell, cx), "Git Bash");
+    // The path is what resting on the name shows, for as long as it is the title and the name is the program's.
+    assert_eq!(cx.update(|cx| terminal.read(cx).program_path().map(str::to_string)).as_deref(), Some(r"C:\Program Files\Git\bin\bash.exe"));
+    // What runs in the shell is what the pane is called by; what a program set is what it goes by.
+    assert_eq!(called(&terminal, Some(powershell), "node", TabTitle::Shell, cx), "node");
+    assert_eq!(called(&terminal, Some("vim README.md"), "powershell", TabTitle::Shell, cx), "vim README.md");
+    assert_eq!(cx.update(|cx| terminal.read(cx).program_path().map(str::to_string)), None, "words are no path");
+    // A program that has no name of its own for people is called by its folder, as on any system, and under `generated` no title is looked at.
+    assert_eq!(called(&terminal, Some(r"C:\tools\mytool.exe"), "powershell", TabTitle::Shell, cx), "billing-service");
+    assert_eq!(called(&terminal, Some(powershell), "powershell", TabTitle::Generated, cx), "billing-service");
+    assert_eq!(cx.update(|cx| terminal.read(cx).program_path().map(str::to_string)), None, "the title is not looked at under generated");
+}
