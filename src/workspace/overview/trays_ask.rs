@@ -24,12 +24,7 @@ pub(super) fn ask_in_column(asked: &Asked) -> bool {
 
 /// About how wide the button of an offer is: 7 points a letter and 28 for the room round the word.
 fn button_w(label: &str) -> f32 {
-    button_w_of(label.chars().count().min(OPTION_MOST))
-}
-
-/// About how wide a button is that says `letters` letters (the row of the List cuts the words to the room it has: `list::offer_letters`).
-pub(super) fn button_w_of(letters: usize) -> f32 {
-    letters as f32 * 7.0 + 28.0
+    label.chars().count().min(OPTION_MOST) as f32 * 7.0 + 28.0
 }
 
 /// Which offers stand on which row of buttons in a card `inner_w` wide, in the agent's order: a row takes buttons while the next one
@@ -93,7 +88,7 @@ impl Workspace {
                         .child(SharedString::from(line.clone()))
                 }))
         });
-        let mut buttons: Vec<Option<gpui_kit::AnyElement>> = self.ask_buttons(ix, pane, asked, inner_w, OPTION_MOST, cx).into_iter().map(Some).collect();
+        let mut buttons: Vec<Option<gpui_kit::AnyElement>> = self.ask_buttons(ix, pane, asked, inner_w, cx).into_iter().map(Some).collect();
         let rows = ask_layout(asked, inner_w).into_iter().map(|row| {
             div()
                 .h(px(BUTTONS_H))
@@ -112,9 +107,8 @@ impl Workspace {
     }
 
     /// The offers of an ask as buttons, in the agent's order: the first that does not refuse is filled, a refusal never is. Each is at most
-    /// `inner_w` wide and says at most `letters` letters of its offer (a card says `OPTION_MOST`; a row of the List says what its room allows).
-    /// The card and the row of the List both build their buttons here, so that a press is the same press in either.
-    pub(super) fn ask_buttons(&self, ix: usize, pane: Option<PaneId>, asked: &Asked, inner_w: f32, letters: usize, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    /// `inner_w` wide and says at most `OPTION_MOST` letters of its offer.
+    pub(super) fn ask_buttons(&self, ix: usize, pane: Option<PaneId>, asked: &Asked, inner_w: f32, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let primary = asked.options.iter().position(|choice| choice.risk != crate::waiting::Risk::Deny);
         asked
@@ -124,7 +118,7 @@ impl Workspace {
             .map(|(at, choice)| {
                 let kind = if Some(at) == primary { widgets::Kind::Primary } else { widgets::Kind::Secondary };
                 let pressed = Pressed { option: at, risk: choice.risk, label: choice.label.clone(), thread: asked.thread };
-                let label = SharedString::from(widgets::tip_words(&choice.label, letters));
+                let label = SharedString::from(widgets::tip_words(&choice.label, OPTION_MOST));
                 let button = widgets::button(("board-choose", ix * 16 + at.min(15)), label, kind, theme).max_w(px(inner_w)).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();

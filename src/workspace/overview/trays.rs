@@ -1,9 +1,8 @@
-//! The Board and the List drawn. The Board is three soft lanes on the ground of the window (Needs you, Working, Done) and a card in
-//! the lane its tab belongs to, each lane scrolling by itself under its head (`lanes`); the List is the same cards as wide rows
-//! under the same three heads (`list`). A card says what the agent is doing in a title, ONE line of what it said or asks, and a foot
-//! with the state's word and its age; the foot has a button only where there is something to do (`Answer` where the agent asks, `Open`
-//! where a card needs a look and offers nothing else), and the buttons of any other card come into the same foot when the pointer or the
-//! keys are on it. A card is as high at rest as it is under the pointer: nothing grows. A lane with nothing in it is folded into its
+//! The Board drawn. The Board is three soft lanes on the ground of the window (Needs you, Working, Done) and a card in
+//! the lane its tab belongs to, each lane scrolling by itself under its head (`lanes`). A card says what the agent is doing in a title,
+//! ONE line of what it said or asks, and a foot with the state's word and its age; the foot has a button only where there is something
+//! to do (`Answer` where the agent asks, `Open` where a card needs a look and offers nothing else), and the buttons of any other card
+//! come into the same foot when the pointer or the keys are on it. A card is as high at rest as it is under the pointer: nothing grows. A lane with nothing in it is folded into its
 //! head, which says `nothing`. A card never has a stroke: its lane is a well, the card is raised on it, and the place it stands in says
 //! what it needs.
 //!
@@ -32,14 +31,10 @@ mod lanes;
 /// How high a card is, said in one place for the layout, the keys and the drawing.
 #[path = "trays_height.rs"]
 mod height;
-/// The List: the cards of the Board as wide rows under its three heads, with where each row lies said in one place.
-#[path = "trays_list.rs"]
-mod list;
 use ask::open_room;
 use lanes::board_row;
 pub(super) use lanes::{LANES, lane_cap, lane_column, lane_content_h, lane_count, lanes_of, most_sideways, seen_in_lane, seen_with_tray};
 use says::{Asked, Counts, card_counts};
-pub(in crate::workspace::overview) use list::{list_reveal, list_view_h};
 /// The helpers that a Manager began and that are over: a block under the last card of its family, with the way back (build62).
 #[path = "trays_closed.rs"]
 mod closed;
@@ -81,7 +76,7 @@ const HEAD_GAP: f32 = 6.0;
 const TRAY_HEAD_H: f32 = TRAY_PAD + HEAD_H - design::XS;
 
 /// The line over every way of telling the tabs, holding `row`: as high as the Board's header, so that the switch of the ways stands in one
-/// place in all four, and in a container that is at most as wide as the row of lanes and centred as it is. In a very wide window "New
+/// place in every form, and in a container that is at most as wide as the row of lanes and centred as it is. In a very wide window "New
 /// task" is then over the first lane and the switch over the last, and not at the two edges of the window, hundreds of points from what
 /// they belong to.
 pub(super) fn head_line(width: f32, row: Div) -> Div {
@@ -120,8 +115,8 @@ fn card_inner_w(tray_w: f32, kid: bool) -> f32 {
     if kid { tray_w - 2.0 * TRAY_PAD - KID_INDENT - 2.0 * KID_PAD } else { tray_w - 2.0 * TRAY_PAD - 2.0 * CARD_PAD }
 }
 
-/// How much of the scroll area above and below the visible window is still built as cards or rows: two cards each way, so a wheel
-/// step shows a card or row at once.
+/// How much of the scroll area above and below the visible window is still built as cards: two cards each way, so a wheel
+/// step shows a card at once.
 const INBOX_OVERSCAN: f32 = 240.0;
 
 /// The range of items `0..heights.len()` whose vertical spans (beginning at `start` and separated by `gap`) overlap
@@ -275,7 +270,7 @@ enum FootInk {
     /// The card asks for the person (`Face::asks`): the amber the whole app has for "needs you", as the dots of the tabs have it.
     Asks,
     /// The card of a run that stopped with an error, on the Board: the red that the chip of a failed agent and the pill of a failed run in
-    /// the Timeline have, moved as little as the words need to be read. A row of the List keeps its quiet words for it.
+    /// the Timeline have, moved as little as the words need to be read.
     Failed,
     /// Any other card: its words say it, and no colour does.
     Quiet,
@@ -326,7 +321,8 @@ impl FootInk {
 /// lightness moved, by as little as makes it so: deeper on a light ground, paler on a dark one. Its hue and its strength stay, so it is
 /// still an orange and not the brown that a mix with the text makes of it.
 fn readable_ink(theme: &Theme, base: Hsla) -> Hsla {
-    // A card of the Board is on Raised and a row of the List on the window's Ground; each is lit a step under the pointer and by the keys.
+    // The ink is made to read on the tone of a card (Raised) and on the window's Ground, each lit a step under the pointer and by the keys,
+    // so that it holds wherever a foot is set.
     let grounds: Vec<Hsla> = [Tone::Raised, Tone::Ground]
         .into_iter()
         .flat_map(|tone| [design::fill(theme, tone), design::hover(theme, tone), design::selected(theme, tone)])
@@ -483,7 +479,7 @@ enum Kin {
     Kid,
 }
 
-/// What a card or a row says, worked out once for a frame from what the window knows of the tab.
+/// What a card says, worked out once for a frame from what the window knows of the tab.
 struct Face {
     ix: usize,
     id: u64,
@@ -498,9 +494,6 @@ struct Face {
     tile: Option<Div>,
     /// The foot's words: how long it has been so.
     foot: String,
-    /// The name of the head that began this tab, where it is another tab: a row of the List says `under <name>` beside its own, since the List
-    /// does not keep a family together and a child may stand far from its head.
-    under: Option<String>,
     /// How its own agent stands, in the one set of words of every list of agents, for a card that stands with its family (`card_word`): its
     /// tray is its family's most urgent member's, and only this tells the card's own state. None for a card that is in the tray of its own.
     word: Option<String>,
@@ -528,7 +521,7 @@ struct Face {
     counts: Option<Counts>,
     /// The helpers of the Manager that are over, when this is the last card of its family: the block that stands under the card.
     closed: Option<closed::Block>,
-    /// The Computer that the tab runs on, when it is not this Mac: its name, quiet, at the foot of a card and in the line of a row (`t4`,
+    /// The Computer that the tab runs on, when it is not this Mac: its name, quiet, at the foot of a card (`t4`,
     /// `build97_p3_threads_browser_computers`; `card_host`). None for a tab of this Mac.
     host: Option<String>,
 }
@@ -564,7 +557,7 @@ pub(super) fn host_label(label: (String, Option<String>), host: Option<String>) 
 }
 
 impl Workspace {
-    /// The Computer this window is of, for the quiet word on each card and row of a tab that is not on this Mac: none in a window of this Mac.
+    /// The Computer this window is of, for the quiet word on each card of a tab that is not on this Mac: none in a window of this Mac.
     pub(in crate::workspace) fn card_host(&self) -> Option<String> {
         self.machine.as_deref().map(str::trim).filter(|name| !name.is_empty()).map(str::to_string)
     }
@@ -654,7 +647,7 @@ impl Workspace {
     }
 
     /// What the card of the tab at `ix` says, in the column and with the kin that the layout gave it. `titles` are what the tabs are called
-    /// (`tab_titles`: the strip's words), the same for every card and row of a frame.
+    /// (`tab_titles`: the strip's words), the same for every card of a frame.
     #[allow(clippy::too_many_arguments)]
     fn inbox_face(&self, ix: usize, laid: &Laid, agents: &[rail::Agent], titles: &[String], overview: &Overview, many: bool, cx: &gpui_kit::App) -> Face {
         let (column, kin) = (laid.own[ix], self.card_kin(ix, laid, agents));
@@ -675,7 +668,6 @@ impl Workspace {
         let pane = stand.pane.or(Some(tab.focused));
         let strip = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
         let title = self.card_title_for(ix, &stand, agents, strip, cx);
-        let under = laid.under[ix].map(|head| titles.get(head).cloned().unwrap_or_else(|| self.tab_label(head, cx).0));
         let project = if many { self.card_project(ix, cx).filter(|name| *name != title) } else { None };
         let asked = if stand.asks { pane.and_then(|pane| self.card_ask_of(pane, agents, cx)) } else { None };
         let counts = agent.and_then(|agent| rail::doing_of(&agent.key)).and_then(|(doing, _)| Counts::of(&doing.tally));
@@ -691,7 +683,6 @@ impl Workspace {
             glance,
             tile: stand.disc,
             foot,
-            under,
             word,
             quiet,
             how: agent.and_then(|agent| agent.how.clone()),
@@ -709,7 +700,7 @@ impl Workspace {
     }
 
     /// The pane of the tab at `ix` whose agent's last run failed, whether or not the person has seen it (the pane in front first): the
-    /// agent says how it ended until it runs again, and the cards, the rows and the lanes say it as long.
+    /// agent says how it ended until it runs again, and the cards and the lanes say it as long.
     pub(super) fn failed_pane(&self, ix: usize, agents: &[rail::Agent]) -> Option<PaneId> {
         let tab = self.tabs.get(ix)?;
         let leaves = self.float.panes(tab);
@@ -721,7 +712,7 @@ impl Workspace {
 
     /// The line of the task that the agent of `pane` is at, in the words that the card of the Board tells it with (`Needs you: <the
     /// question>`, `Failed: <what failed>`, what it does, what it said last), made the way the card makes them: a lane of the Timeline
-    /// says this where the row of the List says `Face::told`, for the one agent. None when it has said nothing that is its own.
+    /// says this for the one agent. None when it has said nothing that is its own.
     pub(super) fn pane_told(&self, pane: PaneId, agents: &[rail::Agent], overview: &Overview, cx: &gpui_kit::App) -> Option<String> {
         let ix = self.tabs.iter().position(|tab| self.float.holds(tab, pane))?;
         let look = rail::look_by_queue(self.card_agent(pane, agents)?.look, self.queue_view.get(&pane));
@@ -769,8 +760,8 @@ impl Workspace {
     }
 
     /// What the foot of the card of the tab at `ix` is set in, in words for a script (`describe`): `asks` and the colour that is drawn for
-    /// a card that asks for the person, `failed` and its red for a card of the Board whose run stopped (`board`: a row of the List has the
-    /// quiet words for it), `quiet` and its colour for any other, as they come out on the card (the dim text is a text colour with some of
+    /// a card that asks for the person, `failed` and its red for a card of the Board whose run stopped (`board`: a lane of the Timeline has
+    /// the quiet words for it), `quiet` and its colour for any other, as they come out on the card (the dim text is a text colour with some of
     /// itself let through, so it is laid on the card's tone first).
     pub(in crate::workspace) fn foot_ink_words(&self, ix: usize, agents: &[rail::Agent], board: bool) -> String {
         let stand = self.card_stand(ix, agents);
@@ -789,13 +780,13 @@ impl Workspace {
             .or_else(|| self.tab_label(ix, cx).1)
     }
 
-    /// A button of a grown card or of a row: the one that is the thing to do is the primary, except Stop, which ends the work and is not the
+    /// A button of a card: the one that is the thing to do is the primary, except Stop, which ends the work and is not the
     /// next step of it: it is a quiet button (the faint box of the Board) with its word in the colour of what cannot be undone (`foot_kind`).
     /// A button that waits says so in its `reading` words and is dimmed.
-    fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, short: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stop = act == Act::Stop;
-        let button = widgets::button((act.slug(), ix), act.said(busy, short), foot_kind(act, primary), theme)
+        let button = widgets::button((act.slug(), ix), act.said(busy), foot_kind(act, primary), theme)
         .when(stop, |button| button.text_color(theme.danger))
         .when(busy, |button| button.opacity(0.5))
         // The library's button is a stop of the Tab key; this gives it a name, for the step `keyboard` and `controls::stop_here`, the day a walk
@@ -808,17 +799,16 @@ impl Workspace {
         probe::named(button, move || format!("{}-{ix}", act.slug())).into_any_element()
     }
 
-    /// The buttons a card or a row offers: the quiet one, then the one to do. `short` is a row too narrow for the longer word of a button
-    /// that waits (`Act::said`).
-    fn inbox_buttons(&self, face: &Face, short: bool, cx: &mut Context<Self>) -> Div {
+    /// The buttons a card offers: the quiet one, then the one to do.
+    fn inbox_buttons(&self, face: &Face, cx: &mut Context<Self>) -> Div {
         let offer = face.glance.offer;
-        let quiet = offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), short, cx));
-        let main = offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), short, cx));
+        let quiet = offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), cx));
+        let main = offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), cx));
         // The foot of a card: its actions at the bottom right, the main one last, `GAP` apart (`anatomy::foot`).
         anatomy::foot(quiet.into_iter().chain(main)).flex_none()
     }
 
-    /// The click on a card or a row, the middle click, and the pointer coming and going: how the two of them are reached.
+    /// The click on a card, the middle click, and the pointer coming and going: how a card is reached.
     fn inbox_reach(&self, element: Stateful<Div>, ix: usize, id: u64, cx: &mut Context<Self>) -> Stateful<Div> {
         element
             .cursor_pointer()
@@ -853,13 +843,13 @@ impl Workspace {
         }
         let offer = face.glance.offer;
         if pointed {
-            return offer.acts().next().map(|_| self.inbox_buttons(face, false, cx));
+            return offer.acts().next().map(|_| self.inbox_buttons(face, cx));
         }
         if face.column != Column::NeedsInput || face.kin == Kin::Kid {
             return None;
         }
         let act = offer.main.or(offer.quiet)?;
-        let button = self.inbox_button(face.ix, act, offer.main.is_some(), face.reading == Some(act), false, cx);
+        let button = self.inbox_button(face.ix, act, offer.main.is_some(), face.reading == Some(act), cx);
         Some(anatomy::foot([button]).flex_none())
     }
 
@@ -982,8 +972,8 @@ impl Workspace {
         fade_in(card, way, div().w_full().flex_none())
     }
 
-    /// The Board and the List: what goes in the scroll area of the overview, and for the Board the four heads of its columns, which are
-    /// drawn over that area and do not scroll with it (`board_heads`).
+    /// The Board: what goes in the scroll area of the overview, and the three heads of its lanes, which are drawn over that area and do
+    /// not scroll with it (`board_heads`).
     pub(super) fn render_inbox(
         &self,
         viewport: (f32, f32),
@@ -1001,10 +991,6 @@ impl Workspace {
             names.len() > 1
         };
         let open = overview.inbox.open_card(self.tabs.get(overview.cursor).map(|tab| tab.id));
-        if overview.mode == ViewMode::List {
-            overview.inbox.arrive(&[], widgets::moves(), now);
-            return (None, self.render_list(viewport, &laid, open, overview, agents, &titles, many, cx));
-        }
         let (tray_w, row_w, _) = board_row(viewport.0);
         let lanes = lanes_of(&laid.by_col);
         // What a lane's well is high at most: what is under the heads in the room of the window, so that the page never scrolls up and
@@ -1133,7 +1119,7 @@ impl Workspace {
 
     /// The word over a tray, in plain words and read first (13 pt, 600), and how many cards it has in a small pill beside it (`count_chip`;
     /// for the first tray the cards that call for the person, `Laid::head`, and of how many when its cards are more). The Board pins it
-    /// over its tray (`board_heads`) and the List puts it over its rows, so that both say it in one way.
+    /// over its tray (`board_heads`).
     fn tray_heading(&self, column: Column, count: usize, cards: usize) -> Div {
         let theme = self.theme;
         let slug = column_slug(column);
@@ -1294,9 +1280,9 @@ mod tests {
         let rung = |corner: f32| ladder.iter().position(|rung| *rung == corner).unwrap_or_else(|| panic!("{corner} is not a rung of the ladder {ladder:?}"));
         assert_eq!(rung(TRAY_CORNER), rung(CARD_CORNER) + 1, "the card's corner {CARD_CORNER} is one step inside the tray's {TRAY_CORNER}");
         assert_eq!((TRAY_CORNER, CARD_CORNER), (design::R_PANEL, design::R_CONTROL));
-        // A row of the List, which stands on the window and in no tray, is the same corner as a card of the Board and a card of the Grid:
-        // the one card of the overview is the same card in every way of telling the tabs.
-        assert_eq!(CARD_CORNER, design::R_CONTROL, "a row of the List has the corner of a control");
+        // The corner of a card of the Board is the corner of a card of the Grid: the one card of the overview is the same card in every
+        // way of telling the tabs.
+        assert_eq!(CARD_CORNER, design::R_CONTROL, "a card has the corner of a control");
     }
 
     /// Every scheme that the app has, as a theme.
@@ -1528,7 +1514,7 @@ mod window_tests {
         popover_kit::spots(cx, *handle, "overview-")
     }
 
-    const SWITCH: [&str; 4] = ["overview-board", "overview-list", "overview-grid", "overview-timeline"];
+    const SWITCH: [&str; 3] = ["overview-board", "overview-grid", "overview-timeline"];
 
     #[gpui_kit::test]
     fn the_names_of_the_columns_stay_where_they_are_while_only_the_cards_scroll(cx: &mut TestAppContext) {
@@ -1572,11 +1558,11 @@ mod window_tests {
     }
 
     #[gpui_kit::test]
-    fn the_switch_of_the_ways_to_tell_the_tabs_stands_in_one_place_in_all_four(cx: &mut TestAppContext) {
+    fn the_switch_of_the_ways_to_tell_the_tabs_stands_in_one_place_in_every_form(cx: &mut TestAppContext) {
         let opened = window_of(cx, 3);
         open(cx, &opened, ViewMode::Board);
         let mut first: Option<Vec<[f32; 4]>> = None;
-        for mode in [ViewMode::Board, ViewMode::List, ViewMode::Grid, ViewMode::Timeline] {
+        for mode in [ViewMode::Board, ViewMode::Grid, ViewMode::Timeline] {
             pick(cx, &opened, mode);
             let boxes = drawn(cx, &opened);
             let segments: Vec<[f32; 4]> = SWITCH.iter().map(|name| *boxes.get(*name).unwrap_or_else(|| panic!("{name} in {mode:?}: {:?}", boxes.keys()))).collect();
@@ -1627,8 +1613,7 @@ mod window_tests {
         // Each that has more than a window of cards (the Timeline has a lane for each agent and does not) is left scrolled, and the next one
         // that is picked begins at its top.
         for (left, picked) in [
-            (ViewMode::Board, ViewMode::List),
-            (ViewMode::List, ViewMode::Grid),
+            (ViewMode::Board, ViewMode::Grid),
             (ViewMode::Grid, ViewMode::Board),
             (ViewMode::Board, ViewMode::Timeline),
         ] {
@@ -1714,23 +1699,6 @@ mod window_tests {
     }
 
     #[gpui_kit::test]
-    fn the_list_puts_the_same_head_over_its_rows_that_the_board_puts_over_its_trays(cx: &mut TestAppContext) {
-        let opened = window_of(cx, 3);
-        open(cx, &opened, ViewMode::List);
-        let boxes = drawn(cx, &opened);
-        // the List in wide rows (build6_board_decide): the List has the three heads of the Board's lanes, and Review is no head of it any more.
-        for column in (0..LANES).map(lane_column) {
-            let (word, chip) = head_parts(&boxes, column);
-            assert_a_pill_after_its_word(word, chip, &format!("{} in the List", column.label()));
-        }
-        // The word is the same size in both: the Board's heads are the same drawing.
-        pick(cx, &opened, ViewMode::Board);
-        let on_board = drawn(cx, &opened);
-        let (list_word, board_word) = (head_parts(&boxes, Column::Working).0, head_parts(&on_board, Column::Working).0);
-        assert!((list_word[3] - board_word[3]).abs() < 0.5, "the List's word is {} high, the Board's {}", list_word[3], board_word[3]);
-    }
-
-    #[gpui_kit::test]
     fn at_its_narrowest_a_head_holds_its_word_and_its_pill_inside_its_tray(cx: &mut TestAppContext) {
         // three lanes (build6_board_lanes): the lanes are at their least (220) in a window under 732, where they were in one of 760 with four.
         let opened = window_sized(cx, 24, Some((700.0, 836.0)));
@@ -1755,7 +1723,7 @@ mod window_tests {
 #[path = "trays_perf_tests.rs"]
 mod perf_tests;
 
-/// One tab, one name, in the Board, the List and the Timeline, in a window of GPUI's test platform.
+/// One tab, one name, in the Board and the Timeline, in a window of GPUI's test platform.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_names_tests.rs"]
 pub(super) mod names_tests;
@@ -1765,8 +1733,8 @@ pub(super) mod names_tests;
 #[path = "trays_narrow_tests.rs"]
 mod narrow_tests;
 
-/// A Manager's family on the Board and in the List: whole in one tray with each card saying how it stands, the number on the head that can
-/// be checked against the cards, and the List's rows each under its own state.
+/// A Manager's family on the Board: whole in one tray with each card saying how it stands, and the number on the head that can be checked
+/// against the cards.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "family_trays_tests.rs"]
 mod family_tests;
@@ -1777,7 +1745,7 @@ mod family_tests;
 #[path = "done_word_tests.rs"]
 mod done_word_tests;
 
-/// A plain shell has no card on the Board and no row in the List (S3-12): agents only, the number of what needs the person counts them,
+/// A plain shell has no card on the Board (S3-12): agents only, the number of what needs the person counts them,
 /// a window of none says so in each tray, and a Terminal that runs an agent keeps its card.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "shell_tabs_tests.rs"]
@@ -1805,7 +1773,7 @@ mod lanes_tests;
 #[path = "trays_height_tests.rs"]
 mod height_tests;
 
-/// Stop on the card of an agent at work and in the row of the List: its button, its wait, its line and where the card goes.
+/// Stop on the card of an agent at work: its button, its wait, its line and where the card goes.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_stop_tests.rs"]
 mod stop_tests;
@@ -1821,13 +1789,8 @@ mod decide_tests;
 #[path = "trays_board_answer_tests.rs"]
 mod board_answer_tests;
 
-/// The List as wide rows (build6_board_decide, S5): one place for the heights, one row for each ask, 60 rows that scroll to the end and back.
-#[cfg(test)]
-#[path = "trays_list_tests.rs"]
-mod list_tests;
-
 /// The measure of the Board after its cards took their numbers from the anatomy of the cards (build12_cards_flow): the boxes of the lanes, of a card
-/// closed, asking and open, and of a row of the List, as they were before.
+/// closed, asking and open, as they were before.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_flow_tests.rs"]
 mod flow_tests;

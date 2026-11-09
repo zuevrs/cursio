@@ -5,8 +5,6 @@ fn the_overview_does_not_tick_when_nothing_changed() {
     let table = [
         (ViewMode::Board, false, false),
         (ViewMode::Board, true, false),
-        (ViewMode::List, false, false),
-        (ViewMode::List, true, false),
         (ViewMode::Timeline, false, false),
         (ViewMode::Timeline, true, false),
         (ViewMode::Grid, false, false),

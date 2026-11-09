@@ -32,7 +32,7 @@ fn described(cx: &mut TestAppContext, opened: &Opened, mode: ViewMode) -> String
     })
 }
 
-/// The `foot:` line under the card of `ix` in a dump of the Board or the List: the picture and the words.
+/// The `foot:` line under the card of `ix` in a dump of the Board: the picture and the words.
 fn foot_of(dump: &str, ix: usize) -> String {
     let at = dump.lines().position(|line| line.contains(&format!("card {ix}:"))).unwrap_or_else(|| panic!("no card {ix} in:\n{dump}"));
     dump.lines().skip(at + 1).take_while(|line| line.starts_with("      ")).find_map(|line| line.trim().strip_prefix("foot: ")).unwrap_or_else(|| panic!("no foot for card {ix} in:\n{dump}")).to_string()
@@ -51,15 +51,13 @@ fn lane_chips(dump: &str) -> Vec<(String, String)> {
 }
 
 #[gpui_kit::test]
-fn a_card_of_the_board_and_a_row_of_the_list_say_done_and_not_finished_for_an_agent_that_ended_well(cx: &mut TestAppContext) {
+fn a_card_of_the_board_says_done_and_not_finished_for_an_agent_that_ended_well(cx: &mut TestAppContext) {
     let opened = three_states(cx);
-    for mode in [ViewMode::Board, ViewMode::List] {
-        let dump = described(cx, &opened, mode);
-        let foot = foot_of(&dump, 0);
-        // The word is the one of every list of agents, the age after it as the ladder says it (`just now` here: the agent ended a moment ago).
-        assert!(foot.ends_with("| Done just now"), "{mode:?}: {foot}");
-        assert!(!dump.contains("finished"), "{mode:?}: no card says `finished` any more:\n{dump}");
-    }
+    let dump = described(cx, &opened, ViewMode::Board);
+    let foot = foot_of(&dump, 0);
+    // The word is the one of every list of agents, the age after it as the ladder says it (`just now` here: the agent ended a moment ago).
+    assert!(foot.ends_with("| Done just now"), "{foot}");
+    assert!(!dump.contains("finished"), "no card says `finished` any more:\n{dump}");
 }
 
 #[gpui_kit::test]

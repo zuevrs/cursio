@@ -1,7 +1,7 @@
 //! What a card says beyond its sentence: what its agent asks (the command or the file, and the offers), what its turn counted, what it is
 //! titled, and what a finished agent said last. All of it is made from what the window already knows of the tab (the queue of asks, the
 //! agent's tally, its last reply), never from a number that the code cannot produce: a card with nothing known of a thing says nothing of it.
-//! The Board draws it; `Face` holds it, so that the List can read the same words.
+//! The Board draws it; `Face` holds it.
 
 use super::*;
 use crate::activity::Tally;
@@ -154,7 +154,7 @@ impl Workspace {
         card_title_words(named, asked.as_deref(), strip)
     }
 
-    /// What the card of the tab at `ix` is titled as the Board and the List draw it, whose pane is the one that `stand` says (the pane in
+    /// What the card of the tab at `ix` is titled as the Board draws it, whose pane is the one that `stand` says (the pane in
     /// front where no pane asks, failed or works): `card_title_of` for that pane, and the strip's words for a tab with no pane to tell of.
     /// The cards and `describe` both say it through this, so that a script reads the title that is drawn.
     pub(in crate::workspace::overview) fn card_title_for(&self, ix: usize, stand: &Stand, agents: &[rail::Agent], strip: String, cx: &gpui_kit::App) -> String {

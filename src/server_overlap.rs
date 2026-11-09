@@ -10,7 +10,7 @@
 //! it asks. Fewer than two helpers of one Manager in Worktrees of one repository: `gitops::overlap` reads files and runs no git.
 //!
 //! The answer: each helper of a clashing Worktree is given `Reply::Info::same_file`, the other helper's name and the first path, so that a
-//! card says it (the Board and the List); a helper in no clash has none. The Manager is told through the door of `server_quiet::tell_parent`: in
+//! card says it (the Board); a helper in no clash has none. The Manager is told through the door of `server_quiet::tell_parent`: in
 //! words that say what is known and no more, `NAME_A and NAME_B both changed src/x.rs (and 2 more): their Worktrees will clash when they are
 //! merged`. Once for each pair of Worktrees and each set of paths: told again only when a NEW path joins the clash, and never within `AGAIN`
 //! (10 minutes) of the last telling of the pair. Cursio does nothing about it: it never stops a helper, merges, or moves a file.

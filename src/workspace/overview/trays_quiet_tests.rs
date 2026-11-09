@@ -1,5 +1,5 @@
-//! A helper that has shown nothing for 15 minutes (`build27_helper_quiet`): the card of the Board and the row of the List say `Quiet 15 min` where
-//! they say how long it has been at work, a kid of a family says it in place of `Working`, and the words take the amber of text while the
+//! A helper that has shown nothing for 15 minutes (`build27_helper_quiet`): the card of the Board says `Quiet 15 min` where
+//! it says how long it has been at work, a kid of a family says it in place of `Working`, and the words take the amber of text while the
 //! picture keeps what the state says. Nothing else says it. The windows are of GPUI's test platform with plain panes (no program starts).
 
 use super::names_tests::{Opened, attach_tab, open, pane_info, quiet_workspace, status_of};
@@ -49,16 +49,14 @@ fn line_of(dump: &str, ix: usize, key: &str) -> String {
 #[gpui_kit::test]
 fn a_quiet_helper_says_quiet_for_its_minutes_in_its_foot_and_its_word_and_the_others_say_what_they_did(cx: &mut TestAppContext) {
     let opened = family_with_a_quiet_helper(cx);
-    for mode in [ViewMode::Board, ViewMode::List] {
-        let dump = described(cx, &opened, mode);
-        assert_eq!(line_of(&dump, 1, "word"), "Quiet 17 min", "{mode:?}: a kid says it in place of `Working`:\n{dump}");
-        assert!(line_of(&dump, 1, "foot").ends_with("| Quiet 17 min"), "{mode:?}: {dump}");
-        assert!(line_of(&dump, 1, "foot").starts_with("play | "), "{mode:?}: the picture stays the one of work");
-        assert_eq!(line_of(&dump, 2, "word"), "Working", "{mode:?}: a helper that has printed lately says what it said:\n{dump}");
-        assert!(line_of(&dump, 2, "foot").starts_with("play | running"), "{mode:?}: {dump}");
-        assert_eq!(line_of(&dump, 3, "word"), "Done", "{mode:?}: a helper that finished is not quiet, whatever a late word says:\n{dump}");
-        assert!(!line_of(&dump, 3, "foot").contains("Quiet"), "{mode:?}: {dump}");
-    }
+    let dump = described(cx, &opened, ViewMode::Board);
+    assert_eq!(line_of(&dump, 1, "word"), "Quiet 17 min", "a kid says it in place of `Working`:\n{dump}");
+    assert!(line_of(&dump, 1, "foot").ends_with("| Quiet 17 min"), "{dump}");
+    assert!(line_of(&dump, 1, "foot").starts_with("play | "), "the picture stays the one of work");
+    assert_eq!(line_of(&dump, 2, "word"), "Working", "a helper that has printed lately says what it said:\n{dump}");
+    assert!(line_of(&dump, 2, "foot").starts_with("play | running"), "{dump}");
+    assert_eq!(line_of(&dump, 3, "word"), "Done", "a helper that finished is not quiet, whatever a late word says:\n{dump}");
+    assert!(!line_of(&dump, 3, "foot").contains("Quiet"), "{dump}");
 }
 
 #[gpui_kit::test]

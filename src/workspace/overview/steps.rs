@@ -71,8 +71,8 @@ pub(in crate::workspace) fn seconds_since(now: Instant, when: Instant) -> u64 {
     now.saturating_duration_since(when).as_secs()
 }
 
-/// What a card, a row or a hover says of how long an agent has been as it is, beside the glyph: the one place that decides it, for the
-/// Board, the List and the Timeline. `look` is how the run stands and is never softened for what the person has seen: a run that failed
+/// What a card or a hover says of how long an agent has been as it is, beside the glyph: the one place that decides it, for the
+/// Board and the Timeline. `look` is how the run stands and is never softened for what the person has seen: a run that failed
 /// says `stopped just now` in every column, in the first before it is looked at and in Review or Done after, since `Done` is what a
 /// run that went well says. The first column is also where an agent that ended while nobody looked stands, and that one is not waiting
 /// for anything: it says `Done` and how long ago, with the same word in the three trays that can hold it (the tray says why the card
@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(foot_words(Column::IdleDone, Some(Look::Idle), None), None, "a card with no agent to ask has none");
     }
 
-    /// The inputs of the views that have a foot, each as that view hands them over: a card of the Board and a row of the List say it with
+    /// The inputs of the views that have a foot, each as that view hands them over: a card of the Board says it with
     /// the column the tab lies in and the look its card stands in (`Stand::look`, which a failure keeps whether or not it was seen), and
     /// the hover of a run on the Timeline has no column, only how the run ended. The grid has no foot: it says `Failed` in the chip of
     /// its title, as the lane of the Timeline does (`lane_chip`).
@@ -239,7 +239,7 @@ mod tests {
             ("board, failed and not seen (first column)", Column::NeedsInput, Some(Error), Some(2), Some("stopped just now")),
             ("board, failed and seen (changes to look over)", Column::ReviewReady, Some(Error), Some(2), Some("stopped just now")),
             ("board, failed and seen (nothing left to look over)", Column::IdleDone, Some(Error), Some(125), Some("stopped 2m ago")),
-            ("list, the same row at any age", Column::ReviewReady, Some(Error), Some(7200), Some("stopped 2h ago")),
+            ("board, failed and seen, hours later", Column::ReviewReady, Some(Error), Some(7200), Some("stopped 2h ago")),
             ("timeline hover of a failed run", Column::IdleDone, Some(Error), Some(420), Some("stopped 7m ago")),
             // The three views say one word, `Done`, for an agent that ended well (S3-6; they said `finished`).
             ("timeline hover of a run that ended well", Column::IdleDone, None, Some(420), Some("Done 7m ago")),

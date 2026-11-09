@@ -134,7 +134,7 @@ impl Block {
         let mut lines = vec![format!("closed: {} shown, {} more", self.rows.len(), self.more)];
         for (n, row) in self.rows.iter().enumerate() {
             let way = match row.way {
-                Ok(()) if row.waiting => Act::BringBack.said(true, false).to_string(),
+                Ok(()) if row.waiting => Act::BringBack.said(true).to_string(),
                 Ok(()) => Act::BringBack.label().to_string(),
                 Err(why) => why.to_string(),
             };
@@ -240,7 +240,7 @@ impl Workspace {
         let theme = self.theme;
         let (manager, id) = (row.manager, row.id);
         let name = format!("{}-{head}-{n}", Act::BringBack.slug());
-        let button = widgets::button((Act::BringBack.slug(), head * 100 + n), Act::BringBack.said(row.waiting, false), widgets::Kind::Secondary, theme)
+        let button = widgets::button((Act::BringBack.slug(), head * 100 + n), Act::BringBack.said(row.waiting), widgets::Kind::Secondary, theme)
             .when(row.waiting, |button| button.opacity(0.5))
             // The library's button is a stop of the Tab key: this gives it the name that the other buttons of the Board have (`inbox_button`).
             .key_context(crate::controls::stop_context(name.clone()))

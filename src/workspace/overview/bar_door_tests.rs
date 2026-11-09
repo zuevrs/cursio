@@ -81,15 +81,15 @@ fn the_first_press_opens_the_board_and_the_second_puts_it_away(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn the_press_after_the_list_was_chosen_opens_the_list_and_after_the_timeline_the_timeline(cx: &mut TestAppContext) {
+fn the_press_after_the_grid_was_chosen_opens_the_grid_and_after_the_timeline_the_timeline(cx: &mut TestAppContext) {
     let opened = window_of_two(cx);
     press_the_door(cx, &opened);
-    choose(cx, &opened, "overview-list");
-    assert_eq!(seen(cx, &opened), is(Some(ViewMode::List), ViewMode::List), "the List is chosen inside the overview, and the door will open it");
+    choose(cx, &opened, "overview-grid");
+    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the Grid is chosen inside the overview, and the door will open it");
     press_the_door(cx, &opened);
-    assert_eq!(seen(cx, &opened), is(None, ViewMode::List), "a press with the List open puts the overview away: from any form, not only the Board");
+    assert_eq!(seen(cx, &opened), is(None, ViewMode::Grid), "a press with the Grid open puts the overview away: from any form, not only the Board");
     press_the_door(cx, &opened);
-    assert_eq!(seen(cx, &opened), is(Some(ViewMode::List), ViewMode::List), "the press after it opens the List and not the Board");
+    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the press after it opens the Grid and not the Board");
     choose(cx, &opened, "overview-timeline");
     press_the_door(cx, &opened);
     press_the_door(cx, &opened);
@@ -105,7 +105,7 @@ fn the_glyph_is_lit_while_the_overview_is_open_in_any_form_and_not_when_it_is_sh
     let opened = window_of_two(cx);
     assert!(!seen(cx, &opened).lit, "shut: not lit");
     press_the_door(cx, &opened);
-    for form in ["overview-list", "overview-timeline", "overview-grid", "overview-board"] {
+    for form in ["overview-timeline", "overview-grid", "overview-board"] {
         choose(cx, &opened, form);
         assert!(seen(cx, &opened).lit, "{form}: the glyph is lit");
     }
@@ -114,13 +114,14 @@ fn the_glyph_is_lit_while_the_overview_is_open_in_any_form_and_not_when_it_is_sh
 }
 
 #[gpui_kit::test]
-fn the_grid_is_still_one_of_the_four_forms_of_the_head_and_keeps_its_key_and_its_palette_line(cx: &mut TestAppContext) {
+fn the_grid_is_still_one_of_the_forms_of_the_head_and_keeps_its_key_and_its_palette_line(cx: &mut TestAppContext) {
     let opened = window_of_two(cx);
     press_the_door(cx, &opened);
     let head = popover_kit::drawn(cx, opened.1, "overview-");
-    for form in ["overview-board", "overview-list", "overview-grid", "overview-timeline"] {
-        assert!(head.iter().any(|name| name == form), "{form} is one of the four forms of the head: {head:?}");
+    for form in ["overview-board", "overview-grid", "overview-timeline"] {
+        assert!(head.iter().any(|name| name == form), "{form} is one of the forms of the head: {head:?}");
     }
+    assert!(!head.iter().any(|name| name == "overview-list"), "the List is no form of the head: {head:?}");
     choose(cx, &opened, "overview-grid");
     assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the Grid is chosen in the head as it was");
     // What went with the stack icon is the button; the key and the palette line stay where they were.
@@ -129,12 +130,11 @@ fn the_grid_is_still_one_of_the_four_forms_of_the_head_and_keeps_its_key_and_its
 }
 
 #[gpui_kit::test]
-fn the_key_of_show_all_tabs_goes_to_the_grid_from_the_list_and_puts_it_away_from_the_grid(cx: &mut TestAppContext) {
+fn the_key_of_show_all_tabs_goes_to_the_grid_from_the_board_and_puts_it_away_from_the_grid(cx: &mut TestAppContext) {
     let opened = window_of_two(cx);
     press_the_door(cx, &opened);
-    choose(cx, &opened, "overview-list");
     show_all_tabs(cx, &opened);
-    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the key goes over to the Grid from the List and keeps the overview open");
+    assert_eq!(seen(cx, &opened), is(Some(ViewMode::Grid), ViewMode::Grid), "the key goes over to the Grid from the Board and keeps the overview open");
     show_all_tabs(cx, &opened);
     assert_eq!(seen(cx, &opened), is(None, ViewMode::Grid), "the key again puts the Grid away");
     // The Grid was the form used last, so the door opens it now, and puts it away from there as from any form.

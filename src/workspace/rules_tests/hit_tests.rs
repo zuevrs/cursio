@@ -1,5 +1,5 @@
 //! "No control of the window is under 24 points" (S2-7 of the audit of 2026-10-19): in each panel state of the window (the panes, Sessions,
-//! Files, Changes, the Grid, the Board, the List, the Timeline, a Thread) every control that the window names for the scripts is at least
+//! Files, Changes, the Grid, the Board, the Timeline, a Thread) every control that the window names for the scripts is at least
 //! `controls::HIT` points wide and high, in the box that the pointer finds it in, or stands on the list of what is not pressed with the
 //! pointer (or is not this round's to mend), with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be
 //! smaller than that. The Settings window has its own walk (`settings_ui::window_tests::agents`), and a Thread's own boxes are walked
@@ -163,8 +163,8 @@ fn no_control_of_the_window_is_under_24_points_in_any_panel_state(cx: &mut TestA
         });
         look(window, cx, "Changes", &["ship-stage-all"], &mut misses);
 
-        // The overview in each of its four views, over the panes.
-        for (mode, state) in [(ViewMode::Grid, "the Grid"), (ViewMode::Board, "the Board"), (ViewMode::List, "the List"), (ViewMode::Timeline, "the Timeline")] {
+        // The overview in each of its views, over the panes.
+        for (mode, state) in [(ViewMode::Grid, "the Grid"), (ViewMode::Board, "the Board"), (ViewMode::Timeline, "the Timeline")] {
             view.update(cx, |ws, cx| {
                 ws.open_overview_in(mode, window, cx);
             });

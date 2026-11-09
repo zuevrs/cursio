@@ -27,7 +27,7 @@ mod merge;
 mod motion;
 /// The last steps of an agent, and the words of time on a card.
 pub(super) mod steps;
-/// The Board and the List drawn: trays, cards, rows, and the header over them.
+/// The Board drawn: trays, cards, and the header over them.
 mod trays;
 /// The Timeline drawn: a lane for each agent and a pill for each run along the last half hour (`crate::timeline` works out where).
 mod timeline;
@@ -79,7 +79,7 @@ const VEIL: f32 = 1.0;
 const TITLE_HEIGHT: f32 = 34.0;
 /// The picture of a card is 16 wide to 10 high.
 const PICTURE_RATIO: f32 = 0.625;
-/// The corner of a card of the overview, in its Grid, its Board and its List: the corner of a card that stands in a tray of cards
+/// The corner of a card of the overview, in its Grid and its Board: the corner of a card that stands in a tray of cards
 /// (`anatomy::CORNER_IN`).
 const CARD_CORNER: f32 = crate::design::card::CORNER_IN;
 /// How often the miniatures are made again while the overview is open.
@@ -156,7 +156,7 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
             return 0;
         }
         // Keys that are on no card (the Board was opened over a plain shell, which has none, S3-12; or the "+" card of the Grid) land on
-        // the first card, as the List's do, and do not step from it.
+        // the first card and do not step from it.
         let Some((col, row)) = (0..lanes).find_map(|c| by_col[c].iter().position(|&ix| ix == at).map(|r| (c, r))) else {
             return by_col[non_empty[0]][0];
         };
@@ -198,21 +198,6 @@ pub(super) fn step(at: usize, count: usize, cols: usize, way: Way) -> usize {
         }
     }
 
-/// Where an arrow takes the keyboard in the List: its rows are one column, the ones that need you first, then those that run, those to
-/// review and those that are done (`Laid::by_state`: each row under its own state, a family's rows apart where their states differ), and
-/// every arrow goes one row, round the whole of it.
-pub(super) fn step_list(by_state: &[Vec<usize>; 4], at: usize, way: Way) -> usize {
-    let rows: Vec<usize> = by_state.iter().flatten().copied().collect();
-    let Some(here) = rows.iter().position(|&ix| ix == at) else {
-        return rows.first().copied().unwrap_or(0);
-    };
-    let next = match way {
-        Way::Up | Way::Left => (here + rows.len() - 1) % rows.len(),
-        Way::Down | Way::Right => (here + 1) % rows.len(),
-    };
-    rows[next]
-}
-
 /// Where an arrow takes the keyboard on the Timeline. `lanes` has, for each lane in the order it is drawn, where the middle of each of its
 /// pills is along the track (left to right); `at` is the lane and the pill the keys are on, or none while the keys have not been on it yet.
 /// Left and right go pill by pill along the lane and wrap round it; up and down go lane by lane, over the lanes that have no pill, round
@@ -252,28 +237,24 @@ pub(super) fn step_timeline(lanes: &[Vec<f32>], at: Option<(usize, usize)>, way:
 pub(super) struct Placed {
     pub(super) column: Column,
     /// The tray the tab would be in if nothing had rung or ended while the person was away: what its panes do and nothing more. A tab that
-    /// is only unread is in the first tray (`column`) and this says which state it is in really, which is where the List puts its row when
-    /// the row does not call for the person (`Laid::by_state`).
+    /// is only unread is in the first tray (`column`) and this says which state it is in really, which is what tells a card that calls for
+    /// the person from one that only travels with its family (`Laid::calls`).
     pub(super) plain: Column,
     pub(super) stand: crate::activity::Stand,
     pub(super) head: Option<usize>,
-    /// There is no agent in the tab, only plain shells: it has no card on the Board and no row in the List, which tell of agents (S3-12).
+    /// There is no agent in the tab, only plain shells: it has no card on the Board, which tells of agents (S3-12).
     /// It stays in the tab strip, in the sidebar and in the Grid.
     pub(super) shell: bool,
 }
 
-/// How the cards of the Board and the rows of the List lie. A family is together: the card of the head, and under it the cards of the
+/// How the cards of the Board lie. A family is together: the card of the head, and under it the cards of the
 /// tabs that it began (smaller, each saying how it stands itself), in the tray of the member of the family that most wants the person,
 /// so that what asks is found where it always is. The keys go through the trays in this order, down a family from its head, and
-/// `step_board` and `step_list` need no other rule for it.
+/// `step_board` needs no other rule for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Laid {
     /// The tabs of each tray, in the order they are drawn: a family together, its head first, then the tabs that it began.
     pub(super) by_col: [Vec<usize>; 4],
-    /// The rows of the List: the same tabs, each under the heading of its own state and not in the tray of its family, so that a family's
-    /// rows stand together only where they share a state. They are in the order of the trays, which keeps a family's cards in a row where
-    /// they do, and the keys of the List go through them in this order.
-    pub(super) by_state: [Vec<usize>; 4],
     /// The tab that each tab stands under, when its card is one of a family (a tab that nothing else began, or that began others, is the
     /// head of its own).
     pub(super) under: Vec<Option<usize>>,
@@ -286,17 +267,17 @@ pub(super) struct Laid {
     /// the first tray count them: its tab asks or failed, or it wants a look (it ended unseen) and nothing of its family asks or failed. A
     /// card of a family that has one that asks, and that did no more than end unseen, is in the first tray only with the family.
     pub(super) calls: Vec<bool>,
-    /// Whether each tab has a card on the Board and a row in the List: not a tab of plain shells, which tell of no agent (`Placed::shell`).
+    /// Whether each tab has a card on the Board: not a tab of plain shells, which tell of no agent (`Placed::shell`).
     pub(super) shown: Vec<bool>,
 }
 
 impl Laid {
-    /// Whether the tab at `ix` has a card on the Board and a row in the List.
+    /// Whether the tab at `ix` has a card on the Board.
     pub(super) fn shows(&self, ix: usize) -> bool {
         self.shown.get(ix).copied().unwrap_or(false)
     }
 
-    /// How many cards the Board has, and rows the List: the tabs that have an agent in them.
+    /// How many cards the Board has: the tabs that have an agent in them.
     pub(super) fn cards(&self) -> usize {
         self.shown.iter().filter(|&&shown| shown).count()
     }
@@ -316,12 +297,6 @@ impl Laid {
             return cards.len();
         }
         cards.iter().filter(|&&ix| self.calls.get(ix).copied().unwrap_or(true)).count()
-    }
-
-    /// The number that the heading of the List's section in `slot` shows: its rows, every one of which is of the state that the heading
-    /// says (`by_state`: the first holds only what calls for the person), so that the number and the rows are the same count.
-    pub(super) fn list_head(&self, slot: usize) -> usize {
-        self.by_state[slot].len()
     }
 }
 
@@ -421,23 +396,7 @@ pub(super) fn lay_out(tabs: &[Placed]) -> Laid {
         by_col[slot].push(top);
         by_col[slot].extend(kids[top].iter().copied());
     }
-    // The List does not keep a family together: each tab stands under its own state. A tab that is only unread (it rang or ended while the
-    // person was away), in a family that has a card that asks or failed, is in the first tray with that family and is not counted there
-    // (`calls`): it stands under what it does itself (a Manager at work under Running, a child that ended under Done), so that the first
-    // heading holds what calls for the person and the number on it is the number of its rows. A tab alone that is unread calls, and stands
-    // under the first heading as it does on the Board.
-    let mut by_state: [Vec<usize>; 4] = Default::default();
-    for &ix in by_col.iter().flatten() {
-        let column = match tabs[ix].column {
-            Column::NeedsInput if !calls[ix] => match tabs[ix].plain {
-                Column::NeedsInput => Column::IdleDone,
-                state => state,
-            },
-            column => column,
-        };
-        by_state[slot_of(column)].push(ix);
-    }
-    Laid { by_col, by_state, under, kids, own: tabs.iter().map(|placed| placed.column).collect(), calls, shown: (0..count).map(shown).collect() }
+    Laid { by_col, under, kids, own: tabs.iter().map(|placed| placed.column).collect(), calls, shown: (0..count).map(shown).collect() }
 }
 
 /// The rows (first, and one past the last) that show in a room `room` high when the grid is scrolled `top` down, with
@@ -451,30 +410,27 @@ pub(super) fn visible_rows(top: f32, room: f32, row_h: f32, rows: usize) -> (usi
     (first, last)
 }
 
-/// How the overview lays out the tabs: the grid of miniatures, or the four columns of the agent Kanban board.
+/// How the overview lays out the tabs: the grid of miniatures, or the lanes of the agent Kanban board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ViewMode {
     Grid,
     Board,
-    /// The same cards as the Board, as dense rows under the same headings.
-    List,
     /// How the last half hour went: a lane for each agent and a pill for each run along the time (`timeline`).
     Timeline,
 }
 
 impl ViewMode {
-    /// Where the button of this way stands among the four that choose between them, in the order that they are drawn: the place of its
+    /// Where the button of this way stands among the ones that choose between them, in the order that they are drawn: the place of its
     /// stop of Tab in `Overview::modes`.
     fn button(self) -> usize {
         match self {
             ViewMode::Board => 0,
-            ViewMode::List => 1,
-            ViewMode::Grid => 2,
-            ViewMode::Timeline => 3,
+            ViewMode::Grid => 1,
+            ViewMode::Timeline => 2,
         }
     }
 
-    /// Whether the tabs are told as an inbox (the Board, the List, the Timeline) and not as miniatures: what the inbox needs read
+    /// Whether the tabs are told as an inbox (the Board, the Timeline) and not as miniatures: what the inbox needs read
     /// for it, and the header over it (the button for a new task, what waits for the person, the choice of view).
     pub(super) fn inbox(self) -> bool {
         self != ViewMode::Grid
@@ -485,7 +441,6 @@ impl ViewMode {
         match self {
             ViewMode::Grid => "Grid",
             ViewMode::Board => "Board",
-            ViewMode::List => "List",
             ViewMode::Timeline => "Timeline",
         }
     }
@@ -495,7 +450,6 @@ impl ViewMode {
         match self {
             ViewMode::Grid => "grid",
             ViewMode::Board => "board",
-            ViewMode::List => "list",
             ViewMode::Timeline => "timeline",
         }
     }
@@ -503,7 +457,7 @@ impl ViewMode {
 
 /// The two ways into the overview. The bar has ONE button (the owner, 2026-10-20: two icons that led to the Board or the Grid were
 /// one too many): it opens the form that was used last, the Board the first time, and puts the overview away from any form. Show All
-/// Tabs (the key, the palette) still opens the Grid, one of the four forms the switch inside the window moves between.
+/// Tabs (the key, the palette) still opens the Grid, one of the forms the switch inside the window moves between.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Door {
     /// Show All Tabs (the key, the palette): a live picture of every tab.
@@ -729,8 +683,8 @@ pub(super) struct Overview {
     /// The overview as a whole: the arrows, Return and Esc are heard here, and it is the first stop of Tab (the cards are walked by the
     /// arrows, one at a time, and not by Tab). The stops of the choice of view stand after it (`modes`).
     focus: FocusHandle,
-    /// The four buttons of the choice of view, each a stop of Tab, in the order that they are drawn in (`ViewMode::button`).
-    modes: [FocusHandle; 4],
+    /// The buttons of the choice of view, each a stop of Tab, in the order that they are drawn in (`ViewMode::button`).
+    modes: [FocusHandle; 3],
     /// Whether a button of the choice of view had the keyboard in the last frame: the card that the arrows are on then shows no ring (the
     /// keyboard is in one place and so is its ring).
     on_a_button: Cell<bool>,
@@ -756,7 +710,7 @@ pub(super) struct Overview {
     last_grid_frame: Cell<Instant>,
     /// What the Board has going while it is open: what it reads for its cards, and what their buttons are doing.
     board: board::Board,
-    /// How the trays of the Board and the rows of the List stand: which card the pointer is on, how far each is open, where each lay.
+    /// How the trays of the Board stand: which card the pointer is on, how far each is open, where each lay.
     inbox: trays::Inbox,
     /// What the Timeline remembers of its last frame: where the keys are on it, and what was drawn, for the keys and for a script.
     timeline: timeline::State,
@@ -865,7 +819,7 @@ impl Workspace {
         }
         self.overview_last = mode;
         let focus = cx.focus_handle().tab_stop(true);
-        let modes = [(); 4].map(|_| cx.focus_handle().tab_stop(true));
+        let modes = [(); 3].map(|_| cx.focus_handle().tab_stop(true));
         window.focus(&focus, cx);
         // The tick is the only thing that runs while it is open, and it goes with it.
         let tick = cx.spawn(async move |this, cx| {
@@ -1064,7 +1018,7 @@ impl Workspace {
         }
         let max_cursor = match overview.mode {
             ViewMode::Grid => count,
-            ViewMode::Board | ViewMode::List | ViewMode::Timeline => count.saturating_sub(1),
+            ViewMode::Board | ViewMode::Timeline => count.saturating_sub(1),
         };
         overview.cursor = overview.cursor.min(max_cursor);
         overview.reveal(count + 1);
@@ -1095,7 +1049,7 @@ impl Workspace {
                 }
                 let at = match mode {
                     ViewMode::Grid => cursor,
-                    ViewMode::Board | ViewMode::List | ViewMode::Timeline => cursor.min(self.tabs.len().saturating_sub(1)),
+                    ViewMode::Board | ViewMode::Timeline => cursor.min(self.tabs.len().saturating_sub(1)),
                 };
                 self.pick_card(at, window, cx);
                 return;
@@ -1121,17 +1075,14 @@ impl Workspace {
                     overview.reveal(count);
                 }
             }
-            ViewMode::Board | ViewMode::List => {
+            ViewMode::Board => {
                 let agents = self.agents(cx);
                 let laid = self.board_layout(&agents, cx);
-                // The List goes through its rows, each under its own state; the Board through its three lanes, a family whole: left and
-                // right between the lanes, up and down inside one.
+                // The Board goes through its three lanes, a family whole: left and right between the lanes, up and down inside one.
                 let lanes = trays::lanes_of(&laid.by_col);
-                let next = if mode == ViewMode::List { step_list(&laid.by_state, cursor, way) } else { step_board(&lanes, cursor, way) };
-                // Where that card lies in its lane, for the lane to be scrolled to it (the Board only).
-                let place = (mode == ViewMode::Board)
-                    .then(|| self.overview.as_ref().and_then(|overview| self.lane_place(next, &lanes, &laid, &agents, overview.width, cx)))
-                    .flatten();
+                let next = step_board(&lanes, cursor, way);
+                // Where that card lies in its lane, for the lane to be scrolled to it.
+                let place = self.overview.as_ref().and_then(|overview| self.lane_place(next, &lanes, &laid, &agents, overview.width, cx));
                 if let Some(overview) = self.overview.as_mut() {
                     overview.cursor = next;
                     // The keys have moved it: that card is the one that is open, where the pointer is on none.
@@ -1140,14 +1091,6 @@ impl Workspace {
                     if let Some((slot, top, bottom, content_h)) = place {
                         overview.reveal_tray(slot);
                         overview.reveal_in_lane(slot, top, bottom, content_h);
-                    }
-                    // The List is one page that scrolls: the row the keys came to is brought into sight, with its head when it is the first of
-                    // its section (a row is 72 points and a few steps leave the window).
-                    if mode == ViewMode::List {
-                        let seen = (-crate::scale::design(f32::from(overview.scroll.offset().y))).max(0.0);
-                        if let Some(to) = trays::list_reveal(&laid, next, seen, trays::list_view_h(overview.room)) {
-                            overview.scroll.set_offset(point(px(0.0), crate::scale::px(-to)));
-                        }
                     }
                 }
             }
@@ -1188,7 +1131,7 @@ impl Workspace {
         }
         let max_cursor = match overview.mode {
             ViewMode::Grid => self.tabs.len(),
-            ViewMode::Board | ViewMode::List | ViewMode::Timeline => self.tabs.len().saturating_sub(1),
+            ViewMode::Board | ViewMode::Timeline => self.tabs.len().saturating_sub(1),
         };
         overview.cursor = overview.cursor.min(max_cursor);
         // The first frame, and a window that was made another size: the card the keys are on stays in view.
@@ -1226,7 +1169,7 @@ impl Workspace {
         Some((looks, attention))
     }
 
-    /// What each tab is called on the Board, in the List and in the Timeline: the title that the tab strip says for it, and no second rule
+    /// What each tab is called on the Board and in the Timeline: the title that the tab strip says for it, and no second rule
     /// for names. Tabs of one name (three Threads of one agent are three `claude`) are told apart by what each was asked, as the strip
     /// tells them, so a tab does not have one name in the strip and another on its card.
     pub(super) fn tab_titles(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Vec<String> {
@@ -1298,7 +1241,7 @@ impl Workspace {
         lay_out(&placed)
     }
 
-    /// Whether the tab at `ix` has an agent in it, which is what gives it a card on the Board and a row in the List (S3-12: the owner chose
+    /// Whether the tab at `ix` has an agent in it, which is what gives it a card on the Board (S3-12: the owner chose
     /// agents only there; a plain shell stays in the strip, the sidebar and the Grid). An agent is what `agents()` says it is, so a Terminal
     /// that runs one (its hooks, the process poll, the words on its screen) has a card for as long as it does. A few panes are an agent's
     /// that `agents()` does not list for the moment (`pane_unlisted_agent`) and keep their card.
@@ -1336,7 +1279,7 @@ impl Workspace {
                     || terminal.process.as_deref().is_some_and(|process| self.is_agent(process))))
     }
 
-    /// The whole overview: the panel over the panes, with the grid of cards or the four-column Kanban board in it.
+    /// The whole overview: the panel over the panes, with the grid of cards or the lanes of the Kanban board in it.
     pub(super) fn render_overview(&self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let Some(overview) = self.overview.as_ref() else {
             return div().into_any_element();
@@ -1394,7 +1337,7 @@ impl Workspace {
                     .child(div().h(px((rows - last) as f32 * row_h)).flex_none());
                 (None, div().w_full().flex().justify_center().pt(px(GRID_TOP)).pb(px(FOOT_ROOM)).child(grid).into_any_element())
             }
-            ViewMode::Board | ViewMode::List => self.render_inbox(viewport, overview, &agents, cx),
+            ViewMode::Board => self.render_inbox(viewport, overview, &agents, cx),
             ViewMode::Timeline => (None, self.render_timeline(viewport, overview, &agents, window, cx)),
         };
         // A card that has just begun to fade in was given its time in the pass above, and the settling before the frame could not know
@@ -1440,7 +1383,7 @@ impl Workspace {
         };
         let root = div()
             .id("overview")
-            // Tab walks the overview and goes round: its own stop, then the four buttons of the choice of view, and back. It must not
+            // Tab walks the overview and goes round: its own stop, then the buttons of the choice of view, and back. It must not
             // leave it for the panes under the ground (the keys that it hears then would close it, and the stops there are not in sight).
             .focus_trap("overview-trap", &overview.focus)
             .absolute()
@@ -1451,7 +1394,7 @@ impl Workspace {
             .occlude()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.overview_key(event, window, cx)));
         let root = if inbox {
-            // The Board and the List stand on the ground of the window, and nothing of the panes shows through.
+            // The Board stands on the ground of the window, and nothing of the panes shows through.
             root.bg(design::fill(&theme, Tone::Ground))
         } else {
             // The panes stay under it, but nothing of them shows, not in the gaps and not above the cards (it was a shade at 95 percent, and
@@ -1481,7 +1424,6 @@ impl Workspace {
         };
         controls::segmented(theme)
             .child(choice(ViewMode::Board, "Board", "overview-board", cx))
-            .child(choice(ViewMode::List, "List", "overview-list", cx))
             .child(choice(ViewMode::Grid, "Grid", "overview-grid", cx))
             .child(choice(ViewMode::Timeline, "Timeline", "overview-timeline", cx))
     }
@@ -1840,32 +1782,23 @@ impl Workspace {
             overview.painted.get().as_secs_f64() * 1000.0,
         ));
         let agents = self.agents(cx);
-        // What the cards of the Board and the List and the lanes of the Timeline call each tab: the title that the strip says for it.
+        // What the cards of the Board and the lanes of the Timeline call each tab: the title that the strip says for it.
         let titles = overview.mode.inbox().then(|| self.tab_titles(&agents, cx));
-        // How the Board and the List lie: the tabs of each tray in the order they are drawn, a family together, its head first.
+        // How the Board lies: the tabs of each tray in the order they are drawn, a family together, its head first.
         let laid = overview.mode.inbox().then(|| self.board_layout(&agents, cx));
         if let Some(laid) = &laid {
-            // The List says its rows under the three heads of the Board's lanes, each row under the lane of its own state (a family where
-            // its members share one and not together), the Board its three lanes with a family whole: the tabs to look over are the first
-            // of the lane of what is done. The Grid and the Timeline have no heads of their own and say the four trays.
-            let listed = overview.mode == ViewMode::List;
+            // The Board says its three lanes with a family whole: the tabs to look over are the first of the lane of what is done. The
+            // Timeline has no heads of its own and says the four trays.
             let lanes = trays::lanes_of(&laid.by_col);
-            let rows = trays::lanes_of(&laid.by_state);
-            let trays: Vec<String> = if overview.mode != ViewMode::Board && !listed {
+            let trays: Vec<String> = if overview.mode != ViewMode::Board {
                 Column::ALL.iter().enumerate().map(|(slot, column)| format!("{} {:?}", column.label(), laid.by_col[slot])).collect()
             } else {
-                let by = if listed { &rows } else { &lanes };
-                by.iter().enumerate().map(|(slot, members)| format!("{} {:?}", trays::lane_column(slot).label(), members)).collect()
+                lanes.iter().enumerate().map(|(slot, members)| format!("{} {:?}", trays::lane_column(slot).label(), members)).collect()
             };
             out.push_str(&format!("overview trays: {}\n", trays.join(" | ")));
             // What the heads over the trays say of them, and what the hint over the Board's button and the number on it say of the cards
             // that call for the person.
-            let heads: Vec<String> = if listed {
-                // The first head counts the rows that call for the person (`Laid::list_head`), the others all of theirs.
-                (0..trays::LANES)
-                    .map(|slot| head_as_drawn(trays::lane_column(slot), if slot == 0 { laid.list_head(0) } else { rows[slot].len() }, rows[slot].len()))
-                    .collect()
-            } else if overview.mode != ViewMode::Board {
+            let heads: Vec<String> = if overview.mode != ViewMode::Board {
                 Column::ALL.iter().enumerate().map(|(slot, column)| head_as_drawn(*column, laid.head(slot), laid.by_col[slot].len())).collect()
             } else {
                 (0..trays::LANES)
@@ -1878,15 +1811,9 @@ impl Workspace {
             out.push_str(&format!("overview heads: {}\n", heads.join(" | ")));
             let alerts = Alerts::of(laid);
             out.push_str(&format!("overview hint: {} (badge {})\n", alerts.words(), alerts.badge().unwrap_or_else(|| "none".to_string())));
-            // A Board or a List with no card at all (no agent in any tab) says it in each tray: the Board in its three heads, each folded
-            // to its word and `nothing`, the List in the words of an empty tray.
-            if matches!(overview.mode, ViewMode::Board | ViewMode::List) && laid.cards() == 0 {
-                let words: Vec<String> = (0..trays::LANES)
-                    .map(|slot| {
-                        let column = trays::lane_column(slot);
-                        if overview.mode == ViewMode::Board { trays::folded_line(column) } else { trays::empty_line(column).to_string() }
-                    })
-                    .collect();
+            // A Board with no card at all (no agent in any tab) says it in each lane: three heads, each folded to its word and `nothing`.
+            if overview.mode == ViewMode::Board && laid.cards() == 0 {
+                let words: Vec<String> = (0..trays::LANES).map(|slot| trays::folded_line(trays::lane_column(slot))).collect();
                 out.push_str(&format!("overview empty: {}\n", words.join(" | ")));
             }
             // A lane of the Board with no card, while the others have some, is a head with `nothing` after its word and nothing under it, as
@@ -1906,8 +1833,8 @@ impl Workspace {
             out.push_str(&format!("overview head hint: {}\n", overview.inbox.hint.borrow().describe()));
         }
         for ix in 0..self.tabs.len() {
-            // A tab of plain shells has no card on the Board and no row in the List (S3-12): nothing is said of it there.
-            if matches!(overview.mode, ViewMode::Board | ViewMode::List) && laid.as_ref().is_some_and(|laid| !laid.shows(ix)) {
+            // A tab of plain shells has no card on the Board (S3-12): nothing is said of it there.
+            if overview.mode == ViewMode::Board && laid.as_ref().is_some_and(|laid| !laid.shows(ix)) {
                 continue;
             }
             // How the card stands, as its title and its foot say it: a failure that the person has seen is still `Failed`.
@@ -1920,10 +1847,9 @@ impl Workspace {
                 .map(|(_, made)| format!(" ({made} marks)"))
                 .unwrap_or_default();
             let title = titles.as_ref().map_or_else(|| self.tab_label(ix, cx).0, |titles| titles[ix].clone());
-            // The card of the Board and the row of the List are titled by what their agent was asked (`card_title_for`): the title that is
-            // drawn is the one that is said.
+            // The card of the Board is titled by what its agent was asked (`card_title_for`): the title that is drawn is the one that is said.
             let title = match overview.mode {
-                ViewMode::Board | ViewMode::List => self.card_title_for(ix, &self.card_stand(ix, &agents), &agents, title, cx),
+                ViewMode::Board => self.card_title_for(ix, &self.card_stand(ix, &agents), &agents, title, cx),
                 _ => title,
             };
             out.push_str(&format!("  {} card {ix}: {title}{word}{marks}\n", if overview.cursor == ix { ">" } else { " " }));
@@ -1936,7 +1862,7 @@ impl Workspace {
                 let column = self.tab_column(ix, &agents, cx);
                 let glance = self.board_glance(ix, column, &self.card_stand(ix, &agents), &agents, overview, cx);
                 out.push_str(&format!("      board: {}\n", glance.describe(column)));
-                // The line of the task that the row of the List and the lane of the Timeline say (`-` when the card has only its filler).
+                // The line of the task that the lane of the Timeline says (`-` when the card has only its filler).
                 out.push_str(&format!("      told: {}\n", glance.told.as_deref().unwrap_or("-")));
                 // What the Board's card says under its facts: `-` for a card that is done and has no words of its own (a shell in a tab).
                 out.push_str(&format!("      said: {}\n", if glance.said.is_empty() { "-" } else { glance.said.as_str() }));
@@ -1944,12 +1870,6 @@ impl Workspace {
                     out.push_str(&format!("      kin: {}, own tray {}\n", self.kin_words(ix, laid, &agents), laid.own[ix].label()));
                     // How a card of a family says it stands itself at the end of its title (`-` for a card in the tray of its own state).
                     out.push_str(&format!("      word: {}\n", self.word_words(ix, laid, &agents)));
-                    // Whose a row of the List is, said beside its name, where its head is another tab (`under <name>`).
-                    if overview.mode == ViewMode::List
-                        && let Some(head) = laid.under[ix]
-                    {
-                        out.push_str(&format!("      under: {}\n", titles.as_ref().map_or_else(|| self.tab_label(head, cx).0, |titles| titles[head].clone())));
-                    }
                     out.push_str(&format!("      foot: {}\n", self.foot_words(ix, laid, &agents, cx)));
                     // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
                     out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents, overview.mode == ViewMode::Board)));
@@ -2243,7 +2163,7 @@ mod tests {
         assert_eq!(step_board(&by_col, 0, Way::Left), 1, "skips empty ReviewReady column going left");
         assert_eq!(step_board(&by_col, 2, Way::Left), 0, "wraps left from NeedsInput row 0 to IdleDone row 0");
         // Out-of-bounds cursor (e.g. tabs.len() from Grid '+' card) snaps into the first non-empty column, onto its first card: any arrow
-        // lands there, as the List's do (it was the second card of that column for Down: the step was taken from nowhere).
+        // lands there (it was the second card of that column for Down: the step was taken from nowhere).
         assert_eq!(step_board(&by_col, 6, Way::Down), 2);
     }
 
@@ -2361,14 +2281,6 @@ mod tests {
         assert_eq!(step_board(by_col, 1, Way::Up), 4);
         assert_eq!(step_board(by_col, 2, Way::Right), 0, "right goes to the next tray at the row it is on, or the last one there");
         assert_eq!(step_board(by_col, 0, Way::Left), 1, "left from the second tray goes back to the family's tray");
-        // The List goes through the same rows, one at a time.
-        let (mut rows, mut at) = (Vec::new(), 1);
-        for _ in 0..6 {
-            rows.push(at);
-            at = step_list(by_col, at, Way::Down);
-        }
-        assert_eq!(rows, [1, 3, 2, 4, 0, 5]);
-        assert_eq!(step_list(by_col, 5, Way::Down), 1, "past the last row it is the first");
         // However the heads are, every tab is in one tray, once, and what stands under a head follows its head or a card beside it.
         let mut seed = 0x9e37_79b9_u32;
         let mut next = move |below: u32| {
@@ -2410,7 +2322,7 @@ mod tests {
 
     #[test]
     fn the_bars_one_door_opens_the_form_that_was_used_last_and_show_all_tabs_opens_the_grid() {
-        for last in [ViewMode::Board, ViewMode::List, ViewMode::Grid, ViewMode::Timeline] {
+        for last in [ViewMode::Board, ViewMode::Grid, ViewMode::Timeline] {
             assert_eq!(Door::Board.pressed(None, last), Pressed::Open(last));
             assert_eq!(Door::AllTabs.pressed(None, last), Pressed::Open(ViewMode::Grid));
             assert_eq!((Door::AllTabs.view(last), Door::Board.view(last)), (ViewMode::Grid, last));
@@ -2419,7 +2331,7 @@ mod tests {
 
     #[test]
     fn the_bars_door_puts_the_overview_away_from_any_of_its_forms() {
-        for open in [ViewMode::Board, ViewMode::List, ViewMode::Grid, ViewMode::Timeline] {
+        for open in [ViewMode::Board, ViewMode::Grid, ViewMode::Timeline] {
             assert_eq!(Door::Board.pressed(Some(open), ViewMode::Board), Pressed::Close, "{open:?}");
         }
     }
@@ -2427,18 +2339,18 @@ mod tests {
     #[test]
     fn show_all_tabs_puts_the_grid_away_and_goes_over_to_it_from_the_other_forms() {
         assert_eq!(Door::AllTabs.pressed(Some(ViewMode::Grid), ViewMode::Grid), Pressed::Close);
-        for open in [ViewMode::Board, ViewMode::List, ViewMode::Timeline] {
+        for open in [ViewMode::Board, ViewMode::Timeline] {
             assert_eq!(Door::AllTabs.pressed(Some(open), open), Pressed::Switch(ViewMode::Grid), "{open:?}");
         }
     }
 
     #[test]
-    fn the_bars_door_after_the_list_was_used_is_the_list_and_after_the_grid_is_the_grid() {
+    fn the_bars_door_after_the_timeline_was_used_is_the_timeline_and_after_the_grid_is_the_grid() {
         // The owner's words (2026-10-20): one door, and it opens where the person was last.
         assert_eq!(after(None, Door::Board, ViewMode::Board), Some(ViewMode::Board), "the first time it is the Board");
-        assert_eq!(after(None, Door::Board, ViewMode::List), Some(ViewMode::List));
+        assert_eq!(after(None, Door::Board, ViewMode::Timeline), Some(ViewMode::Timeline));
         assert_eq!(after(None, Door::Board, ViewMode::Grid), Some(ViewMode::Grid));
-        assert_eq!(after(Some(ViewMode::List), Door::Board, ViewMode::List), None, "and the same button puts it away");
+        assert_eq!(after(Some(ViewMode::Timeline), Door::Board, ViewMode::Timeline), None, "and the same button puts it away");
     }
 
     #[test]
@@ -2447,7 +2359,6 @@ mod tests {
             (None, false, false),
             (Some(ViewMode::Grid), true, true),
             (Some(ViewMode::Board), false, true),
-            (Some(ViewMode::List), false, true),
             (Some(ViewMode::Timeline), false, true),
         ] {
             assert_eq!((Door::AllTabs.lit(open), Door::Board.lit(open)), (all_tabs, board), "{open:?}");
@@ -2493,26 +2404,9 @@ mod tests {
     }
 
     #[test]
-    fn the_arrows_of_the_list_go_row_by_row_through_the_four_headings_and_round() {
-        let by_col: [Vec<usize>; 4] = [vec![3], vec![], vec![0, 2], vec![1]];
-        // The order of the rows: 3, 0, 2, 1.
-        assert_eq!(step_list(&by_col, 3, Way::Down), 0);
-        assert_eq!(step_list(&by_col, 0, Way::Down), 2);
-        assert_eq!(step_list(&by_col, 1, Way::Down), 3, "past the last row it is the first");
-        assert_eq!(step_list(&by_col, 3, Way::Up), 1, "before the first row it is the last");
-        assert_eq!(step_list(&by_col, 2, Way::Left), 0);
-        assert_eq!(step_list(&by_col, 2, Way::Right), 1);
-        assert_eq!(step_list(&by_col, 9, Way::Down), 3, "a card that is not in the list sends the keys to its first row");
-        assert_eq!(step_list(&Default::default(), 0, Way::Down), 0, "an empty list has nowhere to go");
-    }
-
-    #[test]
-    fn the_views_say_what_they_are_to_a_script_and_the_board_the_list_and_the_timeline_are_the_inbox() {
-        assert_eq!(
-            [ViewMode::Grid, ViewMode::Board, ViewMode::List, ViewMode::Timeline].map(ViewMode::word),
-            ["grid", "board", "list", "timeline"]
-        );
-        assert!(ViewMode::Board.inbox() && ViewMode::List.inbox() && ViewMode::Timeline.inbox() && !ViewMode::Grid.inbox());
+    fn the_views_say_what_they_are_to_a_script_and_the_board_and_the_timeline_are_the_inbox() {
+        assert_eq!([ViewMode::Grid, ViewMode::Board, ViewMode::Timeline].map(ViewMode::word), ["grid", "board", "timeline"]);
+        assert!(ViewMode::Board.inbox() && ViewMode::Timeline.inbox() && !ViewMode::Grid.inbox());
     }
 
     #[test]

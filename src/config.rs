@@ -6261,17 +6261,20 @@ mod tests {
 
     #[test]
     fn a_layout_from_the_days_the_overview_was_remembered_is_read_whole_and_its_word_is_not_written_again() {
-        let dir = state_folder("overview_word");
-        let path = dir.join("state.json");
-        // What a Cursio that remembered how the overview was laid out kept: the word `overview` among the rest.
-        std::fs::write(&path, r#"{"server_id":9,"files":true,"overview":"board"}"#).unwrap();
-        let state = State::load_from(&path);
-        assert_eq!((state.server_id, state.files), (9, true), "the rest of the layout is read, not lost with a word nobody reads");
-        state.save_to(&path).unwrap();
-        let written = std::fs::read_to_string(&path).unwrap();
-        assert!(!written.contains("overview"), "the next write leaves the word out: {written}");
-        assert_eq!(serde_json::from_str::<State>(&written).unwrap().server_id, 9, "{written}");
-        let _ = std::fs::remove_dir_all(&dir);
+        // What a Cursio that remembered how the overview was laid out kept: the word `overview` among the rest, whichever form it named,
+        // among them the List, which is gone: a word that names no form any more is no error and opens nothing.
+        for word in ["board", "list"] {
+            let dir = state_folder("overview_word");
+            let path = dir.join("state.json");
+            std::fs::write(&path, format!(r#"{{"server_id":9,"files":true,"overview":"{word}"}}"#)).unwrap();
+            let state = State::load_from(&path);
+            assert_eq!((state.server_id, state.files), (9, true), "{word}: the rest of the layout is read, not lost with a word nobody reads");
+            state.save_to(&path).unwrap();
+            let written = std::fs::read_to_string(&path).unwrap();
+            assert!(!written.contains("overview"), "{word}: the next write leaves the word out: {written}");
+            assert_eq!(serde_json::from_str::<State>(&written).unwrap().server_id, 9, "{written}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[cfg(unix)]

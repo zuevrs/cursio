@@ -1,4 +1,4 @@
-//! The Computer that a tab runs on, said quietly (`t4` of `build97_p3_threads_browser_computers`): the foot of a card of the Board and the line of a row of the List say its
+//! The Computer that a tab runs on, said quietly (`t4` of `build97_p3_threads_browser_computers`): the foot of a card of the Board says its
 //! name after the project, in the ink of the project, and the card of the grid says it after the folder in the title; a tab of this Mac says nothing. The windows
 //! are of GPUI's test platform, with plain panes that say how they stand (no program starts).
 
@@ -30,11 +30,9 @@ fn hosts(cx: &mut TestAppContext, opened: &Opened, mode: ViewMode) -> Vec<String
 }
 
 #[gpui_kit::test]
-fn a_tab_of_a_computer_says_its_name_in_its_card_and_in_its_row_and_a_tab_of_this_mac_says_none(cx: &mut TestAppContext) {
+fn a_tab_of_a_computer_says_its_name_in_its_card_and_a_tab_of_this_mac_says_none(cx: &mut TestAppContext) {
     let far = window_of(cx, Some("devbox"));
-    for mode in [ViewMode::Board, ViewMode::List] {
-        assert_eq!(hosts(cx, &far, mode), ["overview-host-0", "overview-host-1"], "{mode:?}: one word of the Computer for each tab");
-    }
+    assert_eq!(hosts(cx, &far, ViewMode::Board), ["overview-host-0", "overview-host-1"], "one word of the Computer for each tab");
     far.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let (laid, titles) = (ws.board_layout(&agents, cx), ws.tab_titles(&agents, cx));
@@ -45,9 +43,7 @@ fn a_tab_of_a_computer_says_its_name_in_its_card_and_in_its_row_and_a_tab_of_thi
     });
     drop(far);
     let here = window_of(cx, None);
-    for mode in [ViewMode::Board, ViewMode::List] {
-        assert!(hosts(cx, &here, mode).is_empty(), "{mode:?}: a tab of this Mac has no word of a Computer");
-    }
+    assert!(hosts(cx, &here, ViewMode::Board).is_empty(), "a tab of this Mac has no word of a Computer");
     here.2.update(cx, |ws, cx| {
         let agents = ws.agents(cx);
         let (laid, titles) = (ws.board_layout(&agents, cx), ws.tab_titles(&agents, cx));

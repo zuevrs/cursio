@@ -1,4 +1,4 @@
-//! One tab, one name: the Board, the List and the Timeline call a tab what the tab strip calls it (three Threads of one agent are told
+//! One tab, one name: the Board and the Timeline call a tab what the tab strip calls it (three Threads of one agent are told
 //! apart by what each was asked, as the strip tells them), and the Timeline's row of a Thread that asks keeps its name whole beside
 //! the chip that says it asks. The windows are of GPUI's test platform, with plain panes that say how they stand (no program starts).
 
@@ -126,7 +126,7 @@ fn lane_names(cx: &mut TestAppContext, opened: &Opened) -> Vec<String> {
 }
 
 #[gpui_kit::test]
-fn three_tabs_of_one_agent_have_three_names_in_the_board_the_list_and_the_timeline(cx: &mut TestAppContext) {
+fn three_tabs_of_one_agent_have_three_names_in_the_board_and_the_timeline(cx: &mut TestAppContext) {
     let tasks = ["toolsb", "markdown", "hello there"];
     let opened = three_of_one_agent(cx, &tasks);
     let (_, _, workspace) = &opened;
@@ -140,18 +140,16 @@ fn three_tabs_of_one_agent_have_three_names_in_the_board_the_list_and_the_timeli
         assert_eq!(strip, tasks, "the strip");
     });
 
-    // The cards of the Board and the rows of the List say the same words, and so do their faces.
-    for mode in [ViewMode::Board, ViewMode::List] {
-        open(cx, &opened, mode);
-        assert_eq!(card_titles(cx, &opened, 3), tasks, "{mode:?}");
-        workspace.update(cx, |ws, cx| {
-            let agents = ws.agents(cx);
-            let (laid, titles) = (ws.board_layout(&agents, cx), ws.tab_titles(&agents, cx));
-            let overview = ws.overview.as_ref().expect("the overview is open");
-            let faces: Vec<String> = (0..3).map(|ix| ws.inbox_face(ix, &laid, &agents, &titles, overview, false, cx).title).collect();
-            assert_eq!(faces, tasks, "the faces of {mode:?}");
-        });
-    }
+    // The cards of the Board say the same words, and so do their faces.
+    open(cx, &opened, ViewMode::Board);
+    assert_eq!(card_titles(cx, &opened, 3), tasks, "the Board");
+    workspace.update(cx, |ws, cx| {
+        let agents = ws.agents(cx);
+        let (laid, titles) = (ws.board_layout(&agents, cx), ws.tab_titles(&agents, cx));
+        let overview = ws.overview.as_ref().expect("the overview is open");
+        let faces: Vec<String> = (0..3).map(|ix| ws.inbox_face(ix, &laid, &agents, &titles, overview, false, cx).title).collect();
+        assert_eq!(faces, tasks, "the faces of the Board");
+    });
 
     // The lanes of the Timeline are three, one for each tab, and each is called what its tab is.
     let mut lanes = lane_names(cx, &opened);
@@ -162,7 +160,7 @@ fn three_tabs_of_one_agent_have_three_names_in_the_board_the_list_and_the_timeli
 }
 
 #[gpui_kit::test]
-fn a_tab_that_has_no_twin_is_called_as_it_always_was_in_all_four_places(cx: &mut TestAppContext) {
+fn a_tab_that_has_no_twin_is_called_as_it_always_was_in_every_place(cx: &mut TestAppContext) {
     // One agent at work in one tab, and a tab that a person named: nothing to tell apart, so no task takes the place of a name.
     let opened = popover_kit::window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
