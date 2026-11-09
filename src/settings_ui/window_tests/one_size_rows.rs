@@ -39,7 +39,8 @@ fn the_name_how_it_stands_and_the_newer_version_of_an_agent_are_one_size_on_one_
         row_is_one_line_or_holds_the_heard_word_under("in the window", &wide, id, ROW, 0.5);
     }
     // The agent that has a newer version has it in the same size. MENDED to the new fact (the closed row of the open card in four groups): the heard word
-    // has the right of the row, so the notice has no room beside the name and stands on a line of its own under it, at the name's left edge.
+    // has the right of the row, so in this test's window and font the notice has no room beside the name and stands on a line of its own under it, at the
+    // name's left edge. (A real window of 872 points and more has the room: the notice stays beside the name there, as `golden_update_agents_page` draws it.)
     let (name, word, line) = (wide.at("catalogue-name-claude-code"), wide.at("catalogue-state-claude-code"), wide.at("catalogue-newer-claude-code"));
     one_top_and_height("with room, the name and how it stands", &[("the name", name), ("how it stands", word)]);
     assert!((line.h - name.h).abs() < 0.05, "the newer version is of the size of the name: {name:?} {line:?}");
