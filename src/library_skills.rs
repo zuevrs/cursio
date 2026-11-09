@@ -10,10 +10,11 @@
 //!
 //! Nothing is done by `skills_plan`: it says what would be, which is what a dry run prints. `apply` does it.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::install::shown;
-use crate::library::{Agent, Folders, Library, Line, State};
+use crate::library::{Agent, Folders, Library, Line, MARKER, State};
 
 /// One thing a plan does, or leaves, for one skill.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,11 +101,106 @@ fn same_place(a: &Path, b: &Path) -> bool {
     a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
+/// What a skill is given where the system will not make a link to the library's copy: a Windows account that may make neither a symbolic
+/// link (it has no Developer Mode) nor a junction gets a copy of the skill's folder, so that the agent has the skill to read all the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Placed {
+    Linked,
+    Copied,
+}
+
+/// What a folder that stands where the link to a skill would stand is, when it may be a copy that Cursio made (`Placed::Copied`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Copied {
+    /// No copy of this skill of the library's, or one that has something in it that the library's has not: it is the person's own.
+    NotOurs,
+    /// The library's folder, file for file.
+    Same,
+    /// A copy that the library's skill has been changed since: it carries the same mark of Cursio's and nothing that the library's has not.
+    Stale,
+}
+
+/// Every plain file under `root` by its path from `root`, with its bytes, as `library::copy_tree` would copy them (no `.git`, no `.DS_Store`,
+/// nothing that is a link): what two copies of a skill are told apart by. None where something cannot be read, or when there is more than the
+/// library keeps in a skill.
+fn tree_of(root: &Path) -> Option<BTreeMap<PathBuf, Vec<u8>>> {
+    fn collect(root: &Path, folder: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>) -> Option<()> {
+        for entry in std::fs::read_dir(folder).ok()?.flatten() {
+            let kind = entry.file_type().ok()?;
+            let (path, name) = (entry.path(), entry.file_name());
+            if kind.is_dir() {
+                if name != ".git" {
+                    collect(root, &path, files)?;
+                }
+            } else if kind.is_file() && name != ".DS_Store" {
+                files.insert(path.strip_prefix(root).ok()?.to_path_buf(), std::fs::read(&path).ok()?);
+                if files.len() > crate::library::MAX_ITEMS {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+    let mut files = BTreeMap::new();
+    collect(root, root, &mut files).map(|()| files)
+}
+
+/// Whether the folder `link` is a copy of the skill that is at `target` in the library, and how current it is. A copy that the person added a
+/// file to is theirs and is left as it is.
+fn copied(link: &Path, target: &Path) -> Copied {
+    // A link, to this skill or to another place, is no copy: the folder that it leads to is not what stands here.
+    if !std::fs::symlink_metadata(link).is_ok_and(|meta| meta.file_type().is_dir()) {
+        return Copied::NotOurs;
+    }
+    let (Some(mine), Some(library)) = (tree_of(link), tree_of(target)) else { return Copied::NotOurs };
+    if mine == library {
+        return Copied::Same;
+    }
+    let mark = |folder: &Path| std::fs::read(folder.join(MARKER)).ok();
+    if mark(link).is_some() && mark(link) == mark(target) && mine.keys().all(|path| library.contains_key(path)) {
+        return Copied::Stale;
+    }
+    Copied::NotOurs
+}
+
+/// Puts the library's skill at `target` where an agent reads it, `link`: a link to it, made by `link_with`, and where that is refused and
+/// `copy_instead` is asked for (Windows, where the refusal is for want of a right that the account does not have) a copy of the folder. A
+/// copy that cannot be made leaves nothing behind and is told with the refusal that came first, which says what the person can do about it.
+/// A failure on a Unix, or where something is at `link` already, is a failure as it was.
+fn place_skill(
+    target: &Path,
+    link: &Path,
+    copy_instead: bool,
+    link_with: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<Placed> {
+    let refused = match link_with(target, link) {
+        Ok(()) => return Ok(Placed::Linked),
+        Err(refused) => refused,
+    };
+    if !copy_instead || !target.is_dir() || std::fs::symlink_metadata(link).is_ok() {
+        return Err(refused);
+    }
+    match crate::library::copy_tree(target, link) {
+        Ok(()) => Ok(Placed::Copied),
+        Err(why) => {
+            let _ = std::fs::remove_dir_all(link);
+            Err(std::io::Error::other(format!("{refused}, and a copy of the folder could not be made either: {why}")))
+        }
+    }
+}
+
 /// How a skill stands with an agent that has a folder of skills, from what is there.
 pub fn state_in(library: &Library, dir: &Path, name: &str) -> State {
     let link = dir.join(name);
     let Ok(meta) = std::fs::symlink_metadata(&link) else { return State::Not };
     if !meta.file_type().is_symlink() {
+        if meta.is_dir() {
+            match copied(&link, &target_of(library, name)) {
+                Copied::Same => return State::Installed,
+                Copied::Stale => return State::Different(format!("{} is a copy of the skill that is not what the library has today", shown(&link))),
+                Copied::NotOurs => {}
+            }
+        }
         return State::Different(format!("{} is a {} of its own, not a link to the library", shown(&link), if meta.is_dir() { "folder" } else { "file" }));
     }
     if !library.is_our_link(&link) {
@@ -166,10 +262,13 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
             continue;
         }
         let state = state_in(library, &dir, name);
+        let target = target_of(library, name);
+        // A copy that Cursio made where a link could not be made is Cursio's as a link is, and a stale one is put right by being made again.
+        let stale_copy = matches!(state, State::Different(_)) && copied(&link, &target) == Copied::Stale;
         let step = if remove {
             match state {
                 State::Not => Step::Keep { skill, why: "not there".to_string() },
-                _ if library.is_our_link(&link) => Step::Unlink { skill, link },
+                _ if library.is_our_link(&link) || stale_copy => Step::Unlink { skill, link },
                 State::Different(_) => Step::Refuse { skill, why: format!("{} is not a link of Cursio's: left alone", shown(&link)) },
                 State::Installed => Step::Unlink { skill, link },
             }
@@ -178,7 +277,8 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
         } else {
             match state {
                 State::Installed => Step::Keep { skill, why: "already linked".to_string() },
-                State::Not => Step::Link { skill, link, target: target_of(library, name) },
+                State::Not => Step::Link { skill, link, target },
+                State::Different(_) if stale_copy => Step::Link { skill, link, target },
                 State::Different(why) => Step::Refuse { skill, why: format!("{why}: left alone") },
             }
         };
@@ -204,18 +304,30 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
                     .library
                     .ensure_builtin_skill(skill)
                     .map_err(std::io::Error::other)
+                    // A copy that the library's skill has left behind is taken away first, so that what is put there is today's.
+                    .and_then(|()| match copied(link, target) {
+                        Copied::Stale => std::fs::remove_dir_all(link),
+                        _ => Ok(()),
+                    })
                     .and_then(|()| link.parent().map_or(Ok(()), std::fs::create_dir_all))
-                    .and_then(|_| crate::os_fs::symlink(target, link));
+                    .and_then(|()| place_skill(target, link, cfg!(windows), &|original, link| crate::os_fs::link_folder(original, link)));
                 out.push(match made {
-                    Ok(()) => Line::said(format!("{title}: linked {} -> {}", shown(link), shown(target))),
+                    Ok(Placed::Linked) => Line::said(format!("{title}: linked {} -> {}", shown(link), shown(target))),
+                    Ok(Placed::Copied) => Line::said(format!("{title}: copied {} to {} (no link could be made there)", shown(target), shown(link))),
                     Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("link", shown(link), &error))),
                 });
             }
             Step::Unlink { skill, link } => {
-                out.push(if !plan.library.is_our_link(link) {
+                let copy = !plan.library.is_our_link(link) && copied(link, &target_of(&plan.library, skill)) != Copied::NotOurs;
+                out.push(if !copy && !plan.library.is_our_link(link) {
                     Line::failed(format!("{title}: {skill}: {} is not a link of Cursio's any more: left alone", shown(link)))
+                } else if copy {
+                    match std::fs::remove_dir_all(link) {
+                        Ok(()) => Line::said(format!("{title}: took away the copy {}", shown(link))),
+                        Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("take away", shown(link), &error))),
+                    }
                 } else {
-                    match std::fs::remove_file(link) {
+                    match crate::os_fs::remove_link(link) {
                         Ok(()) => Line::said(format!("{title}: took away the link {}", shown(link))),
                         Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("take away", shown(link), &error))),
                     }
@@ -292,6 +404,9 @@ pub fn prune_disabled_plugin_skills(library: &Library, folders: &Folders) -> Vec
     }
     out
 }
+
+#[cfg(test)]
+mod copy_tests;
 
 #[cfg(test)]
 mod tests {

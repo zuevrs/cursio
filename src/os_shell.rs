@@ -57,15 +57,22 @@ pub fn default_shell() -> PathBuf {
     }
     #[cfg(windows)]
     {
-        let system = std::env::var_os("SystemRoot")
-            .map(PathBuf::from)
-            .filter(|root| root.is_absolute())
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
-            .join("System32");
-        let powershell = system.join("WindowsPowerShell").join("v1.0").join("powershell.exe");
-        let cmd = std::env::var_os("ComSpec").map(PathBuf::from).filter(|spec| spec.is_absolute()).unwrap_or_else(|| system.join("cmd.exe"));
-        choose_shell(crate::agents::find("pwsh", &crate::agents::search_dirs()), powershell.is_file().then_some(powershell), cmd)
+        let powershell = system_dir().join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+        choose_shell(crate::agents::find("pwsh", &crate::agents::search_dirs()), powershell.is_file().then_some(powershell), cmd_program())
     }
+}
+
+/// The system folder of this Windows (`C:\Windows\System32`), where `SystemRoot` says it is.
+#[cfg(windows)]
+fn system_dir() -> PathBuf {
+    std::env::var_os("SystemRoot").map(PathBuf::from).filter(|root| root.is_absolute()).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32")
+}
+
+/// `cmd.exe` of this Windows: the one `ComSpec` names where it names a file by its whole path, else the one in the system folder. It is the
+/// program that makes a junction (`os_fs::link_folder`), and the last of the shells a pane falls back to.
+#[cfg(windows)]
+pub fn cmd_program() -> PathBuf {
+    std::env::var_os("ComSpec").map(PathBuf::from).filter(|spec| spec.is_absolute()).unwrap_or_else(|| system_dir().join("cmd.exe"))
 }
 
 /// The first of the three that is there, in the order of what a person on Windows wants to find: the new PowerShell, the one every

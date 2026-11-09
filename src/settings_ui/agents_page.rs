@@ -224,6 +224,21 @@ impl Places {
         welcome::standing_of(&hooked, true)
     }
 
+    /// The file that holds an agent's hooks, in the folder where Set up writes it, as the agent's card names it (the last part of the place
+    /// that it gives). None where the hooks are not a file of that folder: the extension of pi and OpenCode has a place of its own.
+    fn hooks_file(&self, agent: welcome::Agent) -> Option<PathBuf> {
+        if plugins::Which::from_word(agent.spec().key).is_some() {
+            return None;
+        }
+        let folder = match self.kept(agent) {
+            Some(folder) => folder.to_path_buf(),
+            None => self.folders.folder(Who::try_from(crate::vendors::VendorId::from(agent)).ok()?).to_path_buf(),
+        };
+        let (_, place) = crate::install::hooked_in_folder(agent.spec().key, &folder);
+        let name = crate::os_paths::last_part(&place);
+        (!name.is_empty()).then(|| folder.join(name))
+    }
+
     /// How an agent stands with the hooks and the skill.
     pub(super) fn look(&self, agent: welcome::Agent) -> Look {
         let can = can_of(agent);
@@ -250,10 +265,90 @@ impl Places {
     }
 }
 
+/// What stood in an agent's folders before a Set up, so that a Set up that fails half-way takes back what it wrote and nothing that was
+/// there: the person's own files are never among what is taken back, only what this run made.
+pub(super) struct Before {
+    agent: welcome::Agent,
+    who: Option<Who>,
+    /// The folder of the agent, and the folder of its skills: whether each was there.
+    folder: Option<(PathBuf, bool)>,
+    skills: Option<(PathBuf, bool)>,
+    /// Whether the skill stood in the folder of skills (linked, copied, or something else of that name).
+    skill_was: bool,
+    /// Whether none of Cursio's hooks were in the agent's settings, and the file that holds them with whether it was there, and whether the
+    /// copy that an edit of it keeps (`install::backup_path`) was.
+    hooks_none: bool,
+    hooks_file: Option<(PathBuf, bool)>,
+    backup_was: bool,
+}
+
+impl Before {
+    pub(super) fn of(places: &Places, agent: welcome::Agent) -> Before {
+        let who = skill_agent(agent);
+        let was = |place: PathBuf| {
+            let there = place.exists();
+            (place, there)
+        };
+        let skills = who.and_then(|who| places.folders.skills_dir(who));
+        let hooks_file = places.hooks_file(agent);
+        Before {
+            agent,
+            who,
+            folder: who.map(|who| was(places.folders.folder(who).to_path_buf())),
+            skill_was: skills.as_deref().is_some_and(|dir| library_skills::state_in(&places.library, dir, SKILL) != Has::Not),
+            skills: skills.map(was),
+            hooks_none: matches!(places.hooks(agent), Hooks::Open | Hooks::Absent),
+            backup_was: hooks_file.as_deref().is_some_and(|file| crate::install::backup_path(file).exists()),
+            hooks_file: hooks_file.map(was),
+        }
+    }
+
+    /// Puts back what a Set up that failed had written: the skill if it put it there, Cursio's hooks if none were there, the file of the hooks
+    /// if it made the file, and the folders that it made when nothing is in them. One plain line that says so, or what could not be put back.
+    pub(super) fn take_back(&self, places: &Places) -> String {
+        let title = self.agent.title();
+        let mut left: Vec<String> = Vec::new();
+        if let Some(who) = self.who.filter(|_| !self.skill_was)
+            && places.look(self.agent).skill == Some(Has::Installed)
+        {
+            let plan = library_skills::skills_plan(&places.library, who, &places.folders, &[SKILL.to_string()], true);
+            left.extend(library_skills::apply(&plan).into_iter().filter(|line| line.bad).map(|line| line.text));
+        }
+        if self.hooks_none && !matches!(places.hooks(self.agent), Hooks::Open | Hooks::Absent) {
+            let (_, problem) = places.change_hooks(self.agent, true);
+            left.extend(problem.map(|problem| format!("{title}: {problem}")));
+        }
+        // A file of the hooks that this run made is the run's own, and so is the copy that the edit which took the hooks out kept of it.
+        if let Some((file, _)) = self.hooks_file.as_ref().filter(|(_, was)| !was) {
+            let backup = crate::install::backup_path(file);
+            for gone in [Some(file), (!self.backup_was).then_some(&backup)].into_iter().flatten() {
+                if gone.is_file()
+                    && let Err(error) = std::fs::remove_file(gone)
+                {
+                    left.push(format!("{title}: {}", crate::io_words::cannot("take away", crate::install::shown(gone), &error)));
+                }
+            }
+        }
+        // A folder is taken away only while it is empty (`remove_dir`): what a person or the agent put in it since is theirs.
+        for (place, was) in [&self.skills, &self.folder].into_iter().flatten() {
+            if !was {
+                let _ = std::fs::remove_dir(place);
+            }
+        }
+        match left.into_iter().next() {
+            None => format!("{title} was left as it was before this try"),
+            Some(first) => format!("{title}: what this try put in could not all be taken away again: {first}"),
+        }
+    }
+}
+
 /// What Set up does for one agent, or what taking Cursio out of it does (`remove`): the skill is linked or unlinked, and the hooks are put
 /// in or taken out, each only as far as they are Cursio's. What went wrong, a line each; what went well is read from the files afterwards.
+/// A Set up goes skill first and puts the hooks in only when the skill is in, and one that fails takes back what it wrote (`Before`) and
+/// says so in a last line, so that it leaves an agent as it found it and not set up by half.
 pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Vec<String> {
     let mut trouble: Vec<String> = Vec::new();
+    let before = (!remove).then(|| Before::of(places, agent));
     if let Some(who) = skill_agent(agent) {
         // An agent that is here may not have made its folder yet: the first run makes it too, and the skill is linked into it.
         if !remove {
@@ -261,9 +356,12 @@ pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Ve
         }
         trouble.extend(teach_apply(&places.library, &places.folders, remove, &[who]).into_iter().filter(|(_, bad)| *bad).map(|(line, _)| line));
     }
-    if can_of(agent).hooks {
+    if can_of(agent).hooks && (remove || trouble.is_empty()) {
         let (_, problem) = places.change_hooks(agent, remove);
         trouble.extend(problem.map(|problem| format!("{}: {problem}", agent.title())));
+    }
+    if let Some(before) = before.filter(|_| !trouble.is_empty()) {
+        trouble.push(before.take_back(places));
     }
     trouble
 }

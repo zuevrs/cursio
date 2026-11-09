@@ -81,6 +81,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // The one place a helper is made (`build179_win_silent_sweep`, mended to the new fact by the restack `fix283`): its process helpers that ended a group went when
     // `os_process` had them with callers, and the `taskkill` that was this row is gone with them.
     ("src/os_exec.rs", 1, "caller", "`command` starts the program that its caller passes, with no console window where a Windows asks for that on the command: the one `Command::new` that a helper is made by, and each caller has a row of its own"),
+    // `build202_win_left_after_build199`, x1: the folder link that a PC without Developer Mode may make.
+    ("src/os_fs.rs", 1, "root", "`junction` runs the command interpreter (`os_shell::cmd_program`: the whole path that `ComSpec` names, else `cmd.exe` of the system folder) with `/D /C mklink /J LINK TARGET`, each path one word: a directory junction needs no privilege, which a symbolic link does"),
     ("src/outside.rs", 1, "find", "`proc_by_ps` runs `agents::on_path(\"ps\")` to say what a process is"),
     ("src/plugin_build.rs", 1, "named", "`build_plugin_dir` runs the build line of a plugin's own manifest (`cargo build --release` where it names none), in the plugin's folder"),
     ("src/plugin_host.rs", 1, "named", "`apply_effects` runs the program that a plugin asked the host to run, in the plugin's folder and with a scrubbed environment"),

@@ -72,10 +72,13 @@ pub(crate) fn teach_apply(
         if !agent.can_take_hint() {
             continue;
         }
+        // A skill that is not there after an install could not be put in, and one that is in the way was left alone: the hooks are not put in
+        // beside it, so that a Set up that fails has written none of them (the failure is in `lines`, for `agents_page::change` to take back what
+        // the run did write).
         if !remove
             && matches!(
                 after_skills.iter().find(|(who, _)| *who == agent),
-                Some((_, Has::Different(_)))
+                Some((_, Has::Different(_) | Has::Not))
             )
         {
             continue;

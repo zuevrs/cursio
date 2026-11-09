@@ -35,3 +35,5 @@ mod rex_computers_words;
 mod schedule_agents;
 // What a row of the Agents page says of whether Cursio has heard the agent: the words for how long ago, and which agent a heard pane is (build195, h4).
 mod agents_heard;
+// Set up where no symbolic link can be made, and a Set up that fails half-way (build202, x1).
+mod first_run_links;
