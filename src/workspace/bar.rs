@@ -80,7 +80,7 @@ pub(super) fn sidebar_rows_drawn(vertical: bool, overview_open: bool, covered: b
 pub(super) struct Keeps {
     /// The project's chip: the panes' own heads and the Sessions panel say where a tab is, and the palette goes to another project.
     pub(super) project: bool,
-    /// A new task and the door to the agents' overview: the palette, their keys and `Show All Tabs` reach them.
+    /// A new task and the door to the agents' overview: the palette, their keys and `Show the Board` reach them.
     pub(super) tasks: bool,
     /// The button of the panel of files and changes: its key (⌘B) and the palette open it.
     pub(super) files: bool,
@@ -830,7 +830,7 @@ impl Workspace {
         };
         let count = self.tabs.len();
         // The strip is always the compact row. A gallery of live thumbnails used to open here behind an eye button, and nobody could
-        // tell what the eye was for; the thumbnail of every tab is "Show All Tabs" (⇧⌘\), which makes them only while it is open.
+        // tell what the eye was for; it is gone, and every tab at once is the Board (⇧⌘\).
         let bar_height = strip_bar_height(false);
         let alerts = self.board_alerts(&agents, cx);
         let ground = design::fill(&theme, Tone::Ground);

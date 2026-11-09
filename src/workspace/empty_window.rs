@@ -65,7 +65,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("NextTab", "there is no tab to go to"),
     ("PreviousTab", "there is no tab to go to"),
     ("SelectTab", "there is no tab to go to"),
-    ("ShowAllTabs", "there is no tab to show as a picture"),
+    ("ShowAllTabs", "there is no tab to put on the Board"),
     ("MoveTabLeft", "there is no tab to move"),
     ("MoveTabRight", "there is no tab to move"),
     ("MoveTabUp", "there is no tab to move"),

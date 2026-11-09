@@ -141,8 +141,8 @@ pub static ROWS: &[Row] = &[
     row("split-down", "Split down", Group::Panes, || Box::new(SplitDown), &[at(WORKSPACE, &["cmd-shift-d"])]),
     row("next-tab", "Next tab", Group::Tabs, || Box::new(NextTab), &[at(WORKSPACE, &["cmd-shift-]", "ctrl-tab"])]),
     row("previous-tab", "Previous tab", Group::Tabs, || Box::new(PreviousTab), &[at(WORKSPACE, &["cmd-shift-[", "ctrl-shift-tab"])]),
-    // What a browser has for all its tabs at once.
-    row("show-all-tabs", "Show all tabs", Group::Tabs, || Box::new(ShowAllTabs), &[at(WORKSPACE, &["cmd-shift-\\"])]),
+    // The Board, on the key that a browser has for all its tabs at once; the id is what a person's keymap names, so it stays.
+    row("show-all-tabs", "Show the board", Group::Tabs, || Box::new(ShowAllTabs), &[at(WORKSPACE, &["cmd-shift-\\"])]),
     row("next-pane", "Next pane", Group::Panes, || Box::new(FocusNextPane), &[at(WORKSPACE, &["cmd-]"])]),
     row("previous-pane", "Previous pane", Group::Panes, || Box::new(FocusPreviousPane), &[at(WORKSPACE, &["cmd-["])]),
     row("focus-pane-left", "Focus the pane on the left", Group::Panes, || Box::new(FocusPaneLeft), &[at(WORKSPACE, &["alt-cmd-left"])]),

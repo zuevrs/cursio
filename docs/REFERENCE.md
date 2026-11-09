@@ -257,7 +257,7 @@ A Thread also keeps its title across the trip (`src/thread_titles.rs`, `thread-t
 
 ## The Board
 
-The overview of the agents (the button at the right of the top bar) has two forms: the Board and the Grid. The Grid is a live miniature of every tab, as a browser's Show All Tabs is; the Board answers who needs you now, and shows each tab that has an agent in it as a card. A card has one of four places: Needs you, Working, Review or Done. The window draws three lanes, because Review and Done share the last one, headed Done: the cards to review come first, each with an eye, and the cards that are done follow, each with a check. The bar says how many tabs need you and how many are to review. A tab of plain shells has no card.
+The overview of the agents (the button at the right of the top bar, or Show the Board) is the Board: it answers who needs you now, and shows each tab that has an agent in it as a card. A card has one of four places: Needs you, Working, Review or Done. The window draws three lanes, because Review and Done share the last one, headed Done: the cards to review come first, each with an eye, and the cards that are done follow, each with a check. The bar says how many tabs need you and how many are to review. A tab of plain shells has no card.
 
 The first line that fits puts a card in its place:
 
@@ -348,7 +348,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Pin tab | ⌥⌘P |
 | Next tab | ⇧⌘] or ⌃Tab |
 | Previous tab | ⇧⌘[ or ⌃⇧Tab |
-| Show All Tabs | ⇧⌘\\ |
+| Show the board | ⇧⌘\\ |
 | Minimize | ⌘M |
 | Quit | ⌘Q |
 | Quit and end the sessions | ⌥⌘Q |

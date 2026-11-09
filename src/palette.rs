@@ -729,7 +729,7 @@ impl Command {
             Command::ToolsForAgents => "Tools for agents",
             Command::Quit => crate::os_words::title_of("quit", "Quit Cursio"),
             Command::QuitAndEnd => crate::os_words::title_of("quit-and-end-sessions", "Quit and end all panes"),
-            Command::ShowAllTabs => "Show all tabs",
+            Command::ShowAllTabs => "Show the board",
             Command::VerticalTabs => "Switch to vertical tabs",
             Command::HorizontalTabs => "Switch to horizontal tabs",
             Command::GoToSession => "Go to a session",
@@ -1207,7 +1207,7 @@ impl Command {
             Command::Quit => "exit close window detach keep running",
             Command::QuitAndEnd => "exit kill sessions panes stop everything shutdown quitandendallsessions",
             Command::ShowAllTabs => {
-                "overview grid thumbnails pictures preview miniature mission control expose all tabs see every agent screens live needs you working find"
+                "overview board lanes cards all tabs see every agent screens needs you working review done find"
             }
             Command::VerticalTabs => "sidebar side list left column tabs layout agents status vertical rex",
             Command::HorizontalTabs => "strip top bar row tabs layout horizontal sidebar back default",

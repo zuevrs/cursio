@@ -14,7 +14,7 @@ A tab holds one or more panes: ⌘T opens a tab, ⌘D splits the pane to the rig
 
 <img alt="Two agents wait for you, and the rail has a card for each. The first is answered with a click on one of its choices, which is held for a moment so that it can be taken back; the second is answered by writing in its field. Both go on working." src="docs/img/gif/rail-reply.gif">
 
-Each tab says whether its agent is working, needs you, has failed or is done, and ⌘J goes to the next pane that needs you. When Cursio is behind other windows, a small pill at the edge of the screen, the rail, has a circle for each agent that runs. A click on a circle opens a card with what the agent was asked, what it said, the choices it offers and a field: pick a choice or write the answer there, and it reaches the agent without you going to its pane. Show All Tabs (⇧⌘\\) puts every tab on one screen as a live miniature.
+Each tab says whether its agent is working, needs you, has failed or is done, and ⌘J goes to the next pane that needs you. When Cursio is behind other windows, a small pill at the edge of the screen, the rail, has a circle for each agent that runs. A click on a circle opens a card with what the agent was asked, what it said, the choices it offers and a field: pick a choice or write the answer there, and it reaches the agent without you going to its pane. Show the Board (⇧⌘\\) puts every tab that has an agent on one screen, in lanes by how it stands: Needs you, Working, and Done with what is to review first.
 
 ## A Terminal or a Thread, one click
 
