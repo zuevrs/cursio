@@ -392,6 +392,8 @@ pub struct Terminal {
     /// The name the agent in the pane gave itself in its hooks (see `PaneStatus.agent`), kept when the user moves on from
     /// what the agent said, and gone when the agent says it has ended.
     agent_name: Option<String>,
+    /// What the agent in the pane says its last turn ran at, with the pick that the Thread had when it said so (`hear_ran`).
+    ran: Option<crate::chat_options::Ran>,
     /// The session that the agent in the pane was started to go back to: known before the agent has said anything (its
     /// hooks speak with the first thing that is asked). Gone with the program.
     resumed_from: Option<String>,
@@ -665,6 +667,7 @@ impl Terminal {
             settled: 0,
             agent_session: None,
             agent_name: None,
+            ran: None,
             resumed_from: None,
             chat_command: None,
             initial_command: None,
@@ -828,9 +831,22 @@ impl Terminal {
                 }
                 Incoming::SyncUntil(until) => self.hold_until(until, cx),
                 Incoming::Progress(said) => self.hear_progress(said, cx),
+                Incoming::Ran(level) => self.hear_ran(level),
             }
         }
         cx.notify();
+    }
+
+    /// What the agent in the pane says its last turn ran at (`Reply::Ran`), kept with the pick that the Thread has now: a report belongs to its turn, and `chat_options::footer_ran`
+    /// holds it against the pick that it was made under. None takes the report back (the turn said no level).
+    pub(crate) fn hear_ran(&mut self, level: Option<String>) {
+        let settings: &[crate::chat::Setting] = self.chat.as_ref().map_or(&[][..], |log| &log.settings[..]);
+        self.ran = level.map(|level| crate::chat_options::Ran::heard(level, settings));
+    }
+
+    /// What the agent says its last turn ran at, with the pick that the Thread had when it said so (`hear_ran`).
+    pub fn ran(&self) -> Option<&crate::chat_options::Ran> {
+        self.ran.as_ref()
     }
 
     /// What `cursio acp` said of its conversation. What a newer program says
@@ -2873,6 +2889,11 @@ mod across_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_info_tests.rs"]
 mod info_tests;
+
+/// What the agent's word about the level that its last turn ran at does to the pane (`build203_claude_level_in_force`): kept with the pick that the Thread had, and taken back by none.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_ran_tests.rs"]
+mod ran_tests;
 
 #[cfg(test)]
 mod tests {

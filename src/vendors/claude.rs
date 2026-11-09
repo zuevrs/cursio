@@ -29,6 +29,9 @@ pub static SESSIONS: ClaudeSessions = ClaudeSessions;
 pub struct ClaudeQuirks;
 pub static ACP_QUIRKS: ClaudeQuirks = ClaudeQuirks;
 
+/// The levels of effort that Claude Code has, in its own words and from less to more: what `--effort` and `CLAUDE_CODE_EFFORT_LEVEL` take, and what `effort.level` of the input of its hooks says.
+const LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
 use super::effort_look::{CREATURE, EffortLook, Handle, Hue, Show};
 /// What Claude Code keeps of the seven kinds of the Customize view and where (`customize.rs`). The places are the ones its own documents name
 /// (`.par/ref/study_rex_video/src/agents/claude_*.md`) and its `--help` (`--agents`, `--plugin-dir`); `plugins/installed_plugins.json` is what
@@ -184,7 +187,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` (`.par/ref/agent_help/claude.help.txt`): `--model <model>` (line 134) and `--effort <level>`, "(low, medium, high, xhigh, max)" (lines 84-85).
     terminal_picks: super::terminal_picks::TerminalPicks {
         model: true,
-        effort: Some(super::terminal_picks::EffortFlag { flag: "--effort", key: None, levels: &["low", "medium", "high", "xhigh", "max"] }),
+        effort: Some(super::terminal_picks::EffortFlag { flag: "--effort", key: None, levels: LEVELS }),
     },
     // Anthropic's order for the level of a session (the Claude Code docs): `CLAUDE_CODE_EFFORT_LEVEL` first, then the level picked in the session, then `--effort`, then the settings' own level,
     // then the model's default. The variable is read from Cursio's own environment and from the `env` object of the person's settings file, the folder's `.claude/settings.json` and its
@@ -194,7 +197,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // overruled the person's own file (`.par/ref/claude_effort/others.md`: nobody else does it). The Thread says the level in force, and the screen's line carries none (`TerminalPicks::words_in`).
     forced_effort: Some(super::forced_effort::ForcedEffort {
         key: "CLAUDE_CODE_EFFORT_LEVEL",
-        levels: &["low", "medium", "high", "xhigh", "max"],
+        levels: LEVELS,
         home_file: "settings.json",
         folder_files: &[".claude/settings.local.json", ".claude/settings.json"],
         settings_name: "Claude",
@@ -552,6 +555,14 @@ impl VendorHooks for ClaudeHooks {
         claude(report)
     }
 
+    /// Only the `Stop` of the agent itself ends a turn: the same line that `claude` reads, so that what Grok and Cursor run through the settings of Claude Code is not taken for it.
+    fn level_ran(&self, report: &Value) -> Option<Option<String>> {
+        if report.get("hookEventName").is_some() || text(report, "hook_event_name") != Some("Stop") {
+            return None;
+        }
+        Some(effort_of(report))
+    }
+
     fn folder(&self) -> PathBuf {
         claude_folder()
     }
@@ -688,6 +699,12 @@ pub(crate) fn is_permission_notice(words: &str) -> bool {
         .trim()
         .strip_prefix("Claude needs your permission")
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(" to use "))
+}
+
+/// The level that the input of a hook says its turn ran at (`effort.level`), where it is one of the levels of the card: none for no field and for any other word, which is no level to guess at.
+fn effort_of(report: &Value) -> Option<String> {
+    let level = report.get("effort")?.get("level")?.as_str()?;
+    LEVELS.contains(&level).then(|| level.to_string())
 }
 
 /// What Claude Code's hooks are told, on standard input, when something

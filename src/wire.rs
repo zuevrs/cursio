@@ -724,6 +724,15 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pane: Option<u32>,
     },
+    /// An agent in the pane `pane` says at what level of effort its last turn ran (`cursio hook claude`: the `Stop` of Claude Code words it `effort.level`), or that the turn said none. The
+    /// server keeps the word for the pane, as one short word of lower case letters or none, and tells every window that looks at the pane as `Ran`, each time and not only when the word changes:
+    /// a report belongs to its turn, and the same word again is a later turn's. Answered with `Ok`; `Error` for a pane that is not there. A server of an earlier build does not know the word and
+    /// refuses it, which a hook does not mind.
+    Ran {
+        pane: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<String>,
+    },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -1322,6 +1331,13 @@ pub enum Reply {
         windows: u32,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dropped: bool,
+    },
+    /// The level of effort that the agent in the pane says its last turn ran at, or none where it says none (`Request::Ran`): told to a window when it attaches (if the pane has one) and every
+    /// time the agent says it. The window keeps it with the pick that the Thread has at that moment, for a pick made later is no verdict on a turn that ran before it.
+    Ran {
+        pane: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<String>,
     },
 }
 
