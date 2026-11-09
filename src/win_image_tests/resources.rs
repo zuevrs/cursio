@@ -4,7 +4,10 @@
 
 use super::{read, unix};
 
-use super::pe::{Pe, RT_GROUP_ICON, RT_ICON, RT_VERSION, pictures_in_ico, pictures_of, version_of};
+use super::pe::pictures_in_ico;
+// What only the tests of Windows use is imported for Windows alone: any other system reads the tree's own files and has no program of this kind to read.
+#[cfg(windows)]
+use super::pe::{Pe, RT_GROUP_ICON, RT_ICON, RT_VERSION, pictures_of, version_of};
 
 /// The sides of the pictures that the icon has: what Windows asks for in a caption (16), a taskbar button (24, 32), a list and a jump list (48), a
 /// high-resolution screen (64) and the big views of Explorer (128, 256).
