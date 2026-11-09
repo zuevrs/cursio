@@ -1295,7 +1295,11 @@ fn page_key(spec: &Spec, draft: &Draft) -> usize {
 /// (`build156_when_things_go_away`, D6; `ChatView::ask_toggle_shut`): the card is out of the way of what it covers and comes back, with no pointer.
 pub(crate) const HIDE: &str = "Hide";
 pub(crate) const SHOW: &str = "Show";
-pub(crate) const SHUT_KEY: &str = "\u{2325}H";
+
+/// The key that does the same from the keyboard, in the words of the system: Option and H on a Mac, Alt and H on a PC (`ChatView::ask_toggle_shut` reads the `alt` modifier and `h`).
+pub(crate) fn shut_key() -> &'static str {
+    crate::keymap::live::chord_or("\u{2325}H", "alt-h")
+}
 
 /// A quiet word that is a button of the head: the chevron that shuts the card to its pill. It says `Hide` and its key when it is rested on.
 fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
@@ -1309,7 +1313,7 @@ fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
         .rounded(px(R_CONTROL))
         .cursor_pointer()
         .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
-        .tooltip(widgets::tip(HIDE, None, Some(SHUT_KEY.to_string()), theme))
+        .tooltip(widgets::tip(HIDE, None, Some(shut_key().to_string()), theme))
         .child(glyph(assets::CHEVRON_DOWN, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(true), window, cx));
     named(button, move || format!("chat-ask-{id}-shut")).into_any_element()
@@ -1380,7 +1384,7 @@ pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
         .cursor_pointer()
         .text_size(px(12.5))
         .text_color(theme.text)
-        .tooltip(widgets::tip(SHOW, None, Some(SHUT_KEY.to_string()), theme))
+        .tooltip(widgets::tip(SHOW, None, Some(shut_key().to_string()), theme))
         .child(SharedString::from(words))
         .child(glyph(assets::CHEVRON_UP, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(false), window, cx));

@@ -1172,7 +1172,7 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
                         .hover(move |style| style.bg(fills.hover))
                         .active(move |style| style.bg(fills.pressed))
                         .tooltip(widgets::tip_rows(
-                            vec![("Send", Some("\u{21a9}".to_string())), ("New line", Some("\u{21e7}\u{21a9}".to_string()))],
+                            vec![("Send", Some(send_ways::return_key().to_string())), ("New line", Some(send_ways::shift_return().to_string()))],
                             theme,
                         ))
                         .on_mouse_down(MouseButton::Left, keep_words)

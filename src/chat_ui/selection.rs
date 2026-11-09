@@ -50,19 +50,22 @@ impl BarAction {
     /// key is bound, and a key that is not bound is never drawn on the bar.
     pub(super) fn keys(self) -> Option<&'static str> {
         match self {
-            BarAction::Quote => Some(QUOTE_KEYS),
+            BarAction::Quote => quote_keys(),
             BarAction::Copy => Some(COPY_KEYS),
         }
     }
 }
 
-/// What the Thread's key context has in it while a bar is up. Quote's key (`QuoteSelection`, `QUOTE_KEYS`) is bound for this context and for
+/// What the Thread's key context has in it while a bar is up. Quote's key (`QuoteSelection`, `quote_keys`) is bound for this context and for
 /// nothing else (`app.rs`), so with no bar up the key goes where it always went and nothing of the field's or of a terminal's is taken.
 pub(crate) const BAR_CONTEXT: &str = "SelectionBar";
 
 /// Quote's key: free in the whole window (the keymap, the field and the terminal have no Command-L, and every other pane lets it through) and
-/// the one that Cursor gives to the same thing. It is not Cursor's Shift-Command-S: that is this window's Sessions.
-pub(super) const QUOTE_KEYS: &str = "\u{2318}L";
+/// the one that Cursor gives to the same thing. It is not Cursor's Shift-Command-S: that is this window's Sessions. A Mac says it as it always has, and a PC says the keys that the
+/// window binds for `quote-selection` there, or none where a person took them away (`keymap::live::keys_or`).
+pub(super) fn quote_keys() -> Option<&'static str> {
+    crate::keymap::live::keys_or("quote-selection", "\u{2318}L")
+}
 
 /// Copy's key: the system's own. What it copies while a bar is up is the words that the bar holds (`ChatView::copy_by_key`), unless the field
 /// has a selection of its own, which is the field's.
@@ -490,8 +493,8 @@ mod tests {
     fn each_action_has_the_key_that_is_bound_for_it_and_the_caps_draw_a_modifier_and_a_letter() {
         assert_eq!(BarAction::Copy.keys(), Some("\u{2318}C"), "Copy is the system's own");
         assert_eq!(BarAction::Quote.keys(), Some("\u{2318}L"), "Quote's is Command-L");
-        assert_eq!(QUOTE_KEYS, "\u{2318}L");
-        assert_ne!(QUOTE_KEYS, "\u{21e7}\u{2318}S", "Cursor's key for its side chat is this window's Sessions");
+        assert_eq!(quote_keys(), Some("\u{2318}L"));
+        assert_ne!(quote_keys(), Some("\u{21e7}\u{2318}S"), "Cursor's key for its side chat is this window's Sessions");
         for action in [BarAction::Quote, BarAction::Copy] {
             let caps = crate::controls::key_caps(action.keys().expect("an action of the bar has a key"));
             assert_eq!(caps.len(), 2, "{action:?}: the Command cap and one for the letter");
