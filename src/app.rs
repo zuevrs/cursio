@@ -52,7 +52,8 @@ pub fn run() {
     // test and leaves nothing behind.
     if std::env::var_os("CURSIO_SCRIPT").is_none() {
         crate::window_log::start();
-        // Windows: git is looked for now, and a PC without it is told where to get it, in the console and in the log (`win_git`).
+        // Windows: git is looked for now, and a PC without it is told where to get it, in the log and in the terminal that the program runs in. A
+        // start by double-click has no console to show it in (`os_console` lets it go), so there only the log has it (`win_git`).
         crate::win_git::look_at_start();
     }
     // The looks that came from other terminals (`cursio import`) and those a person wrote by hand are read before anything is dressed in one.

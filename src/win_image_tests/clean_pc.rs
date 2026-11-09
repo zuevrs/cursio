@@ -59,3 +59,15 @@ fn the_window_looks_for_git_when_it_starts_after_its_log_has_begun_and_not_in_a_
     let block = &run[run.find("if std::env::var_os(\"CURSIO_SCRIPT\").is_none() {").expect("the block of a run that is no script")..];
     assert!(block.find("crate::win_git::look_at_start();").unwrap() < block.find("\n    }\n").unwrap(), "the look for git is inside the block of a run that is no script");
 }
+
+#[test]
+fn the_words_of_a_missing_git_are_said_to_show_in_a_terminal_and_in_the_log_and_never_in_a_console_that_the_program_opens() {
+    // The window lets go of its own console when it is alone in it (`src/os_console.rs`), so a start by double-click has no console to show the words
+    // in, and the program opens none: there only the log has them, and in a terminal that the program runs in the terminal shows them too.
+    for file in ["src/app.rs", "src/win_git.rs"] {
+        let text = unix(&read(file));
+        assert!(!text.contains("console that the program opens"), "{file} says that the words show in a console that the program opens, which a double-click does not have");
+    }
+    assert!(unix(&read("src/app.rs")).contains("start by double-click has no console to show it in"));
+    assert!(unix(&read("src/win_git.rs")).contains("a start by double-click has no console"));
+}
