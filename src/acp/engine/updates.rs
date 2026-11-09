@@ -58,11 +58,6 @@ impl Engine {
             }
             return;
         }
-        // The request of a pick of the effort that goes through the door (`level_door.rs`).
-        if self.level_is_in_flight(id) {
-            self.level_answered(result, out);
-            return;
-        }
         if let Some(pos) = self.pending_steers.iter().position(|s| s.id == id) {
             let steer = self.pending_steers.remove(pos);
             match result {

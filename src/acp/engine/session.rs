@@ -144,7 +144,6 @@ impl Engine {
         self.session = None;
         // What was asked of the session that is left is not answered by the one that comes: nothing of it is taken back later.
         self.changes.clear();
-        self.level_forget();
         self.last_usage = None;
         self.replaying = false;
         self.replayed = 0;
@@ -239,8 +238,6 @@ impl Engine {
         self.fork_method = fork_method_of(can);
         self.can_fork = self.fork_method.is_some();
         self.steering = steering_said(&result);
-        // Whether the adapter has the door for a level that the person's own settings force (`level_door.rs`).
-        self.learn_level_door(result.get("agentInfo"), out);
         // How it takes tool servers, which with its card says how Cursio's tools are given (`door`).
         let card = self.vendor();
         self.doorway.learn(can, card);
@@ -419,7 +416,7 @@ impl Engine {
     /// The tool servers that the agent is asked to start for the session: Cursio's own, when the chat was given tools
     /// (`--tools`) and the agent has not said no to them; none otherwise. An agent that takes an address and no program is told the address of
     /// the door of this Thread in place of the program (`door`).
-    pub(super) fn mcp_servers(&mut self) -> Value {
+    fn mcp_servers(&mut self) -> Value {
         if self.servers_refused {
             self.doorway.shut();
             return json!([]);
@@ -449,34 +446,13 @@ impl Engine {
     /// The request with the folders that the agent is told are its to write besides the one it works in (`additionalDirectories`): the git folders of
     /// a Worktree, which lie outside it and which a commit writes (`git_roots`, b444). Only an agent that says it takes the field is told, and only
     /// when there is something to tell, so the request of every other folder is as it was.
-    pub(super) fn with_extra_dirs(&self, mut params: Value) -> Value {
+    fn with_extra_dirs(&self, mut params: Value) -> Value {
         if self.can_extra_dirs {
             let roots = super::super::git_roots::of(&self.opts.cwd);
             if !roots.is_empty() {
                 params["additionalDirectories"] = json!(roots.iter().map(|dir| dir.to_string_lossy()).collect::<Vec<_>>());
             }
         }
-        params
-    }
-
-    /// The request with the level that the person's own settings force on the agent, told through the door that its adapter has for it (`level_door.rs`, build196 e1): the settings of the
-    /// flag layer in `_meta`, which outrank the person's file, carry the Thread's own pick of the level, else the level that the file forces. Only an adapter that said it has the door is
-    /// told, only for an agent whose settings force a level, and only for a folder that is on this computer, so the request of everything else is as it was. What was told is kept as
-    /// the level that the program runs at (`Level::now`): a pick of the effort goes through the door where it is some.
-    pub(super) fn with_forced_level(&mut self, mut params: Value) -> Value {
-        self.level.now = None;
-        let (Some(door), Some(card)) = (self.level.door, self.vendor()) else {
-            return params;
-        };
-        if !self.opts.cwd.is_dir() {
-            return params;
-        }
-        let Some(forced) = crate::vendors::forced_effort::forced_effort_in(card, &self.opts.cwd.to_string_lossy()) else {
-            return params;
-        };
-        let level = self.level.pick.clone().unwrap_or(forced.level);
-        params["_meta"] = door.meta(self.level.key, &level);
-        self.level.now = Some(level);
         params
     }
 
@@ -495,8 +471,7 @@ impl Engine {
                         out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
                         self.fork_fallback_note = Some(words);
                         self.enter(Phase::Session(id));
-                        let params = self.with_forced_level(self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})));
-                        out.push(Out::Agent(request(id, "session/new", params)));
+                        out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
                         return;
                     }
                     return self.fatal(format!("{} cannot fork a session", self.who), out);
@@ -507,14 +482,13 @@ impl Engine {
                 } else {
                     json!({"sessionId": source, "cwd": cwd, "mcpServers": servers})
                 };
-                let params = self.with_forced_level(self.with_extra_dirs(params));
+                let params = self.with_extra_dirs(params);
                 self.enter(Phase::Session(id));
                 out.push(Out::Agent(request(id, method, params)));
                 return;
             }
             self.enter(Phase::Session(id));
-            let params = self.with_forced_level(self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})));
-            out.push(Out::Agent(request(id, "session/new", params)));
+            out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
             return;
         };
         // Going back to a session: the agent tells what was said in it (`session/load`) where it can, and where it
@@ -535,8 +509,7 @@ impl Engine {
             self.window(out, chat::Event::Preview { rows: Vec::new() });
         }
         self.enter(Phase::Session(id));
-        let params = self.with_forced_level(self.with_extra_dirs(json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers})));
-        out.push(Out::Agent(request(id, method, params)));
+        out.push(Out::Agent(request(id, method, self.with_extra_dirs(json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers})))));
     }
 
     /// The agent made a session of the one it was asked to fork. What was said in it is shown by going back to it (`session/load`) where
@@ -927,8 +900,6 @@ impl Engine {
         }
         // Before the card looks at the settings: what it works out from the model (omp's preset) is worked out from the model that is held.
         self.keep_change_holds(&mut settings);
-        // The level that was told through the door is what the program runs at, whatever the adapter's own option says (`level_door.rs`).
-        self.keep_level(&mut settings);
         if let Some(vendor) = self.vendor() {
             let mut cmds = self.commands.clone();
             if vendor.acp_quirks.learn_vendor_settings(&mut settings, &mut cmds) && cmds != self.commands {
@@ -1216,12 +1187,6 @@ impl Engine {
         if setting.current == value || !setting.choices.iter().any(|choice| choice.value == value) {
             return;
         }
-        // A level that the person's own settings force beats `session/set_config_option`: the pick goes through the door that the adapter has for it, between two turns (`level_door.rs`).
-        if self.level_takes(id) {
-            let before = setting.current.clone();
-            self.level_picked(id, value, before, out);
-            return;
-        }
         // The agent is let go of or not up yet (`asleep.rs`): the chip shows what was chosen, and the agent is asked when it has loaded the session.
         if self.phase == Phase::Asleep || self.waking {
             self.set_current(id, value, out);
@@ -1319,7 +1284,7 @@ impl Engine {
     }
 
     /// What is told of an answer to a change: the setting is what the agent says, or what it was before.
-    pub(super) fn changed_told(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+    fn changed_told(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         match result {
             Ok(result) => {
                 if result.get("configOptions").is_some() {

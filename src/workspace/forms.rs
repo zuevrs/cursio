@@ -309,7 +309,7 @@ impl Workspace {
     }
 
     /// The line that begins the agent's own screen for a pane of this window (`Product::terminal_with_in`): where the pane runs on this computer the folder is given, so that a level
-    /// that the person's own settings force there is beaten by the pick (`build196_claude_pick_beats_forced`, e4); a pane on another computer is given none, as its files are not read here.
+    /// that the person's own settings force there is left off the line (`fix294_claude_forced_level_respected`); a pane on another computer is given none, as its files are not read here.
     fn terminal_line_for(&self, product: sessions::Product, session: Option<&str>, picks: &[crate::chat::Setting], cwd: Option<&Path>) -> Option<String> {
         let here = if self.machine.is_none() { cwd.map(|cwd| cwd.to_string_lossy().into_owned()) } else { None };
         product.terminal_with_in(session, picks, here.as_deref())

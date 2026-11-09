@@ -682,12 +682,8 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
 /// agent does), and it says the level and where it is set (`ModelControl::forced`) for the menu to say in one line. A Thread that was offered no levels, an agent whose card knows no such
 /// setting, and a setting that is not set (or says `auto`) give `footer` exactly, and so does a Thread whose agent runs on another computer (`cwd` is None): its settings files are there,
 /// nothing here can say what they hold, and no level is called forced for it.
-/// `door` is that the agent's adapter has the door through which a pick outranks the forced level (`chat::Event::LevelDoor`, `build196`): the levels stay, as for any agent.
-pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>, door: bool) -> Footer {
+pub fn footer_in(who: &str, settings: &[chat::Setting], cwd: Option<&str>) -> Footer {
     let mut footer = footer(who, settings);
-    if door {
-        return footer;
-    }
     let Some(cwd) = cwd else { return footer };
     let Some(model) = footer.model.as_mut() else { return footer };
     if model.levels.is_empty() {
