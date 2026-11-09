@@ -21,8 +21,9 @@ pub(crate) const APP_USER_MODEL_ID: &str = "dev.cursio.terminal";
 /// There is no word for an icon to go with it, and none can be given from here: `set_app_identity(identifier, name)` takes two words
 /// (`gpui-pre` 0.3.9, `app.rs:1829`), the key it writes has a `DisplayName` and nothing else (`gpui-pre-windows` 0.3.9, `system_notifications.rs:190-199`)
 /// and a banner is made of text and buttons with no image (`:157-188`). The icon of a banner is the one of a Start menu shortcut that carries the
-/// same identity, and only the installer makes that (`release/windows/cursio.iss`, `[Icons]`: its entry has no `AppUserModelID` yet). The
-/// crate is not copied to add one: a test pins the version that was read (`tests`), so that a newer one is read again.
+/// same identity, and only the installer makes that: the installer of `build206_win_launch_identity` gives its shortcut `AppUserModelID:
+/// "dev.cursio.terminal"` (`release/windows/cursio.iss`, `[Icons]`), which is the identity above, and the one of this tree has no such entry yet.
+/// The crate is not copied to add one: a test pins the version that was read (`tests`), so that a newer one is read again.
 #[cfg(any(all(windows, feature = "gui"), test))]
 pub(crate) const DISPLAY_NAME: &str = "Cursio";
 
@@ -48,7 +49,7 @@ pub fn set() {
 
 /// Tells GPUI who the program is, for the banners it posts: the identity above, and the name of the program. It is asked once, as the app starts and
 /// before a banner could be posted. GPUI names the process to the taskbar with the same identity once more, which `set` has done already.
-#[cfg(all(feature = "gui", any(windows, test)))]
+#[cfg(all(feature = "gui", any(windows, all(test, feature = "offscreen"))))]
 pub fn tell_gpui(cx: &gpui_kit::App) {
     cx.set_app_identity(APP_USER_MODEL_ID, DISPLAY_NAME);
 }
