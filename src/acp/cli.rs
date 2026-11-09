@@ -183,6 +183,8 @@ impl Backlog {
     pub(super) fn taken(&self, ev: &Ev) {
         let cost = weight(ev);
         if cost > 0 {
+            // The name is kept as the compiler that the CI pins (`RUST_VERSION` of ci.yml) has it: a newer one (1.99) calls it deprecated for `try_update`.
+            #[allow(deprecated)]
             let _ = self.queued.try_update(Ordering::AcqRel, Ordering::Acquire, |now| Some(now.saturating_sub(cost)));
         }
     }
@@ -1174,6 +1176,8 @@ fn run(mut options: Options) -> i32 {
                 configured = acp_cmd;
                 fresh
             } else {
+                // On a Unix `ttyio::Raw` puts the terminal back as it was when it goes; on Windows it is a plain value (no console is made raw yet).
+                #[allow(clippy::drop_non_drop)]
                 drop(raw);
                 let program = &command[0];
                 let (code, technical, events) = spawn_failure_events(&options, program, &error);
@@ -1375,6 +1379,8 @@ fn run(mut options: Options) -> i32 {
             let _ = stdout.write_all(ttyio::PASTE_OFF.as_bytes());
             let _ = stdout.flush();
             lend_keys();
+            // On a Unix `ttyio::Raw` puts the terminal back as it was when it goes; on Windows it is a plain value (no console is made raw yet).
+            #[allow(clippy::drop_non_drop)]
             drop(raw.take());
             let mut result = sign_in_here(&configured, &cwd, &args, &env);
             // What the program did to the terminal is undone, and the keys are this program's again.
@@ -1488,6 +1494,8 @@ fn run(mut options: Options) -> i32 {
         let _ = stdout.write_all(ttyio::PASTE_OFF.as_bytes());
         let _ = stdout.flush();
     }
+    // On a Unix `ttyio::Raw` puts the terminal back as it was when it goes; on Windows it is a plain value (no console is made raw yet).
+    #[allow(clippy::drop_non_drop)]
     drop(raw);
     // A Thread that sleeps has no agent to end.
     if let Some(Agent { pid, to, .. }) = agent {
