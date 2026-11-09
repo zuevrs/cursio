@@ -121,6 +121,7 @@ thread_local! {
 
 /// Says what the agent in a test pane was started with, as the words of its process (none: nothing is found under the shell).
 #[cfg(test)]
+#[cfg(unix)]
 pub(super) fn set_test_words(pane: PaneId, words: Option<&[&str]>) {
     TEST_WORDS.with(|table| match words {
         Some(words) => {

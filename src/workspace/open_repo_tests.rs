@@ -3,16 +3,27 @@
 //! (against a stand-in `gh` that makes a repository with `git init`: no network is reached) opens the Project when it ends, says what went wrong
 //! when it did not, and leaves nothing behind when it is stopped. The clone itself is pinned in `gitops/clone_tests.rs`.
 
+#[cfg(unix)]
 use super::door_tests::{quiet_workspace, tab_of};
-use super::open_repo::{ADDRESS, Carried, FOLDER, Progress};
+#[cfg(unix)]
+use super::open_repo::{ADDRESS, Carried, FOLDER};
+#[cfg(unix)]
+use super::open_repo::Progress;
+#[cfg(unix)]
 use super::popover_kit::window;
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::gitops;
+#[cfg(unix)]
 use crate::palette::PaletteEvent;
+#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+#[cfg(unix)]
 use std::fs;
 
 /// A window, the folder of the test that holds what it makes, and the stand-in `gh` that the test names for its thread.
+#[cfg(unix)]
 struct Scene {
     _guard: crate::probe::WindowGuard,
     handle: AnyWindowHandle,
@@ -20,6 +31,7 @@ struct Scene {
     base: PathBuf,
 }
 
+#[cfg(unix)]
 impl Drop for Scene {
     fn drop(&mut self) {
         gitops::forget_gh_in_tests();
@@ -69,8 +81,10 @@ fn scene(cx: &mut TestAppContext, name: &str, ends: &str) -> Scene {
 }
 
 /// The ending that makes a repository, as `gh repo clone` does.
+#[cfg(unix)]
 const MAKES_ONE: &str = "git init -q \"$4\" && exit 0; exit 1";
 
+#[cfg(unix)]
 impl Scene {
     fn with<R>(&self, cx: &mut TestAppContext, run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
         self.handle.update(cx, |_, window, cx| self.workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")

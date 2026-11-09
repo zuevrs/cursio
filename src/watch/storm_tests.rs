@@ -42,6 +42,7 @@ fn process_cpu() -> Duration {
 
 /// A build's way of writing: each file is made as `NAME.tmp`, written and renamed, `rate` files a second for `secs` seconds. Its own program, so
 /// that what it costs is not counted in the process that listens. It says how many files it made.
+#[cfg(unix)]
 const WRITER: &str = r#"
 import os, sys, time
 folder, rate, secs = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
@@ -74,6 +75,7 @@ fn project(name: &str) -> PathBuf {
 
 /// What one stretch of a storm cost: the files the writer made, the events and paths that reached the callback, the events that were news, the wakes,
 /// the CPU of this process and the wall time.
+#[cfg(unix)]
 struct Storm {
     files: u64,
     events: u64,

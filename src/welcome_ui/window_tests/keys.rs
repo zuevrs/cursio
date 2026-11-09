@@ -1,9 +1,11 @@
 //! Tab in the welcome: it walks the stops of the welcome and goes round, and never goes on to the window that the welcome covers (a tab and a
 //! pane under the scrim, where nothing shows the keyboard and Return would press what it found there).
 
+#[cfg(unix)]
 use super::*;
 
 /// One press of `keys` (Tab or Shift-Tab) as a person's is dispatched, and whether the keyboard is then inside a place that holds Tab.
+#[cfg(unix)]
 fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str, held: &gpui_kit::FocusHandle) -> bool {
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);

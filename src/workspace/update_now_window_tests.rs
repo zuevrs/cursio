@@ -4,23 +4,37 @@
 //! the test's own, staged by `testkit::stage` (it writes a line to `calls` each time it starts), the repository and the file are given to the
 //! window, so nothing here reads the environment, starts the real `curl` or touches the person's data folder.
 
+#[cfg(unix)]
 use super::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use super::popover_kit::window;
+#[cfg(unix)]
 use super::update_notice::{Action, Newer};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use crate::update_check::{self, Record};
+#[cfg(unix)]
 use crate::wire::{AgentState, PaneStatus};
+#[cfg(unix)]
 use gpui_kit::TestAppContext;
+#[cfg(unix)]
 use std::cell::RefCell;
+#[cfg(unix)]
 use std::rc::Rc;
 
+#[cfg(unix)]
 pub(super) const REPO: &str = "cursio-dev/cursio";
+#[cfg(unix)]
 pub(super) const INSTALLED: &str = "0.1.0-alpha.3";
 
 /// What the window said, in order: `tell ...` for the note and `checked ...` for the About page.
+#[cfg(unix)]
 pub(super) type Said = Rc<RefCell<Vec<String>>>;
 
+#[cfg(unix)]
 pub(super) fn folder(name: &str) -> PathBuf {
     let dir = crate::testkit::scratch::fresh(&format!("update-now-window-{name}"));
     assert!(!dir.to_string_lossy().contains('\''), "the script below quotes the folder in single quotes");
@@ -35,10 +49,12 @@ fn curl(dir: &Path, tag: &str, exit: i32) -> PathBuf {
     stage::executable(&dir.join("curl"), format!("#!/bin/sh\necho started >> '{here}/calls'\nprintf '{head}'\nexit {exit}\n"))
 }
 
+#[cfg(unix)]
 pub(super) fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().count())
 }
 
+#[cfg(unix)]
 pub(super) fn cursio_row(newest: &str) -> Newer {
     Newer {
         name: "Cursio".to_string(),
@@ -53,8 +69,10 @@ pub(super) fn cursio_row(newest: &str) -> Newer {
 /// 720 of those draws, and a test of ten waits ran for 200 seconds at opt-level 0 (the gate's longest window tests, `pack_gate_long_tests`). What they ask is
 /// when the window looks and what it keeps, never how a dot moves, so a wait is made with the dots still, and the flag is given back when it is over,
 /// while the test still holds the window lock (b667).
+#[cfg(unix)]
 pub(super) struct DotsStill;
 
+#[cfg(unix)]
 impl DotsStill {
     pub(super) fn take(cx: &mut TestAppContext) -> DotsStill {
         cx.update(|cx| {
@@ -65,6 +83,7 @@ impl DotsStill {
     }
 }
 
+#[cfg(unix)]
 impl Drop for DotsStill {
     fn drop(&mut self) {
         crate::widgets::forget_the_ask_for_less_in_test();
@@ -72,6 +91,7 @@ impl Drop for DotsStill {
 }
 
 /// The clock goes forward by `wait` and what waited for it goes on, with the dots still (`DotsStill`).
+#[cfg(unix)]
 pub(super) fn after(cx: &mut TestAppContext, wait: std::time::Duration) {
     let _still = DotsStill::take(cx);
     cx.run_until_parked();
@@ -79,6 +99,7 @@ pub(super) fn after(cx: &mut TestAppContext, wait: std::time::Duration) {
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 pub(super) fn at_work() -> PaneStatus {
     PaneStatus {
         state: AgentState::Working,
@@ -96,11 +117,13 @@ pub(super) fn at_work() -> PaneStatus {
 /// Starts the check as the app does, with a stand-in program and a file of the test's own. The record of the file says the last answer came just
 /// now, so the start asks nothing by itself: what asks is the press. A newer version that a look finds is not downloaded here (these tests count
 /// what the stand-in is asked); `start_downloading` is the start with the download on, as the app has it.
+#[cfg(unix)]
 pub(super) fn start(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path, repo: Option<&str>) {
     cx.update(|cx| workspace.update(cx, |ws, _| ws.config.download_updates = Some(false)));
     start_downloading(cx, workspace, dir, repo);
 }
 
+#[cfg(unix)]
 pub(super) fn start_downloading(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path, repo: Option<&str>) {
     let (program, path) = (dir.join("curl"), dir.join("update.json"));
     if !path.exists() {
@@ -117,6 +140,7 @@ pub(super) fn start_downloading(cx: &mut TestAppContext, workspace: &Entity<Work
 }
 
 /// What the window tells its shell from now on, of this look.
+#[cfg(unix)]
 pub(super) fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Said {
     let said: Said = Rc::default();
     let log = said.clone();
@@ -132,16 +156,19 @@ pub(super) fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> 
     said
 }
 
+#[cfg(unix)]
 pub(super) fn press(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.check_for_updates_now(cx)));
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 pub(super) fn rows(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<Newer> {
     cx.update(|cx| workspace.read(cx).update.rows.clone())
 }
 
 /// The two ways a sentence goes out, as the log has them.
+#[cfg(unix)]
 fn both(sentence: &str) -> Vec<String> {
     vec![format!("tell {sentence}"), format!("checked {sentence}")]
 }

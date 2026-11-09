@@ -195,11 +195,13 @@ fn a_file_over_the_most_that_goes_with_a_message_is_left_out_with_a_note() {
 /// A picture of one pixel (a PNG), as an agent sends it: in base64.
 const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
+#[cfg(unix)]
 fn pixel() -> Value {
     json!({"type": "image", "data": PIXEL, "mimeType": "image/png"})
 }
 
 /// The file that a picture said as `![image](file://...)` is kept in.
+#[cfg(unix)]
 fn picture_in(text: &str) -> std::path::PathBuf {
     let uri = text.strip_prefix("![image](").and_then(|rest| rest.strip_suffix(')')).unwrap_or_else(|| panic!("a picture in {text:?}"));
     crate::osc::file_path(uri.as_bytes()).unwrap_or_else(|| panic!("a file in {uri:?}")).into()

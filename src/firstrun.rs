@@ -582,6 +582,7 @@ mod tests {
     }
 
     /// `probe`, with a shorter time to say the version, for a test that does not want to wait for the real one.
+    #[cfg(unix)]
     fn probe_with_limit(agent: Agent, program: &Path, within: Duration) -> Probe {
         match run_within(program, &["--version"], within) {
             Ran::TimedOut | Ran::Failed => Probe::Silent,
@@ -602,6 +603,7 @@ mod tests {
 
     /// Everything that `probe_in_background_at` tells of `row`, in the order it is told, up to `Done`. The sign-in files are looked for
     /// under `home`, a folder of the test's own: under the real home of whoever runs the test the answer would be that person's.
+    #[cfg(unix)]
     fn asked_in_the_background(row: &Row, home: &Path) -> Vec<Found> {
         let (tx, rx) = std::sync::mpsc::channel();
         let sender = Mutex::new(tx);

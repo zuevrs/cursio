@@ -4,18 +4,28 @@
 //! the window (`update_check_with`), so nothing here starts a real agent, reads the environment or touches the data folder of the person
 //! who runs the tests.
 
+#[cfg(unix)]
 use super::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use super::popover_kit::window;
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use crate::update_check::{self, Record, agents};
+#[cfg(unix)]
 use crate::wire::{AgentState, PaneStatus};
+#[cfg(unix)]
 use gpui_kit::TestAppContext;
 
+#[cfg(unix)]
 const REPO: &str = "cursio-dev/cursio";
+#[cfg(unix)]
 const INSTALLED: &str = "0.1.0-alpha.1";
 
 /// A folder of this test's own: `bin` has its agents.
+#[cfg(unix)]
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-update-agents-window-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -51,19 +61,25 @@ fn agent(dir: &Path, name: &str, line: &str) {
 }
 
 /// The addresses that the stand-in was asked for, in order.
+#[cfg(unix)]
 fn asked(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join("calls")).map_or_else(|_| Vec::new(), |calls| calls.lines().map(str::to_string).collect())
 }
 
+#[cfg(unix)]
 fn agent_runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("agent-runs")).map_or(0, |runs| runs.lines().count())
 }
 
+#[cfg(unix)]
 const CLAUDE_PAGE: &str = "https://downloads.claude.ai/claude-code-releases/latest";
+#[cfg(unix)]
 const GEMINI_PAGE: &str = "https://registry.npmjs.org/@google/gemini-cli/latest";
+#[cfg(unix)]
 const APP_PAGE: &str = "https://github.com/cursio-dev/cursio/releases/latest";
 
 /// Starts the check of this window, as the app does but with stand-ins, a file of the test's own and these places for agents.
+#[cfg(unix)]
 fn start(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path, places: Vec<PathBuf>) {
     let (program, path) = (dir.join("curl"), dir.join("update.json"));
     cx.update(|cx| {
@@ -78,19 +94,23 @@ fn start(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path, pla
 }
 
 /// The pause between two agents passes and what waited for it goes on.
+#[cfg(unix)]
 fn a_pause(cx: &mut TestAppContext) {
     super::update_now_window_tests::after(cx, agents::PAUSE);
 }
 
 /// A minute passes and what waited for it looks again.
+#[cfg(unix)]
 fn a_minute(cx: &mut TestAppContext) {
     super::update_now_window_tests::after(cx, update_check::WAIT);
 }
 
+#[cfg(unix)]
 fn kept(dir: &Path) -> Record {
     Record::load(&dir.join("update.json"))
 }
 
+#[cfg(unix)]
 fn at_work() -> PaneStatus {
     PaneStatus {
         state: AgentState::Working,
@@ -106,6 +126,7 @@ fn at_work() -> PaneStatus {
 }
 
 /// A window with one agent in a pane that is not at work yet; `set_work` puts it to work or ends it.
+#[cfg(unix)]
 fn agent_window(cx: &mut TestAppContext, working: bool) -> (crate::probe::WindowGuard, Entity<Workspace>) {
     let (guard, _handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -116,6 +137,7 @@ fn agent_window(cx: &mut TestAppContext, working: bool) -> (crate::probe::Window
     (guard, workspace)
 }
 
+#[cfg(unix)]
 fn set_work(cx: &mut TestAppContext, workspace: &Entity<Workspace>, working: bool) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&1].terminal.clone();
@@ -287,6 +309,7 @@ fn a_switch_turned_off_while_the_window_waits_between_two_looks_drops_the_rest_o
 }
 
 /// What the notice of this window says: the names of its rows, the names of its card, and whether the card waits for the pass.
+#[cfg(unix)]
 fn notice_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Vec<String>, Vec<String>, bool) {
     cx.update(|cx| {
         let notice = &workspace.read(cx).update;

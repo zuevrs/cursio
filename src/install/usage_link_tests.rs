@@ -10,9 +10,11 @@ use crate::remote::quote;
 use crate::remote_update::{There, file_of, look_script, plan_update, switch_script};
 #[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use std::process::Command;
 
 /// The ids of four builds, in the form that `build.rs` writes (`remote_update::is_cursio_program`).
+#[cfg(unix)]
 const BUILDS: [&str; 4] = ["a1a1a1a1a", "b2b2b2b2b", "c3c3c3c3c", "d4d4d4d4d"];
 
 fn folder(name: &str) -> PathBuf {
@@ -27,6 +29,7 @@ fn read(path: &Path) -> String {
 }
 
 /// Runs a script of `remote_update` as the shell of a Computer would, and says what it printed.
+#[cfg(unix)]
 fn sh(script: &str) -> String {
     let done = Command::new("sh").arg("-c").arg(script).output().unwrap();
     assert!(done.status.success(), "{script}\n{}", String::from_utf8_lossy(&done.stderr));

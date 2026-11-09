@@ -27,6 +27,7 @@ fn heard(queue: &mpsc::Receiver<Frame>) -> Vec<Reply> {
 }
 
 /// A Manager that no real pane stands for, with an unusual number, since a pane's number is the key of stores that every test of the binary shares.
+#[cfg(unix)]
 const MANAGER: u32 = 4730;
 
 #[test]
@@ -149,6 +150,7 @@ fn stand_in_shell(name: &str) -> String {
 }
 
 /// Runs `run` with panes that this thread starts given `shell` in place of the user's.
+#[cfg(unix)]
 fn with_shell<T>(shell: &str, run: impl FnOnce() -> T) -> T {
     TEST_SHELL.with(|slot| *slot.borrow_mut() = Some(shell.to_string()));
     let out = run();
@@ -158,6 +160,7 @@ fn with_shell<T>(shell: &str, run: impl FnOnce() -> T) -> T {
 
 /// What the pane shows, once it shows `word` `times` times: a count of looks, 50 ms apart, and not a stretch of the clock, so that a process that
 /// is not run for seconds (a Mac mini under its load) does not run it out before the shell that is waited for has had its turn.
+#[cfg(unix)]
 fn screen_with(server: &Server, pane: u32, word: &str, times: usize) -> String {
     for _ in 0..600 * crate::testkit::slack() {
         let text = server.read(pane, 40, false).unwrap_or_default();

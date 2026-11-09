@@ -7,6 +7,7 @@ use crate::closed_pipe::install_with;
 use crate::closed_pipe::is_closed_pipe;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(unix)]
 fn said_by_std(label: &str, error: std::io::Error) -> String {
     format!("failed printing to {label}: {error}")
 }

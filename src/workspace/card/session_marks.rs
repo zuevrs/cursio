@@ -583,6 +583,8 @@ mod tests {
         let file = dir.join(FILE);
         let (caller_marks, saved) = edit(&file, "claude:kept", &Edit::Pin(true), 1);
         saved.unwrap();
+        // Only the part for a Unix (a file that its mode forbids to read) puts other marks here.
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut caller_marks = caller_marks.unwrap();
         assert!(caller_marks.pinned("claude:kept"));
 

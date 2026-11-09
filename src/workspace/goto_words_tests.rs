@@ -3,7 +3,9 @@
 //! turned off lets go of everything it had. The folders are those a test makes: nothing of this computer's own sessions is read.
 
 use super::*;
-use crate::session_index::{Refreshed, Who, Words};
+use crate::session_index::{Refreshed, Words};
+#[cfg(unix)]
+use crate::session_index::Who;
 use serde_json::json;
 use std::io::Write as _;
 #[cfg(unix)]

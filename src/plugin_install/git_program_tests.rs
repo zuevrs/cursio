@@ -6,12 +6,14 @@
 //! `disk::git` found, run by its way from the root, and where none is found nothing is run. The stand-ins here are programs of the
 //! test's own folder; no real git is started and no environment variable is set.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
 
+#[cfg(unix)]
 const WITHIN: Duration = Duration::from_secs(30);
 
 /// A program called `git` that leaves a file named `mark` behind it and prints the PATH it was given, or `none` where it was given

@@ -1805,6 +1805,7 @@ fn send_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::browser::stream::Message;
     #[cfg(unix)]
     use crate::browser::stream::Parser;
@@ -1875,6 +1876,7 @@ mod tests {
     // ---- a browser that shows one page, for the stream
 
     /// A tiny baseline JPEG header with a frame of 160 by 100, enough for the size to be read; the page's engine is the test.
+    #[cfg(unix)]
     fn jpeg(width: u16, height: u16) -> Vec<u8> {
         let mut bytes = vec![0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08];
         bytes.extend_from_slice(&height.to_be_bytes());
@@ -1883,6 +1885,7 @@ mod tests {
         bytes
     }
 
+    #[cfg(unix)]
     fn base64(bytes: &[u8]) -> String {
         const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut out = String::new();
@@ -1897,6 +1900,7 @@ mod tests {
     }
 
     /// What the pretend page was asked: every call, in order.
+    #[cfg(unix)]
     type Calls = Arc<Mutex<Vec<Value>>>;
 
     /// A browser with one tab that paints a frame when a screencast is started and another each time one is acknowledged.
@@ -1936,6 +1940,7 @@ mod tests {
         cdp
     }
 
+    #[cfg(unix)]
     fn host_of(cdp: Arc<Cdp>) -> Arc<Host> {
         Arc::new(Host {
             cdp,
@@ -1955,11 +1960,13 @@ mod tests {
     }
 
     /// The window's end of a view, read the way a window reads it.
+    #[cfg(unix)]
     struct Window {
         link: stream::Link,
         messages: mpsc::Receiver<Message>,
     }
 
+    #[cfg(unix)]
     fn open(host: &Arc<Host>, size: (u32, u32)) -> (Window, std::thread::JoinHandle<()>) {
         let (ours, theirs) = UnixStream::pair().expect("a pair");
         let (read_side, write_side) = (ours.try_clone().expect("clone"), ours);
@@ -1974,6 +1981,7 @@ mod tests {
         (Window { link: stream::Link::new(write_side), messages }, served)
     }
 
+    #[cfg(unix)]
     fn next_frame(window: &Window) -> (u64, u32, u32, u32, u32) {
         let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while Instant::now() < until {
@@ -1985,10 +1993,12 @@ mod tests {
         panic!("no frame came");
     }
 
+    #[cfg(unix)]
     fn calls_of(calls: &Calls, method: &str) -> Vec<Value> {
         lock(calls).iter().filter(|call| call["method"] == method).cloned().collect()
     }
 
+    #[cfg(unix)]
     fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
         let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
         while Instant::now() < until {

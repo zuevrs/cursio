@@ -3,7 +3,9 @@
 //! at which it has to come down after all, and the arithmetic of the plans.
 
 use super::*;
-use crate::chat_options::{self, ModeControl, ModeRow, OtherControl, OtherKind, ValueRow};
+use crate::chat_options::{self, OtherControl, OtherKind, ValueRow};
+#[cfg(unix)]
+use crate::chat_options::{ModeControl, ModeRow};
 use crate::chat_ui::field::{self, Shape};
 use crate::chat_ui::newroom::{covers_head, menu_list_for, menu_place, menus, MenuPlace, MENU_HIGH, MENU_OVER_CHIP, MENU_UNDER_CHIP};
 use gpui_kit::Anchor;
@@ -149,6 +151,7 @@ fn the_corner_that_is_held_at_the_chip_is_the_foot_over_it_and_the_top_under_it(
     assert_eq!(MenuPlace::Glide.anchor(), Anchor::BottomLeft);
 }
 
+#[cfg(unix)]
 fn mode_of(rows: &[(&str, &str)]) -> ModeControl {
     ModeControl {
         id: "mode".into(),

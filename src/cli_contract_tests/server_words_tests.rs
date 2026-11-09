@@ -13,10 +13,12 @@ use std::io::Error;
 use std::io::{ErrorKind, Write as _};
 #[cfg(unix)]
 use crate::os_socket::Listener as UnixListener;
+#[cfg(unix)]
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 const NO_SERVER: &str = "no session server is running (open Cursio, or start a pane with `cursio spawn`)";
 
 #[cfg(unix)]
@@ -49,6 +51,7 @@ fn a_server_that_took_too_long_is_told_so_and_a_refusal_is_not_given_the_name_of
 }
 
 /// A folder of its own for one fake server, short (a unix socket's address holds about a hundred bytes).
+#[cfg(unix)]
 fn folder(name: &str) -> PathBuf {
     let dir = PathBuf::from(format!("/tmp/cursio-words-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

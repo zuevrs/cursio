@@ -3,6 +3,7 @@
 //! program that is missing), put to the two ways the verb says the list in: the words, a line for each row, and the JSON, which is what the MCP tool
 //! `agent_list` passes on to a Manager. Each row is said once, under the name the person gave it, with the line that starts it.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::config::AgentConfig;
@@ -30,6 +31,7 @@ fn said(tag: &str, entries: &[(&str, &str)], staged: &[&str]) -> (String, Vec<Va
 }
 
 /// The rows of the JSON that are named `name`.
+#[cfg(unix)]
 fn named<'a>(rows: &'a [Value], name: &str) -> Vec<&'a Value> {
     rows.iter().filter(|row| row["name"].as_str() == Some(name)).collect()
 }

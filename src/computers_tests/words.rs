@@ -8,6 +8,7 @@ use super::*;
 use crate::control::not_in_time_words;
 use crate::wire::{pane_info_for_test, AgentState, PaneInfo, PaneStatus};
 
+#[cfg(unix)]
 const NO_PANE: &str = "cursio: on another computer a project is named by its pane: cursio project root --pane PANE --machine NAME\n";
 
 /// An ssh that writes a line in a file of the test when it is run, and ends well: the way to it, and to the file.
@@ -18,6 +19,7 @@ fn noting(stand: &Stand, name: &str) -> (String, String) {
     (ssh, ran)
 }
 
+#[cfg(unix)]
 fn was_run(ran: &str) -> bool {
     !std::fs::read_to_string(ran).unwrap().is_empty()
 }

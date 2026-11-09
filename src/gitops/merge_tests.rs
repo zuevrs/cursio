@@ -5,9 +5,12 @@
 use super::gh::{self};
 #[cfg(unix)]
 use super::gh::Hold;
+#[cfg(unix)]
 use super::tests::Place;
 use super::*;
+#[cfg(unix)]
 use serde_json::Value;
+#[cfg(unix)]
 use std::fs;
 
 /// A check run of the pull request, in the shape that `gh pr view --json statusCheckRollup` prints.
@@ -60,6 +63,7 @@ fn verbs(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
 }
 
 /// What the verbs of the stand-in say from now on; the pull request is there, and the merge after it is not yet what it says.
+#[cfg(unix)]
 fn says(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
     fs::write(place.dir.join("view"), view).unwrap();
     for gone in ["view-err", "view-code", "view-after"] {
@@ -70,6 +74,7 @@ fn says(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
 }
 
 /// The branch has no pull request: `gh` says so, as it does for a branch that was never given one.
+#[cfg(unix)]
 fn no_pull_request(place: &Place) {
     fs::write(place.dir.join("view"), "").unwrap();
     fs::write(place.dir.join("view-err"), "no pull requests found for branch \"cursio/fix-parser\"").unwrap();
@@ -77,26 +82,31 @@ fn no_pull_request(place: &Place) {
 }
 
 /// What `pr view` prints once the merge has gone through.
+#[cfg(unix)]
 fn after_the_merge(place: &Place, view: &str) {
     fs::write(place.dir.join("view-after"), view).unwrap();
 }
 
 /// The words of each call that the stand-in has had since the last `gh_forget`, one string for each call.
+#[cfg(unix)]
 fn calls(place: &Place) -> Vec<String> {
     place.gh_args().into_iter().map(|call| call.join(" ")).collect()
 }
 
+#[cfg(unix)]
 fn merges(place: &Place) -> Vec<String> {
     calls(place).into_iter().filter(|call| call.starts_with("pr merge")).collect()
 }
 
 /// Runs `cursio git --root ROOT ...`: `(how it ended, out, err)`.
+#[cfg(unix)]
 fn git_in(root: &Path, words: &[&str]) -> (i32, String, String) {
     let mut all = vec!["--root".to_string(), root.display().to_string()];
     all.extend(words.iter().map(|word| word.to_string()));
     cli::answer(&all)
 }
 
+#[cfg(unix)]
 fn json_in(root: &Path, words: &[&str]) -> (i32, Value) {
     let mut all = words.to_vec();
     all.insert(0, "--json");
@@ -309,6 +319,7 @@ fn a_thread_that_names_no_gh_is_refused_the_gh_that_the_machine_has_and_none_is_
 
 /// The commit that the stand-in says the pull request is at, and the name of one that a push made after it.
 const SEEN: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+#[cfg(unix)]
 const PUSHED: &str = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
 
 /// What `ready` prints, with the commit that the branch is at (`headRefOid`) in it.

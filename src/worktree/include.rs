@@ -453,6 +453,7 @@ mod tests {
     }
 
     /// A folder of its own for a test, empty.
+    #[cfg(unix)]
     fn scratch(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("cursio-include-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

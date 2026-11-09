@@ -67,15 +67,18 @@ thread_local! {
 
 /// Makes `program()` say `program` on this thread until the guard is dropped (a pass or a panic alike).
 #[cfg(test)]
+#[cfg(unix)]
 pub(crate) fn program_in_test(program: &str) -> ProgramInTest {
     PROGRAM_IN_TEST.with(|stands| *stands.borrow_mut() = Some(program.to_string()));
     ProgramInTest
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 pub(crate) struct ProgramInTest;
 
 #[cfg(test)]
+#[cfg(unix)]
 impl Drop for ProgramInTest {
     fn drop(&mut self) {
         PROGRAM_IN_TEST.with(|stands| *stands.borrow_mut() = None);
@@ -1209,6 +1212,7 @@ pub fn over(machine: &MachineConfig) -> Over {
 #[cfg(test)]
 impl Over {
     /// A stand-in for ssh, in a test.
+    #[cfg(unix)]
     pub fn standing_in(program: &str, machine: &MachineConfig) -> Over {
         Over { program: program.to_string(), machine: machine.clone() }
     }
@@ -1348,6 +1352,7 @@ pub fn connector(machine: &MachineConfig) -> Connector {
 /// that runs side by side with others cannot set `CURSIO_SSH` (it is the whole process's), and `Session::remote` asks the
 /// system's `tailscale` after a failure, so the session tests of a login that is hostile come here.
 #[cfg(all(test, feature = "gui"))]
+#[cfg(unix)]
 pub(crate) fn connector_through(program: &str, machine: &MachineConfig, timeout: Duration) -> Connector {
     let (program, machine) = (program.to_string(), machine.clone());
     Arc::new(move || connect_with(&program, &machine, timeout))
@@ -1562,8 +1567,10 @@ mod tests {
     }
 
     /// A program that stands in for ssh, removed when the test is done.
+    #[cfg(unix)]
     struct Fake(std::path::PathBuf);
 
+    #[cfg(unix)]
     impl Fake {
         #[cfg(unix)]
         fn new(name: &str, script: &str) -> Fake {
@@ -1577,6 +1584,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for Fake {
         fn drop(&mut self) {
             let _ = std::fs::remove_file(&self.0);
@@ -1658,6 +1666,7 @@ mod tests {
     /// and not the time it takes (milliseconds). The system holds back the first run of each program, one at a time over the whole
     /// Mac, and a gate that starts hundreds of them at once stretches that by seconds: a bound of the order of the time a call
     /// takes (it was 20 s for the three of them) is the one that failed there.
+    #[cfg(unix)]
     const ENDS_WITHIN: Duration = Duration::from_secs(120);
 
     /// A stand-in for ssh that says its pid in a file of the folder first, then runs `flood`, then stays an hour: nothing but the
@@ -1726,6 +1735,7 @@ mod tests {
     /// What `print_of` makes of a stand-in for ssh that prints `printed` bytes with `yes x | head -c`, for a limit of `most`; with
     /// `ended_first` the stand-in is let to end (all of it is in the pipe) before it is waited for, as when ssh is quicker than the
     /// one who reads it.
+    #[cfg(unix)]
     fn printed_by(printed: usize, most: usize, ended_first: bool) -> Printed {
         let mut child = Command::new("sh")
             .args(["-c", &format!("yes x 2>/dev/null | head -c {printed}")])
@@ -1820,6 +1830,7 @@ mod tests {
         Fake::new(name, "for last; do :; done; exec sh -c \"$last\"")
     }
 
+    #[cfg(unix)]
     fn running(command: &str) -> MachineConfig {
         MachineConfig { command: Some(command.into()), ..machine() }
     }
@@ -1987,11 +1998,13 @@ mod tests {
 
     /// A folder of its own for a test of putting a program somewhere, and the
     /// program: a script that says what version it is.
+    #[cfg(unix)]
     struct Place {
         root: std::path::PathBuf,
         exe: std::path::PathBuf,
     }
 
+    #[cfg(unix)]
     impl Place {
         #[cfg(unix)]
         fn new(name: &str, says: &str) -> Place {
@@ -2007,6 +2020,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for Place {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.root);
@@ -2096,6 +2110,7 @@ mod tests {
     }
 
     /// A kind of Linux that is not the one this runs on.
+    #[cfg(unix)]
     fn another_kind() -> &'static str {
         if own_platform() == "Linux x86_64" { "Linux aarch64" } else { "Linux x86_64" }
     }

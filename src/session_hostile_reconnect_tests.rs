@@ -14,6 +14,7 @@ fn holders(session: &Session) -> usize {
     Arc::strong_count(&session.shared)
 }
 
+#[cfg(unix)]
 fn ended_within(session: &Session, handles: usize, wait: Duration) -> bool {
     within(wait, || holders(session) <= handles)
 }

@@ -117,7 +117,9 @@ mod tests {
         let file = root.join("readme.md");
         std::fs::write(&file, "hello").expect("write file");
         let missing = root.join("gone-folder");
+        #[cfg(unix)]
         let linked_dir = root.join("linked-dir");
+        #[cfg(unix)]
         let linked_file = root.join("linked-file");
         #[cfg(unix)]
         {

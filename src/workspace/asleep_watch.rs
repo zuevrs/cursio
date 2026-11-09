@@ -22,6 +22,7 @@ pub(super) struct Idle {
 #[cfg(test)]
 impl Idle {
     /// The panes this keeps something for: the walk of the window's model looks that none is a pane that is gone.
+    #[cfg(unix)]
     pub(super) fn panes_kept(&self) -> Vec<(&'static str, Vec<PaneId>)> {
         vec![("idle.watched", self.watched.keys().copied().collect())]
     }

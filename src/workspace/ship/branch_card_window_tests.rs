@@ -2,9 +2,11 @@
 //! every commit has its age at the right edge, the fork row wears the base's name before its age, and the panel (the same block, wide) has
 //! none of these: its rows are what they were, without ages.
 
+#[cfg(unix)]
 use super::*;
 
 /// The names of what the card adds, from the boxes that are drawn.
+#[cfg(unix)]
 fn ages(names: &BTreeMap<String, [f32; 4]>) -> Vec<&String> {
     names.keys().filter(|name| name.starts_with("branch-age-")).collect()
 }

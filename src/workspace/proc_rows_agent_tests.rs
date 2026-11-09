@@ -6,7 +6,9 @@
 //! Cursio's tools beside them (`cursio mcp`). None of those is a name that a card knows, which is why the agent itself was counted as a program that it
 //! had started: `1 running` stood in the head of a Thread that did nothing.
 
-use super::proc_rows::{PaneFacts, RowKind, rows_of};
+use super::proc_rows::{PaneFacts, rows_of};
+#[cfg(unix)]
+use super::proc_rows::RowKind;
 use super::proc_rows_tests::{facts, proc, thread_facts};
 use crate::project::ProcStat;
 use crate::vendors::VendorId;
@@ -78,6 +80,7 @@ fn two_things_that_the_agent_started_are_two_rows_and_a_build_below_a_script_tha
 }
 
 /// What `ps` of a Mac says of a Python script that was started as `python3 adapter.py`: the program is the framework's own, called `Python`.
+#[cfg(unix)]
 const MAC_PYTHON: &str = "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
 
 #[cfg(unix)]

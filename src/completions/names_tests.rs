@@ -287,6 +287,7 @@ fn what_each_script_did_before_is_in_it_still() {
 
 /// What bash offers for `typed`, as bash asks, when `cursio` says the names of a computer that has the panes 3, 12 and 40, the tabs 5 and 6, and the
 /// machines `box` and `nas`. The `cursio` here is a function of the shell: no program is started and no server is asked.
+#[cfg(unix)]
 fn bash_offers_names(typed: &[&str]) -> Option<Vec<String>> {
     let dir = temp("bash");
     let file = dir.join("cursio.bash");

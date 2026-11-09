@@ -1859,6 +1859,7 @@ mod tests {
     }
 
     /// Says, as `SKIPPED`, that the test that runs ended early because of the place it runs in.
+    #[cfg(unix)]
     fn skipped(why: &str) {
         let test = std::thread::current();
         println!("SKIPPED: {}: {why}", test.name().unwrap_or("a test"));
@@ -1886,6 +1887,7 @@ mod tests {
     /// The tests that start a shell on a pty are one at a time. Side by side, on every core, each of them asks again
     /// whenever a busy machine made it too slow, and many programs started while terminals are being set is what macOS
     /// 26.5.1 went down on, five times.
+    #[cfg(unix)]
     fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1894,6 +1896,7 @@ mod tests {
     /// The longest a test waits for zsh. One asking of it gives up after `PATIENCE` and then says
     /// nothing, and a machine that is busy with other builds can be slower than that. What zsh was
     /// not given the time for is asked again until this is up; a quiet machine never waits.
+    #[cfg(unix)]
     const CEILING: Duration = Duration::from_secs(30);
 
     /// `ask`, for a line that zsh has something to offer for: asked again while the answer is
@@ -1911,6 +1914,7 @@ mod tests {
     }
 
     /// Calls `attempt` until it says yes, or until `CEILING` is up.
+    #[cfg(unix)]
     fn patiently(attempt: impl Fn() -> bool) -> bool {
         let deadline = Instant::now() + CEILING;
         while !attempt() {

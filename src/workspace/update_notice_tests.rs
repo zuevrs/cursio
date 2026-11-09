@@ -3,19 +3,28 @@
 //! test's own, staged by `testkit::stage`; the repository and the file are given to the window (`update_check_with`), so nothing here reads
 //! the environment, starts the real `curl` or touches the data folder of the person who runs the tests.
 
+#[cfg(unix)]
 use super::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use super::popover_kit::window;
 use super::update_notice::{Action, Newer, Notice};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stage;
-use crate::update_check::{self, Record};
+use crate::update_check::Record;
+#[cfg(unix)]
+use crate::update_check;
+#[cfg(unix)]
 use crate::wire::{AgentState, PaneStatus};
+#[cfg(unix)]
 use gpui_kit::TestAppContext;
 
 const REPO: &str = "cursio-dev/cursio";
 const INSTALLED: &str = "0.1.0-alpha.1";
 
 /// A folder of this test's own: new and empty, and gone when the test ends, whether it passed or failed.
+#[cfg(unix)]
 fn folder(name: &str) -> PathBuf {
     let dir = crate::testkit::scratch::fresh(&format!("update-window-{name}"));
     assert!(!dir.to_string_lossy().contains('\''), "the script below quotes the folder in single quotes");
@@ -31,10 +40,12 @@ fn curl(dir: &Path, tag: &str) -> PathBuf {
 }
 
 /// How many times the stand-in was started.
+#[cfg(unix)]
 fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().count())
 }
 
+#[cfg(unix)]
 fn at_work() -> PaneStatus {
     PaneStatus {
         state: AgentState::Working,
@@ -59,6 +70,7 @@ fn cursio_row(newest: &str) -> Newer {
 }
 
 /// Starts the check of this window, as the app does but with a stand-in program and a file of the test's own.
+#[cfg(unix)]
 fn start(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path) {
     let (program, path) = (dir.join("curl"), dir.join("update.json"));
     cx.update(|cx| {
@@ -72,6 +84,7 @@ fn start(cx: &mut TestAppContext, workspace: &Entity<Workspace>, dir: &Path) {
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 fn rows(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<Newer> {
     cx.update(|cx| workspace.read(cx).update.rows.clone())
 }
@@ -196,6 +209,7 @@ fn turning_the_switch_off_takes_the_row_and_the_file_at_once_and_an_answer_on_it
 }
 
 /// A window with one agent at work in a pane; `end` puts the work away.
+#[cfg(unix)]
 fn at_work_window(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, Entity<Workspace>) {
     let (guard, _handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -206,6 +220,7 @@ fn at_work_window(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, Entity
     (guard, workspace)
 }
 
+#[cfg(unix)]
 fn end_work(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&1].terminal.clone();
@@ -214,6 +229,7 @@ fn end_work(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
 }
 
 /// A minute passes and what waited for it looks again.
+#[cfg(unix)]
 fn a_minute(cx: &mut TestAppContext) {
     super::update_now_window_tests::after(cx, update_check::WAIT);
 }

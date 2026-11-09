@@ -4,9 +4,11 @@
 //! with are what the tab would show and what the pane would end with.
 
 use super::*;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 
 /// The line that `-e --close` types for `line`, without the `exec` that makes the tab's shell the program and without the Return that sends it.
+#[cfg(unix)]
 fn typed_without_exec(line: &str) -> String {
     let typed = typed_to_close(line);
     let typed = typed.strip_suffix('\r').expect("it is sent with a Return");
@@ -14,6 +16,7 @@ fn typed_without_exec(line: &str) -> String {
 }
 
 /// What the typed line prints (standard output and standard error together) and the code it ends with.
+#[cfg(unix)]
 fn run(line: &str) -> (String, i32) {
     let output = Command::new("sh")
         .arg("-c")

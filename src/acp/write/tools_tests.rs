@@ -9,7 +9,9 @@
 
 use super::*;
 use crate::testkit::scratch::Scratch;
-use crate::vendors::{VendorId, VendorSpec, acp_vendor};
+use crate::vendors::{VendorId, VendorSpec};
+#[cfg(unix)]
+use crate::vendors::acp_vendor;
 
 fn heard(value: Value) -> Message {
     parse(&value.to_string()).expect("a message")

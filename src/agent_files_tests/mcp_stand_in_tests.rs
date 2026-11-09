@@ -3,10 +3,13 @@
 //! busy until it comes back). The programs are stand-ins of the test, `sh` scripts in a folder of the test's own that is the whole PATH,
 //! named as the agent's program is looked for; never a real `claude`, `codex` or `pi`.
 
+#[cfg(unix)]
 use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::mpsc;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
@@ -15,6 +18,7 @@ use super::states::*;
 use crate::mcp_setup::{self, Agent, Line};
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::testkit::slack_for;
 #[cfg(unix)]
 use crate::testkit::stage::executable;
@@ -41,6 +45,7 @@ fn quick_stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
 
 /// The call, on a thread of its own, and what it said if it said it within `seconds` (stretched by the slack: a bound on a call that is to come
 /// back, never on one that is to be kept waiting).
+#[cfg(unix)]
 fn within<T: Send + 'static>(seconds: u64, call: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tell, hear) = mpsc::channel();
     std::thread::spawn(move || {
@@ -49,6 +54,7 @@ fn within<T: Send + 'static>(seconds: u64, call: impl FnOnce() -> T + Send + 'st
     hear.recv_timeout(slack_for(Duration::from_secs(seconds))).ok()
 }
 
+#[cfg(unix)]
 fn pid_in(file: &Path) -> Option<i32> {
     let deadline = Instant::now() + slack_for(Duration::from_secs(3));
     while Instant::now() < deadline {
@@ -60,11 +66,13 @@ fn pid_in(file: &Path) -> Option<i32> {
     None
 }
 
+#[cfg(unix)]
 fn words(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| item.to_string()).collect()
 }
 
 /// A failure is ONE line of words that fits a line of the window.
+#[cfg(unix)]
 fn one_line(why: &str) -> Result<(), String> {
     if why.contains('\n') || why.contains('\r') {
         return Err(format!("more than one line: {} bytes with {} line ends", why.len(), why.matches('\n').count()));
@@ -156,6 +164,7 @@ fn a_program_that_never_ends_is_waited_for_a_bounded_time_and_ended_with_what_it
 
 /// How long what the call ended is given to be gone, after the call is back: a death that the kernel and the system's first process finish is
 /// milliseconds on a quiet machine. It is a wait that ends the moment both are gone, so a machine that is quick does not pay it.
+#[cfg(unix)]
 const GONE_WITHIN: Duration = Duration::from_secs(10);
 
 #[cfg(unix)]

@@ -1,29 +1,36 @@
 //! The bridge's side of going to another session in a Thread that is up (`switch_session`, o3 of `build66_omp_overlays`): what it asks of omp, and what it
 //! does when omp cannot open the file, so that the Thread that stays is told the session it is in and none of what the other one said.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::acp::omp_rpc::OmpRpcBridge;
 
+#[cfg(unix)]
 fn engine_says(bridge: &mut OmpRpcBridge, value: Value) -> (Vec<String>, Vec<Message>) {
     bridge.from_engine(&value.to_string())
 }
 
+#[cfg(unix)]
 fn load(bridge: &mut OmpRpcBridge, id: u64, file: &str) -> Vec<String> {
     engine_says(bridge, json!({"jsonrpc": "2.0", "id": id, "method": "session/load", "params": {"sessionId": file, "cwd": "/w", "mcpServers": []}})).0
 }
 
 /// The `type` of each command that went to omp.
+#[cfg(unix)]
 fn types(lines: &[String]) -> Vec<String> {
     lines.iter().filter_map(|line| serde_json::from_str::<Value>(line).ok()).filter_map(|value| value["type"].as_str().map(str::to_string)).collect()
 }
 
 /// A bridge that is in the session `id`, as `get_state` says it.
+#[cfg(unix)]
 fn in_session(id: &str) -> OmpRpcBridge {
     let mut bridge = OmpRpcBridge::new();
     bridge.from_rpc(&json!({"id": "rpc_1", "type": "response", "command": "get_state", "success": true, "data": {"sessionId": id}}).to_string());
     bridge
 }
 
+#[cfg(unix)]
 const OLD: &str = "/h/.omp/agent/sessions/--w--/old.jsonl";
 
 #[cfg(unix)]

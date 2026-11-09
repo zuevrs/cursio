@@ -7181,6 +7181,7 @@ mod tests {
 
         /// The next thing about this pane's status or program that satisfies
         /// `wanted`, within `within`.
+        #[cfg(unix)]
         fn hear(
             &self,
             within: Duration,
@@ -7219,6 +7220,7 @@ mod tests {
         }
 
         /// What a pane shows, asked again until it satisfies `wanted`.
+        #[cfg(unix)]
         fn read_until(
             &mut self,
             pane: u32,
@@ -7275,6 +7277,7 @@ mod tests {
         Request::Status { pane, state, message, task: None, activity: None, agent: None, subagent: None, session: None, act: None }
     }
 
+    #[cfg(unix)]
     fn step(pane: u32, task: Option<&str>, activity: Option<&str>) -> Request {
         Request::Status {
             pane,
@@ -7291,6 +7294,7 @@ mod tests {
 
     /// A word about a helper of the agent in a pane; with a state, as the
     /// word of a step that the helper took is.
+    #[cfg(unix)]
     fn helper(pane: u32, state: Option<AgentState>, id: &str, activity: Option<&str>, done: bool) -> Request {
         Request::Status {
             pane,
@@ -7321,7 +7325,9 @@ mod tests {
     }
 
     /// Set in the process that the test below starts again, with a `$TMPDIR` of 70 bytes.
+    #[cfg(unix)]
     const LONG_TMPDIR_CHILD: &str = "CURSIO_SERVER_LONG_TMPDIR_CHILD";
+    #[cfg(unix)]
     const LONG_TMPDIR_TEST: &str = "server::tests::a_server_listens_and_answers_when_the_temporary_folder_is_70_bytes_long";
 
     #[cfg(unix)]
@@ -8148,6 +8154,7 @@ sleep 6
 
     /// A request is served when the server gets to it: a pane asked for is
     /// not there the moment after.
+    #[cfg(unix)]
     fn wait_for_pane(path: &Path, id: u32) {
         for _ in 0..200 * crate::testkit::slack() {
             if let Some(Reply::Panes(panes)) = ask_at(path, Request::List)
@@ -8160,6 +8167,7 @@ sleep 6
     }
 
     /// `ask`, at a given socket.
+    #[cfg(unix)]
     fn ask_at(path: &Path, request: Request) -> Option<Reply> {
         let mut stream = UnixStream::connect(path).ok()?;
         stream
@@ -8373,6 +8381,7 @@ sleep 6
     }
 
     /// A server that runs the schedules of a config, as the standing one does, with its history in its folder.
+    #[cfg(unix)]
     fn scheduled(name: &str, text: &str) -> Option<(PathBuf, PathBuf, PathBuf, crate::scheduler::Handle, Arc<Server>)> {
         let dir = folder(name);
         let (socket, server) = serve_with(&dir, None)?;
@@ -8390,6 +8399,7 @@ sleep 6
     }
 
     /// The history, read again until `wanted` holds of it, for as long as `within` (stretched by the slack: a deadline, no pace).
+    #[cfg(unix)]
     fn history_until(path: &Path, within: Duration, wanted: impl Fn(&[crate::runs::Run]) -> bool) -> Vec<crate::runs::Run> {
         let deadline = Instant::now() + crate::testkit::slack_for(within);
         loop {

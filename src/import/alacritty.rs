@@ -9,6 +9,7 @@ use std::path::Path;
 /// The text of a colour file that a config names (`import = ["~/.config/alacritty/themes/nord.toml"]`): only a file under
 /// the person's home, and a small one. The tests use this one: they have no use for the reason a file was turned away.
 #[cfg(test)]
+#[cfg(unix)]
 pub fn read_import(home: &Path, named: &str) -> Option<String> {
     read_import_noting(home, named, &|_| {})
 }

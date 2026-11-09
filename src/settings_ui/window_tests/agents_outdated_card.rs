@@ -4,20 +4,30 @@
 //! one a stand-in program says, read as the window reads a real pi (`catalogue::known_bad_in`), and the page is told what that came to, as the other
 //! tests of this page tell theirs: nothing real is started, and a tab that is asked for is only heard.
 
+#[cfg(unix)]
 use super::agents_update::the_page;
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::{scratch::Scratch, stage};
+#[cfg(unix)]
 use crate::vendors::VendorId;
+#[cfg(unix)]
 use crate::welcome::stand::Stand;
+#[cfg(unix)]
 use catalogue_page::rows;
+#[cfg(unix)]
 use std::path::Path;
 
 /// What pi's row says to type: the old package out and the new one in, on ONE line, with no Return, so that the Return is the person's.
+#[cfg(unix)]
 const FIX: &str = "npm uninstall -g @mariozechner/pi-coding-agent && npm install -g @earendil-works/pi-coding-agent";
 
 /// Gives `catalogue::known_bad_in` the folder of the test's own while it lives and takes it away again, also when the test fails.
+#[cfg(unix)]
 struct Searching;
 
+#[cfg(unix)]
 impl Searching {
     fn in_folder(dir: &Path) -> Searching {
         crate::catalogue::search_in_tests(Some(vec![dir.to_path_buf()]));
@@ -25,6 +35,7 @@ impl Searching {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Searching {
     fn drop(&mut self) {
         crate::catalogue::search_in_tests(None);
@@ -38,6 +49,7 @@ fn pi_that_says(dir: &Path, version: &str) {
 }
 
 /// The page told what the look at the stand-in pi found: the card's words for the version, or nothing where no row covers it.
+#[cfg(unix)]
 fn told_by_the_look(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
     let found = crate::catalogue::known_bad_in(VendorId::Pi.spec()).map(|words| ("pi".to_string(), words));
     cx.update(|cx| {

@@ -139,6 +139,7 @@ impl Said {
 impl Bars {
     /// No press waits for the panel (a test reads it).
     #[cfg(test)]
+    #[cfg(unix)]
     pub(in crate::workspace) fn holds_nothing(&self) -> bool {
         self.hold.is_none()
     }

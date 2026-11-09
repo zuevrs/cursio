@@ -31,12 +31,14 @@ pub(super) struct State {
 impl State {
     /// The switch of the clone that is going on, for a test that stops it from another thread.
     #[cfg(test)]
+    #[cfg(unix)]
     pub(super) fn cancel(&self) -> Option<Cancel> {
         self.running.as_ref().map(|running| running.cancel.clone())
     }
 
     /// Whether a clone is going on.
     #[cfg(test)]
+    #[cfg(unix)]
     pub(super) fn is_running(&self) -> bool {
         self.running.is_some()
     }

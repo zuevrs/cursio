@@ -19,11 +19,14 @@ use std::sync::Arc;
 #[cfg(unix)]
 use std::time::Instant;
 
+#[cfg(unix)]
 const CHILD: &str = "CURSIO_PROXY_ENV_TEST_CHILD";
+#[cfg(unix)]
 const THIS: &str = "acp::tests::proxy_env::the_agent_of_a_thread_keeps_every_proxy_name_that_cursio_acp_began_with_in_both_spellings";
 
 /// What a program reads to find its proxy and the hosts that go round it, in the spelling of the capitals and in the lower case that `curl`, `git`
 /// and `node` tools take as well.
+#[cfg(unix)]
 const PROXY_NAMES: [&str; 8] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"];
 
 #[cfg(unix)]

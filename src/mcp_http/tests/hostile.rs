@@ -668,6 +668,7 @@ fn reset(stream: TcpStream) {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[cfg(unix)]
 enum Goes {
     Closes,
     Resets,

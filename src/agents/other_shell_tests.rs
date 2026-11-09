@@ -4,6 +4,7 @@
 //! counts, a way from the root that ends in the name asked for: nu prints a table, tcsh prints a line for a program that is not there, and a
 //! shell prints whatever its startup files say. The shells here are programs of the test's own, named as the real ones are.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
@@ -36,6 +37,7 @@ fn stand_in(dir: &Path, name: &str, show: &str, refuses: Option<&str>) -> PathBu
     stage::executable(&dir.join(name), body)
 }
 
+#[cfg(unix)]
 fn asked(shell: &Path) -> Vec<String> {
     let names: Vec<String> = ["agent-one", "agent-two", "agent-three"].iter().map(|name| name.to_string()).collect();
     let mut found: Vec<String> = ask_shell(shell, &names).into_iter().collect();
@@ -44,6 +46,7 @@ fn asked(shell: &Path) -> Vec<String> {
 }
 
 /// How nu shows what `which` found: a row of a table.
+#[cfg(unix)]
 const TABLE_ROW: &str = "printf '\u{2502} 0 \u{2502} %s \u{2502} %s \u{2502} external \u{2502}\\n' \"$name\" \"$path\"";
 
 #[cfg(unix)]

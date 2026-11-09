@@ -2,14 +2,17 @@
 //! and a `sleep` that was told to ignore SIGTERM before it began (a signal that is ignored stays ignored across an exec), as a server that
 //! waits for its connections to close does.
 
+#[cfg(unix)]
 use super::pane_process_stats;
 #[cfg(unix)]
 use super::{is_running, stop_processes};
 #[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+#[cfg(unix)]
 use std::process::Child;
 #[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 /// A program that runs for ten minutes unless it is ended. `ignores_term`: one that does not go when it is asked to.
@@ -31,6 +34,7 @@ fn a_program(ignores_term: bool) -> Child {
 
 /// Waits until the system lists the program among what runs under this test, which is how a pane's programs are found. False when it never
 /// does: a system that cannot list the children of a program (the test then says so and goes no further).
+#[cfg(unix)]
 fn listed(pid: u32) -> bool {
     let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
     while Instant::now() < until {
@@ -42,6 +46,7 @@ fn listed(pid: u32) -> bool {
     false
 }
 
+#[cfg(unix)]
 fn end(mut programs: Vec<Child>) {
     for program in &mut programs {
         let _ = program.kill();

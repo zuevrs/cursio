@@ -4,6 +4,7 @@
 use super::*;
 
 /// A shell that runs `script`, with its output on a pipe and nothing else: what the tests read from.
+#[cfg(unix)]
 fn running(script: &str, args: &[&str]) -> std::process::Child {
     Command::new("sh")
         .arg("-c")

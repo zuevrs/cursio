@@ -247,6 +247,7 @@ pub fn claim(wanted: &[Ref], now: Instant) -> Vec<Ref> {
 impl ChatView {
     /// How many rows of the Thread were looked at for links (a window test reads it).
     #[cfg(test)]
+    #[cfg(unix)]
     pub(crate) fn links_seen(&self) -> usize {
         self.pills.links
     }

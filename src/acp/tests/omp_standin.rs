@@ -176,6 +176,7 @@ impl FakeOmp {
     }
 
     /// Another omp holds the session `id` for the next `asks` questions of who holds what.
+    #[cfg(unix)]
     pub(super) fn holds(&mut self, id: &str, asks: u32) {
         self.holders.push((id.to_string(), asks));
     }

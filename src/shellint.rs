@@ -218,14 +218,17 @@ mod tests {
     use super::*;
     use std::process::{Command, Stdio};
 
+    #[cfg(unix)]
     fn nobody(_: &str) -> Option<String> {
         None
     }
 
+    #[cfg(unix)]
     fn lookup(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
         move |name| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
     }
 
+    #[cfg(unix)]
     fn env_of(plan: &Plan, name: &str) -> Option<String> {
         plan.env.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone())
     }

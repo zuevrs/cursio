@@ -9,8 +9,10 @@ use crate::atomic_file::kit;
 use std::os::unix::fs::PermissionsExt as _;
 
 /// What puts a folder that nobody may write in right again, so that the test's folder can be taken away even when an assertion fails.
+#[cfg(unix)]
 struct Shut(PathBuf);
 
+#[cfg(unix)]
 impl Drop for Shut {
     fn drop(&mut self) {
         let _ = crate::os_fs::set_mode(&self.0, 0o755);
@@ -24,6 +26,7 @@ fn is_super_user() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
+#[cfg(unix)]
 fn active(base: &Path, product: Product) -> Option<String> {
     list_in(base, Some(product), 1_000).into_iter().find(|info| info.active).map(|info| info.profile)
 }

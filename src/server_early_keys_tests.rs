@@ -22,10 +22,12 @@ use super::*;
 use crate::testkit::{scratch, stage};
 
 /// How long the stand-in shell takes to start, in seconds: the keys are typed while it does nothing, as a person types into a pane that has just opened.
+#[cfg(unix)]
 const SLOW_START: u64 = 2;
 
 /// How many looks the test takes at what the agent was given, 50 ms apart: a count and not a stretch of the clock, so that a process that is not
 /// run for seconds (a Mac mini under its load) does not run it out. About 20 seconds when nothing is slow, and only a fault takes that long.
+#[cfg(unix)]
 const LOOKS: u32 = 400;
 
 #[cfg(unix)]

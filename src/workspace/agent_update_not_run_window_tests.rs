@@ -4,15 +4,25 @@
 
 #[cfg(unix)]
 use super::agent_update_window_tests::open;
+#[cfg(unix)]
 use super::agent_update_window_tests::{follows, in_front, pass, press, row, settled, stage_of, the_tab};
+#[cfg(unix)]
 use super::*;
-use crate::update_check::follow::{Ending, Said, Stage};
+#[cfg(unix)]
+use crate::update_check::follow::Said;
+#[cfg(unix)]
+use crate::update_check::follow::{Ending, Stage};
+#[cfg(unix)]
 use gpui_kit::TestAppContext;
+#[cfg(unix)]
 use std::cell::RefCell;
+#[cfg(unix)]
 use std::rc::Rc;
+#[cfg(unix)]
 use std::time::Duration;
 
 /// What the window tells its shell of the updates it follows, each telling as the Agents page gets it.
+#[cfg(unix)]
 fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<Vec<Vec<Said>>>> {
     let told: Rc<RefCell<Vec<Vec<Said>>>> = Rc::default();
     let log = told.clone();

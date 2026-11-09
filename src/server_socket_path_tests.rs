@@ -7,6 +7,7 @@
 
 #[cfg(unix)]
 use super::claim::{Claim, claim};
+#[cfg(unix)]
 use super::*;
 
 /// What the system takes of a socket's path, in bytes: 103 on a Mac, 107 on Linux (the room of `sun_path` less the byte that ends the path).
@@ -17,6 +18,7 @@ const TAKES: usize = 107;
 
 /// A folder whose own path is `length` bytes long, in the folder for temporary files that a Mac and Linux both have. A name of the path is
 /// at most 100 letters, because a file system does not take a longer one; the folder is made of as many as it takes.
+#[cfg(unix)]
 fn deep_folder(length: usize) -> PathBuf {
     let top = PathBuf::from(format!("/tmp/cursio-deep-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&top);

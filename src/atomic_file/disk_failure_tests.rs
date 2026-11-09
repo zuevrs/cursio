@@ -13,6 +13,7 @@ use super::*;
 use std::os::unix::ffi::OsStrExt as _;
 
 /// The whole path of the test that runs again in a child process of its own (`kit::run_child`).
+#[cfg(unix)]
 fn path_of(test: &str) -> String {
     format!("atomic_file::disk_failure_tests::{test}")
 }
@@ -23,6 +24,7 @@ fn names_in(dir: &Path) -> Vec<String> {
     names
 }
 
+#[cfg(unix)]
 fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -512,11 +514,13 @@ fn a_log_that_is_a_link_to_a_device_that_refuses_every_byte_fails_in_words_and_d
 // ---- a real volume: for the Mac mini ----------------------------------------------------------------------------------
 
 /// A disk image of 8 MB that is mounted for the test and let go of when it ends, whatever happens in between.
+#[cfg(unix)]
 struct Volume {
     image: PathBuf,
     at: PathBuf,
 }
 
+#[cfg(unix)]
 impl Volume {
     fn attach(image: &Path, name: &str, read_only: bool) -> Volume {
         let mut command = std::process::Command::new("hdiutil");
@@ -530,6 +534,7 @@ impl Volume {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Volume {
     fn drop(&mut self) {
         let _ = std::process::Command::new("hdiutil").arg("detach").arg(&self.at).arg("-force").output();

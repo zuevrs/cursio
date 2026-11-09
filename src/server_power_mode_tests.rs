@@ -80,12 +80,14 @@ fn say(server: &Server, id: u32, event: &Event) {
     server.hear_output(&pane, &mut inner, frame.as_bytes());
 }
 
+#[cfg(unix)]
 fn mode_of(server: &Server, id: u32) -> Option<String> {
     lock(&server.pane(id).expect("the pane").inner).mode.clone()
 }
 
 /// What stands of the panes: how many there are, and the helper's parent and name. Each lock is let go before the next is taken: `Server::pane` takes the
 /// lock of the panes itself, so a guard of it that is kept in the same expression waits for itself (the first run of this file hung on exactly that).
+#[cfg(unix)]
 fn stands(server: &Server) -> (usize, Option<u32>, Option<String>) {
     let count = lock(&server.panes).len();
     let helper = server.pane(HELPER).expect("the helper is there");
@@ -480,6 +482,7 @@ fn the_list_of_panes_carries_the_mode_and_an_old_wire_still_reads() {
 
 /// What dsh 0.1.5-rc.2 started as `dsh --profile acp` (`deepseek-harness-acp 0.0.1`) says of its settings on 2026-10-29 (fix130, g2): a model and four
 /// levels of reasoning, and NO mode. `window_tests/real_dsh_bar.rs` has the whole `session/new` and what the window draws of it.
+#[cfg(unix)]
 fn dsh_today() -> Event {
     Event::Settings { items: vec![setting("model", "model", "model-a"), setting("reasoning_effort", "thought_level", "high")] }
 }

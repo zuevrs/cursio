@@ -2,11 +2,17 @@
 //! own (`Place::fake_gh`), and so is the clock: it says that as much time has passed as the wait has slept, and between
 //! one ask and the next it changes what `gh` will say, so that no test sleeps.
 
+#[cfg(unix)]
 use super::tests::Place;
-use super::wait::{Clock, Early, Ended, Waited, tell_time, timeout_of, wait};
+use super::wait::{Clock, Early, Ended, Waited, timeout_of, wait};
+#[cfg(unix)]
+use super::wait::tell_time;
 use super::*;
-use serde_json::{Value, json};
+use serde_json::json;
+#[cfg(unix)]
+use serde_json::Value;
 use std::cell::{Cell, RefCell};
+#[cfg(unix)]
 use std::fs;
 #[cfg(unix)]
 use std::path::PathBuf;
@@ -45,6 +51,7 @@ fn secs(seconds: u64) -> Duration {
 }
 
 /// What the stand-in `gh` says to one ask.
+#[cfg(unix)]
 enum Says {
     Out(String),
     Fails(&'static str, i32),
@@ -52,6 +59,7 @@ enum Says {
 
 /// What the stand-in of `Place::fake_gh` says from now on: the files that `Place::gh_says` writes, for a clock that has
 /// no `Place` to call it on.
+#[cfg(unix)]
 fn says(dir: &Path, said: &Says) {
     let (out, err, code) = match said {
         Says::Out(out) => (out.as_str(), "", 0),
@@ -64,6 +72,7 @@ fn says(dir: &Path, said: &Says) {
 
 /// What `gh pr view --json` prints for pull request #7: how it stands, and its checks, each by its name and how it stands
 /// (`pass`, `fail`, or `run` for one that is not done).
+#[cfg(unix)]
 fn view(state: &str, checks: &[(&str, &str)]) -> Says {
     let rollup: Vec<Value> = checks
         .iter()
@@ -85,16 +94,19 @@ fn view(state: &str, checks: &[(&str, &str)]) -> Says {
     )
 }
 
+#[cfg(unix)]
 fn no_pull_request() -> Says {
     Says::Fails("no pull requests found for branch \"feature\"", 1)
 }
 
 /// How a run ended: the status, what was printed, and what was complained of.
+#[cfg(unix)]
 type Ran = (i32, String, String);
 
 /// Runs `cursio git --root REPO WORDS` against a `gh` that says `answers[0]` to its first ask, `answers[1]` to its second
 /// and so on (the last to every ask after), with a clock that the test tells. Gives how it ended, and how long each sleep
 /// was asked for.
+#[cfg(unix)]
 fn waits(place: &Place, repo: &Path, answers: Vec<Says>, late: Option<Duration>, words: &[&str]) -> (Ran, Vec<Duration>) {
     let dir = place.dir.clone();
     says(&dir, &answers[0]);
@@ -117,12 +129,14 @@ fn project(name: &str) -> Option<(Place, PathBuf)> {
     Some((place, repo))
 }
 
+#[cfg(unix)]
 fn one_json(out: &str) -> Value {
     assert_eq!(out.lines().count(), 1, "one line of JSON: {out:?}");
     serde_json::from_str(out).unwrap()
 }
 
 /// The names of what an object says, in the order it says them.
+#[cfg(unix)]
 fn keys(said: &Value) -> Vec<&str> {
     said.as_object().unwrap().keys().map(String::as_str).collect()
 }

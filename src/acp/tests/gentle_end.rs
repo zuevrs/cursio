@@ -5,9 +5,11 @@
 use super::*;
 #[cfg(unix)]
 use crate::os_process;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
 /// A file of this test's own in the temporary folder, gone if an earlier run left it.
+#[cfg(unix)]
 fn scratch(test: &str, name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("cursio-gentle-end-{}-{test}-{name}", std::process::id()));
     let _ = std::fs::remove_file(&path);
@@ -15,6 +17,7 @@ fn scratch(test: &str, name: &str) -> PathBuf {
 }
 
 /// The shell, given `script`, run as an agent is, with its group of its own.
+#[cfg(unix)]
 fn stand_in(script: &str) -> (cli::Agent, mpsc::Receiver<Ev>) {
     let (tx, rx) = mpsc::channel();
     let backlog = std::sync::Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
@@ -24,6 +27,7 @@ fn stand_in(script: &str) -> (cli::Agent, mpsc::Receiver<Ev>) {
 }
 
 /// Waits for the stand-in to say that it is ready: its traps are in place, so that a signal is not what it meets before them.
+#[cfg(unix)]
 fn wait_ready(rx: &mpsc::Receiver<Ev>) {
     let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
     loop {
@@ -36,6 +40,7 @@ fn wait_ready(rx: &mpsc::Receiver<Ev>) {
 }
 
 /// What a file says, or nothing where there is none.
+#[cfg(unix)]
 fn said_in(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }

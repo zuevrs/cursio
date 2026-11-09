@@ -20,6 +20,7 @@ use std::sync::Arc;
 #[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 const NOW: u64 = 1_800_000_000;
 
 #[cfg(unix)]

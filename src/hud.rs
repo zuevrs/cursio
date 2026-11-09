@@ -222,6 +222,7 @@ mod panel {
 
 /// Where the pill is not drawn at all.
 #[cfg(not(target_os = "macos"))]
+#[cfg(unix)]
 pub struct Hud;
 
 #[cfg(test)]

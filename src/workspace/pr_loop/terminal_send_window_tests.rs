@@ -2,23 +2,30 @@
 //! asked once more in the same call, ONE line where the pane would run lines as commands, and the tries of the pull request counted as for a Thread.
 //! A stand-in screen is put in the pane and no program is started; what the loop typed is the pane's `written_bytes`.
 
+#[cfg(unix)]
 use super::terminal::{CLAUDE_EMPTY, CLAUDE_PERMISSION, CLAUDE_WORDS, agent_in_its_screen, hooks_say, key_pressed, looks_again, show, typed};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::wire::AgentState;
+#[cfg(unix)]
 use crate::workspace::pr_loop::{Tries, store};
 
 /// Everything that was typed into the pane, as text.
+#[cfg(unix)]
 pub(super) fn text_of(chunks: &[Vec<u8>]) -> String {
     chunks.iter().map(|chunk| String::from_utf8_lossy(chunk).into_owned()).collect()
 }
 
 /// How many times the loop's own sentence was typed into the pane.
+#[cfg(unix)]
 pub(super) fn asks_in(chunks: &[Vec<u8>]) -> usize {
     text_of(chunks).matches("Cursio asks this for you because its loop is on").count()
 }
 
 /// The pull request of `number` red again, in the run `run` with what the stand-in says of it in `log`: what the loop is told after the agent
 /// pushed and the checks ran once more. The folder keeps its pane and its tries; only what GitHub said and what was read of the logs is new.
+#[cfg(unix)]
 fn red_again(cx: &mut TestAppContext, scene: &Scene, root: &Path, number: u64, run: u32, log: &str) {
     let failed = Check { name: "build".into(), state: CheckState::Failed, workflow: None, url: Some(format!("https://github.com/o/r/actions/runs/{run}/job/build")) };
     let red = pr(number, vec![failed, check("test", CheckState::Passed)]);

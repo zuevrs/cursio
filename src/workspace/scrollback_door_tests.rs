@@ -6,7 +6,9 @@
 use super::editor_door::{scrollback_file, scrollback_place};
 use super::popover_kit::window;
 use super::*;
-use crate::editor::{self, Editor, Found, Which};
+use crate::editor::{self, Editor, Found};
+#[cfg(unix)]
+use crate::editor::Which;
 use crate::palette::{Choice, Command};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::TestAppContext;

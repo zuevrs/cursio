@@ -3,16 +3,23 @@
 //! no pane at all. What each says is what the person reads under the switches. The windows are those of `run_window_tests`, and so is the
 //! stand-in `gh`: nothing real is run.
 
+#[cfg(unix)]
 use super::*;
-use crate::chat::{AskKind, Choose, Event, How, Setting};
+#[cfg(unix)]
+use crate::chat::{AskKind, Choose, Event, Setting};
+#[cfg(unix)]
+use crate::chat::How;
+#[cfg(unix)]
 use crate::workspace::pr_loop::terminal_agent;
 
 /// What the loop reads of the pane `PANE` as it stands, with the power as the loop kept it (none: not kept).
+#[cfg(unix)]
 fn read(cx: &mut TestAppContext, scene: &Scene, power: Option<&Power>) -> (Agent, Typing) {
     cx.update(|cx| scene.workspace.read(cx).loop_agent_of(Some(PANE), power, None, cx))
 }
 
 /// The pane `PANE` hears these of its conversation.
+#[cfg(unix)]
 fn hear(cx: &mut TestAppContext, scene: &Scene, events: &[Event]) {
     cx.update(|cx| {
         let terminal = scene.workspace.read(cx).panes[&PANE].terminal.clone();
@@ -21,10 +28,12 @@ fn hear(cx: &mut TestAppContext, scene: &Scene, events: &[Event]) {
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 fn asks() -> Event {
     Event::Ask { id: 1, what: AskKind::Permission, title: "Run the tests?".into(), details: Vec::new(), offers: vec!["Allow".into(), "Deny".into()], shape: Default::default() }
 }
 
+#[cfg(unix)]
 fn mode(current: &str) -> Event {
     let choice = |value: &str| Choose { value: value.into(), name: value.into(), note: String::new(), group: String::new() };
     Event::Settings {
@@ -140,6 +149,7 @@ fn a_branch_whose_folder_has_no_pane_has_no_agent_and_a_thread_of_another_folder
 // ---- the agent of a Task that runs in its own screen is found (build143 t2) --------------------------------------------------------------
 
 /// Which pane the loop of the folder asks, and how it is seated, as the loop kept them.
+#[cfg(unix)]
 fn asked(cx: &mut TestAppContext, scene: &Scene, root: &Path) -> (Option<PaneId>, Option<Seated>) {
     cx.update(|cx| {
         let looking = &scene.workspace.read(cx).files.card.ship.folders[root].looking;
@@ -148,11 +158,13 @@ fn asked(cx: &mut TestAppContext, scene: &Scene, root: &Path) -> (Option<PaneId>
 }
 
 /// What the pane `id` was given to hear from the loop: nothing is typed into a pane that the loop only looks at.
+#[cfg(unix)]
 fn typed_into(cx: &mut TestAppContext, scene: &Scene, id: PaneId) -> Vec<Vec<u8>> {
     cx.update(|cx| scene.workspace.read(cx).panes[&id].terminal.read(cx).written_bytes())
 }
 
 /// The loop looks at the folder once more, as the timer or a poll would have it do.
+#[cfg(unix)]
 fn look_again(cx: &mut TestAppContext, scene: &Scene, root: &Path) {
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.loop_look(root, cx)));
     cx.run_until_parked();

@@ -5,6 +5,7 @@
 use super::*;
 
 /// A text file in a folder of this run's own, and its path as the window says it.
+#[cfg(unix)]
 fn a_note(folder: &str) -> String {
     let dir = crate::testkit::scratch::fresh(folder);
     let path = dir.join("notes.txt");
@@ -13,6 +14,7 @@ fn a_note(folder: &str) -> String {
 }
 
 /// A Thread with Codex at work on `first`, and this message waiting behind it with its file.
+#[cfg(unix)]
 fn at_work_with_a_file(folder: &str, words: &str) -> (Talk, String) {
     let file = a_note(folder);
     let mut talk = Talk::new(Options { command: vec!["npx".into(), "-y".into(), "@agentclientprotocol/codex-acp".into()], prompt: Some("first".into()), ..chatty() });
@@ -23,6 +25,7 @@ fn at_work_with_a_file(folder: &str, words: &str) -> (Talk, String) {
 }
 
 /// The frames, of the methods that can carry a message, that name this file.
+#[cfg(unix)]
 fn frames_with(talk: &Talk, file: &str) -> Vec<String> {
     talk.sent
         .iter()

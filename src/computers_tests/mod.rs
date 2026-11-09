@@ -14,16 +14,21 @@ mod sweep;
 mod update;
 mod words;
 
-use crate::config::{Config, MachineConfig};
+use crate::config::MachineConfig;
+#[cfg(unix)]
+use crate::config::Config;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
 
 /// A folder of stand-in programs that goes away with the test (a pass or a panic alike).
+#[cfg(unix)]
 pub(crate) struct Stand {
     dir: Scratch,
 }
 
+#[cfg(unix)]
 impl Stand {
     pub(crate) fn new(name: &str) -> Stand {
         let dir = Scratch::new(name);
@@ -65,12 +70,14 @@ pub(crate) fn computer(command: Option<&str>) -> MachineConfig {
 }
 
 /// The config that `on_machine_with` reads: the one Computer, and no problem with the file.
+#[cfg(unix)]
 pub(crate) fn config_of(machine: MachineConfig) -> impl Fn() -> (Config, Option<String>) {
     move || (Config { machines: vec![machine.clone()], ..Config::default() }, None)
 }
 
 /// `cursio COMMAND ARGS --machine devbox` as the program runs it, with `ssh` as the program that stands for ssh: how it ended, and
 /// what it wrote on its standard error (its standard output is the test process's own, as a person's terminal is).
+#[cfg(unix)]
 pub(crate) fn run_on(ssh: &str, machine: MachineConfig, command: &str, args: &[&str]) -> (Option<i32>, String) {
     let mut rest: Vec<&str> = args.to_vec();
     rest.extend(["--machine", machine.name.as_str()]);
@@ -79,6 +86,7 @@ pub(crate) fn run_on(ssh: &str, machine: MachineConfig, command: &str, args: &[&
 
 /// `run_on` with the words exactly as they are typed, `--machine` where the person put it: for a shape in which its place matters (after
 /// a `--` every word is text, `--machine` too, and no Computer is named).
+#[cfg(unix)]
 pub(crate) fn run_words(ssh: &str, machine: MachineConfig, command: &str, words: &[&str]) -> (Option<i32>, String) {
     let rest: Vec<String> = words.iter().map(|word| word.to_string()).collect();
     let mut err = Vec::new();

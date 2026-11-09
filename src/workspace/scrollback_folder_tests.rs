@@ -5,11 +5,14 @@
 //! the folder first, open to all, with a link under the very name of the file that will be written, pointing at a file of the person's.
 //! The writer follows a link (a state file kept in a dotfiles repository stays a link), so the text of a terminal would land in that file.
 
-use super::editor_door::{scrollback_file, scrollback_place};
+use super::editor_door::scrollback_place;
+#[cfg(unix)]
+use super::editor_door::scrollback_file;
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use std::os::unix::fs::{symlink, PermissionsExt as _};
 
+#[cfg(unix)]
 const OWN: &str = "the person's own file\n";
 
 #[cfg(unix)]

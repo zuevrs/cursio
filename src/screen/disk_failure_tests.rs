@@ -2,6 +2,7 @@
 //! rewrite, so it must be whole or not at all: a plain write cuts the file to nothing first, and a size limit or a full disk leaves
 //! the person the first lines of a log that was theirs to read (`cursio screen log`). The limit is the child's (`kit::run_child`).
 
+#[cfg(unix)]
 use super::LOG_GROWS_TO;
 #[cfg(unix)]
 use super::{LOG_KEEPS, trim_log};
@@ -9,9 +10,11 @@ use super::{LOG_KEEPS, trim_log};
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use std::path::Path;
 
 /// A log that has grown past its bound, a line of its own for each thing that was done.
+#[cfg(unix)]
 fn a_long_log() -> String {
     let mut text = String::new();
     let mut n = 0;
@@ -22,6 +25,7 @@ fn a_long_log() -> String {
     text
 }
 
+#[cfg(unix)]
 fn names_in(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();

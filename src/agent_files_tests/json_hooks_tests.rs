@@ -4,28 +4,33 @@
 use serde_json::Value;
 
 use super::states::*;
+#[cfg(unix)]
 use crate::install::Hooked;
 #[cfg(unix)]
 use crate::testkit::matrix::Matrix;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
+#[cfg(unix)]
 fn read(setup: &Setup) -> Option<Vec<u8>> {
     std::fs::read(&setup.path).ok()
 }
 
+#[cfg(unix)]
 fn parsed(bytes: &Option<Vec<u8>>) -> Option<Value> {
     serde_json::from_slice(bytes.as_deref()?).ok()
 }
 
 /// The agent's own word for "Cursio's hooks are in": Codex without its trust table (these cells never write `config.toml`) says they are in
 /// and not yet trusted.
+#[cfg(unix)]
 fn is_in(kind: &Kind, hooked: &Hooked) -> bool {
     matches!(hooked, Hooked::Yes) || (kind.key == "codex" && matches!(hooked, Hooked::Untrusted(_)))
 }
 
 /// The states whose layout is not the one Cursio writes (two spaces, LF, a final newline): the file comes back with its keys and their order
 /// and in Cursio's layout, which no verb says.
+#[cfg(unix)]
 fn is_restyled(state: State) -> bool {
     matches!(state, State::Crlf | State::Tabs | State::FourSpaces | State::NoFinalNewline | State::OneLine)
 }

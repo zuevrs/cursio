@@ -2,11 +2,17 @@
 //! Forward, as the arrows of the toolbar are; with the keyboard in a pane (or anywhere else) they stay Previous Pane and Next Pane. Real keys
 //! through GPUI's input path with the app's own key map, in a window with the panel open on a live page whose commands come out of a channel
 //! (as in `navigation_tests`) and a tab of two panes, so that Previous and Next Pane can be seen to have run, or not.
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use crate::workspace::popover_kit as kit;
+#[cfg(unix)]
 use gpui_kit::test::TestWindowExt as _;
+#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+#[cfg(unix)]
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -40,6 +46,7 @@ fn open_page(cx: &mut TestAppContext) -> Opened {
     (guard, handle, view, rx, in_stream)
 }
 
+#[cfg(unix)]
 fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
@@ -49,10 +56,12 @@ fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// What came out of the receiver since it was last looked at, of the two commands that are about the page's history.
+#[cfg(unix)]
 fn history(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
     rx.try_iter().filter(|cmd| matches!(cmd, Cmd::Back | Cmd::Forward)).collect()
 }
 
+#[cfg(unix)]
 fn front_pane(cx: &mut TestAppContext, view: &Entity<Workspace>) -> PaneId {
     cx.update(|cx| {
         let ws = view.read(cx);
@@ -61,6 +70,7 @@ fn front_pane(cx: &mut TestAppContext, view: &Entity<Workspace>) -> PaneId {
 }
 
 /// The keyboard is given to the pane in front, as a click on it does.
+#[cfg(unix)]
 fn keyboard_in_the_pane(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
     handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.focus_current(window, cx))).expect("the window is open");
     settle(cx, handle);

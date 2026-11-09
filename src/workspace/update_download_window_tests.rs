@@ -4,22 +4,37 @@
 //! stand-in for GitHub and its asset host (a script of the test's own that writes a line to `calls` each time it starts), `shasum` is the machine's own, the
 //! repository and the files are given to the window, so nothing here reads the environment, reaches a network or touches the person's data folder.
 
+#[cfg(unix)]
 use super::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use super::popover_kit::window;
+#[cfg(unix)]
 use super::update_now_window_tests::{REPO, at_work, cursio_row, folder, press, rows, runs, start, start_downloading};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use crate::update_check::download::Standing;
+#[cfg(unix)]
 use crate::update_check::{self, Record};
+#[cfg(unix)]
 use gpui_kit::TestAppContext;
+#[cfg(unix)]
 use std::cell::RefCell;
+#[cfg(unix)]
 use std::rc::Rc;
 
+#[cfg(unix)]
 const NEWEST: &str = "0.1.0-alpha.4";
+#[cfg(unix)]
 const TAG: &str = "v0.1.0-alpha.4";
+#[cfg(unix)]
 const NAME: &str = "Cursio-0.1.0-alpha.4-arm64.dmg";
+#[cfg(unix)]
 const BODY: &[u8] = b"abc";
 /// The SHA-256 of `abc`: nothing in here is made by the code under test.
+#[cfg(unix)]
 const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 /// GitHub and its asset host, as one `curl`: the head of `releases/latest` names the tag; the head of a file is a redirect to the asset host; a file is `abc` or its
@@ -61,24 +76,29 @@ cat "$here/$kind.bin" > "$out" || exit 23
 }
 
 /// The starts of the stand-in that asked for a file (they have `-o`).
+#[cfg(unix)]
 fn gets(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| line.contains(" -o ")).count())
 }
 
+#[cfg(unix)]
 fn the_file(dir: &Path) -> PathBuf {
     dir.join("updates").join(TAG).join(NAME)
 }
 
 /// A Mac that can take the file at all: the dmg is the build for Apple silicon.
+#[cfg(unix)]
 fn may() -> bool {
     super::update_download::MAY_DOWNLOAD
 }
 
+#[cfg(unix)]
 fn standing(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Standing {
     cx.update(|cx| workspace.read(cx).update_standing())
 }
 
 /// The stands that the window told its shell, in order.
+#[cfg(unix)]
 fn heard(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<Vec<Standing>>> {
     let log: Rc<RefCell<Vec<Standing>>> = Rc::default();
     let said = log.clone();
@@ -94,6 +114,7 @@ fn heard(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<V
 }
 
 /// A record that names the newer version as the last look's answer (a fresh one, so the start asks nothing), for a window that starts with it.
+#[cfg(unix)]
 fn knows_the_newer(dir: &Path) {
     let now = update_check::now();
     // The agents' part has its day too: with it fresh as well nothing is due, and the window only has the file to take.
@@ -101,6 +122,7 @@ fn knows_the_newer(dir: &Path) {
 }
 
 /// A minute passes and what waited for it looks again.
+#[cfg(unix)]
 fn a_minute(cx: &mut TestAppContext) {
     super::update_now_window_tests::after(cx, update_check::WAIT);
 }

@@ -1,11 +1,14 @@
 //! The file that Thread usage is kept in, when the person keeps their dotfiles in a repository and the file is a link into it: it is a
 //! link after a record is added, and the file that it points at has the record.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::atomic_file::kit;
+#[cfg(unix)]
 use crate::sessions::{Product, Usage};
 
+#[cfg(unix)]
 fn record(dir: &Path, session: &str) {
     let usage = Usage { fresh: 10, out: 1, cached: 0 };
     record_in(dir, Product::Cursor, session, Path::new("/work"), None, usage, 0, &mut None, SystemTime::now());

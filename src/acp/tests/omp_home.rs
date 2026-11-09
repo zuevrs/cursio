@@ -20,6 +20,7 @@ struct Home {
     /// The folder, as omp names it (its real path).
     dir: PathBuf,
     /// What the person's home is called: the folder itself, or a link to it.
+    #[cfg(unix)]
     named: PathBuf,
     sessions: PathBuf,
     _guards: (crate::procinfo::HomePin, Box<dyn std::any::Any>),
@@ -33,6 +34,7 @@ impl Home {
 
     /// A home that is a LINK to its folder, as a person's can be: `named` is the link, `procinfo::home()` says the link, and the Thread's folder is the real
     /// one.
+    #[cfg(unix)]
     fn linked(name: &str) -> Home {
         let dir = work_folder(name);
         let link = dir.with_file_name(format!("{}-link", dir.file_name().and_then(|name| name.to_str()).unwrap_or("home")));
@@ -47,7 +49,7 @@ impl Home {
         std::fs::create_dir_all(&sessions).expect("the folder of omp's sessions");
         let pin = crate::procinfo::pin_home_in_test(named.clone());
         let homes_in_test: Box<dyn std::any::Any> = Box::new(crate::sessions::homes_for_test(homes));
-        Home { dir, named, sessions, _guards: (pin, homes_in_test) }
+        Home { dir, #[cfg(unix)] named, sessions, _guards: (pin, homes_in_test) }
     }
 
     /// A session of omp made in the folder `made_in` (what its header says), filed under a folder of omp's sessions as omp files it: the file.

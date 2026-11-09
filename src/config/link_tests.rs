@@ -5,6 +5,7 @@
 use super::*;
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 fn layout(server_id: u64) -> State {
     State { server_id, ..State::default() }
 }

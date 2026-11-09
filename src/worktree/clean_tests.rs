@@ -355,6 +355,7 @@ fn stand_in_gh(dir: &Path, merged_json: &str) -> PathBuf {
     crate::testkit::stage::executable(&bin.join("gh"), script)
 }
 
+#[cfg(unix)]
 fn calls_of(dir: &Path) -> Vec<String> {
     fs::read_to_string(dir.join("gh-bin/calls")).unwrap_or_default().lines().map(str::to_string).collect()
 }

@@ -3,14 +3,18 @@
 //! left a name that the relay could not listen at, and steering went the old way without a word. The name now falls back to
 //! `/tmp/cursio-steer-UID`, a folder made and checked the same way, and stays where it was when it fits.
 
+#[cfg(unix)]
 use super::*;
 
 /// Set in the process that the test below starts: it names a socket with the temporary folder that the test gave it and says what it found.
 /// The value is `inside` where the name is wanted in the temporary folder and `fallback` where it is wanted in `/tmp`.
+#[cfg(unix)]
 const CHILD: &str = "CURSIO_STEER_NAME_TEST_CHILD";
+#[cfg(unix)]
 const TEST: &str = "codex_bridge::steer_socket_tests::a_long_temporary_folder_leaves_the_steering_socket_a_name_that_fits_and_a_short_one_keeps_its_place";
 
 /// A folder under `/tmp` whose path is exactly `bytes` long, made, and taken away when the test process ends.
+#[cfg(unix)]
 fn temp_of(bytes: usize) -> PathBuf {
     let head = format!("/tmp/cst{}-", std::process::id());
     assert!(bytes > head.len(), "{bytes} bytes is room for the name {head}");

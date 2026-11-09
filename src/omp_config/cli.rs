@@ -318,13 +318,17 @@ pub fn command(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::super::tests::StandIn;
+    #[cfg(unix)]
     use super::*;
 
+    #[cfg(unix)]
     fn words(slice: &[&str]) -> Vec<String> {
         slice.iter().map(|s| (*s).to_string()).collect()
     }
 
+    #[cfg(unix)]
     fn run_cli_with_stand_in(stand_in: &StandIn, profile: Option<&str>, cli_words: &[&str]) -> (i32, String, String) {
         let mut line = Line::new(&words(cli_words));
         let json = line.flag("--json");

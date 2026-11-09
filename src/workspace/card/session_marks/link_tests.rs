@@ -1,7 +1,9 @@
 //! The file of marks (the names, pins and archived sessions of the person), when the person keeps their dotfiles in a repository and the
 //! file is a link into it: it is a link after a mark is changed, and the file that it points at has the change.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::atomic_file::kit;
 
 #[cfg(unix)]

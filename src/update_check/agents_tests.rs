@@ -4,11 +4,17 @@
 //! environment is read: the programs and the places they are searched in are given.
 
 use super::agents::*;
-use super::{latest_url, Record, DAY};
+use super::{Record, DAY};
+#[cfg(unix)]
+use super::latest_url;
 #[cfg(unix)]
 use crate::testkit::stage;
-use crate::vendors::{update_feed::Feed, VendorId};
-use std::path::{Path, PathBuf};
+use crate::vendors::VendorId;
+#[cfg(unix)]
+use crate::vendors::update_feed::Feed;
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::path::Path;
 #[cfg(unix)]
 use std::time::Duration;
 
@@ -25,6 +31,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// What the stand-in `curl` calls the file that holds its answer for an address: every sign that is not a letter or a digit is an underscore.
+#[cfg(unix)]
 fn answer_name(url: &str) -> String {
     url.chars().map(|sign| if sign.is_ascii_alphanumeric() { sign } else { '_' }).collect()
 }
@@ -44,16 +51,19 @@ fn curl(dir: &Path) -> PathBuf {
 }
 
 /// What `curl` will say for this address.
+#[cfg(unix)]
 fn says(dir: &Path, url: &str, body: &str) {
     std::fs::write(dir.join("answers").join(answer_name(url)), body).unwrap();
 }
 
 /// How many times the stand-in `curl` was started.
+#[cfg(unix)]
 fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| *line == "--end").count())
 }
 
 /// The words the stand-in `curl` was started with, the first start's.
+#[cfg(unix)]
 fn first_call(dir: &Path) -> Vec<String> {
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
     calls.lines().take_while(|line| *line != "--end").map(str::to_string).collect()
@@ -69,10 +79,12 @@ fn agent(dir: &Path, name: &str, line: &str) {
     );
 }
 
+#[cfg(unix)]
 fn bin(dir: &Path) -> Vec<PathBuf> {
     vec![dir.join("bin")]
 }
 
+#[cfg(unix)]
 fn feed_url(vendor: VendorId) -> String {
     match vendor.spec().update_feed {
         Feed::Text(url) => url.to_string(),
@@ -86,6 +98,7 @@ fn manifest(version: &str) -> String {
     format!("{{\"name\":\"x\",\"version\":\"{version}\",\"dependencies\":{{\"a\":\"^1.0.0\"}},\"dist\":{{\"tarball\":\"https://registry.npmjs.org/x.tgz\"}}}}")
 }
 
+#[cfg(unix)]
 fn tag_head(repo: &str, tag: &str) -> String {
     format!("HTTP/2 302 \r\nserver: GitHub.com\r\nlocation: https://github.com/{repo}/releases/tag/{tag}\r\ncontent-length: 0\r\n\r\n")
 }

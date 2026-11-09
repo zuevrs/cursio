@@ -1716,6 +1716,7 @@ mod tests {
 
     /// This computer as the far end of a test: the agents of the table, the programs that are said to be on it, and a
     /// Cursio (a program that says what it is told to) that does the asking.
+    #[cfg(unix)]
     fn placed(programs: &[&str], exe: PathBuf) -> Arc<dyn Fn() -> asked::Place + Send + Sync> {
         let found: std::collections::HashSet<String> = programs.iter().map(|program| program.to_string()).collect();
         Arc::new(move || {

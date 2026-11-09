@@ -6,23 +6,34 @@
 
 #[cfg(unix)]
 use super::agent_update_window_tests::open;
-use super::agent_update_window_tests::{Scene, in_front, press, settled, stage_of, the_tab};
+#[cfg(unix)]
+use super::agent_update_window_tests::Scene;
+#[cfg(unix)]
+use super::agent_update_window_tests::{in_front, press, settled, stage_of, the_tab};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::update_check::follow::{Ending, Stage};
+#[cfg(unix)]
 use gpui_kit::TestAppContext;
+#[cfg(unix)]
 use std::time::Duration;
 
 /// One look of the quiet watch at the tab with `quiet` as how long it must have printed nothing: whether there is more to watch.
+#[cfg(unix)]
 fn look(cx: &mut TestAppContext, scene: &Scene, pane: crate::layout::PaneId, quiet: Duration) -> bool {
     scene.2.update(cx, |ws, cx| ws.agent_update_look(pane, quiet, cx))
 }
 
 /// The tab prints this: the screen is what the server would send.
+#[cfg(unix)]
 fn prints(cx: &mut TestAppContext, terminal: &Entity<Terminal>, screen: &str) {
     terminal.update(cx, |terminal, _| terminal.first_screen_for_test(screen.as_bytes()));
 }
 
+#[cfg(unix)]
 const QUIET_ENOUGH: Duration = Duration::ZERO;
+#[cfg(unix)]
 const NOT_QUIET: Duration = Duration::from_secs(3_600);
 
 #[cfg(unix)]

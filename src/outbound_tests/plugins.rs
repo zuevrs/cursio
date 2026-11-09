@@ -5,7 +5,10 @@
 //! Every program that a test starts is `git` in a folder of the test's own, or `touch`, which stands for "a program that the plugin or the
 //! catalogue chose": it makes a marker file, so that a test says whether it was run without running anything of anybody's.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
+#[cfg(unix)]
 use std::process::Command;
 use std::time::Duration;
 
@@ -14,11 +17,13 @@ use crate::plugin_install::{CopyLimits, InstallOptions, copy_source_tree, instal
 use crate::testkit::scratch::Scratch;
 
 /// The program that a plugin or a catalogue "chooses": it only makes a file.
+#[cfg(unix)]
 fn touch() -> &'static str {
     ["/usr/bin/touch", "/bin/touch"].into_iter().find(|path| Path::new(path).is_file()).expect("touch")
 }
 
 /// The same git as the product's, asked something in a folder, with no config of the person's and an identity of the test's.
+#[cfg(unix)]
 fn git_in(root: &Path, args: &[&str]) {
     let git = crate::disk::git().expect("git is there");
     let mut command = Command::new(git);
@@ -39,6 +44,7 @@ fn manifest(id: &str, build: Option<&[&str]>) -> String {
 }
 
 /// A git repository (not bare) that holds a plugin called `id`, and what a test calls its folder.
+#[cfg(unix)]
 fn plugin_repo(root: &Path, id: &str, build: Option<&[&str]>) -> PathBuf {
     let repo = root.join("sources").join(id);
     std::fs::create_dir_all(&repo).unwrap();

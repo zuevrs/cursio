@@ -3,10 +3,14 @@
 //! over the window: a press beside it puts it away, a second press on the chip puts it away and it stays away, and a wheel leaves it where it
 //! stands. It has the scene of `branch_window_tests.rs` (real git in a folder of the test's own, a stand-in for `gh`), which it reads as a child.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::workspace::popover_dismiss_tests::{settled, wheel_at};
+#[cfg(unix)]
 use crate::workspace::popover_kit::click_at;
 
+#[cfg(unix)]
 fn popover_is_open(cx: &mut TestAppContext, scene: &Scene) -> bool {
     cx.update(|cx| scene.workspace.read(cx).files.card.ship.popover.is_some())
 }

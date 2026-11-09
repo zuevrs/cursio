@@ -238,6 +238,7 @@ mod tests {
 
     /// A stand-in `npm` that finishes its install when the test says so (a file `go` beside it), so that what the test sees never depends on how
     /// long a machine took: the wait is a deadline that the test drives. It writes what a real install leaves where it was told to.
+    #[cfg(unix)]
     const NPM: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$@" >> "$here/log"

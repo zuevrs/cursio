@@ -7,9 +7,12 @@ use crate::agents;
 use crate::inbound_doors_tests::code;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::path::Path;
 
 /// A way to `target` that does not start at the root, from where the tests run: `../../tmp/x`. What it names is the same folder.
+#[cfg(unix)]
 pub(crate) fn from_here(target: &Path) -> PathBuf {
     let here = std::env::current_dir().unwrap();
     let mut way = PathBuf::new();

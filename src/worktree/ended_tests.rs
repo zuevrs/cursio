@@ -4,6 +4,7 @@
 use super::*;
 
 /// A program of the test's own that runs for a while.
+#[cfg(unix)]
 fn sleeping() -> std::process::Child {
     let mut command = Command::new("sleep");
     command.arg("60");

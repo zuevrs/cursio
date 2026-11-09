@@ -16,6 +16,7 @@ fn names_in(dir: &Path) -> Vec<String> {
 
 const OLD: &str = "{\n  \"model\": \"opus\",\n  \"theirs\": [1, 2, 3]\n}\n";
 
+#[cfg(unix)]
 fn padded(letter: &str, bytes: usize) -> String {
     format!("{{\"padding\": \"{}\"}}\n", letter.repeat(bytes))
 }

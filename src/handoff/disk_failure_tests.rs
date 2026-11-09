@@ -3,12 +3,14 @@
 //! brief is saved whole for the person alone, whatever the agents are called, and a write that fails leaves no half of a brief.
 //! The limit is the child's (`kit::run_child`).
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::atomic_file::kit;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
+#[cfg(unix)]
 fn names_in(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();

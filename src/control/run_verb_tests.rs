@@ -8,15 +8,19 @@
 use super::*;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
+#[cfg(unix)]
 use std::process::Child;
 #[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
 
 /// The width of a pane that no window has looked at (`server::UNSEEN_SIZE`).
+#[cfg(unix)]
 const COLUMNS: usize = 110;
 
 /// One pane of the stand-in: the program that the typed line made, what it has written, and whether it has ended.
+#[cfg(unix)]
 struct StandPane {
     child: Child,
     written: Arc<Mutex<Vec<u8>>>,
@@ -28,6 +32,7 @@ struct StandPane {
 /// The session server as far as `run` asks of it. `lag` is how long after a program ends the last rows it wrote stay off the screen, as they
 /// do while the pane's terminal is still taking in what a program wrote just before it ended.
 #[derive(Default)]
+#[cfg(unix)]
 struct StandIn {
     panes: Vec<StandPane>,
     lag: Duration,
@@ -35,6 +40,7 @@ struct StandIn {
 
 /// The rows of a pane as `snapshot::text` gives them: wrapped at `COLUMNS`, with no space at the end of a row, nothing after the last row
 /// that has anything in it, and a newline after each.
+#[cfg(unix)]
 fn screen_of(text: &str) -> String {
     let mut rows: Vec<String> = Vec::new();
     for line in text.replace('\r', "").split('\n') {
@@ -52,6 +58,7 @@ fn screen_of(text: &str) -> String {
     rows.iter().map(|row| format!("{row}\n")).collect()
 }
 
+#[cfg(unix)]
 impl StandIn {
     fn pane(&mut self, pane: u32) -> Result<&mut StandPane, String> {
         self.panes.get_mut(pane as usize).filter(|pane| !pane.closed).ok_or_else(|| format!("pane {pane} is gone"))

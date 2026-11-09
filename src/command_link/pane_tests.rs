@@ -7,6 +7,7 @@ use super::panes::*;
 use super::*;
 #[cfg(unix)]
 use crate::testkit::hostile;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
@@ -16,12 +17,14 @@ use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use crate::os_fs::symlink;
 
 /// A scratch home with, in it, a program of Cursio's: a script that says who it is, under a name with spaces and an emoji in it.
+#[cfg(unix)]
 struct Home {
     _root: Scratch,
     home: PathBuf,
     exe: PathBuf,
 }
 
+#[cfg(unix)]
 impl Home {
     #[cfg(unix)]
     fn new(name: &str) -> Home {
@@ -53,6 +56,7 @@ fn is_root() -> bool {
     unsafe { libc::geteuid() == 0 }
 }
 
+#[cfg(unix)]
 fn target(bin: &Path) -> Option<PathBuf> {
     std::fs::read_link(bin.join(COMMAND)).ok()
 }
@@ -388,6 +392,7 @@ fn a_pane_on_windows_has_the_folder_of_cursio_exe_first_on_its_path_once_and_no_
 }
 
 /// What the shell `shell`, started as a login shell that runs `line`, says: the PATH it has, and where it finds `cursio`.
+#[cfg(unix)]
 fn asked_of(shell: &str, path: &str, line: &str) -> (Vec<PathBuf>, Option<String>) {
     let output = std::process::Command::new(shell)
         .args(["-l", "-c", line])

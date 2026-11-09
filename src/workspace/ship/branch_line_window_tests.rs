@@ -2,9 +2,11 @@
 //! robot's menu at its right end, and not the panel's list of the files again (no `3 files`, no fold, no `Changes · 3`, no `Stage all`, no
 //! rows). The other two scopes keep their lists, and a Branch scope that is not told what the branch changed keeps today's list.
 
+#[cfg(unix)]
 use super::*;
 
 /// What the panel draws of its list of files: the rows, the boxes that stage one, the fold of the head, and the buttons over a group.
+#[cfg(unix)]
 fn list_names(cx: &mut TestAppContext, scene: &Scene) -> Vec<String> {
     drawn(cx, scene.handle, "")
         .into_iter()
@@ -12,6 +14,7 @@ fn list_names(cx: &mut TestAppContext, scene: &Scene) -> Vec<String> {
         .collect()
 }
 
+#[cfg(unix)]
 fn line_of_the_scope(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
     cx.update(|cx| scene.workspace.read(cx).branch_line_of())
 }

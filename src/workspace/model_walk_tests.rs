@@ -32,42 +32,61 @@
 //! Things the walk does not see are in the report of `night_workspace_model_fuzz`: no real agent, no process, no network, no file outside the
 //! temporary home of the test.
 
-use super::door_tests::{quiet_workspace, tab_of};
+use super::door_tests::quiet_workspace;
+#[cfg(unix)]
+use super::door_tests::tab_of;
 use super::popover_kit::window;
 use super::*;
 use crate::config::State;
+#[cfg(unix)]
 use crate::layout::Side;
+#[cfg(unix)]
 use crate::session::News;
+#[cfg(unix)]
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::TestAppContext;
+#[cfg(unix)]
+use gpui_kit::AnyWindowHandle;
+#[cfg(unix)]
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+#[cfg(unix)]
+use std::collections::VecDeque;
+#[cfg(unix)]
 use std::rc::Rc;
+#[cfg(unix)]
 use std::time::Duration;
 
 /// How many steps each of the twenty seeds of the normal run walks: what twenty of them cost in about a minute on a Mac mini (a step is 5 to
 /// 15 ms there, and a walk's last settle and its window's closing are 1 to 4 s). The night's task asked for 5,000, which is half an hour:
 /// `CURSIO_WALK_STEPS=5000` says it for the seeds that the normal run has.
+#[cfg(unix)]
 const STEPS: usize = 300;
 
 /// The number of steps of a walk: what `CURSIO_WALK_STEPS` says, or `default`.
+#[cfg(unix)]
 fn steps_asked(default: usize) -> usize {
     std::env::var("CURSIO_WALK_STEPS").ok().and_then(|text| text.parse().ok()).unwrap_or(default)
 }
 
 /// The pane that the first tab of a walk starts with. The session numbers the panes it makes from 1, so the stand-ins are far above that
 /// (a stand-in that shared a number with a pane that a split made would be taken for it), and the panes that "come from outside" are above these.
+#[cfg(unix)]
 const FIRST_PANE: PaneId = 100_000;
+#[cfg(unix)]
 const OUTSIDE_PANE: PaneId = 3_000_000_000;
 
 /// How many steps the last of them kept for the report of a fault.
+#[cfg(unix)]
 const TRAIL: usize = 30;
 
 // ---- the draw ------------------------------------------------------------------------------------------------------------------------------
 
 /// xorshift64*: a few lines, the same on every machine, and no dependency. The seed is spread first so that seeds 1, 2, 3 do not begin alike.
+#[cfg(unix)]
 struct Rng(u64);
 
+#[cfg(unix)]
 impl Rng {
     fn new(seed: u64) -> Rng {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03);
@@ -106,6 +125,7 @@ impl Rng {
 }
 
 /// The `n`-th of `len` things, counted round: how a raw number of a step names a pane or a tab when the step RUNS.
+#[cfg(unix)]
 fn nth(raw: u32, len: usize) -> Option<usize> {
     (len > 0).then(|| raw as usize % len)
 }
@@ -278,6 +298,7 @@ fn every_command_is_placed_in_the_walk_or_left_out_with_a_reason() {
 
 /// What the walk does at one step. Raw numbers only: which pane or tab is meant is found when the step runs.
 #[derive(Clone, Debug)]
+#[cfg(unix)]
 pub(super) enum Step {
     Command(Command),
     /// The window made this size and drawn (a frame, and the time that things take to ease in).
@@ -325,6 +346,7 @@ pub(super) enum Step {
 }
 
 /// The events and their weights, in a thousand of the draws that are not commands.
+#[cfg(unix)]
 const EVENTS: &[(u32, &str)] = &[
     (90, "resize"),
     (50, "frame"),
@@ -350,14 +372,17 @@ const EVENTS: &[(u32, &str)] = &[
 ];
 
 /// The sizes a window is made: the least and the greatest that the walk goes to, and the sizes of the places between that matter.
+#[cfg(unix)]
 const SIZES: &[(f32, f32)] = &[(300.0, 300.0), (320.0, 480.0), (480.0, 400.0), (700.0, 520.0), (804.0, 600.0), (1100.0, 700.0), (1440.0, 900.0), (2200.0, 1300.0), (3000.0, 2000.0)];
 
+#[cfg(unix)]
 const KEYS: &[&str] = &["a", "enter", "escape", "tab", "backspace", "up", "down", "left", "right", "space"];
 
 // ---- the walk ------------------------------------------------------------------------------------------------------------------------------
 
 /// What the subscription heard of the workspace's own words that the walk answers as the shell does.
 #[derive(Clone, Debug)]
+#[cfg(unix)]
 enum Heard {
     /// The last tab was closed (`Shell::emptied`: the window stays, with the tab that a new tab is, or with nothing).
     Emptied,
@@ -367,12 +392,15 @@ enum Heard {
 
 /// How long the tasks of the window may run after one step before the walk calls it a loop, in seconds of the wall clock. A step ends in
 /// milliseconds (seconds when the machine has a load of twenty): a task that starts a task for ever never ends.
+#[cfg(unix)]
 const PARK_LIMIT: Duration = Duration::from_secs(60);
 
 /// How long a walk may make no headway at all before the watchdog ends the process, in seconds of the wall clock.
+#[cfg(unix)]
 const STUCK_AFTER: u64 = 300;
 
 /// What the watchdog of a walk reads: the step the walk is in, and when it last showed a sign of life.
+#[cfg(unix)]
 struct Beat {
     began: std::time::Instant,
     /// Milliseconds since `began` at the last sign of life.
@@ -385,11 +413,13 @@ struct Beat {
 /// A thread that ends the process, saying where, when a walk has made no headway for `STUCK_AFTER` seconds. A loop in the window's own code
 /// (or in what `advance_clock` runs, which a bounded `park` cannot reach) shows nowhere else, and a night's run of two hundred seeds would
 /// stand there until morning with no word of it.
+#[cfg(unix)]
 struct Watchdog {
     beat: std::sync::Arc<Beat>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
+#[cfg(unix)]
 impl Watchdog {
     fn start(seed: u64) -> Watchdog {
         use std::sync::atomic::Ordering::Relaxed;
@@ -438,6 +468,7 @@ impl Watchdog {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Watchdog {
     fn drop(&mut self) {
         self.beat.done.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -448,6 +479,7 @@ impl Drop for Watchdog {
     }
 }
 
+#[cfg(unix)]
 struct Walk {
     seed: u64,
     rng: Rng,
@@ -511,15 +543,18 @@ struct Walk {
 }
 
 /// One question about an entity of a pane: its name, and whether it is alive.
+#[cfg(unix)]
 type Gauge = (&'static str, Box<dyn Fn() -> bool>);
 
 /// A pane's entities (its screen, its terminal, its document and its Thread), each as a question: is it alive? The handles are weak, so that
 /// asking holds nothing.
+#[cfg(unix)]
 struct Parts {
     id: PaneId,
     alive: Vec<Gauge>,
 }
 
+#[cfg(unix)]
 impl Parts {
     fn of(ws: &Workspace, id: PaneId) -> Parts {
         let pane = &ws.panes[&id];
@@ -541,6 +576,7 @@ impl Parts {
     }
 }
 
+#[cfg(unix)]
 impl Walk {
     fn on<R>(&self, cx: &mut TestAppContext, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
         cx.update_window(self.handle, |_, window, cx| self.view.update(cx, |ws, cx| f(ws, window, cx))).expect("the window is open")
@@ -1447,6 +1483,7 @@ impl Walk {
 /// How many threads this process has now, for the report (macOS says it with `proc_pidinfo`, Linux in `/proc/self/status`); 0 when it is not
 /// known. A window in GPUI's test platform runs its tasks on the thread of the test, so a thread that a walk left behind would be one that
 /// the window's own code started and never ended.
+#[cfg(unix)]
 fn threads_now() -> usize {
     #[cfg(target_os = "macos")]
     {
@@ -1468,6 +1505,7 @@ fn threads_now() -> usize {
 }
 
 /// What a walk turned in the process (the size of the interface, the asking for less motion) is put back as it was.
+#[cfg(unix)]
 fn give_back(cx: &mut TestAppContext) {
     crate::catalogue::refuse_programs(false);
     crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
@@ -1478,11 +1516,15 @@ fn give_back(cx: &mut TestAppContext) {
 }
 
 /// How often the dearer invariants are looked at, in steps, and how often the layout is restored into windows of their own.
+#[cfg(unix)]
 const OFTEN: usize = 10;
+#[cfg(unix)]
 const RESTORE_EVERY: usize = 250;
 /// How often the window is let to settle (half a minute of the clock goes by) and its memory is looked at, in steps.
+#[cfg(unix)]
 const SETTLE_EVERY: usize = 1_000;
 /// The most processes a walk may have running under it. A stand-in pane starts none, so the walk starts none; this is the line it must not cross.
+#[cfg(unix)]
 const PROCESSES_MOST: usize = 300;
 
 /// A pane number of no session that this process has: a layout of it is made again with fresh shells, which is what a restored layout
@@ -1492,12 +1534,17 @@ pub(super) const FOREIGN_SERVER: u64 = 4_000_000_007;
 /// How much of a window the walk lets stand: what a hand keeps. A walk that only opens grows a window of hundreds of panes (a split is drawn
 /// far oftener than a close), where every frame, save and timer costs a hundred times more and a tab has no room for its panes; past these the
 /// walk closes, one thing at a time, through the closers of the model (`tidy`).
+#[cfg(unix)]
 const MOST_TABS: usize = 10;
+#[cfg(unix)]
 const MOST_PANES_IN_A_TAB: usize = 8;
+#[cfg(unix)]
 const MOST_PANES: usize = 40;
+#[cfg(unix)]
 const MOST_PARKED: usize = 6;
 
 /// A window that was made from a saved layout: what it saves, and what is wrong in it.
+#[cfg(unix)]
 struct Restored {
     state: State,
     faults: Vec<String>,
@@ -1506,6 +1553,7 @@ struct Restored {
 }
 
 /// The first line that two lists of lines do not share, and the two lines.
+#[cfg(unix)]
 fn first_difference(a: &[String], b: &[String]) -> String {
     for at in 0..a.len().max(b.len()) {
         let (x, y) = (a.get(at), b.get(at));
@@ -1517,6 +1565,7 @@ fn first_difference(a: &[String], b: &[String]) -> String {
 }
 
 /// The words of a failed walk: where it failed, what was wrong, the last steps and the line that runs it again.
+#[cfg(unix)]
 fn failure(seed: u64, step: usize, faults: &[String], trail: &VecDeque<String>) -> String {
     let mut text = format!("model walk: seed {seed}, step {step}: {} thing(s) wrong\n", faults.len());
     for fault in faults {
@@ -1535,6 +1584,7 @@ fn failure(seed: u64, step: usize, faults: &[String], trail: &VecDeque<String>) 
 
 /// What a walk saw of the window over all its steps, for the report.
 #[derive(Default, Clone, Debug)]
+#[cfg(unix)]
 struct Tally {
     steps: usize,
     most_panes: usize,
@@ -1572,6 +1622,7 @@ struct Tally {
     spent: BTreeMap<String, (usize, std::time::Duration)>,
 }
 
+#[cfg(unix)]
 impl Tally {
     fn spend(&mut self, what: &str, time: std::time::Duration) {
         let entry = self.spent.entry(what.to_string()).or_default();
@@ -1589,6 +1640,7 @@ impl Tally {
 
 /// (e) What the window saves is what it reads back: the saved layout, written as text and read again, is the same layout, and the trees
 /// of the tabs that it keeps are the trees that the window has (a share that the reading would move is a layout that comes back different).
+#[cfg(unix)]
 fn saved_and_read_again(ws: &Workspace, cx: &gpui_kit::App) -> Vec<String> {
     let mut faults = Vec::new();
     let state = ws.state(cx);
@@ -1625,6 +1677,7 @@ fn saved_and_read_again(ws: &Workspace, cx: &gpui_kit::App) -> Vec<String> {
 /// keeps them: `Node::from_state` holds a share to 0.05 and 0.95, and a divider that was dragged in a window of three thousand points can
 /// leave one a hair outside (0.9514, where `MIN_PANE` is a tenth of the room), which the next start moves by a few points. That is told in
 /// the report (`Seen, not mended`), so the walk does not stop for it.
+#[cfg(unix)]
 fn same_tree(a: &Node, b: &Node) -> bool {
     match (a, b) {
         (Node::Leaf(x), Node::Leaf(y)) => x == y,
@@ -1646,8 +1699,10 @@ fn tree_text(node: &Node) -> String {
 /// The panes of a saved layout, numbered in the order they are met, so that two layouts of panes that have different numbers can be told
 /// apart only by what they hold.
 #[derive(Default)]
+#[cfg(unix)]
 struct Numbers(HashMap<u32, usize>);
 
+#[cfg(unix)]
 impl Numbers {
     fn of(&mut self, pane: u32) -> usize {
         let next = self.0.len();
@@ -1655,6 +1710,7 @@ impl Numbers {
     }
 }
 
+#[cfg(unix)]
 fn node_text(node: &crate::config::NodeState, numbers: &mut Numbers) -> String {
     match node {
         crate::config::NodeState::Leaf { pane, cwd } => format!("P{}@{cwd:?}", numbers.of(*pane)),
@@ -1666,6 +1722,7 @@ fn node_text(node: &crate::config::NodeState, numbers: &mut Numbers) -> String {
 }
 
 /// The panes at the leaves of a saved tree, in order.
+#[cfg(unix)]
 fn leaves_of(node: &crate::config::NodeState, out: &mut Vec<u32>) {
     match node {
         crate::config::NodeState::Leaf { pane, .. } => out.push(*pane),
@@ -1678,6 +1735,7 @@ fn leaves_of(node: &crate::config::NodeState, out: &mut Vec<u32>) {
 
 /// A saved layout as lines of text, with the pane numbers taken out (a window that is restored makes panes of its own): what is kept of
 /// every tab, of the pile, and of the panels beside the panes. Two windows that are the same say the same lines.
+#[cfg(unix)]
 fn canonical(state: &State) -> Vec<String> {
     let mut numbers = Numbers::default();
     let mut lines = Vec::new();
@@ -1831,6 +1889,7 @@ pub(super) fn replay_and_close(cx: &mut TestAppContext, seed: u64, steps: &[Step
     walk.close_and_look(cx).1
 }
 
+#[cfg(unix)]
 macro_rules! walks {
     ($($name:ident $seed:expr),* $(,)?) => {
         $(
@@ -1982,6 +2041,7 @@ fn one_seed_from_the_environment(cx: &mut TestAppContext) {
 }
 
 /// A pane that something else started, as the server tells of it: a made-up shell number that nothing runs under.
+#[cfg(unix)]
 fn outside_info(id: PaneId, restarted_from: Option<PaneId>) -> crate::wire::PaneInfo {
     super::panes::set_pane_procs_for_test(id, id + 100, Vec::new());
     crate::wire::PaneInfo { pid: id + 100, cwd: Some("/tmp/project".to_string()), restarted_from, ..crate::wire::pane_info_for_test(id) }
@@ -2157,6 +2217,7 @@ pub(super) fn sizes(ws: &Workspace, (width, height): (f32, f32), everywhere: boo
 }
 
 /// How many tiles of the tab in front have no room at this size (no width or no height): panes that were split where nothing was left.
+#[cfg(unix)]
 fn squeezed(ws: &Workspace, (width, height): (f32, f32)) -> usize {
     let area = Rect::new(0.0, 0.0, width.max(1.0), height.max(1.0));
     ws.tabs.get(ws.active).map_or(0, |tab| tab.root.layout_zoomed(area, GAP, tab.zoomed).panes.iter().filter(|(_, rect)| rect.w < 1.0 || rect.h < 1.0).count())
@@ -2164,6 +2225,7 @@ fn squeezed(ws: &Workspace, (width, height): (f32, f32)) -> usize {
 
 /// What `ratio_for` promises for a split that was moved (by the pointer or by a key): a finite share that leaves each side `MIN_PANE`, or half
 /// of what the split has where it has less than twice that. `layout` is the last frame's, which names the split's room.
+#[cfg(unix)]
 fn divider_fault(layout: &Layout, path: &[bool], ratio: f32) -> Option<String> {
     let divider = layout.dividers.iter().find(|divider| divider.path == path)?;
     let total = match divider.axis {
@@ -2319,6 +2381,7 @@ pub(super) fn strip_passes(ws: &Workspace) -> Vec<String> {
 /// (h) What the tables of the window keep by pane has no pane that the window let go of. Looked at when the window has settled, because
 /// some of the tables are swept by a timer and not at the moment a pane closes. `known` are the panes that this window has ever had: the table
 /// of the pane cards is the thread's, so it also holds the panes of the windows that a walk restores, which are not this window's.
+#[cfg(unix)]
 fn tables(ws: &Workspace, known: &HashSet<PaneId>) -> Vec<String> {
     let mut all: Vec<(&'static str, Vec<PaneId>)> = vec![
         ("park.arrived", ws.park.arrived.keys().copied().collect()),

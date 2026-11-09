@@ -12,10 +12,13 @@
 //! The agents Cursor Agent and OpenCode keep no file that Cursio reads (what they have is what they said when they were asked,
 //! `src/asked.rs`), so a damaged file is a cell that cannot happen for them; their row is in `asked/hostile_more_tests.rs`.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::handoff::Origin;
 #[cfg(unix)]
 use crate::testkit::matrix::Matrix;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use std::ffi::CString;
@@ -28,16 +31,21 @@ use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
 
+#[cfg(unix)]
 const ROOT: &str = "/w/app";
 /// The two sessions that are good in every cell, and must be seen whatever is beside them.
+#[cfg(unix)]
 const GOOD: [&str; 2] = ["good-a", "good-b"];
+#[cfg(unix)]
 const HOUR: Duration = Duration::from_secs(3600);
 
+#[cfg(unix)]
 fn asked_of(id: &str) -> String {
     format!("Fix {id}")
 }
 
 /// The lines of a good session of `product` (what an agent writes), with `asked` as what was asked first.
+#[cfg(unix)]
 fn lines_of(product: Product, id: &str, asked: &str) -> Vec<String> {
     match product {
         Product::Claude => vec![
@@ -71,6 +79,7 @@ fn lines_of(product: Product, id: &str, asked: &str) -> Vec<String> {
 }
 
 /// How many lines come before what was asked first: a damaged line put there is between the header and the title.
+#[cfg(unix)]
 fn header_len(product: Product) -> usize {
     match product {
         Product::Claude => 0,
@@ -79,12 +88,14 @@ fn header_len(product: Product) -> usize {
     }
 }
 
+#[cfg(unix)]
 fn text_of(lines: &[String]) -> Vec<u8> {
     let mut text = lines.join("\n").into_bytes();
     text.push(b'\n');
     text
 }
 
+#[cfg(unix)]
 fn ids_of(listed: &[Past]) -> Vec<&str> {
     listed.iter().map(|past| past.id.as_str()).collect()
 }
@@ -105,6 +116,7 @@ fn set_age(path: &Path, now: SystemTime, ago: Duration) {
 }
 
 /// The homes of the four agents in a folder of the test's own, and the time the files are aged from.
+#[cfg(unix)]
 struct Lab {
     /// Takes the folder away when the lab is dropped.
     _scratch: Scratch,
@@ -115,6 +127,7 @@ struct Lab {
     tick: u64,
 }
 
+#[cfg(unix)]
 impl Lab {
     fn new(name: &str) -> Lab {
         let scratch = Scratch::new(name);
@@ -203,6 +216,7 @@ impl Lab {
 /// What every cell asks once the damaged file lies among the good ones: the good ones are listed once each with their titles, and
 /// what they used is read; the damaged file is read every way there is (its head, its digest, its brief, by its id), and may say
 /// whatever it says, so long as it says it without a panic or a wait.
+#[cfg(unix)]
 fn survives(lab: &Lab, product: Product, bad: &Path) -> Result<(), String> {
     let listed = lab.list(product, Reach::ALL);
     let want = reference_usage(product);
@@ -255,6 +269,7 @@ fn survives(lab: &Lab, product: Product, bad: &Path) -> Result<(), String> {
 
 /// What a good file of `product` used, as the folds read it (the lines of `lines_of`; Codex counts what it read again from its cache
 /// apart from what is new, and says the total of input tokens with the cached ones in it).
+#[cfg(unix)]
 fn reference_usage(product: Product) -> Usage {
     match product {
         Product::Codex => Usage { fresh: 90, out: 5, cached: 10 },
@@ -265,11 +280,13 @@ fn reference_usage(product: Product) -> Usage {
 // ---- the damages of bytes -----------------------------------------------------------------------------------------------------
 
 /// A file of `product` whose title has letters outside ASCII, and where a multi-byte letter ends: the bytes of the good lines.
+#[cfg(unix)]
 fn lines_with_letters(product: Product) -> Vec<String> {
     lines_of(product, "bad", "Исправь 🦀 баг в 日本語 ё")
 }
 
 /// Every damage of the bytes of a whole file, made out of the good lines of `product`: the name and the bytes.
+#[cfg(unix)]
 fn byte_damages(product: Product) -> Vec<(String, Vec<u8>)> {
     let good = text_of(&lines_of(product, "bad", &asked_of("bad")));
     let letters = text_of(&lines_with_letters(product));
@@ -305,10 +322,12 @@ fn byte_damages(product: Product) -> Vec<(String, Vec<u8>)> {
     all
 }
 
+#[cfg(unix)]
 fn nested(depth: usize, open: &[u8], close: &[u8], end: &[u8]) -> Vec<u8> {
     [open.repeat(depth), b"1".to_vec(), close.repeat(depth), end.to_vec()].concat()
 }
 
+#[cfg(unix)]
 fn utf16(utf8: &[u8], little: bool, mark: bool) -> Vec<u8> {
     let mut out = Vec::new();
     let units: Vec<u16> = std::str::from_utf8(utf8).unwrap().encode_utf16().collect();
@@ -321,6 +340,7 @@ fn utf16(utf8: &[u8], little: bool, mark: bool) -> Vec<u8> {
     out
 }
 
+#[cfg(unix)]
 fn latin1(utf8: &[u8]) -> Vec<u8> {
     // A letter that Latin-1 has is one byte; the others (a crab, Japanese) are a question mark, as a program that converts them says.
     std::str::from_utf8(utf8).unwrap().chars().map(|c| if (c as u32) < 0x100 { c as u32 as u8 } else { b'?' }).collect()
@@ -378,6 +398,7 @@ fn pi_files_with_every_damage_of_bytes() {
 // ---- a damaged line among good ones: what comes after it still counts ---------------------------------------------------------
 
 /// One damaged line (its bytes, with no newline of its own), and what it may do besides being skipped.
+#[cfg(unix)]
 struct Hostile {
     name: &'static str,
     bytes: Vec<u8>,
@@ -386,6 +407,7 @@ struct Hostile {
     reads_as_record: bool,
 }
 
+#[cfg(unix)]
 fn hostile_lines() -> Vec<Hostile> {
     let mut lines: Vec<Hostile> = Vec::new();
     let mut add = |name: &'static str, bytes: Vec<u8>| lines.push(Hostile { name, bytes, reads_as_record: false });
@@ -419,6 +441,7 @@ fn hostile_lines() -> Vec<Hostile> {
 }
 
 /// The file whose lines are the good ones of `product` with `damage` put in at `at`.
+#[cfg(unix)]
 fn with_line(product: Product, id: &str, at: usize, damage: &[u8]) -> Vec<u8> {
     let mut text = Vec::new();
     for (index, line) in lines_of(product, id, &asked_of(id)).iter().enumerate() {
@@ -502,6 +525,7 @@ fn a_hostile_line_among_the_lines_of_pi_is_skipped_and_the_rest_counts() {
 // ---- valid JSON of the wrong shape, in every place a reader looks -------------------------------------------------------------
 
 /// What is put in the place of a value: a kind that the reader does not expect there.
+#[cfg(unix)]
 fn wrong_values() -> Vec<(&'static str, Value)> {
     vec![
         ("a string", Value::String("wrong".into())),
@@ -520,6 +544,7 @@ fn wrong_values() -> Vec<(&'static str, Value)> {
 }
 
 /// Every place in `value` where something stands (the whole, each key's value, each item), as the way to it.
+#[cfg(unix)]
 fn places(value: &Value, here: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
     out.push(here.clone());
     match value {
@@ -541,6 +566,7 @@ fn places(value: &Value, here: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
     }
 }
 
+#[cfg(unix)]
 fn put_at(value: &mut Value, way: &[String], new: Value) {
     let Some((first, rest)) = way.split_first() else {
         *value = new;
@@ -933,6 +959,7 @@ fn pi_file_that_grows_while_it_is_read() {
 // ---- the markers of Claude Code's running sessions, and a home that cannot be listed --------------------------------------------
 
 /// Every damage of a small file that holds a JSON object, as a marker of Claude Code is (`sessions/<n>.json`: `pid` and `sessionId`).
+#[cfg(unix)]
 fn marker_damages() -> Vec<(String, Vec<u8>)> {
     let marker = |body: &str| body.as_bytes().to_vec();
     let mut all: Vec<(String, Vec<u8>)> = Vec::new();
@@ -1001,6 +1028,7 @@ fn the_markers_of_running_sessions_are_read_whatever_the_files_beside_the_good_o
 }
 
 /// What the listings said of what they could not list, on this thread.
+#[cfg(unix)]
 fn unlisted_words() -> Vec<String> {
     UNLISTED.with(|said| said.borrow().clone())
 }
@@ -1068,6 +1096,7 @@ fn a_home_that_cannot_be_listed_says_why_in_words_and_does_not_pass_for_having_n
 }
 
 /// The list was empty, and the log says why: the place, and the words of the system.
+#[cfg(unix)]
 fn told_why(listed: &[Past], home: &Path, words: &str) -> Result<(), String> {
     if !listed.is_empty() {
         return Err(format!("{:?} is listed from a home that cannot be listed", ids_of(listed)));

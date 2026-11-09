@@ -2,22 +2,30 @@
 //! Start, Skip, Esc and the cross end with, and the keys. The history that a card finds is given to the test (`stand_in_folders`): what is
 //! looked at is never this Mac's, and a test that gives none finds none.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::sessions::Product;
+#[cfg(unix)]
 use crate::welcome::folders::Folder;
+#[cfg(unix)]
 use folders_page::stand_in_folders;
 
+#[cfg(unix)]
 fn folder(name: &str, agent: Product, ago: &str) -> Folder {
     Folder { path: PathBuf::from(format!("/work/{name}")), name: name.to_string(), shown: format!("/work/{name}"), agent, ago: ago.to_string() }
 }
 
+#[cfg(unix)]
 fn three() -> Vec<Folder> {
     vec![folder("alpha", Product::Claude, "1h ago"), folder("beta", Product::Codex, "yesterday"), folder("gamma-api", Product::Pi, "5d ago")]
 }
 
 /// What the test gave as the history is taken back when its card is gone, for the thread may run another test.
+#[cfg(unix)]
 struct History;
 
+#[cfg(unix)]
 impl Drop for History {
     fn drop(&mut self) {
         stand_in_folders(Vec::new());
@@ -25,6 +33,7 @@ impl Drop for History {
 }
 
 /// A first run's card over the history `found`, and the home of its agents.
+#[cfg(unix)]
 struct Scene {
     home: PathBuf,
     handle: AnyWindowHandle,
@@ -34,6 +43,7 @@ struct Scene {
 }
 
 /// The card of a first run: it was told to look in the history, and Claude Code is ready, so that Continue has something to set up.
+#[cfg(unix)]
 fn first_run(cx: &mut TestAppContext, found: Vec<Folder>, name: &str, size: (f32, f32)) -> Scene {
     stand_in_folders(found);
     let history = History;
@@ -44,6 +54,7 @@ fn first_run(cx: &mut TestAppContext, found: Vec<Folder>, name: &str, size: (f32
 }
 
 /// What the window has been asked for so far.
+#[cfg(unix)]
 fn asked(heard: &Rc<RefCell<Vec<Heard>>>) -> Vec<Heard> {
     std::mem::take(&mut *heard.borrow_mut())
 }
@@ -60,6 +71,7 @@ fn told_without_the_page(cx: &mut TestAppContext, name: &str) -> (Option<String>
 }
 
 /// One press of a key, as a person's is dispatched, and the frames after it.
+#[cfg(unix)]
 fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);
@@ -70,11 +82,13 @@ fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 }
 
 /// The page has been in front of the person for a while: what takes no press just after it came takes one now.
+#[cfg(unix)]
 fn the_page_has_been_read(cx: &mut TestAppContext, view: &Entity<WelcomeView>) {
     let_the_failure_be_read(cx, view);
 }
 
 /// The place of the folder that is ticked, from what the card says of itself.
+#[cfg(unix)]
 fn ticked(said: &str) -> Option<usize> {
     said.lines().find_map(|line| line.trim().strip_prefix("folder ")?.split_once(':').filter(|(_, rest)| rest.ends_with("[ticked]")).and_then(|(n, _)| n.parse::<usize>().ok()))
 }
@@ -305,6 +319,7 @@ fn in_a_low_window_the_foot_of_the_page_is_in_sight_and_the_folders_scroll(cx: &
 
 /// Six folders of which the first is named and placed as a hostile person might: very long, with a family of emoji, a flag and a letter
 /// with its accent in it, and a path that goes on and on.
+#[cfg(unix)]
 fn hostile() -> Vec<Folder> {
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
     let name = format!("{}{family}e\u{301}\u{1F1EB}\u{1F1F7}", "very-long-".repeat(40));

@@ -4,31 +4,47 @@
 //! nothing when the setting is off; and comes round by itself while the window is open. The time is handed in, and the window's own clock is
 //! pinned where a test reads it.
 
-use super::auto_clean::{EVERY, FIRST_LOOK, looks_by_itself};
+use super::auto_clean::looks_by_itself;
+#[cfg(unix)]
+use super::auto_clean::{EVERY, FIRST_LOOK};
+#[cfg(unix)]
 use super::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use super::popover_kit::window;
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::gitops;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+#[cfg(unix)]
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
+#[cfg(unix)]
 use std::process::Command;
+#[cfg(unix)]
 use std::time::{Duration, UNIX_EPOCH};
 
 /// The day GitHub merged the pull request of the Task `fix`, and the day the window looks: eight days after.
+#[cfg(unix)]
 const MERGED_ON: &str = "2026-11-04T00:00:00Z";
+#[cfg(unix)]
 const LOOKS_ON: &str = "2026-11-12T00:00:00Z";
 
 /// The pane of the window's one tab.
+#[cfg(unix)]
 const PANE: PaneId = 40;
 
+#[cfg(unix)]
 fn at(stamp: &str) -> i64 {
     crate::limits::rfc3339(stamp).expect("a time that is written whole")
 }
 
 /// Runs git for the test's own setup: nobody in particular, with no hooks and no signing of whoever runs the tests.
+#[cfg(unix)]
 fn git(dir: &Path, args: &[&str]) -> String {
     let mut command = Command::new("git");
     crate::testkit::git::hermetic(&mut command)
@@ -42,6 +58,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// A window whose one project has one Task of Cursio's, `fix`: pushed (what the last fetch left of its branch) and squashed into `main`, which is
 /// what GitHub's merge does and why the branch is "not merged" for git.
+#[cfg(unix)]
 struct Scene {
     _guard: crate::probe::WindowGuard,
     handle: AnyWindowHandle,
@@ -52,6 +69,7 @@ struct Scene {
     tip: String,
 }
 
+#[cfg(unix)]
 impl Drop for Scene {
     fn drop(&mut self) {
         gitops::forget_gh_in_tests();
@@ -104,6 +122,7 @@ fn scene(cx: &mut TestAppContext, name: &str, days: u32, signed_in: bool) -> Sce
     scene
 }
 
+#[cfg(unix)]
 impl Scene {
     fn with<R>(&self, cx: &mut TestAppContext, run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
         self.handle.update(cx, |_, window, cx| self.workspace.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")

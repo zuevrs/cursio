@@ -27,6 +27,7 @@ fn omp_at_work() -> Talk {
 }
 
 /// What was sent to omp that names `needle`: the method of each such frame, in the order they went.
+#[cfg(unix)]
 fn frames_with(talk: &Talk, needle: &str) -> Vec<String> {
     talk.sent
         .iter()

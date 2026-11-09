@@ -376,6 +376,7 @@ pub(super) fn resolve_browser_address(
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 pub(super) fn resolve_browser_address_with(
     program: &str,
     unit: Duration,
@@ -2553,6 +2554,7 @@ impl Workspace {
     }
 
     #[cfg(all(test, feature = "offscreen"))]
+    #[cfg(unix)]
     fn browser_inspect_look(&self) -> (InspectState, Hsla, (&'static str, &'static str)) {
         let state = inspect_state(
             &self.browser.conn,
@@ -3529,8 +3531,11 @@ mod tests {
     mod windows {
         use super::*;
         use crate::workspace::popover_kit as kit;
-        use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+        use gpui_kit::{AppContext as _, TestAppContext};
+        #[cfg(unix)]
+        use gpui_kit::{AnyWindowHandle, Entity};
 
+        #[cfg(unix)]
         fn browser_window(
             cx: &mut TestAppContext,
             conn: Conn,

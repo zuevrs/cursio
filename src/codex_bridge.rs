@@ -1188,6 +1188,7 @@ mod compile_cache_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::os_socket::Listener as UnixListener;
 
     /// A link made with the program's own time for the daemon to answer the upgrade.
@@ -1642,18 +1643,22 @@ mod tests {
     // ---- where the shared server is, and that `codex` is not run unless it is there
 
     /// Says, as `SKIPPED`, that the test that runs ended early because of the place it runs in.
+    #[cfg(unix)]
     fn skipped(why: &str) {
         let test = std::thread::current();
         println!("SKIPPED: {}: {why}", test.name().unwrap_or("a test"));
     }
 
     /// Anything that the user id in the name of a folder could be.
+    #[cfg(unix)]
     const UID: u32 = 7;
 
     /// A short folder of its own that stands for `/tmp` (the path of a socket has to stay under about a hundred bytes,
     /// and the name that Codex gives its own is 64), with a home of Codex and a `bin` in it. Gone when the test is.
+    #[cfg(unix)]
     struct Place(PathBuf);
 
+    #[cfg(unix)]
     impl Place {
         fn new() -> Option<Place> {
             static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1711,6 +1716,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for Place {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -1752,11 +1758,13 @@ mod tests {
     }
 
     /// A server that takes a connection and lets go of it.
+    #[cfg(unix)]
     fn drops_connections(listener: UnixListener) {
         std::thread::spawn(move || listener.incoming().flatten().for_each(drop));
     }
 
     /// A server that answers each connection the way the stand-in daemon does, with these threads loaded.
+    #[cfg(unix)]
     fn answers_connections(listener: UnixListener, loaded: &[&str]) {
         let loaded: Vec<String> = loaded.iter().map(|id| id.to_string()).collect();
         std::thread::spawn(move || {

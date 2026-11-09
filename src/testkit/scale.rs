@@ -769,6 +769,7 @@ mod tests {
     }
 
     /// What a sorted list of readings says, for the line of `the_yardstick_of_this_machine`.
+    #[cfg(unix)]
     fn spread(mut seen: Vec<Duration>) -> String {
         seen.sort();
         let us = |at: usize| seen[at.min(seen.len() - 1)].as_micros();

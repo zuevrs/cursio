@@ -70,6 +70,7 @@ mod tests {
     }
 
     /// A scratch folder of this test, with a link to it beside it.
+    #[cfg(unix)]
     fn folder_and_link(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         let base = std::env::temp_dir().join(format!("cursio-launch-folder-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);

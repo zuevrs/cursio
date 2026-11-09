@@ -1,10 +1,12 @@
 //! The file that an answer of an agent is kept in, when the person keeps their dotfiles in a repository and the file is a link into it:
 //! it is a link after the answer is kept again, and the file that it points at has the answer.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 fn kept(when: u64) -> Cache {
     Cache { agent: "Cursor Agent".into(), root: "/work/app".into(), machine: None, when, sessions: Vec::new() }
 }

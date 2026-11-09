@@ -6,6 +6,7 @@
 //! What a card says is read by the names of its parts (`probe::slug` writes the words): `user-file-name-N-WORDS` is its name with its badge, and
 //! `user-file-about-N-WORDS` is its column of text, which is there only where a small print is (the field's are `chat-context-` and `chat-file-`
 //! for a pill and a file, the box that edits a message has `msg-edit-file-`), `-weight-N` is the badge and `user-file-N` the whole chip.
+#[cfg(unix)]
 use super::*;
 
 /// A file with a name of this test's own, in the folder that the window keeps what it made for messages in (a name that begins with the word
@@ -22,25 +23,30 @@ fn kept(name: &str, bytes: &[u8]) -> String {
 }
 
 /// The words of a part of a card as its name writes them.
+#[cfg(unix)]
 fn said(words: &str) -> String {
     crate::probe::slug(words, || "card".to_string())
 }
 
 /// The names of what is drawn that begin with `prefix`, without it: the words that the parts of the cards say.
+#[cfg(unix)]
 fn words_under(boxes: &Boxes, prefix: &str) -> Vec<String> {
     names_with(boxes, prefix).into_iter().map(|name| name[prefix.len()..].to_string()).collect()
 }
 
 /// What one card says: the words of its name, the words of its small print (none where it has none), and whether it has a badge.
+#[cfg(unix)]
 type Says = (Vec<String>, Vec<String>, bool);
 
 /// What the card `at` of the kind that `lead` names (`user-file`, `chat-context`, `msg-edit-file`) says in the frame `boxes`.
+#[cfg(unix)]
 fn card_says(boxes: &Boxes, lead: &str, at: usize) -> Says {
     (words_under(boxes, &format!("{lead}-name-{at}-")), words_under(boxes, &format!("{lead}-about-{at}-")), boxes.contains_key(&format!("{lead}-weight-{at}")))
 }
 
 /// The four chips of the message of the first test, as the cards that `lead` names say them, from the one at `first`: an element and the
 /// changes that were kept for it, a terminal whose file is gone, and a file of the project.
+#[cfg(unix)]
 fn the_four_say_what_they_should(boxes: &Boxes, lead: &str, first: usize) {
     let want: Vec<Says> = vec![
         // The element: its kind is its name, and the badge says its 7 lines, so what is under it is the 77 bytes.

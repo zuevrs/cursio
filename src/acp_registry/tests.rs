@@ -3,7 +3,9 @@
 //! test never touches the folder where Cursio keeps its own files.
 
 use super::*;
-use crate::testkit::{scratch, stage};
+use crate::testkit::scratch;
+#[cfg(unix)]
+use crate::testkit::stage;
 use serde_json::json;
 
 /// The platform of the made-up file's binaries, whatever Mac runs the test.
@@ -69,15 +71,18 @@ fn curl_saying(dir: &Path, text: &[u8]) -> PathBuf {
     curl(dir, &format!("cat '{}/answer'", dir.display()))
 }
 
+#[cfg(unix)]
 fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| *line == "--end").count())
 }
 
+#[cfg(unix)]
 fn asked_with(dir: &Path) -> Vec<String> {
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
     calls.lines().take_while(|line| *line != "--end").map(str::to_string).collect()
 }
 
+#[cfg(unix)]
 fn address(curl: PathBuf) -> Source {
     Source::Address { curl, address: ADDRESS.to_string() }
 }
@@ -123,6 +128,7 @@ fn a_curl_that_fails_or_is_not_there_is_no_network() {
 // ---- one mebibyte ----------------------------------------------------------------------------------------------------
 
 /// A made-up registry padded with spaces to exactly `size` bytes.
+#[cfg(unix)]
 fn padded_to(size: usize) -> Vec<u8> {
     let mut bytes = text_of(&made_up());
     assert!(bytes.len() < size);

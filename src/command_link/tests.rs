@@ -2,6 +2,7 @@
 //! tested is what a Mac does. The PATH, the app and the home are said by each test; the shell is a program of the test's own.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
@@ -11,12 +12,14 @@ use std::os::unix::fs::PermissionsExt;
 use crate::os_fs::symlink;
 
 /// A scratch home with Cursio in its `Applications` folder, and folders to put the link in.
+#[cfg(unix)]
 struct Mac {
     _root: Scratch,
     home: PathBuf,
     binary: PathBuf,
 }
 
+#[cfg(unix)]
 impl Mac {
     #[cfg(unix)]
     fn new(name: &str) -> Mac {

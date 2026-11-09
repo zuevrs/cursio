@@ -109,9 +109,11 @@ std::thread_local! {
 
 /// What puts the folder of Cursio's own files back where it was when it is dropped, so that a test that fails does not leave it for the next.
 #[cfg(test)]
+#[cfg(unix)]
 pub(in crate::acp) struct FolderBack(Option<PathBuf>);
 
 #[cfg(test)]
+#[cfg(unix)]
 impl Drop for FolderBack {
     fn drop(&mut self) {
         TEST_FOLDER.with(|held| *held.borrow_mut() = self.0.take());
@@ -120,6 +122,7 @@ impl Drop for FolderBack {
 
 /// Says that `folder` is Cursio's own folder for this thread, until what is returned is dropped.
 #[cfg(test)]
+#[cfg(unix)]
 pub(in crate::acp) fn use_folder(folder: PathBuf) -> FolderBack {
     FolderBack(TEST_FOLDER.with(|held| held.borrow_mut().replace(folder)))
 }

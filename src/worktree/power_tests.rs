@@ -10,12 +10,14 @@
 
 use super::*;
 
+#[cfg(unix)]
 fn config_with(command: &str) -> Config {
     let mut config = Config::default();
     config.agents.push(crate::config::AgentConfig { name: "wide-helper".into(), command: command.into() });
     config
 }
 
+#[cfg(unix)]
 fn arguments(repo: &std::path::Path) -> Vec<String> {
     ["--repo", &repo.to_string_lossy(), "--pane", "4000000000", "--agent", "wide-helper", "wide-task"].iter().map(|word| word.to_string()).collect()
 }
@@ -64,11 +66,13 @@ fn a_refusal_exits_with_the_code_of_a_refusal_and_any_other_fault_with_2() {
 // not of `code_of_error` alone.
 
 /// The command with the words a person types, with `new` made against `config`.
+#[cfg(unix)]
 fn run(words: &[&str], config: &Config) -> i32 {
     let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
     command_in(&words, &|rest| new_task_in(config, rest))
 }
 
+#[cfg(unix)]
 fn made_nothing(dir: &std::path::Path, before: usize, what: &str) {
     assert_eq!(fs::read_dir(dir).unwrap().count(), before, "{what} leaves no folder");
 }

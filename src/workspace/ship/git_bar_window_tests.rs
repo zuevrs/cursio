@@ -54,6 +54,7 @@ fn who(dir: &Path) {
 }
 
 /// A repository on `main` with one commit (`a.txt`, `b.txt`), and `a.txt` changed in the folder, not committed.
+#[cfg(unix)]
 pub(super) fn dirty(name: &str) -> PathBuf {
     let dir = temp().join(format!("cursio-git-bar-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -87,10 +88,12 @@ fn known(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> bool {
 }
 
 /// The files that git has in the next commit, as `git diff --cached --name-only` says.
+#[cfg(unix)]
 fn staged(dir: &Path) -> Vec<String> {
     git(dir, &["diff", "--cached", "--name-only"]).lines().map(str::to_string).collect()
 }
 
+#[cfg(unix)]
 fn press_git(cx: &mut TestAppContext, scene: &Scene, name: &str) {
     // The line is the chip of the changes in the row over the field (build125). Where the row has no room for the line (a narrow window) the chip of the
     // changes is behind `+N`: its card is opened first, and the line is in it.
@@ -110,6 +113,7 @@ pub(super) fn beat(cx: &mut TestAppContext, scene: &Scene) {
 }
 
 /// Frames until the line says `want` for the Thread (git is asked, and what it says comes back between frames).
+#[cfg(unix)]
 fn until_step(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, want: Option<GitStep>) {
     for _ in 0..80 {
         beat(cx, scene);
@@ -143,6 +147,7 @@ fn drawn_line(cx: &mut TestAppContext, scene: &Scene) -> bool {
 }
 
 /// The subjects of the commits of the folder, newest first.
+#[cfg(unix)]
 fn subjects(dir: &Path) -> Vec<String> {
     git(dir, &["log", "--format=%s"]).lines().map(str::to_string).collect()
 }
@@ -382,12 +387,14 @@ fn commit_a(repo: &Path, text: &str, subject: &str) {
 }
 
 /// The subjects of the commits of `branch` on the remote, newest first, or none where it has no such branch.
+#[cfg(unix)]
 fn on_remote(remote: &Path, branch: &str) -> Vec<String> {
     let out = std::process::Command::new("git").arg("-C").arg(remote).args(["log", "--format=%s", branch]).output().expect("git runs");
     String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
 }
 
 /// What the line says now, whole: its step and its words.
+#[cfg(unix)]
 fn bar_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(GitStep, String, bool)> {
     cx.update(|cx| {
         let ws = scene.workspace.read(cx);
@@ -397,6 +404,7 @@ fn bar_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(GitSt
 }
 
 /// What the pane says in its note now, with whether it is a trouble.
+#[cfg(unix)]
 fn note_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(String, bool)> {
     cx.update(|cx| scene.workspace.read(cx).panes[&pane].note.as_ref().map(|note| (note.text.clone(), note.bad)))
 }
@@ -632,6 +640,7 @@ fn pushed_feature(name: &str) -> (PathBuf, PathBuf) {
 }
 
 /// The words in the line of the agent for the Thread of `pane`.
+#[cfg(unix)]
 fn said_in_the_line(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> String {
     cx.update(|cx| scene.workspace.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default())
 }
@@ -749,6 +758,7 @@ fn a_tag_that_is_named_like_the_branch_does_not_stop_the_push_or_the_offer_that_
 // ---- g4: /stage and /commit ----------------------------------------------------------------------------------------------------------------
 
 /// A typed `/stage` or `/commit` in the Thread of `pane`, as the Thread passes it to its window.
+#[cfg(unix)]
 fn ask_the_window(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, what: crate::chat_ui::GitAsk) {
     cx.update(|cx| {
         let chat = scene.workspace.read(cx).panes[&pane].chat.clone().expect("a Thread");
@@ -758,6 +768,7 @@ fn ask_the_window(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, what: cr
 }
 
 /// The notes of the Thread's own kind, in order, with whether each is a trouble.
+#[cfg(unix)]
 fn notes_of_the_thread(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec<(String, bool)> {
     cx.update(|cx| {
         let terminal = scene.workspace.read(cx).panes[&pane].terminal.clone();
@@ -770,6 +781,7 @@ fn notes_of_the_thread(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> 
 }
 
 /// Frames until the Thread has `count` notes of its own kind.
+#[cfg(unix)]
 fn until_notes(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, count: usize) -> Vec<(String, bool)> {
     for _ in 0..80 {
         beat(cx, scene);

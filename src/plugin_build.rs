@@ -783,6 +783,7 @@ pub fn run_dev_loop(
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "cursio-plugin-build-{tag}-{}-{}",

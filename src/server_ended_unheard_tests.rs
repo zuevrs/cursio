@@ -14,12 +14,15 @@ use super::*;
 /// Managers that no pane stands for (the caps read the family that the server holds, and a parent that is not there only has children), and
 /// unusual numbers, since a pane's number is the key of stores that every test of the binary shares.
 const QUITTERS_MANAGER: u32 = 4600;
+#[cfg(unix)]
 const SLEEPERS_MANAGER: u32 = 4601;
 
 /// How many looks `waited_for` takes, 50 ms apart: a count and not a stretch of the clock, so that a process that is not run for seconds (a Mac mini
 /// under its load) does not run it out before the thread that is waited for has had its turn. About 20 seconds when nothing is slow.
+#[cfg(unix)]
 const LOOKS: u32 = 400;
 
+#[cfg(unix)]
 fn waited_for(mut done: impl FnMut() -> bool) -> bool {
     for _ in 0..LOOKS {
         if done() {
@@ -30,21 +33,25 @@ fn waited_for(mut done: impl FnMut() -> bool) -> bool {
     done()
 }
 
+#[cfg(unix)]
 fn orch(max_children: u32) -> config::OrchestrationConfig {
     config::OrchestrationConfig { enabled: true, max_depth: 1, max_children, max_tab_panes: 8 }
 }
 
 /// A helper of `manager` that is started with the line `line`, as `cursio agent start` does.
+#[cfg(unix)]
 fn start(name: &str, manager: u32, line: &str) -> Launch {
     Launch { cwd: None, name: Some(name.into()), input: Some(line.into()), parent_pane: Some(manager), idem: None }
 }
 
 /// Whether the pane takes a place of `max_children` as the cap counts it.
+#[cfg(unix)]
 fn at_work(server: &Server, pane: u32) -> bool {
     server.relations(&config::Config::default()).iter().find(|rel| rel.id == pane).is_some_and(Relation::at_work)
 }
 
 /// What a start under `manager` is told, with room for one helper at a time (`max_children` of 1).
+#[cfg(unix)]
 fn judged(server: &Server, manager: u32) -> Result<(), String> {
     check_orchestration_caps(&orch(1), &server.relations(&config::Config::default()), Some(manager))
 }

@@ -1,10 +1,12 @@
 //! The history of the automations, when the person keeps their dotfiles in a repository and the file is a link into it: the file that is
 //! written whole again (`write_whole`, when it has grown) is a link after it, and the file that it points at has the runs.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 fn run(id: u64) -> Run {
     Run {
         id,

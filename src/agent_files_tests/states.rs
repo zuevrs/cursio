@@ -10,8 +10,11 @@ use std::os::unix::fs::PermissionsExt as _;
 use crate::os_fs::symlink;
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
 use serde::Serialize as _;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
+#[cfg(unix)]
+use serde_json::{Map, json};
 
 /// A secret of the person's own: the states that have a file put it in a value and, where there are comments, in a comment. A line
 /// of words that carries it has printed the person's file.
@@ -20,29 +23,47 @@ pub const SECRET: &str = "SENTINEL-key-7f3a91c2";
 pub type Added = Result<Option<(String, Vec<&'static str>)>, String>;
 
 /// What a writer's verb says: the lines it tells, and the one thing that went wrong.
+#[cfg(unix)]
 pub type Told = (Vec<String>, Option<String>);
 
-/// One agent whose hooks are in a JSON file that Cursio reads, changes and writes again.
+/// One agent whose hooks are in a JSON file that Cursio reads, changes and writes again. The tests that are for a Unix read the rest of it; the others
+/// read what adds the hook.
 #[derive(Clone, Copy)]
 pub struct Kind {
+    #[cfg(unix)]
     pub key: &'static str,
     /// The agent's folder, under the test's home.
+    #[cfg(unix)]
     pub folder: &'static str,
     /// The file, from the agent's folder.
+    #[cfg(unix)]
     pub file: &'static str,
     pub add: fn(Option<&str>) -> Added,
     /// What an earlier Cursio wrote for the command of a hook (it did not reach an agent that runs outside a pane).
+    #[cfg(unix)]
     pub older: &'static str,
+}
+
+/// A kind, by what it is called, where it is, what adds its hook and what an earlier Cursio wrote.
+#[cfg(unix)]
+fn kind(key: &'static str, folder: &'static str, file: &'static str, add: fn(Option<&str>) -> Added, older: &'static str) -> Kind {
+    Kind { key, folder, file, add, older }
+}
+
+/// The same, for the tests that are not for a Unix, which read only what adds the hook.
+#[cfg(not(unix))]
+fn kind(_key: &'static str, _folder: &'static str, _file: &'static str, add: fn(Option<&str>) -> Added, _older: &'static str) -> Kind {
+    Kind { add }
 }
 
 pub fn json_kinds() -> Vec<Kind> {
     use crate::vendors::{claude, codex, cursor, gemini, grok};
     vec![
-        Kind { key: "claude", folder: ".claude", file: "settings.json", add: claude::claude_add, older: claude::RUN_CLAUDE },
-        Kind { key: "codex", folder: ".codex", file: "hooks.json", add: crate::codex_hooks::add, older: codex::RUN_CODEX },
-        Kind { key: "gemini", folder: ".gemini", file: "settings.json", add: gemini::gemini_add, older: gemini::RUN_GEMINI },
-        Kind { key: "cursor", folder: ".cursor", file: "hooks.json", add: cursor::cursor_add, older: cursor::RUN_CURSOR },
-        Kind { key: "grok", folder: ".grok", file: "hooks/cursio.json", add: grok::grok_add, older: grok::RUN_GROK },
+        kind("claude", ".claude", "settings.json", claude::claude_add, claude::RUN_CLAUDE),
+        kind("codex", ".codex", "hooks.json", crate::codex_hooks::add, codex::RUN_CODEX),
+        kind("gemini", ".gemini", "settings.json", gemini::gemini_add, gemini::RUN_GEMINI),
+        kind("cursor", ".cursor", "hooks.json", cursor::cursor_add, cursor::RUN_CURSOR),
+        kind("grok", ".grok", "hooks/cursio.json", grok::grok_add, grok::RUN_GROK),
     ]
 }
 
@@ -53,6 +74,7 @@ pub fn vendor(key: &str) -> &'static dyn crate::vendors::VendorHooks {
 
 /// The states, in the order of the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 pub enum State {
     /// The agent's folder is not there.
     NoFolder,
@@ -90,6 +112,7 @@ pub enum State {
     IsAFolder,
 }
 
+#[cfg(unix)]
 pub const STATES: [State; 24] = [
     State::NoFolder,
     State::NoFile,
@@ -117,6 +140,7 @@ pub const STATES: [State; 24] = [
     State::IsAFolder,
 ];
 
+#[cfg(unix)]
 impl State {
     pub fn name(self) -> &'static str {
         match self {
@@ -165,17 +189,20 @@ impl State {
 
 impl Kind {
     /// What Cursio writes for this agent when there is no file.
+    #[cfg(unix)]
     pub fn ours(&self) -> Value {
         let text = (self.add)(None).expect("a new file is made").expect("it has something in it").0;
         serde_json::from_str(&text).expect("what is written is JSON")
     }
 
     /// The events that Cursio hooks for this agent.
+    #[cfg(unix)]
     pub fn events(&self) -> Vec<String> {
         self.ours()["hooks"].as_object().map(|hooks| hooks.keys().cloned().collect()).unwrap_or_default()
     }
 
     /// A hook of another tool, in the shape of Cursio's own for this agent: its entry with the commands put in other words.
+    #[cfg(unix)]
     fn foreign(&self, event: &str) -> Value {
         let ours = self.ours();
         let mut entry = ours["hooks"].as_object().and_then(|hooks| hooks.values().next()).and_then(|list| list.get(0)).cloned().unwrap_or_else(|| json!({}));
@@ -185,6 +212,7 @@ impl Kind {
 
     /// The person's own settings: keys in an order that is not alphabetical, a secret, text that is not ASCII, and, where `with_hooks`, hooks
     /// of another tool in the lists that Cursio's go in and in one that it does not use.
+    #[cfg(unix)]
     pub fn person(&self, with_hooks: bool) -> Value {
         let mut map = Map::new();
         map.insert("zeta".into(), json!(1));
@@ -210,6 +238,7 @@ impl Kind {
 }
 
 /// Puts every `command` in a value in other words.
+#[cfg(unix)]
 fn reword(value: &mut Value, command: &str) {
     match value {
         Value::Object(map) => {
@@ -232,10 +261,12 @@ pub fn plain(value: &Value) -> String {
 }
 
 /// A value as compact text, which keeps the order of the keys (so two values are the same only if they say it in the same order).
+#[cfg(unix)]
 pub fn compact(value: &Value) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
+#[cfg(unix)]
 fn indented(value: &Value, indent: &[u8]) -> String {
     let mut out = Vec::new();
     let formatter = serde_json::ser::PrettyFormatter::with_indent(indent);
@@ -277,6 +308,7 @@ pub fn commands(value: &Value, agent: &str) -> (Commands, Commands) {
 }
 
 /// What a test has made of a state: where the writer finds the file, where its bytes are, and what the person has in it.
+#[cfg(unix)]
 pub struct Setup {
     pub folder: PathBuf,
     pub path: PathBuf,
@@ -393,10 +425,12 @@ pub fn build(state: State, kind: &Kind, home: &Path) -> Setup {
     Setup { folder, path, real, link, before, person: valid }
 }
 
+#[cfg(unix)]
 trait AddNewline {
     fn add_newline(self) -> String;
 }
 
+#[cfg(unix)]
 impl AddNewline for String {
     fn add_newline(mut self) -> String {
         self.push('\n');
@@ -405,6 +439,7 @@ impl AddNewline for String {
 }
 
 /// Whether an entry of a list of hooks has a command of Cursio's in it, at any depth.
+#[cfg(unix)]
 fn has_ours_command(value: &Value, agent: &str) -> bool {
     match value {
         Value::Object(map) => map.iter().any(|(key, inner)| match inner {
@@ -417,6 +452,7 @@ fn has_ours_command(value: &Value, agent: &str) -> bool {
 }
 
 /// The person's settings with Cursio's hooks in them as this Cursio writes them, and `change` done to the command of each of them.
+#[cfg(unix)]
 fn with_ours(kind: &Kind, person: &Value, change: impl Fn(&mut String)) -> Value {
     let text = (kind.add)(Some(&plain(person))).expect("the person's file takes Cursio's hooks").expect("there is something to add").0;
     let mut value: Value = serde_json::from_str(&text).unwrap();
@@ -440,6 +476,7 @@ fn with_ours(kind: &Kind, person: &Value, change: impl Fn(&mut String)) -> Value
 
 /// Files that a writer has left beside the one it was changing (the ones that a crash or a failure would leave), not the copy that it keeps
 /// on purpose.
+#[cfg(unix)]
 pub fn leftovers(setup: &Setup) -> Vec<String> {
     let mut found = Vec::new();
     for dir in [setup.path.parent(), setup.real.parent(), Some(setup.folder.as_path())].into_iter().flatten() {
@@ -454,6 +491,7 @@ pub fn leftovers(setup: &Setup) -> Vec<String> {
 }
 
 /// The words of a line that a person is told: one line, no `(os error N)`, no word of a Rust type, none of the person's file.
+#[cfg(unix)]
 pub fn words_fault(words: &str) -> Option<String> {
     if words.trim().is_empty() {
         return Some("it says nothing".into());
@@ -504,8 +542,10 @@ pub fn snapshot(home: &Path) -> BTreeMap<String, String> {
 /// and decided (the report says each, and where it waits for the owner). A note is told in the log of the run and never fails a cell, and
 /// a cell whose state does not have the reason for a note makes it a fault, so that a note is pinned to the states it is known for.
 #[derive(Default)]
+#[cfg(unix)]
 pub struct Broken(pub Vec<(&'static str, String)>);
 
+#[cfg(unix)]
 impl Broken {
     pub fn ask(&mut self, letter: &'static str, ok: bool, why: impl FnOnce() -> String) {
         if !ok {
@@ -589,11 +629,13 @@ pub fn run_child_with(test: &str, folder: &Path, home: &Path, envs: &[(&str, &Pa
 }
 
 /// A link at `path` right now, and what its target says: asked right after the first install, because a later verb may have taken the file away.
+#[cfg(unix)]
 pub struct LinkFacts {
     pub still_a_link: bool,
     pub target: Option<Vec<u8>>,
 }
 
+#[cfg(unix)]
 pub fn link_facts(path: &Path, real: &Path) -> LinkFacts {
     LinkFacts { still_a_link: std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()), target: std::fs::read(real).ok() }
 }

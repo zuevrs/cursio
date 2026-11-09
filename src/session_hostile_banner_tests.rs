@@ -2,11 +2,15 @@
 //! matrix's part a). Every case runs the REAL `remote::connect_with` against a stand-in for ssh (a script) and the window's own `Session`
 //! behind it, so what is seen is what a person's window does, bounded in time: the test gives the far end seconds, not the 25 of a login.
 
+#[cfg(unix)]
 use super::hostile_kit::*;
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::remote;
 
 /// What a window may say of a failure: the words of the cause, in a person's words, never a number of the system.
+#[cfg(unix)]
 fn plain(said: &str) {
     assert!(!said.contains("os error"), "a number of the system in a person's words: {said}");
     assert!(!said.trim().is_empty(), "no words at all");
@@ -135,6 +139,7 @@ fn a_far_end_that_says_nothing_is_waited_for_as_long_as_it_was_given_and_no_long
 }
 
 /// What ssh says on its error output as it gives up, and what a person's window does with it.
+#[cfg(unix)]
 pub(super) const REFUSALS: &[(&str, &str, Option<remote::Needs>)] = &[
     ("denied", "me@devbox.example.com: Permission denied (publickey,password).", Some(remote::Needs::Login)),
     ("host-key", "Host key verification failed.", Some(remote::Needs::HostKey { changed: false })),

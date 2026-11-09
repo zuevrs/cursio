@@ -239,6 +239,7 @@ pub(super) fn is_mcp(title: &str, name: Option<&str>) -> bool {
 /// A child process placed in its own process group (`pgid == pid`) so that terminating it also cleans up any backgrounded
 /// subagent processes it spawned, even if the leader process exits before its descendants.
 #[cfg(test)]
+#[cfg(unix)]
 pub(super) struct ManagedChild {
     child: std::process::Child,
     group: i32,
@@ -246,6 +247,7 @@ pub(super) struct ManagedChild {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 impl ManagedChild {
     #[cfg(unix)]
     pub(super) fn spawn(cmd: &mut std::process::Command) -> std::io::Result<Self> {

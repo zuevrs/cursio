@@ -33,6 +33,7 @@ fn ids_of(roster: &[RosterEntry]) -> Vec<String> {
     roster.iter().map(|entry| entry.id.to_string()).collect()
 }
 
+#[cfg(unix)]
 const THE_NINE: [&str; 9] = ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "grok", "dsh"];
 
 #[cfg(unix)]

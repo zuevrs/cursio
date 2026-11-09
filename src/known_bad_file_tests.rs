@@ -9,15 +9,19 @@ use crate::testkit::stage;
 #[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 const REPO: &str = "cursio-dev/cursio";
+#[cfg(unix)]
 const NOW: u64 = 1_800_000_000;
 
 /// A file of one row for omp that says nothing of its own, and one for pi that does.
+#[cfg(unix)]
 const TWO_ROWS: &str = r#"{"known_bad": [
   {"agent": "omp", "from": "14.9.0", "before": "14.9.3"},
   {"agent": "pi", "from": "1.0.0", "before": "1.2.0", "words": "This pi 1.1 loses its session. Move to 1.2."}
 ]}"#;
 
+#[cfg(unix)]
 const OMP_WORDS: &str = "This version of omp is known not to work with Cursio.";
 
 /// A `curl` in `dir` that writes down its arguments (a line for each, then `--end`) in `calls` and prints what `body.txt` holds, then ends with
@@ -34,12 +38,14 @@ fn curl(dir: &Path, body: &str, exit: i32) -> PathBuf {
 }
 
 /// What the stand-in prints and how it ends from now on.
+#[cfg(unix)]
 fn answers(dir: &Path, body: &str, exit: i32) {
     std::fs::write(dir.join("body.txt"), body).unwrap();
     std::fs::write(dir.join("exit.txt"), exit.to_string()).unwrap();
 }
 
 /// How many times the stand-in was started.
+#[cfg(unix)]
 fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| *line == "--end").count())
 }

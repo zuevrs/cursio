@@ -1,7 +1,9 @@
 //! What the fetch of an `@url` mention says to `curl` (`fetch_with`): a stand-in that is a script of the test's own writes down how it was
 //! asked. No test starts the real `curl` or reaches a network.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stage;
 
 #[cfg(unix)]

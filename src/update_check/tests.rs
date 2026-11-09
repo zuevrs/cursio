@@ -17,6 +17,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// The head that GitHub gives for a release.
+#[cfg(unix)]
 fn tag_head(tag: &str) -> String {
     format!("HTTP/2 302 \r\nserver: GitHub.com\r\nlocation: https://github.com/{REPO}/releases/tag/{tag}\r\ncontent-length: 0\r\n\r\n")
 }
@@ -34,6 +35,7 @@ fn curl(dir: &Path, head: &str, exit: i32) -> PathBuf {
 }
 
 /// How many times the stand-in was started.
+#[cfg(unix)]
 fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| *line == "--end").count())
 }

@@ -6,21 +6,32 @@
 //! worded and not asked again. The one thing these windows cannot see is a send that is TAKEN: the test session has no agent behind it, so
 //! that is the script's (`pr_loop_gui.sh`, on a Mac mini).
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::gitops::{Check, CheckState, Checks, Mergeable};
+#[cfg(unix)]
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
+#[cfg(unix)]
 use crate::workspace::pr_loop::terminal_agent;
+#[cfg(unix)]
 use crate::workspace::ship::branch::Folder;
+#[cfg(unix)]
 use gpui_kit::test::TestWindowExt as _;
+#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions, point, size};
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::process::Command;
 
+#[cfg(unix)]
 const PANE: PaneId = 71;
 
 // ---- a stand-in gh ---------------------------------------------------------------------------------------------------------------------
 
 /// What `gh pr view --json statusCheckRollup` prints for a check run.
+#[cfg(unix)]
 fn run_of(name: &str, status: &str, conclusion: &str) -> String {
     format!(
         r#"{{"__typename":"CheckRun","completedAt":"2026-10-21T08:03:00Z","conclusion":"{conclusion}","detailsUrl":"https://github.com/o/r/actions/runs/1/job/{name}","name":"{name}","startedAt":"2026-10-21T08:00:00Z","status":"{status}","workflowName":"CI"}}"#
@@ -28,6 +39,7 @@ fn run_of(name: &str, status: &str, conclusion: &str) -> String {
 }
 
 /// What `gh pr view` prints for pull request `number` of the branch `head`.
+#[cfg(unix)]
 fn view_of(number: u64, head: &str, checks: &[String]) -> String {
     format!(
         r#"{{"baseRefName":"main","headRefName":"{head}","isDraft":false,"mergeable":"MERGEABLE","number":{number},"reviewDecision":"","state":"OPEN","statusCheckRollup":[{}],"title":"Mend it","url":"https://github.com/o/r/pull/{number}"}}"#,
@@ -35,16 +47,19 @@ fn view_of(number: u64, head: &str, checks: &[String]) -> String {
     )
 }
 
+#[cfg(unix)]
 fn passed() -> Vec<String> {
     ["build", "test"].map(|name| run_of(name, "COMPLETED", "SUCCESS")).to_vec()
 }
 
 /// A `gh` of the test's own, in a folder of its own: `pr view` prints what the file `view` has, `pr merge` ends with 0 or, where the file
 /// `merge-err` is, says what it has and ends with 1, and anything else is refused. Every call is kept, a call to a line.
+#[cfg(unix)]
 struct StandIn {
     dir: PathBuf,
 }
 
+#[cfg(unix)]
 impl StandIn {
     #[cfg(unix)]
     fn new(name: &str) -> StandIn {
@@ -91,6 +106,7 @@ impl StandIn {
     }
 }
 
+#[cfg(unix)]
 impl Drop for StandIn {
     fn drop(&mut self) {
         gitops::forget_gh_in_tests();
@@ -102,10 +118,12 @@ impl Drop for StandIn {
 
 /// The folder of the temp area with its links resolved: the window finds a folder by the path it is given, and the temp folder of a Mac is a
 /// link.
+#[cfg(unix)]
 fn temp() -> PathBuf {
     crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir())
 }
 
+#[cfg(unix)]
 fn git(dir: &Path, args: &[&str]) {
     let said = Command::new("git")
         .current_dir(dir)
@@ -117,6 +135,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// A project on the branch `feature`, one commit ahead of `main`.
+#[cfg(unix)]
 fn project(name: &str) -> PathBuf {
     let dir = temp().join(format!("cursio-loop-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -131,6 +150,7 @@ fn project(name: &str) -> PathBuf {
     dir
 }
 
+#[cfg(unix)]
 struct Scene {
     _guard: crate::probe::WindowGuard,
     handle: AnyWindowHandle,
@@ -139,11 +159,13 @@ struct Scene {
 
 /// A window of one tab with a Thread in `folder`, as a program that began a conversation there would have left it. The window does not ask
 /// GitHub or git by itself (`tell` says what they said).
+#[cfg(unix)]
 fn scene(cx: &mut TestAppContext, folder: &Path, ready: bool) -> Scene {
     seated(cx, folder, Seat::Thread { ready })
 }
 
 /// What sits in the one pane of a scene.
+#[cfg(unix)]
 enum Seat {
     /// A Thread of an agent that began a conversation in the folder.
     Thread { ready: bool },
@@ -152,12 +174,14 @@ enum Seat {
 }
 
 /// A window of one tab with `seat` in its pane, in `folder` (b859: the loop meets a Task whose agent has no Thread).
+#[cfg(unix)]
 fn seated(cx: &mut TestAppContext, folder: &Path, seat: Seat) -> Scene {
     seated_in(cx, vec![(PANE, seat, folder.to_path_buf())])
 }
 
 /// A window of one tab with a pane for each of `seats`, each in its own folder: the first holds the focus, as the first pane of a tab does
 /// (build143 t2: the loop chooses among the panes of a branch).
+#[cfg(unix)]
 fn seated_in(cx: &mut TestAppContext, seats: Vec<(PaneId, Seat, PathBuf)>) -> Scene {
     let ids: Vec<PaneId> = seats.iter().map(|(id, _, _)| *id).collect();
     let guard = crate::probe::lock_window();
@@ -212,6 +236,7 @@ fn seated_in(cx: &mut TestAppContext, seats: Vec<(PaneId, Seat, PathBuf)>) -> Sc
 }
 
 /// One frame of the window, a little time after the last one, and what was asked away from the window comes back.
+#[cfg(unix)]
 fn frame(cx: &mut TestAppContext, scene: &Scene) {
     cx.update_window(scene.handle, |_, window, cx| {
         crate::widgets::advance_clock(Duration::from_millis(600));
@@ -221,16 +246,19 @@ fn frame(cx: &mut TestAppContext, scene: &Scene) {
     cx.run_until_parked();
 }
 
+#[cfg(unix)]
 fn check(name: &str, state: CheckState) -> Check {
     Check { name: name.into(), state, workflow: None, url: Some(format!("https://github.com/o/r/actions/runs/1/job/{name}")) }
 }
 
 /// A pull request number of this test's own (`test` is under 100): the file of the loop is shared by the tests of the process, and one
 /// address is one entry. The step is 100 and no longer 10 since the tests passed nine (b859).
+#[cfg(unix)]
 fn number_of(test: u64) -> u64 {
     9_000_000 + (std::process::id() as u64 % 10_000) * 100 + test
 }
 
+#[cfg(unix)]
 fn pr(number: u64, checks: Vec<Check>) -> Pr {
     Pr {
         number,
@@ -247,6 +275,7 @@ fn pr(number: u64, checks: Vec<Check>) -> Pr {
     }
 }
 
+#[cfg(unix)]
 fn graph() -> gitops::Graph {
     let row = |oid: &str, subject: &str, lane: &str, fork: bool| {
         serde_json::json!({ "oid": oid, "short": oid, "subject": subject, "author": "A", "time": 1_800_000_000, "lane": lane, "parents": [], "refs": [], "fork": fork })
@@ -256,6 +285,7 @@ fn graph() -> gitops::Graph {
 }
 
 /// The window is told what GitHub says of the folder of the Thread, as the poll would have told it. Gives the folder.
+#[cfg(unix)]
 fn tell(cx: &mut TestAppContext, scene: &Scene, pr: Pr) -> PathBuf {
     let root = cx.update(|cx| scene.workspace.read(cx).branch_folder_of(PANE)).expect("the Thread is in a git folder");
     cx.update(|cx| {
@@ -271,10 +301,12 @@ fn tell(cx: &mut TestAppContext, scene: &Scene, pr: Pr) -> PathBuf {
 }
 
 /// What the loop of the folder keeps, read as the window does.
+#[cfg(unix)]
 fn view_of_loop(cx: &mut TestAppContext, scene: &Scene, root: &Path) -> LoopView {
     cx.update(|cx| scene.workspace.read(cx).loop_view_of(root)).expect("the loop is offered here")
 }
 
+#[cfg(unix)]
 fn turn(cx: &mut TestAppContext, scene: &Scene, root: &Path, which: Which, on: bool) {
     cx.update(|cx| scene.workspace.update(cx, |ws, cx| ws.loop_turn(root, which, on, cx)));
     cx.run_until_parked();
@@ -282,6 +314,7 @@ fn turn(cx: &mut TestAppContext, scene: &Scene, root: &Path, which: Which, on: b
 
 /// A fresh reading of the red checks, as `cursio git ci-report` would have given it, put where the loop keeps it: a window has no real
 /// `gh` to read it from.
+#[cfg(unix)]
 fn read_red(cx: &mut TestAppContext, scene: &Scene, root: &Path, pr: &Pr, log: &str) {
     cx.update(|cx| {
         scene.workspace.update(cx, |ws, _| {
@@ -301,10 +334,12 @@ fn read_red(cx: &mut TestAppContext, scene: &Scene, root: &Path, pr: &Pr, log: &
     });
 }
 
+#[cfg(unix)]
 fn record_of(cx: &mut TestAppContext, scene: &Scene, root: &Path) -> Record {
     cx.update(|cx| scene.workspace.read(cx).files.card.ship.folders.get(root).map(|folder| folder.looking.record.clone())).expect("the folder is followed")
 }
 
+#[cfg(unix)]
 fn said(view: &LoopView) -> String {
     view.line.as_ref().map(|line| line.words.clone()).unwrap_or_default()
 }
@@ -486,15 +521,19 @@ fn a_check_that_fails_again_in_a_new_run_is_read_again_and_not_judged_by_the_log
 // ---- the commit whose checks were read (b857) ------------------------------------------------------------------------------------------
 
 /// The commit that the checks the loop read were of, and the name of one that a push made after it.
+#[cfg(unix)]
 const SEEN: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
+#[cfg(unix)]
 const PUSHED: &str = "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c";
 
 /// What `view_of` prints, with the commit that the branch is at (`headRefOid`) in it.
+#[cfg(unix)]
 fn view_at(number: u64, head: &str, checks: &[String], oid: &str) -> String {
     view_of(number, head, checks).replacen("\"headRefName\"", &format!("\"headRefOid\":\"{oid}\",\"headRefName\""), 1)
 }
 
 /// The loop with `Merge` on for a green pull request that was read at the commit `SEEN`, as the window knows it: it merges at its next look.
+#[cfg(unix)]
 fn merge_on_at_the_seen_commit(cx: &mut TestAppContext, scene: &Scene, number: u64) -> PathBuf {
     let mut green = pr(number, vec![check("build", CheckState::Passed), check("test", CheckState::Passed)]);
     green.head_sha = SEEN.to_string();
@@ -548,6 +587,7 @@ fn a_push_after_the_loop_read_the_checks_is_not_merged_and_is_no_refusal_of_gith
 // ---- the three agents a Task can have (b859) ------------------------------------------------------------------------------------------
 
 /// A red pull request in a scene, with fixing turned on, as the person would have it: the folder, and the line under the switches.
+#[cfg(unix)]
 fn fix_turned_on(cx: &mut TestAppContext, scene: &Scene, number: u64) -> (PathBuf, String) {
     let red = pr(number, vec![check("build", CheckState::Failed), check("test", CheckState::Passed)]);
     let root = tell(cx, scene, red.clone());

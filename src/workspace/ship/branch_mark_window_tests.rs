@@ -2,12 +2,14 @@
 //! middle of the row's height, in the panel and in the popover alike (the block is one), and nothing else of the verdict row moved out of its
 //! height (a row is 24 points, and the block is as tall as the plan says).
 
+#[cfg(unix)]
 use super::*;
 
 /// What the mark of the verdict row must be, from the boxes that are drawn: one, 14 points across, in the verdict row at the base's lane
 /// (`lanes` points in from the row's edge, where the lanes begin, and 5 more to the lane) and in the middle of the height of the row. The
 /// lanes begin 12 points in where the block fills the panel, and 4 in where it stands in the popover's card (b123: the card's own 12 points
 /// are the room at the sides, and the graph keeps 4 more of its own).
+#[cfg(unix)]
 fn the_mark_is_where_it_belongs(names: &BTreeMap<String, [f32; 4]>, lanes: f32) {
     let marks: Vec<&String> = names.keys().filter(|name| name.starts_with("branch-mark")).collect();
     assert_eq!(marks, ["branch-mark"], "one mark: {:?}", names.keys().collect::<Vec<_>>());

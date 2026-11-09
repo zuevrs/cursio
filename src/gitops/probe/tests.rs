@@ -136,6 +136,7 @@ fn stand_in(place: &Place, name: &str, script: &str) -> PathBuf {
 
 /// Runs the script once, so that the system has looked at it before a time is counted (macOS looks at a program the first time that it is
 /// run), and forgets what that run was asked.
+#[cfg(unix)]
 fn warm(program: &Path, forget: &[&Path]) {
     let _ = std::process::Command::new(program).arg("--version").output();
     for file in forget {

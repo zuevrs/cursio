@@ -4,12 +4,17 @@
 //! two sends in two looks, and a send that the door holds back is not counted and is made when nothing is in the way. The Thread's door is the same
 //! door: a Thread that refuses stops the loop and the try is not counted.
 
+#[cfg(unix)]
 use super::terminal::{CLAUDE_EMPTY, CLAUDE_PERMISSION, agent_in_its_screen, hooks_say, key_pressed, looks_again, show, typed};
+#[cfg(unix)]
 use super::terminal_send::{asks_in, text_of};
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::wire::AgentState;
 
 /// The commit that a ref of the folder names.
+#[cfg(unix)]
 fn oid_of(repo: &Path, name: &str) -> String {
     let said = Command::new("git").current_dir(repo).args(["rev-parse", name]).output().expect("git runs");
     assert!(said.status.success(), "git rev-parse {name}: {}", String::from_utf8_lossy(&said.stderr));
@@ -17,6 +22,7 @@ fn oid_of(repo: &Path, name: &str) -> String {
 }
 
 /// The base moves on: a new commit on `main`, made without touching the folder's files or its branch. Gives the new hash.
+#[cfg(unix)]
 fn base_moves(repo: &Path, why: &str) -> String {
     let made = Command::new("git")
         .current_dir(repo)
@@ -31,12 +37,14 @@ fn base_moves(repo: &Path, why: &str) -> String {
 }
 
 /// Pull request `number` as GitHub says it when it conflicts with `main`: its head is at `head_sha` and every check has passed.
+#[cfg(unix)]
 fn conflicting(number: u64, head_sha: &str) -> Pr {
     Pr { mergeable: Mergeable::Conflicting, head_sha: head_sha.to_string(), ..pr(number, vec![check("build", CheckState::Passed), check("test", CheckState::Passed)]) }
 }
 
 /// What GitHub says of the folder now, put where the poll puts it, and what reviewers wrote read a moment ago with nothing open: the loop does
 /// not stop to read it. The folder keeps its pane, its tries and its stops.
+#[cfg(unix)]
 fn github_says(cx: &mut TestAppContext, scene: &Scene, root: &Path, pull: Pr) {
     cx.update(|cx| {
         scene.workspace.update(cx, |ws, _| {
@@ -49,6 +57,7 @@ fn github_says(cx: &mut TestAppContext, scene: &Scene, root: &Path, pull: Pr) {
     });
 }
 
+#[cfg(unix)]
 fn pairs_told(cx: &mut TestAppContext, scene: &Scene, root: &Path) -> Vec<(String, String)> {
     record_of(cx, scene, root).tries.conflicts
 }

@@ -601,8 +601,10 @@ impl ReviewReport {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::super::tests::Place;
     use super::*;
+    #[cfg(unix)]
     use std::fs;
     #[cfg(unix)]
     use std::path::PathBuf;
@@ -931,18 +933,21 @@ mod tests {
     }
 
     /// What the stand-in says when it is run with `verb`.
+    #[cfg(unix)]
     fn says(place: &Place, verb: &str, out: &str, err: &str, code: i32) {
         for (key, text) in [("out", out.to_string()), ("err", err.to_string()), ("code", code.to_string())] {
             fs::write(place.dir.join(format!("gh-{key}-{verb}")), text).unwrap();
         }
     }
 
+    #[cfg(unix)]
     fn run_of(name: &str, conclusion: &str, link: &str) -> String {
         format!(
             r#"{{"__typename":"CheckRun","completedAt":"2026-10-12T10:09:00Z","conclusion":"{conclusion}","detailsUrl":"{link}","name":"{name}","startedAt":"2026-10-12T10:00:00Z","status":"COMPLETED","workflowName":"CI"}}"#
         )
     }
 
+    #[cfg(unix)]
     fn pr_view(rollup: &[String]) -> String {
         format!(
             r#"{{"baseRefName":"main","headRefName":"feature/x","isDraft":false,"mergeable":"MERGEABLE","number":12,"reviewDecision":"","state":"OPEN","statusCheckRollup":[{}],"title":"Add a thing","url":"https://github.com/o/r/pull/12"}}"#,

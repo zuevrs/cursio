@@ -7,6 +7,7 @@ use super::*;
 #[cfg(unix)]
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 const NOW: u64 = 1_800_000_000_000;
 
 #[cfg(unix)]

@@ -2,7 +2,9 @@
 //! names it was given, that what a failed program says is told in one line, and that what a program says never holds it, or the window, up. The programs
 //! are stand-ins of the test's own (`testkit::stage`), shell scripts that write down what they were given or say what the test wants them to say.
 
-use super::scripts_run::{Job, Outcome, READ_MOST, first_line, read_bounded, run, run_in};
+use super::scripts_run::{Job, Outcome, READ_MOST, first_line, read_bounded, run};
+#[cfg(unix)]
+use super::scripts_run::run_in;
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 #[cfg(unix)]

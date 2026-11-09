@@ -13,14 +13,22 @@
 //! looks leaves everything as it was, whatever it answers. The table is printed as `CELL state | operation | what it said` lines: run a test of this
 //! file with `--nocapture` and the lines are the matrix of the report.
 
+#[cfg(unix)]
 use super::tests::Place;
 use super::*;
+#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
+#[cfg(unix)]
 use crate::testkit::slack_for;
+#[cfg(unix)]
 use crate::{checkpoint, worktree};
+#[cfg(unix)]
 use std::cell::{Cell, OnceCell, RefCell};
+#[cfg(unix)]
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::time::SystemTime;
@@ -29,6 +37,7 @@ use std::time::SystemTime;
 // ---- a folder of the test's own ----------------------------------------------------------------------------------------------------
 
 /// What the states are made in: the place, and a number that makes each folder differ from the one before.
+#[cfg(unix)]
 struct Lab<'a> {
     place: &'a Place,
     made: Cell<usize>,
@@ -36,6 +45,7 @@ struct Lab<'a> {
     failed: RefCell<Vec<String>>,
 }
 
+#[cfg(unix)]
 impl<'a> Lab<'a> {
     fn new(place: &'a Place) -> Lab<'a> {
         Lab { place, made: Cell::new(0), failed: RefCell::new(Vec::new()) }
@@ -93,6 +103,7 @@ impl<'a> Lab<'a> {
     }
 }
 
+#[cfg(unix)]
 fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
@@ -115,6 +126,7 @@ fn copy_tree(from: &Path, to: &Path) {
 
 /// Puts `new` where `old` was written in the files of a world that name a folder of it: git's config, the file that says where a linked Worktree's git
 /// folder is, the file `.git` of a Worktree and of a submodule.
+#[cfg(unix)]
 fn rebase_paths(dir: &Path, old: &str, new: &str) {
     for entry in fs::read_dir(dir).unwrap().flatten() {
         let Ok(kind) = entry.file_type() else { continue };
@@ -136,6 +148,7 @@ fn rebase_paths(dir: &Path, old: &str, new: &str) {
 // ---- what a state is, and what is the same after a refusal -------------------------------------------------------------------------
 
 /// A state that was made: the world that holds it, the folder that has its files (the top of the project), and the folder that the calls are made in.
+#[cfg(unix)]
 struct Built {
     world: PathBuf,
     /// From the world's folder.
@@ -145,6 +158,7 @@ struct Built {
     keep: Vec<String>,
 }
 
+#[cfg(unix)]
 impl Built {
     fn new(world: PathBuf, top: &str, root: &str) -> Built {
         Built { world, top: top.to_string(), root: root.to_string(), keep: Vec::new() }
@@ -163,6 +177,7 @@ impl Built {
 /// What git says of a project, in four answers: what the folder and the index are, the commit, and every ref and what it is at (a branch that a refused
 /// call made is a change).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 struct Told {
     status: String,
     index: String,
@@ -176,6 +191,7 @@ struct Told {
 /// a state started 132 gits of this kind and 33 of the calls' own): so it is asked when a comparison needs it. A snap that is taken to be compared at once
 /// (`snap_later`) is asked only when the bytes of the world are not the same as the other's (`still`), because git's answers are made of the bytes it reads,
 /// and where those are the same it cannot say another thing. One that is to be compared after the call has been made (`snap`) is asked before.
+#[cfg(unix)]
 struct Snap<'l> {
     lab: &'l Lab<'l>,
     top: PathBuf,
@@ -192,6 +208,7 @@ struct Snap<'l> {
     kept: BTreeMap<String, String>,
 }
 
+#[cfg(unix)]
 impl Snap<'_> {
     /// What git says of the project, asked now if it was not asked before.
     #[cfg(unix)]
@@ -221,17 +238,21 @@ impl PartialEq for Snap<'_> {
 }
 
 /// The calls that may end a stopped operation: a commit concludes a merge, a pick or a revert; a switch leaves it, as `git checkout` does.
+#[cfg(unix)]
 const MAY_END: [&str; 5] = ["commit", "commit_amend", "commit_paths", "switch", "create_branch"];
 
 /// The calls that ask the remote, and so may move where its branches are in this project (and how far ahead or behind this one is): that is what a fetch is.
+#[cfg(unix)]
 const ASKS_THE_REMOTE: [&str; 3] = ["push", "push_first", "pull_ff_only"];
 
 /// Cells whose answer is known, is not what it should be, and is HIS to decide (the report's `For him`: the way to mend it changes what a person
 /// sees, or there are two ways): the state, the call and what it is. A cell that is on the list and is fine now fails, so that the list only shrinks.
 /// What `git diff` and `git apply` do in a folder that git does not trust (it is of another owner): they go on as if outside a repository, and say what a program
 /// outside of one says (`unknown option `cached'`, `Could not access 'HEAD'`, `Not a git repository`, which Cursio takes for a folder that is no repository).
+#[cfg(unix)]
 const OUTSIDE: &str = "git goes on with `diff` and `apply` as if outside a repository when it does not trust the folder, and says what a program outside of one says; a window shows a project as one that is not a repository (a second question to git, and the line that tells him to trust the folder, are words he decides)";
 
+#[cfg(unix)]
 const HIS: &[(&str, &str, &str)] = &[
     ("merge_conflict", "unstage_all", "a button that unstages ends a merge that is in conflict, and settles it (refuse, or leave the conflicts alone and unstage the rest?)"),
     ("cherry_pick_conflict", "unstage_all", "the same, for a cherry-pick stopped on a conflict"),
@@ -253,6 +274,7 @@ const HIS: &[(&str, &str, &str)] = &[
 /// Cells that are his to decide only where the git that runs the audit does what older gits did not (`git_asks_the_hook_for_head`): the audit was written on
 /// git 2.39 (the Mac mini's), and a Mac with a newer git and the runner of CI meet the other behaviour. On a git that does not, the cell must be clean, as any other.
 /// (Found in r121, when the audit met git 2.50.1: plain `git checkout other --` in a project with such a hook leaves what the cell found, so it is git's own.)
+#[cfg(unix)]
 const HIS_WITH_NEW_GIT: &[(&str, &str, &str)] = &[(
     "hook_reference_transaction_fails",
     "switch",
@@ -327,8 +349,10 @@ fn or_his(state: &str, call: &str, verdict: Result<(), String>) -> Result<(), St
     }
 }
 
+#[cfg(unix)]
 const MARKS: [&str; 9] = ["MERGE_HEAD", "MERGE_MODE", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG", "BISECT_START", "sequencer"];
 
+#[cfg(unix)]
 fn hash_of(bytes: &[u8]) -> u64 {
     use std::hash::{DefaultHasher, Hasher};
     let mut hasher = DefaultHasher::new();
@@ -360,6 +384,7 @@ fn files_of(dir: &Path, base: &Path, into: &mut BTreeMap<String, String>) {
 }
 
 /// The git folder's lock files, which a git that was ended in the middle leaves.
+#[cfg(unix)]
 fn locks_of(dir: &Path, into: &mut Vec<String>, base: &Path) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
@@ -397,6 +422,7 @@ fn fingerprint(path: &Path) -> String {
 /// does not rewrite them; only `objects/info` can say another place to read them from), and the files of the project, which `files_of` hashes too. Where two
 /// worlds have the same, git says the same in both. The files that `copy_world` rewrote to name the copy (`rebase_paths`) are read with the world's own path
 /// taken out, so that a copy that nothing touched is the same as its world.
+#[cfg(unix)]
 fn still_of(world: &Path, here: &str) -> u64 {
     fn walk(dir: &Path, base: &Path, here: &str, into: &mut Vec<(String, u64)>) {
         let Ok(entries) = fs::read_dir(dir) else { return };
@@ -461,6 +487,7 @@ fn snap<'l>(lab: &'l Lab<'l>, world: &Path, built: &Built) -> Snap<'l> {
 
 /// A world of the plainest sort: `repo` is on `main` with three commits, the last of which `origin` (a bare repository beside it) has not, a branch `other`
 /// at the second, and the files `a.txt` (twelve lines), `b.txt` and `dir/c.txt`.
+#[cfg(unix)]
 fn base(lab: &Lab) -> PathBuf {
     let world = lab.folder();
     let origin = lab.bare(&world, "origin");
@@ -497,6 +524,7 @@ fn dirty(lab: &Lab, repo: &Path) {
 }
 
 /// A world of the plain sort, made again for a state to change, and the project in it.
+#[cfg(unix)]
 fn plain_world(lab: &Lab, base: &Path) -> (PathBuf, PathBuf) {
     let world = lab.copy_world(base);
     let repo = world.join("repo");
@@ -507,12 +535,14 @@ fn plain_world(lab: &Lab, base: &Path) -> (PathBuf, PathBuf) {
 
 /// What a call said: what it did, or why it did not, in the words a window would show.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Said {
     Done(String),
     Refused(String),
 }
 
 /// What of git's own speech a line of the window must not be made of: a person is told what happened, not what the plumbing could not find.
+#[cfg(unix)]
 const JARGON: [&str; 9] = [
     "ambiguous argument",
     "bad revision",
@@ -525,6 +555,7 @@ const JARGON: [&str; 9] = [
     "unable to",
 ];
 
+#[cfg(unix)]
 impl Said {
     fn line(&self) -> String {
         match self {
@@ -538,12 +569,14 @@ impl Said {
 }
 
 /// A line of a few words of what a call gave back.
+#[cfg(unix)]
 fn short(value: impl std::fmt::Debug) -> String {
     let text = format!("{value:?}");
     crate::graphemes::head(&text, 90).to_string()
 }
 
 /// A failure of a call, as the window and `--json` tell it. The error is a stated failure: it goes to JSON and comes back as itself.
+#[cfg(unix)]
 fn refusal(error: Error) -> Said {
     let json = serde_json::to_string(&error).expect("an error is JSON");
     let back: Error = serde_json::from_str(&json).unwrap_or_else(|why| panic!("{json} does not come back as an error: {why}"));
@@ -551,6 +584,7 @@ fn refusal(error: Error) -> Said {
     Said::Refused(error.to_string())
 }
 
+#[cfg(unix)]
 fn said<T: std::fmt::Debug>(result: Result<T, Error>) -> Said {
     match result {
         Ok(done) => Said::Done(short(done)),
@@ -575,6 +609,7 @@ fn words_trouble(words: &str) -> Option<&'static str> {
 
 /// One operation of the window: its name, whether it only looks, and what it does in a folder. What it needs of the folder it finds by its names
 /// (`a.txt` and `b.txt` are tracked, `u.txt` is new), and one that cannot be done there says so.
+#[cfg(unix)]
 struct Op {
     name: &'static str,
     looks: bool,
@@ -582,14 +617,17 @@ struct Op {
 }
 
 /// The head of the first hunk of a file in a scope: what a person pressing `Stage` on it is naming.
+#[cfg(unix)]
 fn first_head(root: &Path, file: &str, scope: Scope) -> String {
     hunks(root, file, scope).ok().and_then(|found| found.first().map(|hunk| hunk.head.clone())).unwrap_or_else(|| "@@ -1,3 +1,3 @@".to_string())
 }
 
+#[cfg(unix)]
 fn paths(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| name.to_string()).collect()
 }
 
+#[cfg(unix)]
 fn ops() -> Vec<Op> {
     vec![
         Op { name: "status", looks: true, run: |root| said(status(root).map(|found| format!("{} files, {:?}", found.files.len(), found.branch.name))) },
@@ -631,10 +669,12 @@ fn ops() -> Vec<Op> {
 // ---- running a state through every operation --------------------------------------------------------------------------------------
 
 /// How long a call may take in the test before it is a hang (a call has its own bound, which is longer for what a hook may do).
+#[cfg(unix)]
 const HANG: Duration = Duration::from_secs(90);
 
 /// Every operation in a state: the ones that look in the state itself (and nothing of it is changed by them all together), the ones that change in a
 /// copy of it each. What each said is the line of the table; what must always be so is asserted.
+#[cfg(unix)]
 struct Run<'a> {
     lab: &'a Lab<'a>,
     state: &'a str,
@@ -643,6 +683,7 @@ struct Run<'a> {
     table: RefCell<Vec<(String, Said)>>,
 }
 
+#[cfg(unix)]
 impl<'a> Run<'a> {
     fn new(lab: &'a Lab<'a>, state: &'a str, built: &'a Built, matrix: Matrix) -> Run<'a> {
         Run { lab, state, built, matrix: RefCell::new(matrix), table: RefCell::new(Vec::new()) }
@@ -718,6 +759,7 @@ impl<'a> Run<'a> {
 
 /// What of a project is the same after a call that asked the remote: where the remote's branches are, and how far ahead or behind this branch is, are what a
 /// fetch moves, and a pull and a push have to fetch.
+#[cfg(unix)]
 fn without(text: &str, needles: &[&str]) -> String {
     text.split(['\0', '\n']).filter(|line| !needles.iter().any(|needle| line.contains(needle))).collect::<Vec<_>>().join("\n")
 }
@@ -777,6 +819,7 @@ fn judge(op: &Op, found: &Said, before: &Snap<'_>, after: &Snap<'_>) -> Result<(
 }
 
 /// The first line, or the first entry of git's `-z` output, where two texts differ, each side cut short.
+#[cfg(unix)]
 fn first_difference(before: &str, after: &str) -> String {
     let (mut left, mut right) = (before.split(['\0', '\n']), after.split(['\0', '\n']));
     loop {
@@ -826,12 +869,14 @@ fn what_differs(before: &Snap<'_>, after: &Snap<'_>) -> String {
 /// before its longest test, and one test of fifteen states was the longest of the gate by minutes (`pack_gate_long_tests`). Every piece goes through the same
 /// list of states in the same order and takes the ones that come to its turn, `parts` of them dealt out one after the other; only the states of a piece are
 /// made. All the pieces of a test together ask exactly what the one test asked.
+#[cfg(unix)]
 struct Pieces {
     part: usize,
     parts: usize,
     next: Cell<usize>,
 }
 
+#[cfg(unix)]
 impl Pieces {
     fn new(part: usize, parts: usize) -> Pieces {
         assert!(part < parts, "piece {part} of {parts} pieces");
@@ -847,8 +892,10 @@ impl Pieces {
 }
 
 /// A state of a test that is dealt into pieces: its name, and how it is made, which only the piece that takes it does.
+#[cfg(unix)]
 type Make<'a> = Box<dyn Fn() -> Built + 'a>;
 
+#[cfg(unix)]
 fn state<'a>(name: &'static str, make: impl Fn() -> Built + 'a) -> (&'static str, Make<'a>) {
     (name, Box::new(make))
 }
@@ -895,6 +942,7 @@ fn plain_dirty(lab: &Lab, base: &Path) -> Built {
     Built::plain(world)
 }
 
+#[cfg(unix)]
 fn unborn(lab: &Lab) -> Built {
     let world = lab.folder();
     let repo = lab.init(&world, "repo");
@@ -961,6 +1009,7 @@ pieces!(
 // ---- the states of a stopped operation ---------------------------------------------------------------------------------------------
 
 /// A branch `side`, made from the second commit, that changed `dir/c.txt` to something else than `main` did: it clashes with `main` there.
+#[cfg(unix)]
 fn with_side(lab: &Lab, repo: &Path) {
     lab.git(repo, &["checkout", "-q", "-b", "side", "other"]);
     lab.write(repo, "dir/c.txt", "cS\n");
@@ -1161,6 +1210,7 @@ fn orphan_deleted(lab: &Lab, base: &Path) -> Built {
     Built::new(world, "linked", "linked")
 }
 
+#[cfg(unix)]
 fn bare(lab: &Lab, base: &Path) -> Built {
     let (world, _) = plain_world(lab, base);
     Built::new(world, "origin", "origin")
@@ -1417,6 +1467,7 @@ pieces!(
 // ---- the names of files ---------------------------------------------------------------------------------------------------------
 
 /// Names that a shell, a pathspec, a table or the header of a diff may take for something else, and that a disk of a Mac holds.
+#[cfg(unix)]
 fn odd_names() -> Vec<String> {
     vec![
         "with space.txt".to_string(),
@@ -1444,6 +1495,7 @@ fn odd_names() -> Vec<String> {
 }
 
 /// A project with a committed file of each odd name, each changed after the commit, and a new file of each name as well (put under `u-`).
+#[cfg(unix)]
 fn named_files(lab: &Lab, base: &Path) -> Built {
     let (world, repo) = plain_world(lab, base);
     let names = odd_names();
@@ -1460,32 +1512,39 @@ fn named_files(lab: &Lab, base: &Path) -> Built {
     Built::plain(world)
 }
 
+#[cfg(unix)]
 type Shown = BTreeMap<String, (Option<Kind>, Option<Kind>, bool)>;
 
 /// What the window is told of the files of a folder: for each path how the index and the folder differ, and whether git knows it.
+#[cfg(unix)]
 fn shown(root: &Path) -> Result<Shown, String> {
     let found = status(root).map_err(|error| error.to_string())?;
     Ok(found.files.into_iter().map(|file| (file.path, (file.index, file.worktree, file.untracked))).collect())
 }
 
+#[cfg(unix)]
 fn is_of(path: &str, name: &str) -> bool {
     path == name || (name.ends_with('/') && path.starts_with(name))
 }
 
+#[cfg(unix)]
 fn others(all: &Shown, name: &str) -> Shown {
     all.iter().filter(|(path, _)| !is_of(path, name)).map(|(path, value)| (path.clone(), *value)).collect()
 }
 
 /// What a call with a file's own name is held to: its answer, what the window was told of the folder before and after it, and the file's name.
+#[cfg(unix)]
 type Expectation<'a> = dyn Fn(Result<(), Error>, &Shown, &Shown, &str) -> Result<(), String> + 'a;
 
 /// A call with a file's own name, on a copy: what it answers and what the window is told of the folder after it, against what it was told before.
+#[cfg(unix)]
 struct OneName<'a> {
     lab: &'a Lab<'a>,
     built: &'a Built,
     file: &'a File,
 }
 
+#[cfg(unix)]
 impl OneName<'_> {
     fn cell(&self, matrix: &mut Matrix, label: &str, setup: &dyn Fn(&Path), act: &dyn Fn(&Path) -> Result<(), Error>, expect: &Expectation<'_>) {
         let copy = self.lab.copy_world(&self.built.world);
@@ -1506,20 +1565,24 @@ impl OneName<'_> {
     }
 }
 
+#[cfg(unix)]
 fn staged_whole(entries: &Shown, name: &str) -> bool {
     let mine: Vec<_> = entries.iter().filter(|(path, _)| is_of(path, name)).collect();
     !mine.is_empty() && mine.iter().all(|(_, (index, worktree, untracked))| index.is_some() && worktree.is_none() && !untracked)
 }
 
+#[cfg(unix)]
 fn not_staged(entries: &Shown, name: &str) -> bool {
     entries.iter().filter(|(path, _)| is_of(path, name)).all(|(_, (index, _, _))| index.is_none())
 }
 
+#[cfg(unix)]
 fn gone(entries: &Shown, name: &str) -> bool {
     !entries.keys().any(|path| is_of(path, name))
 }
 
 /// What each call does for a file by the name that `status` gave it: the file it was asked about and no other.
+#[cfg(unix)]
 fn names_one_by_one(lab: &Lab, built: &Built, matrix: &mut Matrix, pieces: &Pieces) {
     let top = built.world.join(&built.top);
     let files = status(&top).unwrap().files;
@@ -1644,6 +1707,7 @@ fn names_one_by_one(lab: &Lab, built: &Built, matrix: &mut Matrix, pieces: &Piec
     }
 }
 
+#[cfg(unix)]
 fn the_names(part: usize, parts: usize) {
     let Some(place) = Place::new(&format!("unhappy-names-{part}")) else { return };
     let lab = Lab::new(&place);
@@ -1780,6 +1844,7 @@ fn many_new_files_in_one_folder_are_looked_at_and_staged_within_their_bounds() {
 // ---- the bytes of a file ------------------------------------------------------------------------------------------------------------
 
 /// Twelve lines that end as `ends` say (`true` is a carriage return and a line feed): the file as a person on another system leaves it.
+#[cfg(unix)]
 fn lines_ending(ends: &[bool], change: &[usize]) -> Vec<u8> {
     let mut out = Vec::new();
     for (index, crlf) in ends.iter().enumerate() {
@@ -1868,6 +1933,7 @@ fn a_file_whose_only_change_is_its_mode_is_shown_staged_and_taken_back() {
 /// through every call, and what it answers is told against what it answers with the plainest config (`CONFIG_ALIKE`: the calls whose answer is
 /// the same are all of them, but where the config is the person's own mark of what they want: an identity that is not there, a signing that
 /// cannot be done).
+#[cfg(unix)]
 const CONFIGS: &[(&str, &str)] = &[
     ("gpgsign_with_no_program", "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent/gpg\n"),
     ("gpgsign_ssh_with_no_key", "[commit]\n\tgpgsign = true\n[gpg]\n\tformat = ssh\n"),
@@ -1903,6 +1969,7 @@ const CONFIGS: &[(&str, &str)] = &[
 ];
 
 /// The configs whose mark is that some call ends in a way that the plainest config does not (the call that is named, and why).
+#[cfg(unix)]
 const CONFIG_DIFFERS: &[(&str, &[&str])] = &[
     // No name, and a config that will not guess one: nothing can be committed, and nobody is the author.
     ("use_config_only_and_no_name", &["author", "commit", "commit_amend", "commit_paths"]),
@@ -1917,6 +1984,7 @@ const CONFIG_DIFFERS: &[(&str, &[&str])] = &[
 ];
 
 /// The global git config of the test: the person's, with something more in it.
+#[cfg(unix)]
 fn use_config(lab: &Lab, who: bool, more: &str) {
     lab.place.identify(who);
     let path = lab.place.dir.join("home/gitconfig");
@@ -1925,6 +1993,7 @@ fn use_config(lab: &Lab, who: bool, more: &str) {
 }
 
 /// Compares what each call said with what it said with the plainest config: where they differ, and the config does not say it should, the cell failed.
+#[cfg(unix)]
 fn compare_with_plain(lab: &Lab, config: &str, found: &BTreeMap<&'static str, Said>, plain: &BTreeMap<&'static str, Said>) {
     let allowed = CONFIG_DIFFERS.iter().find(|(name, _)| *name == config).map(|(_, calls)| *calls).unwrap_or(&[]);
     for (call, said) in found {
@@ -1978,6 +2047,7 @@ pieces!(
 // ---- the hooks of a person's ----------------------------------------------------------------------------------------------------
 
 /// The hooks that a person may have for every project, by what each does to the call that runs it.
+#[cfg(unix)]
 const HOOKS: &[(&str, &str, &str)] = &[
     ("pre_commit_fails", "pre-commit", "echo 'lint: 3 problems' >&2\nexit 1"),
     ("pre_commit_says_5_mb_and_fails", "pre-commit", "head -c 5242880 /dev/zero | tr '\\0' 'x' >&2\nexit 1"),
@@ -2093,6 +2163,7 @@ pieces!(
 // Each test below is the one cell of the census, made small, that a mend of `gitops.rs` turns from red to green. They fail on the code as it was.
 
 /// The first line of each file's part of a diff, which is where a window or an agent reads the name of the file from.
+#[cfg(unix)]
 fn headers_of(text: &str) -> Vec<String> {
     text.lines().filter(|line| line.starts_with("diff --git ")).map(str::to_string).collect()
 }
@@ -2240,6 +2311,7 @@ fn a_file_whose_name_begins_with_a_dash_can_be_discarded_and_have_its_hunks_move
 }
 
 /// A world where `repo` is one commit BEHIND `origin/main`, which is a pull that only moves forward.
+#[cfg(unix)]
 fn behind(lab: &Lab, base: &Path) -> Built {
     let (world, repo) = plain_world(lab, base);
     lab.git(&repo, &["reset", "-q", "--hard", "origin/main"]);
@@ -2440,6 +2512,7 @@ fn every_state<'a>(lab: &'a Lab<'a>, plain: &'a Path) -> Vec<(&'static str, Make
     ]
 }
 
+#[cfg(unix)]
 impl<'l> Snap<'l> {
     /// The same, with the refs that these name left out: the branch that a task has, or the ref of a checkpoint, which the call is meant to add.
     #[cfg(unix)]
@@ -2477,6 +2550,7 @@ fn unchanged_but(before: &Snap<'_>, after: &Snap<'_>, refs: &[&str]) -> Result<(
 }
 
 /// Ends a row of a matrix without stopping the test: the failure is the lab's, which says it after every state was asked.
+#[cfg(unix)]
 fn end_row(lab: &Lab, matrix: Matrix) {
     if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| matrix.end())) {
         let words = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|words| words.to_string())).unwrap_or_default();
@@ -2641,6 +2715,7 @@ pieces!(
 );
 
 /// What an agent does in a turn: it changes a file, makes some in a folder of its own, and takes one away.
+#[cfg(unix)]
 fn agent_works(top: &Path) {
     let _ = fs::write(top.join("a.txt"), "the agent was here\n");
     let _ = fs::create_dir_all(top.join("made-by-agent/deep"));
@@ -2658,6 +2733,7 @@ fn temp_indexes(lab: &Lab, top: &Path) -> Vec<String> {
 }
 
 /// The states that git itself cannot make a work tree of: a checkpoint is refused there, in words.
+#[cfg(unix)]
 const CANNOT_ENTER: [&str; 6] = ["bare", "inside_git", "orphan_moved", "orphan_deleted", "core_worktree_missing", "dubious_ownership"];
 
 /// What a checkpoint is asked in one state, in a copy of it: the start of a turn, the end of it after an agent has worked, and the undo of it. A refusal is
@@ -2820,6 +2896,7 @@ pieces!(
 
 /// The hooks that run when a Worktree is made or a checkpoint is kept (git runs `post-checkout` for `worktree add`, and `reference-transaction` for each
 /// ref that is made), by what each does.
+#[cfg(unix)]
 const TASK_HOOKS: &[(&str, &str, &str)] = &[
     ("post_checkout_fails", "post-checkout", "echo 'npm install failed' >&2\nexit 1"),
     ("post_checkout_says_5_mb", "post-checkout", "head -c 5242880 /dev/zero | tr '\\0' 'x' >&2\nexit 0"),
@@ -2862,6 +2939,7 @@ pieces!(
 // ---- a hook that never ends -----------------------------------------------------------------------------------------------------------
 
 /// What tells the first run of a hook that this run only pays the system's first look at the program and the hook ends at once (`hangs`).
+#[cfg(unix)]
 const HOOK_FIRST_LOOK: &str = "CURSIO_HOOK_FIRST_LOOK";
 
 /// A hook that starts a sleeper, tells its number, and waits for it: what a hook that hangs is. The number is what a test asks the system about.
@@ -2882,6 +2960,7 @@ fn hangs(place: &Place, name: &str, pidfile: &Path) {
 /// What a call that a hook hangs in is given before it is ended: git has to start, read the repository and run the hook inside that time, which is a
 /// blink on a quiet Mac and seconds on the runner (nice 10, a load of ten to thirty), so it is stretched by the slack. What the tests pin is that the
 /// call is ended for ITS time and takes the hook's sleeper with it, not that the time is three seconds.
+#[cfg(unix)]
 fn hang_time() -> Duration {
     slack_for(Duration::from_secs(3))
 }
@@ -2970,11 +3049,14 @@ fn a_git_of_a_checkpoint_that_is_ended_for_its_time_takes_the_hook_that_it_start
 // ---- a shell that keeps another repository in its variables -----------------------------------------------------------------------------
 
 /// What tells this test binary, started again by the test that follows, which project it works in: where it is set, the test is the child.
+#[cfg(unix)]
 const IN_A_SHELL: &str = "CURSIO_UNHAPPY_REPOS_IN_A_SHELL";
+#[cfg(unix)]
 const SHELL_TEST: &str = "gitops::unhappy_repos_tests::a_shell_that_keeps_another_repository_in_its_variables_is_not_obeyed_by_a_task_or_a_checkpoint";
 
 /// The child: its own variables name ANOTHER repository (the dotfiles that a shell keeps in `GIT_DIR`, or a repository whose hook started Cursio), and
 /// `git -C project` does not override them. What the Changes panel, a task and a checkpoint do is the project's.
+#[cfg(unix)]
 fn in_a_shell_of_another_repository(project: &Path) {
     for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
         assert!(std::env::var_os(variable).is_some(), "{variable} was given to this process");
@@ -3055,9 +3137,11 @@ fn a_shell_that_keeps_another_repository_in_its_variables_is_not_obeyed_by_a_tas
 
 // ---- a person's own environment: their git config and their language, asked of a task and of a checkpoint -----------------------------------
 
+#[cfg(unix)]
 const IN_A_CONFIG: &str = "CURSIO_UNHAPPY_REPOS_IN_A_CONFIG";
 
 /// A git of the test's own, in a folder: it reads nothing of the person who runs the tests, whatever the environment of this process says.
+#[cfg(unix)]
 fn plain_git(dir: &Path, args: &[&str]) -> String {
     let mut command = Command::new(crate::disk::git().expect("git is here"));
     command.args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]).args(args).current_dir(dir).stdin(Stdio::null());
@@ -3136,12 +3220,14 @@ fn the_task_side_into(project: &Path, tasks: &Path, said: &mut Vec<String>) -> R
 }
 
 /// The child's own folder for each run, and the files of the person that it reads: where a run is made, the global config that it reads and the identity that goes in it.
+#[cfg(unix)]
 struct Own {
     global: PathBuf,
     identity: &'static str,
     scratch: PathBuf,
 }
 
+#[cfg(unix)]
 impl Own {
     fn of(world: &Path) -> Own {
         let home = PathBuf::from(std::env::var_os("HOME").expect("the parent gave this process a home"));
@@ -3296,7 +3382,9 @@ fn what_a_person_has_in_their_language_does_not_change_what_a_task_or_a_checkpoi
 
 // ---- a folder that git says is of another owner ------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 const OF_ANOTHER: &str = "CURSIO_UNHAPPY_REPOS_OF_ANOTHER_OWNER";
+#[cfg(unix)]
 const OWNER_TEST: &str = "gitops::unhappy_repos_tests::a_folder_that_git_says_is_of_another_owner_is_met_in_words_by_every_call";
 
 /// The child: the project is made, and then git is told (as git's own tests tell it, `GIT_TEST_ASSUME_DIFFERENT_OWNER`) that its folder is of another person: it

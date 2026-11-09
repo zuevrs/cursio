@@ -15,6 +15,7 @@ use crate::sessions::Product;
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use std::sync::Arc;
 
 /// A time to give the store: it keeps names, and no test here reads it back.
@@ -29,7 +30,11 @@ const PROGRAM: &str = "/opt/fake/fake_claude_acp";
 
 /// Two accounts of Claude in a folder of the test's own, `alpha` in use and `work` made.
 struct Profiles {
+    // The folder goes when this does; the tests that are for a Unix say where it is.
+    #[cfg(unix)]
     scratch: Scratch,
+    #[cfg(not(unix))]
+    _scratch: Scratch,
     base: PathBuf,
 }
 
@@ -39,7 +44,7 @@ impl Profiles {
         let base = scratch.create().join("accounts");
         accounts::add_in(&base, Product::Claude, "alpha", NOW).unwrap();
         accounts::add_in(&base, Product::Claude, "work", NOW).unwrap();
-        Profiles { scratch, base }
+        Profiles { #[cfg(unix)] scratch, #[cfg(not(unix))] _scratch: scratch, base }
     }
 
     /// The folder of an account, which is what the agent is given in its environment.
@@ -472,6 +477,7 @@ done
 
 /// The engine and a real program on the other side of it, as `cli::run` has them: what the engine says goes to the program, what the program says
 /// goes to the engine, and `Out::Restart` runs the program again with `cli::restart_agent`.
+#[cfg(unix)]
 struct Live {
     engine: Engine,
     agent: Option<cli::Agent>,
@@ -488,6 +494,7 @@ struct Live {
     restarts: Vec<Duration>,
 }
 
+#[cfg(unix)]
 impl Live {
     /// The program that runs (the harness never lets one go: that is `cli::run`'s, when a Thread sleeps).
     fn agent(&self) -> &cli::Agent {

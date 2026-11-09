@@ -2,6 +2,7 @@
 //! on a Mac Computer it is the link `~/.cursio/bin/current` that was run, while the other side is the file that a link points to
 //! (`cursio-<build>`), so the two were never equal there. The links of these tests are made in a folder of their own.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::os_fs::symlink;
@@ -17,6 +18,7 @@ fn folder_with_a_program(name: &str) -> (PathBuf, PathBuf) {
     (dir, program)
 }
 
+#[cfg(unix)]
 fn text(path: &Path) -> &str {
     path.to_str().expect("a path of text")
 }

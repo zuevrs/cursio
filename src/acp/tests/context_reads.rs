@@ -8,6 +8,7 @@
 //! is the once offer wherever it stands). No real agent runs here, and none of these tests touches a folder that another test shares: the folder is
 //! the one that `chat::context_dir()` names for this process, and each file has a name of its own.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::acp::engine::use_folder;
@@ -17,12 +18,15 @@ use crate::testkit::scratch::Scratch;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The text of a paste, which is what a file of the folder holds.
+#[cfg(unix)]
 const PASTED: &str = "line 1\nline 2\nline 3\n";
 
 /// The three offers of the adapter, in its order.
+#[cfg(unix)]
 const OFFERS: [(&str, &str, &str); 3] = [("allow_always", "Always Allow", "allow_always"), ("allow", "Allow", "allow_once"), ("reject", "Reject", "reject_once")];
 
 /// The folder of Cursio's own files for a message, made as `keep_file` makes it: the user's alone.
@@ -34,6 +38,7 @@ fn folder() -> PathBuf {
 }
 
 /// A name that no other test of this process takes.
+#[cfg(unix)]
 fn unique(stem: &str, extension: &str) -> String {
     static MADE: AtomicU32 = AtomicU32::new(0);
     format!("{stem}-{:08x}{:04x}.{extension}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed))
@@ -47,17 +52,20 @@ fn kept_paste() -> PathBuf {
     path
 }
 
+#[cfg(unix)]
 fn shown(path: &Path) -> String {
     path.to_str().expect("a path of text").to_string()
 }
 
 /// The call as the adapter tells it before it asks: a `read` with its input and its places.
+#[cfg(unix)]
 fn announced(path: &str) -> Value {
     json!({"sessionUpdate": "tool_call", "toolCallId": "r1", "title": format!("Read {path}"), "kind": "read", "status": "pending",
         "rawInput": {"file_path": path}, "locations": [{"path": path, "line": 0}]})
 }
 
 /// The request of the adapter for the call: the call again, with the same input, and the offers.
+#[cfg(unix)]
 fn request(call: Value, options: &[(&str, &str, &str)]) -> Value {
     json!({"jsonrpc": "2.0", "id": 60, "method": "session/request_permission", "params": {
         "sessionId": "s1",
@@ -67,17 +75,20 @@ fn request(call: Value, options: &[(&str, &str, &str)]) -> Value {
 }
 
 /// The `toolCall` of a read of `path`, as the request carries it.
+#[cfg(unix)]
 fn reading(path: &str) -> Value {
     json!({"toolCallId": "r1", "title": format!("Read {path}"), "kind": "read", "status": "pending", "rawInput": {"file_path": path}, "locations": [{"path": path, "line": 0}]})
 }
 
 /// A Thread in which the agent has said its call and asked leave for it.
+#[cfg(unix)]
 struct Asked {
     talk: Talk,
     log: chat::ChatLog,
     told: Vec<chat::Event>,
 }
 
+#[cfg(unix)]
 impl Asked {
     /// The offer that the agent was answered with, by its id: none where the person was asked instead.
     fn answer(&self) -> Option<String> {
@@ -102,6 +113,7 @@ impl Asked {
     }
 }
 
+#[cfg(unix)]
 fn asks_with(announced_call: Option<Value>, call: Value, options: &[(&str, &str, &str)]) -> Asked {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
     talk.up();
@@ -117,6 +129,7 @@ fn asks_with(announced_call: Option<Value>, call: Value, options: &[(&str, &str,
     Asked { talk, log, told }
 }
 
+#[cfg(unix)]
 fn asks(path: &str) -> Asked {
     asks_with(Some(announced(path)), reading(path), &OFFERS)
 }
@@ -176,6 +189,7 @@ fn a_read_with_a_line_range_of_the_one_file_is_still_one_file() {
 
 // ---- what is not
 
+#[cfg(unix)]
 fn assert_a_card(asked: &Asked, why: &str) {
     assert!(asked.card(), "{why}: the person is asked: {:?}", asked.told);
     assert_eq!(asked.answer(), None, "{why}: the agent has no answer yet");

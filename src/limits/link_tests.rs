@@ -2,12 +2,15 @@
 //! that the person had), when the person keeps their dotfiles in a repository and the file is a link into it: it is a link after
 //! the file is written again, and the file that it points at has what was written.
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::atomic_file::kit;
 
+#[cfg(unix)]
 const NOW: i64 = 1_800_000_000;
 
+#[cfg(unix)]
 fn told(used: f32) -> Limits {
     Limits { five_hour: Some(Window { used, resets_at: NOW + 3_600 }), week: None, seen_at: NOW, plan: None }
 }

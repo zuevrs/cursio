@@ -7,6 +7,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 use super::states::*;
@@ -17,6 +18,7 @@ use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Ext {
     NoFolder,
     NoFile,
@@ -39,6 +41,7 @@ enum Ext {
     IsAFolder,
 }
 
+#[cfg(unix)]
 const EXTS: [Ext; 17] = [
     Ext::NoFolder,
     Ext::NoFile,
@@ -59,6 +62,7 @@ const EXTS: [Ext; 17] = [
     Ext::IsAFolder,
 ];
 
+#[cfg(unix)]
 impl Ext {
     fn name(self) -> &'static str {
         match self {
@@ -84,8 +88,10 @@ impl Ext {
 }
 
 const OLDER: &str = "// cursio-extension: 0\nexport default function () {}\n";
+#[cfg(unix)]
 const SOMEBODY_ELSES: &str = "export default function () { /* mine */ }\n";
 
+#[cfg(unix)]
 struct Placed {
     folder: PathBuf,
     path: PathBuf,
@@ -249,6 +255,7 @@ fn exercise(which: Which, state: Ext) -> (Broken, String) {
     (broken, outcome)
 }
 
+#[cfg(unix)]
 fn leftovers_in(path: &std::path::Path) -> Vec<String> {
     let mut names = Vec::new();
     for dir in [path.parent()].into_iter().flatten() {

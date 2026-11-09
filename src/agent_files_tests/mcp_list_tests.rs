@@ -7,13 +7,17 @@
 use std::os::unix::fs::PermissionsExt as _;
 #[cfg(unix)]
 use crate::os_fs::symlink;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
 use serde_json::{Map, Value, json};
 
+#[cfg(unix)]
 use super::states::*;
 #[cfg(unix)]
 use crate::install::Wrote;
+#[cfg(unix)]
 use crate::mcp_setup::Agent;
 #[cfg(unix)]
 use crate::mcp_setup::{Listed, listed_in, write_entry};
@@ -22,10 +26,13 @@ use crate::testkit::matrix::Matrix;
 #[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
+#[cfg(unix)]
 const EXE: &str = "/opt/cursio/cursio";
+#[cfg(unix)]
 const OLDER_EXE: &str = "/Applications/Old Cursio.app/Contents/MacOS/cursio";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(unix)]
 enum Doc {
     NoFolder,
     NoFile,
@@ -53,6 +60,7 @@ enum Doc {
     IsAFolder,
 }
 
+#[cfg(unix)]
 const DOCS: [Doc; 24] = [
     Doc::NoFolder,
     Doc::NoFile,
@@ -80,6 +88,7 @@ const DOCS: [Doc; 24] = [
     Doc::IsAFolder,
 ];
 
+#[cfg(unix)]
 impl Doc {
     fn name(self) -> &'static str {
         match self {
@@ -125,6 +134,7 @@ impl Doc {
 }
 
 /// Where the agent keeps its list, in a home that is the test's own.
+#[cfg(unix)]
 fn folder_of(agent: Agent, home: &Path) -> PathBuf {
     match agent {
         Agent::Cursor => home.join(".cursor"),
@@ -134,12 +144,14 @@ fn folder_of(agent: Agent, home: &Path) -> PathBuf {
     }
 }
 
+#[cfg(unix)]
 fn entry_of(agent: Agent, exe: &str) -> Value {
     agent.entry(Path::new(exe), &[]).expect("an agent without a command has an entry to write")
 }
 
 /// The person's own file: keys in an order that is not alphabetical, a secret, text that is not ASCII, a server of their own, and the list
 /// of servers in the middle of it. `ours` is Cursio's entry on the list, when the state has it.
+#[cfg(unix)]
 fn person(agent: Agent, ours: Option<Value>) -> Value {
     let mut map = Map::new();
     map.insert("zeta".into(), json!(1));
@@ -156,6 +168,7 @@ fn person(agent: Agent, ours: Option<Value>) -> Value {
     Value::Object(map)
 }
 
+#[cfg(unix)]
 struct Made {
     path: PathBuf,
     real: PathBuf,
@@ -165,6 +178,7 @@ struct Made {
     wanted: Option<Value>,
 }
 
+#[cfg(unix)]
 fn indented(value: &Value, indent: &[u8]) -> String {
     use serde::Serialize as _;
     let mut out = Vec::new();
@@ -282,6 +296,7 @@ fn make(agent: Agent, state: Doc, home: &Path) -> Made {
     Made { path, real, link, before, wanted }
 }
 
+#[cfg(unix)]
 fn leftovers_beside(made: &Made) -> Vec<String> {
     let mut found = Vec::new();
     for dir in [made.path.parent(), made.real.parent()].into_iter().flatten() {
@@ -296,6 +311,7 @@ fn leftovers_beside(made: &Made) -> Vec<String> {
 }
 
 /// The servers of a value (a missing list is no servers).
+#[cfg(unix)]
 fn servers_of(agent: Agent, value: &Value) -> Map<String, Value> {
     value.get(agent.spec().mcp_top_key()).and_then(Value::as_object).cloned().unwrap_or_default()
 }

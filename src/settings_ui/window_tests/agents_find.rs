@@ -3,17 +3,30 @@
 //! test's own that says what a made-up file says (or fails as no network does) and counts how many times it was run: nothing reaches the network,
 //! and the one thing that must not happen, a read that nobody asked for, is counted.
 
-use super::agent_list::{entries_named, found, home_of, scrolled_to, the_list};
+#[cfg(unix)]
+use super::agent_list::{entries_named, home_of, scrolled_to, the_list};
+#[cfg(unix)]
+use super::agent_list::found;
+#[cfg(unix)]
 use super::welcome_settings::narrow;
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::acp_registry::Source;
+#[cfg(unix)]
 use crate::catalogue::State;
+#[cfg(unix)]
 use crate::testkit::{scratch, stage};
+#[cfg(unix)]
 use serde_json::json;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 /// A made-up registry: an npx agent and a uvx one, a program that the person brings, a row that says the card of Claude Code's own (a newer
 /// version of the same package), and one that has no way to be started.
+#[cfg(unix)]
 fn registry_text() -> String {
     let every_platform = |cmd: &str| {
         json!({
@@ -63,11 +76,13 @@ fn online(dir: &Path, reaches: bool) {
 }
 
 /// How many times the `curl` was run.
+#[cfg(unix)]
 fn calls(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map(|text| text.lines().count()).unwrap_or(0)
 }
 
 /// The Agents page with the list of Claude Code and Codex in it, and a card that reads this folder's file.
+#[cfg(unix)]
 fn the_page(cx: &mut TestAppContext, dir: &Path) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let agents = entries_named(&["Claude Code", "Codex"]).into_iter().map(|entry| (entry, State::Ready)).collect();
     let (guard, handle, view) = the_list(cx, &Config::default(), agents, &home_of("find"));
@@ -84,18 +99,21 @@ fn the_page(cx: &mut TestAppContext, dir: &Path) -> (WindowGuard, AnyWindowHandl
 }
 
 /// The row that opens the card is pressed, and what it started is done.
+#[cfg(unix)]
 fn open_the_card(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
     click(cx, handle, "agents-find-open");
     cx.run_until_parked();
     drawn(cx, handle)
 }
 
+#[cfg(unix)]
 fn type_find(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, text: &str) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_catalogue("find", text, window, cx))).expect("the window is open");
     drawn(cx, handle);
 }
 
 /// A button of the card pressed where a script finds it: the page is taken down to it first, as a person scrolls, and then it is pressed.
+#[cfg(unix)]
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &'static str) {
     scrolled_to(cx, handle, view, name);
     click(cx, handle, name);
