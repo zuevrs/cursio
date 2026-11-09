@@ -540,6 +540,9 @@ mod glass_surfaces_window_tests;
 // The tint of the Glass, and the Glass through a change of the look (`build119` t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod glass_tint_tests;
+// The Glass sidebar is the window's ground: the rim round the cards is the list's colour, and Classic is clear there (`fix308`).
+#[cfg(all(test, feature = "offscreen"))]
+mod glass_ground_window_tests;
 
 // The list of the vertical tabs that hides until the pointer is at the left edge (`tabs_hide`, `build124`).
 #[cfg(all(test, feature = "offscreen"))]
@@ -2229,6 +2232,10 @@ impl Render for Workspace {
         let mut root = div()
             .size_full()
             .relative()
+            // On the Glass the window has ONE ground, the sidebar's own fill, under the bar, the list, the rim round the cards and the gaps between them: the list paints
+            // nothing of its own (`side_column`), it IS the ground as it is in Classic, so the rim is the list's colour and the one line between them is the card's own.
+            // A card lies on it, so over the glass a dark card is about 96 per cent solid where it was 84, a light one about 89 where it was 72.
+            .when(self.theme.glass, |root| root.bg(self.theme.glass_fills.side))
             .key_context("Workspace")
             // A pane that is carried: the zone of the pane that the pointer is over says the box that shows where it would land.
             .on_drag_move::<DraggedPane>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedPane>, _, cx| {

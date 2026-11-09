@@ -1985,25 +1985,12 @@ impl Workspace {
                 .h_full()
                 .flex()
                 .flex_col()
-                // On the Glass the sidebar is a panel of its own (the quietest of the window): the sidebar's tone with the alpha the glass gives it,
-                // and a hairline down its side towards the panes (the right at the left, the left at the right), light on a dark look and dark on a light
-                // one (`design::panel_edge`). Classic has neither.
-                .when(theme.glass, |this| this.bg(theme.glass_fills.side))
+                // The list paints no fill and no line of its own, on the Glass as in Classic: it is the window's ground. On the Glass that ground is the
+                // sidebar's fill, laid once under the whole window (`Workspace::render`), so the rim round the cards and the gaps between them are the
+                // list's colour and there is no band of the raw glass, nor a second hairline, between the list and the first card.
                 .child(top)
                 .child(scrolling)
                 .child(foot)
-                .when(theme.glass, |this| {
-                    this.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .when(at_right, |this| this.left_0())
-                            .when(!at_right, |this| this.right_0())
-                            .w(px(design::EDGE_WIDTH))
-                            .bg(design::panel_edge(&theme, gpui_kit::Hsla { a: 1.0, ..theme.glass_fills.side })),
-                    )
-                })
                 .child(edge),
             || "sidebar".to_string(),
         )
