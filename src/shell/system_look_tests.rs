@@ -44,6 +44,12 @@ fn the_system_turned(cx: &mut TestAppContext, o: &Opened) {
     o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.system_look_changed(window, cx))).expect("the window is open");
 }
 
+/// The system is on the side `system`, as the window of Windows says it when the system turns (`follow_the_system_look`): the platform of a test
+/// is light whatever it is told, so a test that wants the dark side gives it.
+fn the_system_is(cx: &mut TestAppContext, o: &Opened, system: Appearance) {
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.system_look_is(system, window, cx))).expect("the window is open");
+}
+
 fn the_file_says(cx: &mut TestAppContext, o: &Opened, config: Config) {
     o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.apply_config(config, window, cx))).expect("the window is open");
 }
@@ -56,6 +62,50 @@ fn a_window_in_auto_with_a_pair_puts_on_the_side_the_system_is_on_when_the_shell
     assert_eq!(worn(cx, &o), "solarized-light", "the system of a test is light");
     the_system_turned(cx, &o);
     assert_eq!(worn(cx, &o), "solarized-light", "told again, it stays");
+}
+
+// `build207` c2: a window of Windows is told the side by the system while it runs, and the system turns both ways; the test platform is light, so the dark
+// side was never said to a window before. The reader of what the platform says is a function of its word, and both words are said to it here.
+#[test]
+fn what_the_platform_says_of_its_look_is_read_dark_for_both_dark_words_and_light_for_every_other() {
+    use gpui_kit::WindowAppearance as Said;
+    for (said, side) in [(Said::Light, Appearance::Light), (Said::VibrantLight, Appearance::Light), (Said::Dark, Appearance::Dark), (Said::VibrantDark, Appearance::Dark)] {
+        assert_eq!(crate::workspace::theme_pair::appearance_of(said), side, "{said:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_window_in_auto_with_a_pair_goes_to_dark_and_back_to_light_as_the_system_is_said_to_be_on_each_side(cx: &mut TestAppContext) {
+    let o = opened(cx, pair("solarized-light", "nord"));
+    for (system, wears) in [
+        (Appearance::Light, "solarized-light"),
+        (Appearance::Dark, "nord"),
+        (Appearance::Dark, "nord"),
+        (Appearance::Light, "solarized-light"),
+        (Appearance::Dark, "nord"),
+    ] {
+        the_system_is(cx, &o, system);
+        assert_eq!(worn(cx, &o), wears, "the system is {system:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_window_in_auto_with_no_pair_goes_between_cursios_own_two_looks_as_the_system_turns_each_way(cx: &mut TestAppContext) {
+    let o = opened(cx, Config::default());
+    let (light, dark) = (crate::theme::schemes::default_for(Appearance::Light).id, crate::theme::schemes::default_for(Appearance::Dark).id);
+    for (system, wears) in [(Appearance::Light, light), (Appearance::Dark, dark), (Appearance::Light, light), (Appearance::Dark, dark)] {
+        the_system_is(cx, &o, system);
+        assert_eq!(worn(cx, &o), wears, "the system is {system:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_window_with_a_look_of_its_own_does_not_move_when_the_system_turns_dark_and_back(cx: &mut TestAppContext) {
+    let o = opened(cx, Config { theme: ThemeChoice::from_word("gruvbox-dark"), ..pair("solarized-light", "nord") });
+    for system in [Appearance::Light, Appearance::Dark, Appearance::Light] {
+        the_system_is(cx, &o, system);
+        assert_eq!(worn(cx, &o), crate::theme::schemes::default_for(Appearance::Dark).id, "a named theme is fixed: the system is {system:?}");
+    }
 }
 
 // `fix157` t2 mended this pin to the new fact (it was `a_window_with_no_pair_is_left_as_it_is_whatever_the_shell_is_told`: build104 pinned that auto with no

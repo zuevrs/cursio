@@ -1906,7 +1906,10 @@ impl Shell {
             }
             self.refresh_status();
         }
-        #[cfg(not(target_os = "macos"))]
+        // A window of Windows is told by the system when it turns light or dark (`system_look.rs` of the shell).
+        #[cfg(windows)]
+        self.follow_the_system_look(window, cx);
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = (window, cx);
     }
 
