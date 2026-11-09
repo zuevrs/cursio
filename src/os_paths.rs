@@ -304,13 +304,22 @@ pub fn script_dir() -> PathBuf {
 }
 
 /// What follows `folder` in `path`, where both are written as text and `path` is inside it: `src/a.rs` for `/work/app/src/a.rs` in
-/// `/work/app` (or `/work/app/`). None where it is not inside, or is the folder itself. A Windows reads `\` and `/` as one.
+/// `/work/app` (or `/work/app/`). None where it is not inside, or is the folder itself. A Windows reads `\` and `/` as one, and tells a place by
+/// the rule that decides whether two places are one (`os_fs::place_key`): the capital and the small letter of a name are one name, the drive
+/// letter too, and `\\?\` in front of either is no part of the place. A Unix takes the words as they are.
 pub fn inside<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
-    let rest = path.strip_prefix(folder.trim_end_matches(separators()))?;
-    let mut letters = rest.chars();
-    match letters.next() {
-        Some(first) if separators().contains(&first) => Some(letters.as_str()),
-        _ => None,
+    #[cfg(windows)]
+    {
+        crate::os_fs::inside_text(path, folder)
+    }
+    #[cfg(not(windows))]
+    {
+        let rest = path.strip_prefix(folder.trim_end_matches(separators()))?;
+        let mut letters = rest.chars();
+        match letters.next() {
+            Some(first) if separators().contains(&first) => Some(letters.as_str()),
+            _ => None,
+        }
     }
 }
 

@@ -436,6 +436,15 @@ pub fn is_within(path: &Path, root: &Path) -> bool {
 
 /// The spelling of a path that Windows does not tell apart: `\` between the folders, lower case, no `\\?\` in front of a path that was made whole,
 /// and no `\` at its end unless the path is a drive's root.
+///
+/// How close this is to what NTFS does, which is the truth here: NTFS tells two names apart by putting each UTF-16 letter of them through the
+/// `$UpCase` table that its volume was made with (one letter to one letter, the capital of the letter, for the first plane of Unicode only), and
+/// `to_lowercase` gives Unicode's small letter, with a rule of its own for the Greek sigma at the end of a word. They answer the same for the Latin,
+/// Greek and Cyrillic letters that names are made of (`Работа` and `РАБОТА` are one folder on the disk and here). They differ for a few letters that
+/// no folder is named with: the Kelvin, Angstrom and Ohm signs and the capital sharp s (here one name with `k`, `å`, `ω` and `ß`; NTFS folds no
+/// capital down and keeps them apart), the small final sigma `ς` (here apart from `σ`; NTFS makes both a capital `Σ`), and the letters outside the
+/// first plane (Deseret and the like), which NTFS does not fold and `to_lowercase` does. A folder that was made case-sensitive for WSL is the other
+/// exception. The key decides by the words whether two places are one; nothing here asks the disk.
 #[cfg(any(windows, test))]
 fn place_key(path: &str) -> String {
     let path = path.replace('/', "\\");
@@ -453,6 +462,22 @@ fn place_key(path: &str) -> String {
 fn keys_within(path: &str, root: &str) -> bool {
     let root = root.trim_end_matches('\\');
     path.trim_end_matches('\\') == root || path.strip_prefix(root).is_some_and(|rest| rest.starts_with('\\'))
+}
+
+/// What follows `folder` in `path`, where both are text: the part of `path` after the folder and the one separator that ends it (`src\a.rs` for
+/// `C:\Work\App\src\a.rs` in `c:/work/app`), as it was written. None where `path` is not inside the folder, or is the folder itself. The folder is
+/// found by `place_key`, the rule that says whether two places are one, so that this and `same_place` cannot differ: `/` and `\` alike, no
+/// difference of case, the drive letter's too, a `\\?\` in front of either, and any number of separators at the end of the folder. The key of a
+/// path says nothing of where its folder ends in the text (a capital letter may take more bytes than its small one), so it is the text that is
+/// cut, at each separator in turn, and the key of the front is held against the key of the folder: the first front that is equal ends it. A
+/// separator ends a word for `to_lowercase` too, so the key of a front is the front of the key.
+#[cfg(any(windows, test))]
+pub fn inside_text<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let folder = place_key(folder);
+    path.match_indices(['\\', '/'])
+        // With its separator the front of `C:\a` is `C:\`, the root of the drive; without it, `C:`, which is the drive's own current folder.
+        .find(|&(at, _)| place_key(&path[..=at]) == folder || place_key(&path[..at]) == folder)
+        .map(|(at, _)| &path[at + 1..])
 }
 
 /// The real path of a place, as `fs::canonicalize` says it: the links followed, the `.` and `..` gone. Windows says it in the long spelling
@@ -978,6 +1003,55 @@ mod tests {
         assert!(!keys_within(&place_key(r"C:\Users\Me\repo-worktrees\x"), &root), "a name that only begins as the root's is not inside it");
         assert!(keys_within(&place_key(r"C:\Users\Me"), &place_key(r"C:\")));
         assert!(!keys_within(&place_key(r"D:\x"), &place_key(r"C:\")));
+    }
+
+    #[test]
+    fn what_follows_a_folder_in_a_path_is_found_by_the_key_of_the_place_and_told_as_it_was_written() {
+        // The row of the audit (a folder opened as `c:\work\App`, a shell in `C:\Work\app`), with the separators of either kind and the letters of either.
+        assert_eq!(inside_text(r"C:\Work\app\src\a.rs", r"c:\work\App"), Some(r"src\a.rs"));
+        assert_eq!(inside_text("C:/Work/app/src/a.rs", r"C:\work\app"), Some("src/a.rs"));
+        assert_eq!(inside_text(r"c:\work/app\src/a.rs", "C:/WORK\\app\\\\"), Some("src/a.rs"));
+        // The root of a drive keeps its separator; the folder alone is not inside itself, and with a separator after it nothing is.
+        assert_eq!(inside_text(r"c:\a.rs", r"C:\"), Some("a.rs"));
+        assert_eq!(inside_text(r"C:\", r"c:\"), Some(""));
+        assert_eq!(inside_text(r"C:\work\app\", r"c:\WORK\app"), Some(""));
+        assert_eq!(inside_text(r"C:\WORK\app", r"c:\work\app"), None);
+        assert_eq!(inside_text("C:", r"C:\"), None);
+        // A share and a path made whole, in front of either; a name that only begins as the folder's; another drive.
+        assert_eq!(inside_text(r"\\Server\Share\dir\a.rs", r"\\server\share\DIR"), Some("a.rs"));
+        assert_eq!(inside_text(r"\\?\UNC\server\share\dir\a.rs", r"//SERVER/share/dir"), Some("a.rs"));
+        assert_eq!(inside_text(r"\\?\C:\work\app\a.rs", r"c:\work\app"), Some("a.rs"));
+        assert_eq!(inside_text(r"C:\work\app\a.rs", r"\\?\c:\WORK\app\"), Some("a.rs"));
+        assert_eq!(inside_text(r"\\server\share2\a.rs", r"\\server\share"), None);
+        assert_eq!(inside_text(r"C:\WORK\Apple\a.rs", r"c:\work\app"), None);
+        assert_eq!(inside_text(r"D:\work\app\a.rs", r"C:\work\app"), None);
+        // The first folder that fits ends it, and what is left is as it was written.
+        assert_eq!(inside_text(r"C:\work\work\\a.rs", r"c:\WORK"), Some(r"work\\a.rs"));
+        // Russian names: the capital and the small letter are one name, as on the disk.
+        assert_eq!(inside_text(r"C:\Работа\Проект\Файл.txt", r"c:\РАБОТА\проект"), Some("Файл.txt"));
+        assert_eq!(inside_text(r"C:\Работа\Проектор\Файл.txt", r"c:\РАБОТА\проект"), None);
+        // It says what `keys_within` says of the two keys, for the folders that have a name after them.
+        for (path, folder) in [
+            (r"C:\Users\Me\repo\src", r"c:\users\me\REPO"),
+            (r"C:/Users/Me/repo-worktrees/x", r"c:\users\me\REPO"),
+            (r"C:\Users\Me", r"C:\"),
+            (r"D:\x", r"C:\"),
+            (r"\\?\UNC\h\s\a", r"\\H\S"),
+        ] {
+            let (path_key, folder_key) = (place_key(path), place_key(folder));
+            let longer = keys_within(&path_key, &folder_key) && path_key != folder_key;
+            assert_eq!(inside_text(path, folder).is_some(), longer, "{path} in {folder}");
+        }
+    }
+
+    /// Where `place_key` and NTFS part (see the note on `place_key`), said as the key has them, so that a change of the rule shows here.
+    #[test]
+    fn the_few_letters_that_the_key_folds_otherwise_than_ntfs_are_folded_as_the_key_has_them() {
+        // The Kelvin sign is three bytes and the letter `k` one; the text is cut where the folder ends, not where the key does. On NTFS they are two names.
+        assert_eq!(inside_text("C:\\\u{212a}\\\u{212a}\\a.rs", r"c:\k\k"), Some("a.rs"));
+        // The sigma at the end of a name is the small final one in the key, and not the one that is in the middle of a word: on NTFS they are one name.
+        assert_eq!(inside_text(r"C:\ΟΔΟΣ\a.rs", r"c:\οδος"), Some("a.rs"));
+        assert_eq!(inside_text(r"C:\ΟΔΟΣ\a.rs", r"c:\οδοσ"), None);
     }
 
     #[test]
