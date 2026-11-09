@@ -21,8 +21,12 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-/// The name of the command, and of the link.
+/// The name of the command.
 pub const COMMAND: &str = "cursio";
+
+/// The file that the link is: `cursio` where a shell finds a program by its name, and `cursio.exe` on Windows, where it is found only by the
+/// extension that makes a file a program (`PATHEXT`).
+pub const LINK_FILE: &str = if cfg!(windows) { "cursio.exe" } else { COMMAND };
 
 /// How long the shell is given to say what its PATH is: a login shell reads every startup file of the person, and some are slow. A shell
 /// that takes longer is left alone and the answer is that it is not known.
@@ -32,13 +36,37 @@ const MARK: &str = "cursio-path:";
 
 // ---- where the link may go --------------------------------------------------------------------------------------------------------
 
-/// The folders a link may go into, in the order they are tried: the ones that need no rights first.
-pub fn places(home: &Path) -> [PathBuf; 4] {
-    [home.join(".local").join("bin"), home.join("bin"), PathBuf::from("/usr/local/bin"), PathBuf::from("/opt/homebrew/bin")]
+/// The folders a link may go into, in the order they are tried: the ones that need no rights first. A Mac has four; Windows has the two of the
+/// person's own (`~\.local\bin` is where the installers of the agents put `claude.exe`), the others are for a Unix and no place there.
+pub fn places(home: &Path) -> Vec<PathBuf> {
+    #[cfg(unix)]
+    {
+        vec![home.join(".local").join("bin"), home.join("bin"), PathBuf::from("/usr/local/bin"), PathBuf::from("/opt/homebrew/bin")]
+    }
+    #[cfg(windows)]
+    {
+        vec![home.join(".local").join("bin"), home.join("bin")]
+    }
 }
 
-/// The four folders in words, for a line that says why none of them could be used.
+/// The folder that is named when none of `places` is searched by the shell: the one that a person of the system is most likely to have on the PATH.
+pub fn usual_place(home: &Path) -> PathBuf {
+    #[cfg(unix)]
+    {
+        let _ = home;
+        PathBuf::from("/usr/local/bin")
+    }
+    #[cfg(windows)]
+    {
+        home.join(".local").join("bin")
+    }
+}
+
+/// The folders of `places` in words, for a line that says why none of them could be used.
+#[cfg(unix)]
 pub const PLACES_WORDS: &str = "~/.local/bin, ~/bin, /usr/local/bin and /opt/homebrew/bin";
+#[cfg(windows)]
+pub const PLACES_WORDS: &str = r"~\.local\bin and ~\bin";
 
 /// A path as a person reads it: the home folder is `~`.
 pub fn shown(path: &Path, home: Option<&Path>) -> String {
@@ -81,7 +109,7 @@ pub struct RealDisk;
 
 impl Disk for RealDisk {
     fn entry(&self, dir: &Path) -> Entry {
-        let at = dir.join(COMMAND);
+        let at = dir.join(LINK_FILE);
         match std::fs::symlink_metadata(&at) {
             Err(_) => Entry::Nothing,
             Ok(meta) if meta.file_type().is_symlink() => Entry::Link {
@@ -181,7 +209,8 @@ fn path_script(shell: &str) -> Option<&'static str> {
 /// folders count, as a relative one is another place at each prompt. None when no line carries the mark or no folder is left.
 fn path_from(text: &str) -> Option<Vec<PathBuf>> {
     let line = text.lines().rev().find_map(|line| line.find(MARK).map(|at| &line[at + MARK.len()..]))?;
-    let dirs: Vec<PathBuf> = line.trim().split(':').map(PathBuf::from).filter(|dir| dir.is_absolute()).collect();
+    // Cut where the system cuts a PATH (`:` on a Unix, `;` on Windows, where `:` is also what follows a drive).
+    let dirs: Vec<PathBuf> = std::env::split_paths(line.trim()).filter(|dir| dir.is_absolute()).collect();
     (!dirs.is_empty()).then_some(dirs)
 }
 
@@ -240,7 +269,7 @@ pub fn state(know: &Know, disk: &dyn Disk) -> State {
         return State::Unknown;
     };
     for dir in path {
-        let at = dir.join(COMMAND);
+        let at = dir.join(LINK_FILE);
         match disk.entry(dir) {
             Entry::Nothing => {}
             Entry::Link { to, works } => {
@@ -287,21 +316,37 @@ impl Done {
     }
 }
 
-/// The command a person can run for the link themselves, with `sudo` where the folder cannot be written without a password.
+/// The command a person can run for the link themselves. A Unix has `ln -sf`, quoted for the shell, with `sudo` where the folder cannot be written
+/// without a password. Windows has no such program: PowerShell, which is the shell that a pane there starts with, makes a link with `New-Item`, whose
+/// single quotes read every letter as it stands (a quote inside a name is written twice, as `os_shell` has it). There is no `sudo` to put in front
+/// of it: what a link asks of the person on Windows (Developer Mode, or a terminal run as an administrator) is said where a link was refused (`install`).
 pub fn by_hand(binary: &Path, dir: &Path, password: bool) -> String {
-    let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
-    format!(
-        "{}ln -sf {} {}",
-        if password { "sudo " } else { "" },
-        quote(&binary.display().to_string()),
-        quote(&dir.join(COMMAND).display().to_string())
-    )
+    #[cfg(unix)]
+    {
+        let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
+        format!(
+            "{}ln -sf {} {}",
+            if password { "sudo " } else { "" },
+            quote(&binary.display().to_string()),
+            quote(&dir.join(LINK_FILE).display().to_string())
+        )
+    }
+    #[cfg(windows)]
+    {
+        let _ = password;
+        let quote = |text: &str| crate::os_shell::PowerShell::single_quoted(text).unwrap_or_else(|| format!("'{text}'"));
+        format!(
+            "New-Item -ItemType SymbolicLink -Force -Path {} -Target {}",
+            quote(&dir.join(LINK_FILE).display().to_string()),
+            quote(&binary.display().to_string())
+        )
+    }
 }
 
-/// The folder to name when Cursio can put the link nowhere: the first of the four that the shell searches, else the usual one.
+/// The folder to name when Cursio can put the link nowhere: the first of the places that the shell searches, else the usual one.
 fn by_hand_dir(know: &Know) -> PathBuf {
     let path = know.path.unwrap_or_default();
-    places(know.home).into_iter().find(|place| path.iter().any(|dir| dir == place)).unwrap_or_else(|| PathBuf::from("/usr/local/bin"))
+    places(know.home).into_iter().find(|place| path.iter().any(|dir| dir == place)).unwrap_or_else(|| usual_place(know.home))
 }
 
 /// The command for the person to run for the link, where this app has a program to link: into the folder `by_hand_dir` names, with `sudo`
@@ -387,7 +432,7 @@ pub fn install(know: &Know, disk: &dyn Disk) -> Result<Done, String> {
     match current {
         State::Linked { at } => Ok(Done::Already(at)),
         State::Stale { at, .. } => wrote(&at, Done::Repaired),
-        State::Missing { place: Some(dir) } => wrote(&dir.join(COMMAND), Done::Linked),
+        State::Missing { place: Some(dir) } => wrote(&dir.join(LINK_FILE), Done::Linked),
         other => Err(refusal_words(&other, know, disk)),
     }
 }
@@ -410,7 +455,7 @@ pub fn remove(know: &Know, disk: &dyn Disk) -> Result<Vec<PathBuf>, String> {
         if !is_cursio_binary(&resolved(&dir, &to)) {
             continue;
         }
-        let at = dir.join(COMMAND);
+        let at = dir.join(LINK_FILE);
         match disk.unlink(&at) {
             Ok(()) => gone.push(at),
             Err(error) => {

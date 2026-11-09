@@ -769,7 +769,7 @@ mod tests {
                 let (alt, path) = rest.strip_suffix(')').unwrap().split_once("](").unwrap();
                 (
                     before.to_string(),
-                    vec![crate::chat::AskPicture { alt: alt.to_string(), uri: format!("file://{path}"), data_uri: None }],
+                    vec![crate::chat::AskPicture { alt: alt.to_string(), uri: crate::acp::file_uri(std::path::Path::new(path)), data_uri: None }],
                 )
             }
             None => (text.to_string(), Vec::new()),

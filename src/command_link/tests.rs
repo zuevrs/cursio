@@ -125,7 +125,20 @@ fn a_path_with_none_of_the_four_places_says_so_and_gives_the_command() {
     assert_eq!((Mac::target(&local), Mac::target(&bin)), (None, None), "nothing was made");
 }
 
-#[cfg_attr(windows, ignore = "the command line joins the folders with a backslash where the test expects a slash")]
+#[cfg(windows)]
+#[test]
+fn the_command_for_the_person_is_the_line_of_powershell_that_makes_the_link_to_the_file_windows_runs() {
+    let by = |password| by_hand(Path::new(r"C:\Program Files\Cursio\cursio.exe"), Path::new(r"C:\Users\me\.local\bin"), password);
+    let line = r"New-Item -ItemType SymbolicLink -Force -Path 'C:\Users\me\.local\bin\cursio.exe' -Target 'C:\Program Files\Cursio\cursio.exe'";
+    assert_eq!(by(false), line);
+    assert_eq!(by(true), line, "there is no sudo: what the folder asks of the person is in the words round the line");
+    // A quote in a name is written twice, and so is each of the typographic ones, which PowerShell reads as a quote.
+    let odd = by_hand(Path::new("C:\\Users\\O\u{2019}Brien's\\cursio.exe"), Path::new(r"C:\bin"), false);
+    assert!(odd.ends_with("-Target 'C:\\Users\\O\u{2019}\u{2019}Brien''s\\cursio.exe'"), "{odd}");
+    assert!(!odd.contains("ln -sf"), "{odd}");
+}
+
+#[cfg(unix)]
 #[test]
 fn the_command_for_the_person_is_quoted_for_a_shell_and_wears_sudo_only_where_it_must() {
     let by = |password| by_hand(Path::new("/Applications/Cursio's/Cursio.app/Contents/MacOS/cursio"), Path::new("/usr/local/bin"), password);
@@ -363,18 +376,24 @@ fn a_cursio_binary_is_told_by_its_four_last_names() {
     }
 }
 
-#[cfg_attr(windows, ignore = "folders written with a leading slash and no drive are not whole paths on Windows, so the program leaves them out")]
 #[test]
 fn the_shells_answer_is_read_from_its_marked_line_and_nothing_else() {
+    // A PATH is cut where the system cuts one (`:` on a Unix, `;` on Windows), and a folder of it is a whole path there (a drive on Windows).
+    let whole = |text: &str| PathBuf::from(crate::testkit::whole(text));
+    let (usr_bin, bin, a, b) = (whole("/usr/bin"), whole("/bin"), whole("/a"), whole("/b"));
+    let joined = |dirs: &[&Path]| std::env::join_paths(dirs).unwrap().to_string_lossy().into_owned();
+    let shown = |dirs: &[&Path]| dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>();
     let dirs = |text: &str| path_from(text).map(|dirs| dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>());
-    assert_eq!(dirs("cursio-path:/usr/bin:/bin\n"), Some(vec!["/usr/bin".into(), "/bin".into()]));
+    assert_eq!(dirs(&format!("cursio-path:{}\n", joined(&[&usr_bin, &bin]))), Some(shown(&[&usr_bin, &bin])));
     // A startup file may print before and after, and may not end its line with the PATH alone.
-    assert_eq!(dirs("welcome back\nlast login: today\ncursio-path:/a:/b\n"), Some(vec!["/a".into(), "/b".into()]));
-    assert_eq!(dirs("some noise cursio-path:/a:/b\r\n"), Some(vec!["/a".into(), "/b".into()]));
+    assert_eq!(dirs(&format!("welcome back\nlast login: today\ncursio-path:{}\n", joined(&[&a, &b]))), Some(shown(&[&a, &b])));
+    assert_eq!(dirs(&format!("some noise cursio-path:{}\r\n", joined(&[&a, &b]))), Some(shown(&[&a, &b])));
     // The last marked line is the answer.
-    assert_eq!(dirs("cursio-path:/old\ncursio-path:/new\n"), Some(vec!["/new".into()]));
+    let (old, new) = (whole("/old"), whole("/new"));
+    assert_eq!(dirs(&format!("cursio-path:{}\ncursio-path:{}\n", old.display(), new.display())), Some(shown(&[&new])));
     // A relative folder is another place at each prompt, and an empty one is the folder the shell is in: neither is a place.
-    assert_eq!(dirs("cursio-path:.:/a::bin:/b:\n"), Some(vec!["/a".into(), "/b".into()]));
+    let mixed = joined(&[Path::new("."), &a, Path::new(""), Path::new("bin"), &b, Path::new("")]);
+    assert_eq!(dirs(&format!("cursio-path:{mixed}\n")), Some(shown(&[&a, &b])));
     for nothing in ["", "no mark here /usr/bin\n", "cursio-path:\n", "cursio-path:.:relative\n"] {
         assert_eq!(dirs(nothing), None, "{nothing:?}");
     }
