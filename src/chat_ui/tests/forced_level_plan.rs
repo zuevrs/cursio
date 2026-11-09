@@ -64,7 +64,11 @@ fn a_level_that_the_settings_of_the_person_force_is_said_in_one_line_and_not_off
     let control = control("Claude Code", &fixtures::claude_code(), &person.project());
     // The menu has no row of Effort and no block of levels: the plan of the rows is the model's alone.
     assert_eq!(plan(&control), [(Part::Model, "Default (recommended)".to_string())]);
-    assert!(control.levels.is_empty() && control.levels_id.is_none() && control.level.is_none(), "{control:?}");
+    assert!(control.levels.is_empty() && control.levels_id.is_none(), "{control:?}");
+    // MENDED to the new fact (`fix294_claude_forced_level_respected`, rule 8): this said that the chip had no level. The chip says the level that is IN FORCE, as the line does: the Thread's own
+    // pick would not be what the agent runs at, and nothing in the Thread can move it.
+    assert_eq!(control.level.as_deref(), Some("Max"), "{control:?}");
+    assert_eq!(crate::chat_ui::cards::level_words(&control).as_deref(), Some("Max"), "the word that the chip says after the model's name");
     assert!(!effort_card::takes_a_card(&control), "no slider for a level that nothing can move");
     // In the block's place stands one line: the level in the agent's own name for it, and where it is set.
     assert_eq!(model_menu::quiet_line(&control), Some(("Max".to_string(), IN_SETTINGS.to_string())));

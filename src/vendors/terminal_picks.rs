@@ -5,6 +5,8 @@
 //! card says which of a Thread's options its CLI takes as a flag of its own, and in which words. ONLY a flag that the agent's own `--help` names is written
 //! down (the saved helps are in `.par/ref/agent_help/`), a value goes on the line only where the card's own words have it, and an agent whose help names no flag
 //! for an option gets none: its screen begins as it did. Nothing a person picked is put in a shell as it stands: `Product::terminal_with` quotes every word.
+//! Where the person's own settings force a level (Claude Code's `CLAUDE_CODE_EFFORT_LEVEL`, `forced_effort.rs`) the line carries no level at all (`words_in`): the agent ranks that level
+//! above the flag, and the file is the person's.
 
 use crate::chat::Setting;
 
@@ -36,32 +38,30 @@ impl TerminalPicks {
     /// The words that go on the line after the agent's program, for `picks`: the model's flag and the model, then the effort's flag and the level. Nothing for an
     /// option that the card has no flag for, for a pick that is the agent's own choice (`default`), and for a value that is not a word of the card's.
     pub fn words(&self, model_flag: Option<&'static str>, picks: &[Setting]) -> Vec<String> {
-        self.words_in(model_flag, picks, None)
+        self.words_in(model_flag, picks, false)
     }
 
-    /// `words` for a screen where the person's own settings force a level of effort (`through`: the card's flag for a settings document on the command line and the key of the
-    /// variable that forces the level, `ForcedEffort::settings_flag` and `key`; `build196_claude_pick_beats_forced`, e4). The card's own flag for the level is beaten by them (the screen
-    /// read `max` where the Thread had `xhigh`), so the level goes in the `env` of that document, which is the layer that beats them. The level is one of the card's own words, so
-    /// the document needs no escaping; the shell word that carries it is quoted as every word is.
-    pub fn words_in(&self, model_flag: Option<&'static str>, picks: &[Setting], through: Option<(&'static str, &'static str)>) -> Vec<String> {
+    /// `words` for a screen where the person's own settings force a level of effort (`level_forced`; `fix294_claude_forced_level_respected`, A675). The agent ranks that level above the
+    /// card's flag and above every pick, so a level on the line would only say another one than the screen shows (the screen read `max` where the Thread had `xhigh`, A635), and the file is
+    /// the person's: the line carries no level at all and the screen says what the file says, as it does by itself (`build196` beat the file with a settings document on the line; it is out).
+    /// The model is the flag's own, as ever.
+    pub fn words_in(&self, model_flag: Option<&'static str>, picks: &[Setting], level_forced: bool) -> Vec<String> {
         let mut words = Vec::new();
         if let (true, Some(flag)) = (self.model, model_flag)
             && let Some(model) = picks.iter().find(|pick| is_model(pick)).map(|pick| pick.current.trim()).filter(|model| is_a_model(model))
         {
             words.extend([flag.to_string(), model.to_string()]);
         }
-        if let Some(effort) = &self.effort {
+        if let Some(effort) = &self.effort
+            && !level_forced
+        {
             let level = picks.iter().find(|pick| is_effort(pick)).map(|pick| pick.current.trim().to_ascii_lowercase());
             if let Some(level) = level.filter(|level| effort.levels.contains(&level.as_str())) {
-                if let Some((flag, key)) = through {
-                    words.extend([flag.to_string(), format!(r#"{{"env":{{"{key}":"{level}"}}}}"#)]);
-                } else {
-                    let value = match effort.key {
-                        Some(key) => format!("{key}={level}"),
-                        None => level,
-                    };
-                    words.extend([effort.flag.to_string(), value]);
-                }
+                let value = match effort.key {
+                    Some(key) => format!("{key}={level}"),
+                    None => level,
+                };
+                words.extend([effort.flag.to_string(), value]);
             }
         }
         words
@@ -241,21 +241,28 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn where_the_persons_settings_force_a_level_the_pick_goes_in_a_settings_document_and_the_rest_is_as_it_was() {
-        // The person's home is a folder of this test, with a settings file that forces `max`: `--effort` is beaten by it, so the pick goes in the settings of the flag layer
-        // (`build196_claude_pick_beats_forced`, e4), which beat the file.
+    fn where_the_persons_settings_force_a_level_the_line_carries_none_and_the_rest_is_as_it_was() {
+        // MENDED to the new fact (`fix294_claude_forced_level_respected`, rule 8): this said that the pick went in a `--settings` document that beat the file (`build196`, e4). A level that the
+        // person's own settings force is theirs: the line carries no level, neither `--effort`, which the file beats (the screen read `max` where the Thread had `xhigh`, A635), nor a document
+        // that would beat the file, so the screen says what the file says. The model is still the flag's own.
+        // The person's home is a folder of this test, with a settings file that forces `max`; a second folder says `auto` in its own local file, which wins over the person's and forces none.
         let dir = std::env::temp_dir().join(format!("cursio-terminal-picks-forced-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("home/.claude")).unwrap();
         std::fs::create_dir_all(dir.join("project")).unwrap();
+        std::fs::create_dir_all(dir.join("free/.claude")).unwrap();
         std::fs::write(dir.join("home/.claude/settings.json"), r#"{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"}}"#).unwrap();
+        std::fs::write(dir.join("free/.claude/settings.local.json"), r#"{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"auto"}}"#).unwrap();
         let _home = crate::procinfo::pin_home_in_test(dir.join("home"));
         let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
         let project = dir.join("project").to_string_lossy().into_owned();
         let line = Product::Claude.terminal_with_in(Some("abc-1"), &claude_picks(), Some(&project)).expect("the agent has a screen");
-        assert_eq!(line, r#"claude --model opus --settings '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"xhigh"}}' --resume abc-1"#);
+        assert_eq!(line, "claude --model opus --resume abc-1", "no level on the line where the file forces one");
+        assert!(!line.contains("--effort") && !line.contains("--settings"), "{line}");
+        // Where nothing is forced the line is what it was.
+        let free = dir.join("free").to_string_lossy().into_owned();
+        assert_eq!(Product::Claude.terminal_with_in(Some("abc-1"), &claude_picks(), Some(&free)).as_deref(), Some("claude --model opus --effort xhigh --resume abc-1"));
         // A screen on another computer has no folder here to read: the flag, as it was. The agent's own choice (`default`) is no level to tell, forced or not.
         assert_eq!(Product::Claude.terminal_with_in(Some("abc-1"), &claude_picks(), None), Product::Claude.terminal_with(Some("abc-1"), &claude_picks()));
         let own = vec![pick("model", "model", "opus"), pick("effort", "thought_level", "default")];
