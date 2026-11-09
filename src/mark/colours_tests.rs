@@ -31,7 +31,7 @@ fn the_cards_hold_the_originals_that_were_sampled_and_say_mono_where_there_is_no
     // Old pin: MarkInk::Mono; new pin: MarkInk::Solid(0x4D6BFE) (DeepSeek's blue from DSH Desktop.app).
     assert_eq!(vendors::dsh::SPEC.mark.ink, MarkInk::Solid(0x4D6BFE));
     // m6 of A681 (mended to the NEW fact: Gemini stood in the list below, nothing invented for it): its own blue, the fill of the first path of its sparkle
-    // in the set of marks of Orchestrator.inc's Agent Orchestrator. Claude's stays as above and omp stays one ink.
+    // in the set of agent marks of a third-party desktop app. Claude's stays as above and omp stays one ink.
     assert_eq!(vendors::gemini::SPEC.mark.ink, MarkInk::Solid(0x3186FF));
     assert_eq!(auto_rgb("gemini"), 0x3186FF, "the colour of a Gemini pane is its card's");
     for spec in [vendors::cursor::SPEC, vendors::opencode::SPEC, vendors::pi::SPEC, vendors::omp::SPEC, vendors::grok::SPEC] {
