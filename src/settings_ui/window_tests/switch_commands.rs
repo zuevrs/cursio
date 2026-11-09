@@ -83,7 +83,7 @@ fn the_notifications_page_without_banners_draws_none_of_the_switches_that_hang_u
         assert_eq!(
             fact.blocked.is_some(),
             // (The dock badge is a Mac's and is left out on Windows for good, which the table does not say as a block: see the first test.)
-            !drawn.contains(&fact.id) && !fact.id.starts_with("notify-grid-") && fact.page == "Notifications" && !(cfg!(windows) && fact.id == "dock-badge"),
+            !(drawn.contains(&fact.id) || fact.id.starts_with("notify-grid-") || fact.page != "Notifications" || (cfg!(windows) && fact.id == "dock-badge")),
             "{}: the table says a switch is blocked exactly where its page leaves it out",
             fact.id
         );
