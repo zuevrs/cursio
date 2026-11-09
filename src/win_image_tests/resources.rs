@@ -4,7 +4,7 @@
 
 use super::{read, unix};
 
-use super::pe::{Pe, RT_GROUP_ICON, RT_ICON, pictures_in_ico, pictures_of};
+use super::pe::{Pe, RT_GROUP_ICON, RT_ICON, RT_VERSION, pictures_in_ico, pictures_of, version_of};
 
 /// The sides of the pictures that the icon has: what Windows asks for in a caption (16), a taskbar button (24, 32), a list and a jump list (48), a
 /// high-resolution screen (64) and the big views of Explorer (128, 256).
@@ -94,4 +94,37 @@ fn the_program_has_the_icon_of_the_tree_under_the_number_that_the_window_class_l
         let wanted = &file.iter().find(|(side, _)| *side == picture.side).expect("a picture of each side").1;
         assert_eq!(&held, wanted, "the picture of {} pixels in {} is not the one in {ICON}", picture.side, exe.display());
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn the_program_says_what_it_is_in_its_version_block_as_the_details_of_its_file_show_it() {
+    let exe = std::env::current_exe().expect("this program");
+    let pe = Pe::open(&exe);
+    let block = pe.resource(RT_VERSION, 1).unwrap_or_else(|| panic!("{} has no version block; it has the numbers {:?}", exe.display(), pe.numbers(RT_VERSION)));
+    let version = version_of(&block);
+    // The fields of the package as Cargo gives them to this build, cut into four numbers: the major, minor and patch numbers, and the number that ends the
+    // word after the dash (alpha.3 is 3; no word is 0), so that 0.1.0-alpha.3 is 0.1.0.3.
+    let numbers: [u16; 4] = [
+        env!("CARGO_PKG_VERSION_MAJOR").parse().expect("a number"),
+        env!("CARGO_PKG_VERSION_MINOR").parse().expect("a number"),
+        env!("CARGO_PKG_VERSION_PATCH").parse().expect("a number"),
+        env!("CARGO_PKG_VERSION_PRE").rsplit('.').next().and_then(|last| last.parse().ok()).unwrap_or(0),
+    ];
+    assert_eq!(version.file, numbers, "the file version of {}", exe.display());
+    assert_eq!(version.product, numbers, "the product version of {}", exe.display());
+    let said = |name: &str| version.string(name).unwrap_or_else(|| panic!("the version block of {} has no {name}; it says {:?}", exe.display(), version.strings));
+    assert_eq!(said("FileVersion"), numbers.map(|number| number.to_string()).join("."));
+    // The product's version is the package's, with its word after the dash, which four numbers cannot hold.
+    assert_eq!(said("ProductVersion"), env!("CARGO_PKG_VERSION"));
+    assert_eq!(said("FileDescription"), "Cursio", "the name that the taskbar, Task Manager and the first line of SmartScreen show");
+    assert_eq!(said("ProductName"), "Cursio");
+    assert_eq!(said("CompanyName"), "Cursio");
+    assert_eq!(said("InternalName"), "cursio");
+    assert_eq!(said("OriginalFilename"), "cursio.exe");
+    let licence = unix(&read("LICENSE-MIT"));
+    let copyright = licence.lines().find(|line| line.starts_with("Copyright")).expect("LICENSE-MIT names who holds the copyright");
+    assert_eq!(said("LegalCopyright"), copyright);
+    // English (United States) in Unicode: the language that Explorer shows when it has none that is the person's own.
+    assert_eq!(version.strings.iter().map(|(language, _)| language.as_str()).collect::<Vec<_>>(), ["040904b0"]);
 }

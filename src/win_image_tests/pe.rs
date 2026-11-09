@@ -10,6 +10,7 @@ use std::path::Path;
 /// The kinds of resource that are asked for (`RT_*` in `winuser.h`).
 pub const RT_ICON: u32 = 3;
 pub const RT_GROUP_ICON: u32 = 14;
+pub const RT_VERSION: u32 = 16;
 
 /// One entry of a directory of the resource tree.
 #[derive(Clone, Copy)]
@@ -148,4 +149,86 @@ pub fn pictures_in_ico(file: &[u8]) -> Vec<(u32, Vec<u8>)> {
             (side, file[start..start + length].to_vec())
         })
         .collect()
+}
+
+/// What a version block says of a program (`VS_VERSIONINFO`): the two versions of its fixed part, and the strings of each language that it has.
+#[derive(Debug)]
+pub struct Version {
+    pub file: [u16; 4],
+    pub product: [u16; 4],
+    /// For each language: its code (the language and the code page, eight hex digits in lower case, as the block spells them) and its strings by name.
+    pub strings: Vec<(String, Vec<(String, String)>)>,
+}
+
+impl Version {
+    /// The string of this name, in the first language that has one.
+    pub fn string(&self, name: &str) -> Option<&str> {
+        self.strings.iter().flat_map(|(_, strings)| strings).find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    }
+}
+
+/// One block of a version block: three numbers (its length, the length of its value, and whether the value is text), its key in UTF-16, then its value and
+/// its children. The value and the children each start on a multiple of four bytes, counted from where the whole block starts.
+struct Block<'a> {
+    key: String,
+    value: &'a [u8],
+    children: &'a [u8],
+}
+
+/// The block that `bytes` begins with, and how many bytes it takes up to where the next one begins.
+fn block(bytes: &[u8]) -> Option<(Block<'_>, usize)> {
+    let unit = |at: usize| bytes.get(at..at + 2).map(|two| u16::from_le_bytes([two[0], two[1]]));
+    let aligned = |at: usize| (at + 3) & !3;
+    let length = usize::from(unit(0)?);
+    let value_length = usize::from(unit(2)?);
+    let is_text = unit(4)? == 1;
+    let mut at = 6;
+    let mut key = Vec::new();
+    loop {
+        let one = unit(at)?;
+        at += 2;
+        if one == 0 {
+            break;
+        }
+        key.push(one);
+    }
+    at = aligned(at);
+    // A text value counts its characters (and the nought that ends it), and any other value its bytes.
+    let end = at + if is_text { 2 * value_length } else { value_length };
+    let value = bytes.get(at..end)?;
+    let children = bytes.get(aligned(end).min(length)..length)?;
+    Some((Block { key: String::from_utf16_lossy(&key), value, children }, aligned(length)))
+}
+
+fn blocks(mut bytes: &[u8]) -> Vec<Block<'_>> {
+    let mut found = Vec::new();
+    while let Some((one, used)) = block(bytes) {
+        found.push(one);
+        bytes = bytes.get(used..).unwrap_or(&[]);
+    }
+    found
+}
+
+/// What the version block `resource` (the bytes of the resource that is of the kind `RT_VERSION`) says.
+pub fn version_of(resource: &[u8]) -> Version {
+    let (root, _) = block(resource).expect("a version block begins with a block");
+    assert_eq!(root.key, "VS_VERSION_INFO", "the first block of a version block is the one of that name");
+    let fixed = root.value;
+    let number = |at: usize| u32::from_le_bytes([fixed[at], fixed[at + 1], fixed[at + 2], fixed[at + 3]]);
+    assert!(fixed.len() >= 52 && number(0) == 0xfeef_04bd, "the fixed part of the version block begins with its mark");
+    let quad = |most: u32, least: u32| [(most >> 16) as u16, most as u16, (least >> 16) as u16, least as u16];
+    let mut strings = Vec::new();
+    for child in blocks(root.children).into_iter().filter(|child| child.key == "StringFileInfo") {
+        for language in blocks(child.children) {
+            let named = blocks(language.children)
+                .into_iter()
+                .map(|one| {
+                    let text: Vec<u16> = one.value.chunks_exact(2).map(|two| u16::from_le_bytes([two[0], two[1]])).take_while(|unit| *unit != 0).collect();
+                    (one.key, String::from_utf16_lossy(&text))
+                })
+                .collect();
+            strings.push((language.key.to_lowercase(), named));
+        }
+    }
+    Version { file: quad(number(8), number(12)), product: quad(number(16), number(20)), strings }
 }
