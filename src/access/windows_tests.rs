@@ -55,7 +55,7 @@ fn a_change_of_what_the_system_says_is_told_once_and_the_same_again_is_nothing()
 fn what_the_window_goes_by_follows_the_system_in_the_glass_the_row_and_the_plan_alike() {
     // The one place the switches are read is `reduce_transparency`: the Glass look (`glass_on`) and the material behind the window (`backdrop::windows_backdrop`) both read it, so
     // that a window cannot be see-through and Classic at once.
-    assert!(glass_shown(true, true, reduce_transparency()) == !reduce_transparency());
+    assert_ne!(glass_shown(true, true, reduce_transparency()), reduce_transparency());
     tell(Display { increase_contrast: false, reduce_transparency: true });
     assert!(!glass_shown(true, true, reduce_transparency()), "less transparency: not Glass");
     tell(Display::default());
