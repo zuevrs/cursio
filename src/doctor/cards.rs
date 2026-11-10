@@ -7,7 +7,8 @@
 //! compares with must come out of the binary, never from a copy that goes stale.
 //!
 //! Both are read only and print no path of the person's, no key and nothing of the environment. The document of the cards is the same on
-//! every computer that runs the same build; `--session` prints counts of rows and no text of them.
+//! every computer that runs the same build; `--session` prints counts of rows and no text of them. What is of THIS computer (how each agent stands here) is
+//! `health.rs`, laid beside the document and never in it.
 
 use crate::sessions::{Product, tail};
 use crate::vendors::effort_look::{Handle, Show};
@@ -227,17 +228,6 @@ pub fn text(document: &Value) -> String {
         ));
     }
     out
-}
-
-/// `cursio doctor --agents [--json]`.
-pub fn agents(json: bool) -> i32 {
-    let document = document();
-    if json {
-        println!("{}", serde_json::to_string_pretty(&document).unwrap_or_default());
-    } else {
-        print!("{}", text(&document));
-    }
-    0
 }
 
 /// How many runs of the person's rows and how many of the agent's there are, where a row that follows one of the same speaker is the same run.
