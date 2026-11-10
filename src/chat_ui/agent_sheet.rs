@@ -76,6 +76,9 @@ pub(in crate::chat_ui) struct AgentSheet {
     project: PathBuf,
     /// The last thing done to each row that has controls, by the key's id: what its line says, and what Undo puts back.
     said: Vec<(&'static str, Said)>,
+    /// What the Thread under the sheet holds for the keys that its own chips stand against, by the key's id (`Facts::thread_uses`), as it was when the sheet
+    /// opened: a control beside which it stands says `This Thread uses X`. Empty over an agent's own screen, which has no Thread.
+    uses: Vec<(&'static str, String)>,
     pub(in crate::chat_ui) focus: FocusHandle,
     scroll: ScrollHandle,
     room: Rc<Cell<(f32, f32)>>,
@@ -89,8 +92,8 @@ pub(in crate::chat_ui) struct Open {
 }
 
 impl AgentSheet {
-    fn new(theme: Theme, mono: SharedString, facts: Facts, project: PathBuf, screen: bool, cx: &mut Context<Self>) -> Self {
-        AgentSheet { theme, mono, screen, facts, project, said: Vec::new(), focus: cx.focus_handle(), scroll: ScrollHandle::new(), room: Rc::new(Cell::new((0.0, 0.0))) }
+    fn new(theme: Theme, mono: SharedString, facts: Facts, project: PathBuf, screen: bool, uses: Vec<(&'static str, String)>, cx: &mut Context<Self>) -> Self {
+        AgentSheet { theme, mono, screen, facts, project, said: Vec::new(), uses, focus: cx.focus_handle(), scroll: ScrollHandle::new(), room: Rc::new(Cell::new((0.0, 0.0))) }
     }
 
     pub(in crate::chat_ui) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -143,7 +146,8 @@ impl AgentSheet {
             .settings
             .iter()
             .filter_map(|setting| {
-                let words: Vec<String> = self.lines_of(setting).into_iter().map(|(words, _)| words).collect();
+                let mut words: Vec<String> = self.uses_line(setting.key.id).into_iter().collect();
+                words.extend(self.lines_of(setting).into_iter().map(|(words, _)| words));
                 (!words.is_empty()).then(|| format!("{}: {}", setting.key.id, words.join(" \u{b7} ")))
             })
             .collect();
@@ -555,6 +559,11 @@ impl AgentSheet {
         Some(if names.is_empty() { "Other keys are set in the file.".to_string() } else { format!("Not in the file: {}. {} uses its own default for each.", names.join(", "), self.facts.title) })
     }
 
+    /// What the Thread under the sheet holds for the key `id`, in words: `This Thread uses Default`. None where the Thread has no chip against the key.
+    fn uses_line(&self, id: &str) -> Option<String> {
+        self.uses.iter().find(|(held, _)| *held == id).map(|(_, name)| format!("This Thread uses {name}"))
+    }
+
     /// What a row says under its control, each sentence with whether it is a refusal (drawn in red): what was done to the key last, and what the
     /// file holds that no control offers. A row of a page that has no controls says nothing.
     fn lines_of(&self, setting: &Setting) -> Vec<(String, bool)> {
@@ -586,7 +595,12 @@ impl AgentSheet {
             KeyKind::Toggle => self.flip(at, setting, &base, cx),
             _ => self.track(at, setting, &base, cx),
         };
-        let beside = div().w_full().flex_none().flex().flex_wrap().items_center().gap_x(px(anatomy::GAP)).gap_y(px(anatomy::ROW_GAP)).child(control);
+        // What the Thread under the sheet holds stands beside the control where there is room, and under it where there is not.
+        let uses = self.uses_line(id).map(|text| {
+            let name = format!("{base}-thread");
+            named(anatomy::sub(theme.text_dim).child(SharedString::from(text)), move || name)
+        });
+        let beside = div().w_full().flex_none().flex().flex_wrap().items_center().gap_x(px(anatomy::GAP)).gap_y(px(anatomy::ROW_GAP)).child(control).children(uses);
         let mut words = div().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(beside).child(anatomy::sub(theme.text_dim).child(key.about));
         let undoable = matches!(self.said.iter().find(|(held, _)| *held == id), Some((_, Said::Wrote(_))));
         for (line_at, (text, refused)) in self.lines_of(setting).into_iter().enumerate() {
@@ -767,7 +781,8 @@ impl ChatView {
         let project = self.agent_root(cx).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
         let Some(facts) = Facts::read(vendor, &project) else { return };
         let (theme, mono) = (self.theme, self.mono.clone());
-        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, project, false, cx));
+        let uses = self.terminal.read(cx).chat().map(|log| facts.thread_uses(&log.settings)).unwrap_or_default();
+        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, project, false, uses, cx));
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| match event {
             SheetEvent::Close => this.close_agent_sheet(window, cx),
             SheetEvent::Customize(vendor) => {
@@ -818,7 +833,7 @@ impl Door {
     ) -> Option<Self> {
         let facts = Facts::read(vendor, &project)?;
         let mono = SharedString::from(config.font.family.clone());
-        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, project, true, cx));
+        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, project, true, Vec::new(), cx));
         let events = cx.subscribe_in(&sheet, window, move |this, _, event: &SheetEvent, window, cx| match event {
             SheetEvent::Close => put_away(this, window, cx),
             SheetEvent::Customize(vendor) => customize(this, *vendor, window, cx),

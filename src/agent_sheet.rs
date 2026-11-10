@@ -614,6 +614,25 @@ impl Facts {
     pub fn read_again(&self, project: &Path) -> Option<Facts> {
         Facts::read(self.vendor, project)
     }
+
+    /// What a Thread that is open holds for the keys of this card that its own chips stand against (`Pick::thread`: the Mode chip against approval
+    /// and sandbox, the thinking chip against the level): for each such key its id and the name of the chip's value, in the agent's own words. A key
+    /// the Thread has no chip for has none. The file is not read and nothing is told to the Thread: this is what it began with or was given, and the
+    /// file is what the next one starts with.
+    pub fn thread_uses(&self, options: &[crate::chat::Setting]) -> Vec<(&'static str, String)> {
+        let Some(sheet) = self.vendor.spec().settings_sheet else { return Vec::new() };
+        sheet
+            .keys
+            .iter()
+            .filter_map(|key| {
+                let KeyKind::Pick(pick) = key.kind else { return None };
+                let category = pick.thread?;
+                let option = options.iter().find(|option| option.category == category).or_else(|| options.iter().find(|option| option.id == category))?;
+                let name = option.current_name().trim();
+                (!name.is_empty()).then(|| (key.id, name.to_string()))
+            })
+            .collect()
+    }
 }
 
 pub mod write;
@@ -626,3 +645,5 @@ pub(crate) mod test_home;
 mod tests;
 #[cfg(test)]
 mod never_tests;
+#[cfg(test)]
+mod thread_tests;
