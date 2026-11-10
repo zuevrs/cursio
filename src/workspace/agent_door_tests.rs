@@ -204,6 +204,7 @@ fn the_line_over_an_agents_screen_opens_a_sheet_that_says_the_next_start_and_the
         report.ends_with("Changes here are saved in the file. Codex keeps what it began with while it runs; the next start has them."),
         "a running Codex does not change as a file does, so the foot says the next start, not the next Thread:\n{report}"
     );
+    assert!(!report.contains("This Thread uses"), "a screen has no Thread whose chips stand against a key:\n{report}");
     assert_eq!(screen_sheet(cx, handle, &workspace, SHELL), None, "no other pane has a sheet");
     let drawn = super::popover_kit::drawn(cx, handle, "agent-");
     assert!(drawn.contains(&"agent-sheet".to_string()) && drawn.contains(&"agent-foot".to_string()), "the sheet is drawn over the pane: {drawn:?}");

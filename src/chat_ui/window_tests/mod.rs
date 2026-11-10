@@ -186,6 +186,7 @@ mod agent_sheet;
 mod agent_sheet_card;
 mod agent_sheet_codex;
 mod agent_sheet_codex_keys;
+mod agent_sheet_codex_thread;
 mod agent_sheet_doors;
 mod agent_sheet_never;
 mod agent_sheet_words;
