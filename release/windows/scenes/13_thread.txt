@@ -1,0 +1,35 @@
+# Scene 13: a Thread against the stand-in agent (the one that also makes a tool call): it comes up, a file is put on the message, the message is sent and answered, and the answer is found with Find, at the usual width, a narrow one and a wide one.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+chatstart {{THREAD}}
+wait_for chat 30000 ready: yes
+chat {{OUT}}\chat_started.txt
+attach {{PROJECT}}\README.md
+type hello thread
+wait 500
+chat {{OUT}}\chat_typed.txt
+key enter
+wait_for chat 30000 footer fine: done
+wait 600
+chat {{OUT}}\chat_answered.txt
+describe {{OUT}}\describe.txt
+dump {{OUT}}\dump.txt
+controls {{OUT}}\controls.txt
+render {{OUT}}\thread_answered.png
+key ctrl-shift-f
+wait 400
+chatfind read
+wait 800
+controls {{OUT}}\controls_find.txt
+render {{OUT}}\thread_found.png
+resize 560 760
+wait 1200
+render {{OUT}}\thread_narrow.png
+resize 1500 760
+wait 1200
+render {{OUT}}\thread_wide.png
+window {{OUT}}\window.txt
+scale {{OUT}}\scale.txt
+quit
