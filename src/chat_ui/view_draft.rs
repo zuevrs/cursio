@@ -657,9 +657,10 @@ impl ChatView {
             note_taken(&mut self.arrived, &log.items, &self.slots, &slots, from, &sigs, now);
         }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
-        // user says (the time of day in the pill that shows over it while it is pointed at).
+        // user says (the time of day in the pill that shows over it while it is pointed at). The moment is the one that the row reads as now
+        // (`when::wall`, which carries a script's tick too), so that a stamp made after a night is of today and not of a day the window never lived.
         let stamp_from = if grew_cleanly { turn_cut.max(from) } else { from };
-        sync_stamps_from(&mut self.stamps, &log.items, stamp_from, crate::sessions::wall_now());
+        sync_stamps_from(&mut self.stamps, &log.items, stamp_from, when::wall());
         // What the agent told again from the session's own history was not said now, and the moment it was loaded is no time of its words
         // (b570): its stamps, made before `Event::Resumed` said that it is a replay, are taken away, and `ChatLog::told_time` is what shows.
         let replayed = log.history.max(log.preview_rows());

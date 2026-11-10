@@ -294,6 +294,7 @@ mod bar_stands;
 mod mermaid_copy;
 mod message_time;
 mod time_once;
+mod dated_stamp_room;
 mod small_hands;
 mod picture_viewer_sheet;
 mod family_how;
