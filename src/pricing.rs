@@ -41,6 +41,9 @@ pub const OLD_AFTER_DAYS: i64 = 180;
 ///   Claude Haiku 5.5 is priced by the length of a prompt on that page: the figures here are those for a prompt of up to 100,000
 ///   tokens (a prompt over that costs $0.50 input, $2.50 output and $0.05 for a cache read), as a session's totals do not say
 ///   how long each prompt was. Claude Fable 5, Mythos 5 and Haiku 3.5 are on the page; Mythos Preview is not, and has no price.
+///   Claude Fable 5.2 and Mythos 5.2 were added on 2026-11-10 from the same page and columns, and both are on it (input $8, output $40, a
+///   cache read $0.20, which is 0.025 times the input, as the page's note says); the rest of the table was not read again that day, so
+///   `READ_ON` stays.
 /// - OpenAI, `https://developers.openai.com/api/docs/pricing`, the Standard tables of "All models" (Input, Cached input, Output),
 ///   and the page of each model, `https://developers.openai.com/api/docs/models/MODEL` ("Text tokens", "Per 1M tokens"), which
 ///   say the same. The figures are for a short prompt: gpt-5.5 and gpt-5.4 say "under 272K context length", and the gpt-6
@@ -50,8 +53,10 @@ pub const OLD_AFTER_DAYS: i64 = 180;
 ///
 /// Add a model by reading its price off one of these pages, and move `READ_ON` only when the whole table was read again.
 const RATES: &[Rate] = &[
+    Rate::new("claude-fable-5-2", 8.0, 40.0, 0.20),
     Rate::new("claude-fable-5-1", 10.0, 50.0, 0.25),
     Rate::new("claude-fable-5", 10.0, 50.0, 1.0),
+    Rate::new("claude-mythos-5-2", 8.0, 40.0, 0.20),
     Rate::new("claude-mythos-5-1", 10.0, 50.0, 0.25),
     Rate::new("claude-mythos-5", 10.0, 50.0, 1.0),
     Rate::new("claude-opus-5-5", 4.0, 20.0, 0.20),
@@ -333,6 +338,30 @@ mod tests {
             assert_eq!(rate_of(other), None, "{other:?}");
             assert_eq!(cost_cents(other, &usage(1_000_000, 1, 1)), None, "{other:?}");
         }
+    }
+
+    #[test]
+    fn fable_and_mythos_5_2_have_a_price_of_their_own_and_the_models_before_them_keep_theirs() {
+        let prices = |model: &str| rate_of(model).map(|rate| (rate.id, rate.input, rate.output, rate.cached));
+        for family in ["fable", "mythos"] {
+            // 5.2 is $8 in, $40 out and $0.20 read from the cache; a date or a window after its id does not make it another model.
+            let id = format!("claude-{family}-5-2");
+            let own = Some((id.as_str(), 8.0, 40.0, 0.20));
+            assert_eq!(prices(&id), own, "{family}");
+            assert_eq!(prices(&format!("{id}-20261109")), own, "{family}");
+            assert_eq!(prices(&format!("{id}[1m]")), own, "{family}");
+            assert_eq!(prices(&id.to_uppercase()), own, "{family}");
+            // 5.1 and 5 are other models with their own prices, which the 5.2 row in front of them does not take.
+            let before = |id: String| prices(&id).map(|(_, input, output, cached)| (input, output, cached));
+            assert_eq!(before(format!("claude-{family}-5-1")), Some((10.0, 50.0, 0.25)), "{family}");
+            assert_eq!(before(format!("claude-{family}-5")), Some((10.0, 50.0, 1.0)), "{family}");
+        }
+        // 1M new is $8 (800 cents), 0.1M written is $4 (400), 2M read is $0.40 (40).
+        assert_eq!(cost_cents("claude-fable-5-2", &usage(1_000_000, 100_000, 2_000_000)), Some(1240));
+        assert_eq!(cost_cents("claude-mythos-5-2", &usage(1_000_000, 100_000, 2_000_000)), Some(1240));
+        // A 5.2 that is not one of the two is not priced by them.
+        assert_eq!(rate_of("claude-fable-5-3"), None);
+        assert_eq!(rate_of("claude-fable-5-2-fast"), None);
     }
 
     #[test]
