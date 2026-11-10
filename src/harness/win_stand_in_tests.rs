@@ -169,6 +169,42 @@ fn the_scene_of_the_keys_of_a_thread_has_each_key_of_its_field_and_of_its_turn_a
     assert!(TOOL.contains("(Join-Path $world 'crlf.txt')") && TOOL.contains("`r`n"), "scene.ps1 does not make the file with carriage returns that the scene of the keys pastes");
 }
 
+#[test]
+fn the_scene_of_a_thread_that_is_started_through_a_cmd_file_names_it_by_its_bare_name_and_the_scene_tool_makes_the_file_and_puts_its_folder_on_the_path() {
+    let scene = include_str!("../../release/windows/scenes/17_thread_shim.txt");
+    let page = include_str!("../../release/windows/SCENES.md");
+    let steps: Vec<&str> = scene.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()).collect();
+    let at = |start: &str| steps.iter().position(|line| line.starts_with(start)).unwrap_or_else(|| panic!("17_thread_shim.txt has no `{start}`"));
+    // The turn of the first Thread, by the other line: it is ready, a message is sent, and the end of the turn is waited for before the answer is kept.
+    assert!(at("chatstart {{SHIM}}") < at("wait_for chat 30000 ready: yes") && at("wait_for chat 30000 ready: yes") < at("type ") && at("type ") < at("key enter"));
+    assert!(at("key enter") < at("wait_for chat 30000 footer fine: done") && at("wait_for chat 30000 footer fine: done") < at("chat {{OUT}}\\shim_answered.txt"));
+    assert!(scene.contains("#@ size 1180 760") && steps.iter().any(|line| line.starts_with("render ")) && steps.iter().any(|line| line.starts_with("dump ")));
+    assert!(page.contains("`17_thread_shim`") && page.contains("{{SHIM}}"), "the page of the scenes does not list the scene of the file with `.cmd` or its token");
+    // The line is the bare name of the program and `acp` after it, as an agent of a card is started, and the program is a file of a folder of the world that is on the PATH.
+    assert!(TOOL.contains("$shim = 'cursio acp --name Shim -- standin acp'") && TOOL.contains(".Replace('{{SHIM}}', $shim)"), "scene.ps1 does not give a scene {{SHIM}}");
+    assert!(TOOL.contains("'standin.cmd'") && TOOL.contains("%~dp0..\\stand_in_acp.ps1"), "scene.ps1 does not make the `.cmd` file of the stand-in beside its script");
+    assert!(TOOL.contains("(Split-Path -Parent $Exe), $bin)"), "the folder of the `.cmd` file is not on the PATH of the app");
+}
+
+#[test]
+fn the_scene_of_a_long_answer_waits_for_the_turn_and_keeps_the_boxes_and_a_picture_at_the_end_a_little_up_at_the_top_and_back_at_the_end() {
+    let scene = include_str!("../../release/windows/scenes/18_thread_long.txt");
+    let page = include_str!("../../release/windows/SCENES.md");
+    let steps: Vec<&str> = scene.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()).collect();
+    let at = |start: &str| steps.iter().position(|line| line.starts_with(start)).unwrap_or_else(|| panic!("18_thread_long.txt has no `{start}`"));
+    // The word `long` is the one that the stand-in answers by sixty lines.
+    assert!(ACP.contains("'long'") && ACP.contains("1..60"), "the stand-in has no answer of sixty lines for the word `long`");
+    assert!(at("chatstart {{THREAD}}") < at("wait_for chat 30000 ready: yes") && at("wait_for chat 30000 ready: yes") < at("type give me a long answer") && at("type give me a long answer") < at("key enter"));
+    // At the end of the turn the boxes and a picture are kept, then the wheel takes the transcript up a little (a positive number is up), up to its first line, and down past its last.
+    let done = at("wait_for chat 30000 footer fine: done");
+    assert!(at("key enter") < done && done < at("controls {{OUT}}\\controls_end.txt") && at("controls {{OUT}}\\controls_end.txt") < at("render {{OUT}}\\long_end.png"));
+    assert!(at("render {{OUT}}\\long_end.png") < at("scroll 700 380 6") && at("scroll 700 380 6") < at("controls {{OUT}}\\controls_up_a_little.txt"));
+    assert!(at("controls {{OUT}}\\controls_up_a_little.txt") < at("scroll 700 380 200") && at("scroll 700 380 200") < at("controls {{OUT}}\\controls_top.txt"));
+    assert!(at("controls {{OUT}}\\controls_top.txt") < at("scroll 700 380 -400") && at("scroll 700 380 -400") < at("controls {{OUT}}\\controls_back_at_the_end.txt"));
+    assert!(steps.iter().filter(|line| line.starts_with("render ")).count() >= 4 && steps.iter().any(|line| line.starts_with("dump ")) && scene.contains("#@ size 1180 760"));
+    assert!(page.contains("`18_thread_long`"), "the page of the scenes does not list the scene of a long answer");
+}
+
 /// The stand-in as a Thread starts an agent: a program on pipes. Only a Windows PC has the PowerShell that it is written for.
 #[cfg(windows)]
 mod run {

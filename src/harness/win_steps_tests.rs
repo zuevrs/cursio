@@ -322,7 +322,7 @@ fn a_picture_step_writes_through_the_one_picture_path_so_that_its_scale_is_in_it
 #[test]
 fn a_scene_is_a_script_that_uses_only_steps_that_work_on_windows_and_writes_a_picture_and_a_dump() {
     let scenes = files_of("release/windows/scenes", "txt");
-    assert!(scenes.len() >= 16, "the scenes of Windows are sixteen or more, not {}", scenes.len());
+    assert!(scenes.len() >= 18, "the scenes of Windows are eighteen or more, not {}", scenes.len());
     for scene in scenes {
         let name = scene.file_name().unwrap_or_default().to_string_lossy().to_string();
         let text = std::fs::read_to_string(&scene).unwrap_or_else(|error| panic!("{name}: {error}"));
