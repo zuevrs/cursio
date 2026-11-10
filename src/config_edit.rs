@@ -1663,7 +1663,8 @@ pub fn save_in(path: &Path, changes: &[Change]) -> Result<Wrote, String> {
         return Err(format!("{} is not a file, so nothing is written to it", path.display()));
     }
     install::rewrite_keeping_first(path, |before| {
-        let text = before.unwrap_or(config::TEMPLATE);
+        let template = config::template();
+        let text = before.unwrap_or(&template);
         let after = apply(text, changes)?;
         Ok((after != text).then_some(after))
     })
