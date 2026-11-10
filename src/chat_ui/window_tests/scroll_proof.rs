@@ -11,8 +11,10 @@
 //!   New, the padding), none of which is the carrier: they are what the scan ruled out by variation;
 //! * the cause on the Thread itself: with the library's range asked for, the first event from the end takes the padding of the list with it;
 //! * the cause on its own: the library's `MessageScroller` with no Cursio round it, padded `pt` over its rows and `pb` under them, takes the
-//!   first event from its end by `pt + pb` more than the hand. The mask measures the range of the list from the rows alone, and the list's own
-//!   scroll clamps with the padding in it, so the first event upward from the padded end leaves the padding in one frame;
+//!   first event from its end by `pt + pb` more than the hand (kit 0.7.3) or by the larger of the hand and `pt + pb` (kit 0.8.1, where the
+//!   `ScrollBounce` that wraps the list took the mask's place; build197, k3). The mask measures the range of the list from the rows alone, and so
+//!   does the bounce, while the list's own scroll clamps with the padding in it, so the first event upward from the padded end leaves the padding
+//!   in one frame;
 //! * and its twin, with Cursio's scroller in place of the library's, which moves the rows by exactly what the hand moved.
 
 use super::scroll_scan::*;
@@ -232,12 +234,24 @@ const PADDINGS: [(f32, f32); 5] = [(0.0, 0.0), (16.0, 0.0), (0.0, 24.0), (16.0, 
 #[gpui_kit::test]
 fn the_kits_wheel_mask_does_not_know_the_padding_of_the_list_it_covers(cx: &mut TestAppContext) {
     // A pin of the library, not of Cursio: while it holds, Cursio's own scroller (`chat_ui/scroller.rs`) is what keeps the Thread from jumping.
-    // A library that measures the mask's range with the padding in it turns this red: then the copy is not needed any more.
+    // A library that measures the range of its list with the padding in it turns this red: then the copy is not needed any more.
+    //
+    // Mended to the new fact for gpui-kit 0.8.1 (build197, k3). The library has no wheel mask any more: its list is wrapped in `ScrollBounce`
+    // (`gpui-base` `scroll_bounce.rs`), which takes the end of the list from `max_scroll_extent`, the rows alone, as the mask did, so the fault is
+    // still there and the copy is still needed; only its size changed. Kit 0.7.3 moved the rows by the hand PLUS the padding (what this test said);
+    // kit 0.8.1 moves them by the LARGER of the hand and the padding (measured for hands of 2, 8 and 40 points and the five paddings below: 16
+    // for 16 over, 24 for 24 under, 40 for the Thread's own 16 and 24, 80 with the drawer; and the hand alone where the hand is the larger or
+    // there is no padding). The name keeps the word `mask` because the docs of the copy (`scroller.rs`) name this test.
     for (pt, pb) in PADDINGS {
-        let by = 8.0;
-        let moved = bare_list(cx, false, pt, pb, by);
-        note(&format!("kit\tpadding {pt} over, {pb} under\tthe hand {by}\tthe rows went {moved:.1}"));
-        assert!((moved - (by + pt + pb)).abs() < 0.6, "padding {pt} over and {pb} under: the rows went {moved:.1}, the hand {by}: the library takes the padding with the first event");
+        for by in [2.0, 8.0, 40.0] {
+            let moved = bare_list(cx, false, pt, pb, by);
+            note(&format!("kit\tpadding {pt} over, {pb} under\tthe hand {by}\tthe rows went {moved:.1}"));
+            let (padding, expected) = (pt + pb, by.max(pt + pb));
+            assert!(
+                (moved - expected).abs() < 0.6,
+                "padding {pt} over and {pb} under: the rows went {moved:.1}, the hand {by} and the padding {padding}: the library takes the larger of the two with the first event ({expected}), and a hand that is not the larger takes the padding with it"
+            );
+        }
     }
 }
 
