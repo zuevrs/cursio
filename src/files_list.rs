@@ -517,6 +517,8 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
 mod name_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tip_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod tree_click_tests;
 
 #[cfg(test)]
 mod tests {
