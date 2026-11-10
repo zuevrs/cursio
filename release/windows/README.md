@@ -70,14 +70,14 @@ a Windows host and neither is needed: the real tools are there.
 
 1. `WIN_SYSROOT=FOLDER`: a folder that holds `lib/rustlib/x86_64-pc-windows-msvc`. The script gives it to rustc as its sysroot with
    `RUSTFLAGS=--sysroot=FOLDER` (with `--target` given, `RUSTFLAGS` reach only the crates of the target, never a build script
-   or a proc macro, so the host's own tools are not touched). Take the archive `rust-std-1.95.0-x86_64-pc-windows-msvc.tar.xz`
-   from Rust's own distribution (`static.rust-lang.org/dist`; check its sha256, `7c659bdc88646e7e1befa370881bd311be87b26f006933a28b40dcab2f7cc832`
-   for 1.95.0), unpack it, and link the folder:
+   or a proc macro, so the host's own tools are not touched). Take the archive `rust-std-1.99.1-x86_64-pc-windows-msvc.tar.xz`
+   from Rust's own distribution (`static.rust-lang.org/dist`; check its sha256, `4fe09430ded40b8b3092b49f0a651178eb1f8154ef4d1f1a73f2a3595b2d956f`
+   for 1.99.1), unpack it, and link the folder:
 
    ```sh
-   tar -xf rust-std-1.95.0-x86_64-pc-windows-msvc.tar.xz
+   tar -xf rust-std-1.99.1-x86_64-pc-windows-msvc.tar.xz
    mkdir -p FOLDER/lib/rustlib
-   ln -s "$PWD/rust-std-1.95.0-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc" \
+   ln -s "$PWD/rust-std-1.99.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc" \
          FOLDER/lib/rustlib/x86_64-pc-windows-msvc
    ```
 

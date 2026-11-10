@@ -95,7 +95,7 @@ What you start lives in a session server, so the programs keep running when the 
 
 ## Build it
 
-You need a Mac and Rust 1.95 or newer.
+You need a Mac and Rust 1.99.1 or newer.
 
 ```sh
 git clone https://github.com/cursio-dev/cursio.git

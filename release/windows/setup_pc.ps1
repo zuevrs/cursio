@@ -9,7 +9,7 @@
 # What it does, in this order. Every step first looks whether its work is already there and says so, so a second run changes nothing:
 #   1. Git for Windows (also gives the `bash` that the CI job on this PC uses)       winget install Git.Git
 #   2. Visual Studio Build Tools: the C++ workload and the Windows 11 SDK (the linker, and fxc.exe, which gpui-pre-windows runs at build)
-#   3. Rust: rustup and the toolchain that Cargo.toml asks for (1.95), with clippy
+#   3. Rust: rustup and the toolchain that Cargo.toml asks for (1.99.1), with clippy
 #   4. Python 3 (the stand-in agents of the tests are Python scripts)
 #   5. Long paths on, for Windows and for git (a build folder is deep)
 #   6. OpenSSH Server: installed, started, started at every boot, and the firewall opened for port 22
@@ -26,7 +26,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$KeyFile,
     # The Rust toolchain: the rust-version of Cargo.toml and the RUST_VERSION of the workflows.
-    [string]$RustToolchain = '1.95'
+    [string]$RustToolchain = '1.99.1'
 )
 
 $ErrorActionPreference = 'Stop'
