@@ -23,7 +23,9 @@ fn the_card_that_sticks_is_no_row_for_the_rows_a_selection_dragged_under_it_nor_
 
     // A selection dragged from the last line in sight up to the middle of the card: the words of the answer between them are selected, and the card's own words are
     // not among them. The list stays at its end and the card stays up.
-    let (_, from) = crate::probe::centre(&format!("chat-said-{answer}")).expect("the answer is drawn");
+    // The answer is cut into a row for each block, and only the first of them has a name, which is out of sight: its last line is found in the record of the rows.
+    let (_, _, bottom) = rows.iter().copied().find(|row| row.0 == answer).expect("the answer is drawn");
+    let from = bottom - 12.0;
     cx.update_window(handle, |_, window, cx| {
         window.drag(gpui_kit::point(px(120.0), px(from)), gpui_kit::point(px(card.0 + card.2 / 2.0), px(card.1 + card.3 / 2.0)), cx);
         assert!(gpui_kit::base::TextSelection::has_selection(window, cx), "the words of the answer are selected on the way up");
