@@ -66,8 +66,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "claude",
     binaries: &["claude", "claude-code", "claude-agent-acp", "claude-code-acp"],
     aliases: &["claude-code"],
-    // Pinned to the adapter that was read and tried with the real Claude Code on 2026-10-29 (`fixtures/claude.json`, fix153 t1); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
-    default_acp_command: Some("npx -y @agentclientprotocol/claude-agent-acp@0.99.0"),
+    // Pinned to the adapter whose frame was read from the real Claude Code on 2026-11-10 (`fixtures/claude.json`); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
+    // Since 0.102.0 a client that says `plan` in `initialize` (this one does, `wants_plan_document` below) is sent the checklist as a typed `plan_update` of the kind
+    // `items` with the id `plan`, and `plan_removed` for an empty one; the Thread reads both (`transcript::plan_document`). Since 0.101.0 a session that no mode was
+    // asked for starts in `auto`, and a session that has been idle for 54 minutes with 200,000 tokens or more in its context is compacted by the adapter itself.
+    default_acp_command: Some("npx -y @agentclientprotocol/claude-agent-acp@0.102.0"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     initial_prompt_flag: Some(""),
@@ -551,6 +554,9 @@ impl VendorAcpQuirks for ClaudeQuirks {
     /// The adapter publishes the plan that a person approved as one markdown `plan_update` (`planId: "plan-mode"`, `exit-plan.js` of 0.99.0, after the
     /// result of `ExitPlanMode`, with the person's edits in it) to a client that says `plan`. Its permission card is not changed by it: the question, the
     /// three offers and the plan in the call are the same. The Thread draws the document (`transcript::plan_document`, b747).
+    /// Since 0.102.0 the same client is also sent the checklist (`TodoWrite`, the `Task` tools) as a typed `plan_update` of the kind `items` with the id
+    /// `plan`, and `plan_removed` for `plan` where the legacy `plan` update had no entries; the Thread reads both as it read the legacy one. The hold that
+    /// keeps a shrinking plan on show (`plan_hold`) is for the legacy update only, so a shorter checklist replaces the one on screen as the agent says it.
     fn wants_plan_document(&self) -> bool {
         true
     }

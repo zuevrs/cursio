@@ -1,8 +1,8 @@
-//! The effort words of the real answers of 2026-10-29 read through the stops of the card (fix130, g6, the part of the table of
-//! `vendors::real_shapes_tests` that only the window's own code can see: `stops` is private to this folder).
+//! The effort words of the real answers (2026-10-29, and 2026-11-10 for Claude and Codex, whose cards were moved) read through the stops of the card
+//! (fix130, g6, the part of the table of `vendors::real_shapes_tests` that only the window's own code can see: `stops` is private to this folder).
 //!
-//! The four files are the ones that the table of the cards is tied to (`src/vendors/fixtures/`, ids and names only, read from `claude-agent-acp 0.99.0`,
-//! `codex-acp 2.3.0`, `omp 18.13.3` and `dsh 0.1.5-rc.2` with no prompt). pi has no file here: its adapter refused `session/new` that day (it was not signed
+//! The four files are the ones that the table of the cards is tied to (`src/vendors/fixtures/`, ids and names only, read from `claude-agent-acp 0.102.0`,
+//! `codex-acp 2.6.0`, `omp 18.13.3` and `dsh 0.1.5-rc.2` with no prompt). pi has no file here: its adapter refused `session/new` on the day it was read (it was not signed
 //! in) and said no level. `real_levels.txt` and the fixtures of `stops.rs` are older captures; they are not touched here, and what they say beside
 //! these files is in the report of the pack.
 
