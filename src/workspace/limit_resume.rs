@@ -352,6 +352,22 @@ pub(crate) fn stop_of(log: &ChatLog) -> Option<Stop> {
 
 // ---- the table -----------------------------------------------------------------------------------------------------------------
 
+/// A Thread whose limit has reset and that stood at its stop when it did: one of those that `Continue all` is for (`continue_all.rs`), for as long
+/// as it stands there still. It is kept apart from the table because the table lets a Thread go when it is told of, and this is what is told of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Came {
+    /// The conversation's own id.
+    pub thread: String,
+    /// The agent, as the Sessions panel names it: two Threads are stopped by the same limit only if one agent runs both.
+    pub who: String,
+    /// When the limit reset.
+    pub resets_at: i64,
+    /// The row of the footer of the stop as it was read; none for a wait that a window that was closed kept.
+    pub row: Option<usize>,
+    /// The place of the stop in the order the stops were read: the Thread that stopped first has the smallest.
+    pub stopped: u64,
+}
+
 /// The Threads that are waited for, and what the window has already looked at.
 #[derive(Default)]
 pub(crate) struct Waits {
@@ -368,6 +384,13 @@ pub(crate) struct Waits {
     /// What the Threads that are to go on by themselves at their reset were like when their stop was read (`limit_go_on.rs`). In memory only: a
     /// window that was closed has none, so nothing it kept goes on without the person.
     pub(super) go_on: super::limit_go_on::Goings,
+    /// The Threads whose limit has reset and that stood at their stop then, at most `MOST_KEPT`, one for each (`continue_all.rs`). In memory only.
+    came: Vec<Came>,
+    /// The Threads that a run of `Continue all` has still to tell: a second press, or the palette's command, leaves them to that run.
+    pub(super) going: HashSet<String>,
+    /// For each Thread that is waited for, the place of its stop in the order the stops were noted, and the last place given.
+    noted: HashMap<String, u64>,
+    order: u64,
 }
 
 #[cfg(test)]
@@ -442,10 +465,34 @@ impl Waits {
         }
         self.table.retain(|held| held.thread != wait.thread);
         if self.table.len() >= MOST_KEPT {
-            self.table.remove(0);
+            let gone = self.table.remove(0);
+            self.noted.remove(&gone.thread);
         }
+        self.order += 1;
+        self.noted.insert(wait.thread.clone(), self.order);
         self.table.push(wait);
         true
+    }
+
+    /// The place of this Thread's stop in the order the stops were noted, and it is let go of: the Thread has come (its limit has reset) and is kept as
+    /// a `Came` from now. A Thread that was never noted is last.
+    pub(super) fn take_order(&mut self, thread: &str) -> u64 {
+        self.noted.remove(thread).unwrap_or(u64::MAX)
+    }
+
+    /// A Thread whose limit has reset and that stands at its stop. It takes the place of the same Thread's earlier one; one that reset more than a day
+    /// before `now` goes, and so does the oldest when `MOST_KEPT` are kept.
+    pub(super) fn came(&mut self, came: Came, now: i64) {
+        self.came.retain(|held| held.thread != came.thread && held.resets_at.saturating_add(86_400) > now);
+        if self.came.len() >= MOST_KEPT {
+            self.came.remove(0);
+        }
+        self.came.push(came);
+    }
+
+    /// The Threads that came, in the order they came.
+    pub(super) fn came_list(&self) -> &[Came] {
+        &self.came
     }
 
     /// The Threads whose limit has reset by `now`, soonest first; they are not waited for any more, so each is told of once.
@@ -505,12 +552,19 @@ impl Workspace {
         }
         let due = self.limit_waits.due(now);
         changed |= !due.is_empty();
+        let mut told = Vec::new();
         for wait in due {
             // A Thread that went on by itself needs no banner for the same reset; one that was held (or could not be told) falls back to it.
             if go_on && self.go_on_by_itself(&wait, now, cx) {
                 continue;
             }
-            if on {
+            // It stands at its stop with its limit reset: `Continue all` counts it, with the banner or without (`continue_all.rs`). Every Thread that
+            // came at this look is counted before the first banner is told, so that each of them says how many stand stopped with it.
+            self.note_came(&wait, now, cx);
+            told.push(wait);
+        }
+        if on {
+            for wait in told {
                 self.limit_came(wait, window, cx);
             }
         }
@@ -549,6 +603,9 @@ impl Workspace {
         self.limit_waits.seen.retain(|id, _| present.contains(id));
         self.limit_waits.settled.retain(|id| present.contains(id));
         self.limit_waits.settled.extend(quiet);
+        // The panes are a map, so what two Threads that stopped between the same two looks were read in is the pane numbers', not chance: the order in which
+        // the stops are noted is the one that `Continue all` goes through (`continue_all.rs`).
+        looks.sort_by_key(|look| look.pane);
         let mut changed = false;
         for Look { pane: id, told, rows, up, stop } in looks {
             self.limit_waits.looked.insert(id, told);
@@ -618,7 +675,8 @@ impl Workspace {
             title,
             body: "It stopped at its limit and can go on".to_string(),
         };
-        cx.emit(WorkspaceEvent::LimitReset { note, thread: wait.thread });
+        let all = self.stopped_with(&wait.thread, cx).len();
+        cx.emit(WorkspaceEvent::LimitReset { note, thread: wait.thread, all });
     }
 }
 

@@ -169,7 +169,7 @@ fn listen(cx: &mut TestAppContext, opened: &Opened) -> (Told, gpui_kit::Subscrip
     let log = told.clone();
     let subscription = cx.update(|cx| {
         cx.subscribe(&opened.2, move |_, event: &WorkspaceEvent, _| {
-            if let WorkspaceEvent::LimitReset { note, thread } = event {
+            if let WorkspaceEvent::LimitReset { note, thread, .. } = event {
                 log.borrow_mut().push((note.pane, thread.clone()));
             }
         })

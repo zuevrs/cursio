@@ -153,6 +153,7 @@ const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (w
 const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
 const THE_OVERVIEW: &str = "opens the Board: the steps of Show the Board open it already, and the Board needs the Managers' own state";
 const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
+const NEEDS_TWO_STOPPED: &str = "needs two Threads that a limit stopped and whose limit has reset; the walk has none, so the command only says that nothing waits at a limit";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
 const A_NEW_MANAGER: &str = "opens a Thread of an agent, marks it a Manager and puts the brief on its line: the agent is a real program, and what the walk counts of New Thread is already drawn";
@@ -267,6 +268,7 @@ fn part_of(command: Command) -> Part {
         ArchivedSessions => Part::Out(THE_SAME_PANEL),
         OpenFolder => Part::Out(A_DIALOG),
         NewManager => Part::Out(A_NEW_MANAGER),
+        ContinueAllStopped => Part::Out(NEEDS_TWO_STOPPED),
         // Needs a conversation with something in it.
         AskAgent | UndoLastTurn | HandOff | AskOnTheSide | ContinueFromSummary | BriefManager | PreviousPrompt | NextPrompt | SelectLastOutput
         | CopyLastOutput | SelectBlockOutput => Part::Out(NEEDS_A_TURN),

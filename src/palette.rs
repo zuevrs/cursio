@@ -485,6 +485,10 @@ pub enum Command {
     /// A new Thread of the agent that New Thread takes, marked as a Manager, with the words that tell a Manager how to lead on its line for the person to read and
     /// send (`BriefManager`'s words): nothing is sent, Enter is the person's. It is a row of the palette and has no key and no place in the `+` menu of its own.
     NewManager,
+    /// Every Thread that a limit stopped, whose limit has reset and that stands where the limit left it, is told `continue`, the one that stopped first
+    /// first and two seconds apart: what `Continue all 3` on the banner of a limit's reset does (`workspace/continue_all.rs`, `build230`, his A703). Listed
+    /// while two or more Threads stand so. It has no key of its own.
+    ContinueAllStopped,
 }
 
 impl Command {
@@ -586,6 +590,7 @@ impl Command {
         Command::NewChat,
         Command::NewChatWith,
         Command::NewManager,
+        Command::ContinueAllStopped,
         Command::AddChatAgent,
         Command::TogglePromptBar,
         Command::DesignGallery,
@@ -776,6 +781,7 @@ impl Command {
             Command::NewChat => "New Thread",
             Command::NewChatWith => "New Thread with...",
             Command::NewManager => "New Manager",
+            Command::ContinueAllStopped => "Continue all stopped Threads",
             Command::AddChatAgent => "Add a Thread agent...",
             Command::TeachAgents => "Teach my agents about Cursio",
             Command::TogglePromptBar => "Enable prompt bar",
@@ -1052,6 +1058,7 @@ impl Command {
             | Command::UnmakeManager
             | Command::BriefManager
             | Command::NewManager
+            | Command::ContinueAllStopped
             | Command::OpenPlugins
             | Command::OpenCustomize
             | Command::CustomizeSkills
@@ -1291,6 +1298,7 @@ impl Command {
             Command::UnmakeManager => "manager lead unmark remove ordinary agent family children panes started feed badge",
             Command::BriefManager => "manager lead brief tell teach skill presets team teams how to start agents family type words",
             Command::NewManager => "new manager lead leader orchestrator orchestrate orchestration team teams helpers agents start thread brief family coordinate",
+            Command::ContinueAllStopped => "continue all stopped threads thread limit limits reset rate usage quota resume go on again every each agents banner waiting",
             Command::OpenPlugins => "plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page",
             Command::OpenCustomize => "customize agents skills mcp servers rules commands hooks subagents plugins one place configure setup sheet claude codex cursor omp opencode",
             Command::CustomizeSkills => "customize skills skill agents teach folder library give take claude codex cursor omp opencode",

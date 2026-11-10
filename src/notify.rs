@@ -117,10 +117,13 @@ pub enum Action {
     Deny,
     /// Says `continue` to the Thread whose limit has reset, as the person's own Send would, and brings nothing to the front.
     Continue,
+    /// Says `continue` to every Thread that was stopped by the same limit as this banner's and still stands there, each as its own `Continue` would,
+    /// one after the other (`workspace/continue_all.rs`). Only the banner of a reset that has company has it (`Continue all 3`).
+    ContinueAll,
 }
 
 impl Action {
-    const EVERY: [Action; 4] = [Action::Open, Action::Allow, Action::Deny, Action::Continue];
+    const EVERY: [Action; 5] = [Action::Open, Action::Allow, Action::Deny, Action::Continue, Action::ContinueAll];
 
     /// What comes back with a press: one word for each button, the same on every banner.
     pub fn id(self) -> &'static str {
@@ -129,6 +132,7 @@ impl Action {
             Action::Allow => "allow",
             Action::Deny => "deny",
             Action::Continue => "continue",
+            Action::ContinueAll => "continue_all",
         }
     }
 
@@ -139,6 +143,7 @@ impl Action {
             Action::Allow => "Allow",
             Action::Deny => "Deny",
             Action::Continue => "Continue",
+            Action::ContinueAll => "Continue all",
         }
     }
 
@@ -177,9 +182,17 @@ pub struct AskFacts<'a> {
 /// The buttons of one banner, in the order they are told to the system. The same facts always give the same list, so a banner that is
 /// updated keeps its category.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Actions(Vec<Action>);
+pub struct Actions {
+    list: Vec<Action>,
+    /// How many Threads `ContinueAll` goes to: the system is told its label as `Continue all 3`. None (0) where the list has not that button.
+    all: usize,
+}
 
 impl Actions {
+    fn of(list: Vec<Action>) -> Actions {
+        Actions { list, all: 0 }
+    }
+
     /// Which buttons a note of this kind has, for the ask it was told for when it is one (`on` is the person's switch, "Buttons on banners"):
     ///
     /// - switched off, or a note that is not about an ask of a pane (the bell, a program's own words, a command that ended, an agent
@@ -190,27 +203,41 @@ impl Actions {
             return Actions::default();
         };
         match ask.allows {
-            Some(line) if fits_a_banner(line) => Actions(vec![Action::Allow, Action::Deny, Action::Open]),
-            _ => Actions(vec![Action::Open]),
+            Some(line) if fits_a_banner(line) => Actions::of(vec![Action::Allow, Action::Deny, Action::Open]),
+            _ => Actions::of(vec![Action::Open]),
         }
     }
 
     /// The buttons of the banner that says a limit has reset: `Continue` and `Open`, and none when the person's switch is off (a banner
-    /// that is only its words, as every banner was before buttons).
-    pub fn for_limit_reset(on: bool) -> Actions {
-        if on { Actions(vec![Action::Continue, Action::Open]) } else { Actions::default() }
+    /// that is only its words, as every banner was before buttons). `with` is how many Threads stand stopped by the same limit, this one
+    /// among them: from two on the banner has `Continue all` between the two, which says the number (`build230`).
+    pub fn for_limit_reset(on: bool, with: usize) -> Actions {
+        match (on, with) {
+            (false, _) => Actions::default(),
+            (true, 0 | 1) => Actions::of(vec![Action::Continue, Action::Open]),
+            (true, all) => Actions { list: vec![Action::Continue, Action::ContinueAll, Action::Open], all },
+        }
     }
 
     pub fn list(&self) -> &[Action] {
-        &self.0
+        &self.list
     }
 
     pub fn has(&self, action: Action) -> bool {
-        self.0.contains(&action)
+        self.list.contains(&action)
     }
 
     fn for_system(&self) -> Vec<SystemNotificationAction> {
-        self.0.iter().map(|action| action.for_system()).collect()
+        self.list
+            .iter()
+            .map(|action| match action {
+                Action::ContinueAll => SystemNotificationAction {
+                    id: SharedString::from(action.id()),
+                    label: SharedString::from(format!("{} {}", action.label(), self.all)),
+                },
+                _ => action.for_system(),
+            })
+            .collect()
     }
 }
 
@@ -746,11 +773,12 @@ impl Notifier {
         self.deliver_with(note, actions, None, cx)
     }
 
-    /// Says that a Thread's limit has reset, with `Continue` and `Open` (or as plain words, when the person has switched the buttons off).
+    /// Says that a Thread's limit has reset, with `Continue` and `Open` (or as plain words, when the person has switched the buttons off), and
+    /// `Continue all` between them when `with` Threads, this one among them, stand stopped by the same limit and `with` is two or more.
     /// `thread` is the id of the conversation the banner is about: the press carries it back, so that `Continue` is never said to a pane
     /// that holds another one by then. Whether it was said.
-    pub fn limit_reset(&mut self, note: Note, thread: &str, cx: &mut dyn Poster) -> bool {
-        let actions = Actions::for_limit_reset(self.buttons);
+    pub fn limit_reset(&mut self, note: Note, thread: &str, with: usize, cx: &mut dyn Poster) -> bool {
+        let actions = Actions::for_limit_reset(self.buttons, with);
         self.deliver_with(note, actions, Some(thread.to_string()), cx)
     }
 

@@ -92,9 +92,25 @@ thread_local! {
     static TOLD: std::cell::RefCell<Vec<chat::Input>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// What `ChatView::tell` was asked to say, with the id of the conversation of the Thread that said it, in order: where a test is about WHICH
+    /// of several Threads was told, and in what order (`workspace/continue_all_window_tests.rs`).
+    static TOLD_BY: std::cell::RefCell<Vec<(Option<String>, chat::Input)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Called by `ChatView::tell` itself, before it sends, with the conversation of the Thread that tells.
+pub(super) fn told_by(session: Option<String>, input: &chat::Input) {
+    TOLD_BY.with(|told| told.borrow_mut().push((session, input.clone())));
+}
+
 /// Called by `ChatView::tell` itself, before it sends.
 pub(super) fn told(input: &chat::Input) {
     TOLD.with(|told| told.borrow_mut().push(input.clone()));
+}
+
+/// What was said to the agents since `forget_told`, and by which conversation.
+pub(super) fn said_by_threads() -> Vec<(Option<String>, chat::Input)> {
+    TOLD_BY.with(|told| told.borrow().clone())
 }
 
 /// What was said to the agent since `forget_told`.
@@ -104,6 +120,7 @@ pub(super) fn said_so() -> Vec<chat::Input> {
 
 pub(super) fn forget_told() {
     TOLD.with(|told| told.borrow_mut().clear());
+    TOLD_BY.with(|told| told.borrow_mut().clear());
 }
 
 mod composer_and_bar;

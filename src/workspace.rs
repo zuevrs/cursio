@@ -656,6 +656,11 @@ mod model_rows_tests;
 mod limit_go_on;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_go_on_window_tests;
+// One word to go on with every Thread that a limit stopped, once the limit has reset: `Continue all 3` on the banner and a command of the palette
+// (`build230`, item 4, his A703).
+mod continue_all;
+#[cfg(all(test, feature = "offscreen"))]
+mod continue_all_window_tests;
 // The row of an agent's update follows the tab that `Update` typed its line into (`build139_agent_update_follows`, t1).
 mod agent_update;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1241,8 +1246,9 @@ pub enum WorkspaceEvent {
     /// `[rail] undo` seconds, then typed after the dialog is read again), and tells the card, in its line, when nothing was typed.
     BoardAnswer { pane: PaneId, option: usize, label: String },
     /// A Thread that stopped for its agent's limit can go on: the limit has reset and nobody is looking at the pane. The banner's words, and the
-    /// id of the conversation it is about (the `Continue` on it is for THAT conversation: `limit_resume`).
-    LimitReset { note: Note, thread: String },
+    /// id of the conversation it is about (the `Continue` on it is for THAT conversation: `limit_resume`), and how many Threads stand stopped by the
+    /// same limit, this one among them: from two on the banner has `Continue all` (`continue_all.rs`).
+    LimitReset { note: Note, thread: String, all: usize },
     /// The palette's `Change keybinding...` picked a command: Settings opens at the Keyboard page with that command's row recording
     /// (`SettingsView::show_key_recording`). The id is the row's (`keymap::table`).
     ChangeKeybinding(&'static str),

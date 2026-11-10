@@ -123,6 +123,13 @@ impl Shell {
                     self.notifier.spend(name);
                 }
             }
+            Some(Command::ContinueAll { machine, pane, thread }) => {
+                // Once, as `Continue`: the first of the Threads is told now and the others a little after, and the button is used up with the press.
+                let said = self.continue_all_from_banner(&machine, pane, &thread, cx);
+                if said {
+                    self.notifier.spend(name);
+                }
+            }
             None => {}
         }
     }
@@ -146,6 +153,16 @@ impl Shell {
             return false;
         };
         workspace.update(cx, |workspace, cx| workspace.continue_from_banner(pane, thread, cx)).is_ok()
+    }
+
+    /// `Continue all` on the banner of a limit's reset: every Thread that was stopped by the same limit as the one of the pane, and still stands
+    /// there, is told `continue` (`Workspace::continue_all_from_banner`, which says in a line of the window why it did nothing). A pane that is gone, or a
+    /// computer that is not open, has nothing to say it to: the press is dropped. Whether the first word went.
+    fn continue_all_from_banner(&mut self, machine: &Option<String>, pane: u32, thread: &str, cx: &mut Context<Self>) -> bool {
+        let Some(workspace) = self.workspace_of(machine) else {
+            return false;
+        };
+        workspace.update(cx, |workspace, cx| workspace.continue_all_from_banner(pane, thread, cx)).is_ok()
     }
 
     /// What the system is told of an ask, and the one line that a yes from its banner would allow, when the ask is a permission of a Thread

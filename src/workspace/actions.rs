@@ -243,6 +243,7 @@ impl Workspace {
             Command::NewChat => self.new_chat(window, cx),
             Command::NewChatWith => self.open_chat_agents(window, cx),
             Command::NewManager => self.new_manager(window, cx),
+            Command::ContinueAllStopped => self.continue_all_stopped(cx),
             Command::AddChatAgent => cx.emit(WorkspaceEvent::ChatAgents),
             Command::TeachAgents => cx.emit(WorkspaceEvent::TeachAgents),
             Command::OpenPlugins => cx.emit(WorkspaceEvent::OpenPlugins),
