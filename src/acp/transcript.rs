@@ -176,8 +176,9 @@ pub struct Transcript {
     message: Option<String>,
     /// What it said since its last step: the answer, if this is the last.
     said: String,
-    /// Whether the last thing that was said is a picture, so that the words that come next begin a paragraph of their own (`separated`).
-    picture_last: bool,
+    /// Whether the last thing that was said stands on a paragraph of its own (a picture, a sound, a file), so that the words that come next begin a paragraph of
+    /// their own (`separated`).
+    apart_last: bool,
     /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole. Its id, its words and the files
     /// of its pictures.
     asked: Option<(Option<String>, String, Vec<String>)>,
@@ -268,6 +269,146 @@ pub(super) fn block_text(content: Option<&Value>) -> String {
         }
         Some(_) => String::new(),
     }
+}
+
+/// How many letters of a name, a kind or an address a line about a block holds at most: a longer one is cut at a whole letter.
+const MOST_BLOCK_WORDS: usize = 80;
+/// How long the address of a link may be: a longer one is no address to open, and the link is its name alone.
+const MOST_LINK_ADDRESS: usize = 2048;
+/// The kinds of block that the window has words for; any other is left out, and a line says so (`left_out`).
+const BLOCK_KINDS: [&str; 5] = ["text", "image", "audio", "resource_link", "resource"];
+
+/// What the agent's answer gets from one of its blocks (`build215_thread_content_polish`, 5.3). Words and a kept picture are `block_text`; a block that is neither
+/// was a bracket with a name in it, the bare text of a file or nothing at all, and is now what a person can read and use: a link to a file or a page is a link, a
+/// sound says what it is and how big, a file that came with the answer is its text under its address (its name, kind and size when it is bytes), and a kind that
+/// the window has no words for says that it was left out.
+fn answer_words(content: Option<&Value>) -> String {
+    let Some(block) = content else { return String::new() };
+    match text(block, "type") {
+        Some("audio") => quiet(&["Audio".to_string(), marked_out(text(block, "mimeType").unwrap_or_default()), size_of(block.get("data"))]),
+        Some("resource_link") => link_words(block),
+        Some("resource") => file_words(block.get("resource").unwrap_or(&Value::Null)),
+        Some("text" | "image") | None => block_text(content),
+        Some(kind) => {
+            let kind = marked_out(kind);
+            format!("*A block of kind {} is not shown*", if kind.is_empty() { "unknown" } else { &kind })
+        }
+    }
+}
+
+/// The kind that a block says it is.
+fn kind_of(content: Option<&Value>) -> Option<&str> {
+    content.and_then(|block| text(block, "type"))
+}
+
+/// Whether a block is told on a paragraph of its own: what is not words that run on. A link is a word of the line it stands in, and a picture is told by its
+/// address (`separated`).
+fn stands_alone(content: Option<&Value>) -> bool {
+    kind_of(content).is_some_and(|kind| !matches!(kind, "text" | "image" | "resource_link"))
+}
+
+/// Whether a block is of a kind that the window has no words for.
+fn left_out(content: Option<&Value>) -> bool {
+    kind_of(content).is_some_and(|kind| !BLOCK_KINDS.contains(&kind))
+}
+
+/// A name, a kind or an address as it stands in a line of Markdown: on one line, cut at `MOST_BLOCK_WORDS` letters, and with what Markdown reads as a mark
+/// written as a letter.
+fn marked_out(words: &str) -> String {
+    let one_line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = String::new();
+    for letter in crate::graphemes::head(&one_line, MOST_BLOCK_WORDS).chars().filter(|letter| !letter.is_control()) {
+        if matches!(letter, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>') {
+            out.push('\\');
+        }
+        out.push(letter);
+    }
+    out
+}
+
+/// A line of words about a block that is shown as what it is and no more: quiet, in italics, the parts that say something joined by a dot.
+fn quiet(parts: &[String]) -> String {
+    let said: Vec<&str> = parts.iter().map(String::as_str).filter(|part| !part.is_empty()).collect();
+    format!("*{}*", said.join(" \u{b7} "))
+}
+
+/// How big the bytes of a base64 string are, in words (`12 KB`), from its length alone: a sound can be megabytes and is not decoded. Nothing where there is no
+/// string or nothing in it.
+fn size_of(data: Option<&Value>) -> String {
+    let Some(data) = data.and_then(Value::as_str).map(str::trim_end) else { return String::new() };
+    let padding = data.bytes().rev().take_while(|byte| *byte == b'=').count().min(2);
+    match (data.len() / 4 * 3).saturating_sub(padding) {
+        0 => String::new(),
+        bytes => crate::chat_tools::size_words(bytes),
+    }
+}
+
+/// The last part of an address or a path, which is what a person calls the file by.
+fn last_part(address: &str) -> Option<String> {
+    let part = marked_out(address.trim_end_matches('/').rsplit('/').next().unwrap_or_default());
+    (!part.is_empty()).then_some(part)
+}
+
+/// A link to a file or a page that an agent pointed at, as a Markdown link with the address it was given (it was `[name]`, with the address lost). A link with
+/// no name is named by the last part of its address, and one with no address that can be opened is its name as it was.
+fn link_words(block: &Value) -> String {
+    let uri = text(block, "uri").map(str::trim).unwrap_or_default();
+    let name = text(block, "name").map(marked_out).filter(|name| !name.is_empty()).or_else(|| last_part(uri)).unwrap_or_else(|| "link".to_string());
+    match link_address(uri) {
+        Some(address) => format!("[{name}]({address})"),
+        None => format!("[{name}]"),
+    }
+}
+
+/// An address as the end of a Markdown link: the letters that would end or break it are written as percent codes. None where there is no address, where it is
+/// too long to be one to open, or where it has a line break (or any control letter) in it.
+fn link_address(uri: &str) -> Option<String> {
+    if uri.is_empty() || uri.len() > MOST_LINK_ADDRESS || uri.chars().any(char::is_control) {
+        return None;
+    }
+    let mut out = String::with_capacity(uri.len());
+    for letter in uri.chars() {
+        match letter {
+            ' ' => out.push_str("%20"),
+            '(' => out.push_str("%28"),
+            ')' => out.push_str("%29"),
+            '<' => out.push_str("%3C"),
+            '>' => out.push_str("%3E"),
+            '\\' => out.push_str("%5C"),
+            '`' => out.push_str("%60"),
+            other => out.push(other),
+        }
+    }
+    Some(out)
+}
+
+/// A file that came with the answer: its text as a fence titled with its address (the library draws the title in the head of the block), or its name, kind and
+/// size when it is bytes. The fence is one tick longer than the longest run of ticks in the text, so that no line of the text closes it.
+fn file_words(resource: &Value) -> String {
+    let uri = text(resource, "uri").map(str::trim).unwrap_or_default();
+    if let Some(body) = resource.get("text").and_then(Value::as_str) {
+        let longest = body.split(|letter| letter != '`').map(str::len).max().unwrap_or(0);
+        let fence = "`".repeat(longest.max(2) + 1);
+        let body = body.strip_suffix('\n').unwrap_or(body);
+        return format!("{fence}{}\n{body}\n{fence}", fence_title(uri));
+    }
+    let name = last_part(uri).unwrap_or_else(|| "resource".to_string());
+    quiet(&[name, marked_out(text(resource, "mimeType").unwrap_or_default()), size_of(resource.get("blob"))])
+}
+
+/// The address of a file as what a fence says of its language: the end of it (the file's name is there), with no space and no tick in it, which would end the
+/// line of the fence (`code_blocks::fence_open`).
+fn fence_title(uri: &str) -> String {
+    let title: String = uri
+        .chars()
+        .filter(|letter| !letter.is_control())
+        .map(|letter| match letter {
+            ' ' => "%20".to_string(),
+            '`' => "%60".to_string(),
+            other => other.to_string(),
+        })
+        .collect();
+    crate::graphemes::tail(&title, MOST_BLOCK_WORDS).to_string()
 }
 
 /// A picture that an agent sent inside what it said (a base64 `image` block) as Markdown that points at a file that holds it, which is
@@ -1022,14 +1163,15 @@ impl Transcript {
         }
     }
 
-    /// What the agent says next, set apart from what it said before where it is a picture or follows one: the Thread draws a picture only where it
-    /// stands in a paragraph of its own (`chat::picture_address`), and a picture that came after words was part of their line and drew nothing
-    /// (`build215_thread_content_polish`, 5.1). The blank line goes in front of the picture and in front of the words that come after it, and only where
-    /// there is something before them and no blank line already: a picture that begins a message is told as it was.
-    fn separated(&mut self, piece: String) -> String {
-        let is_picture = crate::chat::picture_address(piece.trim()).is_some();
-        let set_apart = (is_picture || self.picture_last) && !self.said.is_empty();
-        self.picture_last = is_picture;
+    /// What the agent says next, set apart from what it said before where it is a picture or a block that stands alone (`stands_alone`), or follows one: the
+    /// Thread draws a picture only where it stands in a paragraph of its own (`chat::picture_address`), and a picture that came after words was part of their line
+    /// and drew nothing (`build215_thread_content_polish`, 5.1); a fence has to begin a line, and a line about a sound is not part of a sentence (5.3). The blank
+    /// line goes in front of it and in front of the words that come after it, and only where there is something before them and no blank line already: a piece that
+    /// begins a message is told as it was.
+    fn separated(&mut self, piece: String, alone: bool) -> String {
+        let is_apart = alone || crate::chat::picture_address(piece.trim()).is_some();
+        let set_apart = (is_apart || self.apart_last) && !self.said.is_empty();
+        self.apart_last = is_apart;
         if !set_apart {
             return piece;
         }
@@ -1085,7 +1227,8 @@ impl Transcript {
         self.document.after(kind);
         match kind {
             Some("agent_message_chunk") => {
-                let piece = block_text(update.get("content"));
+                let content = update.get("content");
+                let piece = answer_words(content);
                 if piece.is_empty() {
                     return Vec::new();
                 }
@@ -1099,9 +1242,13 @@ impl Transcript {
                 }
                 if fresh {
                     self.said.clear();
-                    self.picture_last = false;
+                    self.apart_last = false;
                 }
-                let piece = self.separated(piece);
+                // A kind that is left out says so once in a message, and not once for each of its blocks.
+                if left_out(content) && self.said.contains(&piece) {
+                    return Vec::new();
+                }
+                let piece = self.separated(piece, stands_alone(content));
                 self.said.push_str(&piece);
                 self.trim_said();
                 vec![Draw::Said { text: piece, fresh }]

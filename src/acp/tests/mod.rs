@@ -801,3 +801,4 @@ mod big_diff;
 mod web_search;
 mod compaction_failed;
 mod picture_apart;
+mod content_blocks;
