@@ -336,6 +336,18 @@ impl PermissionPairs {
         }
     }
 
+    /// The tool that the ask at `ix` is about, as `call_of` finds it, with the pairs already made: the call that is paired with it in its turn, or the nearest call before
+    /// it with the same title. A search over a long Thread asks it of every question in it, and makes the pairs once.
+    pub(super) fn call_near<'a>(&self, items: &'a [Item], ix: usize, title: &str) -> Option<&'a Tool> {
+        if matches!(items.get(ix), Some(Item::Ask(_)))
+            && let Some(tool_ix) = self.tool_for_ask(ix)
+            && let Some(Item::Tool(tool)) = items.get(tool_ix)
+        {
+            return Some(tool);
+        }
+        nearest_titled(items, ix, title)
+    }
+
     pub(super) fn permission_hidden(&self, items: &[Item], ask_ix: usize) -> bool {
         let Some(Item::Ask(ask)) = items.get(ask_ix) else { return false };
         let Some(&tool_ix) = self.ask_to_tool.get(&ask_ix) else { return false };
@@ -353,14 +365,15 @@ impl PermissionPairs {
 /// The tool that an ask is about: the 1-to-1 paired call in its turn when the item at `ix` is an `Ask`, or the nearest call before `ix`
 /// with the same title.
 pub(super) fn call_of<'a>(items: &'a [Item], ix: usize, title: &str) -> Option<&'a Tool> {
+    // The pairs are made for an ask only: any other row is looked up by its title, as it always was.
     if matches!(items.get(ix), Some(Item::Ask(_))) {
-        let pairs = PermissionPairs::of(items);
-        if let Some(tool_ix) = pairs.tool_for_ask(ix)
-            && let Some(Item::Tool(tool)) = items.get(tool_ix)
-        {
-            return Some(tool);
-        }
+        return PermissionPairs::of(items).call_near(items, ix, title);
     }
+    nearest_titled(items, ix, title)
+}
+
+/// The nearest call before `ix` with this title.
+fn nearest_titled<'a>(items: &'a [Item], ix: usize, title: &str) -> Option<&'a Tool> {
     items[..ix.min(items.len())].iter().rev().find_map(|item| match item {
         Item::Tool(tool) if tool.title == title => Some(tool),
         _ => None,

@@ -1662,6 +1662,23 @@ pub(crate) fn cap_of(window_height: f32, field: f32) -> f32 {
     (window_height - OVER - UNDER - below).max(pictures::CARD_KEEPS)
 }
 
+/// The word that the line of a refused permission begins with (`Skipped cargo test`), said here once: the line and the Find both say it.
+const SKIPPED_LINE: &str = "Skipped";
+
+/// What the Find looks for in the line that is left of an answered ask, as the line says it (`line`): `Skipped <command>` for a refused call, and `Plan Not
+/// approved \u{b7} No, keep planning` or `Plan Approved` for the approval of a plan, which `kind` (the kind of the call that the ask is about) says it is. Nothing
+/// for the other asks: what they say is their question and their offers, which the Find reads already.
+pub(crate) fn answered_find_words(ask: &Ask, answer: &chat::Answer, kind: &str) -> String {
+    if is_plan(ask, kind) {
+        let (question, said) = line_texts(ask, answer, kind, None);
+        return format!("{question} {said}");
+    }
+    if ask.what == AskKind::Permission && ask.shape.head.is_none() && !answer.ok {
+        return format!("{SKIPPED_LINE} {}", skipped_permission_command(ask));
+    }
+    String::new()
+}
+
 /// The command or target of a refused permission, for its `Skipped <command>` line: all of it (`b223`), for the line is what is left of what was
 /// refused, and it goes on in the next line where the Thread is narrow.
 pub(crate) fn skipped_permission_command(ask: &Ask) -> String {
@@ -1711,7 +1728,7 @@ pub(crate) fn line_texts(ask: &Ask, answer: &chat::Answer, kind: &str, from: Opt
 pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>, theme: Theme) -> AnyElement {
     let id = ask.id;
     if ask.what == AskKind::Permission && ask.shape.head.is_none() && !answer.ok && !is_plan(ask, kind) {
-        let skipped = line_words("Skipped", from);
+        let skipped = line_words(SKIPPED_LINE, from);
         let cmd = skipped_permission_command(ask);
         return named(
             div()

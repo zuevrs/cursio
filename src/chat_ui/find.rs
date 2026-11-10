@@ -239,12 +239,13 @@ impl Find {
                 if pairs.permission_hidden(items, at) {
                     return false;
                 }
-                let skipped = (ask.what == crate::chat::AskKind::Permission
-                    && ask.shape.head.is_none()
-                    && ask.answer.as_ref().is_some_and(|a| !a.ok))
-                .then(|| format!("Skipped {}", super::ask_card::skipped_permission_command(ask)));
+                // What the line that is left of an answered ask says: one place says it (`ask_card::answered_find_words`), the Thread's line and this.
+                let answered = ask.answer.as_ref().map(|answer| {
+                    let kind = pairs.call_near(items, at, &ask.title).map_or("", |tool| tool.kind.as_str());
+                    super::ask_card::answered_find_words(ask, answer, kind)
+                });
                 contains_folded(&ask.title, needle)
-                    || skipped.as_deref().is_some_and(|s| contains_folded(s, needle))
+                    || answered.as_deref().is_some_and(|s| !s.is_empty() && contains_folded(s, needle))
                     || ask.offers.iter().any(|offer| contains_folded(offer, needle))
                     || ask
                         .details
@@ -407,15 +408,14 @@ fn words_at(items: &[Item], at: usize, item: &Item, pairs: &super::govern::Permi
         return String::new();
     }
     let mut out = words(item);
-    match item {
-        Item::Ask(ask)
-            if ask.what == crate::chat::AskKind::Permission
-                && ask.shape.head.is_none()
-                && ask.answer.as_ref().is_some_and(|a| !a.ok) =>
-        {
-            line(&mut out, &format!("Skipped {}", super::ask_card::skipped_permission_command(ask)));
+    if let Item::Ask(ask) = item
+        && let Some(answer) = &ask.answer
+    {
+        let kind = pairs.call_near(items, at, &ask.title).map_or("", |tool| tool.kind.as_str());
+        let answered = super::ask_card::answered_find_words(ask, answer, kind);
+        if !answered.is_empty() {
+            line(&mut out, &answered);
         }
-        _ => {}
     }
     out
 }

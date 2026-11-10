@@ -932,6 +932,7 @@ enum Part {
 /// A run of marks with nothing to close it (`src/*.rs`, `2 * 3`) is words, and so is a `_` inside a word (`snake_case`).
 fn plain_inline(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
+    let mut ahead = Ahead::default();
     let mut parts: Vec<Part> = Vec::new();
     let mut words = String::new();
     let mut at = 0;
@@ -945,7 +946,7 @@ fn plain_inline(text: &str) -> String {
             }
             '`' => {
                 let len = chars[at..].iter().take_while(|c| **c == '`').count();
-                match closing_ticks(&chars, at + len, len) {
+                match ahead.closing_ticks(&chars, at + len, len) {
                     Some(close) => {
                         words.extend(&chars[at + len..close]);
                         at = close + len;
@@ -958,7 +959,7 @@ fn plain_inline(text: &str) -> String {
             }
             '[' | '!' if ch == '[' || next == Some('[') => {
                 let open = if ch == '!' { at + 1 } else { at };
-                match link_end(&chars, open) {
+                match ahead.link_end(&chars, open) {
                     Some((label_end, end)) => {
                         let label: String = chars[open + 1..label_end].iter().collect();
                         words.push_str(&plain_inline(&label));
@@ -1040,34 +1041,71 @@ fn plain_inline(text: &str) -> String {
     out
 }
 
-/// Where the run of exactly `len` ticks that closes the code which began before `from` is, if there is one.
-fn closing_ticks(chars: &[char], from: usize, len: usize) -> Option<usize> {
-    let mut at = from;
-    while at < chars.len() {
-        if chars[at] == '`' {
-            let run = chars[at..].iter().take_while(|c| **c == '`').count();
-            if run == len {
-                return Some(at);
-            }
-            at += run;
-        } else {
-            at += 1;
-        }
-    }
-    None
+/// Where the nearest `target` at or after `from` stands, with the look remembered: a look that begins at or after the place where the one before it began and no
+/// later than what that one found has the same answer, and so has any look after one that found nothing. The looks of a line come in the order of the line.
+#[derive(Default)]
+struct Nearest {
+    from: usize,
+    found: Option<usize>,
+    asked: bool,
 }
 
-/// Where the label of the link that opens at `open` ends (its `]`) and where the link does: `[text](url)` and `[text][ref]` are
-/// links, `[text]` alone is not.
-fn link_end(chars: &[char], open: usize) -> Option<(usize, usize)> {
-    let close = open + chars[open..].iter().position(|c| *c == ']')?;
-    let closer = match chars.get(close + 1)? {
-        '(' => ')',
-        '[' => ']',
-        _ => return None,
-    };
-    let end = close + 2 + chars[close + 2..].iter().position(|c| *c == closer)? + 1;
-    Some((close, end))
+impl Nearest {
+    fn after(&mut self, chars: &[char], from: usize, target: char) -> Option<usize> {
+        if self.asked && from >= self.from && self.found.is_none_or(|found| from <= found) {
+            return self.found;
+        }
+        let found = chars.get(from..).and_then(|rest| rest.iter().position(|c| *c == target)).map(|n| from + n);
+        *self = Self { from, found, asked: true };
+        found
+    }
+}
+
+/// What a line has ahead of the mark that is being read, found once for the line and only when a mark asks for it. A `[` looked to the end of the line for its `]`
+/// and then for the `)` that closes its address, and a run of ticks looked for the run that closes it, each one again for the next mark of its kind: a line of a hundred
+/// thousand `[` was read in the time of its square. A look is remembered now (`Nearest`), and the runs of ticks of a line are listed by their length when the first of them
+/// asks, so that the answers are the ones that the looks gave, from the one pass.
+#[derive(Default)]
+struct Ahead {
+    label: Nearest,
+    address: Nearest,
+    reference: Nearest,
+    /// The place where each run of ticks begins, for each length of run, in the order of the line.
+    runs: Option<std::collections::HashMap<usize, Vec<usize>>>,
+}
+
+impl Ahead {
+    /// Where the run of exactly `len` ticks that closes the code which began before `from` is, if there is one.
+    fn closing_ticks(&mut self, chars: &[char], from: usize, len: usize) -> Option<usize> {
+        let runs = self.runs.get_or_insert_with(|| {
+            let mut runs: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+            let mut at = 0;
+            while at < chars.len() {
+                if chars[at] == '`' {
+                    let run = chars[at..].iter().take_while(|c| **c == '`').count();
+                    runs.entry(run).or_default().push(at);
+                    at += run;
+                } else {
+                    at += 1;
+                }
+            }
+            runs
+        });
+        let starts = runs.get(&len)?;
+        starts.get(starts.partition_point(|start| *start < from)).copied()
+    }
+
+    /// Where the label of the link that opens at `open` ends (its `]`) and where the link does: `[text](url)` and `[text][ref]` are
+    /// links, `[text]` alone is not.
+    fn link_end(&mut self, chars: &[char], open: usize) -> Option<(usize, usize)> {
+        let close = self.label.after(chars, open, ']')?;
+        let end = match chars.get(close + 1)? {
+            '(' => self.address.after(chars, close + 2, ')')?,
+            '[' => self.reference.after(chars, close + 2, ']')?,
+            _ => return None,
+        } + 1;
+        Some((close, end))
+    }
 }
 
 /// How far from its `<` the `>` of an address may stand (`<https://example.com>`): what is further is words. An address holds no `<`, so the look ends at the
@@ -1378,6 +1416,8 @@ mod said_tests;
 mod answer_line_tests;
 #[cfg(test)]
 mod pane_rows_tests;
+#[cfg(test)]
+mod line_cost_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
