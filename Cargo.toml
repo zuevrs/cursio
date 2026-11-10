@@ -156,6 +156,10 @@ objc2-av-foundation = { version = "0.3", optional = true, default-features = fal
     "AVMediaFormat",
     "block2",
 ] }
+
+# The handle of the window itself: what a Mac asks it for (the glass behind the window) and what Windows asks it for (the material that the system draws behind it,
+# `backdrop.rs`). Already in the build, for GPUI.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 raw-window-handle = { version = "0.6", optional = true }
 
 [target.'cfg(windows)'.dependencies]

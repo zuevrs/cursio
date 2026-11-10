@@ -7,7 +7,7 @@ use crate::macos;
 use crate::session::Session;
 use crate::shell::Shell;
 use crate::theme::{self, Appearance};
-use crate::{access, assets, controls, harness, rail_ui, summon, swap_keys, widgets};
+use crate::{access, assets, backdrop, controls, harness, rail_ui, summon, swap_keys, widgets};
 use futures::StreamExt as _;
 use gpui_kit::{
     AppContext as _, Bounds, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, TitlebarOptions,
@@ -194,8 +194,10 @@ pub fn run() {
             .unwrap_or(config.theme)
             .scheme_in(system, config.theme_pair());
         let glass = access::glass_on(config.interface_style.is_glass());
+        // Windows: what the system draws behind the window, from the build, the style and what the system says of see-through windows (`backdrop`). Solid on every other system.
+        let behind = backdrop::chosen(config.interface_style);
         let look = theme::Theme::from_scheme(scheme);
-        theme::apply_component_theme(&if glass { look.glassy() } else { look }, cx);
+        theme::apply_component_theme(&(if glass { look.glassy() } else { look }).on(behind.backdrop()), cx);
         controls::tune(cx);
         theme::sync_scrollbar_motion(cx);
 
@@ -237,8 +239,9 @@ pub fn run() {
             window_background: if glass && theme::glass_blurs() {
                 WindowBackgroundAppearance::Blurred
             } else if cfg!(windows) {
-                // The window of Windows is solid: `caption::wrap` lays the look's ground under everything, and a transparent window there makes the system blend it with the desktop.
-                WindowBackgroundAppearance::Opaque
+                // The window of Windows is solid unless the system draws a material behind it: `caption::wrap` lays the look's ground under everything, and a transparent window
+                // that has no material makes the system blend it with the desktop (`backdrop`).
+                behind.appearance()
             } else {
                 WindowBackgroundAppearance::Transparent
             },
@@ -251,6 +254,8 @@ pub fn run() {
         let opened = theme::open_window(options, cx, |window, cx| {
             #[cfg(target_os = "macos")]
             macos::prepare_window(window, scheme.family, look.tint);
+            #[cfg(windows)]
+            backdrop::wear(window, behind, scheme.family == Appearance::Dark);
             let shell =
                 cx.new(|cx| Shell::new(scheme, config, session, state, scripted, window, cx));
             // Whatever ends the window, what it keeps is written down first.

@@ -438,6 +438,9 @@ mod forced_palette;
 // The numbers of the Glass interface style (`interface_style = "glass"`, build119, t1).
 #[cfg(feature = "gui")]
 mod glass_style;
+// What the system draws behind a Windows window: Mica for the Classic style, acrylic for the Glass style (`build213_win_glass_backdrop`).
+#[cfg(feature = "gui")]
+mod backdrop;
 // The colour of the icon of a file by its type (`file_icons = "colour"`, build148).
 #[cfg(feature = "gui")]
 mod file_icon_colour;

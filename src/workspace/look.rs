@@ -1,6 +1,7 @@
 //! The look of the window: which scheme it is in, the glass behind it, and the picker that tries schemes on.
 
 use super::*;
+use crate::backdrop::Backdrop;
 use crate::config::InterfaceStyle;
 use crate::theme::{self, schemes};
 use gpui_kit::WindowBackgroundAppearance;
@@ -117,7 +118,14 @@ impl Look {
         if self.extended_palette {
             theme.term = theme.term.with_extended();
         }
-        if self.glassy() { theme.glassy() } else { theme }
+        let theme = if self.glassy() { theme.glassy() } else { theme };
+        theme.on(self.backdrop())
+    }
+
+    /// What the system draws behind the window now, on Windows: the plan for the style asked for, this build of Windows and what the system says of see-through windows
+    /// (`backdrop::chosen`). Solid on every other system.
+    pub(super) fn backdrop(&self) -> Backdrop {
+        crate::backdrop::chosen(self.style()).backdrop()
     }
 }
 
@@ -173,7 +181,10 @@ impl Workspace {
         theme::sync_scrollbar_motion(cx);
         #[cfg(target_os = "macos")]
         crate::macos::set_appearance(window, theme.appearance, theme.tint);
-        #[cfg(not(target_os = "macos"))]
+        // Windows: the material and the tone that the system draws behind the window go with the look (Mica is light or dark by the window's own word, which is not the system's).
+        #[cfg(windows)]
+        crate::backdrop::wear(window, crate::backdrop::chosen(self.look.style()), theme.appearance == Appearance::Dark);
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = window;
         cx.notify();
         self.look.took = began.elapsed();

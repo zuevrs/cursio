@@ -15,9 +15,10 @@
 //! which on a Mac and a Linux is the press that asks the system for the move (`workspace::drag_window`), as it was; `start_window_move` does nothing on Windows, where the
 //! system does the move itself once the hit test has said `HTCAPTION`.
 //!
-//! A Mac and a Linux get no buttons and nothing under the content: `wrap` gives back what it was given. A Windows window has no glass behind it, so `wrap` lays the look's solid
-//! ground under everything (full screen too). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and where the
-//! buttons stand in `buttons_tests`.
+//! A Mac and a Linux get no buttons and nothing under the content: `wrap` gives back what it was given. A Windows window has what the system draws behind it (`backdrop`) or
+//! nothing, and `wrap` lays under everything (full screen too) what goes with it: the look's solid ground where there is nothing, no fill at all where the system's Mica is to
+//! show, the look's tint where its blur is (`under`). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and
+//! where the buttons stand in `buttons_tests`.
 
 mod rules;
 #[cfg(all(test, feature = "offscreen"))]
@@ -50,9 +51,10 @@ pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, co
     if !windows {
         return content.into_any_element();
     }
-    // A Mac puts a glass behind everything the app draws, so the bar is clear and a card keeps three quarters of its colour; a Windows window has nothing behind it, and
-    // what has an alpha lets the desktop through (the first Windows look of 2026-11-08: the bar not to be seen, the cards see-through). The ground is the solid tone of the window.
-    let ground = div().size_full().relative().bg(theme.ground).child(content);
+    // A Mac puts a glass behind everything the app draws, so the bar is clear and a card keeps three quarters of its colour; a Windows window has nothing behind it unless the
+    // system draws a material there, and what has an alpha lets the desktop through (the first Windows look of 2026-11-08: the bar not to be seen, the cards see-through). So the
+    // ground is the solid tone of the window, unless there is a material to show.
+    let ground = div().size_full().relative().bg(under(&theme)).child(content);
     let room = rules::room(windows, window.is_fullscreen());
     if room == 0.0 {
         return ground.into_any_element();
@@ -65,6 +67,20 @@ pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, co
 /// The bar, the head of a list at the right and the bar of a window with no tab keep this much clear.
 pub(crate) fn room(window: &Window) -> f32 {
     rules::room(windows_window(), window.is_fullscreen())
+}
+
+/// What the window is filled with before anything is drawn on it: the look's solid ground; nothing where the system's Mica is to show, which lies behind everything and is
+/// the ground there; and the look's tint where the system's blur is, which has no tint of its own to give (a Mac's glass has one built in, here the window lays it).
+pub(crate) fn under(theme: &Theme) -> gpui_kit::Hsla {
+    use crate::backdrop::Backdrop;
+    match theme.backdrop {
+        Backdrop::Solid => theme.ground,
+        Backdrop::Mica => gpui_kit::transparent_black(),
+        Backdrop::Acrylic => {
+            let [r, g, b, a] = theme.tint;
+            gpui_kit::Rgba { r, g, b, a }.into()
+        }
+    }
 }
 
 /// A place that takes the window by a press: the free part of the bar, of a list's head, of a pane's head. On a Windows window it says what it is (the caption) and the system
