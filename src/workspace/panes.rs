@@ -1414,7 +1414,8 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let top_y = selection_pill_top(rows, rect.h - self.head_in_card(id, rect));
+        let find_open = self.panes.get(&id).is_some_and(|pane| pane.view.read(cx).find.is_some());
+        let top_y = selection_pill_top(rows, rect.h - self.head_in_card(id, rect), find_open);
         let action_btn = |btn_id: (&'static str, PaneId), label: &'static str, probe_name: &'static str, accent: bool| {
             probe::named(
                 div()
@@ -2199,9 +2200,16 @@ pub(crate) fn format_service_launch_input(command: &str, restart_running: bool) 
     }
 }
 
-/// Computes the vertical offset for the floating selection action pill inside a pane body.
-pub(crate) fn selection_pill_top(selection_lines: usize, body_height: f32) -> f32 {
-    let preferred: f32 = if selection_lines <= 2 { 8.0 } else { 10.0 };
+/// Computes the vertical offset for the floating selection action pill inside a pane body: near the top, and under the find bar when the pane has
+/// one open (the bar floats at the top right too, and the pill would stand on its buttons).
+pub(crate) fn selection_pill_top(selection_lines: usize, body_height: f32, find_open: bool) -> f32 {
+    let preferred: f32 = if find_open {
+        crate::findbar::HEIGHT + 6.0
+    } else if selection_lines <= 2 {
+        8.0
+    } else {
+        10.0
+    };
     preferred.min((body_height - 36.0).max(4.0))
 }
 
@@ -2444,9 +2452,19 @@ mod tests {
         let both_sides = vec![10, 30];
         assert_eq!(nearest_agent_pane_in_tab(20, &leaves_tie, &both_sides), Some(30));
 
-        assert_eq!(selection_pill_top(1, 300.0), 8.0);
-        assert_eq!(selection_pill_top(5, 300.0), 10.0);
-        assert_eq!(selection_pill_top(5, 20.0), 4.0);
+        assert_eq!(selection_pill_top(1, 300.0, false), 8.0);
+        assert_eq!(selection_pill_top(5, 300.0, false), 10.0);
+        assert_eq!(selection_pill_top(5, 20.0, false), 4.0);
+    }
+
+    #[test]
+    fn the_selection_pill_stands_under_the_find_bar_of_its_pane_and_not_on_its_buttons() {
+        for rows in [1, 2, 5] {
+            assert!(selection_pill_top(rows, 300.0, true) >= crate::findbar::HEIGHT, "{rows} rows: the pill is on the bar");
+            assert!(selection_pill_top(rows, 300.0, false) < crate::findbar::HEIGHT, "{rows} rows: with no bar the pill stays at the top");
+        }
+        // A pane too short for both keeps the pill inside it.
+        assert_eq!(selection_pill_top(5, 20.0, true), 4.0);
     }
 
     #[test]

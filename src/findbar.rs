@@ -27,6 +27,8 @@ const SETTLE: Duration = Duration::from_millis(150);
 const QUICK: Duration = Duration::from_millis(2);
 /// The rows at the top of the pane that the bar covers.
 const COVERED: i32 = 3;
+/// How high the bar is at the top of its pane: what else floats there (the selection's buttons) stands under it.
+pub const HEIGHT: f32 = 40.0;
 
 pub enum FindEvent {
     /// The bar was dismissed.
@@ -297,7 +299,7 @@ impl Render for FindBar {
             .right(px(6.0))
             .w(px(380.0))
             .max_w(gpui_kit::relative(0.92))
-            .h(px(40.0))
+            .h(px(HEIGHT))
             .pl(px(13.0))
             .pr(px(8.0))
             .flex()
