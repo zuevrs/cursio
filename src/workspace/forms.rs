@@ -493,9 +493,15 @@ impl Workspace {
         // lost, and where the card reads the box the words go with the Thread (`switch_states_tests`, cell 2). A screen that sent a line and has words in its box as
         // well keeps its line where no session is found (cell 8, the fourth way).
         let touched = switch.from == Form::Terminal && !self.screen_is_untouched(id, cx);
+        // The messages that were sent while the agent was busy wait in ITS queue, which ends with the pane: a turn that was confirmed to be broken off gives them back in the field of
+        // the Thread that comes back, as a stop does (`dropped_queue`), where the words that were typed and not sent are.
+        let waiting = if switch.from == Form::Chat { self.panes.get(&id).map(|pane| waiting_messages_of(pane.terminal.read(cx))).unwrap_or_default() } else { Vec::new() };
         let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session.clone(), window, cx);
         if let (Some(new), Some(words)) = (new, screen_words) {
             ChatView::carry_screen_words(self.machine.as_deref().unwrap_or(""), new, session.as_deref(), &words);
+        }
+        if let Some(new) = new.filter(|_| !waiting.is_empty()) {
+            ChatView::carry_waiting_messages(self.machine.as_deref().unwrap_or(""), new, session.as_deref(), &waiting);
         }
         if let Some(new) = new {
             // The clock of the start (`switch_timeline`): the press, the line chosen, the old pane let go.
@@ -1030,6 +1036,19 @@ fn form_gone_to(from: Form, screen: impl FnOnce() -> bool) -> Option<Form> {
     (to != Form::Terminal || screen()).then_some(to)
 }
 
+/// The messages that the agent of a Thread holds in its own queue, as the words and the files of each in the order they were sent: the rows of the Thread that wait for their turn
+/// (`chat::Item::User` with `queued`). None for a pane that is no Thread.
+fn waiting_messages_of(terminal: &crate::terminal::Terminal) -> Vec<(String, Vec<String>)> {
+    let Some(log) = terminal.chat() else { return Vec::new() };
+    log.items
+        .iter()
+        .filter_map(|item| match item {
+            crate::chat::Item::User { text, queued: true, files } => Some((text.clone(), files.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
 /// What the pane says when the Terminal of an agent is asked for where it has none (`Product::has_screen`): why, and what there is. The
 /// press types nothing.
 fn no_screen_words(product: sessions::Product, local: bool) -> String {
@@ -1238,6 +1257,10 @@ mod switch_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_shared_tests.rs"]
 mod switch_picks_shared_tests;
+// What a switch does with the messages that wait for their turn when it breaks the turn off (`build221`, question 2).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_at_work_tests.rs"]
+mod switch_at_work_tests;
 
 #[cfg(test)]
 mod tests {
