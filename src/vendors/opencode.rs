@@ -173,6 +173,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4): the OpenCode CLI runs through WSL2 on Windows and has no native way, so the card says so and offers no install line there.
     windows: super::windows::OnWindows::NEEDS_WSL,
+    // The newest user message of the session in its database and `model.json` of its state folder say the model, the variant and the agent in force.
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::OpenCodeStore), mode: None },
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

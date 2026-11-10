@@ -122,6 +122,14 @@ mod windows_facts_tests;
 // What Claude Code's hook says of the level that its last turn ran at (build203, item 1).
 #[cfg(test)]
 mod claude_level_tests;
+// What a session's own record says its picks are, laid over what a switch held, and the flag that starts the screen in the Thread's mode.
+pub mod session_picks;
+mod session_picks_read;
+#[cfg(test)]
+mod session_picks_tests;
+// What the tests of `session_picks` and of the window's switch lay down in a made-up home (OpenCode's database, its stored picks).
+#[cfg(test)]
+pub(crate) mod session_picks_fixture;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -427,6 +435,10 @@ pub struct VendorSpec {
     /// says is written; an agent that none was read for is `OnWindows::UNKNOWN`. A card that says `NeedsWsl` has no install line on Windows
     /// (`windows::install_here`).
     pub windows: windows::OnWindows,
+    /// How a switch between the agent's own screen and its Thread keeps what the person picked on either side (`session_picks`): how the agent's own files say what they set on the
+    /// screen since it began (laid over what the pane held, so that the Thread shows what the screen did), and the flag that starts the screen in the Thread's mode. `NO_PICKS` where no
+    /// file was seen to say it and the agent's help names no such flag: the pane's held picks stand and the screen begins in the agent's own mode.
+    pub session_picks: session_picks::SessionPicks,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

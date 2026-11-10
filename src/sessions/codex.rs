@@ -498,7 +498,7 @@ fn ask_database(file: &Path) -> Option<Vec<u8>> {
 
 /// What a program says when it ends well within `within`, and no more than `MOST_ANSWER` of it; none when it fails, or does not end
 /// in time (it is ended), or cannot be run. It has nothing to read and its errors are nobody's.
-fn run_within(mut command: Command, within: Duration) -> Option<Vec<u8>> {
+pub(crate) fn run_within(mut command: Command, within: Duration) -> Option<Vec<u8>> {
     // The program leads a group of its own, so that what it started goes with it when it is ended: a wrapper (a shell that does not
     // hand over to its last command, a script that runs the real program) would else leave that one holding the pipe, and the read
     // below would wait for it to end by itself.

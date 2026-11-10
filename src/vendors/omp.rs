@@ -192,6 +192,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4): native on Windows. No page that was kept names its folders, so none is written.
     windows: super::windows::OnWindows::NATIVE,
+    session_picks: super::session_picks::NO_PICKS,
 };
 
 /// How omp's own screen draws what is typed and not sent (`draft_frame`, `fix203` t8c; read on the real screens of omp 18.16.0 that were captured on

@@ -181,6 +181,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4) did not check dsh on Windows: nothing is written.
     windows: super::windows::OnWindows::UNKNOWN,
+    session_picks: super::session_picks::NO_PICKS,
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own
