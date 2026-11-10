@@ -9,7 +9,8 @@
 #   session/new      a session named standin-1
 #   session/prompt   the message said back, in a chunk of the answer; a tool call (a read of README.md), begun and then finished with its words; a second chunk of the
 #                    answer; and the end of the turn (end_turn). A message with the word "slow" in it is answered by one chunk for each moment until the turn is cancelled
-#                    (session/cancel), and that turn ends as cancelled. A message with the word "long" is answered by sixty numbered lines.
+#                    (session/cancel), and that turn ends as cancelled. A message with the word "long" is answered by sixty numbered lines. A message with the word
+#                    "ask" is answered by a question (session/request_permission: Allow once, or Reject), and the turn goes on with the one that is chosen.
 #   session/cancel   ends the turn that goes on, as cancelled; with none going on it is nothing
 #   anything else    an error, when it was a request, so that a Thread that asks for more is told that it is not here
 $ErrorActionPreference = 'Stop'
@@ -65,6 +66,25 @@ function Answer-Prompt($got) {
     if ($said -match 'long') {
         $lines = 1..60 | ForEach-Object { "Line $_ of a long answer from the stand-in agent." }
         Say $session ($lines -join "`n")
+        Finish $got.id 'end_turn'
+        return
+    }
+    if ($said -match '\bask\b') {
+        Say $session 'I have to ask first.'
+        $asked = 9001
+        Send @{ jsonrpc = '2.0'; id = $asked; method = 'session/request_permission'; params = @{ sessionId = $session; toolCall = @{ toolCallId = 'standin-tool-2'; title = 'Run a command'; kind = 'execute'; status = 'pending'; rawInput = @{ command = 'echo stand-in' } }; options = @(@{ optionId = 'allow-once'; name = 'Allow once'; kind = 'allow_once' }, @{ optionId = 'reject-once'; name = 'Reject'; kind = 'reject_once' }) } }
+        $reply = $null
+        while ($null -eq $reply) {
+            $next = Next-Line 300
+            if ($null -eq $next) { continue }
+            if ($null -eq $next.line) { return }
+            if ($next.line -match '"method"\s*:\s*"session/cancel"') { Finish $got.id 'cancelled'; return }
+            try { $heard = $next.line | ConvertFrom-Json } catch { continue }
+            if ($null -eq $heard.method -and $heard.id -eq $asked) { $reply = $heard; continue }
+            $script:later.Enqueue($next.line)
+        }
+        $outcome = $reply.result.outcome
+        if ($outcome.outcome -eq 'selected') { Say $session ("`n`nYou chose: " + $outcome.optionId + '.') } else { Say $session "`n`nNothing was chosen." }
         Finish $got.id 'end_turn'
         return
     }
