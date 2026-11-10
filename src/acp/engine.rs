@@ -857,6 +857,10 @@ pub struct Engine {
     /// The whole second of the wait for `initialize` that the Thread was last told of, for an agent that a launcher fetches and that has no card
     /// (`fetching_tick`), with the clock that second was counted from: a start that is begun again counts from its own.
     fetching_told: Option<(Duration, u32)>,
+    /// Whether the adapter of a card is started through `npx` as it was given, which fetches it when it is not on the computer yet
+    /// (`direct::Prepared::by_npx`): its first start is then a wait of its own that `fetching_tick` says, where one that Cursio put on the
+    /// computer itself has said its seconds before the agent began (`direct::prepare`).
+    by_npx: bool,
     /// A session that is being opened in this Thread (`Input::OpenSession`): what the Thread was, to be put back when it cannot be opened. While
     /// it is held the window is told nothing (`window`).
     swap: Option<swap::Swap>,
@@ -1016,6 +1020,7 @@ impl Engine {
             still_starting_said: false,
             fetching_said: false,
             fetching_told: None,
+            by_npx: false,
             swap: None,
             account: None,
             held: None,
@@ -1040,6 +1045,12 @@ impl Engine {
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());
         engine.transcript.kindless = kindless;
         engine
+    }
+
+    /// The adapter of this Thread's agent is started through `npx` as given (`direct::prepare` found no folder of its own to start it from), so its
+    /// first start fetches it and the Thread says so while it waits (`fetching_tick`).
+    pub fn starts_by_npx(&mut self) {
+        self.by_npx = true;
     }
 
     pub fn on(&mut self, ev: Ev, now: Duration) -> Vec<Out> {

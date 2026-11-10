@@ -258,7 +258,8 @@ fn an_agent_that_a_launcher_fetches_and_that_has_no_card_is_told_to_the_thread_a
 
 #[test]
 fn the_other_starts_are_told_no_such_thing() {
-    // The adapter that a card names is made ready by `adapters` before the agent starts, and it tells its own seconds; a program on the disk fetches
+    // The adapter that a card names is made ready by `adapters` before the agent starts, and it tells its own seconds (the one that is started
+    // through `npx` as it was given is told by the engine when it is told so: `npx_first_start.rs`); a program on the disk fetches
     // nothing; a pane that is no Thread has no window to tell (it has the screen's own line of a launcher that is past 30 s); and a package that
     // follows the newest asks the registry at every start, so `first time only` is not true of it and it is told as before: nothing.
     let unpinned = |package: &str| Options { command: vec!["npx".into(), "-y".into(), package.into(), "--acp".into()], name: Some("Alpha Agent".into()), ..chatty() };

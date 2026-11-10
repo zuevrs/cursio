@@ -1205,19 +1205,22 @@ impl Engine {
         if self.launcher().is_some() { FETCHING_START_WITHIN } else { START_WITHIN }
     }
 
-    /// A launcher that fetches an agent with no card of ours (`npx -y @alpha/agent@1.2.3`, as one from the registry is added) is silent while it
-    /// does. The Thread says what it says for an adapter that Cursio puts on the computer itself (`adapters::preparing_line`), from the third
-    /// second of the wait and once for each second, and the log takes the line away when the agent answers (`ChatLog::apply`, `Takes`). It is no
-    /// row (`Event::Preparing` is kept for no one), so the `Starting NAME...` that it stands in the place of is not taken away by it. Told only
-    /// where a version is named: what is fetched at one version is fetched once, so `first time only` is true of it, and a package that follows
-    /// the newest asks the registry at every start and is told as before. An adapter of a card is told by `direct::prepare` before the engine
-    /// begins, a program on the disk fetches nothing, and a terminal has the screen's own line (`tick`).
+    /// A launcher that fetches an agent is silent while it does: an agent with no card of ours (`npx -y @alpha/agent@1.2.3`, as one from the
+    /// registry is added), and the adapter of a card that is started through `npx` as it was given (`starts_by_npx`: Cursio had none of its own to
+    /// start it from, and the first start fetches it, which is the longest wait of a Thread that nobody saw, build226). The Thread says what it
+    /// says for an adapter that Cursio puts on the computer itself (`adapters::preparing_line`), from the third second of the wait and once for each
+    /// second, and the log takes the line away when the agent answers (`ChatLog::apply`, `Takes`). It is no row (`Event::Preparing` is kept for no
+    /// one), so the `Starting NAME...` that it stands in the place of is not taken away by it. Told only where a version is named: what is fetched
+    /// at one version is fetched once, so `first time only` is true of it, and a package that follows the newest asks the registry at every start
+    /// and is told as before. An adapter that Cursio put on the computer itself is told by `direct::prepare` before the engine begins and never
+    /// by this, a program on the disk fetches nothing, and a terminal has the screen's own line (`tick`).
     fn fetching_tick(&mut self, out: &mut Vec<Out>) {
+        let card = crate::adapters::adapter_for(&self.opts.command);
         if !self.chat.on
             || !matches!(self.phase, Phase::Init(_))
             || self.launcher().is_none()
             || !pinned(&self.opts.command)
-            || crate::adapters::adapter_for(&self.opts.command).is_some()
+            || (card.is_some() && !self.by_npx)
         {
             return;
         }
@@ -1226,7 +1229,8 @@ impl Engine {
             return;
         }
         self.fetching_told = Some((self.since, secs));
-        let who = self.who.clone();
+        // The card's own name for the agent, as the Thread's line of an install says it, where there is a card.
+        let who = card.map_or_else(|| self.who.clone(), |(adapter, _)| adapter.display.to_string());
         self.window(out, chat::Event::Preparing { who, secs });
     }
 
