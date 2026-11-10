@@ -332,7 +332,7 @@ impl Workspace {
                     let gone_note = cwd
                         .map(Path::new)
                         .filter(|dir| self.machine.is_none() && !dir.is_dir())
-                        .map(|dir| format!("{} is not there any more, so this pane started somewhere else", projects::shown(dir, crate::procinfo::home().as_deref())));
+                        .map(Self::folder_gone_words);
                     let made = self.spawn_pane(cwd.map(PathBuf::from), input, window, cx);
                     // What the pane that ended had on its screen is shown in the one that takes its place.
                     if let Some(taking_over) = self.panes.get(&made) {
