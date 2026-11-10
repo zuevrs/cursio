@@ -448,6 +448,8 @@ mod file_icon_colour;
 // The sheet that edits a colour scheme: a name, five colours, and the window as the preview (build185).
 #[cfg(feature = "gui")]
 mod theme_editor_ui;
+// What a terminal would act on in a stranger's text, read by ONE grammar for the three places that clean it.
+mod escapes;
 
 use wire::Request;
 

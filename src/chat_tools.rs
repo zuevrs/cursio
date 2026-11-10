@@ -14,35 +14,12 @@ pub use crate::activity::{SUBAGENT, WEB_SEARCH, web_query};
 
 /// What a line of output says without the escapes of the terminal that was to show it: colours, cursor moves and titles are not
 /// words (a person reads the words, and a card that kept the escapes would show their bytes), and what a progress bar wrote before
-/// a carriage return was written over by what follows it.
+/// a carriage return was written over by what follows it. The sequences are found by the one grammar that the other places that clean a
+/// stranger's text read by too (`escapes`): a cut-off one never takes the words after it.
 pub fn strip_ansi(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
+    for c in crate::escapes::without_escapes(text).chars() {
         match c {
-            '\u{1b}' => match chars.next() {
-                // A control sequence ends at the first byte of 0x40 to 0x7e after its parameters.
-                Some('[') => {
-                    for next in chars.by_ref() {
-                        if ('\u{40}'..='\u{7e}').contains(&next) {
-                            break;
-                        }
-                    }
-                }
-                // A command of the operating system ends at the bell or at the escape that begins the string terminator.
-                Some(']') => {
-                    while let Some(next) = chars.next() {
-                        if next == '\u{7}' {
-                            break;
-                        }
-                        if next == '\u{1b}' {
-                            chars.next_if_eq(&'\\');
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            },
             '\t' => plain.push('\t'),
             c if c.is_control() && c != '\r' => {}
             c => plain.push(c),
@@ -1036,6 +1013,20 @@ mod tests {
         assert_eq!(strip_ansi("cut \u{1b}"), "cut ");
         assert_eq!(strip_ansi("\u{1b}[31"), "");
         assert_eq!(strip_ansi("caf\u{e9} \u{2192} ok"), "caf\u{e9} \u{2192} ok");
+    }
+
+    #[test]
+    fn a_sequence_is_read_by_its_grammar_and_never_eats_the_words_after_it() {
+        // A character set is an intermediate and a final: neither is a letter of the words.
+        assert_eq!(strip_ansi("\u{1b}(B\u{1b}[m"), "");
+        assert_eq!(strip_ansi("a\u{1b}(0b"), "ab");
+        // A string with no end ends with its line (a line has no break in it here, so the words after it are the next ones).
+        assert_eq!(strip_ansi("a\u{1b}]0;title\nb"), "ab");
+        // A control sequence that has no final byte ends at the byte that is none, and `hello` stays whole.
+        assert_eq!(strip_ansi("\u{1b}[31\nhello"), "hello");
+        // A device string goes with its body; the C1 forms of a control sequence and of a string are read as the others are.
+        assert_eq!(strip_ansi("\u{1b}Pq#0;2;0;0;0\u{1b}\\after"), "after");
+        assert_eq!(strip_ansi("\u{9b}31mred\u{9d}0;title\u{9c}!"), "red!");
     }
 
     #[test]

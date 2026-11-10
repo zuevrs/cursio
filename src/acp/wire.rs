@@ -64,51 +64,18 @@ impl Failure {
 /// commands that begin with `ESC ]`: OSC 52 sets the clipboard, OSC 7700 is what a window is told by) and so are the other control
 /// characters, but for line breaks and tabs, and a carriage return that is part of one. What an agent says is put on a screen, and
 /// a stranger's words that reach it with their escapes could fill the clipboard, say what a window is told, or draw over the
-/// question that waits for an answer.
+/// question that waits for an answer. The sequences are found by the grammar of `escapes`, which the other places that clean a stranger's
+/// text read by too: a cut-off one ends where it is cut and never takes the words after it.
 pub(super) fn inert(text: &str) -> std::borrow::Cow<'_, str> {
     let acts = |ch: char| ch.is_control() && ch != '\n' && ch != '\t';
     if !text.chars().any(acts) {
         return std::borrow::Cow::Borrowed(text);
     }
-    let mut kept = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
+    let without = crate::escapes::without_escapes(text);
+    let mut kept = String::with_capacity(without.len());
+    let mut chars = without.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
-            '\x1b' => match chars.peek().copied() {
-                // Parameters and intermediate bytes, then the byte that ends it; one that is not either is the end, unread.
-                Some('[') => {
-                    chars.next();
-                    while let Some(&next) = chars.peek() {
-                        if !(' '..='~').contains(&next) {
-                            break;
-                        }
-                        chars.next();
-                        if ('@'..='~').contains(&next) {
-                            break;
-                        }
-                    }
-                }
-                // A string that goes on to the bell or to `ESC \`: OSC, DCS, SOS, PM and APC.
-                Some(']' | 'P' | 'X' | '^' | '_') => {
-                    chars.next();
-                    while let Some(next) = chars.next() {
-                        if next == '\x07' || next == '\u{9c}' {
-                            break;
-                        }
-                        if next == '\x1b' {
-                            if chars.peek() == Some(&'\\') {
-                                chars.next();
-                            }
-                            break;
-                        }
-                    }
-                }
-                // Any other: the character that follows it is part of it.
-                Some(next) if !next.is_control() => {
-                    chars.next();
-                }
-                _ => {}
-            },
             '\r' if chars.peek() == Some(&'\n') => kept.push(ch),
             _ if acts(ch) => {}
             _ => kept.push(ch),
@@ -392,8 +359,9 @@ mod tests {
         // Colours and moves, whole; a string that ends at the bell or at ST; a device string.
         assert_eq!(said("a\u{1b}[1;31mb\u{1b}[0mc\u{1b}[2A\u{1b}[?25lD"), "abcD");
         assert_eq!(said("a\u{1b}]52;c;QUJD\u{7}b\u{1b}]0;title\u{1b}\\c\u{1b}P1$r\u{1b}\\d"), "abcd");
-        // The two-character ones, and the C0 and C1 controls that are not breaks.
-        assert_eq!(said("a\u{1b}cb\u{1b}7c\u{1b}\\d\u{7}\u{0}\u{8}\u{7f}\u{9b}\u{9d}e"), "abcde");
+        // The two-character ones, and the C0 and C1 controls that are not breaks. (U+009B and U+009D begin a control sequence and a string, as
+        // ESC [ and ESC ] do, so they are read with their sequences and not dropped alone: `a_sequence_of_an_agent_is_read_by_its_grammar_...`.)
+        assert_eq!(said("a\u{1b}cb\u{1b}7c\u{1b}\\d\u{7}\u{0}\u{8}\u{7f}\u{85}\u{9c}e"), "abcde");
         // A string that never ends takes what is after it (a terminal would), and an escape that is cut short is only dropped.
         assert_eq!(said("a\u{1b}]52;c;QUJD never ends"), "a");
         assert_eq!(said("a\u{1b}"), "a");
@@ -402,6 +370,23 @@ mod tests {
         assert_eq!(said("a\tb\nc\r\nd\re\r"), "a\tb\nc\r\nde");
         // Words with none of it in them are not copied.
         assert!(matches!(inert("plain text, \u{fc}n\u{ef}code \u{2713}\n\t"), std::borrow::Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn a_sequence_of_an_agent_is_read_by_its_grammar_and_the_words_after_it_stay() {
+        let said = |text: &str| inert(text).into_owned();
+        // A character set is an intermediate and a final: neither is a letter of the words.
+        assert_eq!(said("\u{1b}(B\u{1b}[m"), "");
+        assert_eq!(said("a\u{1b}(0b"), "ab");
+        // A string with no end ends with its line, and what is after the break is words.
+        assert_eq!(said("a\u{1b}]0;title\nb"), "a\nb");
+        // A control sequence that has no final byte ends at the byte that is none, and the words after it stay whole.
+        assert_eq!(said("\u{1b}[31\nhello"), "\nhello");
+        // A device string goes with its body; a string that meets the start of another sequence ends there and that one is read.
+        assert_eq!(said("\u{1b}Pq#0;2;0;0;0\u{1b}\\after"), "after");
+        assert_eq!(said("\u{1b}]0;title\u{1b}[31mred"), "red");
+        // The C1 forms of a control sequence and of a string.
+        assert_eq!(said("\u{9b}31mred\u{9d}0;title\u{9c}!"), "red!");
     }
 
     #[test]

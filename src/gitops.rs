@@ -2098,47 +2098,11 @@ fn actions_run(link: &str) -> Option<ActionsRun> {
 }
 
 /// A stranger's words made safe to put on a person's screen or on the line of an agent: what a terminal would act on (an escape
-/// sequence, whole, and the other control characters, but for line breaks and tabs) is left out. A CI log has colours in it.
+/// sequence, whole, and the other control characters, but for line breaks and tabs) is left out. A CI log has colours in it. The sequences are
+/// found by the grammar of `escapes`, which the other places that clean a stranger's text read by too: a cut-off one ends where it is cut and
+/// never takes the words after it.
 fn inert(text: &str) -> String {
-    let mut kept = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\x1b' => match chars.next() {
-                // Parameters, then the byte that ends it; a character that is neither ends it, unread.
-                Some('[') => {
-                    while let Some(&next) = chars.peek() {
-                        if !(' '..='~').contains(&next) {
-                            break;
-                        }
-                        chars.next();
-                        if ('@'..='~').contains(&next) {
-                            break;
-                        }
-                    }
-                }
-                // A string that goes on to the bell or to `ESC \`: OSC, DCS, SOS, PM and APC.
-                Some(']' | 'P' | 'X' | '^' | '_') => {
-                    while let Some(next) = chars.next() {
-                        if next == '\x07' {
-                            break;
-                        }
-                        if next == '\x1b' {
-                            if chars.peek() == Some(&'\\') {
-                                chars.next();
-                            }
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            },
-            '\n' | '\t' => kept.push(ch),
-            ch if ch.is_control() => {}
-            ch => kept.push(ch),
-        }
-    }
-    kept
+    crate::escapes::without_escapes(text).chars().filter(|ch| matches!(ch, '\n' | '\t') || !ch.is_control()).collect()
 }
 
 /// The end of a log: not more than `MOST_LOG_LINES` lines and `MOST_LOG_BYTES` bytes, from the start of a line (a single line that is
@@ -3627,6 +3591,19 @@ mod tests {
         assert_eq!(inert("bell\u{7} nul\u{0} del\u{7f}"), "bell nul del");
         assert_eq!(inert("\u{1b}"), "");
         assert_eq!(inert("caf\u{e9} \u{2713}"), "caf\u{e9} \u{2713}");
+    }
+
+    #[test]
+    fn a_sequence_of_a_check_is_read_by_its_grammar_and_the_words_after_it_stay() {
+        // A character set is an intermediate and a final: neither is a letter of the words.
+        assert_eq!(inert("\u{1b}(B\u{1b}[m"), "");
+        assert_eq!(inert("a\u{1b}(0b"), "ab");
+        // A string with no end ends with its line, and a control sequence with no final byte ends at the byte that is none.
+        assert_eq!(inert("a\u{1b}]0;title\nb"), "a\nb");
+        assert_eq!(inert("\u{1b}[31\nhello"), "\nhello");
+        // A device string goes with its body; the C1 forms of a control sequence and of a string are read as the others are.
+        assert_eq!(inert("\u{1b}Pq#0;2;0;0;0\u{1b}\\after"), "after");
+        assert_eq!(inert("\u{9b}31mred\u{9d}0;title\u{9c}!"), "red!");
     }
 
     #[test]
