@@ -9,7 +9,8 @@
 
 use super::Agent;
 use super::stand::Stand;
-use crate::firstrun::{self, Phase, Row};
+use crate::agents_health::{self, Found, Grade, Health, Kind};
+use crate::firstrun::{self, Row};
 
 /// What the screen says once, under the switch. It is true of every agent that can be in the plan: an agent that Cursio cannot teach is
 /// still watched, one that tells Cursio by itself is still taught, and what is written is in the agent's own folder (`exceptions` says
@@ -45,14 +46,21 @@ pub enum Dot {
 }
 
 impl Dot {
-    /// An agent that is here and has not said it is signed out is ready: most programs cannot say whether they are signed in, and
-    /// whether one is does not matter to what is written for it.
-    pub fn of(phase: Phase) -> Dot {
-        match phase {
-            Phase::NotFound => Dot::NotInstalled,
-            Phase::NeedsSignIn => Dot::NeedsSignIn,
-            Phase::Found | Phase::Ready => Dot::Ready,
+    /// How the model of how an agent is (`agents_health`) reads as a dot: not installed where its program is not here, needs to sign in where it
+    /// said it is signed out, ready otherwise. An agent that is here and has not said it is signed out is ready: most programs cannot say whether
+    /// they are signed in, and whether one is does not matter to what is written for it. The first screen keeps no set of facts of its own: this
+    /// is the one place that turns them into its three dots, and the page of Settings, Agents says the same facts in its own words.
+    pub fn of(health: &Health) -> Dot {
+        match (&health.fact(Kind::Installed).grade, &health.fact(Kind::SignedIn).grade) {
+            (Grade::Missing(_), _) => Dot::NotInstalled,
+            (_, Grade::Missing(_)) => Dot::NeedsSignIn,
+            _ => Dot::Ready,
         }
+    }
+
+    /// The dot of a row of the first run: the model is given what the first run found (`Found::of_row`).
+    pub fn of_row(row: &Row) -> Dot {
+        Dot::of(&agents_health::judge(row.agent.spec(), &Found::of_row(row), false))
     }
 }
 
@@ -94,7 +102,7 @@ impl Gets {
         let skill = spec.skills_subdir.is_some();
         Gets {
             agent,
-            watching: if spec.hooks.is_some() { Watching::Writes } else { Watching::Itself },
+            watching: if agents_health::tells_itself(spec) { Watching::Itself } else { Watching::Writes },
             skill,
             // The note is switched on only for an agent that has a skill, whatever its card says it could take (the Set up switch of
             // Settings does the same).
@@ -131,7 +139,7 @@ pub fn plan(rows: &[Row], on: bool) -> Plan {
     }
     let gets = rows
         .iter()
-        .filter(|row| Dot::of(row.phase()) == Dot::Ready)
+        .filter(|row| Dot::of_row(row) == Dot::Ready)
         .map(|row| {
             let mut gets = Gets::of(row.agent);
             gets.place = place_of(row, &gets);
@@ -166,8 +174,7 @@ impl Plan {
     /// The cards' keys of the agents of this plan whose Thread goes through an npm package (`adapters::known`): Continue puts the adapter of each on
     /// this computer in the background, so that the first Thread does not wait for the registry (fix105).
     pub fn adapters(&self) -> Vec<&'static str> {
-        let known = crate::adapters::known();
-        self.gets.iter().map(|gets| gets.agent.spec().key).filter(|key| known.iter().any(|adapter| adapter.name == *key)).collect()
+        self.gets.iter().map(|gets| gets.agent.spec()).filter(|card| agents_health::adapter_of(card).is_some()).map(|card| card.key).collect()
     }
 
     /// Whether some agent of the plan is given the note, which is when the note is turned on in the config.
@@ -242,7 +249,7 @@ pub struct Readiness {
 pub fn readiness(rows: &[Row]) -> Readiness {
     let mut readiness = Readiness::default();
     for row in rows {
-        match Dot::of(row.phase()) {
+        match Dot::of_row(row) {
             Dot::Ready => readiness.ready.push(row.agent),
             Dot::NeedsSignIn => readiness.needs_sign_in.push(row.agent),
             Dot::NotInstalled => {}
@@ -387,7 +394,7 @@ mod tests {
         for left_out in [Agent::Codex, Agent::Cursor, Agent::Gemini] {
             assert!(!plan.agents().contains(&left_out), "{left_out:?} is not ready");
         }
-        let dots: Vec<Dot> = rows.iter().map(|row| Dot::of(row.phase())).collect();
+        let dots: Vec<Dot> = rows.iter().map(Dot::of_row).collect();
         assert_eq!(dots, [Dot::Ready, Dot::NeedsSignIn, Dot::NotInstalled, Dot::Ready, Dot::NotInstalled]);
     }
 

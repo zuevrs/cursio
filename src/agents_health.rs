@@ -245,6 +245,30 @@ pub struct Found {
     pub folder: Option<PathBuf>,
 }
 
+impl Found {
+    /// What the first run found of an agent: whether its program is here, what it said when it was asked (its version, and whether it is signed
+    /// in where it can say), and how its hooks stand. The first screen reads its dots from the model through this (`welcome::plan::Dot::of_row`).
+    pub fn of_row(row: &crate::firstrun::Row) -> Found {
+        let (version, signed_in) = match &row.probe {
+            crate::firstrun::Probe::Answered { version, signed_in } => (version.clone(), *signed_in),
+            crate::firstrun::Probe::Pending | crate::firstrun::Probe::Silent => (None, None),
+        };
+        Found { here: row.here, version, signed_in, hooks: Some(row.hooks.clone()), ..Found::default() }
+    }
+}
+
+/// The adapter that an agent's Thread goes through where it has one: a package that `npx` fetches at the card's pin (`adapters::known`). The
+/// model's adapter fact, what it reads of the computer and the first screen's `Plan::adapters` all ask here, so there is one list of them.
+pub fn adapter_of(card: &VendorSpec) -> Option<adapters::Adapter> {
+    adapters::known().into_iter().find(|adapter| adapter.name == card.key)
+}
+
+/// Whether the agent tells Cursio how it is by itself (omp): nothing is written into its folder to watch it. The card says; the model's hooks
+/// fact and the first screen's word `Watching::Itself` are both read from here.
+pub fn tells_itself(card: &VendorSpec) -> bool {
+    card.first_screen.tells_by_itself
+}
+
 /// The six facts of `card` from what was found. `windows` is whether this is a Windows computer: the card's slice for it (`vendors::windows`)
 /// says what is not installed there.
 pub fn judge(card: &VendorSpec, found: &Found, windows: bool) -> Health {
@@ -314,7 +338,7 @@ fn hooks(card: &VendorSpec, found: &Found) -> Fact {
 }
 
 fn adapter(card: &VendorSpec, found: &Found) -> Fact {
-    let Some(wanted) = adapters::known().into_iter().find(|adapter| adapter.name == card.key) else {
+    let Some(wanted) = adapter_of(card) else {
         return Fact::new(Kind::Adapter, Grade::Ok, "Not needed: it starts its own program");
     };
     let Some(on) = &found.adapter else { return Fact::new(Kind::Adapter, Grade::Unknown, "Not looked at") };

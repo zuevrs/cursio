@@ -99,3 +99,21 @@ fn what_the_page_knows_is_laid_over_what_the_look_at_the_computer_found() {
     let record = about_page::AgentNewer { vendor: VendorId::Claude, installed: "2.1.2".into(), newest: "2.1.9".into(), line: None };
     assert_eq!(found_for(&read, &State::Found, Some(&record)).update, Some(Newest { installed: "2.1.2".into(), newest: "2.1.9".into() }));
 }
+
+#[test]
+fn the_first_screen_and_the_page_say_one_thing_of_how_an_agent_stands_for_every_card() {
+    // The first screen's dot is read from the model (`welcome::plan::Dot::of`) and the page's head from the state that Check left; both are the same two
+    // facts, `Installed` and `Signed in`, and the page lays what it knows over the files (`found_for`), so for every state the two words are one.
+    use crate::welcome::plan::Dot;
+    let read = Found { here: false, signed_in: None, ..fine() };
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        for state in [State::NotFound, State::Found, State::NeedsSignIn, State::Ready] {
+            let health = judge(card, &found_for(&read, &state, None), false);
+            assert_eq!(Dot::of(&health).stand(), Stand::of(&state, false), "{} {state:?}", card.key);
+        }
+        // `Failed` is the page's own state: the first screen never asks an agent through ACP, so it has no such row; the facts still say that the agent is here.
+        let health = judge(card, &found_for(&read, &State::Failed("no answer".into()), None), false);
+        assert_eq!(Dot::of(&health), Dot::Ready, "{}", card.key);
+    }
+}

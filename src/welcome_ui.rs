@@ -481,9 +481,9 @@ impl WelcomeView {
                 "could not be set up".to_string()
             } else {
                 // The words of the dots are the page's of Settings, Agents too (`welcome::stand`).
-                Dot::of(row.phase()).stand().plain()
+                Dot::of_row(row).stand().plain()
             };
-            let sign_in = if !self.asking && Dot::of(row.phase()) == Dot::NeedsSignIn { " [Sign in]" } else { "" };
+            let sign_in = if !self.asking && Dot::of_row(row) == Dot::NeedsSignIn { " [Sign in]" } else { "" };
             out.push_str(&format!("  {}: {word}{sign_in}\n", row.agent.title()));
         }
         let readiness = plan::readiness(&self.rows);
@@ -685,7 +685,7 @@ impl WelcomeView {
         let title = row.agent.title();
         let slug = probe::slug(title, String::new);
         let failed = self.failed.iter().any(|(agent, _)| *agent == row.agent);
-        let stand = if failed { Some(Stand::Failed) } else { (!self.asking).then(|| Dot::of(row.phase()).stand()) };
+        let stand = if failed { Some(Stand::Failed) } else { (!self.asking).then(|| Dot::of_row(row).stand()) };
         named(agent_tile(self.theme, title, MARK, stand), move || format!("welcome-mark-{slug}")).into_any_element()
     }
 

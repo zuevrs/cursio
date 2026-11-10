@@ -133,7 +133,7 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
         version: program.as_deref().and_then(version_at),
         signed_in: if here { evidence(card, w) } else { None },
         hooks: hooks_standing(card, &folder, here),
-        adapter: adapters::known().into_iter().find(|adapter| adapter.name == card.key).map(|adapter| AdapterFound {
+        adapter: super::adapter_of(card).map(|adapter| AdapterFound {
             disk: adapters::on_disk(&w.adapters, &adapter),
             cached: w.npm_cache.as_deref().and_then(|cache| in_npm_cache(cache, &adapter.package)),
         }),
@@ -161,7 +161,7 @@ fn hooks_standing(card: &VendorSpec, folder: &Path, here: bool) -> Option<welcom
             let (hooked, _) = hooks.is_installed_in(folder);
             Some(welcome::standing_of(&hooked, here))
         }
-        None if card.first_screen.tells_by_itself => Some(welcome::Standing::Itself),
+        None if super::tells_itself(card) => Some(welcome::Standing::Itself),
         None => None,
     }
 }
