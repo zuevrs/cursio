@@ -8,7 +8,7 @@
 //!
 //! The same identity is what a banner of the system is posted under. GPUI posts one only when it has been told who the program is
 //! (`tell_gpui`): without it the Windows platform logs `cannot show a system notification without an app identity` and drops the banner
-//! (`gpui-pre-windows` 0.3.9, `system_notifications.rs:141-147`), so the Welcome sheet promised banners that never came. Telling it writes
+//! (`gpui-pre-windows` 0.3.10, `system_notifications.rs:141-147`), so the Welcome sheet promised banners that never came. Telling it writes
 //! nothing: what Windows keeps of an unpackaged program's identity is written by GPUI itself, when the first banner is posted.
 
 /// The identity: the one the program has on a Mac as the identifier of its bundle (`bundle.sh`, `screen.rs`), so that it is one on every system.
@@ -19,7 +19,7 @@ pub(crate) const APP_USER_MODEL_ID: &str = "dev.cursio.terminal";
 /// `DisplayName` under the identity's key when the first banner is posted.
 ///
 /// There is no word for an icon to go with it, and none can be given from here: `set_app_identity(identifier, name)` takes two words
-/// (`gpui-pre` 0.3.9, `app.rs:1829`), the key it writes has a `DisplayName` and nothing else (`gpui-pre-windows` 0.3.9, `system_notifications.rs:190-199`)
+/// (`gpui-pre` 0.3.10, `app.rs:1948`), the key it writes has a `DisplayName` and nothing else (`gpui-pre-windows` 0.3.10, `system_notifications.rs:190-199`)
 /// and a banner is made of text and buttons with no image (`:157-188`). The icon of a banner is the one of a Start menu shortcut that carries the
 /// same identity, and only the installer makes that: the installer of `build206_win_launch_identity` gives its shortcut `AppUserModelID:
 /// "dev.cursio.terminal"` (`release/windows/cursio.iss`, `[Icons]`), which is the identity above, and the one of this tree has no such entry yet.
@@ -87,12 +87,16 @@ mod tests {
     fn the_gpui_that_was_read_for_the_icon_of_a_banner_is_the_one_that_is_pinned() {
         // The pinned GPUI takes the name of the program and no icon (see `DISPLAY_NAME` for the lines). When Cargo.lock moves to another
         // version, this fails so that those lines are read again: it may take an icon by then, and the program is to give it.
+        //
+        // Read again for 0.3.10 (gpui-kit 0.8.1): `set_app_identity` still takes the identifier and the name and no icon (`gpui-pre`, `app.rs:1948`),
+        // and `system_notifications.rs` of `gpui-pre-windows` is the same file as it was in 0.3.9, byte for byte, so every line that `DISPLAY_NAME`
+        // names holds (the refusal without an identity at 143, `DisplayName` the only value of the key at 194, a banner of text and buttons).
         let lock = include_str!("../Cargo.lock").replace("\r\n", "\n");
         for name in ["gpui-pre", "gpui-pre-windows"] {
-            let pinned = format!("name = \"{name}\"\nversion = \"0.3.9\"\n");
+            let pinned = format!("name = \"{name}\"\nversion = \"0.3.10\"\n");
             assert!(
                 lock.contains(&pinned),
-                "Cargo.lock no longer pins `{name}` at 0.3.9: read `App::set_app_identity` and `register_app_user_model_id` again for an icon to give, \
+                "Cargo.lock no longer pins `{name}` at 0.3.10: read `App::set_app_identity` and `register_app_user_model_id` again for an icon to give, \
                  then change the version here"
             );
         }
