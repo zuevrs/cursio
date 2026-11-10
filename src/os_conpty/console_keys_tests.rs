@@ -59,7 +59,7 @@ fn the_program_that_reads_keys_as_a_thread_does_is_this_test_program_started_aga
     let raw = ttyio::Raw::on(0);
     let during = modes();
     print!(
-        "READY tty={},{} raw={} columns={} before={:x},{:x} during={:x},{:x}\r\n",
+        "\r\nREADY tty={},{} raw={} columns={} before={:x},{:x} during={:x},{:x}\r\n",
         tty.0,
         tty.1,
         raw.is_some(),
@@ -171,7 +171,7 @@ fn at(text: &str, line: &str, from: usize) -> usize {
 fn a_console_is_made_raw_for_the_keys_and_back_and_what_a_thread_is_told_arrives_as_the_keys_and_the_frames_that_it_is_given() {
     let (mut process, mut heard) = stand_in();
     let ready = heard.until("READY", |text| text.contains("\nGO"));
-    let line = ready.lines().find(|line| line.starts_with("READY")).expect("a READY line");
+    let line = ready.lines().find(|line| line.starts_with("READY")).unwrap_or_else(|| panic!("no READY line in {:?}", tail(&ready)));
     assert!(line.contains("tty=true,true raw=true columns=100"), "a console on both ends, made raw, 100 columns wide: {line}");
     let numbers = |name: &str| -> (u32, u32) {
         let digits = line.split(&format!("{name}=")).nth(1).and_then(|rest| rest.split_whitespace().next()).expect("the modes are said");
@@ -232,7 +232,7 @@ fn a_console_is_made_raw_for_the_keys_and_back_and_what_a_thread_is_told_arrives
     // Ctrl-D ends it: the console is put back as it was.
     pane.write("\x04");
     let text = heard.until("DONE", |text| text.contains("DONE after="));
-    let done = text.lines().find(|line| line.starts_with("DONE")).expect("a DONE line");
+    let done = text.lines().find(|line| line.starts_with("DONE")).unwrap_or_else(|| panic!("no DONE line in {:?}", tail(&text)));
     assert_eq!(done.trim(), format!("DONE after={:x},{:x}", before.0, before.1), "the console is as it was before it was made raw: {done}");
     assert!(ended_within(&mut process, Duration::from_secs(10)).is_some(), "the program ends");
 }

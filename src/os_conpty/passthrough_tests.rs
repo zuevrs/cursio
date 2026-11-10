@@ -158,13 +158,15 @@ fn the_console_of_this_windows_passes_osc_133_osc_9_9_and_osc_8_to_the_terminal_
 }
 
 /// What the program writes for the next test: the frame that a Thread is told by (`OSC 7700 ; key ; json`, see `chat`), once ended by BEL and once by ST, between
-/// three words. The frames that a window answers a Thread with (`OSC 7701`) go the other way, into the console's input, and cannot be measured here.
+/// three words. The frames that a window answers a Thread with (`OSC 7701`) go the other way, into the console's input, and that console does not pass them: it throws
+/// them away (measured on this Windows, see `frames`), so the server writes them as keys, and `console_keys_tests` is what shows that a program there gets them.
 const CHAT_PROBE: &str = "$e=[string][char]27;$b=[string][char]7;[Console]::Out.Write('CHAT1'+$e+']7700;0123456789abcdef0123456789abcdef;{t:hello}'+$b+'CHAT2'+$e+']7700;{t:bare}'+$e+'\\'+'CHAT3')";
 
 /// A console of this Windows hands the frames that a Thread is told by to the terminal whole, each ended the way it was written (measured on Windows 11 build 26200 with
 /// `--nocapture`: both came before the words that were written round them, which the console paints afterwards), and the reader of a pane hears both of them as the
-/// conversation of a Thread. So a Thread that does not come up on Windows is not kept from it by the console: `cursio acp` holds no key there (`ttyio::Raw::on` never
-/// says yes on a Windows console, so it is not interactive, and a program that is not interactive writes no frame, see `acp::cli::run`) and the window is told nothing.
+/// conversation of a Thread. So what a Thread tells goes through this console as it is, and what kept a Thread from coming up on Windows was not that: `cursio acp` held no
+/// key there (`ttyio::Raw::on` did not say yes on a Windows console, so it was not interactive, and a program that is not interactive writes no frame, see `acp::cli::run`),
+/// and the other half, the answer of the window, is what that console empties out of its input (`frames` carries it).
 #[test]
 fn the_console_of_this_windows_passes_the_frames_that_a_thread_is_told_by_whole_and_the_reader_of_a_pane_hears_them() {
     let raw = run_powershell(CHAT_PROBE);
