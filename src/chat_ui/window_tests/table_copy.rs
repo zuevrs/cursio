@@ -11,7 +11,7 @@ const TABLE: &str = "A table:\n\n| name | size |\n| --- | ---: |\n| one | 1 |\n|
 
 /// The signs that copy a table, by their names.
 fn signs(found: &Boxes) -> Vec<(String, (f32, f32, f32, f32))> {
-    found.iter().filter(|(name, _)| name.starts_with("chat-table-copy-")).map(|(name, place)| (name.clone(), *place)).collect()
+    found.iter().filter(|(name, _)| name.starts_with("chat-copy-table-")).map(|(name, place)| (name.clone(), *place)).collect()
 }
 
 fn clipboard_text(cx: &mut TestAppContext) -> Option<String> {
