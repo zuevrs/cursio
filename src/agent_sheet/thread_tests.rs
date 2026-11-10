@@ -81,11 +81,11 @@ fn every_chip_the_card_stands_a_key_against_is_one_of_the_two_categories_that_th
     for vendor in VendorId::ALL {
         let Some(sheet) = vendor.spec().settings_sheet else { continue };
         for key in sheet.keys {
-            if let KeyKind::Pick(pick) = key.kind {
-                if let Some(category) = pick.thread {
-                    assert!(category == "mode" || category == "thought_level", "{vendor:?} {}: {category}", key.id);
-                    seen.push((key.id, category));
-                }
+            if let KeyKind::Pick(pick) = key.kind
+                && let Some(category) = pick.thread
+            {
+                assert!(category == "mode" || category == "thought_level", "{vendor:?} {}: {category}", key.id);
+                seen.push((key.id, category));
             }
         }
     }
