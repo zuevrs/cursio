@@ -6,7 +6,7 @@
 use super::*;
 
 fn written(source: &str) -> Option<String> {
-    encode_event(&Keystroke::parse(source).unwrap(), TermMode::NONE, true, Event::Press).map(|bytes| String::from_utf8(bytes).unwrap())
+    encode_event(&crate::testkit::keys::parse(source).unwrap(), TermMode::NONE, true, Event::Press).map(|bytes| String::from_utf8(bytes).unwrap())
 }
 
 fn hex(text: &str) -> String {
@@ -71,7 +71,7 @@ fn the_rows_of_the_console_test_that_name_a_key_are_what_the_encoder_writes_for_
         if name.contains(' ') || name.contains(',') {
             continue;
         }
-        let keystroke = Keystroke::parse(name).unwrap_or_else(|_| panic!("{name} is a row of keys that GPUI reads"));
+        let keystroke = crate::testkit::keys::parse(name).unwrap_or_else(|_| panic!("{name} is a row of keys that GPUI reads"));
         keys += 1;
         let told = encode_event(&keystroke, TermMode::NONE, true, Event::Press).map(|told| told.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
         assert_eq!(told.as_deref(), Some(bytes.as_str()), "{name}: the console test sends {bytes}");

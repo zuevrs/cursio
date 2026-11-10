@@ -29,6 +29,16 @@ impl System {
         System::Linux
     };
 
+    /// The kit's name for this system: `Keystroke::unparse` writes the words of that system's keys and `Keystroke::parse_with_os` resolves `secondary-`
+    /// for it.
+    pub const fn os(self) -> gpui_kit::OperatingSystem {
+        match self {
+            System::Mac => gpui_kit::OperatingSystem::Mac,
+            System::Windows => gpui_kit::OperatingSystem::Windows,
+            System::Linux => gpui_kit::OperatingSystem::Linux,
+        }
+    }
+
     /// The main modifier of the shortcuts of this system, as a test says it to `press`.
     pub const fn secondary(self) -> &'static str {
         match self {
@@ -141,7 +151,7 @@ mod tests {
     #[test]
     fn what_unparse_writes_on_this_system_is_said_back_as_it_was_parsed() {
         for text in ["cmd-shift-p", "alt-cmd-j", "ctrl-cmd-t", "cmd--", "cmd-shift-\\", "cmd-l", "ctrl-c", "f10"] {
-            let unparsed = gpui_kit::Keystroke::parse(text).expect("a keystroke").unparse();
+            let unparsed = gpui_kit::Keystroke::parse(text).expect("a keystroke").unparse(System::HERE.os());
             assert_eq!(with_cmd(&unparsed), text, "{unparsed}");
         }
     }
@@ -152,8 +162,8 @@ mod tests {
         assert_eq!(System::HERE == System::Windows, cfg!(windows));
         // The kit's parser says `secondary-` is Command on a Mac and Control elsewhere: the chord of this file is that, said out.
         for keys in ["c", "v", "z", "shift-v", "backspace"] {
-            let said = gpui_kit::Keystroke::parse(&secondary(keys)).expect("a keystroke");
-            let read = gpui_kit::Keystroke::parse(&format!("secondary-{keys}")).expect("a keystroke");
+            let said = gpui_kit::Keystroke::parse_with_os(&secondary(keys), System::HERE.os()).expect("a keystroke");
+            let read = gpui_kit::Keystroke::parse_with_os(&format!("secondary-{keys}"), System::HERE.os()).expect("a keystroke");
             assert_eq!(said.modifiers, read.modifiers, "{keys}");
             assert_eq!(said.key, read.key, "{keys}");
         }

@@ -213,7 +213,7 @@ mod tests {
     /// or wheel input. The steps that drive the rail's own window (`rail*`) do not touch the window's pointer.
     fn steps_that_send_a_mouse_event(source: &str) -> Vec<String> {
         const SENDS: [&str; 8] = [
-            "mouse_click(", "mouse_tap(", "mouse_drag(", "mouse_press_release(", "PlatformInput::MouseMove", "PlatformInput::MouseDown", "PlatformInput::MouseUp", "PlatformInput::ScrollWheel",
+            "mouse_click(", "mouse_tap(", "mouse_drag(", "mouse_press_release(", "PlatformInput::MouseMove", "PlatformInput::MouseDown", "PlatformInput::MouseUp", "PlatformInput::Scroll(",
         ];
         let from = source.find("            match command {\n").expect("the harness has no `match command` where it was");
         let (mut found, mut names, mut sends) = (Vec::new(), Vec::<String>::new(), false);

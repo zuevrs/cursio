@@ -54,7 +54,7 @@ fn every_chord() -> Vec<(&'static str, &'static str, &'static str)> {
 fn lines(all: &[KeyBinding]) -> Vec<String> {
     all.iter()
         .map(|binding| {
-            let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>().join(" ");
+            let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse(crate::testkit::keys::MAC)).collect::<Vec<_>>().join(" ");
             let context = binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default();
             format!("{chord}\t{}\t{context}", binding.action().name())
         })
@@ -115,8 +115,8 @@ fn no_two_commands_share_a_chord_where_both_can_have_the_keyboard() {
     }
 }
 
-#[test]
-fn windows_has_a_key_in_each_context_where_the_mac_has_one_and_none_where_it_has_said_why() {
+#[gpui_kit::test]
+fn windows_has_a_key_in_each_context_where_the_mac_has_one_and_none_where_it_has_said_why(cx: &mut gpui_kit::TestAppContext) {
     for row in ROWS {
         match plan_of(row.id).expect("every command is decided") {
             Plan::Keys(binds) => {
@@ -130,8 +130,8 @@ fn windows_has_a_key_in_each_context_where_the_mac_has_one_and_none_where_it_has
         }
     }
     let default = KeysConfig::default();
-    let on_windows = assemble(&default, chords_in);
-    let on_mac = bindings(&default);
+    let on_windows = cx.update(|cx| assemble(&default, chords_in, cx));
+    let on_mac = cx.update(|cx| bindings(&default, cx));
     let kept = |binding: &&KeyBinding| ROWS.iter().filter(|row| matches!(plan_of(row.id), Some(Plan::NoKey(_)))).all(|row| binding.action().name() != name_of(row));
     let pairs = |all: &[KeyBinding]| -> Vec<(String, String)> {
         let mut pairs: Vec<(String, String)> = all
@@ -154,9 +154,9 @@ fn name_of(row: &Row) -> &'static str {
     (row.make)().name()
 }
 
-#[test]
-fn a_chord_that_the_file_gives_is_bound_as_on_the_mac_and_the_commands_it_leaves_have_their_windows_keys() {
-    let own = lines(&assemble(&given(&[("split-right", &["ctrl-alt-j"])]), chords_in));
+#[gpui_kit::test]
+fn a_chord_that_the_file_gives_is_bound_as_on_the_mac_and_the_commands_it_leaves_have_their_windows_keys(cx: &mut gpui_kit::TestAppContext) {
+    let own = cx.update(|cx| lines(&assemble(&given(&[("split-right", &["ctrl-alt-j"])]), chords_in, cx)));
     assert!(own.contains(&"ctrl-alt-j\tcursio::SplitRight\tWorkspace".to_string()), "the file's chord works");
     assert!(!own.iter().any(|line| line.contains("cursio::SplitRight") && !line.starts_with("ctrl-alt-j")), "and it is the only one for the command");
     assert!(own.contains(&"alt-shift-d\tcursio::SplitDown\tWorkspace".to_string()), "the commands that the file does not name keep their Windows keys");
@@ -233,14 +233,14 @@ fn the_window_of_a_test_is_a_macs_unless_the_body_says_it_is_a_pcs_and_it_is_one
 }
 
 /// Everything that the window binds on Windows from the table: not one chord of it names the Windows key (`cmd`), which the system keeps for itself.
-#[test]
-fn no_binding_that_the_table_gives_a_pc_names_the_windows_key() {
-    let bound = assemble(&KeysConfig::default(), chords_in);
+#[gpui_kit::test]
+fn no_binding_that_the_table_gives_a_pc_names_the_windows_key(cx: &mut gpui_kit::TestAppContext) {
+    let bound = cx.update(|cx| assemble(&KeysConfig::default(), chords_in, cx));
     assert!(bound.len() > 100, "the window's keys are bound: {}", bound.len());
     let named: Vec<String> = bound
         .iter()
         .flat_map(|binding| {
-            binding.keystrokes().iter().filter(|stroke| stroke.modifiers().platform).map(move |stroke| format!("{} -> {}", stroke.inner().unparse(), binding.action().name()))
+            binding.keystrokes().iter().filter(|stroke| stroke.modifiers().platform).map(move |stroke| format!("{} -> {}", stroke.inner().unparse(crate::testkit::keys::MAC), binding.action().name()))
         })
         .collect();
     assert!(named.is_empty(), "these bindings name the Windows key: {named:?}");

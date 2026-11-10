@@ -26,7 +26,7 @@ use super::chord::{Chord, Mods};
 use super::layout::Layout;
 use super::table::{Bind, PEEK_CONTEXT, Row};
 use crate::config::KeysConfig;
-use gpui_kit::{KeyBinding, Modifiers};
+use gpui_kit::{App, KeyBinding, Modifiers};
 
 /// What Windows does with one command of the table.
 pub enum Plan {
@@ -205,8 +205,8 @@ pub fn chords_in(row: &Row, context: &str, keys: &KeysConfig) -> Vec<String> {
 
 /// What the window binds: the table's own on a Mac and on Linux, and on Windows the same steps over the chords of this file (`bindings::assemble`), so that
 /// a step that `bindings` gains is taken here without a second copy of it. Both ways are compiled on every system.
-pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
-    if windows_keys() { table_bindings::assemble(keys, chords_in) } else { table_bindings::bindings(keys) }
+pub fn bindings(keys: &KeysConfig, cx: &App) -> Vec<KeyBinding> {
+    if windows_keys() { table_bindings::assemble(keys, chords_in, cx) } else { table_bindings::bindings(keys, cx) }
 }
 
 /// Whether the window binds the Windows keys: on Windows, and not in the window's own tests. Those press the Mac's keys (`cmd-t`) and pin what the table says

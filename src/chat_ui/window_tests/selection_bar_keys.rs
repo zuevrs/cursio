@@ -184,7 +184,7 @@ fn copys_key_is_the_systems_own_and_is_what_the_bar_draws(cx: &mut TestAppContex
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, an_answer());
     cx.update(crate::app::bind_keys);
     // The system's own copy: Command and C on a Mac, Control and C where Control is the main modifier.
-    let copy = gpui_kit::Keystroke::parse(&chords::secondary("c")).expect("the system's copy is a chord");
+    let copy = crate::testkit::keys::parse(&chords::secondary("c")).expect("the system's copy is a chord");
     cx.update_window(handle, |_, window, _| {
         for name in ["Input", "Root"] {
             let found = window.bindings_for_action_in_context(&CopyKey, context_of(&[name]));
