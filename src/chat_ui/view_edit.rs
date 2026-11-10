@@ -342,7 +342,7 @@ impl ChatView {
         self.revert_confirm = None;
         // The text area is the field's kind, built as the field is (see `new`) but of its own: it grows with its words up to the most rows and
         // scrolls inside after them, and Return sends.
-        let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, edit_box::MOST_ROWS).submit_on_enter(true));
+        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, edit_box::MOST_ROWS).submit_on_enter(true));
         field.update(cx, |input, cx| {
             input.set_value(text.clone(), window, cx);
             input.set_cursor_position(end_of(&text), window, cx);

@@ -83,7 +83,7 @@ impl Focusable for QuickEntryView {
 
 impl QuickEntryView {
     pub fn new(theme: Theme, scripted: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, quick_entry::MOST_LINES).submit_on_enter(true));
+        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, quick_entry::MOST_LINES).submit_on_enter(true));
         let placeholder = Target::NewChat { project: None }.placeholder();
         field.update(cx, |field, cx| field.set_placeholder(placeholder.clone(), window, cx));
         let subscriptions = vec![

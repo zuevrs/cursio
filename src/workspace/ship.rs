@@ -1522,7 +1522,7 @@ impl Workspace {
             }
         }
         if self.files.open && self.files.card.view == card::View::Changes && self.files.card.ship.message.is_none() {
-            let message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6).placeholder(format!("Message ({} commits)", commit_key())));
+            let message = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(2, 6).placeholder(format!("Message ({} commits)", commit_key())));
             let typing = cx.subscribe_in(&message, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { secondary: true, .. } => this.ship_commit(window, cx),
                 InputEvent::Change => {
@@ -1952,7 +1952,7 @@ impl Workspace {
             _ => None,
         };
         let title = cx.new(|cx| Field::new("Title", theme, 13.0, window, cx));
-        let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8).placeholder("What it is, and why (optional)"));
+        let body = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 8).placeholder("What it is, and why (optional)"));
         let typing = vec![cx.subscribe_in(&title, window, |this, _, _: &FieldEvent, _, cx| {
             if let Some(sheet) = this.files.card.ship.sheet.as_mut()
                 && matches!(sheet.state, SheetState::Failed(_))

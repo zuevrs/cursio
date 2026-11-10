@@ -4254,7 +4254,7 @@ impl Render for Palette {
             )
         });
         let list = probe::named(
-            div().id("palette-list").h(px(list_height(self.rows.len(), self.groups))).child(List::new(&self.list).py(px(controls::SM))),
+            div().id("palette-list").h(px(list_height(self.rows.len(), self.groups))).child(List::new(&self.list).scroll_bounce(false).py(px(controls::SM))),
             || "palette-list".to_string(),
         );
 

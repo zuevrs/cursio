@@ -1433,6 +1433,7 @@ impl ChatView {
     pub fn new(terminal: Entity<Terminal>, theme: Theme, mono: SharedString, local: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
+                .scroll_bounce(false)
                 .auto_grow(field::REST_ROWS, field::MAX_ROWS)
                 .submit_on_enter(true)
                 .placeholder("Ask anything")
