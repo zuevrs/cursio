@@ -194,8 +194,6 @@ pub const SPEC: VendorSpec = VendorSpec {
     windows: super::windows::OnWindows::NATIVE,
     // `model_change` and `thinking_level_change` lines of its session file say the model and the level in force (the lines of pi are the same, with the model in two words).
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::PiLines), mode: None },
-    // `model_change` and `thinking_level_change` lines of its session file say the model and the level in force (the lines of pi are the same, with the model in two words).
-    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::PiLines), mode: None },
 };
 
 /// How omp's own screen draws what is typed and not sent (`draft_frame`, `fix203` t8c; read on the real screens of omp 18.16.0 that were captured on

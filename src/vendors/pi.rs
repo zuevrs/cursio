@@ -175,8 +175,6 @@ pub const SPEC: VendorSpec = VendorSpec {
     windows: super::windows::OnWindows { needs: Some("Node.js 22.19 or newer"), ..super::windows::OnWindows::NATIVE },
     // `model_change` (`provider`, `modelId`) and `thinking_level_change` lines of its session file say the model and the level in force.
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::PiLines), mode: None },
-    // `model_change` (`provider`, `modelId`) and `thinking_level_change` lines of its session file say the model and the level in force.
-    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::PiLines), mode: None },
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is
