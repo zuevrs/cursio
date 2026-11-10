@@ -1,12 +1,15 @@
 //! The settings that only a Mac can keep, on Windows (`build177_win_keys_fonts_and_look`, t6): where the pages are drawn as Windows draws them, the
-//! glass look, the keys that work from any app (Quick Entry's, and p4-2 of `build199_win_one_row_native`: Show Cursio, Answer agents, Point at the
+//! keys that work from any app (Quick Entry's, and p4-2 of `build199_win_one_row_native`: Show Cursio, Answer agents, Point at the
 //! screen, Next agent that waits) and the click on the menu bar icon have one quiet line, `Not available on Windows`, where their control stood, and no
 //! control; where the pages are drawn as a Mac draws them, they have their controls and not the line. The Dock icon's bounce has no setting to show
 //! either way.
 //!
-//! The Dock badge (with what it counts) was the other two of nine until `build209_win_notifications_taskbar` (n5): on Windows the number is laid over
+//! The Dock badge (with what it counts) was the other two of eight until `build209_win_notifications_taskbar` (n5): on Windows the number is laid over
 //! the button of the window on the taskbar, so its two rows work there, and a test of their own says they have their controls where the pages are
 //! drawn as Windows draws them.
+//!
+//! The glass look was on this list until Windows could show the desktop through its window too (`build213`): its row is the same on both, and says why
+//! when a computer cannot.
 
 use super::welcome_settings::narrow;
 use super::*;
@@ -30,10 +33,10 @@ impl Drop for PretendWindows {
 }
 
 /// Each of them: the page that holds it, and the controls that a Mac draws for it, by the names a script clicks.
-// Mended to the NEW fact (build209, n6): the two rows of the Dock badge are not a Mac's alone any more (the number is on the button of the taskbar), so they are
-// nine and not eleven, and `the_number_on_the_button_has_its_two_rows_...` below holds the other two.
-const THEM: [(Page, MacOnly, &[&str]); 9] = [
-    (Page::Appearance, MacOnly::Glass, &["style-card-glass", "style-card-classic"]),
+// Mended to the NEW fact (build209, n6): the two rows of the Dock badge are not a Mac's alone any more (the number is on the button of the taskbar), and the row of
+// the Interface style is not either since `build213` (its cards are drawn on Windows too), so they are eight and not eleven, and
+// `the_number_on_the_button_has_its_two_rows_...` below holds the other two.
+const THEM: [(Page, MacOnly, &[&str]); 8] = [
     (Page::Shortcuts, MacOnly::SummonKey, &["shortcut-0"]),
     (Page::Shortcuts, MacOnly::QuickEntryKey, &["shortcut-5"]),
     (Page::Shortcuts, MacOnly::MenuBarClick, &["menubar-click-quick-entry", "menubar-click-menu"]),
@@ -48,11 +51,7 @@ const THEM: [(Page, MacOnly, &[&str]); 9] = [
 /// line only where they do not.
 fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
     for (page, setting, controls) in THEM {
-        // A build for Windows never draws the cards of the glass look (they are behind `cfg(windows)`), so what a Mac draws of them is for a Mac's build to see.
-        if !windows && cfg!(windows) && setting == MacOnly::Glass {
-            continue;
-        }
-        let (_guard, handle, view) = settings_window(cx, page, &Config::default());
+        let (_guard, handle, _view) = settings_window(cx, page, &Config::default());
         let _windows = windows.then(PretendWindows::on);
         let boxes = narrow(cx, handle, 900.0, 1400.0);
         let shown = boxes.0.keys().collect::<Vec<_>>();
@@ -72,21 +71,16 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
                 assert!(middle >= title.y && middle <= title.bottom(), "{}: the line {line:?} is on the line of the row's title {title:?}", setting.title());
             }
         }
-        if setting == MacOnly::Glass {
-            let said = said(cx, &view);
-            assert_eq!(said.contains("note: Not available on Windows\n"), windows, "{said}");
-            assert_eq!(said.contains("cards: classic only;"), windows, "{said}");
-        }
     }
 }
 
 #[gpui_kit::test]
-fn on_windows_the_glass_the_keys_from_any_app_the_menu_bar_and_dictation_have_the_one_line_and_no_control(cx: &mut TestAppContext) {
+fn on_windows_the_keys_from_any_app_the_menu_bar_and_dictation_have_the_one_line_and_no_control(cx: &mut TestAppContext) {
     each_page_draws(cx, true);
 }
 
 #[gpui_kit::test]
-fn on_a_mac_the_same_nine_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
+fn on_a_mac_the_same_eight_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
     each_page_draws(cx, false);
 }
 

@@ -69,19 +69,24 @@ fn a_classic_look_on_mica_reads_on_the_bare_window_and_on_a_card_over_both_ends_
         assert_eq!(surfaces.len(), 2 * 6, "{}: the surfaces that are read", scheme.name);
         for (n, surface) in surfaces.into_iter().enumerate() {
             let on_card = cards.contains(&surface);
+            // Where the design reads the marks of a state and the ring: the window's own ground and a card (the first two of each end of Mica).
+            let a_place = n % 6 < 2;
             let text_least = if on_card { 7.0_f32.min(contrast(end, surface)).max(4.5) } else { 4.5 };
-            for (what, colour, least) in [
+            let words = [
                 ("text", mica.text, text_least),
                 ("dim words", mica.text_dim, DIM_LEAST),
                 ("faint words", mica.text_faint, FAINT_LEAST),
+                ("picture of a button of the frame at rest", mica.chrome_rest, CHROME_REST_LEAST),
+            ];
+            let marks = [
                 ("warn words", mica.warn, 4.5),
                 ("ok words", mica.ok, 4.5),
                 ("danger words", mica.danger, 4.5),
                 ("waiting dot", mica.waiting, 3.0),
                 ("done dot", mica.done, 3.0),
                 ("keyboard ring", mica.focus, FOCUS_LEAST),
-                ("picture of a button of the frame at rest", mica.chrome_rest, CHROME_REST_LEAST),
-            ] {
+            ];
+            for (what, colour, least) in words.into_iter().chain(marks.into_iter().filter(|_| a_place)) {
                 let read = contrast(over(colour, surface), surface);
                 if read < least - SLACK {
                     under.push(format!("{}: {what} on surface {n} reads {read:.2} to 1, under the {least}", scheme.name));
@@ -96,7 +101,7 @@ fn a_classic_look_on_mica_reads_on_the_bare_window_and_on_a_card_over_both_ends_
         }
     }
     assert!(under.is_empty(), "{} of {pairs} pairs of the Classic look on Mica read under their number:\n{}", under.len(), under.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
-    assert_eq!(pairs, schemes::all().len() * 2 * 6 * 10, "pairs read: {pairs}");
+    assert_eq!(pairs, schemes::all().len() * 2 * (2 * 10 + 4 * 4), "pairs read: {pairs}");
 }
 
 #[test]

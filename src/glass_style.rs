@@ -109,6 +109,12 @@ pub fn mica_bounds(dark: bool) -> [u8; 2] {
     if dark { [0, MICA_DARK_LIGHTEST] } else { [MICA_LIGHT_DARKEST, 255] }
 }
 
+/// What Mica is, as a grey level of 255, behind a dark look or a light one when nothing colours it: the system's own bases, #202020 and #f3f3f3. A picture of the window draws this
+/// (the real window shows what the system makes).
+pub fn mica_typical(dark: bool) -> u8 {
+    if dark { 0x20 } else { 0xf3 }
+}
+
 /// The alpha of the tint for a look, on this platform.
 pub fn tint_alpha(dark: bool) -> f32 {
     tint_alpha_on(Platform::here(), dark)
