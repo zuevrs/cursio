@@ -19,21 +19,34 @@ pub const BACKDROP_MICA_ALT: u32 = 4;
 unsafe extern "system" {
     fn DwmSetWindowAttribute(window: isize, attribute: u32, value: *const c_void, size: u32) -> i32;
     fn DwmGetWindowAttribute(window: isize, attribute: u32, value: *mut c_void, size: u32) -> i32;
-    fn DwmExtendFrameIntoClientArea(window: isize, margins: *const Margins) -> i32;
-}
-
-/// `MARGINS`: how far the system's frame reaches into the window; -1 on every side is the whole window.
-#[repr(C)]
-struct Margins {
-    left: i32,
-    right: i32,
-    top: i32,
-    bottom: i32,
 }
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
     fn RtlGetVersion(info: *mut OsVersion) -> i32;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+    fn GetProcAddress(module: *mut c_void, name: *const u8) -> *const c_void;
+}
+
+/// `ACCENT_POLICY`, which `SetWindowCompositionAttribute` takes: the system's own windows have asked for their blur with it since 2018.
+#[repr(C)]
+struct AccentPolicy {
+    state: u32,
+    flags: u32,
+    gradient: u32,
+    animation: u32,
+}
+
+/// `WINDOWCOMPOSITIONATTRIBDATA`.
+#[repr(C)]
+struct CompositionData {
+    attribute: u32,
+    data: *mut c_void,
+    size: usize,
 }
 
 /// `OSVERSIONINFOW`.
@@ -67,12 +80,34 @@ pub fn set(window: isize, attribute: u32, value: u32) -> i32 {
     unsafe { DwmSetWindowAttribute(window, attribute, std::ptr::from_ref(&value).cast(), size_of::<u32>() as u32) }
 }
 
-/// Lets the system's frame reach over the whole window (`DwmExtendFrameIntoClientArea`, -1 on every side), which is what a material of the system is drawn on; the system's
-/// answer, 0 for done.
-pub fn extend_frame(window: isize) -> i32 {
-    let margins = Margins { left: -1, right: -1, top: -1, bottom: -1 };
-    // SAFETY: `margins` is a whole `MARGINS` that the call reads and does not keep; a window that is not this process's or is gone is refused with an answer, not a crash.
-    unsafe { DwmExtendFrameIntoClientArea(window, &margins) }
+/// Asks for the blur behind the window (`ACCENT_ENABLE_ACRYLICBLURBEHIND`) with a tint of the window's own: red, green, blue and how much of the tint is laid over the blur, as
+/// whole numbers to 255. GPUI asks for the same blur with an alpha of 1 (no tint); this is the call again with the look's own tint, so that the tint is part of what lies behind the
+/// window and the window's cards over it still let the blur through (a tint that the window paints itself adds its alpha to the card's, and the card is then solid). The function
+/// is not in the import library of the system, so it is looked up in `user32` as GPUI looks it up; false where it is not there.
+pub fn tint_acrylic(window: isize, [red, green, blue, alpha]: [u8; 4]) -> bool {
+    type SetWindowCompositionAttribute = unsafe extern "system" fn(isize, *mut CompositionData) -> i32;
+    let module_name: Vec<u16> = "user32.dll\0".encode_utf16().collect();
+    // SAFETY: `module_name` is a zero-ended wide string; the module is loaded in every process that has a window and is not freed by this.
+    let module = unsafe { GetModuleHandleW(module_name.as_ptr()) };
+    if module.is_null() {
+        return false;
+    }
+    // SAFETY: `module` is the handle just got, and the name is a zero-ended string.
+    let found = unsafe { GetProcAddress(module, c"SetWindowCompositionAttribute".as_ptr().cast()) };
+    if found.is_null() {
+        return false;
+    }
+    // SAFETY: the address is that of `SetWindowCompositionAttribute`, which has this signature (the declaration GPUI has, and every program that asks for a blur).
+    let call = unsafe { std::mem::transmute::<*const c_void, SetWindowCompositionAttribute>(found) };
+    let policy = AccentPolicy {
+        state: 4,
+        flags: 0,
+        gradient: u32::from(red) | u32::from(green) << 8 | u32::from(blue) << 16 | u32::from(alpha.max(1)) << 24,
+        animation: 0,
+    };
+    let mut data = CompositionData { attribute: 0x13, data: std::ptr::from_ref(&policy).cast_mut().cast(), size: size_of::<AccentPolicy>() };
+    // SAFETY: `data` and the policy it points to live through the call, which reads them and keeps no pointer; a window that is not this process's is refused with an answer.
+    unsafe { call(window, &mut data) != 0 }
 }
 
 /// Reads a whole-number attribute of the window (`DwmGetWindowAttribute`): none when the system does not have the attribute (an older Windows) or refuses.

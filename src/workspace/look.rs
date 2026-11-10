@@ -183,7 +183,7 @@ impl Workspace {
         crate::macos::set_appearance(window, theme.appearance, theme.tint);
         // Windows: the material and the tone that the system draws behind the window go with the look (Mica is light or dark by the window's own word, which is not the system's).
         #[cfg(windows)]
-        crate::backdrop::wear(window, crate::backdrop::chosen(self.look.style()), theme.appearance == Appearance::Dark);
+        crate::backdrop::wear(window, crate::backdrop::chosen(self.look.style()), theme.appearance == Appearance::Dark, theme.tint);
         #[cfg(not(any(target_os = "macos", windows)))]
         let _ = window;
         cx.notify();
