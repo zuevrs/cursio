@@ -156,10 +156,10 @@ mod unix {
     /// Why an agent's adapter is never held, in words, or none where it may be.
     pub(crate) fn never_warm(command: &[String], omp_rpc: bool) -> Option<String> {
         if omp_rpc {
-            return Some("omp's own protocol is not held".to_string());
+            return Some("omp talks in a way of its own, and that is not held".to_string());
         }
         if crate::codex_bridge::is_codex_adapter(command) {
-            return Some("a Codex adapter has a socket of its own for each start".to_string());
+            return Some("a Codex adapter has an address of its own for each start".to_string());
         }
         let Some(card) = crate::vendors::acp_vendor(command, "", false) else {
             return Some("no card names this agent".to_string());
@@ -606,10 +606,10 @@ mod unix {
     /// would hand the Thread the same failure after the wait that was to be saved, so it does not keep it, and the Thread that starts cold says what it says.
     fn answer_of(value: &Value) -> Result<(), String> {
         if value.get("error").is_some() {
-            return Err("the adapter answered initialize with an error".to_string());
+            return Err("the adapter answered its first message with an error".to_string());
         }
         match value.pointer("/result/protocolVersion").and_then(Value::as_u64) {
-            Some(version) if version != super::super::PROTOCOL => Err(format!("the adapter speaks protocol version {version}, and this speaks {}", super::super::PROTOCOL)),
+            Some(version) if version != super::super::PROTOCOL => Err(format!("the adapter speaks another version of the way agents talk ({version}, and this speaks {})", super::super::PROTOCOL)),
             _ => Ok(()),
         }
     }
@@ -749,7 +749,7 @@ mod unix {
     pub(crate) fn take_from(socket: &Path, request: &str, recipe: u64) -> Result<Taken, String> {
         let said = |error: io::Error| crate::io_words::why(&error);
         if !crate::peer::own_socket(socket) {
-            return Err("the socket is not this user's own".to_string());
+            return Err("the address is not this user's own".to_string());
         }
         let mut stream = UnixStream::connect(socket).map_err(said)?;
         if !crate::peer::same_user(&stream) {

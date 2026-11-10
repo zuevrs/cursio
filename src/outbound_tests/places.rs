@@ -154,6 +154,8 @@ fn a_program_with_no_home_in_its_environment_has_the_home_of_the_password_file_a
 const TEMP_PLACES: &[(&str, usize, &str)] = &[
     // b449 moved the pictures of a Thread and the pasted ones out of the temporary folder, where the system tidied them, into the data folder: the row of
     // `acp/transcript.rs` is gone, `chat_ui.rs` keeps only its `@` mention, and `kept_pictures.rs` names the old folders.
+    // build226: the sockets of the holders of warm adapters stand in `cursio-warm-UID`, in the temporary folder or, where a long TMPDIR leaves no room in a socket's address, under /tmp.
+    ("acp/warm.rs", 2, "the folder of the sockets of the holders of warm adapters (`socket_in`): peer::private_folder makes it the user's alone and refuses a link or another's folder, each socket is made by peer::bind_private, and a connection is asked who is on the other end (peer::same_user) before a byte of it is read"),
     ("acp/write.rs", 1, "the folder that an agent is asked in to write a commit or a pull request text: atomic_file::fresh_private_folder, new by mkdir 0700, taken away at the end"),
     ("browser.rs", 1, "a picture of a page: a folder for the user's uid, looked at for its owner and its mode, and files made with create_new and 0600"),
     ("browser/viewer.rs", 1, "the diagnostic log that CURSIO_LOG=1 asks for: made 0600 through atomic_file::append_private"),
