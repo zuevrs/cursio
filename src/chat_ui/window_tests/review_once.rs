@@ -1,4 +1,4 @@
-//! One review at a time for a turn, asking again, and a reviewer that is never started by itself, in a window (item 5 of `build235_review_with_another_agent`): while a review reads, the
+//! One review at a time for a turn, asking again, and a reviewer that is never started by itself, in a window: while a review reads, the
 //! list says it is under way and offers nobody; once one has answered the list says `Reviewed already`, the agent that did is a row that cannot be chosen, and another agent is a NEW card
 //! under the first; a card that is dismissed or one that failed gives the plain list back; and no turn, card or window that is opened begins a review. No agent runs: the reviewers are
 //! stand-in panes and what they say is told by hand.

@@ -1,4 +1,4 @@
-//! What a card of a review says (item 4 of `build235_review_with_another_agent`): its name, the words it shows closed and open, and what `Send to` quotes into the field.
+//! What a card of a review says: its name, the words it shows closed and open, and what `Send to` quotes into the field.
 
 use super::card::*;
 use super::verdicts::{State, TurnKey, Verdict};

@@ -1,4 +1,4 @@
-//! The agents that `Review with…` lists for a Thread (`build235_review_with_another_agent`): the ones the first screen counts as ready (`welcome::plan::readiness`,
+//! The agents that `Review with…` lists for a Thread: the ones the first screen counts as ready (`welcome::plan::readiness`,
 //! the plan's own list, which this does not rule on again), each as the catalogue's entry that speaks to a Thread, the Thread's own agent last and said to be the same.
 //! What a choice does is the Thread's (`chat_ui::reviewer`); this is the part that only the window knows.
 

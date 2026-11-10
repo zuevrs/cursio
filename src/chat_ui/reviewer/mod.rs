@@ -1,6 +1,5 @@
-//! A REVIEW of a turn by ANOTHER agent, one button after the turn (`build235_review_with_another_agent`, the owner's answer to the form `queue_ideas`, A703:
-//! "Ревью другим агентом одной кнопкой после хода: diff и запрос уходят в боковой Thread, вердикт — карточкой (не гонка агентов)"). It is no race: ONE reviewer,
-//! asked by the person, once for a turn, and never started by itself.
+//! A REVIEW of a turn by ANOTHER agent, one button after the turn: the diff and the person's request go to a side Thread of another agent, and its verdict comes back
+//! as a card. It is no race: ONE reviewer, asked by the person, once for a turn, and never started by itself.
 //!
 //! The button `Review with…` stands in the strip under the last answer of a turn that is over and changed a file or said code (`offer::has_something`); it opens
 //! the list of the agents that are ready, as the first screen counts them (`welcome::plan::readiness`), with the Thread's own agent last and marked `same agent`

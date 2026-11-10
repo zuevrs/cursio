@@ -1,4 +1,4 @@
-//! Which agents `Review with…` lists (item 1 of `build235_review_with_another_agent`): the ones the first screen counts as ready, the Thread's own last.
+//! Which agents `Review with…` lists: the ones the first screen counts as ready, the Thread's own last.
 
 use super::*;
 

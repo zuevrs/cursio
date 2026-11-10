@@ -1,4 +1,4 @@
-//! A side that is no fork (`--side ID=VALUE` with no `--fork`, `build235_review_with_another_agent`): the session of a review by another agent. It is a session of
+//! A side that is no fork (`--side ID=VALUE` with no `--fork`): the session of a review by another agent. It is a session of
 //! its own that is new, so the engine asks the agent for `session/new`, and what it owes the window is what a fork's side owes it: the setting that only reads is
 //! asked before anything else, nothing is said to the agent until it has taken it, and an agent that has no such value, or does not take it, ends the chat.
 

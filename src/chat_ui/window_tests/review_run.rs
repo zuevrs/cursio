@@ -1,4 +1,4 @@
-//! A review that goes on, in a window (item 3 of `build235_review_with_another_agent`): the pick starts the reviewer's pane as a side of the Thread, in the line that holds its
+//! A review that goes on, in a window: the pick starts the reviewer's pane as a side of the Thread, in the line that holds its
 //! agent to reading and in the Thread's own folder; nothing is started until a person picks, and never for an agent that has no way that only reads; the brief goes once, when the
 //! reviewer is up; every question it asks is answered no; and the Thread, which is told nothing, has the same rows after it as before. No agent runs: the reviewer is a stand-in
 //! pane that the test's own way of starting one makes, and what it says is told by hand.
@@ -23,7 +23,7 @@ pub(super) struct Standing {
 /// The line the stand-in Codex is started with: the way a reviewer's line is made, with no fork.
 const CODEX_LINE: &str = "\"$CURSIO_BIN\" acp --name \"Codex\" --approve ask --tools none --side mode=read-only -- codex-acp";
 
-/// A Thread whose agent has done a turn that changed a file (rows: 0 his message, 1 the edit, 2 the answer, 3 the footer), in a window that has a way to start a pane and a list of
+/// A Thread whose agent has done a turn that changed a file (rows: 0 the person's message, 1 the edit, 2 the answer, 3 the footer), in a window that has a way to start a pane and a list of
 /// two agents that can review and one that cannot.
 pub(super) fn thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
     let said = vec![
@@ -195,7 +195,7 @@ fn the_review_ends_with_the_answer_when_the_reviewers_turn_does_and_with_the_rea
     assert_eq!(runs(cx, &view), Vec::<(u64, &str)>::new(), "its pane is closed and the run is over");
     assert_eq!(cx.update(|cx| view.read(cx).review_outcomes()), [(1, Outcome::Answered("The change drops a check in src/app.rs.".into()))]);
     assert_eq!(rows_of(cx, &terminal), had, "no row of the Thread says it, and nothing of it is in the Thread's own session");
-    // A second review whose agent cannot be started in the way: it ends with its own words. Since item 5 a turn that Codex
+    // A second review whose agent cannot be started in the way: it ends with its own words. A turn that Codex
     // has reviewed is not asked of Codex again (`Reviewed already`, its row cannot be chosen), so the second review is the
     // choice of ANOTHER agent: this line was `codex` twice before, mended to the new fact and not loosened.
     standing.borrow_mut().pane = None;

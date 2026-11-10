@@ -1,4 +1,4 @@
-//! The cards of the reviews as data (item 4 of `build235_review_with_another_agent`): the turn a card is under is told by its place and its request's words, the card shows the
+//! The cards of the reviews as data: the turn a card is under is told by its place and its request's words, the card shows the
 //! answer's first paragraph and not its title nor half a fenced block, a long answer is cut at a whole letter and says so, and a Thread keeps a bounded number of cards.
 
 use super::verdicts::*;

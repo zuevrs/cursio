@@ -1,4 +1,4 @@
-//! The brief that goes to the reviewer (item 2 of `build235_review_with_another_agent`): what it holds, how the answer and the diff are cut, and what it never carries.
+//! The brief that goes to the reviewer: what it holds, how the answer and the diff are cut, and what it never carries.
 
 use super::brief::{ANSWER_CHARS, DIFF_BYTES, INSTRUCTION, Turn, review_brief};
 
@@ -25,7 +25,7 @@ fn the_brief_is_the_request_the_answer_the_files_with_their_diff_and_the_one_ins
         "What the person asked:\nFix the lexer so it handles tabs.\n\nWhat the agent said:\nI changed the lexer.\n\nThe turn changed 1 file:\nsrc/lexer.rs\n\nThe diff:\n```diff\n{LEXER_DIFF}```\n\n{INSTRUCTION}\n"
     );
     assert_eq!(review_brief(&lexer_turn()), expected);
-    // MENDED to the new fact (item 5 of build235, 'never told the main agent's answer is wrong'): the instruction of item 2 said 'Say what is wrong or risky', which sends a
+    // MENDED to the new fact ('never told the main agent's answer is wrong'): the first instruction said 'Say what is wrong or risky', which sends a
     // reviewer looking for a fault; it asks for what the reviewer finds, what it checked and found fine, and says that finding nothing is an answer.
     assert_eq!(
         INSTRUCTION,

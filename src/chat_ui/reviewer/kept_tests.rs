@@ -1,4 +1,4 @@
-//! The cards of the reviews in a file of the session (item 4 of `build235_review_with_another_agent`): a window that is opened again gives them back, each under the turn it was
+//! The cards of the reviews in a file of the session: a window that is opened again gives them back, each under the turn it was
 //! under, and a file that is old, of another session, of another build or that cannot be read gives none and says why once in the window's log. Every file is in a folder of the
 //! test's own.
 

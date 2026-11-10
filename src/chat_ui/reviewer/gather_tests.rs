@@ -1,4 +1,4 @@
-//! What the window reads of a turn for its brief (item 2 of `build235_review_with_another_agent`): from the rows, and from the turn's own checkpoint, and no file that
+//! What the window reads of a turn for its brief: from the rows, and from the turn's own checkpoint, and no file that
 //! the turn left alone.
 
 use super::brief::{Turn, review_brief};

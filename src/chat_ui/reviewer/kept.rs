@@ -1,4 +1,4 @@
-//! The cards of a Thread's reviews, kept in a file of its session so that a window that is opened again gives them back (item 4 of `build235_review_with_another_agent`). It is
+//! The cards of a Thread's reviews, kept in a file of its session so that a window that is opened again gives them back. It is
 //! `chat::kept_notes` for another kind of thing: the session is the agent's own history and never held a card (it is no message of the person and is not told to the agent), so it is
 //! filed here by the session's id, one small file for each Thread that has a card that ended, with the turn each is under (`verdicts::TurnKey`).
 //!

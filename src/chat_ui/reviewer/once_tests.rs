@@ -1,4 +1,4 @@
-//! One review at a time for a turn, and asking again (item 5 of `build235_review_with_another_agent`): what has been asked of a turn, as data; what the list says of it; and that
+//! One review at a time for a turn, and asking again: what has been asked of a turn, as data; what the list says of it; and that
 //! nothing but the pick of a person begins a review.
 
 use super::menu::{ALREADY, HEADING, REVIEWED, UNDER_WAY, Way, plan};
@@ -128,7 +128,7 @@ fn places_of(needle: &str) -> Vec<(String, usize)> {
 
 #[test]
 fn a_review_is_begun_by_the_pick_of_a_person_in_the_list_and_by_nothing_else() {
-    // The reviewer is never started by itself (item 5): no turn that ends, no card that is drawn, no window that is opened begins one. What begins a review is `begin_review`,
+    // The reviewer is never started by itself: no turn that ends, no card that is drawn, no window that is opened begins one. What begins a review is `begin_review`,
     // which has ONE caller, `review_picked`, which has ONE caller, the pick closure of the list that `open_review_menu` opens, and that has ONE caller, the strip's action.
     // A new door fails here until a person has read it and given it a row.
     let doors = |needle: &str| places_of(needle);

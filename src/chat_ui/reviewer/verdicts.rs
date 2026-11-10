@@ -1,4 +1,4 @@
-//! The cards of the reviews by other agents that a Thread holds (item 4 of `build235_review_with_another_agent`). A card is under ONE turn of the Thread and says what a reviewer
+//! The cards of the reviews by other agents that a Thread holds. A card is under ONE turn of the Thread and says what a reviewer
 //! found of it. It is the window's own and the agent's session never holds it, so it is no row of the Thread (`Item`: the rows are the agent's account of the session and `ChatLog::put`
 //! only appends at their end): it is kept here, apart from the rows, by the turn it is under, and drawn under the last answer of that turn (`card`). A window that is opened again
 //! reads the cards from a file of the session (`kept`).
@@ -137,7 +137,7 @@ pub fn first_paragraph(answer: &str) -> &str {
     pick.map_or("", |(begin, end)| answer[*begin..*end].trim_end())
 }
 
-/// What has been asked of a turn, for the next ask (item 5): ONE review at a time for a turn, and one card for each agent. A card that says it could not review counts for
+/// What has been asked of a turn, for the next ask: ONE review at a time for a turn, and one card for each agent. A card that says it could not review counts for
 /// nothing here: the person may ask again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
@@ -214,7 +214,7 @@ impl Verdicts {
         self.cards.len() != before
     }
 
-    /// What has been asked of the turn `key` (item 5): who is reading it, or who has reviewed it, or nobody.
+    /// What has been asked of the turn `key`: who is reading it, or who has reviewed it, or nobody.
     pub fn asked(&self, key: TurnKey) -> Asked {
         let reading: Vec<String> = self.under(key).filter(|card| card.state == State::Reading).map(|card| card.who.clone()).collect();
         if !reading.is_empty() {

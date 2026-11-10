@@ -201,7 +201,7 @@ mod ask_files;
 mod thread_refs;
 // A question asked beside a Thread, in a fork of its session that only reads (`build48_side_thread`).
 pub(crate) mod side;
-// A review of a turn by another agent, asked with one button under the turn (`build235_review_with_another_agent`).
+// A review of a turn by another agent, asked with one button under the turn.
 pub(crate) mod reviewer;
 // The summary that carries a Thread on into a new session when a session cannot be gone back to or the account has to change
 // (`build55_carry_on_summary`): made from the rows with no model, and put in the field of the new session, not sent.
