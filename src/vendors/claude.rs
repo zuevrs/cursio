@@ -212,6 +212,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         program_dirs: &[".local\\bin"],
         places: &[".local\\share\\claude", ".claude", ".claude.json"],
         needs: None,
+        install_with: None,
     },
     // Its transcript: a reply's model, a prompt's permission mode, and a `/model` or `/effort` typed with a word after it. `--permission-mode` is in its help; only the two modes
     // that every version of it takes go on a line (a mode that lifts what it asks before it acts, and the newer ones, begin the screen as its own default does).

@@ -1,25 +1,28 @@
-//! What the cards know of their agents on Windows (`build180` t1): the slice of the card (`windows::OnWindows`) says what the pages that the plan of
-//! the Windows port kept say, an agent with no native way has no install line on Windows, and a program of an agent is found as a Windows names it.
+//! What the cards know of their agents on Windows (`build180` t1, mended by `build228` t1b): the slice of the card (`windows::OnWindows`) says what the pages that the plan of
+//! the Windows port kept say and what the npm registry says of Codex and OpenCode, the line that gets an agent on Windows is the card's own, and a program of
+//! an agent is found as a Windows names it.
 
 use super::VendorId;
-use super::windows::{Way, install_for, program_dirs_under, under};
+use super::first_hour::InstallWay;
+use super::windows::{OnWindows, Way, install_for, program_dirs_under, under};
 use crate::welcome::Agent;
 use std::path::Path;
 
 /// One row of the table below: the card, how the agent is had on Windows, the folders of its program, its own files, and what it asks of the computer.
 type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Option<&'static str>);
 
-/// The nine cards by the plan's table (section 4 of `research23_windows_native_plan/report.md`: Claude Code native, Codex and OpenCode partly through
-/// WSL2, Cursor Agent native, omp native, Pi native with Node 22.19, Gemini CLI, Grok and dsh not checked) and, for Claude Code, by the page
-/// `claude_setup.html:1748-1793` of the saved pages (`.local\bin\claude.exe`, `.local\share\claude`, `.claude`, `.claude.json`). Nothing else is known, so
-/// nothing else is written: the places of the others stay empty.
+/// The nine cards by the plan's table (section 4 of `research23_windows_native_plan/report.md`: Claude Code native, Cursor Agent native, omp native, Pi native
+/// with Node 22.19, Gemini CLI, Grok and dsh not checked) and, for Claude Code, by the page `claude_setup.html:1748-1793` of the saved pages
+/// (`.local\bin\claude.exe`, `.local\share\claude`, `.claude`, `.claude.json`). Codex and OpenCode are native too, by the npm registry of 2026-11-10: `@openai/codex`
+/// lists `@openai/codex-win32-x64` and `-win32-arm64`, and `opencode-ai` lists `opencode-windows-x64`, `-windows-arm64` and a baseline build (the saved page that
+/// said they ran in WSL2 only was old). Nothing else is known, so nothing else is written: the places of the others stay empty.
 const PAGES: [Page; 9] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], None),
-    (VendorId::Codex, Way::NeedsWsl, &[], &[], None),
+    (VendorId::Codex, Way::Native, &[], &[], None),
     (VendorId::Omp, Way::Native, &[], &[], None),
     (VendorId::Pi, Way::Native, &[], &[], Some("Node.js 22.19 or newer")),
     (VendorId::Cursor, Way::Native, &[], &[], None),
-    (VendorId::OpenCode, Way::NeedsWsl, &[], &[], None),
+    (VendorId::OpenCode, Way::Native, &[], &[], None),
     (VendorId::Gemini, Way::Unknown, &[], &[], None),
     (VendorId::Grok, Way::Unknown, &[], &[], None),
     (VendorId::Dsh, Way::Unknown, &[], &[], None),
@@ -52,46 +55,78 @@ fn the_places_of_a_card_on_windows_keep_its_own_home_and_its_mcp_file_where_it_n
     }
 }
 
+/// `build228` t1b: Codex and OpenCode have native Windows builds, and what a person on Windows is shown is what the cards say where they say npm.
 #[test]
-fn an_agent_with_no_native_way_has_no_install_line_on_windows_and_every_other_card_is_as_it_was() {
+fn codex_and_opencode_have_native_windows_builds_and_each_card_gives_its_npm_line_on_the_first_screen_and_the_agents_page() {
+    let page = crate::catalogue::builtin();
+    for (id, agent, line) in [(VendorId::Codex, Agent::Codex, "npm install -g @openai/codex"), (VendorId::OpenCode, Agent::OpenCode, "npm install -g opencode-ai")] {
+        let spec = id.spec();
+        assert_eq!(spec.windows.way, Way::Native, "{id:?}: the npm registry lists a build for win32 / windows");
+        // A folder that is not known stays unknown, and the home folder is what the card said before.
+        assert!(spec.windows.places.is_empty() && spec.windows.program_dirs.is_empty(), "{id:?}: no folder is guessed");
+        assert_eq!(spec.default_home_rel, if id == VendorId::Codex { ".codex" } else { ".config/opencode" }, "{id:?}: the home folder is the card's own");
+        // What Windows shows is the card's npm line and no other: OpenCode's card has a line for a Unix shell before it, which a PowerShell cannot run.
+        let shown: Vec<(&str, &str)> = install_for(spec, true).iter().map(|way| (way.label, way.line)).collect();
+        assert_eq!(shown, [("npm", line)], "{id:?}: the line that Windows shows");
+        assert!(spec.install.iter().any(|way| way.line == line), "{id:?}: it is the line the card gives where it says npm");
+        // The first screen, the Agents page and the Thread's band (`install_here`) read that one field: here the first line of the card on this system.
+        let here = if cfg!(windows) { line } else { spec.install[0].line };
+        assert_eq!(crate::firstrun::install_line(agent), Some(here), "{id:?}: the first screen");
+        let entry = page.iter().find(|entry| entry.name == spec.display_name).unwrap_or_else(|| panic!("{} is on the Agents page", spec.display_name));
+        assert_eq!(entry.how_to_install.first().map(|hint| hint.command.as_str()), Some(here), "{id:?}: the Agents page starts with it");
+        assert!(!entry.notes.contains("WSL"), "{id:?}: the row says nothing of WSL: {:?}", entry.notes);
+    }
+}
+
+#[test]
+fn on_windows_a_card_shows_the_line_it_names_for_it_one_with_no_native_way_shows_none_and_every_other_card_is_as_it_was() {
+    let names = |lines: &[InstallWay]| lines.iter().map(|way| (way.label, way.line)).collect::<Vec<_>>();
     for id in VendorId::ALL {
         let spec = id.spec();
-        let names = |lines: &[super::first_hour::InstallWay]| lines.iter().map(|way| (way.label, way.line)).collect::<Vec<_>>();
         assert_eq!(names(install_for(spec, false)), names(spec.install), "{id:?}: another system has the card's lines");
-        if spec.windows.way == Way::NeedsWsl {
-            assert!(!spec.install.is_empty(), "{id:?}: the card has lines for every other system, so the removal on Windows is a fact the card states");
-            assert!(install_for(spec, true).is_empty(), "{id:?}: no native way on Windows, so no line that installs it there");
-        } else {
-            assert_eq!(names(install_for(spec, true)), names(spec.install), "{id:?}: a card that is not NeedsWsl is as it was on Windows too");
+        let on_windows = names(install_for(spec, true));
+        match spec.windows.install_with {
+            Some(label) => {
+                assert_eq!(on_windows.len(), 1, "{id:?}: a card names ONE line for Windows: {on_windows:?}");
+                assert_eq!(on_windows[0].0, label, "{id:?}");
+                assert!(names(spec.install).contains(&on_windows[0]), "{id:?}: the line is one the card holds, word for word");
+            }
+            None => assert_eq!(on_windows, names(spec.install), "{id:?}: a card that names no line is as it was on Windows too"),
         }
     }
+    // The ways of a card that says it has no native way (no card says it today; the machinery stays for the next agent that a page says it of) and of one that
+    // names a line it does not hold: a line that gives nothing that runs is not offered, and a name that is not there offers no other.
+    let mut card = *VendorId::Codex.spec();
+    card.windows = OnWindows::NEEDS_WSL;
+    assert!(!card.install.is_empty() && install_for(&card, true).is_empty(), "no native way on Windows, so no line that installs it there");
+    assert_eq!(names(install_for(&card, false)), names(card.install), "and every other system has the card's lines");
+    card.windows = OnWindows { install_with: Some("brew"), ..OnWindows::NATIVE };
+    assert!(install_for(&card, true).is_empty(), "a name that the card does not hold offers no line");
 }
 
 #[test]
-fn the_first_screen_offers_codex_no_line_on_windows_and_claude_the_one_of_its_card() {
+fn the_first_screen_offers_codex_the_npm_line_of_its_card_on_windows_as_everywhere_and_claude_the_first_of_its_card() {
     let codex = crate::firstrun::install_line(Agent::Codex);
     let claude = crate::firstrun::install_line(Agent::Claude);
-    assert_eq!(claude, Some(VendorId::Claude.spec().install[0].line), "an agent that has a way of its own keeps the first line of its card");
-    if cfg!(windows) {
-        assert_eq!(codex, None, "Codex has no native way on Windows: the screen sends a person to its page and not to a line that gives nothing that runs");
-    } else {
-        assert_eq!(codex, Some(VendorId::Codex.spec().install[0].line), "a Mac and Linux are as they were");
-    }
+    assert_eq!(claude, Some(VendorId::Claude.spec().install[0].line), "an agent that names no line for Windows keeps the first line of its card");
+    assert_eq!(codex, Some(VendorId::Codex.spec().install[0].line), "Codex's card has one line, npm, and every system is shown it");
 }
 
 #[test]
-fn the_row_of_an_agent_with_no_native_way_says_it_needs_wsl_on_windows_and_no_row_says_it_anywhere_else() {
+fn no_row_of_the_agents_page_says_it_needs_wsl_and_a_card_that_has_no_native_way_says_it_on_windows_only() {
     let page = crate::catalogue::builtin();
     let mut seen = 0;
     for id in VendorId::ALL {
         let spec = id.spec();
         let Some(entry) = page.iter().find(|entry| entry.name == spec.display_name) else { continue };
         seen += 1;
-        let says = entry.notes.contains("Needs WSL");
-        assert_eq!(says, cfg!(windows) && spec.windows.way == Way::NeedsWsl, "{}: {:?}", spec.display_name, entry.notes);
-        assert_eq!(super::windows::words_here(spec).is_some(), says, "{}", spec.display_name);
+        assert!(!entry.notes.contains("Needs WSL"), "{}: {:?}", spec.display_name, entry.notes);
+        assert_eq!(super::windows::words_here(spec), None, "{}: every card of the nine has a way of its own, or none that a page says", spec.display_name);
     }
     assert!(seen >= 7, "the Agents page lists the agents it knows: {seen}");
+    let mut card = *VendorId::Codex.spec();
+    card.windows = OnWindows::NEEDS_WSL;
+    assert_eq!(super::windows::words_here(&card).is_some(), cfg!(windows), "the words are said on Windows, and nowhere else");
 }
 
 #[test]

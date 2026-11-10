@@ -444,7 +444,7 @@ mod tests {
         assert_eq!(check_of(Agent::Claude).command, Some(&["auth", "status"][..]));
         assert_eq!(check_of(Agent::Codex).command, Some(&["login", "status"][..]));
         // Two agents have no line on any system (Grok and dsh); on Windows an agent whose card says it has no native way has none either (`vendors::windows`,
-        // `build180` t1: Codex and OpenCode), so there the count is those and the two.
+        // `build180` t1; no card says it since `build228` t1b: Codex and OpenCode are native there), so there the count is those, if any, and the two.
         let no_native_way = if cfg!(windows) { Agent::all().iter().filter(|agent| agent.spec().windows.way == crate::vendors::windows::Way::NeedsWsl).count() } else { 0 };
         assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_native_way);
     }
