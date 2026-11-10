@@ -586,14 +586,47 @@ pub fn open_arguments_as(windows: bool, path: &Path, how: Open) -> Vec<std::ffi:
     if windows { explorer_arguments(path, how) } else { open_arguments(path, how) }
 }
 
-/// What Explorer is given for a path, as `open_arguments` is what a Mac's `open` is given. A file is shown SELECTED in its folder and is never given to Explorer by itself, which would
-/// run it (a program, a script, a shortcut); a folder is opened. The ways that would open a file have no program on Windows yet, so they start nothing there (the `Open` of the Files menu,
-/// and `Open in` an editor, do nothing on Windows) and say so with no arguments.
-fn explorer_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
+/// The program that a Windows is asked to start for a way of opening a path (`windows_door`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WindowsProgram {
+    /// Explorer: shows a path (a file selected in its folder, a folder opened), and opens a file that does not run with the app that Windows has for its kind.
+    Explorer,
+    /// Notepad, which every Windows has: a file is shown as text in it, and nothing is run.
+    Notepad,
+    /// The program that the person named for their files (`Open::With`: the `editor` of the config), which they have said is to open them.
+    Named(&'static str),
+}
+
+/// The program and the arguments for a path, as `open_arguments` is what a Mac's `open` is given (build228 t7). A file is shown SELECTED in its folder and is never given to Explorer by itself
+/// when it would run (a program, a script, a shortcut: `os_exec::runs_when_opened_on_windows`, which asks the kind of what a link leads to as well); a folder is opened. The Files menu's `Open`
+/// gives Explorer a file that does not run, for the app that Windows has for it, and shows one that does as text, as the Mac's `open_arguments` does with `-t`; `Text` is Notepad's and `With` is the
+/// program that was named.
+fn windows_door(path: &Path, how: Open) -> (WindowsProgram, Vec<std::ffi::OsString>) {
+    let spelling = explorer_spelling(path);
     match how {
-        Open::Show if path.is_dir() => vec![explorer_spelling(path)],
-        Open::Show => vec!["/select,".into(), explorer_spelling(path)],
-        Open::Default | Open::Text | Open::With(_) => Vec::new(),
+        Open::Show if path.is_dir() => (WindowsProgram::Explorer, vec![spelling]),
+        Open::Show => (WindowsProgram::Explorer, vec!["/select,".into(), spelling]),
+        // A folder is opened, and a file that does not run is opened by what Windows has for its kind: Explorer runs neither.
+        Open::Default | Open::Text if path.is_dir() => (WindowsProgram::Explorer, vec![spelling]),
+        Open::Default if !crate::os_exec::runs_when_opened_on_windows(path) => (WindowsProgram::Explorer, vec![spelling]),
+        Open::Default | Open::Text => (WindowsProgram::Notepad, vec![spelling]),
+        Open::With(app) => (WindowsProgram::Named(app), vec![spelling]),
+    }
+}
+
+/// What Explorer, or the program that the way names, is given for a path (`windows_door`).
+fn explorer_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
+    windows_door(path, how).1
+}
+
+/// The program that `windows_door` names, by its whole path where it is a program of this computer that is found (`SystemRoot` for Explorer; the PATH for the one that was named): none where it is not
+/// there, and then nothing is started.
+#[cfg(not(feature = "offscreen"))]
+fn windows_program(program: WindowsProgram) -> Option<PathBuf> {
+    match program {
+        WindowsProgram::Explorer => Some(explorer_program()),
+        WindowsProgram::Notepad => Some(crate::os_exec::text_editor()),
+        WindowsProgram::Named(app) => crate::agents::find(app, &crate::agents::search_dirs()),
     }
 }
 
@@ -617,8 +650,8 @@ pub fn opened() -> Vec<String> {
     OPENED.lock().map(|list| list.clone()).unwrap_or_default()
 }
 
-/// Has the system open a path, as double-clicking it would; it is not waited for. The Mac's `open` does it there, and Explorer shows a path on Windows, where the ways that open a file
-/// do nothing yet (`explorer_arguments`).
+/// Has the system open a path, as double-clicking it would; it is not waited for. The Mac's `open` does it there; on Windows Explorer shows a path or opens one that does not run, Notepad shows a
+/// file as text, and the program that was named opens the file that it was named for (`windows_door`).
 pub fn open(path: &Path, how: Open) {
     let windows = crate::os_words::windows_words();
     let arguments = open_arguments_as(windows, path, how);
@@ -629,17 +662,24 @@ pub fn open(path: &Path, how: Open) {
         list.push(arguments.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join(" "));
     }
     #[cfg(not(feature = "offscreen"))]
-    start(windows, arguments);
+    start(windows.then(|| windows_door(path, how).0), arguments);
 }
 
-/// Starts the program that does what `open_arguments_as` made the arguments for: Explorer on Windows, `/usr/bin/open` elsewhere. Nothing is started for no arguments.
+/// Starts the program that does what `open_arguments_as` made the arguments for: the one that `windows_door` names on Windows (`windows`), `/usr/bin/open` elsewhere. Nothing is started for no
+/// arguments, nor for a program that is not there.
 #[cfg(not(feature = "offscreen"))]
-fn start(windows: bool, arguments: Vec<std::ffi::OsString>) {
+fn start(windows: Option<WindowsProgram>, arguments: Vec<std::ffi::OsString>) {
     use std::process::Stdio;
     if arguments.is_empty() {
         return;
     }
-    let mut command = if windows { crate::os_exec::command(explorer_program()) } else { std::process::Command::new("/usr/bin/open") };
+    let mut command = match windows {
+        Some(program) => {
+            let Some(program) = windows_program(program) else { return };
+            crate::os_exec::command(program)
+        }
+        None => std::process::Command::new("/usr/bin/open"),
+    };
     let _ = command.args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 

@@ -18,6 +18,30 @@ pub fn text_editor() -> PathBuf {
     PathBuf::from("notepad.exe")
 }
 
+/// Whether Windows would RUN the file when it is opened as a double click does (`build228` t7): what a clone brings is not run by being shown, so the doors that open
+/// a file (`files::open`) hand such a file to the text editor and never to Windows' own way. The kind is the last ending of the name; Windows takes no account of the
+/// case of it, nor of the dots and spaces that a name ends in (`setup.exe.` is `setup.exe`), and a link is judged by what it leads to as well.
+#[cfg(any(feature = "gui", test))]
+pub fn runs_when_opened_on_windows(path: &Path) -> bool {
+    let runs = |path: &Path| {
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        // A name that Windows reads as another (`setup.exe.`, `setup.exe `), and a stream of a file (`a.txt:evil.exe`, `setup.exe::$DATA`) is not told by its ending.
+        let name = name.trim_end_matches(['.', ' ']);
+        name.contains(':') || Path::new(name).extension().and_then(|kind| kind.to_str()).is_some_and(|kind| RUNS_WHEN_OPENED_ON_WINDOWS.iter().any(|known| kind.eq_ignore_ascii_case(known)))
+    };
+    runs(path) || crate::os_fs::canonical(path).is_ok_and(|real| runs(&real))
+}
+
+/// The kinds of file that Windows RUNS when it opens them as a double click does: programs and installers, scripts (the shells', the script host's, the
+/// interpreters that a developer's computer has), shortcuts and links (a `.lnk` and a `.url` start what they name), packages, what the system applies
+/// (a registry file, a theme, a control panel item), and a Java archive. A file that came with a clone has no mark of where it came from, so nothing asks first.
+#[cfg(any(feature = "gui", test))]
+const RUNS_WHEN_OPENED_ON_WINDOWS: [&str; 49] = [
+    "exe", "com", "scr", "pif", "msi", "msp", "mst", "cpl", "msc", "mmc", "inf", "reg", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url", "appref-ms",
+    "application", "gadget", "website", "xbap", "settingcontent-ms", "search-ms", "library-ms", "msix", "msixbundle", "appx", "appxbundle", "appinstaller", "diagcab", "theme", "themepack",
+    "jar", "py", "pyw", "pyz", "rb", "pl", "sh", "bash",
+];
+
 /// The folders of a PATH-like value, as the system cuts it: at `:` on a Unix and at `;` on Windows (where a folder may be quoted). The one
 /// place that cuts a PATH; `agents::path_dirs` keeps from it the folders named from the root, which is the only list a lookup may use.
 pub fn split_search_path(var: &OsStr) -> Vec<PathBuf> {
@@ -146,6 +170,20 @@ mod tests {
 
     fn words(list: &[&str]) -> Vec<String> {
         list.iter().map(|word| (*word).to_string()).collect()
+    }
+
+    #[test]
+    fn the_kinds_that_windows_runs_when_it_opens_them_are_told_by_the_ending_of_the_name_in_any_case_and_a_document_is_not_one() {
+        // Programs, scripts, installers, shortcuts and what an interpreter of a developer's computer takes a double click for.
+        for name in [
+            "setup.exe", "SETUP.EXE", "go.bat", "go.cmd", "run.ps1", "a.vbs", "a.js", "my tool.lnk", "x.msi", "x.hta", "x.jar", "link.url", "app.appref-ms", "main.py", "run.sh",
+            "setup.exe.", "setup.exe ", "invoice.pdf.exe", "a.b.cmd", "x.scr", "x.reg", "x.msix", "x.cpl", "x.wsf", "x.rb", "x.pl", "x.com",
+        ] {
+            assert!(runs_when_opened_on_windows(Path::new(name)), "{name} runs when Windows opens it");
+        }
+        for name in ["notes.txt", "README.md", "main.rs", "a.json", "pic.png", "doc.pdf", "sheet.xlsx", "noext", ".gitignore", "exe", "a.exe.txt", "a.command", "x.app", "bat", "scripts.d"] {
+            assert!(!runs_when_opened_on_windows(Path::new(name)), "{name} is shown, not run");
+        }
     }
 
     #[test]
