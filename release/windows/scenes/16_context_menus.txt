@@ -1,0 +1,52 @@
+# Scene 16: the context menu of a tab (an unpinned one, one under the pointer, and a pinned one) and of a pane's head (a plain Terminal: the menu, a line under the pointer, and the submenu of Move to), each opened by the right button. The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+ctlr tab-0
+wait 800
+frame
+frame
+controls {{OUT}}\controls_tab_menu.txt
+render {{OUT}}\tab_menu.png 202020
+ctlhover tab-menu-close-others
+wait 500
+render {{OUT}}\tab_menu_hover.png 202020
+ctl tab-menu-pin
+wait 800
+ctlr tab-0
+wait 800
+frame
+frame
+render {{OUT}}\tab_menu_pinned.png 202020
+key escape
+wait 500
+ctlr pane-head-3
+wait 800
+frame
+frame
+controls {{OUT}}\controls_pane_menu.txt
+render {{OUT}}\pane_menu.png 202020
+ctlhover pane-menu-split-right
+wait 500
+render {{OUT}}\pane_menu_hover.png 202020
+ctl pane-menu-move
+wait 800
+frame
+frame
+controls {{OUT}}\controls_move.txt
+render {{OUT}}\pane_menu_move.png 202020
+key escape
+wait 400
+key escape
+wait 400
+dump {{OUT}}\dump.txt
+describe {{OUT}}\describe.txt
+scale {{OUT}}\scale.txt
+quit
