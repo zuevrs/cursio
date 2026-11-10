@@ -61,8 +61,8 @@ as ~/.config/cursio/plugins/<id>/plugin.toml => %APPDATA%\\cursio\\plugins\\<id>
 as this\n# Mac in it => this\n# computer in it
 as at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel stands beside the list, not => at the right edge; the Files and Changes panel stands beside the list, not
 
-# The words, last: a Mac is a computer, macOS is Windows, and Option and Cmd are the keys that Windows has in their place.
-as This Mac => This computer
+# The words, last: a Mac is a computer, macOS is Windows, and Option and Cmd are the keys that Windows has in their place. `This Mac`, with its capital, is the one name that stays:
+# it is what the list of tabs calls this computer on every system (`sidebar::THIS_MAC`), and the two lines of `this_mac_name` say what the list says.
 as this Mac => this computer
 as the Mac => the computer
 as macOS => Windows

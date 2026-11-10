@@ -10,7 +10,16 @@ const WORDS: [&str; 9] = ["Mac", "Option", "Cmd", "menu bar", "macOS", "Dock", "
 
 /// What stays in the file of Windows although a line of it carries one of the nine, and why: the line as it is, and the reason. The table only shrinks: a line that is in
 /// it and no longer in the file is a failure too, so that nothing is left in it that has no use.
-const STAYS: &[(&str, &str)] = &[];
+const STAYS: &[(&str, &str)] = &[
+    (
+        r#"# What this computer is called in the list of tabs and on the Computers page of the settings, in place of This Mac. Only"#,
+        "the list of tabs calls this computer `This Mac` on every system (`sidebar::THIS_MAC`, `controls::Host::ThisMac`): the line says what the list says, and it goes when the list does",
+    ),
+    (
+        r#"# computer in it shows no heading. It is one line, cut at 40 letters. Empty is This Mac. An example is Studio."#,
+        "the same name: `Empty is This Mac` is what the list of tabs shows when `this_mac_name` is empty",
+    ),
+];
 
 fn is_token_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
