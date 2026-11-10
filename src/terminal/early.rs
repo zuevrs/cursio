@@ -1,0 +1,103 @@
+//! A Thread that is shown before the program that tells it has said a word: the pane's half of `Workspace::thread_at_once`.
+
+use super::*;
+use std::path::Path;
+
+impl Terminal {
+    /// The Thread of a pane that was started with the line of one, shown from the pane's first frame: what the program's own first `Hello`
+    /// says (who it is with as the line names it, and the folder) with no agent ready. The pane is a Thread, with a field to write in and the
+    /// words of the wait, and not a bare shell for as long as the shell takes to start, with the line that is typed into it echoed across the
+    /// screen. It is no word of the program's: it is not heard (`heard_chat` stays false), and the session it goes back to is left for the
+    /// program to say, because a Thread that is asked for a session and ends before its first word is told as one that stopped, not as one
+    /// that did not open (`chat_states::did_not_open`), as it always was. The program's own `Hello` says the same and takes its place. The shell
+    /// is asked for at once (`launch`), because the screen of a Thread is never drawn to be measured. Whether the Thread was made here: not for
+    /// a pane that has heard its program, one that was not started with the line of a Thread, or one that keeps its own screen (`tsp`).
+    pub fn begin_thread_view(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.chat.is_some() || self.heard_chat || self.tsp {
+            return false;
+        }
+        let Some(command) = self.chat_command.clone() else {
+            return false;
+        };
+        let who = crate::chat_states::who_of_command(&command)
+            .or_else(|| {
+                let program = crate::agents::acp_command_of(&command)?.split_whitespace().next()?;
+                Some(crate::os_paths::last_part(program).to_string())
+            })
+            .unwrap_or_default();
+        let hello = chat::Event::Hello { who, cwd: tidy_folder(self.cwd.as_deref()), ready: false, session: None };
+        let mut log = self.across.make_log(self.pending_seam.take());
+        log.apply(hello);
+        self.chat = Some(log);
+        self.launch();
+        cx.emit(TerminalEvent::Chat);
+        cx.notify();
+        true
+    }
+
+    /// The session that the line this pane was started with goes back to: what the pane was told it resumes, or else what the line says
+    /// (`--resume ID`).
+    pub fn thread_goes_back_to(&self) -> Option<String> {
+        self.resumed_from.clone().or_else(|| self.initial_command.as_deref().and_then(session_of_line))
+    }
+
+    /// The rows of a preview of the session that the Thread goes back to, read from the agent's own file by the window while the shell starts
+    /// (`ChatLog::preview_with` takes them as the first rows of a Thread that has nothing yet; the preview that the program tells after is no
+    /// second one, and the replay takes their place as it does for that one).
+    pub fn show_preview(&mut self, rows: Vec<chat::PreviewRow>, cx: &mut Context<Self>) {
+        if rows.is_empty() {
+            return;
+        }
+        let Some(log) = self.chat.as_mut() else {
+            return;
+        };
+        log.apply(chat::Event::Preview { rows });
+        cx.notify();
+    }
+}
+
+/// The folder as the program's own first `Hello` says it: the home folder as `~`.
+fn tidy_folder(cwd: Option<&Path>) -> String {
+    let Some(cwd) = cwd else {
+        return String::new();
+    };
+    match crate::os_paths::home_var().and_then(|home| cwd.strip_prefix(&home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => crate::os_paths::tilde_form(rest),
+        None => cwd.to_string_lossy().into_owned(),
+    }
+}
+
+/// The session that a line which starts a Thread goes back to: the word after `--resume`, before the first ` -- ` (Cursio's own words are
+/// there, and the agent's after it).
+fn session_of_line(line: &str) -> Option<String> {
+    let line = line.trim();
+    crate::agents::acp_command_of(line)?;
+    let head = &line[..line.find(" -- ")?];
+    let after = head.split_once(" --resume ")?.1.trim_start();
+    let word = match after.chars().next()? {
+        quote @ ('"' | '\'') => after[1..].split(quote).next()?,
+        _ => after.split_whitespace().next()?,
+    };
+    (!word.is_empty()).then(|| word.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_session_that_a_line_goes_back_to_is_the_word_after_resume_in_cursios_own_words_only() {
+        assert_eq!(session_of_line("cursio acp --name omp --resume s-1 -- omp acp"), Some("s-1".to_string()));
+        assert_eq!(session_of_line("\"$CURSIO_BIN\" acp --name \"omp\" --resume \"a b\" -- omp acp"), Some("a b".to_string()));
+        assert_eq!(session_of_line("cursio acp --name omp -- omp acp"), None);
+        assert_eq!(session_of_line("cursio acp --name omp -- omp acp --resume agents-own"), None, "after the `--` the words are the agent's");
+        assert_eq!(session_of_line("omp --resume s-1"), None, "no Thread");
+    }
+
+    #[test]
+    fn the_folder_is_said_as_the_program_says_it() {
+        assert_eq!(tidy_folder(None), "");
+        assert_eq!(tidy_folder(Some(Path::new("/nowhere/at/all"))), "/nowhere/at/all");
+    }
+}

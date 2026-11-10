@@ -252,9 +252,13 @@ pub(crate) fn missing_session_note(label: &str, session: &str) -> String {
 /// The note of a switch of agent that a pane's Thread begins with, which the agent's own session does not hold (`ChatLog::seam`): the one in the Thread's
 /// rows, or, in a pane that shows the agent's own screen now, the one that was handed to it when it took the Thread's place. A new pane for the same
 /// Thread (a tab that is brought back, the other form of the agent) is given it (`Terminal::pending_seam`), and the Thread that is told its session puts
-/// it above the pointer.
+/// it above the pointer. A Thread that is shown at once (`Terminal::begin_thread_view`) has taken the pane's note into its log by the time the pointer is
+/// told, and a switch that comes in those moments finds it there (`ChatLog::seam`).
 pub(super) fn seam_of_terminal(terminal: &Terminal) -> Option<String> {
-    terminal.chat().and_then(|chat| crate::chat_ui::carried::seam_of(&chat.items)).or_else(|| terminal.pending_seam.clone())
+    terminal
+        .chat()
+        .and_then(|chat| crate::chat_ui::carried::seam_of(&chat.items).or_else(|| chat.seam.clone()))
+        .or_else(|| terminal.pending_seam.clone())
 }
 
 /// What a new pane is given to start again the agent of a Thread whose program ended, in the place of that Thread (`Resume thread`):

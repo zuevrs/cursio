@@ -38,6 +38,11 @@ pub(super) const GOES_OUT: Duration = widgets::Dur::NORMAL;
 /// How long after the card began to go out the pane is made to keep its name and tile when it does not say it is the agent: a program that
 /// no hook knows is never more than a program in a window, and then the pane is as it is.
 const WEAR_FOR: Duration = Duration::from_millis(2000);
+/// How long a switch that drew no card (`Switching::cardless`) goes on being a switch that is on its way. The second click of a double click
+/// lands on the switch of the pane that took the place of the first, and it is told from an answer only while a switch is on its way
+/// (`forms::press_of_switch`): a card used to stand for as long as the form took to come up, which is longer than a double click, and a
+/// Thread that is there at its first frame must not make that second click a press of its own.
+pub(super) const REPEAT_HOLD: Duration = Duration::from_millis(700);
 /// How often a pane that is switched is looked at: a conversation tells the window at once, a screen that took over does not.
 const WATCH: Duration = Duration::from_millis(33);
 /// How long the note stays that says a form did not come up.
@@ -73,6 +78,9 @@ pub(super) struct Switching {
     pub(super) moved: Instant,
     /// Whether the card has been told that it may offer the way back (it is drawn again once, when `OFFERS_BACK_AFTER` is over).
     pub(super) offered: bool,
+    /// Whether the form that is opened is there at its first frame, so that there is nothing for a card to keep from being seen: a Thread is
+    /// (`thread_at_once`). The pane still wears the name and the tile it had, and says what the form has to say of how it began.
+    pub(super) cardless: bool,
 }
 
 /// What moves while a form is opened: the notes of the programs of the pane (the shell is up, the line is typed, the adapter was
@@ -112,6 +120,7 @@ impl Switching {
             seen: Progress::default(),
             moved: since,
             offered: false,
+            cardless: false,
         }
     }
 
@@ -287,15 +296,15 @@ impl Pane {
 }
 
 impl Workspace {
-    /// The switch of the pane `id` that is on its way: the other form has not drawn (and the card has not begun to go out). What a press of
-    /// the pane's switch is told about it (`forms::press_of_switch`).
+    /// The switch of the pane `id` that is on its way: the other form has not drawn (and the card has not begun to go out), or it is a form that
+    /// drew no card and was pressed for less than `REPEAT_HOLD` ago. What a press of the pane's switch is told about it (`forms::press_of_switch`).
     pub(super) fn flight_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<forms::Flight> {
         let held = self.panes.get(&id)?.switching.as_ref()?;
         let (drawn, ended) = self.switch_seen(id, cx);
-        if held.left.is_some() || drawn {
+        let age = Instant::now().saturating_duration_since(held.since);
+        if (held.left.is_some() || drawn) && !(held.cardless && age < REPEAT_HOLD) {
             return None;
         }
-        let age = Instant::now().saturating_duration_since(held.since);
         Some(forms::Flight { opening: held.to, age, way_back: held.back.is_some(), ended })
     }
 
@@ -350,7 +359,7 @@ impl Workspace {
             }
         };
         let ended = ended_before_up(held.to, terminal.exited.is_some(), terminal.ended().is_some());
-        (drawn && card_has_come_in(held.since, Instant::now(), widgets::moves()), ended)
+        (drawn && (held.cardless || card_has_come_in(held.since, Instant::now(), widgets::moves())), ended)
     }
 
     /// Whether the pane says by itself what it is: a program that is no shell is in front (or the conversation is up) and its tile is no
@@ -434,7 +443,12 @@ impl Workspace {
                 let says = if first { held.then_says.take() } else { None };
                 // The card is gone once it has gone out (where nothing moves it is gone with the look that found the form drawn), and the
                 // switch with it, but not before the pane has let go of the name and the tile: they are what it is shown by.
-                let over = !held.wearing && (now.saturating_duration_since(at) >= GOES_OUT + WATCH || !widgets::moves());
+                let over = !held.wearing
+                    && if held.cardless {
+                        now.saturating_duration_since(held.since) >= REPEAT_HOLD
+                    } else {
+                        now.saturating_duration_since(at) >= GOES_OUT + WATCH || !widgets::moves()
+                    };
                 if over {
                     pane.switching = None;
                 }
@@ -455,6 +469,11 @@ impl Workspace {
         let Some(held) = self.panes.get(&id).and_then(|pane| pane.switching.as_ref()) else {
             return whole;
         };
+        // The form is up at its first frame: nothing is covered, and nothing crosses over (a card that goes out over a Thread that was there
+        // all along is a blink at the press).
+        if held.cardless {
+            return whole;
+        }
         let theme = self.theme;
         let (drawn, failed) = self.switch_seen(id, cx);
         let look = Look { theme, dim: theme.text_dim, red: theme.danger };
