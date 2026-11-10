@@ -96,6 +96,9 @@ pub enum Ev {
     Procs { unix: u64, seen: Vec<crate::running::Seen> },
     /// The signal of a Stop (`Out::Stop`) could not be sent: the number, and why in a person's words.
     StopFailed { pid: i32, why: String },
+    /// The program of the pane ended what a Stop left under the agent (`Out::EndCommands`, `command_end.rs`): how many shells and what they started it
+    /// asked to end, none where there was nothing new or it could not look. The Thread says what became of the command under the Stop.
+    CommandsEnded { found: usize },
 }
 
 /// What the engine would have done.
@@ -1117,6 +1120,7 @@ impl Engine {
             Ev::TerminalExited => self.answer_terminal_waiters(&mut out),
             Ev::Procs { unix, seen } => self.procs(unix, seen, &mut out),
             Ev::StopFailed { pid, why } => self.stop_failed(pid, why, &mut out),
+            Ev::CommandsEnded { found } => self.command_end_ended(found, &mut out),
         }
         self.route_tool_replies(&mut out);
         // What goes to the agent while the prompt is held for a snapshot goes behind the prompt (`keep.rs`).

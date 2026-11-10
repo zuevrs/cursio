@@ -211,3 +211,100 @@ fn only_codex_and_claude_code_end_the_commands_of_a_stopped_turn_and_no_other_ca
         assert!(talk.tree_acts.is_empty(), "{}: nothing is looked at and nothing is ended: {:?}", id.spec().key, talk.tree_acts);
     }
 }
+
+// ---- what the Thread says under the Stop (item 3)
+
+/// The plain notes among what the window was told.
+fn notes_of(told: &[chat::Event]) -> Vec<String> {
+    told.iter()
+        .filter_map(|event| match event {
+            chat::Event::Note { text, bad: false } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A Thread of Codex with a command that runs as the Stop is pressed, the agent has ended the turn as cancelled, and the window has been told all of it
+/// so far: what was told at the Stop is `at_the_stop`, and what the turn's end told is `at_the_end`.
+fn stopped_at_a_command() -> (Talk, Vec<chat::Event>, Vec<chat::Event>) {
+    let mut talk = at_work(VendorId::Codex);
+    talk.update(call("c1", "sleep 90", "execute", "in_progress"));
+    talk.heard();
+    talk.says(chat::Input::Cancel);
+    let at_the_stop = talk.heard();
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
+    let at_the_end = talk.heard();
+    (talk, at_the_stop, at_the_end)
+}
+
+/// The words that Codex's card says under a Stop that left a command.
+fn codex_words() -> &'static str {
+    VendorId::Codex.spec().acp_quirks.stop_leaves_commands_note(&crate::vendors::StoppedTurn { command_ran: true, command_results: Vec::new() }).expect("Codex's card says it")
+}
+
+#[test]
+fn the_note_under_a_stop_waits_for_the_end_and_says_that_the_command_was_ended_when_the_end_found_one() {
+    let (mut talk, at_the_stop, at_the_end) = stopped_at_a_command();
+    // The card's note (`The command goes on...`) is not said as the Stop is pressed, nor when the turn ends: the end that follows may take the command away.
+    assert!(notes_of(&at_the_stop).is_empty(), "said at the Stop: {at_the_stop:?}");
+    assert!(notes_of(&at_the_end).is_empty(), "said when the turn ended: {at_the_end:?}");
+    after(&mut talk, Duration::from_millis(1600));
+    assert_eq!(talk.tree_acts, ["look", "end"], "the end is asked for");
+    assert!(notes_of(&talk.heard()).is_empty(), "nothing is said while the end is at work");
+    // The program asked two to end (the shell and its `sleep`): the Thread says that, and never that the command goes on.
+    talk.ev(Ev::CommandsEnded { found: 2 });
+    assert_eq!(notes_of(&talk.heard()), [chat::COMMAND_ENDED.to_string()]);
+    assert_eq!(chat::COMMAND_ENDED, "Stopped. The command it started was ended.");
+    let screen = talk.plain();
+    assert!(screen.contains(chat::COMMAND_ENDED) && !screen.contains("The command goes on"), "the screen says it as the Thread does: {screen}");
+    after(&mut talk, Duration::from_secs(5));
+    assert!(notes_of(&talk.heard()).is_empty(), "said once");
+}
+
+#[test]
+fn an_end_that_found_nothing_leaves_the_note_of_the_card_and_says_it_once() {
+    let (mut talk, ..) = stopped_at_a_command();
+    after(&mut talk, Duration::from_millis(1600));
+    talk.ev(Ev::CommandsEnded { found: 0 });
+    assert_eq!(notes_of(&talk.heard()), [codex_words().to_string()], "the command is where it was, and the card says what to do about it");
+    // An answer that nobody asked for says nothing.
+    talk.ev(Ev::CommandsEnded { found: 3 });
+    assert!(notes_of(&talk.heard()).is_empty());
+}
+
+#[test]
+fn a_stop_that_no_end_follows_says_the_note_of_the_card_when_its_turn_ends() {
+    // The agent finished in the moment between the Stop and its word: the turn ended well, nothing is ended, and the card's note is said all the same.
+    let mut talk = at_work(VendorId::Codex);
+    talk.update(call("c1", "sleep 90", "execute", "in_progress"));
+    talk.heard();
+    talk.says(chat::Input::Cancel);
+    assert!(notes_of(&talk.heard()).is_empty());
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    assert_eq!(notes_of(&talk.heard()), [codex_words().to_string()]);
+    after(&mut talk, Duration::from_secs(5));
+    assert_eq!(talk.tree_acts, ["look"], "and nothing is asked to end");
+    assert!(notes_of(&talk.heard()).is_empty());
+}
+
+#[test]
+fn a_stop_that_met_no_command_says_that_one_was_ended_only_if_the_end_ended_something() {
+    for (found, said) in [(0, Vec::new()), (1, vec![chat::COMMAND_ENDED.to_string()])] {
+        let mut talk = at_work(VendorId::Claude);
+        stopped(&mut talk, 3);
+        after(&mut talk, Duration::from_millis(1600));
+        talk.ev(Ev::CommandsEnded { found });
+        assert_eq!(notes_of(&talk.heard()), said, "found {found}");
+    }
+}
+
+#[test]
+fn an_end_that_is_answered_after_the_next_turn_began_still_says_its_note_for_the_stop_that_asked() {
+    let (mut talk, ..) = stopped_at_a_command();
+    // The person writes again at once: the end of the Stop is asked first, and the answer comes while the next turn is at work.
+    talk.says(chat::Input::Say { text: "and now this".into(), files: Vec::new() });
+    talk.heard();
+    assert_eq!(talk.tree_acts, ["look", "end", "look"]);
+    talk.ev(Ev::CommandsEnded { found: 0 });
+    assert_eq!(notes_of(&talk.heard()), [codex_words().to_string()], "it is the note of the Stop that asked, said when the answer came");
+}
