@@ -57,6 +57,10 @@ mod project_bound_tests;
 // A Codex thread that went on in a second rollout after a rewind: found by its id, handed over, searched and listed as one.
 #[cfg(test)]
 mod codex_rewound_tests;
+
+// The folder of a Claude Code project whose path is over 200 letters: the first 200 of its name, a dash and a hash.
+#[cfg(test)]
+mod claude_long_path_tests;
 // Cursor Agent's Thread store as the bridge sees it (`cursor_store`): whether a Thread has said anything, and the job of bringing a session over.
 pub mod cursor_live;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
