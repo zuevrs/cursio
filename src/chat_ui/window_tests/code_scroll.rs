@@ -27,8 +27,11 @@ fn wheel_along(window: &mut Window, cx: &mut App, at: (f32, f32), by: f32) {
     window.dispatch_event(wheel, cx);
 }
 
+/// A box as the harness reports it: left, top, width, height.
+type Rect = (f32, f32, f32, f32);
+
 /// The block of code that is drawn and the box of its lines.
-fn block_and_lines(boxes: &Boxes) -> ((f32, f32, f32, f32), (f32, f32, f32, f32)) {
+fn block_and_lines(boxes: &Boxes) -> (Rect, Rect) {
     let lines = names_with(boxes, "chat-block-lines-");
     assert_eq!(lines.len(), 1, "one block of code: {:?}", names_with(boxes, "chat-"));
     let id = lines[0].trim_start_matches("chat-block-lines-").to_string();

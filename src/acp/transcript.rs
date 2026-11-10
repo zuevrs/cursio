@@ -339,7 +339,7 @@ fn size_of(data: Option<&Value>) -> String {
     let padding = data.bytes().rev().take_while(|byte| *byte == b'=').count().min(2);
     match (data.len() / 4 * 3).saturating_sub(padding) {
         0 => String::new(),
-        bytes => crate::chat_tools::size_words(bytes),
+        bytes => crate::facts::size_words(bytes),
     }
 }
 
