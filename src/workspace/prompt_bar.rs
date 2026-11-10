@@ -706,9 +706,12 @@ mod tests {
             apply_at_mention("check @view", "src/view.rs", PromptMode::Agent),
             "check @src/view.rs "
         );
+        // A path that needs no quote is typed as it is where the shell takes it so (a Unix one does); a Windows shell has its own word for `src/view.rs` (`cmd` quotes a
+        // name with a `/` in it, PowerShell does not), and the one that runs the test is not the one that the person has.
+        let bare = if cfg!(unix) { "src/view.rs".to_string() } else { crate::view::shell_quote("src/view.rs").expect("a name with no control character") };
         assert_eq!(
             apply_at_mention("cat @view", "src/view.rs", PromptMode::Shell),
-            "cat src/view.rs "
+            format!("cat {bare} ")
         );
         assert_eq!(
             apply_at_mention("cat @bad", "bad\nrm -rf /", PromptMode::Shell),
