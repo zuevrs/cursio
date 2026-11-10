@@ -1,4 +1,4 @@
-// cursio-extension: 2
+// cursio-extension: 3
 //
 // Tells Cursio how pi is: at work, waiting for you, done, and registers Cursio's
 // own tools for the active chat_tools level. `cursio hooks install pi` put this
@@ -292,7 +292,10 @@ export default function (pi: any) {
     try {
       const cwd = process.cwd();
       const report = { v: 1, agent: "pi", event, session_id: session, cwd, project: basename(cwd), ...more };
-      writeFileSync("/dev/tty", "\x1b]777;notify;warp://cli-agent;" + JSON.stringify(report) + "\x07");
+      const sequence = "\x1b]777;notify;warp://cli-agent;" + JSON.stringify(report) + "\x07";
+      // Windows has no /dev/tty: there the pane's pseudo-console reads what goes out through standard output.
+      if (process.platform === "win32") process.stdout.write(sequence);
+      else writeFileSync("/dev/tty", sequence);
     } catch {
       // No terminal to tell: nothing is lost by it.
     }

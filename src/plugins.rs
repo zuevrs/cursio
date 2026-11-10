@@ -263,6 +263,20 @@ mod tests {
         assert!(!is_ours("export default function () {}\n"));
     }
 
+    /// Windows has no `/dev/tty`: the write there fails and the `catch` beside it swallows the error, so a pane that runs pi or OpenCode
+    /// on Windows never said how the agent was (no state on the rail or the tab, no `Needs you`). There the sequence goes out through
+    /// standard output, which the pane's pseudo-console carries to Cursio; the platform is asked before the write to `/dev/tty`.
+    #[test]
+    fn the_extensions_tell_the_state_through_standard_output_where_there_is_no_dev_tty() {
+        for which in [Which::Pi, Which::OpenCode] {
+            let (word, source) = (which.word(), which.source());
+            let windows = source.find("process.platform === \"win32\"").unwrap_or_else(|| panic!("{word}: nothing is done for Windows"));
+            let tty = source.find("writeFileSync(\"/dev/tty\"").unwrap_or_else(|| panic!("{word}: no write to /dev/tty"));
+            assert!(windows < tty, "{word}: the platform is asked after the write to /dev/tty");
+            assert!(source[windows..tty].contains("process.stdout.write("), "{word}: Windows is not told through standard output");
+        }
+    }
+
     #[test]
     fn each_agent_has_its_file_where_it_looks() {
         let base = Path::new("/h/.pi/agent");
