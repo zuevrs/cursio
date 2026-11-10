@@ -232,6 +232,8 @@ mod narrow;
 // A call that a model printed as words and did not make (`<｜DSML｜function_calls> ...`), read as what it is: a quiet block that opens to the text, and
 // never paragraphs of angle brackets.
 mod printed_call;
+// A formula in an answer, `$x$` and `$$ ... $$`, is set as code and no longer printed as the source it was written in.
+mod math;
 // A line of code that goes on past the edge of its block, and the soft edge that says so.
 mod code_fade;
 

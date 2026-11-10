@@ -125,6 +125,15 @@ fn marks_in(words: &str) -> Vec<usize> {
 /// Every tag that is in the words, outside of code: where it is, what it is called and whether it closes.
 fn tags_in(words: &str) -> Vec<Tag<'_>> {
     let mut tags = Vec::new();
+    prose_lines(words, |from, end, span, budget| scan(words, from, end, span, budget, &mut tags));
+    tags
+}
+
+/// Walks the lines of `words` that are the words of a paragraph (not a fenced block, an indented block of code, a block of HTML or a blank line) and calls `line` for
+/// each with the place where its marks begin (after the quotes and the blanks that stand before them), the place where it ends, the length of the ticks of a code span
+/// that is open over the end of the line before it (none when there is none, and what the line does to it is left in it) and what is left of the look ahead for the
+/// tick that closes a span (`LOOK_AHEAD`). What reads the words of a paragraph (`tags_in`, `math`) walks them by this, so that they agree on what is code.
+pub(super) fn prose_lines(words: &str, mut line_of: impl FnMut(usize, usize, &mut Option<usize>, &mut usize)) {
     // The mark and the length of the fence of the block of code that is open.
     let mut fence: Option<(u8, usize)> = None;
     // What the block of HTML that is open runs to.
@@ -205,10 +214,9 @@ fn tags_in(words: &str) -> Vec<Tag<'_>> {
             continue;
         }
         blank_before = false;
-        scan(words, from, end, &mut span, &mut budget, &mut tags);
+        line_of(from, end, &mut span, &mut budget);
         start = next;
     }
-    tags
 }
 
 /// A line without the `>` of the block quotes that it is in (each with the one space that may follow it).
@@ -350,12 +358,12 @@ fn scan<'a>(words: &'a str, from: usize, end: usize, span: &mut Option<usize>, b
 }
 
 /// How many ticks stand in a row from `at`.
-fn ticks_at(bytes: &[u8], at: usize) -> usize {
+pub(super) fn ticks_at(bytes: &[u8], at: usize) -> usize {
     bytes[at..].iter().take_while(|byte| **byte == b'`').count()
 }
 
 /// Where a run of exactly `size` ticks ends, if one stands in `from..end`.
-fn find_ticks(bytes: &[u8], from: usize, end: usize, size: usize) -> Option<usize> {
+pub(super) fn find_ticks(bytes: &[u8], from: usize, end: usize, size: usize) -> Option<usize> {
     let mut i = from;
     while i < end {
         if bytes[i] == b'`' {
@@ -373,7 +381,7 @@ fn find_ticks(bytes: &[u8], from: usize, end: usize, size: usize) -> Option<usiz
 
 /// Whether a run of `size` ticks that is not closed in its own line is closed in the lines of the paragraph that follow (`end` is the end of its line). The
 /// lines are looked at only to a blank line, to the start of a fence, to `MOST_SPAN` bytes and while `budget` lasts.
-fn closes_later(words: &str, end: usize, size: usize, budget: &mut usize) -> bool {
+pub(super) fn closes_later(words: &str, end: usize, size: usize, budget: &mut usize) -> bool {
     let bytes = words.as_bytes();
     let limit = (end + 1 + MOST_SPAN).min(words.len());
     let mut at = end + 1;
@@ -399,7 +407,7 @@ fn is_destination(bytes: &[u8], at: usize) -> bool {
 
 /// The name of the tag that begins at `at` (a `<`) and whether it closes, if what is there is a tag as Markdown reads one: an opening tag with the attributes that
 /// it may have, or a closing one, and nothing else (`<https://...>`, `<name@host>`, `<!-- -->`, `<'a>`, `a<b` and `x < y` are not tags).
-fn tag_at(bytes: &[u8], at: usize) -> Option<(&str, bool)> {
+pub(super) fn tag_at(bytes: &[u8], at: usize) -> Option<(&str, bool)> {
     let bytes = &bytes[at..bytes.len().min(at + MOST_TAG)];
     let closing = bytes.get(1) == Some(&b'/');
     let begin = if closing { 2 } else { 1 };
