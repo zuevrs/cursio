@@ -2286,7 +2286,11 @@ impl ChatLog {
                     self.history = self.tail();
                     // What an agent replays of a session says its subagents as they were when they began: none of them runs in this program.
                     self.stop_subagents(true);
-                    self.settle_children(0, &[]);
+                    // The same is true of every call that the replay told as begun and never as ended, a child's or the agent's own: the turn that was cut
+                    // inside it (an Escape on the agent's own screen, a program that was killed) has no footer, because the replay has none, and nothing
+                    // would say that it ended. Left at work it is a wheel that turns for good in a Thread that stands idle, and the step that the tab list
+                    // says the agent is at. A word that comes later (`ToolEnded`) is still taken, and the calls of a turn that is lived here are after this.
+                    self.settle_tools(0, &[]);
                     // A list of to-dos that the replay told is of the last turn it replayed: the agent does not say in which it told it, and the
                     // replay has no footers to say where one turn ends and the next begins (`run_of`).
                     if !self.todos.is_empty() {
@@ -3289,6 +3293,8 @@ mod news_tests;
 mod turn_rule_tests;
 #[cfg(all(test, feature = "gui"))]
 mod subagent_end_tests;
+#[cfg(test)]
+mod replayed_calls_tests;
 #[cfg(test)]
 mod instruction_note_tests;
 #[cfg(test)]
