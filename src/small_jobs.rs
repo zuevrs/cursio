@@ -49,6 +49,10 @@ pub(crate) fn forget(agent: &str) {
     held(&LEFT_OUT).remove(agent);
 }
 
+/// The words of one model list, as `seen` is given them: `(value, label)`.
+#[cfg(test)]
+type List = Vec<(String, String)>;
+
 /// What the store held for the agents of the product at one moment, given back when this is dropped.
 ///
 /// The lists are the process's, and about seventy window tests of the Thread tell the store one: opening the model chip or its menu is all it takes (`ChatView::model_list_seen`), and the
@@ -58,7 +62,7 @@ pub(crate) fn forget(agent: &str) {
 /// tests of this file keep their own (`small-jobs-test-*`) while a window test runs.
 #[cfg(test)]
 pub(crate) struct Kept {
-    listed: Vec<(&'static str, Option<Vec<(String, String)>>)>,
+    listed: Vec<(&'static str, Option<List>)>,
     left_out: Vec<(&'static str, Option<String>)>,
 }
 
