@@ -88,6 +88,11 @@ mod forced_level_respected;
 // A held adapter and the Thread that takes it (build226); it is held on a Unix socket.
 #[cfg(unix)]
 mod warm;
+// A real stand-in run through a real engine, and the three ways a held adapter fails (build226).
+#[cfg(unix)]
+mod drive;
+#[cfg(unix)]
+mod warm_fails;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
