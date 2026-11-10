@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 mod across;
+mod early;
 
 /// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S` on a Mac, `Command::GotoSessions`, and the keys that the
 /// window binds for it on a PC, or none where a person took them away) or in the Sessions panel at the left of the window.

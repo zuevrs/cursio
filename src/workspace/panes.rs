@@ -583,6 +583,9 @@ impl Workspace {
         let id = self.add_pane(id, terminal, window, cx);
         if let Some(agent) = thread_agent {
             self.start_clock(id, crate::switch_timeline::Way::NewThread, &agent, pressed, &[], cx);
+            // What the code that made the pane has still to say of it (the session it goes back to, what it carries) is said before this runs,
+            // and the first frame is drawn after it: the pane is a Thread from the start, not a bare shell until the program speaks.
+            cx.defer_in(window, move |this, _, cx| this.thread_at_once(id, cx));
         }
         id
     }

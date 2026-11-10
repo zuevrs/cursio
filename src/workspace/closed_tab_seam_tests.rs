@@ -83,7 +83,7 @@ fn a_closed_tab_of_a_thread_that_went_on_with_another_agent_keeps_the_note_of_it
     let scene = thread(cx, true);
     let (kept, back) = closed_and_reopened(&scene, cx);
     assert_eq!(kept.as_deref(), Some(SEAM), "the closed tab keeps the note");
-    let given = cx.update(|cx| back.read(cx).pending_seam.clone());
+    let given = cx.update(|cx| carry_on::seam_of_terminal(back.read(cx)));
     assert_eq!(given.as_deref(), Some(SEAM), "and the tab that is brought back is given it, for its session's first message");
 }
 
@@ -102,7 +102,7 @@ fn a_closed_tab_of_a_thread_that_never_went_on_keeps_no_note(cx: &mut TestAppCon
     let scene = thread(cx, false);
     let (kept, back) = closed_and_reopened(&scene, cx);
     assert_eq!(kept, None, "nothing is invented for a Thread that was never switched");
-    let given = cx.update(|cx| back.read(cx).pending_seam.clone());
+    let given = cx.update(|cx| carry_on::seam_of_terminal(back.read(cx)));
     assert_eq!(given, None, "and the tab that comes back has none to wait for");
 }
 
@@ -114,14 +114,16 @@ fn a_record_of_a_closed_tab_that_a_build_before_wrote_has_no_note_and_is_read() 
     assert!(!serde_json::to_string(&tab).expect("written").contains("seam"), "and is written as it was: no empty key");
 }
 
-/// The pane that a window puts in the place of `pane` when the agent goes to its other form (`switch_form_with`), and what it was given.
+/// The pane that a window puts in the place of `pane` when the agent goes to its other form (`switch_form_with`), and the note it was given. A Thread is made
+/// at once, with the press, and takes the note into its log (`Terminal::begin_thread_view`), so the note is read where `carry_on` reads it: in the pane until its
+/// Thread is there, and in the Thread's log after.
 fn switched_form(scene: &Scene, pane: PaneId, cx: &mut TestAppContext) -> (PaneId, Option<String>) {
     cx.update_window(scene.1, |_, window, cx| scene.2.update(cx, |ws, cx| ws.switch_form_with(pane, None, false, window, cx))).expect("the window");
     cx.run_until_parked();
     cx.update(|cx| {
         let ws = scene.2.read(cx);
         let new = ws.tabs[0].focused;
-        (new, ws.panes[&new].terminal.read(cx).pending_seam.clone())
+        (new, carry_on::seam_of_terminal(ws.panes[&new].terminal.read(cx)))
     })
 }
 
