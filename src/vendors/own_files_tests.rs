@@ -83,11 +83,12 @@ fn dots_and_slashes_say_the_same_place() {
 }
 
 #[test]
-fn a_path_that_differs_in_case_is_the_same_on_macos_only() {
+fn a_path_that_differs_in_case_is_the_same_on_macos_and_on_windows_only() {
     let (home, places) = world("own-case");
     let shouted = text(home.join(".CLAUDE/Plans/x.md"));
-    assert_eq!(owns(&places, &home, &shouted, ""), cfg!(target_os = "macos"), "a Mac does not tell the two folders apart");
-    assert_eq!(owns(&places, &home, "~/.Codex/sessions/x.jsonl", ""), cfg!(target_os = "macos"));
+    let folds = cfg!(any(target_os = "macos", windows));
+    assert_eq!(owns(&places, &home, &shouted, ""), folds, "a Mac and a Windows PC do not tell the two folders apart");
+    assert_eq!(owns(&places, &home, "~/.Codex/sessions/x.jsonl", ""), folds);
     assert!(!owns(&places, &home, &text(home.join(".CLAUDE-notes/x.md")), ""), "whatever the case, whole folders only");
 }
 

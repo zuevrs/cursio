@@ -78,7 +78,7 @@ impl ForcedEffort {
             .and_then(environment)
             .filter(|path| !path.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| crate::procinfo::home().unwrap_or_default().join(default_home_rel));
+            .unwrap_or_else(|| crate::os_paths::below(&crate::procinfo::home().unwrap_or_default(), default_home_rel));
         let key = Memo { home: home.clone(), folder: folder.map(Path::to_path_buf), environment: environment(self.key) };
         let now = Instant::now();
         if let Some(held) = MEMOS.with(|memos| memos.borrow().iter().find(|held| held.key == key && now.duration_since(held.at) < FRESH).map(|held| held.forced.clone())) {
