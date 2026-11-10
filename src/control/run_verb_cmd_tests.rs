@@ -93,11 +93,11 @@ fn the_words_of_a_command_are_quoted_for_cmd_with_each_quote_written_twice() {
     assert_eq!(cmd_command_line(&said(&["cmd", "/c", "echo", "a b", ""])), "cmd /c echo \"a b\" \"\"");
 }
 
-/// A pane of `cmd` that has ended: what it shows and the code its shell ended with.
-struct EndedPane {
-    screen: String,
-    code: i32,
-    closed: bool,
+/// A pane of `cmd` (or of any shell) that has ended: what it shows and the code its shell ended with.
+pub(super) struct EndedPane {
+    pub(super) screen: String,
+    pub(super) code: i32,
+    pub(super) closed: bool,
 }
 
 impl Panes for EndedPane {
@@ -165,10 +165,12 @@ fn each_shell_is_typed_the_line_it_reads() {
     for shell in ["/bin/zsh", "sh", r"C:\Program Files\Git\usr\bin\bash.exe", ""] {
         assert_eq!(line_for_shell(Path::new(shell), &words, &marks), Ok((command.clone(), typed_for(&command, &marks))), "{shell}");
     }
-    // PowerShell is told why nothing is typed: a line of `cmd` would run nothing there and be waited for to the end of `--timeout`.
+    // PowerShell is typed its own line (`run_verb_powershell_tests.rs`), and not the one of `cmd`, which would run nothing there and be waited for to the
+    // end of `--timeout`.
     for shell in [r"C:\Program Files\PowerShell\7\pwsh.exe", "pwsh", r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"] {
-        let Err(message) = line_for_shell(Path::new(shell), &words, &marks) else { panic!("{shell} was typed a line") };
-        assert!(message.contains("PowerShell") && message.contains("SHELL"), "{shell}: {message}");
+        let (command, typed) = line_for_shell(Path::new(shell), &words, &marks).expect("PowerShell is typed a line");
+        assert_eq!(command, "cmd /c echo 'a b'", "{shell}");
+        assert!(typed.starts_with("Write-Output ('<<cursio-ru' + 'n:c0ffee1>>'); cmd /c echo 'a b'; $code = "), "{shell}: {typed}");
     }
 }
 
