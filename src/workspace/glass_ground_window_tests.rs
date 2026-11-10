@@ -126,25 +126,32 @@ fn picture(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) -> Pictur
 fn the_rim_round_the_cards_of_a_window_is_the_colour_of_the_list_in_glass_and_in_classic(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx);
     let width = 1440.0;
-    // Glass: the rim between the list and the first card (the middle of the 12 points that the panes keep beside the list), the rim under the card and the one at the
-    // window's right edge are the colour that is inside the list, and that colour is the sidebar's own fill, as the list always looked.
-    wear(cx, handle, &workspace, InterfaceStyle::Glass);
-    size_to(cx, handle, width);
-    let theme = cx.update(|cx| workspace.read(cx).theme);
-    assert!(theme.glass, "the window is in Glass");
-    let list = *spots(cx, handle, "side").get("sidebar").expect("the list of the tabs is drawn at 1440 points");
-    let list_right = list[0] + list[2];
     let middle = HEIGHT / 2.0;
-    let seen = picture(cx, handle);
-    let inside = seen.colour_at(100.0, middle);
-    assert!(within_a_level(inside, colour(theme.glass_fills.side)), "inside the list is the sidebar's own fill {:?}, and it is {inside:?}", colour(theme.glass_fills.side));
-    for (what, x, y) in [
-        ("between the list and the first card", list_right + INSET / 2.0, middle),
-        ("under the card", list_right + 200.0, HEIGHT - INSET / 2.0),
-        ("at the window's right edge", width - INSET / 2.0, middle),
-    ] {
-        let rim = seen.colour_at(x, y);
-        assert!(within_a_level(rim, inside), "Glass: the rim {what} ({x:.0}, {y:.0}) is {rim:?} and the list is {inside:?}: the raw glass shows between them");
+    let list_right = |cx: &mut TestAppContext| {
+        let list = *spots(cx, handle, "side").get("sidebar").expect("the list of the tabs is drawn at 1440 points");
+        list[0] + list[2]
+    };
+    // Glass: the rim between the list and the first card (the middle of the 12 points that the panes keep beside the list), the rim under the card and the one at the
+    // window's right edge are the colour that is inside the list, and that colour is the sidebar's own fill, as the list always looked. Only where a build can wear the Glass
+    // (`theme::glass_supported`: a Mac, and the pictures of the offscreen build; a test on Windows never asks the system for its build, `backdrop::build_number`, so no
+    // Glass is worn there and there is no half of it to read): Classic is read on every system.
+    if crate::theme::glass_supported() {
+        wear(cx, handle, &workspace, InterfaceStyle::Glass);
+        size_to(cx, handle, width);
+        let theme = cx.update(|cx| workspace.read(cx).theme);
+        assert!(theme.glass, "the window is in Glass");
+        let list_right = list_right(cx);
+        let seen = picture(cx, handle);
+        let inside = seen.colour_at(100.0, middle);
+        assert!(within_a_level(inside, colour(theme.glass_fills.side)), "inside the list is the sidebar's own fill {:?}, and it is {inside:?}", colour(theme.glass_fills.side));
+        for (what, x, y) in [
+            ("between the list and the first card", list_right + INSET / 2.0, middle),
+            ("under the card", list_right + 200.0, HEIGHT - INSET / 2.0),
+            ("at the window's right edge", width - INSET / 2.0, middle),
+        ] {
+            let rim = seen.colour_at(x, y);
+            assert!(within_a_level(rim, inside), "Glass: the rim {what} ({x:.0}, {y:.0}) is {rim:?} and the list is {inside:?}: the raw glass shows between them");
+        }
     }
     // Classic: the list is the window's ground and so is the rim, and both are the sidebar's tone, solid (`fix314`): they were where the system's glass shows through, a
     // grey as light as the desktop, round a card that is darker. The same three places of the rim as in Glass, and the same one colour in them and in the list.
@@ -152,6 +159,7 @@ fn the_rim_round_the_cards_of_a_window_is_the_colour_of_the_list_in_glass_and_in
     size_to(cx, handle, width);
     let theme = cx.update(|cx| workspace.read(cx).theme);
     assert!(!theme.glass, "the window is in Classic");
+    let list_right = list_right(cx);
     let ground = colour(gpui_kit::Hsla { a: 1.0, ..theme.sidebar });
     let seen = picture(cx, handle);
     let inside = seen.colour_at(100.0, middle);
