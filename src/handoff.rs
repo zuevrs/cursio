@@ -1083,11 +1083,22 @@ pub(crate) fn words_of(content: &Value) -> String {
     }
 }
 
-/// Whether what a "user" line says is something a program added, and not the person: a wrapper in angle brackets, or the
-/// instructions of a folder that an agent puts in front of its first message.
+/// What the summary that Claude Code puts where it compacted a session begins with.
+const COMPACT_SUMMARY: &str = "This session is being continued from a previous conversation";
+
+/// Whether what a "user" line says is something a program added, and not the person: a wrapper in angle brackets, the
+/// instructions of a folder that an agent puts in front of its first message, or the summary of a compacted session (a line that
+/// has the flag `isCompactSummary` is known by `is_unsaid`, and one that was written before the flag is known by these words).
 pub(crate) fn is_added(text: &str) -> bool {
     let text = text.trim_start();
-    text.starts_with('<') || text.starts_with("# AGENTS.md") || text.starts_with("Caveat: The messages below")
+    text.starts_with('<') || text.starts_with("# AGENTS.md") || text.starts_with("Caveat: The messages below") || text.starts_with(COMPACT_SUMMARY)
+}
+
+/// Whether a line of a Claude Code session is words that nobody of this session said: a helper's (`isSidechain`), a note that is meant for
+/// the agent (`isMeta`), or the summary that stands where the session was compacted (`isCompactSummary`). The line that marks the place of the
+/// cut (`system`, `subtype: compact_boundary`) is no message and the readers pass it by with the other lines that are not of the person or the agent.
+pub(crate) fn is_unsaid(line: &Value) -> bool {
+    ["isSidechain", "isMeta", "isCompactSummary"].iter().any(|flag| line.get(*flag).and_then(Value::as_bool) == Some(true))
 }
 
 /// The steps of a todo list in the words of any of the agents.
@@ -1899,3 +1910,6 @@ mod windows_paths_tests;
 
 #[cfg(test)]
 mod session_text_tests;
+
+#[cfg(test)]
+mod compact_summary_tests;
