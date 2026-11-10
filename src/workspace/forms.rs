@@ -314,6 +314,12 @@ impl Workspace {
         })
     }
 
+    /// What a pane says when the folder it stood in is gone and it comes up somewhere else (`restore`, b436; a switch of the form, `build221`): the folder as the project chip names it, and
+    /// that the pane started elsewhere. One quiet line.
+    pub(super) fn folder_gone_words(dir: &Path) -> String {
+        format!("{} is not there any more, so this pane started somewhere else", projects::shown(dir, crate::procinfo::home().as_deref()))
+    }
+
     /// Whether a pane of this window other than `id` is the agent's own screen of `product`, in whatever folder: an agent that keeps what a menu picked in ONE file for the whole machine
     /// (OpenCode's `model.json`, Cursor Agent's `cli-config.json`) has it written by any of its screens, so with two of them up the file may be the other's (`Look::alone`). A Thread of
     /// the agent is no such screen (its adapter writes neither file), and a screen in another window of Cursio or in a shell outside it is not seen from here.
@@ -473,6 +479,15 @@ impl Workspace {
         {
             let asked = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat()).is_some_and(crate::chat_states::something_was_asked);
             held.then_says = Some(Self::begins_anew_words(switch.product.name(), asked));
+        }
+        // A folder that is gone while the pane stands in it: the form that opens is started where the server is (it starts a pane whose folder is gone where it is itself) and its agent
+        // looks for the session in a folder that has none, so the person would see the agent's own error and no word of why. The pane says it once, as a restart does (`restore`, b436).
+        // A folder on another computer is for that computer to say.
+        if local
+            && let Some(dir) = switch.cwd.as_deref().filter(|dir| !dir.is_dir())
+            && let Some(held) = held.as_mut()
+        {
+            super::cursor_bridge::join_says(&mut held.then_says, Self::folder_gone_words(dir));
         }
         // Where the Thread is being read goes with its session to the agent's own screen, and the Thread that comes back to the session takes it
         // (`chat_ui::reading_place`); a Thread that is read at its end keeps nothing, and lets go of what an earlier trip kept.
@@ -1270,6 +1285,10 @@ mod switch_at_work_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_twice_tests.rs"]
 mod switch_twice_tests;
+// A folder that is gone, and an agent with no models (`build221`, question 4).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_ways_to_fail_tests.rs"]
+mod switch_ways_to_fail_tests;
 
 #[cfg(test)]
 mod tests {
