@@ -126,6 +126,8 @@ pub(super) enum Block {
     List(Vec<Bullet>),
     /// A call that a model printed as words and did not make (`printed_call`): its lines as they were printed.
     Call(String),
+    /// A thematic break (`---`, `***`, `___` on a line of its own): one hairline across the answer.
+    Rule,
 }
 
 /// One item of a list: how far in it stands (0 for the first level), what stands before it (a dot, or `3.` as it was written) and
@@ -152,6 +154,7 @@ pub(super) enum SharedBlock {
     Quote(SharedString),
     List(Arc<[SharedBullet]>),
     Call(SharedString),
+    Rule,
 }
 
 impl SharedBlock {
@@ -162,6 +165,7 @@ impl SharedBlock {
             Block::Code { lang, code } => Self::Code { lang, code },
             Block::Quote(words) => Self::Quote(SharedString::from(words)),
             Block::Call(words) => Self::Call(SharedString::from(words)),
+            Block::Rule => Self::Rule,
             Block::List(bullets) => Self::List(
                 bullets
                     .into_iter()
@@ -183,6 +187,7 @@ impl SharedBlock {
             (Self::Code { lang: la, code: ca }, Block::Code { lang: lb, code: cb }) => la == lb && ca == cb,
             (Self::Quote(a), Block::Quote(b)) => a.as_ref() == b.as_str(),
             (Self::Call(a), Block::Call(b)) => a.as_ref() == b.as_str(),
+            (Self::Rule, Block::Rule) => true,
             (Self::List(a), Block::List(b)) => {
                 a.len() == b.len()
                     && a.iter().zip(b).all(|(sa, sb)| {
@@ -205,6 +210,7 @@ impl SharedBlock {
             }
             Self::Code { code, .. } => crate::fold::lower(code).contains(needle_lower),
             Self::Call(words) => crate::fold::lower(words.as_ref()).contains(needle_lower),
+            Self::Rule => false,
             Self::List(items) => items
                 .iter()
                 .any(|b| crate::fold::lower(&chat_msgs::plain_of(b.text.as_ref())).contains(needle_lower)),
@@ -757,6 +763,29 @@ pub(super) fn blocks_held(text: &str, hold: bool) -> Vec<Block> {
     out
 }
 
+/// Whether a line is a thematic break of Markdown (`build215_thread_content_polish`, 4.3): three or more of the same one of `-`, `*` and `_`, with nothing
+/// between them but spaces, and at most three spaces before the first. `* * *` and `- - -` are rules and not the items of a list.
+fn is_rule(line: &str) -> bool {
+    let line = line.trim_end();
+    let body = line.trim_start();
+    let lead = &line[..line.len() - body.len()];
+    if lead.len() > 3 || lead.contains('\t') {
+        return false;
+    }
+    let mut marks = body.chars().filter(|c| !matches!(c, ' ' | '\t'));
+    let Some(first) = marks.next().filter(|c| matches!(c, '-' | '*' | '_')) else {
+        return false;
+    };
+    let mut count = 1;
+    for mark in marks {
+        if mark != first {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 3
+}
+
 /// What the words of an answer are cut into: the parts of `blocks` that are not a printed call.
 fn words_blocks(text: &str) -> Vec<Block> {
     fn flush(prose: &mut Vec<std::borrow::Cow<str>>, out: &mut Vec<Block>) {
@@ -785,6 +814,10 @@ fn words_blocks(text: &str) -> Vec<Block> {
         } else if let Some((level, words)) = heading_of(line) {
             flush(&mut prose, &mut out);
             out.push(Block::Heading(level, marks_capped(&words, 0).into_owned()));
+        } else if is_rule(line) && prose.last().is_none_or(|last| last.trim().is_empty()) {
+            // A rule has to stand apart: `---` straight under a line of words is the underline of a heading, which the library sets.
+            flush(&mut prose, &mut out);
+            out.push(Block::Rule);
         } else if let Some(first) = quoted(line) {
             flush(&mut prose, &mut out);
             // A line of a quotation has lost its first mark, which counts as one of the eight.
@@ -829,7 +862,11 @@ fn words_blocks(text: &str) -> Vec<Block> {
                 }
                 if let Some(candidate) = ahead.peek().copied() {
                     let (spaces, rest) = indented(candidate);
-                    let goes_on = (item_of(candidate).is_some() || spaces >= 2) && fence_open(candidate).is_none() && heading_of(candidate).is_none() && !rest.is_empty();
+                    let goes_on = (item_of(candidate).is_some() || spaces >= 2)
+                        && fence_open(candidate).is_none()
+                        && heading_of(candidate).is_none()
+                        && !(spaces < 2 && is_rule(candidate))
+                        && !rest.is_empty();
                     if goes_on {
                         for _ in 0..blanks {
                             lines.next();
@@ -1019,6 +1056,9 @@ pub(super) fn shared_block_view(
             .into_any_element(),
         SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view, motion, narrow),
         SharedBlock::Call(words) => call_view(words, id, theme, mono, view, cx),
+        // One hairline across the answer, in the ink that a quotation's bar has but fainter: the library's own rule is drawn in a colour that is clear on
+        // purpose (`Theme::component_theme`: every stroke of the library would come back with it), so the rule is drawn here.
+        SharedBlock::Rule => named(div().w_full().h(px(1.0)).bg(mix(pane(theme), theme.text, 0.2)), move || format!("chat-rule-{id}")).into_any_element(),
         SharedBlock::Code { lang, code } => match visual::Visual::of_fence(lang) {
             Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
             None => code_view(lang, code, id, theme, mono, view, cx),

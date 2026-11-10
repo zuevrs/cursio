@@ -367,3 +367,4 @@ mod printed_call;
 mod web_search;
 mod plan_outcome;
 mod code_scroll;
+mod rule_block;
