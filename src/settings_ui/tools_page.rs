@@ -437,8 +437,8 @@ impl SettingsView {
                         .flex_col()
                         .gap(px(2.0))
                         .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(level.title))
-                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(level.what))
-                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(level.example)),
+                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(crate::os_words::system_words(level.what)))
+                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(crate::os_words::system_words(level.example))),
                 ),
             move || level.probe(),
         )

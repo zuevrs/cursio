@@ -83,6 +83,16 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         // The block of the Computers page that names it.
         (true, "Name this Mac") => "Name this PC",
         (true, "Empty: it is called This Mac.") => "Empty: it is called This PC.",
+        // The words of the computer, where a sentence says whose it is.
+        (true, "your Mac") => "your PC",
+        // The row of the Rail page for the agents that were started outside Cursio names a terminal that only a Mac has: they report from any other terminal or an editor's the same way.
+        (true, "In iTerm or an editor\u{2019}s terminal, once set up") => "In another terminal or an editor\u{2019}s terminal, once set up",
+        // The third level of what agents may do has the tools for the screen, which are a Mac's (`screen.rs`: "the screen tools are for macOS only"); the rest of the level is the same
+        // on a PC, so the words keep what it still gives and say what it does not.
+        (true, "Everything in Panes and browser, and any window on your Mac: agents can see it, click and type in it. They can also commit, push and open pull requests. macOS asks first.") => {
+            "Everything in Panes and browser. They can also commit, push and open pull requests. Seeing and working other windows is not available on Windows."
+        }
+        (true, "For example: an agent that tests a desktop app by clicking through it.") => "For example: an agent that opens a pull request when the tests pass.",
         // The wheel of a mouse with the key that makes it five times faster, and the name of that key on the choice of the sidebar swipe (`build205`, k7): the keys are one and the
         // PC's is Alt, as `modifiers.alt` is on every system.
         (true, "Multiplies wheel and trackpad; Option on a wheel is five times faster") => "Multiplies wheel and trackpad; Alt on a wheel is five times faster",
@@ -174,7 +184,7 @@ mod tests {
     }
 
     /// The lines that go through `system_words`, as a Mac says them and as Windows does.
-    const SETTINGS_LINES: [(&str, &str); 14] = [
+    const SETTINGS_LINES: [(&str, &str); 16] = [
         ("Option as Meta", "Alt as Meta"),
         ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
         (
@@ -200,7 +210,34 @@ mod tests {
         ("Empty: it is called This Mac.", "Empty: it is called This PC."),
         ("Multiplies wheel and trackpad; Option on a wheel is five times faster", "Multiplies wheel and trackpad; Alt on a wheel is five times faster"),
         ("Option", "Alt"),
+        // The words of the computer in a sentence that has more in it (the Needs line of the catalogue), and the line of the Rail page for the agents started outside Cursio.
+        ("your Mac", "your PC"),
+        ("In iTerm or an editor’s terminal, once set up", "In another terminal or an editor’s terminal, once set up"),
     ];
+
+    /// The two sentences of the third level of what agents may do (`settings_ui::tools_page::LEVELS`), which the page keeps as constants and asks for here when it draws them: the page is
+    /// read for the call, and not for the line in quotes, as the pages of `SETTINGS_LINES` are.
+    const SCREEN_LEVEL_LINES: [(&str, &str); 2] = [
+        (
+            "Everything in Panes and browser, and any window on your Mac: agents can see it, click and type in it. They can also commit, push and open pull requests. macOS asks first.",
+            "Everything in Panes and browser. They can also commit, push and open pull requests. Seeing and working other windows is not available on Windows.",
+        ),
+        ("For example: an agent that tests a desktop app by clicking through it.", "For example: an agent that opens a pull request when the tests pass."),
+    ];
+
+    #[test]
+    fn the_third_level_of_what_agents_may_do_says_on_windows_what_it_still_gives_and_that_the_screen_is_not_there_and_is_a_mac_s_byte_for_byte_elsewhere() {
+        for (mac, windows) in SCREEN_LEVEL_LINES {
+            assert_eq!(system_words_as(false, mac), mac, "a Mac says it as it was written");
+            assert_eq!(system_words_as(true, mac), windows, "Windows says what is there");
+            assert_eq!(system_words(mac), mac, "the window of a test is a Mac's on every system");
+            assert!(!["Mac", "macOS"].iter().any(|word| windows.contains(word)), "{windows}: a word of the Mac's is left");
+        }
+        assert!(SCREEN_LEVEL_LINES[0].1.contains("commit, push and open pull requests"), "the level still gives what is not the screen's");
+        // The page draws the two sentences of a level through this call, and keeps the Mac's words in the constants that its own tests read.
+        let page = include_str!("settings_ui/tools_page.rs");
+        assert!(page.contains("system_words(level.what)") && page.contains("system_words(level.example)"), "the Tools page draws the sentences of a level as they are");
+    }
 
     #[test]
     fn a_line_of_the_settings_that_names_a_key_or_a_thing_of_a_mac_says_the_pc_s_on_windows_and_is_a_mac_s_byte_for_byte_elsewhere() {
@@ -220,6 +257,8 @@ mod tests {
             ("src/settings_ui.rs", include_str!("settings_ui.rs")),
             ("src/settings_ui/terminal_page.rs", include_str!("settings_ui/terminal_page.rs")),
             ("src/settings_ui/page_words.rs", include_str!("settings_ui/page_words.rs")),
+            ("src/settings_ui/rail_page.rs", include_str!("settings_ui/rail_page.rs")),
+            ("src/settings_ui/catalogue_page/find.rs", include_str!("settings_ui/catalogue_page/find.rs")),
             ("src/welcome/plan.rs", include_str!("welcome/plan.rs")),
             ("src/welcome_ui.rs", include_str!("welcome_ui.rs")),
             ("src/this_computer.rs", include_str!("this_computer.rs")),
