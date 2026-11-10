@@ -158,6 +158,7 @@ mod history_rail;
 mod prompt_cache;
 mod prompt_card;
 mod prompt_end;
+mod prompt_keyboard;
 mod prompt_walk;
 mod sticky_rows;
 mod strip_reach;

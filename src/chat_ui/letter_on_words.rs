@@ -90,7 +90,7 @@ impl ChatView {
 
     /// The keyboard is on the words of message `ix`: on its stop, or on the text that a press on the words focused inside it (`TextView`), and on
     /// nothing else inside it (a field or a button of its own, a card that opens, has a handle that is not the text's).
-    fn keyboard_on_words(&self, window: &Window, cx: &App) -> Option<usize> {
+    pub(super) fn keyboard_on_words(&self, window: &Window, cx: &App) -> Option<usize> {
         let name = crate::controls::stop_here(window)?;
         let ix = name.strip_prefix("msg-row-")?.parse::<usize>().ok()?;
         if !self.stop_handle(&name, cx).contains_focused(window, cx) {

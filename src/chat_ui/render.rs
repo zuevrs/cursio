@@ -726,8 +726,8 @@ impl ChatView {
                 // Quote's key, which is bound in the context of a bar that is up and nowhere else (`app.rs`): the bar's button, from the keyboard.
                 .on_action(cx.listener(|this, _: &selection::QuoteSelection, window, cx| this.quote_by_key(window, cx)))
                 // The keys between the person's messages, bound in this context only: the field's own `⌘↑` and `⌘↓` are in a deeper one and win when it has the keyboard.
-                .on_action(cx.listener(|this, _: &crate::actions::ThreadPreviousPrompt, _, cx| this.walk_prompts(Toward::Previous, cx)))
-                .on_action(cx.listener(|this, _: &crate::actions::ThreadNextPrompt, _, cx| this.walk_prompts(Toward::Next, cx)))
+                .on_action(cx.listener(|this, _: &crate::actions::ThreadPreviousPrompt, window, cx| this.walk_by_key(Toward::Previous, window, cx)))
+                .on_action(cx.listener(|this, _: &crate::actions::ThreadNextPrompt, window, cx| this.walk_by_key(Toward::Next, window, cx)))
                 // Copy, while a bar is up, is the words that it holds. A field with the keyboard takes the key and does nothing with it when
                 // it has no selection of its own, so the window's copy would never be asked: it is asked here, before the field is.
                 .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, window, cx| {
