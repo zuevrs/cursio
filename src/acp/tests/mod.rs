@@ -796,3 +796,4 @@ mod proxy_env;
 mod windows_programs;
 mod omp_requires_effort;
 mod session_picks_load;
+mod session_rows;
