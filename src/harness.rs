@@ -3670,3 +3670,5 @@ mod picture;
 mod win_steps_tests;
 #[cfg(test)]
 mod win_stand_in_tests;
+#[cfg(test)]
+mod win_pager_tests;
