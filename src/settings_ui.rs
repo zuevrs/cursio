@@ -4201,7 +4201,7 @@ impl SettingsView {
                 ("Take an answer back for", "Esc takes a picked answer back".to_string(), "undo esc", None),
                 (
                     "Show agents started outside Cursio",
-                    "In iTerm or an editor\u{2019}s terminal, once set up".to_string(),
+                    crate::os_words::system_words("In iTerm or an editor\u{2019}s terminal, once set up").to_string(),
                     "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
                     None,
                 ),

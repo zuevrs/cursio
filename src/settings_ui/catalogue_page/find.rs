@@ -278,8 +278,9 @@ impl SettingsView {
                 let id = id.clone();
                 words.child(named(
                     one_line().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!(
-                        "Needs {} on your Mac first",
-                        row.command.first().cloned().unwrap_or_default()
+                        "Needs {} on {} first",
+                        row.command.first().cloned().unwrap_or_default(),
+                        crate::os_words::system_words("your Mac")
                     ))),
                     move || format!("agents-find-needs-{id}"),
                 ))
