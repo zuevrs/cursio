@@ -13,7 +13,7 @@ pub(crate) mod profile;
 
 /// How the line of a shell is written and handed over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Dialect {
+pub(crate) enum Dialect {
     /// sh, bash, zsh, fish, dash, ksh, and a Git Bash on Windows: `-c LINE`.
     Posix,
     /// PowerShell 7 (`pwsh`) and Windows PowerShell (`powershell`): `-Command LINE`.
@@ -29,7 +29,7 @@ fn program_name(shell: &str) -> String {
     last.strip_suffix(".exe").unwrap_or(&last).to_string()
 }
 
-fn dialect_of(shell: &Path) -> Dialect {
+pub(crate) fn dialect_of(shell: &Path) -> Dialect {
     match program_name(&shell.to_string_lossy()).as_str() {
         "pwsh" | "powershell" => Dialect::PowerShell,
         "cmd" => Dialect::Cmd,
