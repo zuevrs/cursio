@@ -109,9 +109,42 @@ fn keys_in(tx: mpsc::Sender<Ev>) {
     let _ = tx.send(Ev::InputEnd);
 }
 
-/// The keys of a Windows console are read with the console API (M4): until then they are over at once, as they are when the terminal is closed.
+/// The keys of a Windows console are read as the console gives them (`ttyio::Keys`): its keys were asked for as VT input (`ttyio::Raw`), so what it gives is
+/// the bytes that a Unix terminal sends, and they go to the same decoder, in the same loop as above. A frame of the window (`ESC ] 7701 ; json BEL`) is among
+/// them, carried to the console as keys (`os_conpty::frames`).
 #[cfg(windows)]
 fn keys_in(tx: mpsc::Sender<Ev>) {
+    let mut decoder = Decoder::default();
+    let mut keys = ttyio::Keys::on(0);
+    loop {
+        // Lent to a sign-in, the keys are not read: not one of them is this program's.
+        if KEYS_LENT.load(Ordering::Acquire) {
+            KEYS_FREE.store(true, Ordering::Release);
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
+        }
+        if KEYS_FREE.swap(false, Ordering::AcqRel) {
+            // What was half a key then is nothing now.
+            decoder = Decoder::default();
+        }
+        // A key that is half there is waited for a moment, and is then what it was: Escape, alone. Where none is, it is looked again whether the keys are lent.
+        let wait = Duration::from_millis(if decoder.waiting() { 40 } else { 100 });
+        match keys.wait(wait) {
+            ttyio::Heard::Quiet => {
+                for key in decoder.quiet() {
+                    let _ = tx.send(Ev::Key(key));
+                }
+            }
+            ttyio::Heard::Typed(bytes) => {
+                for key in decoder.feed(&bytes) {
+                    if tx.send(Ev::Key(key)).is_err() {
+                        return;
+                    }
+                }
+            }
+            ttyio::Heard::Gone => break,
+        }
+    }
     let _ = tx.send(Ev::InputEnd);
 }
 
@@ -1177,8 +1210,7 @@ fn run(mut options: Options) -> i32 {
                 configured = acp_cmd;
                 fresh
             } else {
-                // On a Unix `ttyio::Raw` puts the terminal back as it was when it goes; on Windows it is a plain value (no console is made raw yet).
-                #[allow(clippy::drop_non_drop)]
+                // `ttyio::Raw` puts the terminal (on Windows the console) back as it was when it goes.
                 drop(raw);
                 let program = &command[0];
                 let (code, technical, events) = spawn_failure_events(&options, program, &error);
@@ -1380,8 +1412,7 @@ fn run(mut options: Options) -> i32 {
             let _ = stdout.write_all(ttyio::PASTE_OFF.as_bytes());
             let _ = stdout.flush();
             lend_keys();
-            // On a Unix `ttyio::Raw` puts the terminal back as it was when it goes; on Windows it is a plain value (no console is made raw yet).
-            #[allow(clippy::drop_non_drop)]
+            // `ttyio::Raw` puts the terminal (on Windows the console) back as it was when it goes.
             drop(raw.take());
             let mut result = sign_in_here(&configured, &cwd, &args, &env);
             // What the program did to the terminal is undone, and the keys are this program's again.
@@ -1495,8 +1526,7 @@ fn run(mut options: Options) -> i32 {
         let _ = stdout.write_all(ttyio::PASTE_OFF.as_bytes());
         let _ = stdout.flush();
     }
-    // On a Unix `ttyio::Raw` puts the terminal back as it was when it goes; on Windows it is a plain value (no console is made raw yet).
-    #[allow(clippy::drop_non_drop)]
+    // `ttyio::Raw` puts the terminal (on Windows the console) back as it was when it goes.
     drop(raw);
     // A Thread that sleeps has no agent to end.
     if let Some(Agent { pid, to, .. }) = agent {

@@ -5850,6 +5850,9 @@ fn answer(server: &Server, pane: &Pane, inner: &mut PaneInner) {
 /// until the queue is closed or the terminal refuses (its program is gone). A program that does not read holds up this thread and no other.
 pub(crate) fn write_pane(mut file: pty::Master, input: Receiver<Vec<u8>>) {
     while let Ok(bytes) = input.recv() {
+        // The input of a pseudo-console throws away a frame of the window as it is, so on Windows it is written as the keys of its letters (`os_conpty::frames`).
+        #[cfg(windows)]
+        let bytes = crate::os_conpty::frames::console_input(&bytes);
         if file.write_all(&bytes).is_err() {
             break;
         }
