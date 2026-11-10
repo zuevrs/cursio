@@ -1,4 +1,4 @@
-//! The keyboard goes back to the Thread's field when the side's card is let go of (`build229_switch_random_walks`, found by the random walks: send, Ask on the
+//! The keyboard goes back to the Thread's field when the side's card is let go of (found by a long chain of steps: send, Ask on the
 //! side and Escape, send: the second message was typed and Return did nothing). The card takes the keyboard into its field when it opens, and the Thread's
 //! `Escape` is the card's own, so the card closed with the keyboard still in it: the card was dropped, the window had no focused element, and the next Return
 //! reached nothing until a person clicked the field. The Thread's field takes the keyboard back at the end of the side, whether Escape or the close button ended it.

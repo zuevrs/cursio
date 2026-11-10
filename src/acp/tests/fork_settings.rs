@@ -1,5 +1,5 @@
-//! A fork that was made and could not be gone back to keeps the settings that the agent told in the answer to `session/fork` (`build229_switch_random_walks`: the
-//! random walks forked a Thread from a message and the new Thread's model chip opened nothing). The refused `session/load` brought the chat up in the fork with
+//! A fork that was made and could not be gone back to keeps the settings that the agent told in the answer to `session/fork` (a long chain of steps forked a
+//! Thread from a message and the new Thread's model chip opened nothing). The refused `session/load` brought the chat up in the fork with
 //! a bare session id, `learn_settings` took that for the agent saying it has no settings, and the window was told `Settings` with no items.
 
 use super::*;
