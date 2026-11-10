@@ -89,10 +89,12 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Ki
 }
 
 /// A button of `button`, for a thing that is picked (a card of the Board with the keys on it): the Secondary one is filled with the very colour that such a thing is lit to and would
-/// be a word with no box on it, so this one has the fill that goes a step further (`design::quiet_on_picked`), and its states from there.
+/// be a word with no box on it, so this one has the fill that goes a step further (`design::quiet_on_picked`), and its states from there. The fill at rest is the button's own
+/// (`bg`): the kit lays the colour of a custom button on what is under it at a fifth of its alpha, which made the box two steps of 256 from the card; the pointed and pressed
+/// fills are the variant's, and the kit draws them as they are given.
 pub fn on_picked(button: Button, theme: Theme, cx: &App) -> Button {
     let fills = design::quiet_on_picked(&theme);
-    button.custom(ButtonCustomVariant::new(cx).color(fills.fill).foreground(fills.ink).hover(fills.hover).active(fills.pressed))
+    button.custom(ButtonCustomVariant::new(cx).color(fills.fill).foreground(fills.ink).hover(fills.hover).active(fills.pressed)).bg(fills.fill)
 }
 
 /// A word on a small chip, to pick one of a few: the one that is chosen is filled with a tone, the others are words. It is

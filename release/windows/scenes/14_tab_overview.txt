@@ -42,6 +42,7 @@ render {{OUT}}\board_card_hover.png 202020
 key right
 wait 400
 render {{OUT}}\board_cursor_right.png 202020
+shotr 56 286 182 76 {{OUT}}\board_keyed_buttons.png
 key down
 wait 400
 render {{OUT}}\board_cursor_down.png 202020
