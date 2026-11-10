@@ -836,6 +836,8 @@ impl Workspace {
         let picks = if to_thread { self.picks_seen_on_screen(id, picks, session.as_deref(), cwd.as_deref(), cx) } else { picks };
         // A pane that a restart made again from an old one (`Terminal::revive`) has the words that its Thread left under the OLD pane's key, and the pane that takes its place has no such mark.
         let revive = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).revive).filter(|old| *old != id);
+        // A Thread whose agent has an adapter that was started ahead takes it (`warm_watch.rs`): the line says so, and any line that is not the one it was held for is as it was.
+        let input = if to_thread { self.warm_take(input, cwd.as_deref()) } else { input };
         let new = self.replace_pane(id, input, cwd, session, window, cx)?;
         let machine = self.machine.as_deref().unwrap_or("");
         // Those words go to the new pane first, and what the pane itself had is put over them.

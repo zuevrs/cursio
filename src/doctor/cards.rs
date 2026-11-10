@@ -27,9 +27,23 @@ pub const SCHEMA: u32 = 1;
 /// method and no way to ask which ones a card replaced. `cards_tests` reads the source of every card and fails when a card overrides a
 /// method that is not named here, or the other way round, so this table cannot go stale unseen.
 const QUIRKS: [(VendorId, &[&str]); 9] = [
+    // Mended to the new fact (build226): `warm_initialize` is how long the adapter takes to answer `initialize`, written only on the two cards whose
+    // adapters are slow enough to be held ahead of a switch to a Thread (Claude Code here, OpenCode below).
     (
         VendorId::Claude,
-        &["steer_into_turn_request", "one_off_session_meta", "stop_leaves_commands_note", "stop_ends_commands", "native_program", "says_subagents", "allowance_of", "failure_cause", "wants_plan_document", "idle_compaction_is_work"],
+        &[
+            "steer_into_turn_request",
+            "one_off_session_meta",
+            "stop_leaves_commands_note",
+            "stop_ends_commands",
+            "native_program",
+            "says_subagents",
+            "allowance_of",
+            "failure_cause",
+            "wants_plan_document",
+            "idle_compaction_is_work",
+            "warm_initialize",
+        ],
     ),
     (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer"]),
     (
@@ -57,7 +71,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
         &["permission_ask_shape", "pre_turn_notify", "should_retry_without_mcp_servers", "modes_repeat_thinking", "adapter_line", "startup_info"],
     ),
     (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words"]),
-    (VendorId::OpenCode, &["extract_task_subagent", "silent_start_note", "own_log"]),
+    (VendorId::OpenCode, &["extract_task_subagent", "silent_start_note", "own_log", "warm_initialize"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
     (VendorId::Dsh, &["local_history", "stop_leaves_commands"]),

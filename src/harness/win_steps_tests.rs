@@ -12,10 +12,11 @@ const HARNESS: &str = include_str!("../harness.rs");
 const WORKS: &str = "works";
 const POINT: &str = "pointing at the screen is for the Mac: the frame is refused on Windows, so there is none to drive or to draw";
 const VOICE: &str = "Dictation is a Mac's alone: the step runs, and the window does nothing with the words";
+const HELD: &str = "a scripted run only sets the flag, as on a Mac: an adapter is held on a Unix socket, so nothing is held on Windows and every Thread starts cold";
 const FLAG: &str = "a scripted run only sets the flag, as on a Mac, and the drop-down window and the Spaces that it is for are a Mac's: nothing on Windows moves";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 112] = [
+const STEPS: [(&str, &str); 113] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -126,6 +127,7 @@ const STEPS: [(&str, &str); 112] = [
     ("wait", WORKS),
     ("wait_for", WORKS),
     ("waitctl", WORKS),
+    ("warm", HELD),
     ("window", WORKS),
     ("writeconfig", WORKS),
 ];

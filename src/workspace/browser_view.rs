@@ -3770,6 +3770,7 @@ mod tests {
                     limit_waits: Default::default(),
                     muted: Default::default(),
                     idle: super::asleep_watch::Idle::default(),
+                    warm: super::warm_watch::Warm::default(),
                     awake: super::awake::Awake::default(),
                     chosen: Default::default(),
                     colours: super::project_colour::Colours::default(),

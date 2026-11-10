@@ -229,6 +229,7 @@ impl Workspace {
             limit_waits: limit_resume::Waits::load(&state.limit_waits, crate::limits::now()),
             muted: Default::default(),
             idle: asleep_watch::Idle::default(),
+            warm: warm_watch::Warm::default(),
             awake: awake::Awake::default(),
             chosen: Default::default(),
             // A colour of a folder that is not there any more is not kept, as a lock is not; a Computer's folders cannot be looked at from here.

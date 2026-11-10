@@ -38,10 +38,9 @@ pub(crate) fn dialect_of(shell: &Path) -> Dialect {
 }
 
 /// The shell a person gets in a pane when nothing else is said. On a Unix it is `$SHELL`, else the one in the password file, else zsh on
-/// a Mac and sh elsewhere (what `pty::user_shell` has always worked out, byte for byte: nothing on a Unix asks here yet, and the first
-/// place that does takes the `cfg(test)` off); on Windows the first of PowerShell 7 (where the PATH has `pwsh`), Windows PowerShell and
+/// a Mac and sh elsewhere (what `pty::user_shell` has always worked out, byte for byte: the first place on a Unix that asks here is the start of
+/// a warm adapter, `acp::warm::login_command`); on Windows the first of PowerShell 7 (where the PATH has `pwsh`), Windows PowerShell and
 /// `cmd`.
-#[cfg(any(windows, test))]
 pub fn default_shell() -> PathBuf {
     #[cfg(unix)]
     {

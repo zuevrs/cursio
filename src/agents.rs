@@ -362,7 +362,8 @@ pub fn fresh_chat_command(command: &str) -> Option<String> {
     let at = command.find(" -- ")?;
     let mut head = command[..at].to_string();
     let tail = &command[at..];
-    for flag in [" --resume ", " --fork "] {
+    // `--warm-take` is no part of what a chat IS: it names an adapter that was held for one start (`workspace/warm_watch.rs`), and a line that is run again is not given it.
+    for flag in [" --resume ", " --fork ", " --warm-take "] {
         while let Some(pos) = head.find(flag) {
             let after_flag = &head[pos + flag.len()..];
             let arg_len = if let Some(rest) = after_flag.strip_prefix('"') {

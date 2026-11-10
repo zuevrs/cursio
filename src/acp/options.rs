@@ -103,6 +103,29 @@ pub fn take_parsed_choices() -> (Option<String>, Option<String>) {
     PARSED_CHOICES.with(|cell| std::mem::take(&mut *cell.borrow_mut()))
 }
 
+/// What the line says of a warm adapter (`warm.rs`, `build226`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WarmWord {
+    /// `--warm`: this program holds the adapter and says `initialize` to it and nothing else, for a Thread to take.
+    Hold,
+    /// `--warm-take SOCKET`: the first start of the agent may take the adapter that is held at this socket, where it is the one this Thread would have started.
+    Take(PathBuf),
+}
+
+thread_local! {
+    /// The warm word of the line, kept beside the options as the model is, so that no list of `Options` that a test writes out has to grow.
+    static PARSED_WARM: std::cell::RefCell<Option<WarmWord>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn remember_parsed_warm(word: Option<WarmWord>) {
+    PARSED_WARM.with(|cell| *cell.borrow_mut() = word);
+}
+
+/// The warm word the line had, and none from then on.
+pub fn take_parsed_warm() -> Option<WarmWord> {
+    PARSED_WARM.with(|cell| cell.borrow_mut().take())
+}
+
 #[cfg(test)]
 impl Options {
     /// Returns the granular `ToolScope` for this session (`none`, `read`, `panes`, `browser`, `git`, `all`, or
@@ -189,6 +212,11 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   --omp-rpc           drive omp via its native JSON-lines `--mode rpc` protocol
   --client-terminal   tell the agent that this program runs commands for it (`terminal/create` and the four that follow it), as a
                       child of this program in the folder it works in: a spike, which no agent is given by itself
+  --warm              start the agent's adapter and say `initialize` to it, and nothing else (no session, no prompt): hold it on a
+                      socket of this user's until a Thread takes it with --warm-take, and end when it does not come. It is what the
+                      window starts while an agent's own screen is quiet; it never holds an agent that answers at once
+  --warm-take SOCKET  take the adapter that --warm holds at SOCKET in place of starting one, when it was started as this Thread
+                      would start it; in any other case start it as always
   --no-color
 
   cursio acp -- gemini --experimental-acp
@@ -215,6 +243,8 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     super::tools::remember_parsed_scope(None);
     remember_parsed_model(None);
     remember_parsed_choices(None, None);
+    remember_parsed_warm(None);
+    let mut warm_asked: Option<WarmWord> = None;
     let (mut effort_asked, mut mode_asked): (Option<String>, Option<String>) = (None, None);
     let mut dashed = false;
     let mut options = Options {
@@ -329,6 +359,15 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
             "--thoughts" => options.thoughts = true,
             "--omp-rpc" => options.omp_rpc = true,
             "--client-terminal" => options.client_terminal = true,
+            "--warm" => warm_asked = Some(WarmWord::Hold),
+            "--warm-take" => {
+                let socket = value("--warm-take")?;
+                // The word after it is the socket and not the `--` that ends the options, which an agent's own line begins with.
+                if socket.is_empty() || socket.starts_with('-') {
+                    return Err("--warm-take wants the socket that the adapter is held at".to_string());
+                }
+                warm_asked = Some(WarmWord::Take(PathBuf::from(socket)));
+            }
             "--no-color" => options.color = false,
             "-h" | "--help" => return Err(String::new()),
             flag if flag.starts_with('-') => return Err(format!("no option {flag}")),
@@ -359,6 +398,16 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     if (effort_asked.is_some() || mode_asked.is_some()) && !dashed {
         return Err("--effort and --mode are Cursio's own words: the agent follows a `--`".to_string());
     }
+    // A holder says `initialize` and nothing else: no session to go back to or to ask for, no question, and no list.
+    if warm_asked == Some(WarmWord::Hold)
+        && (options.prompt.is_some() || options.once || options.list || options.resume.is_some() || options.fork.is_some() || options.side.is_some())
+    {
+        return Err("--warm holds an adapter that has been asked `initialize` and nothing else: it takes no --prompt, --once, --list, --resume, --fork or --side".to_string());
+    }
+    if matches!(warm_asked, Some(WarmWord::Take(_))) && options.list {
+        return Err("--warm-take is for a Thread: it takes no --list".to_string());
+    }
     remember_parsed_choices(effort_asked, mode_asked);
+    remember_parsed_warm(warm_asked);
     Ok(options)
 }

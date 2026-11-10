@@ -515,6 +515,11 @@ fn is_a_command_moved_to_the_background(result: &str) -> bool {
 }
 
 impl VendorAcpQuirks for ClaudeQuirks {
+    /// Measured with the real adapter on 2026-11-10: `initialize` answers 0.53 s after the adapter is started.
+    fn warm_initialize(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_millis(530))
+    }
+
     /// Claude Code's adapter (`claude-agent-acp` 0.99.0) takes a message into the turn that runs by `_session/steering`, and says so in
     /// `initialize` (`_meta.steering.supported`, a sibling of `agentCapabilities`). The command that a turn was running is moved to the
     /// background and goes on ("it was not interrupted"), and the one `session/prompt` of the turn is answered once, later. `idleBehavior:

@@ -85,6 +85,9 @@ mod tray;
 mod traffic_log;
 mod adapter_env;
 mod forced_level_respected;
+// A held adapter and the Thread that takes it (build226); it is held on a Unix socket.
+#[cfg(unix)]
+mod warm;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
