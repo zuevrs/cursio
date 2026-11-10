@@ -1,0 +1,58 @@
+//! What Windows says of transparency, followed while the window is open (`build213`). Transparency effects turned off in Settings, Battery saver and high contrast each take the
+//! see-through from a window (`access::windows_says`): the window is solid then, and it is as it was when the switch is turned back, with no restart. A Mac tells no one when its
+//! switch is turned, so it reads its own once at the start; Windows is looked at every second, which is three reads that cost a few microseconds each.
+
+use super::*;
+use crate::access::{self, Display};
+
+/// How often the switches are looked at: the longest a person waits for the window to follow one.
+const LOOK_EVERY: Duration = Duration::from_millis(1000);
+
+impl Shell {
+    /// Begins to look at what the system says, for as long as the window lives. Only Windows has switches that change while a window is open, and a test does not look: a test says
+    /// what the system says (`display_told`).
+    pub(super) fn watch_display(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !cfg!(windows) || cfg!(test) {
+            return;
+        }
+        self.display_watch = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK_EVERY).await;
+                if this.update_in(cx, |this, window, cx| this.display_looked_at(window, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn display_looked_at(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.display_told(access::read(), window, cx);
+    }
+
+    /// The system says this of transparency and contrast. When it is not what the window goes by, every window is dressed again at once (the Glass or the Mica of the look, or the
+    /// solid ground of Classic, and the material behind the window), and what shows the look (the settings, which say why Glass is not worn, the welcome, the import sheet and the
+    /// rail) is told as it is when the look changes. Nothing is written. True when the window was dressed again.
+    pub(crate) fn display_told(&mut self, said: Display, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !access::tell(said) {
+            return false;
+        }
+        for machine in &self.list {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                workspace.update(cx, |workspace, cx| workspace.dress_again(window, cx));
+            }
+        }
+        let theme = self.local().read(cx).theme;
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.set_theme(theme, cx));
+        }
+        if let Some(welcome) = &self.welcome {
+            welcome.update(cx, |welcome, cx| welcome.set_theme(theme, cx));
+        }
+        if let Some(import) = &self.import {
+            import.update(cx, |import, cx| import.set_theme(theme, cx));
+        }
+        self.refresh_rail(window, cx);
+        cx.notify();
+        true
+    }
+}

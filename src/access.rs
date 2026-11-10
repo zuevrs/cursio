@@ -7,21 +7,32 @@
 //!   is there again at the next start when the system no longer asks: `glass_shown`, `glass_on`).
 //! - Increase contrast makes the strokes firmer: the edge of a box and a divider take more of the text's colour
 //!   (`design::edge_step` and `design::line_step`). On Windows the switch is High contrast: `SystemParametersInfo(SPI_GETHIGHCONTRAST)` says it in a flag
-//!   word whose first bit is `HCF_HIGHCONTRASTON` (`high_contrast_on`), asked once at the start like the Mac's, and the strokes are the same firmer ones;
-//!   nothing else of the window changes with it. Reduce transparency is not asked on Windows: it stays off there.
+//!   word whose first bit is `HCF_HIGHCONTRASTON` (`high_contrast_on`), and the strokes are the same firmer ones; no colour of the system is drawn. High contrast is also
+//!   one of the three switches that take the see-through from a Windows window (below).
 //! - On Windows "Always show scroll bars" is asked too (`bars_kept`): the bar over a pane's history, which the library shows only while the history moves
 //!   or is pointed at, stays shown (`scrollbar_followed`). It is asked at the start and again each time the window comes to the front, as motion is.
 //! - `reduce_motion = "auto" | "on" | "off"` (`config::ReduceMotion`) says on or off over what the system asks (`motion_reduced`);
 //!   `widgets::follow_the_system` applies it each time it follows the system, and a change of the key in the file is applied
 //!   when the window takes the file up.
 //!
-//! Reduce transparency and Increase contrast are read once, when Cursio starts (`start`): macOS tells no one when a switch is
+//! On a Mac, Reduce transparency and Increase contrast are read once, when Cursio starts (`start`): macOS tells no one when a switch is
 //! turned, and a window that dressed itself again at each activation would be a second path for the same look. They are for the
 //! next start, which REFERENCE.md says.
 //!
+//! Windows has its own three switches that take the see-through from a window: Transparency effects turned off in Settings, Battery saver, and high contrast. They are read
+//! (`windows_says`: from a registry value that Windows keeps, the power status and the system's parameter for high contrast; nothing is ever written) and, unlike a Mac's, they
+//! are followed while the window is open: the shell looks at them every second (`Shell::watch_display`) and a change dresses the window again at once, solid when one of them
+//! is on and as it was when none is, with no restart (`tell`). High contrast is Increase contrast as well (above), which `windows_says` does not say: `read` asks the system for it
+//! beside the three, so the strokes follow it in the same look.
+//!
 //! A picture that is drawn offscreen, a test, and every system but macOS and Windows read all of them as off, so that a picture or a test
 //! never depends on the settings of the PC it ran on. (A script of the offscreen build may be TOLD what the system would say, by
-//! `CURSIO_ACCESS`: `read` has it, for the pictures of Reduce transparency and of a firm edge; a test never reads it.)
+//! `CURSIO_ACCESS`: `read` has it, for the pictures of Reduce transparency and of a firm edge; a test never reads it. The window on Windows can be told the same way, by the words
+//! in a file that `CURSIO_ACCESS_FILE` names and that is read at every look, so that the fall to solid and the way back can be seen without turning a switch of the system.)
+
+// Made in every build for Windows, as the reader of High contrast below is, so that each is used there; whether the system is asked at all is the one test in `read`.
+#[cfg(windows)]
+mod win32;
 
 use crate::config::{ReduceMotion, ScrollbarSetting};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -46,11 +57,14 @@ pub fn read() -> Display {
             return Display { increase_contrast, reduce_transparency };
         }
     }
-    // Windows has the one switch of the three: High contrast, which is Increase contrast to it (`build207` c5, G29).
+    // Windows says the three switches that take the see-through from a window (`win32`, `windows_says`), and High contrast is Increase contrast to the strokes as well (`build207`
+    // c5, G29), which the three do not carry: it is asked apart and joined to them (`windows_with_contrast`). A file that tells a look-only run (`CURSIO_ACCESS_FILE`,
+    // `win32::display`) tells all of it, so the system is not asked for High contrast then either.
     #[cfg(windows)]
     {
         if !cfg!(any(test, feature = "offscreen")) {
-            return Display { increase_contrast: high_contrast_flags().is_some_and(high_contrast_on), reduce_transparency: false };
+            let flags = if std::env::var_os("CURSIO_ACCESS_FILE").is_some() { None } else { high_contrast_flags() };
+            return windows_with_contrast(win32::display(), flags);
         }
     }
     if cfg!(all(feature = "offscreen", not(test)))
@@ -93,17 +107,34 @@ struct HighContrast {
 /// answer.
 #[cfg(windows)]
 fn high_contrast_flags() -> Option<u32> {
+    use std::ffi::c_void;
+    // The call is declared as `win32` declares it, type for type: one symbol declared twice in two shapes is a lint of its own.
     #[link(name = "user32")]
     unsafe extern "system" {
-        fn SystemParametersInfoW(action: u32, param: u32, data: *mut HighContrast, win_ini: u32) -> i32;
+        fn SystemParametersInfoW(action: u32, size: u32, data: *mut c_void, update: u32) -> i32;
     }
     const SPI_GETHIGHCONTRAST: u32 = 0x0042;
     let size = std::mem::size_of::<HighContrast>() as u32;
     let mut high = HighContrast { size, flags: 0, _scheme: std::ptr::null_mut() };
     // SAFETY: `high` is a `HIGHCONTRASTW` with its size said (`cbSize` and `uiParam`) that stays where it is through the call, which fills it in and keeps no
-    // pointer to it; its name of a scheme is null, which asks for none.
-    let answered = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, &mut high, 0) };
+    // pointer to it; its name of a scheme is null, which asks for none; the update flags are 0, so nothing is written.
+    let answered = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, std::ptr::from_mut(&mut high).cast(), 0) };
     (answered != 0).then_some(high.flags)
+}
+
+/// What Windows says, from what it keeps: Transparency effects (the value of the person's own key, `None` where Windows has not written one, which is on), Battery saver and high
+/// contrast. Any one of the three takes the see-through from a window, so any one is Reduce transparency. Increase contrast is not said here: high contrast is that as well, and
+/// `read` asks the system for it apart (`high_contrast_flags`).
+#[cfg(any(windows, test))]
+pub fn windows_says(effects: Option<u32>, battery_saver: bool, high_contrast: bool) -> Display {
+    Display { increase_contrast: false, reduce_transparency: effects == Some(0) || battery_saver || high_contrast }
+}
+
+/// What Windows says at a look: `said` is what the three switches made (`windows_says`), `flags` the flag word of High contrast asked apart for the strokes (`None` where it was not
+/// asked or the system gave no answer). High contrast takes the see-through from the window in `said` and firms the strokes here, in the same look; the strokes never lose what `said` has.
+#[cfg(any(windows, test))]
+fn windows_with_contrast(said: Display, flags: Option<u32>) -> Display {
+    Display { increase_contrast: said.increase_contrast || flags.is_some_and(high_contrast_on), ..said }
 }
 
 /// Whether the file's word or the system's switch makes the window move less: the file's `on` and `off` win, and `auto` is what
@@ -168,6 +199,14 @@ pub fn reduce_transparency() -> bool {
     TRANSPARENCY.load(Ordering::Relaxed)
 }
 
+/// The system said something else than it did: what it says now is what the window goes by, and the answer is whether that is a change (the caller dresses the window again). The
+/// one place that the two switches are written, apart from `start`.
+pub fn tell(display: Display) -> bool {
+    let contrast = CONTRAST.swap(display.increase_contrast, Ordering::Relaxed);
+    let transparency = TRANSPARENCY.swap(display.reduce_transparency, Ordering::Relaxed);
+    contrast != display.increase_contrast || transparency != display.reduce_transparency
+}
+
 /// Tells a test that Reduce transparency is on or off, as `start` would have found it; a test that does puts it back to off. (Only the tests of the Glass cards ask,
 /// and those are not made where there is no Glass: see `settings_ui/window_tests/style_cards.rs`.)
 #[cfg(all(test, unix))]
@@ -204,6 +243,9 @@ pub fn start(motion: ReduceMotion) {
     CONTRAST.store(display.increase_contrast, Ordering::Relaxed);
     TRANSPARENCY.store(display.reduce_transparency, Ordering::Relaxed);
 }
+
+#[cfg(test)]
+mod windows_tests;
 
 #[cfg(test)]
 mod tests {
@@ -247,6 +289,33 @@ mod tests {
         ] {
             assert_eq!(high_contrast_on(flags), on, "flags {flags:#x}");
         }
+    }
+
+    // The two readings of Windows meet in `windows_with_contrast` (`build207` c5 and `build213`): High contrast firms the strokes AND takes the see-through from the window, in one look;
+    // the other two switches take only the see-through; a look that was told by a file (no flag word asked) keeps the file's words as they are.
+    #[test]
+    fn high_contrast_on_windows_firms_the_strokes_and_takes_the_see_through_and_the_other_switches_take_only_the_see_through() {
+        let nothing = Display::default();
+        let less = Display { increase_contrast: false, reduce_transparency: true };
+        let both = Display { increase_contrast: true, reduce_transparency: true };
+        let look = |effects: Option<u32>, saver: bool, flags: u32| windows_with_contrast(windows_says(effects, saver, high_contrast_on(flags)), Some(flags));
+        // (Transparency effects, Battery saver, the flag word of High contrast: 0x7e is a PC with it off, 0x7f the same with it on) and what the look says.
+        for (effects, saver, flags, said) in [
+            (None, false, 0x7e, nothing),
+            (Some(1), false, 0x7e, nothing),
+            (Some(0), false, 0x7e, less),
+            (None, true, 0x7e, less),
+            (None, false, 0x7f, both),
+            (Some(1), false, 0x01, both),
+            (Some(0), true, 0x7f, both),
+        ] {
+            assert_eq!(look(effects, saver, flags), said, "effects {effects:?}, Battery saver {saver}, flags {flags:#x}");
+        }
+        // Told by a file, or no answer from the system: nothing is added to what the three said (a file's own firm edge stays).
+        assert_eq!(windows_with_contrast(less, None), less);
+        assert_eq!(windows_with_contrast(both, None), both);
+        assert_eq!(windows_with_contrast(nothing, None), nothing);
+        assert_eq!(windows_with_contrast(both, Some(0x7e)), both, "what the three said is never taken away");
     }
 
     // `build207` c4 (G27): the table of what a system that keeps its bars (Windows with "Always show scroll bars") and one that hides them (the Mac, Windows by default)
