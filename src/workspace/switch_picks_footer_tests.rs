@@ -1,9 +1,15 @@
-//! A mode that a person chose on the agent's own screen before its first message is what the Thread shows when it comes back.
+//! What a person chose on an agent's own screen before sending its first message is asked of the Thread that comes back.
 //!
-//! Cursor Agent makes its chat's store, and OpenCode its session in the database, with the FIRST message. Shift+Tab on Cursor Agent's screen, or Tab on OpenCode's, before it is written to no file,
-//! so the Thread that opened had its own mode (a real v2026.11.05 and a real 1.19.0, 2026-11-10: the person set Plan, saw it on the screen, and the Thread said agent and build). The screen says it in
-//! its own words (`vendors::session_picks::mode_on_screen`), and the window reads them from the pane's grid where no file says a mode. Such a screen has no session to name either, so the trips below
-//! are the ones the person made, with none: the window asks the agent what it has (a stand-in that has nothing) and the Thread is a new one. A mode that a file DOES say wins over the screen's words.
+//! An agent writes its session with the first message, so a screen that has sent nothing has no file that says what was chosen on it, and the Thread that took the screen's place began at the agent's own
+//! defaults. What was chosen stands on the rows of the screen and nowhere else, and the window reads them from the pane's grid where no file says it: a file that DOES say it wins over the rows. There are
+//! two readers and a group of tests for each:
+//!
+//! - Cursor Agent and OpenCode (`vendors::session_picks::mode_on_screen`): Cursor Agent makes its chat's store, and OpenCode its session in the database, with the FIRST message. Shift+Tab on Cursor
+//!   Agent's screen, or Tab on OpenCode's, before it is written to no file, so the Thread that opened had its own mode (a real v2026.11.05 and a real 1.19.0, 2026-11-10: the person set Plan, saw it on the
+//!   screen, and the Thread said agent and build). Such a screen has no session to name either, so the trips are the ones the person made, with none: the window asks the agent what it has (a stand-in
+//!   that has nothing) and the Thread is a new one.
+//! - Claude Code and Codex (`vendors::session_picks_screen`): the mode that Shift+Tab walked to and the level that a menu set are on the rows of the screen, and the Thread began at the agent's own
+//!   defaults. The screen is a stand-in pane whose grid holds the rows as the agent draws them, and no file is written; where a test wants one it writes it as the agent does.
 //!
 //! The agents are stand-ins: what the screen draws is fed to the pane's grid by the test, the files of the agent are made by the test in a place of its own, and what the window would have asked of the
 //! Thread is read from `fork_carry::asked_in_test`. No agent runs.
@@ -13,16 +19,18 @@ use super::fork_carry::asked_in_test;
 use super::popover_kit::window;
 use super::switch_fresh_screen_tests::NO_SESSIONS;
 use super::switch_picks_tests::{asked_for, comes_up, option, pair};
-use super::switch_unwritten_tests::{folder, homes_in, screen_is_up, stand_in, with};
+use super::switch_unwritten_tests::{folder, homes_in, screen_is_up, session_of, stand_in, stand_in_wrote, with};
 use super::*;
 use crate::chat::{Event, Setting};
 use crate::cursor_store::Bases;
 use crate::sessions::cursor_live::bases_for_test;
 use crate::sessions::{self, Product};
+use crate::vendors::dsh::iso_of;
 use crate::vendors::session_picks_fixture::{CursorChat, cursor_base, opencode_home, place, seconds_on, user};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::TestAppContext;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The pane of the screen that goes to a Thread.
 const PANE: PaneId = 774;
@@ -193,4 +201,124 @@ fn an_agent_that_the_database_holds_wins_over_the_prompt_box(cx: &mut TestAppCon
     let trip = Trip { product: Product::OpenCode, draws: opencode_draws("Build"), held: Some(opencode_options("build")), session: Some(SESSION), answers: opencode_options("build") };
     assert_eq!(screen_to_thread(cx, "opencode-db", &dir, trip), [pair("mode", "plan")], "the database's agent, not the box's");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// What the window asked of the Thread that came back: the option's id and the value, in order.
+type Asked = Vec<(String, String)>;
+
+const LEVELS: [&str; 6] = ["default", "low", "medium", "high", "xhigh", "max"];
+const MODES: [&str; 4] = ["default", "acceptEdits", "plan", "auto"];
+
+/// A Claude Thread's own options at `effort` and `mode`, as its adapter lists them.
+fn claude_options(effort: &str, mode: &str) -> Vec<Setting> {
+    vec![option("model", "model", "sonnet", &["sonnet", "opus"]), option("effort", "thought_level", effort, &LEVELS), option("mode", "mode", mode, &MODES)]
+}
+
+/// A Codex Thread's own options: its model and the level it is at.
+fn codex_options(effort: &str) -> Vec<Setting> {
+    vec![option("model", "model", "gpt-6.1-sol", &["gpt-6.1-sol", "gpt-6.1-terra"]), option("effort", "thought_level", effort, &["low", "medium", "high", "xhigh", "ultra"])]
+}
+
+/// The rows of Claude Code's start as the agent draws them under its header, 60 columns wide: the level on the right above the box (none on a screen that was typed on), the box and the mode row.
+fn claude_rows(level: Option<&str>, mode_row: &str) -> String {
+    let rule = "─".repeat(60);
+    let level = level.map(|word| format!("{:>60}", format!("◈ {word} · /effort"))).unwrap_or_default();
+    ["", "  ▐▛███▛█   Claude Code v2.1.295", "", &level, &rule, "❯", &rule, "", mode_row].join("\r\n")
+}
+
+/// The rows of Codex's start: the box, its status row (model, level, folder) and the hint under it.
+fn codex_rows(status: &str) -> String {
+    ["", "  >_ OpenAI Codex (v0.166.0)", "", "› Ask Codex to do anything", "", status, "  ← for agents · ? for shortcuts"].join("\r\n")
+}
+
+/// A time after the screen began, as a line of a transcript names it.
+fn later() -> String {
+    iso_of(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 120)
+}
+
+/// The screen of `product` in a window, its grid holding `rows`, goes to a Thread whose agent says `answers` of its options when it is up. `held` is what the pane's last Thread had picked
+/// (a pane that began as a screen holds none), and `written` the lines that the agent's session file got after the screen began: with none there is no file, as for a screen that sent nothing.
+/// `screen_to_thread` is the same trip for Cursor Agent and OpenCode, whose stores the caller makes; here the homes are the test's own and a session file may be written first (`stand_in_wrote`).
+fn rows_to_thread(cx: &mut TestAppContext, label: &str, product: Product, rows: &str, held: Option<Vec<Setting>>, written: &[String], answers: Vec<Setting>) -> Asked {
+    let dir = folder(&format!("footer-{label}"));
+    let (root, session) = (dir.join("project"), session_of(product));
+    // The person's own homes and settings are never read: the agent's folder and the home are the test's, empty but for what is written here.
+    std::fs::create_dir_all(dir.join("home")).unwrap();
+    let _home = crate::procinfo::pin_home_in_test(dir.join("home"));
+    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let _homes = sessions::homes_for_test(homes_in(&dir));
+    if !written.is_empty() {
+        let file = stand_in_wrote(&homes_in(&dir), &root, product, &session, 1).expect("a message is written");
+        let mut text = std::fs::read_to_string(&file).unwrap();
+        for line in written {
+            text.push_str(line);
+            text.push('\n');
+        }
+        std::fs::write(&file, text).unwrap();
+    }
+    let (_guard, handle, workspace) = {
+        let (root, session, rows, held, filed) = (root.clone(), session.clone(), rows.to_string(), held.clone(), !written.is_empty());
+        window(cx, move |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            ws.config.agents.push(crate::config::AgentConfig { name: product.name().to_string(), command: stand_in(product) });
+            tab_of(&mut ws, &[PANE], "work", window, cx);
+            ws.active = 0;
+            screen_is_up(&ws, PANE, product.key(), &root, cx);
+            ws.panes[&PANE].terminal.update(cx, |terminal, _| {
+                // What the agent drew: the rows, one under the other from the top of its screen.
+                {
+                    let mut term = terminal.term.lock();
+                    Processor::<StdSyncHandler>::new().advance(&mut *term, rows.as_bytes());
+                }
+                // A screen that sent nothing knows no session; one that is going back to a filed session does.
+                if filed {
+                    terminal.resumes(session);
+                }
+                if let Some(held) = held {
+                    terminal.carries_picks(product.key(), held);
+                }
+            });
+            ws
+        })
+    };
+    // Show Thread on the screen: a new Thread takes its place, and the agent of it says what it says when it is up.
+    asked_in_test();
+    let thread = with(cx, handle, &workspace, |ws, window, cx| {
+        ws.switch_form_with(PANE, None, false, window, cx);
+        ws.tabs[0].focused
+    });
+    assert_ne!(thread, PANE, "{label}: the Thread takes the place of the screen");
+    let said = [Event::Reset, Event::Settings { items: answers }, Event::Hello { who: product.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(session) }];
+    comes_up(cx, &workspace, handle, thread, &said);
+    let asked = asked_for(thread, label);
+    let _ = std::fs::remove_dir_all(&dir);
+    asked
+}
+
+#[gpui_kit::test]
+fn the_mode_and_the_level_on_the_rows_of_claude_codes_new_screen_are_asked_of_the_thread(cx: &mut TestAppContext) {
+    // Nothing was sent: no file, no session, a pane that holds no picks. The person cycled Shift+Tab to plan mode and picked `max` with `/effort`, and the Thread that comes back says the
+    // agent's own defaults (the worst it can say): it is asked for the level and the mode that the rows show, as it is for what a file shows.
+    let rows = claude_rows(Some("max"), "  ⏸ plan mode on (shift+tab to cycle) · ← for agents");
+    let asked = rows_to_thread(cx, "claude-rows", Product::Claude, &rows, None, &[], claude_options("default", "default"));
+    assert_eq!(asked, [pair("effort", "max"), pair("mode", "plan")]);
+}
+
+#[gpui_kit::test]
+fn the_level_on_the_status_row_of_codexs_new_screen_is_asked_of_the_thread(cx: &mut TestAppContext) {
+    // Codex's screen says the model's name, the level and the folder on one row, over a hint; the mode is not on its rows, so only the level is asked.
+    let rows = codex_rows("  GPT-6.1-Sol ultra · /tmp/work-footer-codex");
+    let asked = rows_to_thread(cx, "codex-rows", Product::Codex, &rows, None, &[], codex_options("medium"));
+    assert_eq!(asked, [pair("effort", "ultra")]);
+}
+
+#[gpui_kit::test]
+fn a_kind_that_a_file_names_wins_over_the_rows_and_the_rows_fill_the_rest(cx: &mut TestAppContext) {
+    // The pane's last Thread had the level `high` and the mode `acceptEdits`. A prompt that was sent on the screen ran in `default` (the file's word), while the rows now say plan mode and
+    // `max`: the mode is the file's, which the screen's row does not beat, and the level, which no file names, is the rows'.
+    let prompt = format!(r#"{{"type":"user","timestamp":"{}","permissionMode":"default","message":{{"role":"user","content":"look at the tests"}}}}"#, later());
+    let rows = claude_rows(Some("max"), "  ⏸ plan mode on (shift+tab to cycle) · ← for agents");
+    let held = claude_options("high", "acceptEdits");
+    let asked = rows_to_thread(cx, "claude-file-wins", Product::Claude, &rows, Some(held), &[prompt], claude_options("default", "acceptEdits"));
+    assert_eq!(asked, [pair("effort", "max"), pair("mode", "default")], "the mode is not asked as `plan`");
 }
