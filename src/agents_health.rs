@@ -23,6 +23,8 @@ mod found;
 pub use found::{Where, read_all};
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod windows_tests;
 
 /// The six things that are told of an agent, in the order they are told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -287,12 +289,14 @@ fn installed(card: &VendorSpec, found: &Found, windows: bool) -> Fact {
     if found.here {
         return Fact::new(Kind::Installed, Grade::Ok, found.version.clone().unwrap_or_else(|| "Found".to_string()));
     }
-    let note = match (windows, card.windows.words(), card.windows.needs) {
+    // What the card knows of the agent on Windows (`vendors::windows`, the slice that the first screen and the Agents page read too) is what is missing there: an agent with no
+    // native way says so in the card's own words, and does not look as if a line would get it; one that asks something of the computer says what.
+    let why = match (windows, card.windows.words(), card.windows.needs) {
         (true, Some(words), _) => words.to_string(),
-        (true, None, Some(needs)) => format!("Needs {needs}"),
-        _ => "Not found where Cursio looks for programs".to_string(),
+        (true, None, Some(needs)) => format!("Not installed. It needs {needs}"),
+        _ => "Not installed".to_string(),
     };
-    Fact::missing(Kind::Installed, "Not installed", note)
+    Fact::missing(Kind::Installed, why, "Not found where Cursio looks for programs")
 }
 
 fn signed_in(card: &VendorSpec, found: &Found) -> Fact {

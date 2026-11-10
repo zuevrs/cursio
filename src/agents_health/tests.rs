@@ -71,13 +71,14 @@ fn an_agent_that_is_not_installed_is_missing_and_what_depends_on_its_program_is_
 #[test]
 fn what_is_not_installed_says_on_windows_what_the_cards_slice_says() {
     for card in cards() {
+        // Item 5 moved what the slice says from the note to the line, which is what a person reads where a fact is wrong (the note is read only where it is not).
         let missing = Found { here: false, ..fine(card) };
-        let elsewhere = judge(card, &missing, false).fact(Kind::Installed).note.clone();
-        assert_eq!(elsewhere, "Not found where Cursio looks for programs", "{}", card.key);
-        let on_windows = judge(card, &missing, true).fact(Kind::Installed).note.clone();
+        let elsewhere = judge(card, &missing, false).fact(Kind::Installed).line().to_string();
+        assert_eq!(elsewhere, "Not installed", "{}", card.key);
+        let on_windows = judge(card, &missing, true).fact(Kind::Installed).line().to_string();
         let wanted = match (card.windows.words(), card.windows.needs) {
             (Some(words), _) => words.to_string(),
-            (None, Some(needs)) => format!("Needs {needs}"),
+            (None, Some(needs)) => format!("Not installed. It needs {needs}"),
             (None, None) => elsewhere.clone(),
         };
         assert_eq!(on_windows, wanted, "{}", card.key);
