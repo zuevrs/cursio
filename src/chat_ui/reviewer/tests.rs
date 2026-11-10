@@ -4,7 +4,7 @@ use super::offer::{Candidate, has_something, in_order, says_code};
 use crate::chat::{Detail, Item, Tool, ToolState};
 
 fn candidate(id: &str, name: &str, same: bool) -> Candidate {
-    Candidate { id: id.into(), name: name.into(), same, refused: None }
+    Candidate { id: id.into(), name: name.into(), same, refused: None, line: None }
 }
 
 fn user(text: &str) -> Item {

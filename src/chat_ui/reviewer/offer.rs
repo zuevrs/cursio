@@ -18,6 +18,9 @@ pub(crate) struct Candidate {
     /// Why it is not offered, in a sentence for the row's tip, where it is not: its card has no way that only reads, so it would be started with more power than a review
     /// may have. Nothing where it is.
     pub refused: Option<String>,
+    /// The line that starts it as a reviewer, held to the way its card says it only reads (`line::review_line`): none where it is refused. A reviewer is never started by
+    /// any other line.
+    pub line: Option<String>,
 }
 
 /// The candidates in the order of the menu: the agents in the order they were given (the first screen's order), and the Thread's own agent last. The order of the

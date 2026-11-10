@@ -76,6 +76,12 @@ impl ChatView {
         Some(super::words::in_a_toast(&who, &why.words(&who)))
     }
 
+    /// The window's way to start a side's pane, for the review that is a side with a session of its own (`chat_ui::reviewer`): the same way, so that a reviewer's pane is
+    /// made as a side's is and the window needs one way only.
+    pub(in crate::chat_ui) fn side_maker(&self) -> Option<Maker> {
+        self.side.maker.clone()
+    }
+
     /// Whether a side is open beside this Thread.
     pub(crate) fn side_is_open(&self) -> bool {
         self.side.open.is_some()

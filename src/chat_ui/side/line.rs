@@ -118,8 +118,20 @@ pub(crate) fn start_line(command: Option<&str>, session: &str, way: &SideWay, ca
     if session.is_empty() || !crate::sessions::valid_session_id(session) {
         return None;
     }
+    built(command?, Some(session), way, card)
+}
+
+/// What starts a side that is no fork of a session but a session of its own that is new (a review by another agent, `chat_ui::reviewer`): the line `command`
+/// that starts the agent as a Thread (the catalogue's own), made the same way as a side's and held to the same way, with no `--fork`. What it needs to know it is
+/// told by the window once it is up; it has nothing of any Thread's session.
+pub(crate) fn fresh_line(command: &str, way: &SideWay, card: &VendorSpec) -> Option<String> {
+    built(command, None, way, card)
+}
+
+/// The one way both lines are made: Cursio's own words that are kept, what makes it a side, and the agent's own words without the ones that raise it.
+fn built(command: &str, session: Option<&str>, way: &SideWay, card: &VendorSpec) -> Option<String> {
     // The line of the Thread, as it would be started fresh: an old `--resume` or `--fork` among Cursio's words is gone.
-    let fresh = crate::agents::fresh_chat_command(command?)?;
+    let fresh = crate::agents::fresh_chat_command(command)?;
     let at = fresh.find(" -- ")?;
     let (head, head_open) = split(&fresh[..at]);
     let (agent, agent_open) = split(&fresh[at + 4..]);
@@ -146,9 +158,14 @@ pub(crate) fn start_line(command: Option<&str>, session: &str, way: &SideWay, ca
             None => {}
         }
     }
-    for word in ["--approve", "ask", "--tools", "none", "--fork", session, "--side"] {
+    for word in ["--approve", "ask", "--tools", "none"] {
         line.push(word.to_string());
     }
+    if let Some(session) = session {
+        line.push("--fork".to_string());
+        line.push(session.to_string());
+    }
+    line.push("--side".to_string());
     line.push(format!("{}={}", way.setting, way.value));
     line.push("--".to_string());
     line.extend(without_raising_words(agent, card));

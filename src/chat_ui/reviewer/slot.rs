@@ -2,6 +2,7 @@
 
 use super::menu;
 use super::offer::{Candidate, has_something, in_order};
+use super::run::{Outcome, Run};
 use super::*;
 use std::rc::Rc;
 
@@ -14,17 +15,14 @@ pub(crate) type Source = Rc<dyn Fn(&App) -> Vec<Candidate>>;
 pub(in crate::chat_ui) struct Slot {
     /// How the window lists the agents; none for a Thread that has no review.
     source: Option<Source>,
-    /// What was asked of which agent for which turn, in this window.
-    asked: Vec<Asked>,
-}
-
-/// One review that a person asked for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::chat_ui) struct Asked {
-    /// The row of the answer the button stood under.
-    pub ix: usize,
-    /// The agent that was asked.
-    pub id: String,
+    /// The reviews that go on in this window, each with the reviewer's pane (`run`).
+    pub(super) runs: Vec<Run>,
+    /// How many reviews this window began for this Thread: the next one is the number after it.
+    pub(super) next: u64,
+    /// How the reviews that ended ended, in the order they did.
+    pub(super) outcomes: Vec<(u64, Outcome)>,
+    /// Whether the end of the Thread is already asked to close the reviewers' panes.
+    pub(super) hooked: bool,
 }
 
 impl ChatView {
@@ -64,7 +62,6 @@ impl ChatView {
 
     /// An agent was picked for the turn whose last answer is the row `ix`.
     fn review_picked(&mut self, ix: usize, candidate: Candidate, _window: &mut Window, cx: &mut Context<Self>) {
-        self.reviewer.asked.push(Asked { ix, id: candidate.id });
-        cx.notify();
+        self.begin_review(ix, candidate, cx);
     }
 }
