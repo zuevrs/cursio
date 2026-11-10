@@ -7,6 +7,7 @@
 //! came with it.
 
 use super::ask_card::{self, Act, Look, On, Spec};
+use super::rich::TOOL_LINE;
 use super::*;
 use crate::design::{self, R_CONTROL, R_SMALL, Tone};
 use gpui_kit::component::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
@@ -396,6 +397,8 @@ enum Held {
     File(String),
     /// The picture of a `data:` address, decoded once when the words were parsed and not in every frame.
     Data(Arc<Image>),
+    /// A picture that is on the web: not fetched, so its words and its place stand where it would (`remote_words`).
+    Remote(String),
 }
 
 /// Whether an address begins with this scheme, in whatever case.
@@ -403,14 +406,19 @@ fn is_scheme(url: &str, scheme: &str) -> bool {
     url.get(..scheme.len()).is_some_and(|head| head.eq_ignore_ascii_case(scheme))
 }
 
+/// Whether an address is one on the web, which the Thread never fetches from.
+fn is_remote(url: &str) -> bool {
+    is_scheme(url, "http:") || is_scheme(url, "https:")
+}
+
 /// The words and the address of the picture that a paragraph is made of, when that is all it is, and the address is one that the Thread
-/// may draw from (`file:` or `data:`). A picture at an `http` address, and one in the middle of a line, are left to the library, which
-/// draws them as it did: not at all, since the window has nothing to fetch with.
+/// may draw from (`file:` or `data:`) or one that it can only name (`http` and `https`: nothing is fetched, so its words stand where it would, `Held::Remote`).
+/// A picture in the middle of a line is left to the library, which draws it as it did: not at all, since the window has nothing to fetch with.
 fn picture_in(node: &markdown_ast::Node) -> Option<(&str, &str)> {
     let markdown_ast::Node::Paragraph(paragraph) = node else { return None };
     let [markdown_ast::Node::Image(image)] = paragraph.children.as_slice() else { return None };
     let url = image.url.trim_start();
-    (is_scheme(url, "file:") || is_scheme(url, "data:")).then_some((image.alt.as_str(), url))
+    (is_scheme(url, "file:") || is_scheme(url, "data:") || is_remote(url)).then_some((image.alt.as_str(), url))
 }
 
 /// What a block is drawn from, decided when the words are parsed: a `data:` address is decoded now, and a `file:` one is kept to be looked
@@ -419,6 +427,9 @@ fn held_of(url: &str) -> Option<Held> {
     if data_parts(url).is_some() {
         let Prose::Data(format, base64) = prose_of(url) else { return None };
         return Some(Held::Data(Arc::new(Image::from_bytes(format, crate::term_images::decode_base64(base64.as_bytes())?))));
+    }
+    if is_remote(url) {
+        return Some(Held::Remote(url.trim().to_string()));
     }
     is_scheme(url, "file:").then(|| Held::File(url.to_string()))
 }
@@ -443,11 +454,15 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
             _ => None,
         },
         Held::Data(image) => Some((ImageSource::Image(image.clone()), pixels_of(&image.bytes), ThreadPicture::bytes(image.clone(), node.as_text()))),
+        Held::Remote(_) => None,
     });
     // The name that a script knows it by comes from the words of the picture: where it stands in the Thread's text is where it stands in a
     // row of its own once a long message is cut into rows (`row_blocks`), the same for every picture of the message.
     let at = node.source_range().map_or(0, |range| range.start);
     let name = crate::probe::slug(node.as_text(), || at.to_string());
+    if let Some(Held::Remote(url)) = node.data::<Block>().map(|block| &block.held) {
+        return remote_words(node.as_text(), url, theme, format!("chat-said-picture-{name}-remote"));
+    }
     let (picture_name, words_name) = (format!("chat-said-picture-{name}"), format!("chat-said-picture-{name}-unavailable"));
     // Whether the picture turned out not to be one (the words stand in its place): a picture like that has no menu and no viewer.
     let failed = Rc::new(Cell::new(false));
@@ -477,6 +492,35 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
         }
         None => words(),
     }
+}
+
+/// How many letters of the words of a picture on the web its line holds: it gives way at its end anyway, and this keeps what is laid out small.
+const REMOTE_WORDS_MOST: usize = 160;
+
+/// What the Thread shows of a picture that is on the web (`build215_thread_content_polish`, 5.2). Nothing is fetched, since an agent's words never make this
+/// computer ask for anything, so the words of the picture stand where it would, with the place it is at in the quiet ink, in one line that gives way at its
+/// end; a press opens the address as every link does. It was an empty gap that said nothing of what had been there.
+fn remote_words(alt: &str, url: &str, theme: Theme, name: String) -> AnyElement {
+    let place = crate::chat_tools::page(url, &[]).map_or_else(|| url.to_string(), |page| format!("{}{}", page.host, page.path));
+    let called = alt.split_whitespace().collect::<Vec<_>>().join(" ");
+    let called = if called.is_empty() { "Picture".to_string() } else { crate::graphemes::head(&called, REMOTE_WORDS_MOST).to_string() };
+    let address = url.to_string();
+    let line = div()
+        .id(SharedString::from(name.clone()))
+        .w_full()
+        .min_w_0()
+        .min_h(px(TOOL_LINE))
+        .line_height(px(TOOL_LINE))
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .overflow_hidden()
+        .cursor_pointer()
+        .text_size(px(THREAD_ROW))
+        .child(div().min_w_0().max_w(px(420.0)).truncate().text_color(theme.text).child(SharedString::from(called)))
+        .child(div().min_w_0().flex_1().truncate().text_color(dim(theme)).child(SharedString::from(place)))
+        .on_click(move |_: &ClickEvent, _, cx| crate::links::clicked(&address, cx));
+    named(line, move || name).into_any_element()
 }
 
 /// What a picture of the Thread's words does with a person's hands: the menu of the picture where the right button is let go
@@ -817,8 +861,13 @@ mod tests {
         for url in ["file:///tmp/shot.png", "FILE:///tmp/shot.png", &format!("data:image/png;base64,{png}")] {
             assert_eq!(picture_in(&paragraph_of(vec![image_of("The shot", url)])), Some(("The shot", url)), "{url}");
         }
-        // The network is not the Thread's to draw from, so these are left to the library, which draws nothing for them.
-        for url in ["https://example.com/a.png", "http://example.com/a.png", "a.png", "/tmp/shot.png", "ftp://example.com/a.png", ""] {
+        // The network is not the Thread's to draw from, but a picture that stands alone there is not an empty gap either: it is a block of its own, whose words and
+        // place are drawn (`Held::Remote`, `remote_words`; it was none, left to the library, which draws nothing for it: `build215_thread_content_polish`, 5.2).
+        for url in ["https://example.com/a.png", "http://example.com/a.png", "HTTPS://example.com/a.png"] {
+            assert_eq!(picture_in(&paragraph_of(vec![image_of("x", url)])), Some(("x", url)), "{url:?}");
+        }
+        // Any other kind of address is left to the library, which draws nothing for it.
+        for url in ["a.png", "/tmp/shot.png", "ftp://example.com/a.png", "javascript:alert(1)", "//example.com/a.png", ""] {
             assert_eq!(picture_in(&paragraph_of(vec![image_of("x", url)])), None, "{url:?}");
         }
         // A picture in the middle of a line, with words round it, or two of them, or one that is a link, is not a block.
@@ -851,11 +900,13 @@ mod tests {
             "data:image/png;base64,!!!not base64".to_string(),
             "data:image/png,%89PNG".to_string(),
             format!("data:image/png;base64,{}", "A".repeat(PROSE_DATA_MOST + 4)),
-            "https://example.com/a.png".to_string(),
             "a.png".to_string(),
         ] {
             assert!(held_of(&url).is_none(), "{:?}", &url[..url.len().min(40)]);
         }
+        // A picture on the web is held as the words that stand for it (5.2): its address is kept as it was written, and nothing is read or decoded.
+        assert!(matches!(held_of("https://example.com/a.png"), Some(Held::Remote(url)) if url == "https://example.com/a.png"));
+        assert!(matches!(held_of("HTTP://example.com/a.png"), Some(Held::Remote(_))));
     }
 
     /// A PNG of this size, all of it one colour.
@@ -1018,7 +1069,9 @@ mod in_a_window {
         assert!(page[3] > 300.0 && page[3] <= 360.5, "a picture of 1200 points is cut to 360: {page:?}");
         assert!(page[2] > 0.0, "and it has a width: {page:?}");
         assert_eq!(names.iter().filter(|name| name.ends_with("-unavailable")).count(), 1, "the file that is gone says so, once: {names:?}");
-        assert_eq!(names.len(), 2, "the picture and the words, and nothing for the network: {names:?}");
+        // The one on the network is not fetched, and its words stand where it would (5.2): it was nothing, and the line here said two.
+        assert_eq!(names.iter().filter(|name| name.ends_with("-remote")).count(), 1, "the words of the one on the network: {names:?}");
+        assert_eq!(names.len(), 3, "the picture, the words of the one that is gone and the words of the one on the network: {names:?}");
     }
 
     #[gpui_kit::test]
