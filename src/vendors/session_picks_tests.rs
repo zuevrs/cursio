@@ -205,11 +205,10 @@ fn the_card_of_opencode_is_what_says_how_its_files_are_read_and_a_card_with_no_r
     let Some((home, _pin)) = opencode_home("card", &messages, None) else { return };
     let found = session_picks::read(&look(seconds_ago(3600)));
     assert_eq!(found.model, Some(Pick::Is(GPT.into())));
-    // An agent whose card names no reader is not looked into, whatever its session id: the pane's held picks stand. Cursor Agent was in this list until its card named a
-    // reader (`session_picks_cursor_tests`); dsh and Gemini CLI have none yet.
-    for product in [Product::Dsh, Product::Gemini] {
-        assert_eq!(session_picks::read(&Look { product, ..look(seconds_ago(3600)) }), Found::default(), "{product:?}");
-    }
+    // An agent whose card names no reader is not looked into, whatever its session id: the pane's held picks stand. Cursor Agent and dsh were in this list until their cards named a
+    // reader (`session_picks_cursor_tests`, `session_picks_dsh_tests`); Gemini CLI has none, since it was never seen on a real machine.
+    let product = Product::Gemini;
+    assert_eq!(session_picks::read(&Look { product, ..look(seconds_ago(3600)) }), Found::default(), "{product:?}");
     let _ = std::fs::remove_dir_all(&home);
 }
 

@@ -34,6 +34,9 @@ pub enum Record {
     /// Cursor Agent's folder: the chat's own store (`meta`'s one row: the `mode` and the `lastUsedModel` it ran with, read through `sqlite3`) with the `meta.json` beside it (when the last
     /// turn was), and `cli-config.json`, where the screen writes the model that is picked and its parameters (how much it thinks) the moment a pick is made in its menu.
     CursorStore,
+    /// dsh's session log (`session.v3.jsonl.zstd`): the request that its newest turn made says the model and the level it ran with. The shape of that request was not seen on a real log,
+    /// so a log that does not have it finds nothing.
+    DshLog,
 }
 
 /// The flag with which an agent's CLI takes the mode its Thread was in, and the words of the Thread's modes it takes.

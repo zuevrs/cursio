@@ -181,7 +181,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4) did not check dsh on Windows: nothing is written.
     windows: super::windows::OnWindows::UNKNOWN,
-    session_picks: super::session_picks::NO_PICKS,
+    // Its screen cannot be started in the Thread's model or level (no flag), and has no mode over ACP. What a request that the screen made ran with is in the session's log
+    // (`session_picks_dsh`).
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::DshLog), mode: None },
 };
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own

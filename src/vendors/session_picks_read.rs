@@ -25,6 +25,7 @@ pub(super) fn read(record: Record, look: &Look) -> Found {
     match record {
         Record::OpenCodeStore => opencode(look, since),
         Record::CursorStore => super::session_picks_cursor::read(look, since),
+        Record::DshLog => super::session_picks_dsh::read(look, since),
         lines => {
             let Some(file) = crate::sessions::past_here(look.product, look.cwd, look.session).and_then(|past| past.file) else { return Found::default() };
             let Some((bytes, whole_start)) = crate::sessions::tail::tail_of(&file) else { return Found::default() };
@@ -49,7 +50,7 @@ pub(super) fn found_in_lines(record: Record, bytes: &[u8], whole_start: bool, si
             Record::PiLines => pi_line(&value, &mut found),
             Record::ClaudeLines => claude_line(&value, &mut found),
             Record::CodexLines => codex_line(&value, &mut found),
-            Record::OpenCodeStore | Record::CursorStore => {}
+            Record::OpenCodeStore | Record::CursorStore | Record::DshLog => {}
         }
     }
     found
@@ -62,7 +63,7 @@ fn mentions(record: Record, line: &[u8]) -> bool {
         Record::PiLines => has("model_change") || has("thinking_level_change"),
         Record::ClaudeLines => has("\"assistant\"") || has("command-name") || has("permissionMode"),
         Record::CodexLines => has("turn_context") || has("thread_settings_applied"),
-        Record::OpenCodeStore | Record::CursorStore => false,
+        Record::OpenCodeStore | Record::CursorStore | Record::DshLog => false,
     }
 }
 
