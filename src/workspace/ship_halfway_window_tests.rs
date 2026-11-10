@@ -79,7 +79,10 @@ fn changes_over(cx: &mut TestAppContext, root: &Path) -> (crate::probe::WindowGu
                 more: 0,
             },
             branch_changes: None,
-            at: Instant::now(),
+            // A read is believed for six seconds of the wall clock and then git is asked again, which these tests do on purpose where they say so
+            // (`stale`); a test that is held up for longer than that on a loaded machine must not have it asked on the clock's word, so the read is
+            // dated ahead and is fresh for as long as the test runs.
+            at: Instant::now() + Duration::from_secs(3600),
             of: Vec::new(),
             settled: Vec::new(),
         });

@@ -105,7 +105,10 @@ fn show_what_changed_before_git_has_answered_takes_the_handle_and_the_list_that_
                 more: 0,
             },
             branch_changes: None,
-            at: std::time::Instant::now(),
+            // A read is believed for six seconds of the wall clock and then git is asked again; this folder is no repository, so the answer would put
+            // the sentence in place of the list. A test that is held up for longer than that (a loaded machine) would find it so, hence the read is
+            // dated ahead and is fresh for as long as the test runs.
+            at: std::time::Instant::now() + std::time::Duration::from_secs(3600),
             of: Vec::new(),
             settled: Vec::new(),
         });
@@ -140,7 +143,8 @@ fn the_changes_list_holds_the_handle_only_where_git_has_been_read(cx: &mut TestA
                     more: 0,
                 },
                 branch_changes: None,
-                at: std::time::Instant::now(),
+                // Dated ahead like the read above: no frame is drawn after it today, and one that a later step adds would otherwise ask git on the clock's word.
+                at: std::time::Instant::now() + std::time::Duration::from_secs(3600),
                 of: Vec::new(),
                 settled: Vec::new(),
             });

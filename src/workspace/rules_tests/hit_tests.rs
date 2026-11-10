@@ -93,7 +93,10 @@ fn changed_files(ws: &mut Workspace) {
             more: 0,
         },
         branch_changes: None,
-        at: std::time::Instant::now(),
+        // A read is believed for six seconds of the wall clock and then git is asked again; this folder is no repository, so the answer puts the empty
+        // state in place of the body of the panel and the controls of the Changes view with it. A test that is held up for longer than that (a loaded
+        // machine) would find it so, hence the read is dated ahead and is fresh for as long as the test runs.
+        at: std::time::Instant::now() + std::time::Duration::from_secs(3600),
         of: changes,
         settled: Vec::new(),
     });
