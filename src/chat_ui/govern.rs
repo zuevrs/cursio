@@ -156,6 +156,8 @@ pub(super) fn category(kind: &str, title: &str, ask_details: &[Detail], tool_det
     }
     match kind {
         "read" | "search" | "think" | "fetch" => Some(kind.to_string()),
+        // A search of the web was a `fetch` before it had a kind of its own, and is allowed for the session with the page fetches, as it was.
+        crate::activity::WEB_SEARCH => Some("fetch".to_string()),
         "edit" => {
             let mut files = files_of(ask_details);
             if files.is_empty() {
@@ -803,6 +805,8 @@ mod tests {
         assert_eq!(category("read", "Read src/a.rs", &[], &[], cwd).as_deref(), Some("read"));
         assert_eq!(category("search", "Grep foo", &[], &[], cwd).as_deref(), Some("search"));
         assert_eq!(category("fetch", "https://example.com", &[], &[], cwd).as_deref(), Some("fetch"));
+        // A search of the web has a kind of its own and is remembered with the page fetches, as it was while it was one of them.
+        assert_eq!(category("web_search", "\"rust gpui\"", &[], &[], cwd).as_deref(), Some("fetch"));
         assert_eq!(category("execute", "cargo test", &run("cargo test --release -p x"), &[], cwd).as_deref(), Some("execute:cargo test"));
         assert_eq!(category("execute", "git diff", &run("git diff HEAD~1"), &[], cwd).as_deref(), Some("execute:git diff"));
         assert_eq!(category("execute", "ls", &run("ls -la src"), &[], cwd).as_deref(), Some("execute:ls"));
