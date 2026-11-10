@@ -33,6 +33,8 @@ const UI: &[&str] = &[
     "src/chat_states/",
     "src/chat_offer.rs",
     "src/agent_sheet.rs",
+    // The sentences that the writer of the settings sheet says when it refuses (`Refusal::words`).
+    "src/agent_sheet/write.rs",
     "src/chat_msgs.rs",
     "src/chat_checkpoint.rs",
     "src/chat_tools.rs",

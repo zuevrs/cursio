@@ -2,8 +2,10 @@
 //! kept on each agent's card as `VendorSpec::settings_sheet`: where its settings file is, which keys of it the page names, what is only
 //! counted, which files it reads for rules and where a project lists its servers.
 //!
-//! These are NAMES of keys and of files, never a value: the sheet reads the files, says what they say of the next Thread, opens them and
-//! writes nothing. A fact that was seen on a real file or in the agent's own words says so beside it; a fact that is from memory says that.
+//! These are NAMES of keys and of files, never a value: the sheet reads the files, says what they say of the next Thread and opens them.
+//! It writes only the keys that a card marks `Pick` or `Toggle` (Codex's four, `agent_sheet::write`), one at a time and by the person's press;
+//! every other key of every card is read and never written. A fact that was seen on a real file or in the agent's own words says so beside it;
+//! a fact that is from memory says that.
 
 /// How an agent's settings file is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,14 +42,55 @@ pub struct Word {
     pub shown: &'static str,
 }
 
+/// A choice that the page also CHANGES in the file (`agent_sheet::write`): the words it may write, and the one thing the open Thread can say
+/// against the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pick {
+    /// The only words that are ever written for the key, with the words the page shows for them: each one was seen in the agent's own words
+    /// (its `--help`, its recorded options), never put here from memory.
+    pub words: &'static [Word],
+    /// Words that the agent had for the key once, or that its card knew from memory: shown when a file has one, never offered and never written.
+    pub named: &'static [Word],
+    /// The option of a Thread, by its `category` in the adapter's own words (`mode`, `thought_level`), whose chip may stand against this key
+    /// while the Thread runs: a Thread keeps what it began with, so the page says what the open one uses (`This Thread uses ...`).
+    pub thread: Option<&'static str>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyKind {
-    /// One of a few words.
+    /// One of a few words, read and never written.
     Choice(&'static [Word]),
+    /// One of a few words that the page writes into the file as well as reads (a card of an agent whose file may be written).
+    Pick(&'static Pick),
+    /// On or off, read and never written.
     Switch,
+    /// On or off that the page writes into the file as well as reads.
+    Toggle,
     Text,
     /// How many commands and files the key `permissions` allows and denies, and nothing of what they are.
     PermissionRules,
+}
+
+impl KeyKind {
+    /// The words of a choice that are shown for what a file holds (for a `Pick`, the written ones first, then those that are only named), whether the
+    /// page writes the key or not.
+    pub fn words(&self) -> Vec<Word> {
+        match self {
+            KeyKind::Choice(words) => words.to_vec(),
+            KeyKind::Pick(pick) => pick.words.iter().chain(pick.named).copied().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the page writes this key: the one question that `agent_sheet::write` asks of a card before it touches a file.
+    pub fn is_written(&self) -> bool {
+        matches!(self, KeyKind::Pick(_) | KeyKind::Toggle)
+    }
+
+    /// Whether the key is on or off, whether the page writes it or not.
+    pub fn is_switch(&self) -> bool {
+        matches!(self, KeyKind::Switch | KeyKind::Toggle)
+    }
 }
 
 /// A key of the settings file that the page names, in the order of the page.
@@ -97,14 +140,15 @@ pub enum Rule {
     Folder { dir: &'static str },
 }
 
-/// What the settings sheet of one agent reads and says. None of it is written anywhere by Cursio.
+/// What the settings sheet of one agent reads and says. Only the keys marked `Pick` or `Toggle` are ever written by Cursio, and by the person's press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsSheet {
     /// The words of the door: the pane's `...` menu row, the `/settings` row and the palette row.
     pub door: &'static str,
     /// None where no settings file is known (`dsh`): the page then offers the agent's folder only.
     pub file: Option<SettingsFile>,
-    /// What a new Thread starts with. A key the file does not have is not drawn; the page names it in one quiet line.
+    /// What a new Thread starts with. A key that the page does not write is not drawn when the file does not have it; the page names it in one
+    /// quiet line. A key that it writes is always drawn, with `Default` for what the file does not say.
     pub keys: &'static [SettingKey],
     pub counted: &'static [Counted],
     pub rules: &'static [Rule],

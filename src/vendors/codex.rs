@@ -1,7 +1,7 @@
 //! Vendor specification for Codex.
 
 use super::{FailureCause, McpCliSetup, McpConfigShape, SaidFailure, SessionFold, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSessionStore, VendorSpec};
-use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
+use super::settings_sheet::{FileFormat, KeyKind, Pick, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
 use super::SettingsSheet;
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use crate::codex_hooks;
@@ -391,9 +391,15 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
     bare: None,
 };
 
-/// What the settings sheet says of Codex (`agent_sheet`). `model` and `model_reasoning_effort` were seen on a real `~/.codex/config.toml`;
-/// `approval_policy` and `sandbox_mode` are read by this card already (`study_native_threads`); `sandbox_workspace_write.network_access` is
-/// from Codex's own documentation, from memory. In its folder and in a project Codex reads `AGENTS.override.md` before `AGENTS.md`.
+/// What the settings sheet says of Codex (`agent_sheet`), and the one card whose page also WRITES its file (`agent_sheet::write`: `Pick` and `Toggle`).
+/// A word is written only where it was seen in Codex's own words: `-a` names `on-request` and `never` and `-s` names `read-only`, `workspace-write`
+/// and `danger-full-access` in the recorded `codex --help`, and the adapter's recorded options name the five levels of `reasoning_effort`; `untrusted`
+/// and `on-failure` were on this card from memory, are not in that help, and are only NAMED (shown when a file has one, never offered). `model` and
+/// `model_reasoning_effort` were seen on a real `~/.codex/config.toml`; `sandbox_workspace_write.network_access` is from Codex's own documentation,
+/// and a third party's recorded one lists it among that table's keys. `model_reasoning_summary` and `model_verbosity` appear in no recorded option
+/// of Codex's, so their words are not known here and they are not written: the page names them as lines that open the file. A Thread's Mode chip
+/// stands against `approval_policy` and `sandbox_mode` while it runs, and its `reasoning_effort` chip against the level (`Pick::thread`). In its folder and in
+/// a project Codex reads `AGENTS.override.md` before `AGENTS.md`.
 const SHEET: SettingsSheet = SettingsSheet {
     door: "Codex settings",
     file: Some(SettingsFile { names: &["config.toml"], format: FileFormat::Toml }),
@@ -403,34 +409,40 @@ const SHEET: SettingsSheet = SettingsSheet {
             label: "Approval",
             about: "When a new Thread asks before it runs a command",
             paths: &[&["approval_policy"]],
-            kind: KeyKind::Choice(&[word("untrusted", "Untrusted"), word("on-request", "On request"), word("on-failure", "On failure"), word("never", "Never")]),
+            kind: KeyKind::Pick(&Pick {
+                words: &[word("on-request", "On request"), word("never", "Never")],
+                named: &[word("untrusted", "Untrusted"), word("on-failure", "On failure")],
+                thread: Some("mode"),
+            }),
         },
         SettingKey {
             id: "sandbox",
             label: "Sandbox",
             about: "What a new Thread may change",
             paths: &[&["sandbox_mode"]],
-            kind: KeyKind::Choice(&[word("read-only", "Read only"), word("workspace-write", "Project"), word("danger-full-access", "Full access")]),
+            kind: KeyKind::Pick(&Pick {
+                words: &[word("read-only", "Read only"), word("workspace-write", "Project"), word("danger-full-access", "Full access")],
+                named: &[],
+                thread: Some("mode"),
+            }),
         },
         SettingKey {
             id: "network",
             label: "Network",
             about: "Whether commands may reach the network when the sandbox is Project",
             paths: &[&["sandbox_workspace_write", "network_access"]],
-            kind: KeyKind::Switch,
+            kind: KeyKind::Toggle,
         },
         SettingKey {
             id: "effort",
             label: "Reasoning",
             about: "How long a new Thread thinks",
             paths: &[&["model_reasoning_effort"]],
-            kind: KeyKind::Choice(&[
-                word("minimal", "Minimal"),
-                word("low", "Low"),
-                word("medium", "Medium"),
-                word("high", "High"),
-                word("xhigh", "Extra high"),
-            ]),
+            kind: KeyKind::Pick(&Pick {
+                words: &[word("minimal", "Minimal"), word("low", "Low"), word("medium", "Medium"), word("high", "High"), word("xhigh", "Extra high")],
+                named: &[],
+                thread: Some("thought_level"),
+            }),
         },
         SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["model"]], kind: KeyKind::Text },
     ],

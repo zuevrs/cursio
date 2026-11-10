@@ -563,7 +563,9 @@ fn the_cards_of_the_seven_are_whole_and_omp_and_grok_have_no_sheet_of_this_kind(
         for key in sheet.keys {
             assert!(!key.paths.is_empty() && key.paths.iter().all(|path| !path.is_empty()), "{vendor:?} {}", key.id);
             assert!(!key.label.is_empty() && !key.about.is_empty(), "{vendor:?} {}", key.id);
-            if let KeyKind::Choice(words) = key.kind {
+            // A choice that the page writes (`Pick`) is held to the same: its written and its only-named words are one list of different values.
+            let words = key.kind.words();
+            if !words.is_empty() {
                 let mut values: Vec<&str> = words.iter().map(|word| word.value).collect();
                 values.sort_unstable();
                 values.dedup();
@@ -587,9 +589,7 @@ fn the_words_of_the_cards_are_the_windows_words() {
         said.extend(sheet.note);
         for key in sheet.keys {
             said.extend([key.label, key.about]);
-            if let KeyKind::Choice(words) = key.kind {
-                said.extend(words.iter().map(|word| word.shown));
-            }
+            said.extend(key.kind.words().into_iter().map(|word| word.shown));
         }
         for counted in sheet.counted {
             said.extend([counted.one, counted.many]);
