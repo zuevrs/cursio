@@ -212,7 +212,8 @@ pub struct Pill {
     tipped: bool,
 }
 
-/// A pill of this height, with its colours.
+/// A pill of this height, with its colours. Its fill at rest is the pill's own (`bg`, which a caller may put another over): the kit lays the
+/// colour of a custom button on what is under it at a fifth of its alpha, which left a primary pill grey with dark words on it (2.3 to 1).
 pub fn pill(id: impl Into<ElementId>, height: f32, colours: Colours) -> Pill {
     let button = Button::new(id)
         .with_size(Size::XSmall)
@@ -220,6 +221,7 @@ pub fn pill(id: impl Into<ElementId>, height: f32, colours: Colours) -> Pill {
         .p_0()
         .gap(px(5.0))
         .rounded(px(design::R_SMALL))
+        .bg(colours.fill)
         .flex_none()
         .cursor_pointer()
         .tab_stop(false);

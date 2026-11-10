@@ -17,6 +17,7 @@ frame
 frame
 describe {{OUT}}\describe_manager.txt
 render {{OUT}}\manager_pane.png 202020
+shotr 150 44 420 36 {{OUT}}\manager_head_chips.png
 key ctrl-shift-t
 wait 1500
 wait_for dump 20000 project>
