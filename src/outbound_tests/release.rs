@@ -303,8 +303,9 @@ fn cargo_is_run_with_the_lock_in_every_workflow() {
     assert_eq!(seen, 7, "the workflows run cargo seven times (clippy, test and the Linux target's clippy, clippy and test, the install of cargo-deny in ci.yml, build in release.yml): {seen}");
 }
 
-/// What is copied into the app, named one by one: the program, two icons, the compiled icon, the two programs for Linux computers. A copy of a
-/// folder or of a pattern would put a `.git`, a `.par` or a fixture in the dmg without a line that says so; this fails when one is added.
+/// What is copied into the app, named one by one: the program, two icons and the two programs for Linux computers (`bundle.sh`), and the compiled
+/// icon (`icon/put_icon.sh`, which `bundle.sh` runs: the file that `actool` has just compiled, or the finished one that is kept in the tree).
+/// A copy of a folder or of a pattern would put a `.git`, a `.par` or a fixture in the dmg without a line that says so; this fails when one is added.
 #[test]
 fn the_app_is_made_of_named_files_alone() {
     let copies = |text: &str, word: &str| -> BTreeSet<String> {
@@ -316,14 +317,25 @@ fn the_app_is_made_of_named_files_alone() {
         r#"cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns""#,
         r#"cp icon/AppIconDark.icns "$app/Contents/Resources/AppIconDark.icns""#,
         r#"cp "$target/linux/$triple/release/cursio" "$app/Contents/Resources/remote/cursio-linux-$arch""#,
-        r#"cp "$compiled/Assets.car" "$app/Contents/Resources/Assets.car""#,
     ]
     .iter()
     .map(|line| line.to_string())
     .collect();
     assert_eq!(copies(&bundle, "cp "), expected, "bundle.sh copies something else into the app");
+    // The copy of the compiled icon moved out of bundle.sh into icon/put_icon.sh (fix322), and it has two ways now: the file that was just compiled
+    // (the line that was in bundle.sh), and the finished file kept in the tree, for a Mac that has no actool. Both are named, and nothing else.
+    let put_icon = read("icon/put_icon.sh");
+    let put: BTreeSet<String> = [
+        r#"cp "$icon_compiled/Assets.car" "$icon_app/Contents/Resources/Assets.car""#,
+        r#"cp "$icon_car" "$icon_app/Contents/Resources/Assets.car""#,
+    ]
+    .iter()
+    .map(|line| line.to_string())
+    .collect();
+    assert_eq!(copies(&put_icon, "cp "), put, "icon/put_icon.sh copies something else into the app");
     for word in ["ditto", "rsync", "tar ", "zip ", "cp -", "mv ", "ln "] {
         assert!(copies(&bundle, word).is_empty(), "bundle.sh uses `{word}`: a copy that is not a named file");
+        assert!(copies(&put_icon, word).is_empty(), "icon/put_icon.sh uses `{word}`: a copy that is not a named file");
     }
     let dmg = read("release/make_dmg.sh");
     let staged: BTreeSet<String> =

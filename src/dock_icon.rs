@@ -114,13 +114,14 @@ mod tests {
     use super::*;
 
     /// The three places that must agree on the names: this module, the files `icon/make_icon.py` draws and the lines of
-    /// `bundle.sh` that put them in Resources.
+    /// `bundle.sh` that put them in Resources (and the line of `icon/put_icon.sh`, which `bundle.sh` runs, that names the compiled icon).
     #[test]
     fn a_dark_mac_gets_the_dark_icon_and_both_files_are_made_and_bundled_under_those_names() {
         assert_eq!(app_icon_for(false), "AppIcon");
         assert_eq!(app_icon_for(true), "AppIconDark");
         let root = env!("CARGO_MANIFEST_DIR");
         let bundle = std::fs::read_to_string(format!("{root}/bundle.sh")).expect("bundle.sh");
+        let put_icon = std::fs::read_to_string(format!("{root}/icon/put_icon.sh")).expect("icon/put_icon.sh");
         for dark in [false, true] {
             let name = app_icon_for(dark);
             assert!(std::path::Path::new(&format!("{root}/icon/{name}.icns")).is_file(), "icon/{name}.icns is drawn");
@@ -129,8 +130,8 @@ mod tests {
         let package = std::path::Path::new(&format!("{root}/icon/{}.icon/icon.json", app_icon_for(false))).is_file();
         assert!(package, "icon/{}.icon is the package that actool compiles", app_icon_for(false));
         assert!(
-            bundle.contains(&format!("<key>CFBundleIconName</key><string>{}</string>", app_icon_for(false))),
-            "bundle.sh names the compiled icon as the package and the plain file are named"
+            put_icon.contains(&format!("<key>CFBundleIconName</key><string>{}</string>", app_icon_for(false))),
+            "icon/put_icon.sh names the compiled icon as the package and the plain file are named"
         );
     }
 

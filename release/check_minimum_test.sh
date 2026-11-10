@@ -35,8 +35,9 @@ try "6 the key is missing" stop '<key>CFBundleName</key><string>Cursio</string>'
 want_line='<key>LSMinimumSystemVersion</key><string>15.0</string>'
 total=$((total + 1))
 if grep -qF "$want_line" "$here/../bundle.sh"; then printf '%-4s %s\n' ok "7 bundle.sh writes 15.0"; else printf '%-4s %s\n' FAIL "7 bundle.sh does not write 15.0"; bad=$((bad + 1)); fi
+# The compile of the icons moved out of bundle.sh into icon/put_icon.sh, which bundle.sh sources (and icon/make_assets_car.sh compiles with the same function).
 total=$((total + 1))
-if grep -qF -e '--minimum-deployment-target 15.0' "$here/../bundle.sh"; then printf '%-4s %s\n' ok "8 bundle.sh compiles the icons for 15.0"; else printf '%-4s %s\n' FAIL "8 bundle.sh compiles the icons for another system"; bad=$((bad + 1)); fi
+if grep -qF -e '--minimum-deployment-target 15.0' "$here/../icon/put_icon.sh"; then printf '%-4s %s\n' ok "8 icon/put_icon.sh compiles the icons for 15.0"; else printf '%-4s %s\n' FAIL "8 icon/put_icon.sh compiles the icons for another system"; bad=$((bad + 1)); fi
 
 echo "$((total - bad)) of $total cases went as drawn"
 [ "$bad" -eq 0 ]
