@@ -1707,15 +1707,18 @@ mod tests {
     #[test]
     fn an_agent_that_takes_its_first_words_on_its_command_line_is_started_with_them_and_the_rest_as_they_are() {
         let sent = |command: &str, prompt: &str| start_line(command, prompt);
-        assert_eq!(sent("claude", "fix the parser"), ("claude 'fix the parser'\r".to_string(), true));
-        assert_eq!(sent("/opt/bin/codex --model x", "add tests"), ("/opt/bin/codex --model x 'add tests'\r".to_string(), true));
-        assert_eq!(sent("omp", "fix it"), ("omp 'fix it'\r".to_string(), true));
-        assert_eq!(sent("pi", "fix it"), ("pi 'fix it'\r".to_string(), true));
-        assert_eq!(sent("opencode", "rename it"), ("opencode --prompt 'rename it'\r".to_string(), true));
+        // The words are quoted as the shell of the new tab quotes them (`view::shell_quote`): what the Unix column says is the single quotes of `sh`, and a Windows shell has its own
+        // (PowerShell's are single too, `cmd`'s are double), so there the line is read with the spelling that `start_line` types.
+        let said = |posix: &str, words: &str| if cfg!(unix) { posix.to_string() } else { crate::view::shell_quote(words).expect("words with no control character have a spelling") };
+        assert_eq!(sent("claude", "fix the parser"), (format!("claude {}\r", said("'fix the parser'", "fix the parser")), true));
+        assert_eq!(sent("/opt/bin/codex --model x", "add tests"), (format!("/opt/bin/codex --model x {}\r", said("'add tests'", "add tests")), true));
+        assert_eq!(sent("omp", "fix it"), (format!("omp {}\r", said("'fix it'", "fix it")), true));
+        assert_eq!(sent("pi", "fix it"), (format!("pi {}\r", said("'fix it'", "fix it")), true));
+        assert_eq!(sent("opencode", "rename it"), (format!("opencode --prompt {}\r", said("'rename it'", "rename it")), true));
         assert_eq!(sent("gemini", "explain"), ("gemini -i explain\r".to_string(), true));
         // The words are one line: a line break is a blank, and a quote is quoted, in the way of the shell of the system (`'\''` for `sh`, `''` for PowerShell).
-        let quoted = if cfg!(windows) { "claude 'fix the parser''s tests'\r" } else { "claude 'fix the parser'\\''s tests'\r" };
-        assert_eq!(sent("claude", "fix\n  the parser's tests"), (quoted.to_string(), true));
+        let quoted = format!("claude {}\r", said("'fix the parser'\\''s tests'", "fix the parser's tests"));
+        assert_eq!(sent("claude", "fix\n  the parser's tests"), (quoted, true));
         // An agent that is not known to take them, nothing to say, a dash in front and a control character are started as they are.
         assert_eq!(sent("aider", "fix it"), ("aider\r".to_string(), false));
         assert_eq!(sent("claude", "  \n "), ("claude\r".to_string(), false));
