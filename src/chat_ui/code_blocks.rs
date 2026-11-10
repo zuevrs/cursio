@@ -124,6 +124,8 @@ pub(super) enum Block {
     Quote(String),
     /// A list: each of its items, one after the other, whatever the depth.
     List(Vec<Bullet>),
+    /// A call that a model printed as words and did not make (`printed_call`): its lines as they were printed.
+    Call(String),
 }
 
 /// One item of a list: how far in it stands (0 for the first level), what stands before it (a dot, or `3.` as it was written) and
@@ -149,6 +151,7 @@ pub(super) enum SharedBlock {
     Code { lang: String, code: String },
     Quote(SharedString),
     List(Arc<[SharedBullet]>),
+    Call(SharedString),
 }
 
 impl SharedBlock {
@@ -158,6 +161,7 @@ impl SharedBlock {
             Block::Heading(level, words) => Self::Heading(level, SharedString::from(words)),
             Block::Code { lang, code } => Self::Code { lang, code },
             Block::Quote(words) => Self::Quote(SharedString::from(words)),
+            Block::Call(words) => Self::Call(SharedString::from(words)),
             Block::List(bullets) => Self::List(
                 bullets
                     .into_iter()
@@ -178,6 +182,7 @@ impl SharedBlock {
             (Self::Heading(la, a), Block::Heading(lb, b)) => la == lb && a.as_ref() == b.as_str(),
             (Self::Code { lang: la, code: ca }, Block::Code { lang: lb, code: cb }) => la == lb && ca == cb,
             (Self::Quote(a), Block::Quote(b)) => a.as_ref() == b.as_str(),
+            (Self::Call(a), Block::Call(b)) => a.as_ref() == b.as_str(),
             (Self::List(a), Block::List(b)) => {
                 a.len() == b.len()
                     && a.iter().zip(b).all(|(sa, sb)| {
@@ -199,6 +204,7 @@ impl SharedBlock {
                 crate::fold::lower(&chat_msgs::plain_of(words.as_ref())).contains(needle_lower)
             }
             Self::Code { code, .. } => crate::fold::lower(code).contains(needle_lower),
+            Self::Call(words) => crate::fold::lower(words.as_ref()).contains(needle_lower),
             Self::List(items) => items
                 .iter()
                 .any(|b| crate::fold::lower(&chat_msgs::plain_of(b.text.as_ref())).contains(needle_lower)),
@@ -258,6 +264,18 @@ pub(super) trait SaidStore {
         None
     }
 
+    /// The item whose answer is being written (the last item of a turn that is at work): its text is not whole, and its last line may be the
+    /// beginning of a word that is not there yet.
+    fn writing(&self) -> Option<usize> {
+        None
+    }
+
+    /// Whether the answer of item `ix` is still being said, whether it is paced or not: a last line of it that has no end and may begin a printed
+    /// call is held back (`blocks_held`), and drawn when it is longer, so that it does not change from words to a block while it comes.
+    fn held(&self, ix: usize) -> bool {
+        self.writing() == Some(ix) || matches!(self.cut(), Some((paced, _)) if paced == ix)
+    }
+
     /// The part of `text`, the answer of item `ix`, that is in view.
     fn shown<'a>(&self, ix: usize, text: &'a str) -> &'a str {
         match self.cut() {
@@ -278,11 +296,17 @@ impl SaidStore for RefCell<HashMap<usize, CachedSaid>> {
 pub(super) struct SaidCache {
     map: RefCell<HashMap<usize, CachedSaid>>,
     cut: std::cell::Cell<Option<(usize, usize)>>,
+    writing: std::cell::Cell<Option<usize>>,
 }
 
 impl SaidCache {
     pub(super) fn set_cut(&self, cut: Option<(usize, usize)>) {
         self.cut.set(cut);
+    }
+
+    /// Says which item's answer is being written, none when no answer is (`SaidStore::writing`).
+    pub(super) fn set_writing(&self, writing: Option<usize>) {
+        self.writing.set(writing);
     }
 }
 
@@ -293,6 +317,10 @@ impl SaidStore for SaidCache {
 
     fn cut(&self) -> Option<(usize, usize)> {
         self.cut.get()
+    }
+
+    fn writing(&self) -> Option<usize> {
+        self.writing.get()
     }
 }
 
@@ -435,17 +463,18 @@ fn finish_cached_said(
 
 pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -> Option<CachedSaid> {
     // The answer that is being written is cut into blocks as far as it is in view, and no further (`reveal`).
+    let hold = cache.held(ix);
     let text = cache.shown(ix, text);
     let cache = cache.map();
     if !might_split_said(text) {
         return None;
     }
     let len = text.len();
-    let hash = hash_of(&text);
+    let hash = hash_of(&(text, hold));
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.split.then(|| found.clone());
     }
-    let raw = blocks(text);
+    let raw = blocks_held(text, hold);
     let cut_len = row_blocks_count(&raw);
     let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || len > SPLIT_BYTES);
     if !split {
@@ -456,14 +485,15 @@ pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -
 }
 
 pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> CachedSaid {
+    let hold = cache.held(ix);
     let text = cache.shown(ix, text);
     let cache = cache.map();
     let len = text.len();
-    let hash = hash_of(&text);
+    let hash = hash_of(&(text, hold));
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.clone();
     }
-    let raw = blocks(text);
+    let raw = blocks_held(text, hold);
     let cut_len = row_blocks_count(&raw);
     let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || len > SPLIT_BYTES);
     let raw = if split { row_blocks_from(raw) } else { raw };
@@ -521,6 +551,8 @@ pub(super) fn build_rows_range(
             Some((paced, bytes)) if paced == ix => hash_of(&(item_sig, bytes)),
             _ => item_sig,
         };
+        // An answer that is being said holds back the beginning of a tag at its end: when it is done the row is drawn of all of its words, and is measured again.
+        let sig = if matches!(item, Item::Said(_)) && said_blocks.held(ix) { hash_of(&(sig, true)) } else { sig };
         out.push(RowEntry {
             ix,
             part: 0,
@@ -705,6 +737,28 @@ pub(super) fn pieces(text: &str) -> Vec<&str> {
 /// mark or a fence out of the table before the library sees it. What is cut out as a quotation or an item is mended again on its own,
 /// since a table that stands in it begins a line later than the marks that were cut.
 pub(super) fn blocks(text: &str) -> Vec<Block> {
+    blocks_held(text, false)
+}
+
+/// `blocks` for an answer that may still be being said (`hold`): a printed call is read first and is a block of its own however it came out
+/// (`printed_call::parts`), and the last line, when it has no end yet and may or may not begin a call (`<`, `<|`, `<t`), is not drawn until it is longer,
+/// so that what is drawn does not change from words to a block while it comes. An answer that is done keeps every character of its words.
+pub(super) fn blocks_held(text: &str, hold: bool) -> Vec<Block> {
+    if !text.contains('<') {
+        return words_blocks(text);
+    }
+    let mut out = Vec::new();
+    for part in printed_call::parts(text, hold) {
+        match part {
+            printed_call::Part::Words(range) => out.extend(words_blocks(&text[range])),
+            printed_call::Part::Call(lines) => out.push(Block::Call(lines)),
+        }
+    }
+    out
+}
+
+/// What the words of an answer are cut into: the parts of `blocks` that are not a printed call.
+fn words_blocks(text: &str) -> Vec<Block> {
     fn flush(prose: &mut Vec<std::borrow::Cow<str>>, out: &mut Vec<Block>) {
         let joined = prose.join("\n");
         if !joined.trim().is_empty() {
@@ -964,6 +1018,7 @@ pub(super) fn shared_block_view(
             .child(prose_view_moving(("said-quote", id), words.clone(), theme, view, motion, narrow))
             .into_any_element(),
         SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view, motion, narrow),
+        SharedBlock::Call(words) => call_view(words, id, theme, mono, view, cx),
         SharedBlock::Code { lang, code } => match visual::Visual::of_fence(lang) {
             Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
             None => code_view(lang, code, id, theme, mono, view, cx),
@@ -1492,6 +1547,64 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
         .children(inside.foot);
     // A script finds the block, to look at its colours, by this name.
     named(card, move || format!("chat-code-{id}")).into_any_element()
+}
+
+/// A call that a model printed as words and did not make (`printed_call`): a quiet block that is shut, with a head that says what it is, and that
+/// opens to the text as it was printed, set as code is (the same lines, the way to more of them and the way to copy). It is never set as
+/// paragraphs: the angle brackets, the bars and the quotes of the markup are what a person would otherwise have to read as if they were prose. A
+/// find that looks at this answer opens it, so that what it found can be seen (as the rows of a tool are).
+fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let row = row_of_part(id);
+    let key = format!("call-{id}");
+    let found = view.read_with(cx, |this, _| this.find.is_open() && this.find.item() == Some(row)).unwrap_or(false);
+    let open = found || view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
+    let (toggle, press) = (view.clone(), key.clone());
+    let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("call-open-{id}"), cx)).unwrap_or_else(|_| cx.focus_handle());
+    let copy = Clipboard::new(SharedString::from(format!("copy-call-{id}")))
+        .with_size(Size::Small)
+        .value(SharedString::from(words.to_string()))
+        .tooltip("Copy the text");
+    let head = div()
+        .id(("call-head", id))
+        .w_full()
+        .h(px(28.0))
+        .px(px(S3))
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .text_size(px(META))
+        .text_color(dim(theme))
+        .cursor_pointer()
+        .on_click(move |_: &ClickEvent, _, cx| {
+            let key = press.clone();
+            toggle.update(cx, |this, cx| this.toggle(&key, row, cx)).ok();
+        })
+        .child(rich::chevron(open, None, ("call-chevron", id), theme))
+        .child(div().flex_1().min_w_0().truncate().child("A call printed as text, not run"))
+        .when(open, |this| this.child(named(div().flex_none().child(copy), move || format!("chat-call-copy-{id}"))));
+    // The head is a stop of the Tab key like the rows of a tool: Enter and Space open it.
+    let head = crate::controls::key_stop(head, &stop, format!("call-open-{id}"), &theme);
+    let inside = open.then(|| code_inside("", words, id, theme, mono, view, cx));
+    let ground = inside.as_ref().map_or_else(|| block_ground(theme), |inside| inside.ground);
+    if inside.is_none() {
+        forget_named(&format!("chat-call-body-{id}"));
+        forget_named(&format!("chat-call-copy-{id}"));
+    }
+    let card = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(CARD))
+        .bg(ground)
+        .border_1()
+        .border_color(theme.card_border)
+        .overflow_hidden()
+        .child(named(head, move || format!("chat-call-head-{id}")))
+        .when_some(inside, |this, inside| {
+            let body = div().w_full().flex().flex_col().border_t_1().border_color(theme.card_border).child(inside.lines).children(inside.foot);
+            this.child(named(body, move || format!("chat-call-body-{id}")))
+        });
+    named(card, move || format!("chat-call-{id}")).into_any_element()
 }
 
 
