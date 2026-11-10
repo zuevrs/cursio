@@ -1,5 +1,5 @@
-//! A thematic break of Markdown (`---`, `***`, `___`, `- - -` on a line of its own) is a block of its own, drawn as one hairline across the answer
-//! (`build215_thread_content_polish`, 4.3). The library draws a rule as a box of one point in a colour that Cursio keeps clear on purpose (every
+//! A thematic break of Markdown (`---`, `***`, `___`, `- - -` on a line of its own) is a block of its own, drawn as one hairline across the answer.
+//! The library draws a rule as a box of one point in a colour that Cursio keeps clear on purpose (every
 //! stroke of the library would come back with it), so a rule showed as a gap and nothing else. The drawing is in `window_tests/rule_block.rs`.
 
 use super::*;

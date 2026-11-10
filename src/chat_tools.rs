@@ -1070,7 +1070,7 @@ mod tests {
         assert_eq!(said("edit", "Edit src/chat.rs", ToolState::Done), ("Edited".into(), "src/chat.rs".into()));
         assert_eq!(said("edit", "Write NOTES.md", ToolState::Done), ("Wrote".into(), "NOTES.md".into()));
         assert_eq!(said("edit", "Write NOTES.md", ToolState::Running), ("Writing".into(), "NOTES.md".into()));
-        // Mended to the new words (`build215_thread_content_polish`, 2.2): a search is said as its pattern and where, with no quote of the command line.
+        // Mended to the new words: a search is said as its pattern and where, with no quote of the command line.
         assert_eq!(said("search", "grep \"fn main\" src", ToolState::Done), ("Searched".into(), "fn main in src".into()));
         assert_eq!(said("fetch", "Fetch https://example.com/docs", ToolState::Done), ("Fetched".into(), "https://example.com/docs".into()));
         assert_eq!(said("delete", "Delete old.rs", ToolState::Done), ("Deleted".into(), "old.rs".into()));

@@ -278,7 +278,7 @@ const MOST_LINK_ADDRESS: usize = 2048;
 /// The kinds of block that the window has words for; any other is left out, and a line says so (`left_out`).
 const BLOCK_KINDS: [&str; 5] = ["text", "image", "audio", "resource_link", "resource"];
 
-/// What the agent's answer gets from one of its blocks (`build215_thread_content_polish`, 5.3). Words and a kept picture are `block_text`; a block that is neither
+/// What the agent's answer gets from one of its blocks. Words and a kept picture are `block_text`; a block that is neither
 /// was a bracket with a name in it, the bare text of a file or nothing at all, and is now what a person can read and use: a link to a file or a page is a link, a
 /// sound says what it is and how big, a file that came with the answer is its text under its address (its name, kind and size when it is bytes), and a kind that
 /// the window has no words for says that it was left out.
@@ -1165,7 +1165,7 @@ impl Transcript {
 
     /// What the agent says next, set apart from what it said before where it is a picture or a block that stands alone (`stands_alone`), or follows one: the
     /// Thread draws a picture only where it stands in a paragraph of its own (`chat::picture_address`), and a picture that came after words was part of their line
-    /// and drew nothing (`build215_thread_content_polish`, 5.1); a fence has to begin a line, and a line about a sound is not part of a sentence (5.3). The blank
+    /// and drew nothing; a fence has to begin a line, and a line about a sound is not part of a sentence (5.3). The blank
     /// line goes in front of it and in front of the words that come after it, and only where there is something before them and no blank line already: a piece that
     /// begins a message is told as it was.
     fn separated(&mut self, piece: String, alone: bool) -> String {

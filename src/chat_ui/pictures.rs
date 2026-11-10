@@ -497,7 +497,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
 /// How many letters of the words of a picture on the web its line holds: it gives way at its end anyway, and this keeps what is laid out small.
 const REMOTE_WORDS_MOST: usize = 160;
 
-/// What the Thread shows of a picture that is on the web (`build215_thread_content_polish`, 5.2). Nothing is fetched, since an agent's words never make this
+/// What the Thread shows of a picture that is on the web. Nothing is fetched, since an agent's words never make this
 /// computer ask for anything, so the words of the picture stand where it would, with the place it is at in the quiet ink, in one line that gives way at its
 /// end; a press opens the address as every link does. It was an empty gap that said nothing of what had been there.
 fn remote_words(alt: &str, url: &str, theme: Theme, name: String) -> AnyElement {
@@ -862,7 +862,7 @@ mod tests {
             assert_eq!(picture_in(&paragraph_of(vec![image_of("The shot", url)])), Some(("The shot", url)), "{url}");
         }
         // The network is not the Thread's to draw from, but a picture that stands alone there is not an empty gap either: it is a block of its own, whose words and
-        // place are drawn (`Held::Remote`, `remote_words`; it was none, left to the library, which draws nothing for it: `build215_thread_content_polish`, 5.2).
+        // place are drawn (`Held::Remote`, `remote_words`; it was none, left to the library, which draws nothing for it).
         for url in ["https://example.com/a.png", "http://example.com/a.png", "HTTPS://example.com/a.png"] {
             assert_eq!(picture_in(&paragraph_of(vec![image_of("x", url)])), Some(("x", url)), "{url:?}");
         }

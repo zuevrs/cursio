@@ -588,7 +588,7 @@ fn counted(tool: &Tool, lines: &[Detail]) -> (usize, usize) {
 
 /// A command: its words as code, how it ended and how long it took. It is one line at rest, with none of what it printed under it, also when
 /// it did not go well (Cursor's way: nothing is red); a code that is not zero is the quiet word `exit 101` at the end of the line (`exit_words`,
-/// `build215`: the one word of `fix7_thread_look`'s failure that is given back, in the ink of the time and never red); it opens to what it
+/// the one word of a failure that is given back, in the ink of the time and never red); it opens to what it
 /// printed, the code that it ended with among it, in a box of at most 200 that is scrolled, and to all of it.
 fn command(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;

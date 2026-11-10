@@ -763,7 +763,7 @@ pub(super) fn blocks_held(text: &str, hold: bool) -> Vec<Block> {
     out
 }
 
-/// Whether a line is a thematic break of Markdown (`build215_thread_content_polish`, 4.3): three or more of the same one of `-`, `*` and `_`, with nothing
+/// Whether a line is a thematic break of Markdown: three or more of the same one of `-`, `*` and `_`, with nothing
 /// between them but spaces, and at most three spaces before the first. `* * *` and `- - -` are rules and not the items of a list.
 fn is_rule(line: &str) -> bool {
     let line = line.trim_end();
@@ -1243,7 +1243,7 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 code.hash(&mut hasher);
                 Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
             })
-            // One quiet sign under each table (`build215_thread_content_polish`, 4.2): the table as Markdown, as the library reads it back, and not the words of its cells.
+            // One quiet sign under each table: the table as Markdown, as the library reads it back, and not the words of its cells.
             .table_actions(move |table, _, _| {
                 let at = table.span.as_ref().map_or(0, |span| span.start);
                 let sign = Clipboard::new(SharedString::from(format!("copy-table-{ix}-{at}")))
@@ -1527,7 +1527,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     let text = plan.palette.text;
     let foot = more.is_some() || fewer.is_some();
     // The lines are one box that is as wide as the longest of them (`flex_none`) and at least as wide as the pane (`min_w_full`); `SideScroll` is the scroller
-    // that the wheel and the swipe move it in, with the soft edges over it where it goes on (`build215_thread_content_polish`, 4.1).
+    // that the wheel and the swipe move it in, with the soft edges over it where it goes on.
     let lines = code_fade::SideScroll::new(
         id,
         named(

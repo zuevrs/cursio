@@ -1,4 +1,4 @@
-//! A picture that an agent says after words (`build215_thread_content_polish`, 5.1). The Thread draws a picture only where it stands in a paragraph of its
+//! A picture that an agent says after words. The Thread draws a picture only where it stands in a paragraph of its
 //! own, and the picture was told as the link of a file straight after the words of its message, so it joined their line and drew nothing. It is now set
 //! apart by a blank line in front of it, and so are the words that come after it; a picture that begins a message is told as it always was. A stand-in
 //! agent, never a real one.

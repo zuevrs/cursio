@@ -1,4 +1,4 @@
-//! What the Thread keeps of a plan that a person approved or refused (`build215_thread_content_polish`, 3.1). The call of an approval (`switch_mode`: Claude
+//! What the Thread keeps of a plan that a person approved or refused. The call of an approval (`switch_mode`: Claude
 //! Code's `ExitPlanMode`, Codex's plan review) has no row of its own whichever way it went, and the ask that went with it keeps ONE line that says how it
 //! went, in the agent's words of the choice: before, an allowed plan left nothing in the Thread but a row `Approve Plan` inside the fold that closed after
 //! the turn, which opens to the plan as the lines it came in. A call that is no plan keeps what it had: an allowed permission has no line, a refused one

@@ -1,4 +1,4 @@
-//! The blocks of an agent's answer that are not words (`build215_thread_content_polish`, 5.3). An audio block was `[audio]`, a link to a file was `[name]` with its
+//! The blocks of an agent's answer that are not words. An audio block was `[audio]`, a link to a file was `[name]` with its
 //! address lost, the text of a file that came with the answer was poured into the words with nothing to say whose it was, the bytes of one were `[address]`, and a
 //! kind that the window does not know was dropped without a word. Each is now what a person can read and use. A stand-in agent, never a real one.
 

@@ -1,4 +1,4 @@
-//! A rule between two paragraphs of an answer is one hairline across it (`build215_thread_content_polish`, 4.3; the logic is in `tests/rule_block.rs`): a box of
+//! A rule between two paragraphs of an answer is one hairline across it (the logic is in `tests/rule_block.rs`): a box of
 //! one point, as wide as the answer, with the words above it and the words below it, and in no pane does it reach outside the row of its answer.
 
 use super::*;
