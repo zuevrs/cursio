@@ -285,14 +285,14 @@ pub fn web_hits(lines: &[String]) -> Vec<WebHit> {
             break;
         }
         let line = line.trim();
-        if let Some(json) = line.strip_prefix("Links:").filter(|json| json.len() <= LONGEST_LINKS) {
-            if let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(json.trim()) {
-                for item in items.iter().take(MOST_WEB_HITS) {
-                    let text = |key: &str| item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_string();
-                    add(&mut found, &text("title"), &text("url"));
-                }
-                continue;
+        if let Some(json) = line.strip_prefix("Links:").filter(|json| json.len() <= LONGEST_LINKS)
+            && let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(json.trim())
+        {
+            for item in items.iter().take(MOST_WEB_HITS) {
+                let text = |key: &str| item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_string();
+                add(&mut found, &text("title"), &text("url"));
             }
+            continue;
         }
         let item = line.trim_start_matches(['-', '*', '\u{2022}']).trim_start();
         let item = item.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(['.', ')']).map_or(item, str::trim_start);
@@ -359,15 +359,8 @@ pub fn page(title: &str, lines: &[String]) -> Option<Page> {
     Some(Page { url: url.to_string(), host: host.to_string(), path: path.to_string(), title: name, status })
 }
 
-/// How much text a card holds, in the units of a size: `812 B`, `12 KB`, `1.4 MB`.
-pub fn size_words(bytes: usize) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} B"),
-        1024..102_400 => format!("{:.1} KB", bytes as f64 / 1024.0).replace(".0 KB", " KB"),
-        102_400..1_048_576 => format!("{} KB", bytes / 1024),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
-    }
-}
+/// How much text a card holds, in the units of a size: `812 B`, `12 KB`, `1.4 MB` (`facts::size_words`: the engine words a size too).
+pub use crate::facts::size_words;
 
 /// The server and the tool of a call of a tool of a server, as agents word it: `mcp__github__search_issues` (Claude Code, omp),
 /// `Tool: github/search_issues` (Codex).

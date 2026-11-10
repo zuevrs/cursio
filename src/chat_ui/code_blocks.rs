@@ -862,10 +862,10 @@ fn words_blocks(text: &str) -> Vec<Block> {
                 }
                 if let Some(candidate) = ahead.peek().copied() {
                     let (spaces, rest) = indented(candidate);
-                    let goes_on = (item_of(candidate).is_some() || spaces >= 2)
+                    // A line in a little goes on the item; one that stands at the margin does only when it is an item, and a rule (`---`) is none.
+                    let goes_on = (spaces >= 2 || (item_of(candidate).is_some() && !is_rule(candidate)))
                         && fence_open(candidate).is_none()
                         && heading_of(candidate).is_none()
-                        && !(spaces < 2 && is_rule(candidate))
                         && !rest.is_empty();
                     if goes_on {
                         for _ in 0..blanks {

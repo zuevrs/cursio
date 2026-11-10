@@ -280,6 +280,17 @@ pub fn cut_middle(text: &str, most: usize) -> String {
     }
 }
 
+/// How much text a card holds, in the units of a size: `812 B`, `12 KB`, `1.4 MB`. Here and not with the rows of the Thread (`chat_tools`, which re-exports it)
+/// because the part of the program that reads what an agent says, and the headless build with it, words the size of a sound too.
+pub fn size_words(bytes: usize) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..102_400 => format!("{:.1} KB", bytes as f64 / 1024.0).replace(".0 KB", " KB"),
+        102_400..1_048_576 => format!("{} KB", bytes / 1024),
+        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+    }
+}
+
 /// The ports as a line names them: `:3000 :5173 :8080 +2`.
 pub fn ports_text(ports: &[u16]) -> String {
     let mut sorted = ports.to_vec();
