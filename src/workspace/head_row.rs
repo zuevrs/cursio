@@ -95,7 +95,8 @@ impl Workspace {
             .top
             .iter()
             .map(|(id, rect)| {
-                let clear = 1.0 - self.fades.of(*id, widgets::now()).surface;
+                let surface = self.fades.of(*id, widgets::now()).surface;
+                let clear = 1.0 - surface;
                 div()
                     .absolute()
                     .left(px(rect.x))
@@ -106,6 +107,9 @@ impl Workspace {
                     .border_l_1()
                     .border_r_1()
                     .border_color(self.card_edge(*id == focused).opacity(clear))
+                    // What the card casts (a point of lift on a paper scheme): under a see-through fill it makes the card a shade darker and gives it a halo down its sides, so the row has
+                    // the same, and the tone and the halo are one from the window's top.
+                    .shadow(super::pane_fade::lift(&theme, surface))
                     .into_any_element()
             })
             .collect()
