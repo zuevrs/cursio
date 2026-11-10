@@ -43,6 +43,7 @@ frame
 frame
 controls {{OUT}}\controls_pane_menu.txt
 render {{OUT}}\pane_menu.png 202020
+shotr 603 204 244 30 {{OUT}}\pane_menu_move_row.png
 ctlhover pane-menu-split-right
 wait 500
 render {{OUT}}\pane_menu_hover.png 202020
