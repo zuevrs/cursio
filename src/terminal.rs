@@ -237,6 +237,17 @@ fn focus_report(mode: TermMode, focused: bool) -> Option<&'static [u8]> {
     Some(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] })
 }
 
+/// What a screen holds, as one number: its visible characters taken in order, with no space or line end among them, so that where the words
+/// stand does not matter and only that there are others does. Zero for a screen with nothing on it.
+fn ink_of(screen: &str) -> u64 {
+    let mut seen = false;
+    let hash = screen.chars().filter(|ch| !ch.is_whitespace()).fold(0xcbf2_9ce4_8422_2325_u64, |hash, ch| {
+        seen = true;
+        (hash ^ u64::from(ch)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    if seen { hash.max(1) } else { 0 }
+}
+
 /// What goes on the clipboard when a program writes to it (OSC 52), if the setting lets it and the pane is the one the person is in: a
 /// program in a pane behind that one (a build left running, an agent at work) would replace what was copied whenever it liked.
 fn clipboard_write(setting: ClipboardOsc52, focused: bool, text: String) -> Option<ClipboardItem> {
@@ -426,6 +437,9 @@ pub struct Terminal {
     /// When the program that is in the foreground started, if it is not the
     /// shell.
     running_since: Option<Instant>,
+    /// The ink of the screen at the moment a program that is no shell came in front (`ink_of`): the shell's prompt and the line that was typed
+    /// to start it. A program has drawn when the screen holds other ink than that (`drew_since_program_began`).
+    screen_at_program: Option<u64>,
     /// When the program printed, to tell that it has stopped.
     activity: Activity,
     /// When this terminal began to be watched.
@@ -533,6 +547,7 @@ impl Terminal {
         this.status_since = info.status.is_some().then(Instant::now);
         this.status_heard = this.status_since;
         this.running_since = (!is_shell(&info.process)).then(Instant::now);
+        this.screen_at_program = this.running_since.map(|_| this.screen_ink());
         this.cwd = info.cwd.clone().map(PathBuf::from);
         session.request(&Request::Attach {
             pane: info.id,
@@ -680,6 +695,7 @@ impl Terminal {
             began_anew: false,
             title_tried: None,
             running_since: None,
+            screen_at_program: None,
             activity: Activity::default(),
             born: Instant::now(),
             cols,
@@ -1609,6 +1625,20 @@ impl Terminal {
         self.running_since.map(|since| since.elapsed())
     }
 
+    /// Whether the program in front, which is no shell, has drawn something: the screen holds ink that it did not when the program came in
+    /// front, which is the shell's prompt and the line that started it, and holds some (a screen the program has only cleared has not been
+    /// drawn yet). It is what says that an agent's own screen is up when the agent neither takes the alternate screen nor puts the cursor
+    /// away, and no length of time says it: an agent that takes four seconds to boot is a bare shell for four seconds.
+    pub fn drew_since_program_began(&self) -> bool {
+        let ink = self.screen_ink();
+        self.running_since.is_some() && ink != 0 && self.screen_at_program != Some(ink)
+    }
+
+    /// The ink of the screen as it is now (`ink_of`).
+    fn screen_ink(&self) -> u64 {
+        ink_of(&self.screen_text())
+    }
+
     /// How long the program has printed nothing.
     pub fn silent_for(&self) -> Duration {
         self.activity.silent_for(Instant::now(), self.born)
@@ -1626,6 +1656,7 @@ impl Terminal {
                 .map(str::to_string);
             if !is_shell(&process) && self.process.as_deref().is_none_or(is_shell) {
                 self.running_since = Some(Instant::now());
+                self.screen_at_program = Some(self.screen_ink());
             }
             // A title belongs to the program that set it; once the shell is
             // back in front, whatever it said is out of date. So is a
@@ -2910,6 +2941,11 @@ mod info_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_ran_tests.rs"]
 mod ran_tests;
+
+/// When a program that is no shell has drawn (`drew_since_program_began`): the sign that an agent's own screen is up with no alternate screen and no cursor put away.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_drew_tests.rs"]
+mod drew_tests;
 
 #[cfg(test)]
 mod tests {

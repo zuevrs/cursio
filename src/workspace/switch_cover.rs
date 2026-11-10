@@ -202,16 +202,15 @@ pub(super) fn switch_cover(switching: Option<&Switching>, own_form_drawn: bool, 
     Cover::Card { words: switching.words() }
 }
 
-/// How long a program that is no shell may be in front, with nothing to say that it has drawn, before whatever it shows is taken for its
-/// screen: an agent that draws among the lines of the shell and leaves the cursor where it was has no better sign than that.
-const SCREEN_WAIT: Duration = Duration::from_secs(2);
-
 /// Whether the agent's own screen is up: the program has taken the whole screen (`alt_screen`), or a program that is no shell is in front and
-/// has put the cursor away (`cursor_hidden`, as an agent that draws its own does) or has had `SCREEN_WAIT` (`ran`). A program that is only
-/// in front is not enough: the shell has typed its name, and nothing of it is drawn yet.
-pub(super) fn screen_is_up(alt_screen: bool, cursor_hidden: bool, process: Option<&str>, ran: Duration) -> bool {
+/// has put the cursor away (`cursor_hidden`, as an agent that draws its own does) or has drawn something (`drew`:
+/// `Terminal::drew_since_program_began`, for an agent that draws among the lines of the shell and leaves the cursor where it was). A program
+/// that is only in front is not enough, and neither is the time it has been there: the shell has typed its name, and a screen that is not
+/// drawn yet is a bare shell, which is what the card is there to keep from being seen (an agent that took 2.5 s to boot showed the shell for a
+/// moment, one that took 4.5 s for two seconds).
+pub(super) fn screen_is_up(alt_screen: bool, cursor_hidden: bool, process: Option<&str>, drew: bool) -> bool {
     let program = process.is_some_and(|name| !is_shell(name));
-    alt_screen || (program && (cursor_hidden || ran >= SCREEN_WAIT))
+    alt_screen || (program && (cursor_hidden || drew))
 }
 
 /// Whether a pane that is switched to `to` ended before that form was up: its program is gone (`exited`), or the agent's own screen was
@@ -347,8 +346,7 @@ impl Workspace {
             Form::Chat => thread_is_drawn(pane.chat.is_some(), terminal.chat().is_some_and(|log| log.preparing.is_some())),
             Form::Terminal => {
                 let mode = terminal.mode();
-                let ran = terminal.program_began().elapsed().unwrap_or_default();
-                screen_is_up(mode.contains(TermMode::ALT_SCREEN), !mode.contains(TermMode::SHOW_CURSOR), terminal.process.as_deref(), ran)
+                screen_is_up(mode.contains(TermMode::ALT_SCREEN), !mode.contains(TermMode::SHOW_CURSOR), terminal.process.as_deref(), terminal.drew_since_program_began())
             }
         };
         let ended = ended_before_up(held.to, terminal.exited.is_some(), terminal.ended().is_some());
@@ -765,20 +763,19 @@ mod tests {
     }
 
     #[test]
-    fn the_screen_is_up_when_the_program_took_it_or_has_put_the_cursor_away_or_has_had_its_time() {
-        let at_once = Duration::from_millis(80);
-        // The shell is in front, and has typed the name: nothing is drawn yet, whatever the cursor does.
-        assert!(!screen_is_up(false, false, None, at_once));
-        assert!(!screen_is_up(false, false, Some("zsh"), Duration::from_secs(9)));
-        assert!(!screen_is_up(false, true, Some("-zsh"), Duration::from_secs(9)));
-        // The program is in front, and that is all that is known: it is booting.
-        assert!(!screen_is_up(false, false, Some("omp"), at_once));
-        assert!(!screen_is_up(false, false, Some("omp"), SCREEN_WAIT - Duration::from_millis(1)));
-        // It took the whole screen, or put the cursor away to draw its own, or has had its time.
-        assert!(screen_is_up(true, false, Some("omp"), at_once));
-        assert!(screen_is_up(true, false, None, at_once));
-        assert!(screen_is_up(false, true, Some("omp"), at_once));
-        assert!(screen_is_up(false, false, Some("omp"), SCREEN_WAIT));
+    fn the_screen_is_up_when_the_program_took_it_or_has_put_the_cursor_away_or_has_drawn() {
+        // The shell is in front, and has typed the name: nothing is drawn yet, whatever the cursor does, and whatever the screen holds.
+        assert!(!screen_is_up(false, false, None, false));
+        assert!(!screen_is_up(false, false, Some("zsh"), true));
+        assert!(!screen_is_up(false, true, Some("-zsh"), true));
+        // The program is in front, and that is all that is known: it is booting, however long it has been (there is no time that makes a
+        // screen of a shell's prompt the agent's own: a bare shell was shown for two seconds of a boot of four and a half).
+        assert!(!screen_is_up(false, false, Some("omp"), false));
+        // It took the whole screen, or put the cursor away to draw its own, or has drawn something among the lines of the shell.
+        assert!(screen_is_up(true, false, Some("omp"), false));
+        assert!(screen_is_up(true, false, None, false));
+        assert!(screen_is_up(false, true, Some("omp"), false));
+        assert!(screen_is_up(false, false, Some("omp"), true));
     }
 
     #[test]

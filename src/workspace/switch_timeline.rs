@@ -178,9 +178,12 @@ impl Workspace {
                 (!log.items.is_empty(), log.ready, log.ready || crate::chat_states::takes_words_while_starting(log), log.previewing(), log.swaps > 0)
             });
             let mode = terminal.mode();
-            let ran = terminal.program_began().elapsed().unwrap_or_default();
-            let screen_up =
-                switch_cover::screen_is_up(mode.contains(TermMode::ALT_SCREEN), !mode.contains(TermMode::SHOW_CURSOR), terminal.process.as_deref(), ran);
+            let screen_up = switch_cover::screen_is_up(
+                mode.contains(TermMode::ALT_SCREEN),
+                !mode.contains(TermMode::SHOW_CURSOR),
+                terminal.process.as_deref(),
+                terminal.drew_since_program_began(),
+            );
             Seen { rows, ready, field, preview, swapped, screen_up }
         });
         let gone = seen.is_none();
