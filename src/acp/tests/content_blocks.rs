@@ -56,6 +56,17 @@ fn a_link_with_no_name_is_named_by_its_address_and_one_with_no_address_is_its_na
     assert_eq!(said, "[link]");
 }
 
+/// A path of Windows has `\` between its names, and an agent that runs there may tell its files so: the name that a person calls the file by is the last of them,
+/// whichever way the names are parted (a Unix has only the `/`, where a `\` is a letter of a name).
+#[cfg(windows)]
+#[test]
+fn a_link_with_no_name_to_a_path_of_windows_is_named_by_the_last_name_of_the_path() {
+    let said = said_by(vec![block("m1", json!({"type": "resource_link", "uri": r"C:\work\app\main.rs"}))]);
+    assert_eq!(said, "[main.rs](C:%5Cwork%5Capp%5Cmain.rs)");
+    let said = said_by(vec![block("m1", json!({"type": "resource_link", "uri": "file:///C:/work/app/guide.md"}))]);
+    assert_eq!(said, "[guide.md](file:///C:/work/app/guide.md)", "an address is cut at its `/` as it was");
+}
+
 #[test]
 fn what_would_break_the_link_is_written_so_that_it_does_not() {
     let link = json!({"type": "resource_link", "name": "a [one] *of* _two_\nlines", "uri": "file:///work/my docs/a (1).md"});

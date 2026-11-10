@@ -389,9 +389,10 @@ fn size_of(data: Option<&Value>) -> String {
     }
 }
 
-/// The last part of an address or a path, which is what a person calls the file by.
+/// The last part of an address or a path, which is what a person calls the file by: an address has `/` between its names, and so has a path of a Unix, while a
+/// path that an agent of Windows tells has `\` as well (`os_paths::name_of`).
 fn last_part(address: &str) -> Option<String> {
-    let part = marked_out(address.trim_end_matches('/').rsplit('/').next().unwrap_or_default());
+    let part = marked_out(crate::os_paths::name_of(address));
     (!part.is_empty()).then_some(part)
 }
 
