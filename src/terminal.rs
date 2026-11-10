@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 
 mod across;
 mod early;
+pub use early::PREVIEW_HOLD;
 
 /// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S` on a Mac, `Command::GotoSessions`, and the keys that the
 /// window binds for it on a PC, or none where a person took them away) or in the Sessions panel at the left of the window.
@@ -441,6 +442,9 @@ pub struct Terminal {
     /// The ink of the screen at the moment a program that is no shell came in front (`ink_of`): the shell's prompt and the line that was typed
     /// to start it. A program has drawn when the screen holds other ink than that (`drew_since_program_began`).
     screen_at_program: Option<u64>,
+    /// When the window began to read the last of the session this Thread goes back to from the agent's file, until it has the rows or has found
+    /// there are none (`expect_preview`, `show_preview`): the wait of the Thread is not drawn for the first moments of it (`preview_pending`).
+    preview_wait: Option<Instant>,
     /// When the program printed, to tell that it has stopped.
     activity: Activity,
     /// When this terminal began to be watched.
@@ -697,6 +701,7 @@ impl Terminal {
             title_tried: None,
             running_since: None,
             screen_at_program: None,
+            preview_wait: None,
             activity: Activity::default(),
             born: Instant::now(),
             cols,

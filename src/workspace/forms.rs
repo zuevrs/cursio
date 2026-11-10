@@ -469,6 +469,10 @@ impl Workspace {
         {
             let place = self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).and_then(|chat| chat.read(cx).reading_place(cx));
             crate::chat_ui::reading_place::keep(session, place);
+            // The last of what was said in it goes with the session too, for the Thread that comes back to take where the agent has no file to
+            // read (`thread_at_once`): it shows these rows until the agent's own replay.
+            let words = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().map(|log| super::thread_at_once::words_of(&log.items)));
+            super::thread_at_once::keep_words(session, words.unwrap_or_default());
         }
         let decided = Instant::now();
         // The note of a switch of agent is not in the agent's session, so the pane that takes this one's place is given it, and gives it on when

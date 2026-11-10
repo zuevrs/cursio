@@ -713,7 +713,7 @@ impl Workspace {
         let shows_chat = pane.shows_chat();
         let switch_to = self.form_to_switch_to(id, cx);
         // The same as the head says (`render_pane`): a pane that is switched has its control until the other form has drawn.
-        let has_form_switch = forms::shows_form_switch(switch_to) || pane.held().is_some();
+        let has_form_switch = forms::shows_form_switch(switch_to) || pane.held().is_some() || self.flight_of(id, cx).is_some();
         let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
             (
@@ -1135,7 +1135,9 @@ impl Workspace {
         let flight = self.flight_of(id, cx);
         let still_opening = flight.is_some_and(|flight| flight.says_still_opening());
         let no_way_back = flight.is_some_and(|flight| flight.dims_the_switch());
-        let has_form_switch = forms::shows_form_switch(switch_to) || pane.held().is_some();
+        // A Thread that was switched to is not held (it says who the agent is from its first frame), and while it is still on its way the control
+        // stays, dimmed where there is no way back, so that it does not come in a moment later.
+        let has_form_switch = forms::shows_form_switch(switch_to) || pane.held().is_some() || flight.is_some();
         let form_shown_is_chat = pane.form_shown_is_chat();
         let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);

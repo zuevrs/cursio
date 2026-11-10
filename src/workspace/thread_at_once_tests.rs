@@ -181,15 +181,17 @@ fn a_switch_from_the_agents_screen_to_a_thread_shows_the_thread_at_once_and_draw
         ws.tabs[0].focused
     });
     // The Thread is made one turn of the window's effects after the pane is: the press is over by then, and the next frame has it.
-    let (shown, cardless, card, live_whole) = with(cx, scene.1, &scene.2, |ws, _, cx| {
+    let (shown, cardless, card, live_whole, report) = with(cx, scene.1, &scene.2, |ws, _, cx| {
         let layer = ws.switch_layer(opening, cx);
         let held = ws.panes[&opening].switching.as_ref().expect("the pane is switched");
-        (ws.panes[&opening].shows_chat(), held.cardless, layer.card.is_some(), layer.live == super::switch_cover::Live::Whole)
+        (ws.panes[&opening].shows_chat(), held.cardless, layer.card.is_some(), layer.live == super::switch_cover::Live::Whole, ws.switching_report(opening, cx))
     });
     let _ = std::fs::remove_dir_all(&root);
     assert_ne!(opening, pane, "the press replaced the pane");
     assert!(shown, "the Thread is what the new pane shows");
     assert!(cardless && !card && live_whole, "nothing covers it: cardless {cardless}, a card {card}, whole {live_whole}");
+    let report = report.expect("a switched pane has a report");
+    assert!(report.contains("switching to chat") && report.ends_with(", no card"), "what a script reads says that no card is drawn: {report}");
 }
 
 #[gpui_kit::test]
@@ -251,6 +253,35 @@ fn a_switch_that_drew_no_card_stays_on_its_way_for_the_time_of_a_double_click(cx
 }
 
 #[gpui_kit::test]
+fn the_switch_of_the_head_stays_while_a_thread_that_drew_no_card_is_on_its_way_where_there_is_no_way_back(cx: &mut TestAppContext) {
+    let root = folder("at-once-icon");
+    let pane = 65;
+    let scene = screen_window(cx, pane, &root);
+    let opening = with(cx, scene.1, &scene.2, |ws, window, cx| {
+        ws.switch_form_with(pane, None, false, window, cx);
+        ws.tabs[0].focused
+    });
+    // The pane has let go of the name and the tile it wore (a Thread says whose it is from its first frame) and has no form to go back to.
+    let (on_its_way, dimmed) = with(cx, scene.1, &scene.2, |ws, _, cx| {
+        let held = ws.panes.get_mut(&opening).and_then(|pane| pane.switching.as_mut()).expect("the pane is switched");
+        held.wearing = false;
+        held.back = None;
+        held.since = Instant::now() - Duration::from_millis(300);
+        let flight = ws.flight_of(opening, cx);
+        (flight.is_some(), flight.is_some_and(|flight| flight.dims_the_switch()))
+    });
+    cx.run_until_parked();
+    let spots = super::popover_kit::spots(cx, scene.1, "pane-");
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(on_its_way && dimmed, "the switch is on its way and nothing can be gone back to: {on_its_way} {dimmed}");
+    assert!(
+        spots.contains_key(&format!("pane-term-{opening}")),
+        "the control that goes to the Terminal does not leave the head for the time the Thread is on its way: {:?}",
+        spots.keys().collect::<Vec<_>>()
+    );
+}
+
+#[gpui_kit::test]
 fn a_thread_that_goes_back_to_a_session_and_ends_before_its_first_word_is_one_that_stopped(cx: &mut TestAppContext) {
     let root = folder("at-once-resume-fails");
     let scene = empty_window(cx);
@@ -290,4 +321,137 @@ fn the_note_of_a_switch_that_a_new_thread_was_given_is_known_to_a_switch_that_co
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!((known.0, known.1), (true, true), "the Thread has taken the note into its own log");
     assert_eq!(known.2.as_deref(), Some(note), "and a switch that comes before the pointer is told finds it there");
+}
+
+#[gpui_kit::test]
+fn the_wait_of_a_thread_whose_last_rows_are_being_read_is_held_back_until_they_are_there_or_the_hold_is_over(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let root = folder("at-once-hold-wait");
+    let pane = 64;
+    let scene = screen_window(cx, pane, &root);
+    let opening = with(cx, scene.1, &scene.2, |ws, window, cx| {
+        ws.switch_form_with(pane, None, false, window, cx);
+        ws.tabs[0].focused
+    });
+    let pending = |cx: &mut TestAppContext| with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&opening].terminal.read(cx).preview_pending());
+    let at_once = pending(cx);
+    crate::widgets::advance_clock(crate::terminal::PREVIEW_HOLD - Duration::from_millis(1));
+    let just_before = pending(cx);
+    crate::widgets::advance_clock(Duration::from_millis(1));
+    let when_over = pending(cx);
+    // The rows come (or the file has none) inside the hold: nothing is held back after that.
+    with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&opening].terminal.update(cx, |terminal, _| terminal.expect_preview()));
+    let asked_again = pending(cx);
+    with(cx, scene.1, &scene.2, |ws, _, cx| ws.panes[&opening].terminal.update(cx, |terminal, cx| terminal.show_preview(Vec::new(), cx)));
+    let found_none = pending(cx);
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(at_once, "the rows of the session are being read, and the card of the wait is not drawn for it");
+    assert!(just_before, "it is held back for the whole of the hold");
+    assert!(!when_over, "and no longer: a read that is slow shows the wait as it always did");
+    assert!(asked_again && !found_none, "an answer, with rows or with none, ends the hold at once");
+}
+
+fn user(text: &str) -> chat::Item {
+    chat::Item::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+#[test]
+fn the_words_of_a_thread_are_what_the_person_asked_and_the_agent_said_and_nothing_else_the_last_eight_exchanges_of_them() {
+    let mut items = Vec::new();
+    for ix in 0..10 {
+        items.push(user(&format!("question {ix}")));
+        items.push(chat::Item::Thought(format!("thinking {ix}")));
+        items.push(chat::Item::Said(format!("answer {ix}")));
+        items.push(chat::Item::Footer { how: chat::How::Fine, words: "done".into(), secs: 1 });
+    }
+    items.push(user("   "));
+    items.push(chat::Item::User { text: "asked while it worked".into(), queued: true, files: Vec::new() });
+    let rows = super::thread_at_once::words_of(&items);
+    assert_eq!(rows.len(), 16, "eight exchanges of a question and an answer each, no thought, no footer, no empty message, none that waits for the turn");
+    assert_eq!((rows[0].user, rows[0].text.as_str()), (true, "question 2"), "the oldest of the last eight begins with the person's words");
+    assert_eq!((rows[15].user, rows[15].text.as_str()), (false, "answer 9"));
+    assert!(rows.iter().all(|row| row.at.is_none()), "no time is made up for them");
+    assert!(super::thread_at_once::words_of(&[chat::Item::Said("an answer with no question".into())]).is_empty(), "nothing is shown that begins with an answer");
+}
+
+#[test]
+fn the_words_that_a_thread_left_are_taken_once_and_the_last_few_are_kept() {
+    use super::thread_at_once::{keep_words, take_words};
+    let rows = |text: &str| vec![chat::PreviewRow { user: true, text: text.into(), at: None }];
+    keep_words("left-a", rows("first"));
+    keep_words("left-a", rows("second"));
+    assert_eq!(take_words("left-a").map(|rows| rows[0].text.clone()).as_deref(), Some("second"), "a Thread that comes back to the session takes the latest");
+    assert!(take_words("left-a").is_none(), "and it is gone once taken");
+    keep_words("left-b", rows("kept"));
+    keep_words("left-b", Vec::new());
+    assert!(take_words("left-b").is_none(), "a Thread that left nothing lets go of what an earlier trip kept");
+    for ix in 0..10 {
+        keep_words(&format!("left-many-{ix}"), rows("x"));
+    }
+    assert!(take_words("left-many-0").is_none() && take_words("left-many-1").is_none(), "only the last eight are kept");
+    assert!(take_words("left-many-2").is_some() && take_words("left-many-9").is_some());
+    for ix in 3..9 {
+        let _ = take_words(&format!("left-many-{ix}"));
+    }
+}
+
+#[gpui_kit::test]
+fn a_thread_of_an_agent_whose_files_are_not_read_shows_what_was_said_in_the_thread_that_left_and_one_whose_files_are_read_leaves_it_to_the_file(cx: &mut TestAppContext) {
+    use super::thread_at_once::keep_words;
+    let root = folder("at-once-left");
+    let scene = empty_window(cx);
+    let rows = vec![
+        chat::PreviewRow { user: true, text: "What changed?".into(), at: None },
+        chat::PreviewRow { user: false, text: "Two files.".into(), at: None },
+    ];
+    keep_words("oc-session-9", rows.clone());
+    keep_words("omp-session-9", rows);
+    let line = |name: &str, session: &str| format!("\"$CURSIO_BIN\" acp --name \"{name}\" --resume {session} -- /bin/sh\r");
+    let opencode = new_tab(cx, &scene, &root, &line("OpenCode", "oc-session-9"));
+    let omp = new_tab(cx, &scene, &root, &line("omp", "omp-session-9"));
+    let (said, from_file, left) = with(cx, scene.1, &scene.2, |ws, _, cx| {
+        let says = |pane: PaneId| {
+            let log = ws.panes[&pane].terminal.read(cx).chat().expect("the Thread is there");
+            (log.previewing(), log.items.len())
+        };
+        (says(opencode), says(omp), (super::thread_at_once::take_words("oc-session-9"), super::thread_at_once::take_words("omp-session-9")))
+    });
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(said, (true, 2), "the Thread of an agent whose files are not read has the rows that were left, as the rows of its preview");
+    assert_eq!(from_file.0, false, "an agent whose files are read has its file's rows, which are read while the shell starts, and not these");
+    assert_eq!(left, (None, None), "each Thread took what was kept for its session, so none is left for another");
+}
+
+#[gpui_kit::test]
+fn a_switch_from_a_thread_to_the_agents_screen_keeps_what_was_said_in_it_for_the_thread_that_comes_back(cx: &mut TestAppContext) {
+    let root = folder("at-once-keeps");
+    let pane = 65;
+    let session = session_of(PRODUCT);
+    let scene = window(cx, {
+        let (root, session) = (root.clone(), session.clone());
+        move |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            ws.config.agents.push(crate::config::AgentConfig { name: PRODUCT.name().to_string(), command: stand_in(PRODUCT) });
+            tab_of(&mut ws, &[pane], "work", window, cx);
+            ws.active = 0;
+            ws.panes[&pane].terminal.update(cx, |terminal, cx| {
+                terminal.started_as(&stand_in(PRODUCT));
+                terminal.cwd = Some(root.clone());
+                let told = [
+                    chat::Event::Reset,
+                    chat::Event::Hello { who: PRODUCT.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(session) },
+                    chat::Event::User { text: "How do I list the files?".into(), queued: false, files: Vec::new() },
+                    chat::Event::Said { text: "Use ls -la.".into(), fresh: true },
+                ];
+                terminal.hears(&told, cx);
+            });
+            ws
+        }
+    });
+    with(cx, scene.1, &scene.2, |ws, window, cx| ws.switch_form_with(pane, None, false, window, cx));
+    let kept = super::thread_at_once::take_words(&session);
+    let _ = std::fs::remove_dir_all(&root);
+    let kept = kept.expect("what was said in the Thread is kept with its session");
+    let said: Vec<(bool, &str)> = kept.iter().map(|row| (row.user, row.text.as_str())).collect();
+    assert_eq!(said, [(true, "How do I list the files?"), (false, "Use ls -la.")]);
 }
