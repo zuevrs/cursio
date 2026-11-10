@@ -1242,6 +1242,16 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 let mut hasher = DefaultHasher::new();
                 code.hash(&mut hasher);
                 Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
+            })
+            // One quiet sign under each table (`build215_thread_content_polish`, 4.2): the table as Markdown, as the library reads it back, and not the words of its cells.
+            .table_actions(move |table, _, _| {
+                let at = table.span.as_ref().map_or(0, |span| span.start);
+                let sign = Clipboard::new(SharedString::from(format!("copy-table-{ix}-{at}")))
+                    .with_size(Size::Small)
+                    .value(SharedString::from(table.markdown.clone()))
+                    .tooltip("Copy the table");
+                let holder = named(div().flex_none().child(sign), move || format!("chat-table-copy-{ix}-{at}"));
+                div().w_full().flex().justify_end().child(holder)
             });
         reveal::given_to(view, id, motion.as_ref())
     };
