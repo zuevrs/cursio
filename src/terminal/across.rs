@@ -53,6 +53,9 @@ pub(super) struct Across {
     /// What the person had picked in the Thread that this pane took the place of (or that the Thread of this pane took the place of a screen with): the agent
     /// they were picked in, and the options as they stood (`carries_picks`, `build176_switch_keeps_the_picks`).
     picks: Option<(String, Vec<Setting>)>,
+    /// What the head and the tab of the pane that this one took the place of said when the form of the session was switched (`wears`, build225 item 3):
+    /// the session goes on wearing it, whichever form it is in, until a title comes that is a name (`worn_name`).
+    worn: Option<String>,
 }
 
 impl Across {
@@ -78,6 +81,35 @@ fn user_text(item: &Item) -> Option<&str> {
 }
 
 impl Terminal {
+    // ---- build225 item 3: one name through both forms -----------------------------------------------------------------------------
+
+    /// The pane took the place of the other form of the same session (the Thread of an agent's screen, or the screen of a Thread), which its head and
+    /// its tab called `name`: the session wears that name in this form too. What the program says of itself in a form is mostly what every session says
+    /// (`π > zuevrs`, `✳ Claude Code`, the agent's own name for a Thread), so a name that changed at each press was only the shape of the form.
+    pub fn wears(&mut self, name: String) {
+        self.across.worn = Some(name.trim().to_string()).filter(|name| !name.is_empty());
+    }
+
+    /// The name that the pane wears through a switch of its form, if it still does: while it holds an agent (a program that is no shell, or a
+    /// conversation) and the title that the program or the agent says now is none, or is only what an agent says of every session
+    /// (`tabs::is_default_title`). A title that is a name takes the place of it, and a shell that is in front again is its own program's word.
+    pub(super) fn worn_name(&self, title: Option<&str>, folder: Option<&str>, agent_here: bool) -> Option<&str> {
+        let worn = self.across.worn.as_deref()?;
+        (agent_here && title.is_none_or(|title| crate::tabs::is_default_title(title, folder))).then_some(worn)
+    }
+
+    /// A title that is a name has been taken (`title`): it is the name that the pane wears from then on, so a title that goes away, or goes back to what every
+    /// session says, leaves the name that the person last saw. Not where the program's titles are not looked at (`tab_title = generated`).
+    pub(super) fn settle_worn(&mut self) {
+        if self.across.worn.is_none() || !matches!(self.tab_title, crate::config::TabTitle::Shell) {
+            return;
+        }
+        let folder = self.folder();
+        if let Some(title) = self.title.as_deref().filter(|title| !crate::tabs::is_default_title(title, folder.as_deref())) {
+            self.across.worn = Some(title.to_string());
+        }
+    }
+
     // ---- t1: one title ------------------------------------------------------------------------------------------------------------
 
     /// The Thread is in a new pane after a switch, and carries the title it had (none when it had none). Everything that the new agent names the

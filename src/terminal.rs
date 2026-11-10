@@ -764,6 +764,7 @@ impl Terminal {
                     let title = title.filter(|title| !crate::tabs::is_program_path(title));
                     if self.takes_title(title.as_deref()) {
                         self.title = title;
+                        self.settle_worn();
                         cx.emit(TerminalEvent::Title);
                     }
                 }
@@ -1047,6 +1048,7 @@ impl Terminal {
         let title = crate::tabs::clean_title(&kept);
         if self.takes_title(title.as_deref()) {
             self.title = title;
+            self.settle_worn();
             cx.emit(TerminalEvent::Title);
         }
     }
@@ -2737,7 +2739,8 @@ impl Terminal {
         crate::snapshot::text_marked(&self.term.lock(), 0)
     }
 
-    /// What to call this terminal: what the program says its title is, else the agent that talks over ACP in
+    /// What to call this terminal: the name that it wears through a switch of its form (`wears`) while no title that is a name has come, else what the
+    /// program says its title is, else the agent that talks over ACP in
     /// it, else the program when it is not just a shell, else the folder it is in. With `tab_title = "generated"` the program's own title is
     /// not looked at, and the rest is the same: the running program and its folder. On Windows the console says the path of a program for its
     /// title until the program says one, which is no word that the program said: a pane that has only that is called by the name that people know
@@ -2754,12 +2757,15 @@ impl Terminal {
             crate::config::TabTitle::Shell => self.title.as_deref(),
             crate::config::TabTitle::Generated => None,
         };
+        // A pane that took the place of the other form of its session goes on wearing the name that form had, until a title comes that is a name.
+        let worn = self.worn_name(program_title, folder.as_deref(), chat_who.is_some() || process.is_some());
+        let program_title = program_title.filter(|_| worn.is_none());
         #[cfg(windows)]
         let (program_title, profile) = crate::os_shell::profile::split_title(program_title);
         #[cfg(windows)]
-        let words = [program_title, chat_who, process, profile.as_deref(), folder.as_deref()];
+        let words = [worn, program_title, chat_who, process, profile.as_deref(), folder.as_deref()];
         #[cfg(not(windows))]
-        let words = [program_title, chat_who, process, folder.as_deref()];
+        let words = [worn, program_title, chat_who, process, folder.as_deref()];
         crate::tabs::first_non_empty(words, "shell")
     }
 
@@ -2931,6 +2937,11 @@ mod chat_notify_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_title_tests.rs"]
 mod title_tests;
+
+// The name that a pane wears through a switch of its form (build225 item 3).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_worn_name_tests.rs"]
+mod worn_name_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_found_tests.rs"]

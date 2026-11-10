@@ -407,6 +407,33 @@ pub fn clean_title(title: &str) -> Option<String> {
     tidy(title, MAX_TITLE)
 }
 
+/// Whether a title is only what an agent says of every session it runs, and so no name for this one: its mark or a spinner in front, its own name, the
+/// folder it is in, and the dashes and bars that join them. Confirmed against the screens that `vendors/real_screens` recorded: omp's `π > zuevrs` (and
+/// `π >` before it knows the folder, `π ⠋ zuevrs` at work), Claude Code's `✳ Claude Code` (`◐ Claude Code` at work), Codex's folder (`⠸ zuevrs` at work),
+/// OpenCode's `OpenCode`; what is a name is `✳ PONG reply test`, `Reply with PONG | zuevrs` and `OC | PONG reply test`. A pane that wore a name through a
+/// switch of its form keeps it until a title comes that is not of this shape (`Terminal::heading`, build225 item 3).
+pub fn is_default_title(title: &str, folder: Option<&str>) -> bool {
+    let Some(title) = clean_title(title) else {
+        return true;
+    };
+    let words: Vec<&str> = title.split(' ').filter(|word| !is_ornament(word)).collect();
+    if words.is_empty() {
+        return true;
+    }
+    let said = words.join(" ").to_lowercase();
+    let is = |name: &str| said == name.trim().to_lowercase();
+    folder.is_some_and(is)
+        || crate::vendors::all().iter().map(|vendor| vendor.spec()).any(|card| {
+            [card.key, card.display_name, card.chip_label, card.tui_binary].into_iter().chain(card.binaries.iter().copied()).chain(card.aliases.iter().copied()).any(is)
+        })
+}
+
+/// A word of a title that is no word of a name: a bar, a dash or an arrow, a spinner or a sign (nothing in it that a person reads), and a mark of one
+/// character (omp's `π`, Claude Code's `✳`); a letter or a digit of its own is a word.
+fn is_ornament(word: &str) -> bool {
+    !word.chars().any(char::is_alphanumeric) || (word.chars().count() == 1 && !word.is_ascii())
+}
+
 /// Whether a title is nothing but the path of a program on Windows (`C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe`): the console of a pane says that
 /// as its title from the moment its program starts until the program says one of its own, so it is what the shell is and no name for the pane (a tab called
 /// by it was cut at `C:\windows\System32\Win`). A drive or a share first, then the folders, then a file that ends in `.exe` and nothing after it; a title that
@@ -796,6 +823,9 @@ impl Render for TabGhost {
 mod hostile_tests;
 #[cfg(test)]
 mod strip_loop_tests;
+// What is a name and what every session of an agent says in its title (build225 item 3).
+#[cfg(test)]
+mod default_title_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
