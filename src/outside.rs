@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 /// The app that holds the terminal an agent runs in, as a person would call it: `iTerm`, `Cursor`, `VS Code`,
 /// `Terminal`, `ssh`. It is told by the environment the terminal gives what it starts (`TERM_PROGRAM`, the bundle
 /// identifier a macOS app passes on, whether `sshd` made the session); each is plain data and none is a secret.
-#[cfg(any(not(windows), test))]
 pub fn host_name(term_program: Option<&str>, bundle: Option<&str>, in_ssh: bool, cursor_terminal: bool) -> String {
     // A session that came in over ssh is that, whatever the environment it was started from says.
     if in_ssh {
@@ -50,7 +49,6 @@ pub fn host_name(term_program: Option<&str>, bundle: Option<&str>, in_ssh: bool,
 }
 
 /// The app that holds the terminal this program runs in.
-#[cfg(any(not(windows), test))]
 #[cfg(unix)]
 pub fn host_here() -> String {
     let var = |name: &str| std::env::var(name).ok();
@@ -62,11 +60,30 @@ pub fn host_here() -> String {
     )
 }
 
+/// The same on Windows: what the terminal says of itself by `TERM_PROGRAM` (the terminal of VS Code and of Cursor does), and Windows Terminal, which says nothing but a
+/// `WT_SESSION` for each terminal that it holds (`windows_host`). No app has a bundle there.
+#[cfg(windows)]
+pub fn host_here() -> String {
+    let var = |name: &str| std::env::var(name).ok();
+    let named = host_name(
+        var("TERM_PROGRAM").as_deref(),
+        None,
+        std::env::var_os("SSH_CONNECTION").is_some() || std::env::var_os("SSH_TTY").is_some(),
+        std::env::var_os("CURSOR_TRACE_ID").is_some(),
+    );
+    windows_host(named, std::env::var_os("WT_SESSION").is_some())
+}
+
+/// What a terminal that named no app is on Windows: Windows Terminal, where it gave the session its own number (`WT_SESSION`), else what `host_name` said.
+#[cfg(any(windows, test))]
+fn windows_host(named: String, in_windows_terminal: bool) -> String {
+    if named == "Terminal" && in_windows_terminal { "Windows Terminal".to_string() } else { named }
+}
+
 // ---- which agent ------------------------------------------------------------------
 
 /// What makes one agent one row: the session it says it is in, when its report has one (`hook` is which agent's
 /// hook told it, so that two kinds never share a row); else where it runs, the terminal and the process.
-#[cfg(any(not(windows), test))]
 pub fn key_of(hook: &str, session: Option<&str>, tty: &str, pid: u32) -> String {
     match session.filter(|session| !session.is_empty()) {
         Some(session) => format!("{hook}:{session}"),
@@ -75,7 +92,6 @@ pub fn key_of(hook: &str, session: Option<&str>, tty: &str, pid: u32) -> String 
 }
 
 /// What the system says of a process.
-#[cfg(any(not(windows), test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proc {
     pub ppid: u32,
@@ -85,7 +101,6 @@ pub struct Proc {
     pub comm: String,
 }
 
-#[cfg(any(not(windows), test))]
 fn base_of(path: &str) -> &str {
     crate::os_paths::last_part(path.trim())
 }
@@ -160,6 +175,22 @@ pub fn proc_of(pid: u32) -> Option<Proc> {
     proc_in_process(pid).or_else(|| proc_by_ps(pid))
 }
 
+/// The processes that `find_agent` looks up on the way from a hook up to its agent. A Unix is asked for each one when it is looked at (`proc_of`).
+#[cfg(unix)]
+pub fn processes() -> impl Fn(u32) -> Option<Proc> {
+    proc_of
+}
+
+/// The same on Windows, which has no call for one process by its number that says its parent and its name: the list of every process is taken once, as it is at that moment, and
+/// each is looked up in it (a number is given to another process when one ends, so no later look could be trusted to be of the same). No process has a terminal of its own to
+/// tell it by, so each is `??`, and an agent with no session is told by its process.
+#[cfg(windows)]
+pub fn processes() -> impl Fn(u32) -> Option<Proc> {
+    let table: std::collections::HashMap<u32, Proc> =
+        crate::procinfo::program_list().into_iter().map(|(pid, ppid, comm)| (pid, Proc { ppid, tty: "??".to_string(), comm })).collect();
+    move |pid| table.get(&pid).cloned()
+}
+
 /// A program that only starts another: the shell a hook is run by, and the like. The agent is not one of these. Cursio is one under
 /// every name it is run by (`remote_update::is_cursio_program`): `cursio`, and on a Computer that it updated the file of a build.
 ///
@@ -167,7 +198,6 @@ pub fn proc_of(pid: u32) -> Option<Proc> {
 /// Mac the system names a process that was run through the link `current` by the file the link points at (measured on Darwin 25.5: the
 /// name is `cursio-<build>`, cut to 15 characters), which the name rule knows; the path is not asked again, and a program that is only
 /// called `current` is no launcher (b129).
-#[cfg(any(not(windows), test))]
 fn is_launcher(comm: &str) -> bool {
     let name = base_of(comm).trim_start_matches('-');
     crate::procinfo::is_shell(name)
@@ -176,13 +206,11 @@ fn is_launcher(comm: &str) -> bool {
 }
 
 /// How far up the processes the agent is looked for.
-#[cfg(any(not(windows), test))]
 const HOPS: usize = 12;
 
 /// The agent a hook is run for, found by walking up from the hook's parent: the first process that is not a shell or
 /// a launcher (the hook is run as `sh -c command`, and the agent is what runs that). Says its process and its
 /// terminal. When the walk ends without finding one, it is the highest process that was seen.
-#[cfg(any(not(windows), test))]
 pub fn find_agent(start: u32, look: impl Fn(u32) -> Option<Proc>) -> Option<(u32, String)> {
     let mut at = start;
     let mut seen: Option<(u32, String)> = None;

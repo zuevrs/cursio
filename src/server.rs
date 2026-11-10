@@ -7038,7 +7038,6 @@ pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
 /// What a hook of an agent that is in no pane says to the server, in no more than `within` altogether: one write
 /// of the greeting and the word, and then what is heard until it is answered. A server that does not know the word
 /// closes the connection, and that is an error here like any other, which the hook does not mind.
-#[cfg(any(not(windows), test))]
 pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration) -> std::io::Result<()> {
     let started = Instant::now();
     let left = || within.saturating_sub(started.elapsed()).max(Duration::from_millis(1));

@@ -684,8 +684,6 @@ pub(crate) fn status_request(pane: u32, told: Told) -> Request {
 
 /// The longest a hook waits for the server when it is not in a pane: it is an agent that is being held up, and the
 /// word is of use to nobody a moment late.
-#[cfg(any(not(windows), test))]
-#[cfg(unix)]
 pub const OUTSIDE_WITHIN: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// The socket of a server that is listening for this user, when there is one: a file that is a socket, which one
@@ -696,14 +694,15 @@ fn outside_socket() -> Option<PathBuf> {
 
 fn socket_at(socket: PathBuf) -> Option<PathBuf> {
     use crate::os_fs::FileTypeExt as _;
-    std::fs::metadata(&socket).ok().filter(|meta| meta.file_type().is_socket()).map(|_| socket)
+    let meta = std::fs::metadata(&socket).ok()?;
+    // On Windows the socket is a plain file that names the port and holds the key (`os_socket`), which a server that is gone may have left: asking it is refused at once.
+    (if cfg!(windows) { meta.is_file() } else { meta.file_type().is_socket() }).then_some(socket)
 }
 
 /// What an agent that runs outside Cursio says is put to the server as it is: the agent is found among the
 /// processes above the hook (the hook is run by a shell it started), and its session, or failing that its terminal
 /// and process, tells which agent it is. Never anything for a helper of the agent, and never a fault: the agent is not
-/// to be held up by a server that is slow or old.
-#[cfg(unix)]
+/// to be held up by a server that is slow or old. On Windows the processes are those of the list that the system gives (`outside::processes`).
 fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: Verdict) -> std::io::Result<()> {
     let told = match with_session(verdict, report) {
         Verdict::Say(told) if told.subagent.is_none() => told,
@@ -711,7 +710,7 @@ fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: 
         Verdict::Clear => Told::default(),
     };
     let parent = crate::os_process::parent_id();
-    let (pid, tty) = crate::outside::find_agent(parent, crate::outside::proc_of).unwrap_or((parent, "??".to_string()));
+    let (pid, tty) = crate::outside::find_agent(parent, crate::outside::processes()).unwrap_or((parent, "??".to_string()));
     let session = told.session.clone().or_else(|| session_of(report));
     let cwd = first_text(report, &["cwd"])
         .map(str::to_string)
@@ -729,13 +728,6 @@ fn tell_outside(agent: &str, socket: &std::path::Path, report: &Value, verdict: 
         pid: Some(pid),
     };
     server::tell_within(socket, &request, OUTSIDE_WITHIN)
-}
-
-/// Where an agent runs outside a pane, the hook finds it among the processes above it (`outside::find_agent`, which reads what `ps` prints), and
-/// a Windows has no such table to read yet: the agent is not told to the server there, and the hook says so in words and goes on.
-#[cfg(windows)]
-fn tell_outside(_agent: &str, _socket: &std::path::Path, _report: &Value, _verdict: Verdict) -> std::io::Result<()> {
-    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "an agent outside a Cursio pane is not told to the server on Windows yet"))
 }
 
 /// What a program that runs in a pane says about itself when it is the one
@@ -976,12 +968,26 @@ pub fn run_for(agent: &str) -> String {
     )
 }
 
-/// What an agent is set to run on Windows: one PowerShell line (`os_shell::hook_line`), which `cmd`, PowerShell and a Git Bash all read the same.
-/// It does nothing, and succeeds, where `CURSIO_BIN` is not set, as the line of a Unix does; the line that tells an agent outside a pane to a
-/// server there is not written (the hook has no way to find that agent yet, see `tell_outside`).
+/// Where this build is and where its server listens on Windows, to be written in the line of a hook (`outside_paths` of a Unix): the program, which a test is never
+/// given as the one it runs as (it would be run as a hook, with the names of tests for its arguments), and the file that is the socket. The line takes only the places that
+/// the three shells read alike (`os_shell::hook_line_outside`), so a place with a letter of its own in it is no part of the settings.
+#[cfg(windows)]
+fn outside_paths() -> Option<(String, String)> {
+    #[cfg(test)]
+    let bin = Some(r"C:\nonexistent\cursio.exe".to_string());
+    #[cfg(not(test))]
+    let bin = std::env::current_exe().ok().map(|path| crate::os_fs::plain(&path).to_string_lossy().into_owned());
+    Some((bin?, config::socket_path().to_string_lossy().into_owned()))
+}
+
+/// What an agent is set to run on Windows: one PowerShell line, which `cmd`, PowerShell and a Git Bash all read the same. In a pane it runs `CURSIO_BIN`, as the
+/// line of a Unix does; outside one, where a server is listening (its socket's file is there, and this program is), this very program does, for an agent that was
+/// started in a terminal of the person's own (`os_shell::hook_line_outside`); with neither it does nothing, and succeeds (`os_shell::hook_line`).
 #[cfg(windows)]
 pub fn run_for(agent: &str) -> String {
-    crate::os_shell::hook_line(agent)
+    outside_paths()
+        .and_then(|(bin, socket)| crate::os_shell::hook_line_outside(agent, &bin, &socket))
+        .unwrap_or_else(|| crate::os_shell::hook_line(agent))
 }
 
 pub(crate) fn pretty_json(value: &Value) -> String {
@@ -1251,8 +1257,9 @@ mod windows_paths_tests;
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::time::Duration;
     #[cfg(unix)]
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     #[cfg(unix)]
     #[test]
@@ -1280,14 +1287,77 @@ mod tests {
         assert!(status.success(), "no server and no program: nothing is done, and well");
     }
 
-    /// A server that is only listening: it keeps what it is told, and says it is done with it.
-    #[cfg(unix)]
+    /// What an agent is set to run on Windows (`run_for`), as the one line that `cmd`, PowerShell and a Git Bash read alike: the pane's way first and whole, and outside a pane the
+    /// program that tells a server, where its file is (build228 t2).
+    #[cfg(windows)]
+    #[test]
+    fn the_command_on_windows_reaches_a_server_from_outside_a_pane_and_does_nothing_where_there_is_none() {
+        let command = run_for("claude");
+        assert!(command.starts_with("powershell.exe -NoProfile -NonInteractive -Command \"if ("), "{command}");
+        assert!(command.contains(" hook claude } elseif ((Test-Path -LiteralPath '"), "outside a pane it asks for the socket's file first: {command}");
+        assert!(command.contains(r"server.json') -and (Test-Path -LiteralPath 'C:\nonexistent\cursio.exe')) { & 'C:\nonexistent\cursio.exe' hook claude }"), "{command}");
+        // What recognises Cursio's hooks still does, for every agent that runs `cursio hook`.
+        for agent in ["claude", "codex", "gemini", "cursor", "grok"] {
+            assert!(crate::install::ours(&run_for(agent), agent), "{agent}: {command}");
+        }
+        // Gemini CLI is still given the object it wants, from whoever runs the command, and no other agent is.
+        assert!(run_for("gemini").ends_with(" else { Write-Output '{}' }\""));
+        assert!(!run_for("claude").contains("Write-Output"));
+        assert!(!command.contains(['$', '%', '`']), "no letter that a shell would read by its own rules: {command}");
+    }
+
+    /// The line is run by the shells that an agent runs it with, `cmd` and PowerShell (`-Command` is what the line itself starts): in a pane it runs the program that `CURSIO_BIN` names, with
+    /// `hook AGENT` and the report on its standard input; with no pane and no server nothing runs, and it succeeds, and Gemini CLI is given its object (build228 t2, t4).
+    #[cfg(windows)]
+    #[test]
+    fn the_hook_line_on_windows_runs_the_program_of_a_pane_with_the_report_and_does_nothing_where_there_is_none() {
+        use std::io::Write as _;
+        use std::os::windows::process::CommandExt as _;
+        use std::process::{Command, Stdio};
+        let scratch = crate::testkit::scratch::Scratch::new("hook-line-shells");
+        let dir = scratch.create();
+        // A program that keeps what it was run with and what it was told, as the one that a pane runs would be told by an agent.
+        let recorder = dir.join("record.cmd");
+        std::fs::write(&recorder, "@echo off\r\n>\"%~dp0words.txt\" echo %*\r\nfindstr \"^\" >\"%~dp0told.txt\"\r\n").unwrap();
+        let report = r#"{"hook_event_name":"Stop","session_id":"s"}"#;
+        // The line as an agent hands it to a shell: `cmd /c LINE` takes the line as it is written (and `/s` takes the quotes round all of it off), and PowerShell's `-Command`
+        // takes it as one argument.
+        let shell = |name: &str, line: &str| {
+            let mut command = Command::new(name);
+            if name == "cmd.exe" {
+                command.raw_arg(format!("/d /s /c \"{line}\""));
+            } else {
+                command.args(["-NoProfile", "-NonInteractive", "-Command"]).arg(line);
+            }
+            command
+        };
+        for name in ["cmd.exe", "powershell.exe"] {
+            for kept in ["words.txt", "told.txt"] {
+                let _ = std::fs::remove_file(dir.join(kept));
+            }
+            let mut child = shell(name, &run_for("claude")).env("CURSIO_BIN", &recorder).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(report.as_bytes()).unwrap();
+            assert!(child.wait().unwrap().success(), "{name} ran the line of a pane's agent");
+            let kept = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_default().trim().to_string();
+            assert_eq!(kept("words.txt"), "hook claude", "{name}: the program is run with the words of the hook");
+            assert_eq!(kept("told.txt"), report, "{name}: the report reaches it on its standard input");
+            // Outside a pane, with no server and no program there, nothing is run and the agent is not held up; Gemini CLI is told `{}`.
+            for (agent, said) in [("claude", ""), ("gemini", "{}")] {
+                let output = shell(name, &run_for(agent)).env_remove("CURSIO_BIN").stdin(Stdio::null()).output().unwrap();
+                assert!(output.status.success(), "{name} {agent}: nothing is done, and well");
+                assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), said, "{name} {agent}");
+            }
+        }
+    }
+
+    /// A server that is only listening: it keeps what it is told, and says it is done with it. Its socket is `os_socket`'s: a Unix socket, and on Windows the file that
+    /// names a port and holds the key.
     fn listening(name: &str) -> Option<(PathBuf, std::sync::mpsc::Receiver<Request>)> {
         use std::io::Write as _;
         // `cursio-hook-NAME-PID-N` under the temporary folder, or a short folder in `/tmp` where the socket would not bind under it.
         let dir = crate::testkit::scratch::socket_folder(&format!("hook-{name}"), "cursio.sock");
         let path = dir.join("cursio.sock");
-        let listener = match std::os::unix::net::UnixListener::bind(&path) {
+        let listener = match crate::os_socket::Listener::bind(&path) {
             Ok(listener) => listener,
             Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
                 println!("SKIPPED: this place does not let a program listen on a socket ({error})");
@@ -1314,16 +1384,13 @@ mod tests {
     }
 
     /// How many calls of the hook are made to a server that is listening.
-    #[cfg(unix)]
     const CALLS: usize = 5;
 
     /// The most times that a call is tried again when it runs out of time, before the test says that none of them got through.
-    #[cfg(unix)]
     const MOST_TRIES: usize = 40;
 
     /// What a call says when the hook gave up on the server: `TimedOut`, or `WouldBlock`, which is what a read or a write that ran out of its time
     /// says on a Unix.
-    #[cfg(unix)]
     fn gave_up(error: &std::io::Error) -> bool {
         matches!(error.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)
     }
@@ -1333,7 +1400,6 @@ mod tests {
     /// thread no time for that long makes it do, so the call is made again; any other fault is a fault, and `MOST_TRIES` of them in a row is a hook
     /// that cannot tell a server that listens. The word of a call that gave up was written before the hook waited, so the server hears it too: the
     /// caller counts the words by the calls.
-    #[cfg(unix)]
     fn told_until_it_got_through(path: &std::path::Path, report: &Value, verdict: impl Fn() -> Verdict) -> usize {
         for tried in 1..=MOST_TRIES {
             match tell_outside("claude", path, report, verdict()) {
@@ -1345,7 +1411,6 @@ mod tests {
         panic!("none of {MOST_TRIES} calls to a server that was listening got through within its deadline")
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_agent_outside_a_pane_is_told_to_a_server_that_is_listening_with_who_and_where_it_is() {
         let Some((path, heard)) = listening("told") else { return };

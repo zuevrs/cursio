@@ -343,6 +343,37 @@ pub fn hook_line(agent: &str) -> String {
     let otherwise = if agent == "gemini" { " else { Write-Output '{}' }" } else { "" };
     format!(r#"powershell.exe -NoProfile -NonInteractive -Command "if ({bin}) {{ & ({bin}) hook {agent} }}{otherwise}""#)
 }
+
+/// `hook_line` for an agent that may also run outside a pane (`build228` t2): where `CURSIO_BIN` is not set and a server is listening (its socket's file is
+/// there, and so is this program), the program `bin` is run with the same words, which tells the server of an agent started in a terminal of the person's own
+/// (Windows Terminal, the terminal of an editor). The two paths are written in the line as they are, so each has to be one that the three shells read alike (`plain_place`);
+/// with another the line is none, and the caller writes `hook_line`, which only a pane's agent has anything to say to.
+#[cfg(any(windows, test))]
+pub fn hook_line_outside(agent: &str, bin: &str, socket: &str) -> Option<String> {
+    if !plain_place(bin) || !plain_place(socket) {
+        return None;
+    }
+    let pane = HOOK_BIN;
+    let otherwise = if agent == "gemini" { " else { Write-Output '{}' }" } else { "" };
+    Some(format!(
+        r#"powershell.exe -NoProfile -NonInteractive -Command "if ({pane}) {{ & ({pane}) hook {agent} }} elseif ((Test-Path -LiteralPath '{socket}') -and (Test-Path -LiteralPath '{bin}')) {{ & '{bin}' hook {agent} }}{otherwise}""#
+    ))
+}
+
+/// Whether a place can be written in the line of a hook as it is: a drive and `\` between the names, spaces and accents as they come, and none of the letters that a
+/// shell reads by its own rules. In `cmd` they are `%` and `^` and `&` and the brackets of a group; in PowerShell the quote that the place is in, and the backtick, `$`,
+/// the brackets of a wildcard and the call operator's friends; in a Git Bash a `\\` (which a double quote reads as one `\`), the quote, `$`, the backtick and `!`. A place that has
+/// a letter of these in it is not written, and no part of it is quoted for each shell: the line goes without it (`hook_line_outside`).
+#[cfg(any(windows, test))]
+fn plain_place(place: &str) -> bool {
+    let mut letters = place.chars();
+    let (Some(drive), Some(':'), Some('\\')) = (letters.next(), letters.next(), letters.next()) else { return false };
+    drive.is_ascii_alphabetic()
+        && place.len() > 3
+        && !place.ends_with('\\')
+        && !place.contains("\\\\")
+        && !place.chars().any(|letter| letter.is_control() || matches!(letter, '\'' | '"' | '`' | '$' | '%' | '&' | '^' | ';' | '|' | '<' | '>' | '(' | ')' | '!' | '[' | ']' | '/' | '*' | '?'))
+}
 /// How many bytes at the start of `rest`, which begins with a quote, are the words in it: up to and with the closing quote, and all of it where there is none.
 /// A `\` keeps the `"` after it inside a double quote.
 #[cfg(any(windows, test))]
@@ -587,6 +618,8 @@ mod bin_tests;
 
 #[cfg(test)]
 mod shim_tests;
+#[cfg(test)]
+mod outside_tests;
 
 #[cfg(test)]
 mod tests {

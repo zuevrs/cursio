@@ -144,6 +144,37 @@ fn a_cursio_that_a_mac_computer_runs_through_its_link_is_a_launcher_by_the_name_
     assert_eq!(find_agent(300, walk_over("current")), Some((250, "ttys003".to_string())));
 }
 
+/// The names that the list of the processes of Windows gives (`procinfo::program_name`: no `.exe`, the letters as the file has them) are the names that the walk knows (build228 t2).
+#[test]
+fn the_agent_above_a_hook_on_windows_is_found_past_its_shells_and_the_terminal_that_holds_it_is_named() {
+    let proc = |ppid: u32, comm: &str| Some(Proc { ppid, tty: "??".into(), comm: comm.into() });
+    // Claude Code runs the line of a hook through a Git Bash, whose `bash` starts another, and the line starts PowerShell, which starts Cursio.
+    let claude = |pid: u32| match pid {
+        500 => proc(400, "powershell"),
+        400 => proc(300, "bash"),
+        300 => proc(200, "bash"),
+        200 => proc(100, "claude"),
+        100 => proc(50, "WindowsTerminal"),
+        _ => None,
+    };
+    assert_eq!(find_agent(500, claude), Some((200, "??".to_string())));
+    // What npm made of an agent is node, which a shim of `cmd` started; the hook's shells are `cmd` and PowerShell in either case.
+    let codex = |pid: u32| match pid {
+        500 => proc(400, "cmd"),
+        400 => proc(350, "pwsh"),
+        350 => proc(300, "cursio"),
+        300 => proc(200, "node"),
+        200 => proc(100, "cmd"),
+        _ => None,
+    };
+    assert_eq!(find_agent(500, codex), Some((300, "??".to_string())));
+    // Windows Terminal says nothing of itself but a number for each terminal; the terminal of an editor says what it is.
+    assert_eq!(windows_host("Terminal".to_string(), true), "Windows Terminal");
+    assert_eq!(windows_host("Terminal".to_string(), false), "Terminal");
+    assert_eq!(windows_host("VS Code".to_string(), true), "VS Code", "an app that named itself is that app, in Windows Terminal or not");
+    assert_eq!(windows_host("ssh".to_string(), true), "ssh");
+}
+
 #[cfg(unix)]
 #[test]
 fn this_process_is_found_by_the_system_and_by_ps() {
