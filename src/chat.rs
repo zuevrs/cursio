@@ -1458,6 +1458,10 @@ pub struct ChatLog {
     /// The ids of the calls that update the to-do list (`activity::is_todo_update`), which the plan card draws and which are no row and no tool used:
     /// the call that begins is told of and not kept (`hushes`), and what comes of it is dropped by its id. At most `MOST_HUSHED`.
     pub(crate) hushed: std::collections::HashSet<String>,
+    /// Whether a call that is no row (`hushes`) began since the last words or thought: what the agent says next is a message of its own, as it was when a row
+    /// of that call stood between the two. An agent that does not name its messages says that the words after a call go on, and with no row they were glued to the
+    /// end of the words before it.
+    pub(crate) after_hushed: bool,
     /// The notes of `put_notes` that a replay from the beginning (`Event::Reset`) took out with the rows and that have not come back yet, each with how many messages
     /// of the person stood before it: they are put back where the replay has said as many (`carried_notes`, `b968`).
     pub(crate) carried: carried_notes::Carried,
@@ -2024,17 +2028,23 @@ impl ChatLog {
                     }
                 }
             }
-            Event::Said { text, fresh } => match self.last_mut() {
-                Some(Item::Said(said)) if !fresh => said.push_str(&text),
-                _ => self.add(Item::Said(text)),
-            },
+            Event::Said { text, fresh } => {
+                let fresh = fresh || std::mem::take(&mut self.after_hushed);
+                match self.last_mut() {
+                    Some(Item::Said(said)) if !fresh => said.push_str(&text),
+                    _ => self.add(Item::Said(text)),
+                }
+            }
             // omp's notice that it waits to ask the provider again is not a thought of the agent: the working line says it (`retry`).
             Event::Thought { text } => match crate::acp::omp_rpc::retry_notice(&text) {
                 Some(notice) => self.retry = Some(notice),
-                None => match self.last_mut() {
-                    Some(Item::Thought(thought)) => thought.push_str(&text),
-                    _ => self.add(Item::Thought(text)),
-                },
+                None => {
+                    let apart = std::mem::take(&mut self.after_hushed);
+                    match self.last_mut() {
+                        Some(Item::Thought(thought)) if !apart => thought.push_str(&text),
+                        _ => self.add(Item::Thought(text)),
+                    }
+                }
             },
             Event::ToolBegan { id, title, kind, parent, agent, args } => {
                 match self.tool_mut(&id) {
@@ -2755,6 +2765,8 @@ impl ChatLog {
                 }
                 if crate::activity::is_todo_update(title, kind) && self.hushed.len() < MOST_HUSHED && self.tool_at(id).is_none() {
                     self.hushed.insert(id.clone());
+                    // The call is where the message before it ended (told again, it is not: only the first telling is the place).
+                    self.after_hushed = true;
                     return true;
                 }
                 false

@@ -97,3 +97,45 @@ fn a_call_with_the_same_id_told_twice_and_ten_thousand_of_them_leave_the_log_as_
     assert!(log.items.len() < 6_200, "{} items", log.items.len());
     assert!(matches!(log.items.last(), Some(Item::Said(text)) if text == "Done."));
 }
+
+fn said_of(log: &ChatLog) -> Vec<&str> {
+    log.items.iter().filter_map(|item| if let Item::Said(text) = item { Some(text.as_str()) } else { None }).collect()
+}
+
+#[test]
+fn the_words_before_and_after_a_call_that_is_no_row_stay_two_messages() {
+    // An agent that does not name its messages says that the words after a call go on (`fresh: false`). A row stood between the two before; with none, the
+    // second was glued to the end of the first (`sends it.Done.`). The call is still where the first message ended.
+    let log = log_of(vec![
+        Event::Said { text: "Now the list.".into(), fresh: true },
+        began("td1", "Update todos", "other"),
+        ended("td1", "Update todos"),
+        Event::Said { text: "Done.".into(), fresh: false },
+    ]);
+    assert_eq!(said_of(&log), ["Now the list.", "Done."], "{:?}", said_of(&log));
+    // Words that go on with no call between them are still one message, and so are the pieces that follow the first after the call.
+    let log = log_of(vec![
+        Event::Said { text: "Now ".into(), fresh: true },
+        Event::Said { text: "the list.".into(), fresh: false },
+        began("td1", "Update todos", "other"),
+        Event::Said { text: "Done".into(), fresh: false },
+        Event::Said { text: ".".into(), fresh: false },
+    ]);
+    assert_eq!(said_of(&log), ["Now the list.", "Done."], "{:?}", said_of(&log));
+}
+
+#[test]
+fn a_thought_is_cut_where_such_a_call_stood_and_a_call_told_again_cuts_nothing() {
+    let thought = |text: &str| Event::Thought { text: text.into() };
+    let thoughts = |log: &ChatLog| -> Vec<String> { log.items.iter().filter_map(|item| if let Item::Thought(text) = item { Some(text.clone()) } else { None }).collect() };
+    let log = log_of(vec![thought("First"), began("td1", "Update todos", "other"), thought("Second")]);
+    assert_eq!(thoughts(&log), ["First", "Second"], "{:?}", thoughts(&log));
+    // The call that is told of again in the middle of words is not a second place: the message goes on in one.
+    let log = log_of(vec![
+        began("td1", "Update todos", "other"),
+        Event::Said { text: "Hel".into(), fresh: false },
+        began("td1", "Update todos", "other"),
+        Event::Said { text: "lo".into(), fresh: false },
+    ]);
+    assert_eq!(said_of(&log), ["Hello"], "{:?}", said_of(&log));
+}
