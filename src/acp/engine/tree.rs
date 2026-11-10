@@ -1,8 +1,9 @@
-//! What runs under the agent's program, looked at when a turn begins and again when a Stop of that turn is over (`build230`, item 1 of the order
-//! that a Stop ends the command it started).
+//! What runs under the agent's program, looked at when a turn begins and again when a Stop of that turn is over, and what is ended then (`build230`,
+//! items 1 and 2 of the order that a Stop ends the command it started).
 //!
 //! The engine never touches the system, so it does not call this: it says `Out::TurnBegins` and the program of the pane (`acp/cli.rs`) takes the
-//! `snapshot`; later it says what the Stop wants and the program asks `new_since` which processes the turn added. Nothing here ends a process.
+//! `snapshot`; later it says `Out::EndCommands` and the program asks `new_since` which processes the turn added, and `end_new_since` ends the shells
+//! among them and what those shells started: SIGTERM, and SIGKILL 3 s later (`END_TIMES`). Never a process of the snapshot, never one outside the tree.
 //!
 //! Only NUMBERS, SECONDS and the NAME of a program (`zsh`, `sleep`, `node`) are read, kept or compared. A command line holds what a person typed (a key,
 //! a token, a path), so it is never read here, never kept and never printed; the name of a program is what the system calls the file that runs.
@@ -14,7 +15,8 @@
 //! macOS and Linux only. Windows has no list of the programs under one that is read this way yet: `snapshot` says so in the words that every place
 //! of Windows that is not written yet uses (`os_pty::not_yet`), and nothing panics.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
 /// A process, named so that it is the same one only if both parts are: its number and the second it began.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -36,6 +38,7 @@ pub(in crate::acp) struct Snapshot {
 
 impl Snapshot {
     /// The agent's own program: what a later look must find to be looking at the same agent.
+    #[cfg(test)]
     pub(in crate::acp) fn root(&self) -> Proc {
         self.root
     }
@@ -206,6 +209,88 @@ pub(in crate::acp) fn new_since(snapshot: &Snapshot) -> Vec<New> {
     Vec::new()
 }
 
+// ---- the end
+
+/// What the end waits between its two signals.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::acp) struct Times {
+    /// How long a process that was asked to end is given before it is killed.
+    pub kill_after: Duration,
+}
+
+/// The times of a Stop: asked to end, and killed 3 s later if it is still there.
+pub(in crate::acp) const END_TIMES: Times = Times { kill_after: Duration::from_secs(3) };
+
+/// How often the end looks at whether what it asked to end is gone.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+
+/// What a Stop of the person's ends of what is `new`: each shell, and each process that has a shell of these above it (a command of the turn, and
+/// what that started). A new process that has no shell above it (a helper that the turn started for itself, such as a server of the agent's tools) is
+/// left to go on, whatever else is new.
+pub(in crate::acp) fn to_end(new: &[New]) -> Vec<Proc> {
+    let by_pid: BTreeMap<i32, &New> = new.iter().map(|new| (new.proc.pid, new)).collect();
+    new.iter().filter(|each| is_under_a_shell(each, &by_pid)).map(|each| each.proc).collect()
+}
+
+/// Whether the process is a shell of the turn, or has one above it among the new processes.
+fn is_under_a_shell(each: &New, by_pid: &BTreeMap<i32, &New>) -> bool {
+    let mut at = Some(each);
+    // The tree is no ring (a process is met once, `walk`), and the bound says that without trusting it.
+    for _ in 0..=by_pid.len() {
+        let Some(here) = at else { return false };
+        if here.shell {
+            return true;
+        }
+        at = by_pid.get(&here.parent).copied();
+    }
+    false
+}
+
+/// Whether the process is still the one that was seen and still runs: the same number, and it began the same second (a number given to another program
+/// is not it), and it has not ended with its end still to be taken by its parent.
+#[cfg(unix)]
+fn is_there(proc: &Proc) -> bool {
+    crate::procinfo::started_secs(proc.pid) == Some(proc.began) && !crate::procinfo::is_zombie(proc.pid)
+}
+
+/// Windows lists no program this way yet (`snapshot`), so nothing is asked to end and nothing is looked for.
+#[cfg(not(unix))]
+fn is_there(proc: &Proc) -> bool {
+    crate::procinfo::started_secs(proc.pid) == Some(proc.began)
+}
+
+/// Asks each of `procs` to end (`hard` kills it), the processes that are not the ones that were seen being left alone (`running::end`). A signal that
+/// cannot be sent is the end of nothing here: the process is looked at again before the kill.
+fn signal(procs: &[Proc], hard: bool) {
+    for proc in procs {
+        let _ = crate::running::end(&crate::running::Do { pid: proc.pid, started: proc.began, hard });
+    }
+}
+
+/// The end of what the turn started: every NEW process that is a shell, and all that is under such a shell, is asked to end at once (SIGTERM), and
+/// what is still there `times.kill_after` later is killed (SIGKILL), with what the shells of the turn started in the meantime (a loop's next round).
+/// Nothing that was under the agent when `before` was made, and nothing outside the agent's tree, is touched; a record that is cut, or of an agent that
+/// is gone, ends nothing. It waits, so it is run from a thread of its own. Returns how many processes it asked to end.
+pub(in crate::acp) fn end_new_since(before: &Snapshot, times: Times) -> usize {
+    let asked = to_end(&new_since(before));
+    if asked.is_empty() {
+        return 0;
+    }
+    signal(&asked, false);
+    let until = Instant::now() + times.kill_after;
+    while Instant::now() < until && asked.iter().any(is_there) {
+        std::thread::sleep(LOOK_EVERY);
+    }
+    let mut left: Vec<Proc> = asked.iter().filter(|proc| is_there(proc)).copied().collect();
+    for proc in to_end(&new_since(before)) {
+        if !left.contains(&proc) {
+            left.push(proc);
+        }
+    }
+    signal(&left, true);
+    asked.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,6 +366,28 @@ mod tests {
         let mut cut = taken.clone();
         cut.cut = true;
         assert!(new_in(&after, &cut).is_empty());
+    }
+
+    #[test]
+    fn what_a_stop_ends_is_each_shell_of_the_turn_and_all_under_it_and_not_a_helper_that_is_no_shell() {
+        // 10 is the agent and 11 its helper from before the turn. The turn started a shell (12) with a `sleep` (13) and what the `sleep` started (14);
+        // a helper of its own (15, no shell) with a program (16) that it started; and a shell (17) that this helper started, with a `sleep` (18).
+        let before = Made::with(&[(10, 1, 100, "node"), (11, 10, 100, "mcp")]);
+        let taken = snapshot_in(&before, 10).expect("the agent is there");
+        let after = Made::with(&[
+            (10, 1, 100, "node"),
+            (11, 10, 100, "mcp"),
+            (12, 10, 130, "zsh"),
+            (13, 12, 131, "sleep"),
+            (14, 13, 131, "cat"),
+            (15, 10, 132, "node"),
+            (16, 15, 133, "git"),
+            (17, 15, 134, "bash"),
+            (18, 17, 135, "sleep"),
+        ]);
+        let ended: Vec<i32> = to_end(&new_in(&after, &taken)).iter().map(|proc| proc.pid).collect();
+        assert_eq!(ended, [12, 13, 17, 14, 18], "the shells of the turn and all that is under them, a generation at a time; not the helper, its git, or the helper of before");
+        assert!(to_end(&[]).is_empty());
     }
 
     #[test]

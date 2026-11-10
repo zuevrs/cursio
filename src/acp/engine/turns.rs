@@ -116,6 +116,8 @@ impl Engine {
         let id = self.next_id();
         self.enter(Phase::Turn(id));
         self.turn_began = self.now;
+        // What runs under the agent is recorded as the turn begins, for a card that ends the commands of a stopped turn (`command_end.rs`).
+        self.command_end_begins(out);
         // What is sent is kept as it is, for a turn that fails in a way that may pass to be sent again as it was (`retry`).
         self.again.begin(&prompt);
         if announce {
@@ -347,6 +349,8 @@ impl Engine {
         } else {
             chat::How::Stopped
         };
+        // The person's Stop ended this turn: the commands that it started are ended a moment from now, for a card that says so (`command_end.rs`).
+        self.command_end_stopped(&reason);
         // What the agent's own log said of its provider is no account of ours to rotate: the sentence is the agent's, and the card says it.
         let mut account_moved = false;
         if state == AgentState::Error && crate::accounts::is_rate_limit_error(&said) && crate::vendors::own_log::words_of(&said).is_none() {

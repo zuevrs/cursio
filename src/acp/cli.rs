@@ -1321,6 +1321,8 @@ fn run(mut options: Options) -> i32 {
     engine.tries_again_by(super::options::retry_failed_turns_by_config, std::env::var("CURSIO_RETRY_WAIT_MS").ok().as_deref());
     let mut outs = engine.on(Ev::Start, started.elapsed());
     let mut out_buf = Vec::with_capacity(64 * 1024);
+    // What ran under the agent when the turn that goes on began, for the Stop that ends the commands that the turn started (`engine/command_end.rs`).
+    let mut under_agent: Option<super::engine::tree::Snapshot> = None;
     let code = 'talk: loop {
         let mut login = None;
         let mut restart = false;
@@ -1383,6 +1385,20 @@ fn run(mut options: Options) -> i32 {
                 Out::Stop(stop) => {
                     if let Err(why) = crate::running::end(&stop) {
                         let _ = tx.send(Ev::StopFailed { pid: stop.pid, why });
+                    }
+                }
+                // A turn begins for an agent whose card ends the commands of a stopped turn: what runs under the agent now is what the turn did not
+                // start. Where it cannot be read (Windows, an agent that is gone) there is no record and the Stop ends nothing.
+                Out::TurnBegins => {
+                    under_agent = agent.as_ref().and_then(|agent| super::engine::tree::snapshot(agent.pid).ok());
+                }
+                // The wait after a Stop is over: the shells that the turn started and what they started are ended, from a thread of their own, for the
+                // end waits for them to go (and 3 s more for one that does not).
+                Out::EndCommands => {
+                    if let Some(before) = under_agent.take() {
+                        std::thread::spawn(move || {
+                            super::engine::tree::end_new_since(&before, super::engine::tree::END_TIMES);
+                        });
                     }
                 }
                 Out::Told(told) => {

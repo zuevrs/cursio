@@ -24,9 +24,8 @@ mod change_hold;
 mod tray;
 mod model_wait;
 // What runs under the agent, looked at when a turn begins and after a Stop of it: the program of the pane asks, the engine never does (build230).
-// Only the tests read it until the next item of that order takes it into the program.
-#[cfg(test)]
 pub(super) mod tree;
+mod command_end;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -129,6 +128,12 @@ pub enum Out {
     /// Signal the program that the agent left running: this one and no other, if it is still the one that was listed (`running::end`). The engine
     /// does not touch the system; the program of the pane does, and says if it could not (`Ev::StopFailed`).
     Stop(crate::running::Do),
+    /// A turn begins, for an agent whose card ends the commands of a stopped turn (`stop_ends_commands`): the program of the pane records what runs under
+    /// the agent now (`tree::snapshot`), so that a Stop of this turn can tell what the turn added. It replaces the record of the turn before.
+    TurnBegins,
+    /// The wait after a Stop is over (`command_end.rs`): the program of the pane ends what is new under the agent since the record of the turn that was
+    /// stopped, the shells and what they started (`tree::end_new_since`). It is told once for each Stop.
+    EndCommands,
 }
 
 /// What a window is told of the conversation, and what is kept of it, to tell
@@ -719,6 +724,8 @@ pub struct Engine {
     /// (`stop_leaves_commands`): the line that ends the turn says that the command may still be running. Set where the Stop is pressed, before
     /// the call is ended, and put back as each turn begins and ends.
     stop_left_command: bool,
+    /// The wait after a Stop for the end of the commands that the turn started, for a card that ends them (`command_end.rs`).
+    command_end: command_end::CommandEnd,
     cancel_said: bool,
     turn_began: Duration,
     thought_of: bool,
@@ -945,6 +952,7 @@ impl Engine {
             told: None,
             cancelling: None,
             stop_left_command: false,
+            command_end: command_end::CommandEnd::default(),
             cancel_said: false,
             turn_began: Duration::ZERO,
             thought_of: false,
@@ -1092,6 +1100,7 @@ impl Engine {
                 self.take_back_unanswered(&mut out);
                 self.release_change_holds(&mut out);
                 self.model_wait_tick(&mut out);
+                self.command_end_tick(&mut out);
                 self.expire_tool_asks(&mut out);
                 self.answer_terminal_waiters(&mut out);
                 self.tick(&mut out)

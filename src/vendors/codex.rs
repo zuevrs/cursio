@@ -560,6 +560,11 @@ impl VendorAcpQuirks for CodexQuirks {
     fn stop_leaves_commands(&self) -> bool {
         true
     }
+
+    /// Its Stop leaves the command (`stop_leaves_commands`), so Cursio ends the shells that the turn started, a moment after the Stop (`engine/tree.rs`).
+    fn stop_ends_commands(&self) -> bool {
+        true
+    }
 }
 
 /// The small words that may stand between `waiting for` and the word for what a person gives: `Waiting for an async answer`, `Waiting for your

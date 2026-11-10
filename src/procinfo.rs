@@ -691,9 +691,16 @@ pub fn started_secs(pid: Pid) -> Option<u64> {
     bsd_info(pid).map(|info| info.pbi_start_tvsec)
 }
 
+/// Whether the process `pid` has ended and its parent has not yet taken its end: it is listed still and runs nothing, so a look at whether a program was
+/// ended does not wait for it (`SZOMB` of `<sys/proc.h>` is 5).
+#[cfg(target_os = "macos")]
+pub fn is_zombie(pid: Pid) -> bool {
+    bsd_info(pid).is_some_and(|info| info.pbi_status == 5)
+}
+
 /// What the system calls the program that the process `pid` runs (`zsh`, `sleep`, `node`): the name of the program and never its command line,
 /// which can hold what a person typed. None for a process that is gone or is not ours to ask after.
-#[cfg(all(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 pub fn comm_of(pid: Pid) -> Option<String> {
     if pid <= 0 {
         return None;
@@ -732,9 +739,16 @@ pub fn started_secs(pid: Pid) -> Option<u64> {
     Some(boot + ticks / per_second)
 }
 
+/// Whether the process `pid` has ended and its parent has not yet taken its end (the state `Z` in `/proc/<pid>/stat`): it is listed still and runs
+/// nothing, so a look at whether a program was ended does not wait for it.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn is_zombie(pid: Pid) -> bool {
+    stat_fields(pid).is_some_and(|fields| fields.first().map(String::as_str) == Some("Z"))
+}
+
 /// What the system calls the program that the process `pid` runs (`/proc/<pid>/comm`: `zsh`, `sleep`, `node`): the name of the program and never its
 /// command line, which can hold what a person typed. None for a process that is gone or is not ours to ask after.
-#[cfg(all(unix, not(target_os = "macos"), test))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn comm_of(pid: Pid) -> Option<String> {
     if pid <= 0 {
         return None;
@@ -929,7 +943,7 @@ pub fn child_tree(root: Pid) -> Vec<u32> {
 
 /// How many of the processes that one process started the system lists at a time (`children_of`): a list as long as this may have been cut, and
 /// what a caller that must not miss one (`acp::engine::tree`) does with a list that long is not to trust it. Linux lists them all.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(unix)]
 pub(crate) const CHILDREN_LISTED_AT_MOST: usize = if cfg!(target_os = "macos") { 128 } else { usize::MAX };
 
 /// The processes that `pid` started and that are running.

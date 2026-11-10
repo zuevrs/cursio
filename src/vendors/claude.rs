@@ -554,6 +554,12 @@ impl VendorAcpQuirks for ClaudeQuirks {
             .then_some("The command goes on. It was moved to the background. Ask Claude Code to end it, or close this Thread.")
     }
 
+    /// Its Stop ends the command that the turn waits for, and not one that a Send now moved to the background (`stop_leaves_commands_note`), so Cursio ends
+    /// the shells that the turn started, a moment after the Stop (`engine/tree.rs`).
+    fn stop_ends_commands(&self) -> bool {
+        true
+    }
+
     /// The program that Claude Code's SDK starts for every session: a file of 276 MB at the root of the platform package, which the SDK
     /// brings as an optional package of its own for each machine (`@anthropic-ai/claude-agent-sdk-darwin-arm64/claude` is the one that was
     /// seen on disk and timed, with `claude-agent-acp` 0.99.0). The names of the other machines follow the same pattern and were not

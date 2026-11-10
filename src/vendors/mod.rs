@@ -915,6 +915,16 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
+    /// Whether Cursio ends the shell commands that a Stop of this agent's turn left (`build230`: a Stop is to end the command too). Codex's own Stop leaves
+    /// a command to go on as a background terminal, and Claude Code's leaves one that a Send now moved to the background. For a card that says so the engine
+    /// has a look at what runs under the agent made when each turn begins (`engine/tree.rs`), and 1.5 s after a Stop that ended the turn it asks the program
+    /// to end every shell that is new since, with what that shell started (`Out::EndCommands`): SIGTERM, and SIGKILL 3 s later. Nothing else is ended: no
+    /// process that ran before the turn, none outside the agent's own tree, and no program that is not a shell unless a shell of the turn started it. False
+    /// for every other agent, which ends its commands itself or is not known to leave them: nothing is ended for those, and nothing is asked of the system.
+    fn stop_ends_commands(&self) -> bool {
+        false
+    }
+
     /// Whether the compaction that this agent does of its own accord while no turn of ours is open is work that the Thread shows, with the Stop that
     /// gives it up (`engine/compaction.rs`, build224). Claude Code's adapter (0.101.0) compacts a session whose prompt cache is about to lapse, 54 minutes
     /// after its last answer and with 200,000 tokens or more in the context, as a turn of its own through its usual prompt path: a `session/cancel` ends it, and
