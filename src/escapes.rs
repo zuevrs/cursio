@@ -1,9 +1,12 @@
 //! What a terminal would act on in a stranger's text, found so that it can be left out. The output of a command, a CI log and the words of an
 //! agent reach a person's screen and another agent's line, and the escape sequences in them move the cursor, change colours, set the title or
-//! the clipboard, or hand a program a whole string. Three places clean such text (`chat_tools::strip_ansi`, `acp::wire::inert`,
-//! `gitops::inert`), and each used to end a sequence by a guess of its own: one that took a single byte after `ESC` printed the `B` of
-//! `ESC ( B`, one that ran a control sequence on to the next letter ate the words after a cut-off `ESC [ 31`, and one that let a string with no
-//! end run to the end of the text ate every line after it. All three read it by this grammar now (ECMA-48, the part that the terminals share):
+//! the clipboard, or hand a program a whole string. Seven places read such text (`chat_tools::strip_ansi`, `acp::wire::inert`,
+//! `gitops::inert`, and the four that read the output of a command and the screen of an agent: `running::plain`, `omp_config::strip_ansi`,
+//! `tsp::tokens`, `tsp_view::ansi_line`), and each used to end a sequence by a guess of its own: one that took a single byte after `ESC` printed the
+//! `B` of `ESC ( B`, one that ran a control sequence on to the next letter ate the words after a cut-off `ESC [ 31`, one that let a string with no
+//! end run to the end of the text ate every line after it, and one that dropped the `ESC` and nothing else printed the rest of a string as words.
+//! All seven read it by this grammar now (ECMA-48, the part that the terminals share); the two that keep the colours ask for the pieces of a text
+//! (`pieces`, `sgr_params`) and the others take its words (`without_escapes`):
 //!
 //! - `ESC`, any intermediate bytes (0x20 to 0x2f), and one final byte (0x30 to 0x7e): `ESC ( B`, `ESC 7`, `ESC c`.
 //! - A control sequence (`ESC [`, or U+009B alone): parameter bytes (0x30 to 0x3f), intermediate bytes (0x20 to 0x2f), one final byte (0x40 to
@@ -117,6 +120,85 @@ pub(crate) fn without_escapes(text: &str) -> Cow<'_, str> {
     }
     kept.push_str(&text[from..]);
     Cow::Owned(kept)
+}
+
+/// One piece of a text, as `pieces` gives them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Piece<'a> {
+    /// Words that no sequence takes. A control that is left in them (a bell, a tab, a stray C1 character) is for the caller to drop by its own rule.
+    Text(&'a str),
+    /// One escape sequence, from the character that begins it to the last byte that the grammar lets it take.
+    Sequence(&'a str),
+}
+
+/// `text` as the words and the sequences in it, in order, each as it stands: laid end to end they are `text` again. For a caller that keeps
+/// something of a sequence (the colours, through `sgr_params`); one that only wants the words takes `without_escapes`.
+pub(crate) fn pieces(text: &str) -> impl Iterator<Item = Piece<'_>> + '_ {
+    let mut found = sequences(text);
+    let (mut from, mut waiting, mut done) = (0, None::<(usize, usize)>, false);
+    std::iter::from_fn(move || {
+        if let Some((at, len)) = waiting.take() {
+            from = at + len;
+            return Some(Piece::Sequence(&text[at..at + len]));
+        }
+        if done {
+            return None;
+        }
+        match found.next() {
+            Some((at, len)) if at > from => {
+                waiting = Some((at, len));
+                Some(Piece::Text(&text[from..at]))
+            }
+            Some((at, len)) => {
+                from = at + len;
+                Some(Piece::Sequence(&text[at..at + len]))
+            }
+            None => {
+                done = true;
+                (from < text.len()).then(|| Piece::Text(&text[from..]))
+            }
+        }
+    })
+}
+
+/// The numbers of a colour sequence, given whole as `pieces` gives it: `ESC [`, digits, `;` and `:`, then `m` (`""` for a bare `ESC [ m`, which resets). None for any other sequence: a cursor
+/// move, a mode, a title, a one-character introducer, one that was cut off, and one with a private or an intermediate byte in it.
+pub(crate) fn sgr_params(sequence: &str) -> Option<&str> {
+    let params = sequence.strip_prefix("\u{1b}[")?.strip_suffix('m')?;
+    params.bytes().all(|b| b.is_ascii_digit() || b == b';' || b == b':').then_some(params)
+}
+
+/// What the readers of terminal output that sit in other files are tried with (each reads `escapes` and has a test that runs this): the hostile text and the words that stay of it once every
+/// sequence is gone and nothing else is changed. The older readers each ended a sequence by a guess of their own and got these wrong: `ESC ( B` printed its `B`, the body of a device control
+/// or application string was printed as words, a one-character introducer was dropped and the rest of its sequence was printed, a sequence that ends nowhere took the words after it.
+#[cfg(test)]
+pub(crate) mod corpus {
+    /// Text with no string that begins by `ESC ]`: the words that stay are the same for every reader.
+    pub(crate) const HOSTILE: &[(&str, &str)] = &[
+        // `ESC`, an intermediate byte and a final byte: the `B` that chooses the character set is part of it (what `tput sgr0` writes before its colours are reset).
+        ("a\u{1b}(Bb", "ab"),
+        ("\u{1b}(B\u{1b}[mready", "ready"),
+        // A device control string and an application command string, ended by ST: what is inside is no words of the person.
+        ("a\u{1b}P1$r0m\u{1b}\\b", "ab"),
+        ("a\u{1b}_Gi=1;AAAA\u{1b}\\b", "ab"),
+        // The one-character introducers, whole and cut off by the end of the text.
+        ("a\u{9b}31mb", "ab"),
+        ("a\u{9b}", "a"),
+        ("a\u{9b}31", "a"),
+        ("a\u{90}q", "a"),
+        ("a\u{9f}Gx\u{9c}b", "ab"),
+        // A control sequence that is cut off by the end of the text, or by a byte that is no part of one (that byte is the person's).
+        ("a\u{1b}[31", "a"),
+        ("a\u{1b}[31\u{e9}b", "a\u{e9}b"),
+        // A cursor move and a mode are sequences too: nothing of them is words.
+        ("a\u{1b}[2Jb\u{1b}[?25h\u{1b}[1;2Hc", "abc"),
+        // Words that only look like a sequence are words.
+        ("[31mred]0;x", "[31mred]0;x"),
+    ];
+
+    /// A string that begins by `ESC ]` (or `U+009D`): the words that stay are a reader's own choice (the others drop it, the screen of an agent keeps its words), so each says it; what is common is
+    /// the end: the bell, ST in two bytes, ST in one character, and the end of the line for a string that has no end, and what comes after it is read in its turn.
+    pub(crate) const STRINGS: &[&str] = &["a\u{1b}]0;title\u{7}b", "a\u{1b}]0;title\u{1b}\\b", "a\u{1b}]0;title\u{9c}b", "a\u{1b}]0;never ends", "a\u{9d}0;title\u{7}b", "a\u{1b}]0;ti\u{1b}[31mb"];
 }
 
 #[cfg(test)]
@@ -264,6 +346,93 @@ mod tests {
             // With nothing in it to begin a sequence, reading it again changes nothing.
             assert_eq!(plain(&kept), kept);
             assert!(looks(&text) <= 4 * text.len(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_pieces_of_a_text_are_its_words_and_each_sequence_whole_and_laid_end_to_end_they_are_the_text() {
+        let text = "a\u{1b}[31mred\u{1b}(B\u{1b}]0;t\u{7}b\u{9b}";
+        let got: Vec<Piece> = pieces(text).collect();
+        assert_eq!(
+            got,
+            [
+                Piece::Text("a"),
+                Piece::Sequence("\u{1b}[31m"),
+                Piece::Text("red"),
+                Piece::Sequence("\u{1b}(B"),
+                Piece::Sequence("\u{1b}]0;t\u{7}"),
+                Piece::Text("b"),
+                Piece::Sequence("\u{9b}"),
+            ]
+        );
+        assert_eq!(pieces("").count(), 0);
+        assert_eq!(pieces("plain").collect::<Vec<_>>(), [Piece::Text("plain")]);
+        assert_eq!(pieces("\u{1b}[m").collect::<Vec<_>>(), [Piece::Sequence("\u{1b}[m")]);
+        for (text, words) in corpus::HOSTILE {
+            let laid: String = pieces(text).map(|piece| match piece {
+                Piece::Text(words) | Piece::Sequence(words) => words,
+            }).collect();
+            assert_eq!(laid, *text, "end to end");
+            let kept: String = pieces(text).filter_map(|piece| if let Piece::Text(words) = piece { Some(words) } else { None }).collect();
+            assert_eq!(kept, *words, "{text:?}");
+            assert_eq!(plain(text), *words, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn however_it_is_cut_short_or_mixed_the_pieces_are_the_text_and_their_words_are_what_without_escapes_leaves() {
+        let alphabet = ['\u{1b}', '[', ']', '(', 'P', '\\', '\u{7}', '\n', '\r', ';', '1', 'm', 'x', '\u{e9}', '\u{9b}', '\u{9d}', '\u{9c}', '\u{90}', ' ', '?', '_'];
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        for round in 0..300 {
+            let text: String = (0..200 + round)
+                .map(|_| {
+                    state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                    alphabet[(state >> 33) as usize % alphabet.len()]
+                })
+                .collect();
+            let all: Vec<Piece> = pieces(&text).collect();
+            let laid: String = all.iter().map(|piece| match piece { Piece::Text(words) | Piece::Sequence(words) => *words }).collect();
+            assert_eq!(laid, text, "end to end");
+            assert!(all.iter().all(|piece| match piece { Piece::Text(words) => !words.is_empty(), Piece::Sequence(words) => words.starts_with(begins) }), "{text:?}: {all:?}");
+            let words: String = all.iter().filter_map(|piece| if let Piece::Text(words) = piece { Some(*words) } else { None }).collect();
+            assert_eq!(words, plain(&text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_hostile_megabyte_is_read_in_pieces_at_the_same_cost_as_without_them() {
+        for unit in ["\u{1b}]", "\u{1b}[1;", "\u{1b}", "\u{1b}(", "\u{9d}", "x\n\u{1b}]0;title", "\u{1b}[31m x"] {
+            let text = unit.repeat((1 << 20) / unit.len());
+            LOOKS.with(|looks| looks.set(0));
+            let count = pieces(&text).count();
+            let used = LOOKS.with(Cell::get);
+            assert!(count > 0 && used <= 4 * text.len(), "{unit:?}: {used} looks for {} bytes", text.len());
+        }
+    }
+
+    #[test]
+    fn the_numbers_of_a_colour_sequence_are_given_and_no_other_sequence_has_any() {
+        for (sequence, params) in [("\u{1b}[31m", "31"), ("\u{1b}[m", ""), ("\u{1b}[0m", "0"), ("\u{1b}[1;32m", "1;32"), ("\u{1b}[38;2;255;0;0m", "38;2;255;0;0"), ("\u{1b}[38:2::255:0:0m", "38:2::255:0:0")] {
+            assert_eq!(sgr_params(sequence), Some(params), "{sequence:?}");
+        }
+        for sequence in [
+            "", "m", "[31m", "\u{1b}[2J", "\u{1b}[?25h", "\u{1b}[>4;2m", "\u{1b}[31 m", "\u{1b}[31", "\u{1b}[", "\u{1b}(B", "\u{1b}]0;m", "\u{9b}31m", "\u{1b}[31mx", "\u{1b}[3\u{e9}m", "\u{1b}[?m",
+        ] {
+            assert_eq!(sgr_params(sequence), None, "{sequence:?}");
+        }
+        // What `pieces` gives is what it is asked about: a colour inside a text is found, and a cut one is not.
+        let colours: Vec<&str> = pieces("a\u{1b}[31mb\u{1b}[2Jc\u{1b}[1;32md\u{1b}[7").filter_map(|piece| if let Piece::Sequence(s) = piece { sgr_params(s) } else { None }).collect();
+        assert_eq!(colours, ["31", "1;32"]);
+    }
+
+    #[test]
+    fn the_hostile_texts_that_the_other_readers_are_tried_with_keep_the_words_the_table_says() {
+        for (text, words) in corpus::HOSTILE {
+            assert_eq!(plain(text), *words, "{text:?}");
+            assert_eq!(without_escapes(text), *words, "{text:?}");
+        }
+        for text in corpus::STRINGS {
+            assert!(plain(text) == "ab" || plain(text) == "a", "{text:?} -> {:?}", plain(text));
         }
     }
 }

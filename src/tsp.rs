@@ -1600,6 +1600,9 @@ fn ask_of(surface: &Surface) -> Option<Ask> {
 
 // ---- the document as text --------------------------------------------------------------------
 
+/// The most bytes of numbers that a colour may carry to the screen: a longer one is let go whole, as any sequence that asks for more than a screen has use for.
+const MOST_SGR: usize = 64;
+
 /// A token of text on its way to the screen: a character, or a colour that is kept apart from the width of what it paints.
 enum Tok {
     Sgr(String),
@@ -1607,50 +1610,27 @@ enum Tok {
 }
 
 /// Reads text for the screen: the colours it asks for are kept, and every other escape, and every control, is let go of,
-/// so that what a program says cannot act on the terminal.
+/// so that what a program says cannot act on the terminal. Where a sequence ends is for `escapes` to say, so a title, a device string or a
+/// sequence that was cut off goes whole and none of its bytes is printed as words; a colour with more numbers than a screen has use for goes whole too.
 fn tokens(text: &str) -> Vec<Tok> {
+    use crate::escapes::{pieces, sgr_params, Piece};
     let mut out = Vec::new();
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\x1b' => match chars.peek() {
-                Some('[') => {
-                    chars.next();
-                    let mut params = String::new();
-                    let mut last = None;
-                    for next in chars.by_ref() {
-                        if ('\x40'..='\x7e').contains(&next) {
-                            last = Some(next);
-                            break;
-                        }
-                        if params.len() > 64 {
-                            break;
-                        }
-                        params.push(next);
-                    }
-                    if last == Some('m') && params.chars().all(|c| c.is_ascii_digit() || c == ';' || c == ':') {
-                        out.push(Tok::Sgr(format!("\x1b[{params}m")));
+    for piece in pieces(text) {
+        match piece {
+            Piece::Sequence(sequence) => {
+                if let Some(params) = sgr_params(sequence).filter(|params| params.len() <= MOST_SGR) {
+                    out.push(Tok::Sgr(format!("\x1b[{params}m")));
+                }
+            }
+            Piece::Text(words) => {
+                for ch in words.chars() {
+                    match ch {
+                        '\t' => out.extend([Tok::Ch(' '), Tok::Ch(' '), Tok::Ch(' '), Tok::Ch(' ')]),
+                        ch if ch.is_control() || is_private_use(ch) => {}
+                        ch => out.push(Tok::Ch(ch)),
                     }
                 }
-                Some(']') => {
-                    chars.next();
-                    while let Some(next) = chars.next() {
-                        if next == '\x07' {
-                            break;
-                        }
-                        if next == '\x1b' {
-                            chars.next();
-                            break;
-                        }
-                    }
-                }
-                _ => {
-                    chars.next();
-                }
-            },
-            '\t' => out.extend([Tok::Ch(' '), Tok::Ch(' '), Tok::Ch(' '), Tok::Ch(' ')]),
-            ch if ch.is_control() || is_private_use(ch) => {}
-            ch => out.push(Tok::Ch(ch)),
+            }
         }
     }
     out
@@ -2271,6 +2251,8 @@ impl SessionEvent {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod escapes_tests;
 #[cfg(test)]
 mod omp_fixtures;
 #[cfg(test)]

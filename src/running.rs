@@ -389,42 +389,18 @@ fn last_lines(path: &std::path::Path) -> Vec<String> {
     lines.split_off(from)
 }
 
-/// What a line says without the escapes of the terminal that was to show it: colours, cursor moves and titles are not words. The Thread's rows
-/// of a command's output do the same (`chat_tools::strip_ansi`), which belongs to the window and is not in the build that has none.
+/// What a line says without the escapes of the terminal that was to show it: colours, cursor moves and titles are not words. The one grammar of
+/// `escapes` says where each ends, so that a string, or a sequence that was cut off, takes none of the words after it. The Thread's rows of a
+/// command's output do the same (`chat_tools::strip_ansi`), which belongs to the window and is not in the build that has none.
 fn plain(line: &str) -> String {
-    let mut text = String::with_capacity(line.len());
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\u{1b}' => match chars.next() {
-                // A control sequence ends at the first byte of 0x40 to 0x7e after its parameters.
-                Some('[') => {
-                    for next in chars.by_ref() {
-                        if ('\u{40}'..='\u{7e}').contains(&next) {
-                            break;
-                        }
-                    }
-                }
-                // A command of the system ends at the bell or at the escape that begins the string terminator.
-                Some(']') => {
-                    while let Some(next) = chars.next() {
-                        if next == '\u{7}' {
-                            break;
-                        }
-                        if next == '\u{1b}' {
-                            chars.next_if_eq(&'\\');
-                            break;
-                        }
-                    }
-                }
-                _ => {}
-            },
-            '\t' => text.push(' '),
-            c if c.is_control() => {}
-            c => text.push(c),
-        }
-    }
-    text
+    crate::escapes::without_escapes(line)
+        .chars()
+        .filter_map(|c| match c {
+            '\t' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect()
 }
 
 /// The signal of a Stop: to the process that was listed and to no other. A number that has been given to another program since (it began at
@@ -454,3 +430,5 @@ fn is_gone(_error: &std::io::Error) -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod escapes_tests;
