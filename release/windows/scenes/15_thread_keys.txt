@@ -1,0 +1,88 @@
+# Scene 15: the keys of a Thread's field and of its turn, against the stand-in: Shift+Enter, Ctrl+Left and Right by word, Ctrl+Backspace, a paste with carriage returns, Enter, the bar over a selection (Ctrl+C copies, Ctrl+Shift+L quotes), and Escape and Ctrl+C on a turn that goes on.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+chatstart {{THREAD}}
+wait_for chat 30000 ready: yes
+type hello
+key shift-enter
+type second
+chat {{OUT}}\keys_shift_enter.txt
+key ctrl-a
+key backspace
+type one two three
+key ctrl-left
+type X
+chat {{OUT}}\keys_ctrl_left.txt
+key ctrl-left
+key ctrl-left
+type Y
+chat {{OUT}}\keys_ctrl_left_twice.txt
+key ctrl-right
+type Z
+chat {{OUT}}\keys_ctrl_right.txt
+key ctrl-a
+key backspace
+type one two three
+key ctrl-backspace
+chat {{OUT}}\keys_ctrl_backspace.txt
+key ctrl-backspace
+chat {{OUT}}\keys_ctrl_backspace_again.txt
+key ctrl-a
+key backspace
+clipboard file {{WORLD}}\crlf.txt
+key ctrl-v
+wait 300
+chat {{OUT}}\keys_paste_crlf.txt
+controls {{OUT}}\controls_paste_crlf.txt
+render {{OUT}}\thread_paste_crlf.png
+key ctrl-a
+key backspace
+type hello thread
+key enter
+wait_for chat 30000 footer fine: done
+wait 500
+chat {{OUT}}\keys_sent.txt
+dclick 245 201
+wait 400
+controls {{OUT}}\controls_selected.txt
+render {{OUT}}\thread_selected.png
+clipboard set before
+key ctrl-c
+wait 300
+clipboard {{OUT}}\keys_copied.txt
+dclick 245 201
+key ctrl-shift-l
+wait 400
+chat {{OUT}}\keys_quoted.txt
+key ctrl-a
+key backspace
+type please go slow
+key enter
+wait_for chat 30000 working
+wait 1500
+dclick 330 145
+wait 400
+render {{OUT}}\thread_selected_while_working.png
+clipboard set before
+key ctrl-c
+wait 400
+clipboard {{OUT}}\keys_copied_while_working.txt
+chat {{OUT}}\keys_working_after_copy.txt
+key escape
+wait 800
+chat {{OUT}}\keys_working_after_first_escape.txt
+key escape
+wait 1500
+chat {{OUT}}\keys_stopped_by_second_escape.txt
+render {{OUT}}\thread_stopped.png
+type again slow
+key enter
+wait_for chat 30000 working
+wait 1500
+key ctrl-c
+wait 1500
+chat {{OUT}}\keys_after_ctrl_c.txt
+dump {{OUT}}\dump.txt
+quit

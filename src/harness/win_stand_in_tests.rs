@@ -132,6 +132,43 @@ fn the_scene_of_the_rail_asks_in_a_thread_and_uses_each_of_the_eight_steps_of_th
     assert!(page.contains("`14_rail`"), "the page of the scenes does not list the scene of the rail");
 }
 
+#[test]
+fn the_scene_of_the_keys_of_a_thread_has_each_key_of_its_field_and_of_its_turn_and_the_file_with_carriage_returns_is_made_by_the_scene_tool() {
+    let scene = include_str!("../../release/windows/scenes/15_thread_keys.txt");
+    let page = include_str!("../../release/windows/SCENES.md");
+    let steps: Vec<&str> = scene.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()).collect();
+    let at = |start: &str| steps.iter().position(|line| line.starts_with(start)).unwrap_or_else(|| panic!("15_thread_keys.txt has no `{start}`"));
+    let after = |start: &str, from: usize| from + steps[from..].iter().position(|line| line.starts_with(start)).unwrap_or_else(|| panic!("15_thread_keys.txt has no `{start}` after step {from}"));
+    // The field first: a new line, the moves by word, the deletes by word, and a paste of text that has `\r\n` in it, which the draft keeps and the field shows as three lines.
+    assert!(at("wait_for chat 30000 ready: yes") < at("key shift-enter") && at("key shift-enter") < at("key ctrl-left") && at("key ctrl-left") < at("key ctrl-right"));
+    assert!(at("key ctrl-right") < at("key ctrl-backspace") && at("key ctrl-backspace") < at("clipboard file {{WORLD}}\\crlf.txt") && at("clipboard file {{WORLD}}\\crlf.txt") < at("key ctrl-v"));
+    assert!(at("key ctrl-v") < at("chat {{OUT}}\\keys_paste_crlf.txt") && at("chat {{OUT}}\\keys_paste_crlf.txt") < at("key enter"));
+    // The bar over a selection is made by two clicks on a word of an answer; Control and C copies it and Control and Shift and L quotes it into the field.
+    let sent = at("wait_for chat 30000 footer fine: done");
+    let selected = after("dclick ", sent);
+    assert!(selected < after("key ctrl-c", selected) && after("key ctrl-c", selected) < after("clipboard {{OUT}}\\keys_copied.txt", selected));
+    let quoted = after("key ctrl-shift-l", selected);
+    assert!(after("dclick ", after("key ctrl-c", selected)) < quoted && quoted < after("chat {{OUT}}\\keys_quoted.txt", quoted));
+    assert!(!steps.iter().any(|line| *line == "key ctrl-l" || *line == "key ctrl-f"), "Quote is `ctrl-shift-l` and Find `ctrl-shift-f` on Windows (src/keymap/windows.rs)");
+    // A turn that goes on: Control and C with words selected copies and the turn goes on, Escape takes the bar away and the turn goes on, the second Escape stops it.
+    let slow = at("type please go slow");
+    let working = after("wait_for chat 30000 working", slow);
+    let copied = after("key ctrl-c", working);
+    assert!(after("dclick ", working) < copied && copied < after("clipboard {{OUT}}\\keys_copied_while_working.txt", copied));
+    let first = after("key escape", copied);
+    let second = after("key escape", first + 1);
+    assert!(after("chat {{OUT}}\\keys_working_after_copy.txt", copied) < first && first < after("chat {{OUT}}\\keys_working_after_first_escape.txt", first) && after("chat {{OUT}}\\keys_working_after_first_escape.txt", first) < second);
+    assert!(second < after("chat {{OUT}}\\keys_stopped_by_second_escape.txt", second));
+    // Control and C with nothing selected stops the next turn, on Windows where it is also the copy. This is the one a pin of the keys of a Thread did not have.
+    let again = at("type again slow");
+    let stopped = after("key ctrl-c", after("wait_for chat 30000 working", again));
+    assert!(second < again && stopped < after("chat {{OUT}}\\keys_after_ctrl_c.txt", stopped));
+    assert!(scene.contains("#@ size 1180 760") && steps.iter().any(|line| line.starts_with("render ")) && steps.iter().any(|line| line.starts_with("dump ")));
+    assert!(page.contains("`15_thread_keys`"), "the page of the scenes does not list the scene of the keys of a Thread");
+    // The file that is pasted is made by the scene tool, in the world of the scene, with a carriage return before each line feed.
+    assert!(TOOL.contains("(Join-Path $world 'crlf.txt')") && TOOL.contains("`r`n"), "scene.ps1 does not make the file with carriage returns that the scene of the keys pastes");
+}
+
 /// The stand-in as a Thread starts an agent: a program on pipes. Only a Windows PC has the PowerShell that it is written for.
 #[cfg(windows)]
 mod run {
