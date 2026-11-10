@@ -724,7 +724,11 @@ impl ChatView {
                 // Copy, while a bar is up, is the words that it holds. A field with the keyboard takes the key and does nothing with it when
                 // it has no selection of its own, so the window's copy would never be asked: it is asked here, before the field is.
                 .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, window, cx| {
-                    if this.copy_by_key(window, cx) {
+                    let taken = this.copy_by_key(window, cx);
+                    // Control and C is the copy on Windows, and the stop of the agent where there is nothing to copy (on a Mac it is the stop alone, below).
+                    #[cfg(windows)]
+                    let taken = taken || this.stop_by_copy_key(window, cx);
+                    if taken {
                         cx.stop_propagation();
                     }
                 }))
