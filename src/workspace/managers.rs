@@ -225,6 +225,25 @@ impl Workspace {
         self.say(id, "The brief is on its line: read it, then send".to_string(), false, cx);
     }
 
+    /// New Manager: a new Thread of the agent that New Thread takes (`new_chat`), marked as a Manager, with the words that tell a Manager how to lead on its line
+    /// (`brief_manager`) for the person to read and send. Nothing is sent: Enter is the person's. Where no agent is found nothing opens (`open_thread_tab` says
+    /// so), and where the server cannot keep the mark nothing opens either, since a Thread that was meant to lead and does not would be a surprise.
+    pub(super) fn new_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.session.serves_managers() {
+            self.say_here(OLDER_SERVER_SHORT.to_string(), true, cx);
+            return;
+        }
+        let Some(pane) = self.open_thread_tab(false, window, cx) else {
+            return;
+        };
+        self.mark_manager(pane, true, cx);
+        if !self.session.is_manager(pane) {
+            self.say(pane, "It could not be marked as a Manager".to_string(), true, cx);
+            return;
+        }
+        self.brief_manager(pane, window, cx);
+    }
+
     /// What the menu of a pane offers about its being a manager: the mark, or the brief and the taking away of the mark; and, for an agent
     /// when there is a manager it is not under, the way to put it under one.
     pub(super) fn manager_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<ManagerLine> {

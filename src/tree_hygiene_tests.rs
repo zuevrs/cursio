@@ -112,7 +112,7 @@ const PRODUCT_PLACES: &[(&str, usize, &str)] = &[
     ("src/handoff.rs", 2, "the opening lines of a session that are not the person's words: an agent's paste of the rules file"),
     ("src/library.rs", 2, "a project's rules file is one of the places that the library reads"),
     ("src/machines.rs", 1, "the icon of a computer says whether it is a server or a laptop"),
-    ("src/palette.rs", 1, "the search words of the command that makes a Manager hold the other names of that role"),
+    ("src/palette.rs", 2, "the search words of the two commands that make a Manager (one of an agent that is there, one of a new Thread) hold the other names of that role"),
     ("src/sessions.rs", 4, "what an agent pastes as a first message is not the title of a session: the rules file is one such paste"),
     ("src/sessions/prompts.rs", 1, "what an agent pastes in the place of words: the rules file is one such paste"),
     ("src/sessions/tail_tests.rs", 1, "a first line that is an agent's paste of the rules file is not a person's words"),

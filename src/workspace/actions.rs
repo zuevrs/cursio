@@ -242,6 +242,7 @@ impl Workspace {
             Command::HandOff => self.open_front_hand_off_door(window, cx),
             Command::NewChat => self.new_chat(window, cx),
             Command::NewChatWith => self.open_chat_agents(window, cx),
+            Command::NewManager => self.new_manager(window, cx),
             Command::AddChatAgent => cx.emit(WorkspaceEvent::ChatAgents),
             Command::TeachAgents => cx.emit(WorkspaceEvent::TeachAgents),
             Command::OpenPlugins => cx.emit(WorkspaceEvent::OpenPlugins),
