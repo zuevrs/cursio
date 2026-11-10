@@ -950,7 +950,7 @@ impl SettingsView {
         // Cursio's own plugins are not an agent's: they have a page of their own in the settings, and the Plugins pill says where.
         let plugins = (sort == Sort::Plugins)
             .then(|| self.customize_action("customize-plugins-link", "Cursio's own plugins are in Settings", cx, |this, window, cx| this.customize_go(Go::Plugins, window, cx)));
-        let computer = self.customize.computer.as_ref().map(|name| format!("These are this Mac's files, not {name}'s."));
+        let computer = self.customize.computer.as_ref().map(|name| format!("These are {}'s files, not {name}'s.", crate::this_computer::in_a_sentence()));
         div()
             .w_full()
             .px(px(controls::MD))

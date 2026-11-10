@@ -341,7 +341,7 @@ impl Extras {
         let port_here = field("Port here", window, cx);
         let port_there = field("Port there (the same)", window, cx);
         let port_label = field("Label, if any", window, cx);
-        let path_here = field("On this Mac: a file to send, or the folder to fetch into (Downloads)", window, cx);
+        let path_here = field(&format!("On {}: a file to send, or the folder to fetch into (Downloads)", crate::this_computer::in_a_sentence()), window, cx);
         let path_there = field("On that computer: where it goes, or the file to fetch", window, cx);
         let changes = vec![cx.subscribe(&path_there, |this, _, _: &FieldEvent, cx| this.look_far(cx))];
         // Only a scripted picture touches them before the page is open (it shows one reading of this Mac that never changes).
@@ -732,7 +732,7 @@ impl SettingsView {
                     match direction {
                         transfer::Direction::Send => {
                             if here.is_empty() {
-                                return Err("Say which file of this Mac to send.".to_string());
+                                return Err(format!("Say which file of {} to send.", crate::this_computer::in_a_sentence()));
                             }
                             transfer::prepare_send(&ssh, &machine.host, &local_path(&here), &there)
                         }
@@ -1402,7 +1402,8 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!(
-                "Ports of {name} on this Mac, open while {name} is"
+                "Ports of {name} on {}, open while {name} is",
+                crate::this_computer::in_a_sentence()
             ))))
             .children(rows)
             .child(
@@ -2102,7 +2103,7 @@ impl SettingsView {
             .pr(px(controls::MD))
             .pb(px(controls::MD))
             .when(reached, |column| column.child(self.meter_line(name, name)))
-            .when(same_build, |column| column.child(line_of("Same version as this Mac".into(), theme.text_dim)))
+            .when(same_build, |column| column.child(line_of(crate::remote::same_version_line().into(), theme.text_dim)))
             .when_some(told.and_then(|told| told.how.clone()), |column, how| {
                 column.child(named(
                     div()

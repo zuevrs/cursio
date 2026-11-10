@@ -377,7 +377,10 @@ impl SettingsView {
                     .text_size(px(12.5))
                     .line_height(px(18.0))
                     .text_color(theme.text)
-                    .child("This plugin runs its own code on this Mac, with your user account\u{2019}s access, whenever Cursio is open. Turn on only plugins that you wrote or that you trust."),
+                    .child(SharedString::from(format!(
+                        "This plugin runs its own code on {}, with your user account\u{2019}s access, whenever Cursio is open. Turn on only plugins that you wrote or that you trust.",
+                        crate::this_computer::in_a_sentence()
+                    ))),
             )
             // How turning it on builds it, and where it came from: two dim lines, each only where its data is (`o5`, L5 of fix103).
             .when(plugin.build_words.is_some() || plugin.came_from.is_some(), |card| {
