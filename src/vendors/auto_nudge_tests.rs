@@ -215,7 +215,8 @@ fn a_claude_start_is_given_the_persons_own_mode_in_a_flag_only_where_the_dialog_
     ];
     for row in rows {
         let line = row.typed();
-        let wanted = row.becomes.clone().unwrap_or_else(|| row.line.to_string());
+        // The quotes of the flag are a POSIX shell's and a Windows shell reads them another way, so `guarded` adds none there: every line goes out as it is.
+        let wanted = if cfg!(windows) { row.line.to_string() } else { row.becomes.clone().unwrap_or_else(|| row.line.to_string()) };
         assert_eq!(line, wanted, "{}", row.why);
     }
 }
@@ -228,6 +229,8 @@ fn a_line_that_was_given_the_flag_is_not_given_it_again() {
     fs::write(home.path().join(".claude.json"), NEW).unwrap();
     let _environment = pin_environment_in_test(&[]);
     let once = guarded("claude --resume abc-1\r".to_string(), None);
-    assert_eq!(once, format!("claude {} --resume abc-1\r", flag("acceptEdits")));
+    // A Windows shell reads the quotes of the flag another way than a POSIX shell, so there the line goes out as it is (`guarded`).
+    let wanted = if cfg!(windows) { "claude --resume abc-1\r".to_string() } else { format!("claude {} --resume abc-1\r", flag("acceptEdits")) };
+    assert_eq!(once, wanted);
     assert_eq!(guarded(once.clone(), None), once, "the same line again is the same line");
 }
