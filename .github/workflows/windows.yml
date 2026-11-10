@@ -38,7 +38,7 @@ env:
   # ci.yml sets `always`: a colour code inside a line would hide the word `error` from the count of check.sh.
   CARGO_TERM_COLOR: never
   # The compiler the code is tested with: keep equal to RUST_VERSION of ci.yml (see rust-version in Cargo.toml).
-  RUST_VERSION: "1.95"
+  RUST_VERSION: "1.99.1"
 
 permissions:
   contents: read

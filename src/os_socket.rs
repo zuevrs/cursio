@@ -6,9 +6,10 @@
 //! name those two types keep naming them.
 //!
 //! On Windows the same two names are a LOOPBACK connection with a key (`loopback`, built from `std::net` alone). The standard library
-//! of Rust 1.95 has no Unix socket that a program may use there: `std::os::windows::net::UnixStream` exists but is behind the unstable
-//! feature `windows_unix_domain_sockets` (rust-lang/rust#150487; the compiler says so for `x86_64-pc-windows-msvc`), and
-//! `std::os::unix` is not there at all. When it is stable the Windows side can become a thin wrapper too, and the key goes with it.
+//! of Rust 1.99.1 (and of 1.95 before it) has no Unix socket that a program may use there: `std::os::windows::net::UnixStream` exists
+//! but is behind the unstable feature `windows_unix_domain_sockets` (rust-lang/rust#150487; the compiler says so for
+//! `x86_64-pc-windows-msvc`, looked at again with rustc 1.99.1), and `std::os::unix` is not there at all. When it is stable the Windows
+//! side can become a thin wrapper too, and the key goes with it.
 //!
 //! The way it works, which is the one of the agent door in `mcp_http/access.rs` carried to the whole socket:
 //! - The server listens on `127.0.0.1` at a port the system chooses (never `localhost`, never another address), makes a key of 32 random

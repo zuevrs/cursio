@@ -458,7 +458,7 @@ A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `c
 
 ## Working on the code
 
-Cursio is one crate, `cursio`, that is also its own command line (`fn main` is in `src/main.rs`; it needs Rust 1.95 or newer). The window is drawn with GPUI, through the `gpui-kit` crate, and the terminal inside it is `alacritty_terminal`. It builds three ways, and each caches on its own, so give each its own `--target-dir` when you alternate:
+Cursio is one crate, `cursio`, that is also its own command line (`fn main` is in `src/main.rs`; it needs Rust 1.99.1 or newer). The window is drawn with GPUI, through the `gpui-kit` crate, and the terminal inside it is `alacritty_terminal`. It builds three ways, and each caches on its own, so give each its own `--target-dir` when you alternate:
 
 | Build | What it is | Command |
 | --- | --- | --- |

@@ -46,7 +46,7 @@ changes nothing that is already done.
 | Before | Looks at the Windows build, winget, and the key file | It stops at once when winget is missing or the file is a private key |
 | Git for Windows | `winget install Git.Git` | git, and the `bash` that a CI job on this PC uses |
 | Build Tools | Visual Studio 2022 Build Tools with the C++ workload and the Windows 11 SDK | The linker, and `fxc.exe`, which the graphics crate runs at build (it looks at `GPUI_FXC_PATH`, then the PATH, then the SDK folder named in the registry) |
-| Rust | `rustup`, the 1.95 toolchain with clippy, as the default | The version `Cargo.toml` asks for |
+| Rust | `rustup`, the 1.99.1 toolchain with clippy, as the default | The version `Cargo.toml` asks for |
 | Python 3 | `winget install Python.Python.3.12` | The stand-in agents of the tests are Python scripts |
 | Long paths | The Windows switch, and `git config --system core.longpaths true` | A build folder is deep |
 | OpenSSH Server | The Windows capability, started at every boot, port 22 open in the firewall | The way in |

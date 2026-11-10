@@ -42,7 +42,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # The compiler the code is tested with (see rust-version in Cargo.toml).
-  RUST_VERSION: "1.95"
+  RUST_VERSION: "1.99.1"
 
 permissions:
   contents: read
