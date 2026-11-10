@@ -259,6 +259,7 @@ const FAILS_IN_WORDS: &[(&str, &str)] = &[
     ("asking a group of programs to end", "asking a group"),
     ("hanging up a group of programs", "hanging up a group"),
     ("holding a group of programs to the one that started it", "holding a group"),
+    ("looking at what runs under an agent", "what runs under an agent"),
     ("a picture sent by shared memory", "pictures in memory"),
 ];
 

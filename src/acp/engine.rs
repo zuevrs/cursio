@@ -23,6 +23,10 @@ mod own_files;
 mod change_hold;
 mod tray;
 mod model_wait;
+// What runs under the agent, looked at when a turn begins and after a Stop of it: the program of the pane asks, the engine never does (build230).
+// Only the tests read it until the next item of that order takes it into the program.
+#[cfg(test)]
+pub(super) mod tree;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 

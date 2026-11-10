@@ -691,6 +691,19 @@ pub fn started_secs(pid: Pid) -> Option<u64> {
     bsd_info(pid).map(|info| info.pbi_start_tvsec)
 }
 
+/// What the system calls the program that the process `pid` runs (`zsh`, `sleep`, `node`): the name of the program and never its command line,
+/// which can hold what a person typed. None for a process that is gone or is not ours to ask after.
+#[cfg(all(target_os = "macos", test))]
+pub fn comm_of(pid: Pid) -> Option<String> {
+    if pid <= 0 {
+        return None;
+    }
+    let mut name = [0_u8; 256];
+    // SAFETY: a plain system call with a buffer of the size that is said; a process that is gone makes it answer with 0 or less.
+    let len = unsafe { libc::proc_name(pid, name.as_mut_ptr().cast(), name.len() as u32) };
+    (len > 0).then(|| String::from_utf8_lossy(&name[..(len as usize).min(name.len())]).into_owned())
+}
+
 /// The fields of `/proc/<pid>/stat` after the name of the program: its state, its parent, its group, its session ... The name sits in brackets
 /// and may hold spaces and brackets itself, so what follows the last bracket is what is read.
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -717,6 +730,18 @@ pub fn started_secs(pid: Pid) -> Option<u64> {
     // SAFETY: `sysconf` only reads a constant of the system.
     let per_second = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok().filter(|per| *per > 0)?;
     Some(boot + ticks / per_second)
+}
+
+/// What the system calls the program that the process `pid` runs (`/proc/<pid>/comm`: `zsh`, `sleep`, `node`): the name of the program and never its
+/// command line, which can hold what a person typed. None for a process that is gone or is not ours to ask after.
+#[cfg(all(unix, not(target_os = "macos"), test))]
+pub fn comm_of(pid: Pid) -> Option<String> {
+    if pid <= 0 {
+        return None;
+    }
+    let text = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    let name = text.trim_end();
+    (!name.is_empty()).then(|| name.to_string())
 }
 
 /// A Windows console has no process to ask after here (M4): none.
@@ -902,10 +927,15 @@ pub fn child_tree(root: Pid) -> Vec<u32> {
         .collect()
 }
 
+/// How many of the processes that one process started the system lists at a time (`children_of`): a list as long as this may have been cut, and
+/// what a caller that must not miss one (`acp::engine::tree`) does with a list that long is not to trust it. Linux lists them all.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) const CHILDREN_LISTED_AT_MOST: usize = if cfg!(target_os = "macos") { 128 } else { usize::MAX };
+
 /// The processes that `pid` started and that are running.
 #[cfg(target_os = "macos")]
-fn children_of(pid: Pid) -> Vec<Pid> {
-    let mut found = [0 as Pid; 128];
+pub(crate) fn children_of(pid: Pid) -> Vec<Pid> {
+    let mut found = [0 as Pid; CHILDREN_LISTED_AT_MOST];
     // SAFETY: the buffer is as large as the size says; the call writes no more than that, and answers with how many
     // processes it wrote (the number of pids, not of bytes). A process that is gone has none.
     let count = unsafe { libc::proc_listchildpids(pid, found.as_mut_ptr().cast(), std::mem::size_of_val(&found) as libc::c_int) };
@@ -961,7 +991,7 @@ pub fn listening_ports(root: Pid) -> Vec<u16> {
 
 /// The processes that `pid` started and that are running (`/proc/PID/task/TID/children`).
 #[cfg(all(unix, not(target_os = "macos")))]
-fn children_of(pid: Pid) -> Vec<Pid> {
+pub(crate) fn children_of(pid: Pid) -> Vec<Pid> {
     let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else { return Vec::new() };
     let mut found = Vec::new();
     for task in tasks.flatten() {
