@@ -131,7 +131,7 @@ fn return_types_the_path_whole_and_quoted_into_the_pane_that_had_the_keyboard_an
     teach(cx, &workspace, &place);
     press(cx, handle, CHORD);
     press(cx, handle, "enter");
-    assert_eq!(sent_to(cx, &workspace, 1), [format!("'{}' ", place.work.display()).into_bytes()], "the whole path, in quotes for its blank, and a space after it for what comes next");
+    assert_eq!(sent_to(cx, &workspace, 1), [format!("{} ", quoted(&place.work)).into_bytes()], "the whole path, in quotes for its blank, and a space after it for what comes next");
     assert!(sent_to(cx, &workspace, 2).is_empty(), "the other pane was sent nothing");
     assert!(!palette_is_open(cx, &workspace), "the list is put away by the pick");
     assert!(the_keyboard_is_in(cx, handle, &workspace, 1), "and the keyboard is back in the pane");
@@ -146,7 +146,7 @@ fn a_file_with_a_cyrillic_name_in_a_folder_with_a_blank_is_typed_as_one_word(cx:
     press(cx, handle, "down");
     press(cx, handle, "down");
     press(cx, handle, "enter");
-    assert_eq!(sent_to(cx, &workspace, 1), [format!("'{}' ", place.note.display()).into_bytes()], "one quoted word: the blank and the letters are kept as they are");
+    assert_eq!(sent_to(cx, &workspace, 1), [format!("{} ", quoted(&place.note)).into_bytes()], "one quoted word: the blank and the letters are kept as they are");
 }
 
 #[gpui_kit::test]
@@ -201,7 +201,7 @@ fn with_no_key_given_the_chord_does_nothing_and_the_palette_has_the_command_by_i
     press(cx, handle, "enter");
     assert_eq!(titles(cx, &workspace).first().map(String::as_str), Some("work app/"), "the command opened the list: {}", said(cx, &workspace));
     press(cx, handle, "enter");
-    assert_eq!(sent_to(cx, &workspace, 1)[before..], [format!("'{}' ", place.work.display()).into_bytes()]);
+    assert_eq!(sent_to(cx, &workspace, 1)[before..], [format!("{} ", quoted(&place.work)).into_bytes()]);
 }
 
 #[gpui_kit::test]
