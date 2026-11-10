@@ -68,7 +68,18 @@ pub(in crate::chat_ui) fn under(ix: usize, theme: Theme, view: &WeakEntity<ChatV
     let Some(shown) = view.read_with(cx, |this, cx| this.review_cards_at(ix, cx)).ok().flatten() else {
         return Vec::new();
     };
-    shown.cards.iter().map(|(card, open)| one(card, *open, &shown.main, theme, view)).collect()
+    let last = shown.cards.len().saturating_sub(1);
+    shown
+        .cards
+        .iter()
+        .enumerate()
+        .map(|(n, (card, open))| {
+            let card = one(card, *open, &shown.main, theme, view);
+            // The row's gap lies between its children and not under the last one, so the card that comes after the cards (the changes card at the end of the turn) touched the last
+            // card (2 points apart, where two cards are 8): the last card carries the gap under it.
+            if n == last { div().w_full().pb(px(S2)).child(card).into_any_element() } else { card }
+        })
+        .collect()
 }
 
 /// One button of a card: a chip on the card's own tone, known to a script by `name`.
