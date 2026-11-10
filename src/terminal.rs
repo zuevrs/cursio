@@ -439,6 +439,10 @@ pub struct Terminal {
     /// When the program that is in the foreground started, if it is not the
     /// shell.
     running_since: Option<Instant>,
+    /// When the program in the foreground is KNOWN to have begun, where that is earlier than the window found it: the layout that a window is closed with says when its screen
+    /// began (`SavedAgent::began_at`), and the window that opens it again attaches to the program, or starts it again at the same session, and would take its own finding of it for
+    /// its start, so that what the person picked on the screen before the close was older than it and was never read. `program_began` is the earlier of the two.
+    began_known: Option<std::time::SystemTime>,
     /// The ink of the screen at the moment a program that is no shell came in front (`ink_of`): the shell's prompt and the line that was typed
     /// to start it. A program has drawn when the screen holds other ink than that (`drew_since_program_began`).
     screen_at_program: Option<u64>,
@@ -700,6 +704,7 @@ impl Terminal {
             began_anew: false,
             title_tried: None,
             running_since: None,
+            began_known: None,
             screen_at_program: None,
             preview_wait: None,
             activity: Activity::default(),
@@ -1382,7 +1387,13 @@ impl Terminal {
     /// agent that never says which session it is in is looked for by, among the files it wrote since.
     pub fn program_began(&self) -> std::time::SystemTime {
         let ago = self.running_since.unwrap_or(self.born).elapsed();
-        std::time::SystemTime::now().checked_sub(ago).unwrap_or(std::time::UNIX_EPOCH)
+        let found = std::time::SystemTime::now().checked_sub(ago).unwrap_or(std::time::UNIX_EPOCH);
+        self.began_known.map_or(found, |known| known.min(found))
+    }
+
+    /// The program in front is known to have begun at `at` (`began_known`).
+    pub fn began_at(&mut self, at: std::time::SystemTime) {
+        self.began_known = Some(at);
     }
 
     /// Says something to the program that tells the conversation: a message

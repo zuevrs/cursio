@@ -5317,6 +5317,28 @@ pub struct SavedAgent {
     /// switched, and for what a build before this one saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seam: Option<String>,
+    /// When the program of an agent's own screen began, in seconds since the Unix epoch (`Terminal::program_began`). A window that opens the layout again attaches to the program, or starts
+    /// it again at its session, and would take the moment it found it for its start: what the person picked on the screen before the close is older than that, and the Thread that the
+    /// screen goes to would never read it (`vendors::session_picks`). None for a Thread, and for what a build before this one saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began_at: Option<u64>,
+    /// What a screen holds for the Thread it came from (`Terminal::carries_picks`): the options that the Thread had picked, so that a window that is closed in between still asks the
+    /// Thread that comes back for them. Empty for a Thread, for a screen that holds none, and for what a build before this one saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<SavedPick>,
+}
+
+/// One option that a screen holds for its Thread (`SavedAgent::picks`): the option, the value it stands at, and the first of its choices (the agent's own first mode is the one it
+/// begins in, and no flag is given for it).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SavedPick {
+    pub id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub category: String,
+    pub current: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub first: String,
 }
 
 /// A tab that was closed, kept so that "Reopen Closed Tab" can bring one like it back: where it was, what it was
@@ -7935,6 +7957,8 @@ mod tests {
                 chat: false,
                 seen_at: 1_760_000_000,
                 seam: None,
+                began_at: Some(1_759_999_000),
+                picks: vec![SavedPick { id: "model".to_string(), category: "model".to_string(), current: "opus".to_string(), first: "sonnet".to_string() }],
             },
         );
         state.tabs[0].agents.insert(
@@ -7943,6 +7967,7 @@ mod tests {
         );
         let json = serde_json::to_string(&state).unwrap();
         assert!(!json.contains("\"seam\":null"), "a Thread that was never switched writes no seam: {json}");
+        assert!(!json.contains("\"began_at\":null") && !json.contains("\"picks\":[]"), "a Thread writes no start time and no picks: {json}");
         let back: State = serde_json::from_str(&json).unwrap();
         assert_eq!(back.tabs[0].agents, state.tabs[0].agents);
     }

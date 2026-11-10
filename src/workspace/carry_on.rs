@@ -542,6 +542,55 @@ pub(crate) fn session_exists_on_disk(product: Product, session: &str) -> bool {
     store.session_exists(store.home_in(&homes), session)
 }
 
+/// The most options that a layout keeps for one screen (`SavedAgent::picks`): an agent has a handful, and a layout that names more is not one that a window wrote.
+const MOST_PICKS: usize = 16;
+
+/// When the program of the pane began, in seconds since the Unix epoch (`SavedAgent::began_at`).
+fn began_secs(terminal: &crate::terminal::Terminal) -> Option<u64> {
+    terminal.program_began().duration_since(UNIX_EPOCH).ok().map(|after| after.as_secs())
+}
+
+/// What the screen holds for the Thread it came from, as the layout keeps it (`SavedAgent::picks`): each option's id, category and value, and the first of its choices.
+fn saved_picks(terminal: &crate::terminal::Terminal) -> Vec<crate::config::SavedPick> {
+    let Some((_, settings)) = terminal.picks() else { return Vec::new() };
+    settings
+        .iter()
+        .take(MOST_PICKS)
+        .map(|setting| crate::config::SavedPick {
+            id: setting.id.clone(),
+            category: setting.category.clone(),
+            current: setting.current.clone(),
+            first: setting.choices.first().map(|choice| choice.value.clone()).unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// What a screen that was restored holds again from the agent the layout saved for it: when its program began, and the options that its Thread had picked (held for the agent the
+/// layout names, so that a screen whose agent was changed holds none). Nothing for a Thread: it is asked its own settings by its agent.
+pub(super) fn restore_held(terminal: &mut crate::terminal::Terminal, saved: &SavedAgent) {
+    if saved.chat {
+        return;
+    }
+    if let Some(at) = saved.began_at {
+        terminal.began_at(UNIX_EPOCH + Duration::from_secs(at));
+    }
+    let Some(agent) = saved.product.map(|product| product.key()).filter(|_| !saved.picks.is_empty()) else { return };
+    let settings = saved
+        .picks
+        .iter()
+        .take(MOST_PICKS)
+        .map(|pick| crate::chat::Setting {
+            id: pick.id.clone(),
+            name: pick.id.clone(),
+            category: pick.category.clone(),
+            current: pick.current.clone(),
+            choices: if pick.first.is_empty() { Vec::new() } else { vec![crate::chat::Choose { value: pick.first.clone(), name: pick.first.clone(), note: String::new(), group: String::new() }] },
+            note: String::new(),
+        })
+        .collect();
+    terminal.carries_picks(agent, settings);
+}
+
 impl Workspace {
     /// What agent is currently running in pane `id`, to be saved in `TabState.agents` for the next restart.
     pub(super) fn saved_agent_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<SavedAgent> {
@@ -582,6 +631,7 @@ impl Workspace {
                 seen_at: now,
                 // What a Thread that went on with another agent begins with is the window's own note, which the new session does not hold.
                 seam: crate::chat_ui::carried::seam_of(&chat.items),
+                ..SavedAgent::default()
             });
         }
 
@@ -617,14 +667,18 @@ impl Workspace {
                     .initial_command()
                     .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string())
                     .or_else(|| held.back.as_ref().map(|back| back.command.clone()));
+                // A screen that is on its way keeps what its Thread had picked and the moment it began, as a screen that is up does.
+                let screen = held.to == Form::Terminal;
                 return Some(SavedAgent {
                     product,
                     agent,
                     command,
                     session,
-                    chat: held.to == Form::Chat,
+                    chat: !screen,
                     seen_at: now,
                     seam: None,
+                    began_at: screen.then(|| began_secs(terminal)).flatten(),
+                    picks: if screen { saved_picks(terminal) } else { Vec::new() },
                 });
             }
             if let Some(kept) = self.pending_carry_on.get(&id) {
@@ -648,6 +702,8 @@ impl Workspace {
         let command = terminal
             .initial_command()
             .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string());
+        // The screen says when its program began and keeps what the Thread that it came from had picked (`Terminal::carries_picks`), so that a window that is closed and opened again
+        // reads what the person did on the screen from where it began, and the Thread that comes back is asked for the picks (`restore_held`).
         Some(SavedAgent {
             product,
             agent,
@@ -656,6 +712,8 @@ impl Workspace {
             chat: false,
             seen_at: now,
             seam: None,
+            began_at: began_secs(terminal),
+            picks: saved_picks(terminal),
         })
     }
 
@@ -830,6 +888,7 @@ mod tests {
             chat,
             seen_at: 1_760_000_000,
             seam: None,
+            ..SavedAgent::default()
         }
     }
 
