@@ -2,6 +2,9 @@
 //! only reads, 2026-10-21): write a byte of any agent's files or make a folder for it, put a control on the page that sets something or
 //! offers a way to ask nothing (`bypassPermissions`), tell a running agent that it has what the file says, or start an agent. Each is
 //! checked on every one of the seven, in a throwaway home (`agent_sheet::test_home`): no test reads the home of whoever runs it.
+//! MENDED to the new fact (the owner's word that Codex's settings are to be set from the window, one agent at a time, Codex first): Codex's page has a
+//! control for each key that its card writes, and a press on one writes that key; the other six stay as they were said, and the tests of Codex's
+//! controls (that they write that key and no other, and tell nobody) are `agent_sheet_codex`.
 
 use super::agent_sheet::{asked_of_the_mac, boxed, is_open, names, open, resize, said, thread_of};
 use super::omp_sheet_kit::click;
@@ -26,7 +29,14 @@ fn opening_pressing_and_closing_the_sheet_of_each_of_the_seven_writes_no_byte_an
         // the close button and the sheet again.
         let (page_x, page_y, page_w, page_h) = boxed(cx, handle, "agent-page");
         for name in names(cx, handle) {
-            if !["agent-row-", "agent-value-", "agent-server-", "agent-rule-", "agent-head-", "agent-file-state", "agent-note", "agent-foot", "agent-title"].iter().any(|prefix| name.starts_with(prefix)) {
+            // The middle of a row of Codex's page is a control that writes (a press on it is `agent_sheet_codex`'s), so its lines of text are pressed
+            // by their own names, `agent-value-` and the rest; every other agent's row is a line of text, and is pressed as it was.
+            let pressed: &[&str] = if who == "Codex" {
+                &["agent-value-", "agent-server-", "agent-rule-", "agent-head-", "agent-file-state", "agent-note", "agent-foot", "agent-title"]
+            } else {
+                &["agent-row-", "agent-value-", "agent-server-", "agent-rule-", "agent-head-", "agent-file-state", "agent-note", "agent-foot", "agent-title"]
+            };
+            if !pressed.iter().any(|prefix| name.starts_with(prefix)) {
                 continue;
             }
             let (x, y, w, h) = boxed(cx, handle, &name);
@@ -99,6 +109,8 @@ const READ_ONLY_NAMES: &[&str] = &[
 // MENDED to the new fact (build172, C6): the head has a fourth button, `Customize...`, a door to the one place that shows what the agents can
 // use (it sets nothing, and a card that is wide enough has it). It was three: the cross and the two doors of the foot.
 const PRESSED: &[&str] = &["agent-close", "agent-customize", "agent-open-file", "agent-open-folder"];
+/// What only Codex's page has, besides those: the control of each key that its card writes, and `Undo` where there is a change to put back.
+const CODEX_WRITES: &str = "agent-sheet-codex-";
 
 #[gpui_kit::test]
 fn the_page_has_four_buttons_and_text_and_no_control_that_sets_anything_and_no_way_to_ask_for_no_questions(cx: &mut TestAppContext) {
@@ -113,8 +125,10 @@ fn the_page_has_four_buttons_and_text_and_no_control_that_sets_anything_and_no_w
         open(cx, handle, &view);
         let drawn = names(cx, handle);
         for name in &drawn {
-            let known = PRESSED.contains(&name.as_str()) || READ_ONLY_NAMES.iter().any(|known| name == known || (known.ends_with('-') && name.starts_with(known)));
-            assert!(known, "{who}: {name} is a control that the sheet is not to have (it has four buttons and text): {drawn:?}");
+            let known = PRESSED.contains(&name.as_str())
+                || READ_ONLY_NAMES.iter().any(|known| name == known || (known.ends_with('-') && name.starts_with(known)))
+                || (who == "Codex" && name.starts_with(CODEX_WRITES));
+            assert!(known, "{who}: {name} is a control that the sheet is not to have (it has four buttons and text, and Codex's controls): {drawn:?}");
         }
         for pressed in PRESSED {
             assert!(!drawn.iter().any(|name| name.starts_with(&format!("{pressed}-"))), "{who}: {pressed} is one button: {drawn:?}");

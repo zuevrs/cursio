@@ -43,7 +43,9 @@ fn every_part_of_the_page_stands_at_the_one_left_edge_of_the_card_at_every_width
             "agent-file",
             "agent-head-settings",
             "agent-row-approval",
-            "agent-value-approval",
+            // The words of the row that only shows (the model), and the control of the row that writes (the approval).
+            "agent-value-model",
+            "agent-sheet-codex-approval",
             "agent-head-servers",
             "agent-server-cursio",
             "agent-head-rules",
@@ -56,8 +58,8 @@ fn every_part_of_the_page_stands_at_the_one_left_edge_of_the_card_at_every_width
         let (page_x, _, page_w, _) = boxed(cx, handle, "agent-page");
         assert!(close(page_x, card_x) && close(page_w, card_w), "{width}: the page runs the card's width: {page_x} {page_w} in {card_x} {card_w}");
         // And what a row says stands under its label, from the same edge, whatever the width.
-        let (_, row_y, row_w, _) = boxed(cx, handle, "agent-row-approval");
-        let (value_x, value_y, value_w, _) = boxed(cx, handle, "agent-value-approval");
+        let (_, row_y, row_w, _) = boxed(cx, handle, "agent-row-model");
+        let (value_x, value_y, value_w, _) = boxed(cx, handle, "agent-value-model");
         assert!(close(value_x, edge) && value_y > row_y + 12.0, "{width}: the words are under their label, at its edge: {value_x},{value_y} in the row at {edge},{row_y}");
         assert!(value_x + value_w <= edge + row_w + 0.5, "{width}: and do not run out of the row");
     }

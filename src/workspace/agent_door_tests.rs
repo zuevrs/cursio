@@ -198,8 +198,10 @@ fn the_line_over_an_agents_screen_opens_a_sheet_that_says_the_next_start_and_the
     let report = screen_sheet(cx, handle, &workspace, CODEX_SCREEN).expect("the line opened the sheet over Codex's screen");
     assert!(report.starts_with("agent sheet Codex: file ~/.codex/config.toml found "), "{report}");
     assert!(report.contains("model=gpt-5") && report.contains("approval=Never"), "{report}");
+    // MENDED to the new fact (Codex's page writes): Codex's page writes its keys, so the foot says that a change is saved and that a Codex that runs keeps what it
+    // began with; over a screen the next one is the next start, not the next Thread.
     assert!(
-        report.ends_with("Read from the files. Cursio changes nothing here: edit a file, and the next start has it."),
+        report.ends_with("Changes here are saved in the file. Codex keeps what it began with while it runs; the next start has them."),
         "a running Codex does not change as a file does, so the foot says the next start, not the next Thread:\n{report}"
     );
     assert_eq!(screen_sheet(cx, handle, &workspace, SHELL), None, "no other pane has a sheet");

@@ -1,10 +1,15 @@
 //! The window side of the settings sheet of the agents other than omp (Claude Code, Codex, Cursor Agent, OpenCode, pi, Gemini CLI, dsh). It
 //! is a layer over the Thread as omp's sheet is (`omp_settings::sheet`: the same scrim, card and foot) with no tabs and no search: an
 //! agent's files are small, so it is one calm page: the file, what a new Thread starts with, the servers, the rules that are read. It
-//! says what the agent's own files say and has two buttons, one for the file and one for its folder. It changes nothing, in any file.
+//! says what the agent's own files say and has two buttons, one for the file and one for its folder. For six agents that is all: it
+//! changes nothing, in any file. Codex is the one whose card marks keys as written (`KeyKind::Pick` and `Toggle`), and its page has a
+//! control for each of them: a press writes the key into Codex's own file at once (`agent_sheet::write`, the one writer, called from a
+//! press and from nowhere else), the line under the control says that the change applies to the next Thread, and `Undo` puts the last
+//! value back for as long as the sheet is open. Nothing is told to an agent that runs: it keeps what it began with.
 //! What it says is read by `crate::agent_sheet`; what each agent has to say is on its card (`vendors::settings_sheet`).
 
-use crate::agent_sheet::{Facts, FileState, RuleFact, RuleState, ServerFact, Setting};
+use crate::agent_sheet::write::{self, Put, Refusal, Was};
+use crate::agent_sheet::{Facts, FileState, Held, RuleFact, RuleState, ServerFact, Setting};
 use crate::assets;
 use crate::chat_ui::ChatView;
 use crate::controls;
@@ -13,8 +18,10 @@ use crate::design::{Surface as _, Tone};
 use crate::probe::{forget_named, named};
 use crate::scale::{self, px};
 use crate::theme::Theme;
+use crate::vendors::settings_sheet::KeyKind;
 use crate::vendors::VendorId;
 use crate::widgets;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
@@ -39,12 +46,36 @@ pub(in crate::chat_ui) enum SheetEvent {
     Customize(VendorId),
 }
 
+/// What a press on a control of a row of Codex's page asks of the file: the key is taken out (the agent is on its default), set to one of the
+/// card's words, or a switch is put on or off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Press {
+    Default,
+    Word(&'static str),
+    Flag(bool),
+}
+
+/// What a row says of the last thing that was done to it, under its control.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Said {
+    /// The key was written; the file held `Was` before, and Undo puts that back.
+    Wrote(Was),
+    /// Undo put the last value back.
+    PutBack,
+    /// Nothing was written, and this is why (`Refusal::words`).
+    Refused(String),
+}
+
 pub(in crate::chat_ui) struct AgentSheet {
     theme: Theme,
     mono: SharedString,
     /// Over the agent's own screen and not over a Thread: what is edited in a file reaches the next start, and not the next Thread.
     screen: bool,
     facts: Facts,
+    /// The folder the Thread or the pane works in, where the rules are read: the page is read again from it after a write.
+    project: PathBuf,
+    /// The last thing done to each row that has controls, by the key's id: what its line says, and what Undo puts back.
+    said: Vec<(&'static str, Said)>,
     pub(in crate::chat_ui) focus: FocusHandle,
     scroll: ScrollHandle,
     room: Rc<Cell<(f32, f32)>>,
@@ -58,8 +89,8 @@ pub(in crate::chat_ui) struct Open {
 }
 
 impl AgentSheet {
-    fn new(theme: Theme, mono: SharedString, facts: Facts, screen: bool, cx: &mut Context<Self>) -> Self {
-        AgentSheet { theme, mono, screen, facts, focus: cx.focus_handle(), scroll: ScrollHandle::new(), room: Rc::new(Cell::new((0.0, 0.0))) }
+    fn new(theme: Theme, mono: SharedString, facts: Facts, project: PathBuf, screen: bool, cx: &mut Context<Self>) -> Self {
+        AgentSheet { theme, mono, screen, facts, project, said: Vec::new(), focus: cx.focus_handle(), scroll: ScrollHandle::new(), room: Rc::new(Cell::new((0.0, 0.0))) }
     }
 
     pub(in crate::chat_ui) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -75,9 +106,14 @@ impl AgentSheet {
         }
     }
 
-    /// What stands at the foot: that nothing is written here, and when a file that is edited by hand takes effect.
+    /// What stands at the foot: that nothing is written here, and when a file that is edited by hand takes effect; for a page that has controls,
+    /// that a change is saved in the file and that what already runs keeps what it began with.
     fn foot(&self) -> String {
         let next = if self.screen { "the next start" } else { "the next Thread" };
+        if self.facts.can_change() {
+            let running = if self.screen { format!("{} keeps what it began with while it runs", self.facts.title) } else { "A Thread that is running keeps what it began with".to_string() };
+            return format!("Changes here are saved in the file. {running}; {next} has them.");
+        }
         format!("Read from the files. Cursio changes nothing here: edit a file, and {next} has it.")
     }
 
@@ -102,8 +138,18 @@ impl AgentSheet {
                 RuleState::Skipped(why) => format!("{} ({}, {why})", rule.label, counted(rule.lines as u64, "line", "lines")),
             })
             .collect();
+        // What the rows with controls say under them, when they say anything: `approval: Applies to the next Thread`.
+        let says: Vec<String> = facts
+            .settings
+            .iter()
+            .filter_map(|setting| {
+                let words: Vec<String> = self.lines_of(setting).into_iter().map(|(words, _)| words).collect();
+                (!words.is_empty()).then(|| format!("{}: {}", setting.key.id, words.join(" \u{b7} ")))
+            })
+            .collect();
+        let says = if says.is_empty() { String::new() } else { format!(" | says [{}]", says.join("; ")) };
         format!(
-            "agent sheet {}: file {file} | settings [{}] | servers [{}] | rules [{}] | foot: {}",
+            "agent sheet {}: file {file} | settings [{}] | servers [{}] | rules [{}]{says} | foot: {}",
             facts.title,
             settings.join(", "),
             servers.join(", "),
@@ -191,7 +237,7 @@ impl Render for AgentSheet {
         // The button of the head needs the room of its words beside the title and its line: a card that is narrower has no button, and the pane has the
         // palette's row instead.
         let header = self.header(width >= CUSTOMIZE_FROM, cx);
-        let page = self.page();
+        let page = self.page(cx);
         let foot = self.foot_part(cx);
         // The frame of the anatomy has no padding of its own, and the three parts carry the sheet's: the head and the foot run the card's
         // width, and the page's scroll runs it too, so that its bar stands at the card's edge and not 16 points inside it.
@@ -342,23 +388,34 @@ impl AgentSheet {
         div().w_full().flex_none().flex().flex_col().gap(px(anatomy::ROW_GAP)).children(rows).into_any_element()
     }
 
-    fn page(&mut self) -> AnyElement {
+    fn page(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let mut lines: Vec<AnyElement> = Vec::new();
         lines.push(self.head("Config file", "agent-head-file"));
         lines.push(self.file_block());
         let state = self.facts.file.as_ref().map(|file| &file.state);
         let unreadable = matches!(state, Some(FileState::Unreadable(_)));
         let no_file = matches!(state, Some(FileState::Missing));
-        if !self.facts.settings.is_empty() && !no_file {
+        // A page that writes offers its controls for every key of the card that is written, set in the file or not (a key that is not set is on
+        // its default, and the control says `Default`); a file that is not there yet is made by the first press, in a folder that is.
+        let offers = self.facts.can_change();
+        if !self.facts.settings.is_empty() && (!no_file || offers) {
             lines.push(self.head("A new Thread starts with", "agent-head-settings"));
-            let (shown, left): (Vec<Setting>, Vec<Setting>) = self.facts.settings.clone().into_iter().partition(|setting| setting.shown.is_some());
-            for (at, setting) in shown.iter().enumerate() {
-                lines.push(self.row(at, setting));
+            let (mut shown, mut left): (usize, Vec<Setting>) = (0, Vec::new());
+            for (at, setting) in self.facts.settings.clone().iter().enumerate() {
+                if offers && setting.key.kind.is_written() {
+                    lines.push(self.control_row(at, setting, cx));
+                    shown += 1;
+                } else if setting.shown.is_some() {
+                    lines.push(self.row(at, setting));
+                    shown += 1;
+                } else {
+                    left.push(setting.clone());
+                }
             }
+            let names: Vec<&str> = left.iter().map(|setting| setting.key.label).collect();
+            let title = self.facts.title;
             if !left.is_empty() {
-                let names: Vec<&str> = left.iter().map(|setting| setting.key.label).collect();
-                let title = self.facts.title;
-                let words = if shown.is_empty() {
+                let words = if shown == 0 {
                     format!("None of these is in the file: {}. {title} uses its own default for each.", names.join(", "))
                 } else {
                     format!("Not in the file: {}. {title} uses its own default for each.", names.join(", "))
@@ -461,6 +518,142 @@ impl AgentSheet {
             .into_any_element()
     }
 
+    /// What a row says under its control, each sentence with whether it is a refusal (drawn in red): what was done to the key last, and what the
+    /// file holds that no control offers. A row of a page that has no controls says nothing.
+    fn lines_of(&self, setting: &Setting) -> Vec<(String, bool)> {
+        let key = setting.key;
+        let mut lines = Vec::new();
+        if !(self.facts.can_change() && key.kind.is_written()) {
+            return lines;
+        }
+        let next = if self.screen { "the next start" } else { "the next Thread" };
+        match self.said.iter().find(|(id, _)| *id == key.id).map(|(_, said)| said) {
+            Some(Said::Wrote(_)) => lines.push((format!("Applies to {next}"), false)),
+            Some(Said::PutBack) => lines.push((format!("Put back. Applies to {next}"), false)),
+            Some(Said::Refused(words)) => lines.push((words.clone(), true)),
+            None if setting.held == Held::Other => lines.push((format!("The file says {}; a choice here replaces it.", setting.shown.clone().unwrap_or_default()), false)),
+            None => {}
+        }
+        lines
+    }
+
+    /// One setting that the page writes: its label over the control (the choices in a track, or a switch), the line of what the key is for, and, when
+    /// there is something to say, the line under that, with `Undo` where there is a change to put back. A fact of the anatomy, as `row` is, so that a
+    /// wide card and a narrow one are the same page.
+    fn control_row(&self, at: usize, setting: &Setting, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let key = setting.key;
+        let id = key.id;
+        let base = format!("agent-sheet-{}-{id}", self.facts.vendor.spec().key);
+        let control = match key.kind {
+            KeyKind::Toggle => self.flip(at, setting, &base, cx),
+            _ => self.track(at, setting, &base, cx),
+        };
+        let beside = div().w_full().flex_none().flex().flex_wrap().items_center().gap_x(px(anatomy::GAP)).gap_y(px(anatomy::ROW_GAP)).child(control);
+        let mut words = div().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(beside).child(anatomy::sub(theme.text_dim).child(key.about));
+        let undoable = matches!(self.said.iter().find(|(held, _)| *held == id), Some((_, Said::Wrote(_))));
+        for (line_at, (text, refused)) in self.lines_of(setting).into_iter().enumerate() {
+            let ink = if refused { theme.danger } else { theme.text_dim };
+            let undo = (undoable && line_at == 0).then(|| {
+                named(
+                    widgets::button(("agent-sheet-undo", at), "Undo", widgets::Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.undo(id, cx))),
+                    { let name = format!("{base}-undo"); move || name },
+                )
+            });
+            words = words.child(div().w_full().flex_none().flex().flex_wrap().items_center().gap_x(px(anatomy::GAP)).child(anatomy::sub(ink).child(SharedString::from(text))).children(undo));
+        }
+        named(div().id(("agent-row", at)).w_full().flex_none().child(anatomy::fact(anatomy::label(&theme, key.label), words)), move || format!("agent-row-{id}")).into_any_element()
+    }
+
+    /// The choices of a key that has words, in one track: `Default` (the key is not in the file) and then the card's words, the one that the file
+    /// holds lit. The track is as wide as its choices and never wider than the room it has: where they do not all fit the last go onto a second line.
+    fn track(&self, at: usize, setting: &Setting, base: &str, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let id = setting.key.id;
+        let KeyKind::Pick(pick) = setting.key.kind else { return div().into_any_element() };
+        let mut choices: Vec<(&'static str, &'static str, bool, Press)> = vec![("default", "Default", setting.held == Held::Unset, Press::Default)];
+        choices.extend(pick.words.iter().map(|word| (word.value, word.shown, setting.held == Held::Word(word.value), Press::Word(word.value))));
+        let track = controls::segmented(theme).flex_wrap().max_w_full().min_w_0().self_start().children(choices.into_iter().enumerate().map(|(ix, (value, label, lit, press))| {
+            let name = format!("{base}-{value}");
+            named(
+                controls::segment(("agent-sheet-segment", at * 10 + ix), label, lit, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.press(id, press, cx))),
+                move || name,
+            )
+        }));
+        named(track, { let name = base.to_string(); move || name }).into_any_element()
+    }
+
+    /// The switch of a key that is on or off. A key that is not in the file shows the switch where Codex's own default stands, and says `Default`.
+    fn flip(&self, at: usize, setting: &Setting, base: &str, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let id = setting.key.id;
+        let held = setting.held;
+        // The box is the height of a control, so that the press of a script and of a hand lands on the switch.
+        let switch = named(
+            div().id(("agent-switch-box", at)).h(px(controls::HIT)).flex().flex_none().items_center().child(
+                Switch::new(("agent-sheet-switch", at))
+                    .checked(held == Held::Flag(true))
+                    .tab_stop(false)
+                    .on_click(cx.listener(move |this, flipped: &bool, _, cx| this.press(id, Press::Flag(*flipped), cx))),
+            ),
+            { let name = base.to_string(); move || name },
+        );
+        div().flex().items_center().gap(px(anatomy::GAP)).child(switch).children((held == Held::Unset).then(|| anatomy::sub(theme.text_dim).child("Default"))).into_any_element()
+    }
+
+    /// The file and the path of a key that the page writes, and what the file holds there as the sheet last read it.
+    fn target(&self, id: &'static str) -> Option<(PathBuf, &'static [&'static str], Held)> {
+        let setting = self.facts.settings.iter().find(|setting| setting.key.id == id && setting.key.kind.is_written())?;
+        let file = self.facts.file.as_ref()?.path.clone();
+        Some((file, *setting.key.paths.first()?, setting.held))
+    }
+
+    /// A press on a control of the row `id`: the key is written at once, and the page reads the file again. Nothing is told to the agent: a Thread that
+    /// runs keeps what it began with, and the next one has what the file says.
+    fn press(&mut self, id: &'static str, press: Press, cx: &mut Context<Self>) {
+        let Some((file, path, held)) = self.target(id) else { return };
+        // The choice that is lit is what the file says already: a press on it changes nothing.
+        let lit = match (press, held) {
+            (Press::Default, Held::Unset) => true,
+            (Press::Word(word), Held::Word(held)) => word == held,
+            (Press::Flag(on), Held::Flag(held)) => on == held,
+            _ => false,
+        };
+        if lit {
+            return;
+        }
+        let vendor = self.facts.vendor;
+        let done = match press {
+            Press::Default => write::unset(vendor, &file, path),
+            Press::Word(word) => write::set(vendor, &file, path, Put::Word(word)),
+            Press::Flag(on) => write::set(vendor, &file, path, Put::Flag(on)),
+        };
+        self.settle(id, done.map(|done| done.changed.then_some(Said::Wrote(done.was))), cx);
+    }
+
+    /// `Undo`: the key goes back to what it held before the last change of this row, as the file spelled it.
+    fn undo(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        let Some((file, path, _)) = self.target(id) else { return };
+        let Some(Said::Wrote(was)) = self.said.iter().find(|(held, _)| *held == id).map(|(_, said)| said.clone()) else { return };
+        let done = write::put_back(self.facts.vendor, &file, path, &was);
+        self.settle(id, done.map(|_| Some(Said::PutBack)), cx);
+    }
+
+    /// What a write came to: the page shows the file as it is now (also after a refusal: the file may have changed under the sheet), and the row says
+    /// what was done, or why nothing was.
+    fn settle(&mut self, id: &'static str, outcome: Result<Option<Said>, Refusal>, cx: &mut Context<Self>) {
+        let said = match outcome {
+            Ok(said) => said,
+            Err(refusal) => Some(Said::Refused(refusal.words(self.facts.title))),
+        };
+        if let Some(facts) = self.facts.read_again(&self.project) {
+            self.facts = facts;
+        }
+        self.said.retain(|(held, _)| *held != id);
+        self.said.extend(said.map(|said| (id, said)));
+        cx.notify();
+    }
+
     fn server_row(&self, at: usize, server: &ServerFact) -> AnyElement {
         let theme = self.theme;
         let name = server.name.clone();
@@ -537,7 +730,7 @@ impl ChatView {
         let project = self.agent_root(cx).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
         let Some(facts) = Facts::read(vendor, &project) else { return };
         let (theme, mono) = (self.theme, self.mono.clone());
-        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, false, cx));
+        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, project, false, cx));
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| match event {
             SheetEvent::Close => this.close_agent_sheet(window, cx),
             SheetEvent::Customize(vendor) => {
@@ -588,7 +781,7 @@ impl Door {
     ) -> Option<Self> {
         let facts = Facts::read(vendor, &project)?;
         let mono = SharedString::from(config.font.family.clone());
-        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, true, cx));
+        let sheet = cx.new(|cx| AgentSheet::new(theme, mono, facts, project, true, cx));
         let events = cx.subscribe_in(&sheet, window, move |this, _, event: &SheetEvent, window, cx| match event {
             SheetEvent::Close => put_away(this, window, cx),
             SheetEvent::Customize(vendor) => customize(this, *vendor, window, cx),

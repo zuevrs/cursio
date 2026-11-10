@@ -1,6 +1,7 @@
 //! What the doors to the sheet of an agent's settings, over the agent's own screen, must NEVER do (the sheet only reads: the owner chose
-//! that way, 2026-10-21): write a byte of a file of any agent or make a folder for it, add a pane or a tab, run a program in a pane, or
-//! open a sheet over a pane that has no agent in front of it. The Thread's side is `chat_ui::window_tests::agent_sheet_never`, and the
+//! that way, 2026-10-21; Codex's page has controls that write since his later word, and a door never presses one): write a byte of a file
+//! of any agent or make a folder for it, add a pane or a tab, run a program in a pane, or open a sheet over a pane that has no agent in front
+//! of it. The Thread's side is `chat_ui::window_tests::agent_sheet_never`, and the
 //! readers' is `agent_sheet::never_tests`. The files are a throwaway home's; the panes are stand-ins whose session is closed.
 
 use super::agent_door_tests::{esc, menu_of, press_settings_line, screen_sheet, window_of};
