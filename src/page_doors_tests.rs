@@ -42,7 +42,12 @@ const OPEN_DOORS: [(&str, usize, &str); 15] = [
     // Mended in r141 to the new fact: the twelve rows of main and the one row that `t3` of `build97` brought (`Open this page in your browser`), 13.
     // Mended in r152 to the new fact: `build122` brought the one row of `Find an agent` (the `Homepage` of a row of the official list), 14.
     // Mended in r206 to the new fact: `build172` brought the one row of the empty Customize list (the `Documentation` button), 15.
-    ("src/chat_ui/rich.rs", 1, "the page of a fetch: `tools::page` takes only http and https"),
+    // Mended in r235 to the new fact: `build215` gave a place that a search of the web found a press of its own (`web_place` in `chat_ui/rich.rs`), a second call there.
+    (
+        "src/chat_ui/rich.rs",
+        2,
+        "the page of a fetch (`tools::page` takes only http and https) and a place that a search of the web found (`chat_tools::is_web_address` keeps only an address that begins with https:// or http://)",
+    ),
     ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),
     ("src/links.rs", 1, "the one place that calls the library's `open_url`, after the file of this Mac is shown instead"),
     ("src/settings_ui/about_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),

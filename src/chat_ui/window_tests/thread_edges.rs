@@ -149,29 +149,3 @@ fn the_message_that_sticks_to_the_top_has_the_edges_of_the_boxes_of_the_column(c
         assert!((sticky.0 + sticky.2 - right).abs() <= 0.5, "and ends at its right edge ({right}) at {width}: {sticky:?}");
     }
 }
-
-#[gpui_kit::test]
-#[ignore = "prints the edges of the Thread at three widths for a report"]
-fn the_edges_of_the_thread_are_listed(cx: &mut TestAppContext) {
-    for width in [720.0f32, 520.0, 860.0] {
-        let (handle, _guard) = thread_at(cx, width);
-        let all = boxes(cx, handle);
-        eprintln!("edges at {width} (the column is {:?}):", column(width));
-        for name in ["chat-transcript", "history-rail", "chat-field", "chat-attach", "chat-input", "chat-live-line", "chat-latest"] {
-            if let Some(place) = all.get(name) {
-                eprintln!("edges   {name:<22} x {:>7.1} y {:>7.1} w {:>7.1} h {:>6.1}", place.0, place.1, place.2, place.3);
-            }
-        }
-        for (name, place) in in_the_list(&all) {
-            eprintln!("edges   {name:<22} x {:>7.1} y {:>7.1} w {:>7.1} h {:>6.1}", place.0, place.1, place.2, place.3);
-        }
-    }
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(4, 30));
-    size_to(cx, handle, 720.0, 900.0);
-    let all = boxes(cx, handle);
-    for name in ["chat-sticky-prompt", "chat-sticky-ground"] {
-        if let Some(place) = all.get(name) {
-            eprintln!("edges   {name:<22} x {:>7.1} y {:>7.1} w {:>7.1} h {:>6.1}", place.0, place.1, place.2, place.3);
-        }
-    }
-}

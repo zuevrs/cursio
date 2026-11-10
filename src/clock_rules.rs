@@ -121,7 +121,6 @@ const ON_PURPOSE: &[(&str, &str, &str)] = &[
     ("src/shellint.rs", "while began.elapsed() < std::time::Duration::from_secs(20)", "the reader of a pseudo-terminal shell: its own pace, in a test that this pack does not run or change"),
     ("src/shellint/pane_env_tests.rs", "last_new.elapsed() > std::time::Duration::from_millis(300)", "the reader of a pseudo-terminal shell: its own pace, in a test that this pack does not run or change"),
     ("src/shellint/pane_env_tests.rs", "while began.elapsed() < std::time::Duration::from_secs(20)", "the reader of a pseudo-terminal shell: its own pace, in a test that this pack does not run or change"),
-    ("src/theme.rs", "each < Duration::from_millis(2)", "the mean of 3,200 workings out of a scheme, so one stall moves it by nothing"),
     ("src/watch.rs", "let asked = Instant::now() + Duration::from_millis(500)", "a round of a retry that writes again and waits half a second for the system; the whole loop ends at its minute"),
     // r138: a test that came to main after this table was written; the bound tells the code's cut at 600 ms from a wait for the stand-in's slow read of 3 s.
     ("src/workspace/issue_chips.rs", "assert!(began.elapsed() < Duration::from_millis(2500)", "the bound tells the code's own cut at its 600 ms from a wait for the stand-in's slow read of 3 s: stretched past 3 s it could not tell them apart"),

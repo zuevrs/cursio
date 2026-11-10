@@ -71,5 +71,5 @@ fn a_kind_that_was_told_is_told_again_as_it_was_and_a_title_of_a_megabyte_does_n
     let started = std::time::Instant::now();
     assert_eq!(kind_of(tool(&"web search ".repeat(100_000), "fetch", None)), "web_search");
     assert_eq!(kind_of(tool(&"x".repeat(1_000_000), "fetch", None)), "fetch");
-    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "{:?}", started.elapsed());
 }

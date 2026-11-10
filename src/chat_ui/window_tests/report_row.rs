@@ -168,10 +168,14 @@ fn a_report_of_more_than_a_line_has_a_chevron_that_unfolds_all_of_it_and_folds_i
             click_on(window, cx, "chat-report-more-2");
             let open = frames_of(window, cx);
             let (long, short) = (open["chat-report-2"], open["chat-report-1"]);
-            assert!(long.3 >= 4.0 * 18.0 && long.3 > short.3 + 3.0 * 18.0, "{width}: twelve hundred letters take lines: {long:?} against the shut {short:?}");
-            // (A shut row is a little taller than its one line of words, so what moves is a little less than what the words grew by.)
+            // Mended in r235 to the new fact: `manager::wake_after_name` runs a report into one line and cuts it at 240 letters inside its quotation (`WAKE_SAID_MOST`), so
+            // twelve hundred letters unfold as the 240 that the row keeps: three lines of 18 at the least, where they used to take four or more.
+            assert!(long.3 >= 3.0 * 18.0 && long.3 > short.3 + 2.0 * 18.0, "{width}: twelve hundred letters take lines: {long:?} against the shut {short:?}");
+            // (A shut row is a little taller than its one line of words, so what moves is a little less than what the words grew by.) Mended in r235 to the new fact: the words grow by
+            // three lines and not ten, and a share of that growth is no measure of the room that a shut row has over its words, which is a few points: the rows under it move by what the
+            // words grew, less at most six points of that room.
             let moved = open["msg-row-4"].1 - under_rest.1;
-            assert!(moved > 0.9 * (long.3 - 18.75), "{width}: the answer under it moved down by what was unfolded: {:?} was {under_rest:?}, the words grew from {short:?} to {long:?}", open["msg-row-4"]);
+            assert!(moved > (long.3 - 18.75) - 6.0, "{width}: the answer under it moved down by what was unfolded: {:?} was {under_rest:?}, the words grew from {short:?} to {long:?}", open["msg-row-4"]);
             assert!(open["chat-report-3"].1 > three_rest.1, "{width}: so did the report under it");
             // The chevron of another row is not this one's: only this row opened.
             assert!(open["chat-report-1"].3 <= 20.0, "{width}: the row beside it stays shut: {short:?}");
@@ -183,7 +187,9 @@ fn a_report_of_more_than_a_line_has_a_chevron_that_unfolds_all_of_it_and_folds_i
             // would set a moment later if it were the same view).
             click_on(window, cx, "chat-report-more-3");
             let lines = frames_of(window, cx);
-            assert!(lines["chat-report-3"].3 >= 4.0 * 18.0 - 1.0, "{width}: four lines are four lines: {:?}", lines["chat-report-3"]);
+            // Mended in r235 to the new fact: a report of several lines is run into one line of words (`manager::in_one_line`), so it opens to all of its words in as many lines as the
+            // room makes of them (two at 860 points, more at 360), and no longer to the four lines that it was written in.
+            assert!(lines["chat-report-3"].3 >= 2.0 * 18.0 - 1.0, "{width}: the words are as many lines as the room makes of them: {:?}", lines["chat-report-3"]);
             click_on(window, cx, "chat-report-more-3");
         })
         .unwrap();

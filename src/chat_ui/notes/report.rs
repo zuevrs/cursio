@@ -200,12 +200,13 @@ mod tests {
         // Three hundred letters in one line are cut at a word, and all of them are behind the chevron.
         let long = "word ".repeat(60);
         let look = look_of_report("builder", AgentState::Done, long.trim(), None);
-        assert!(look.line.ends_with('\u{2026}') && look.line.chars().count() <= ONE_LINE + 1, "the line is one line of a note: {look:?}");
+        // Mended in r235 to the new fact: a cut that leaves a quotation open closes it after the mark of the cut (`notes::closing`), so the line ends in `…”`.
+        assert!(look.line.ends_with("\u{2026}\u{201d}") && look.line.chars().count() <= ONE_LINE + 2, "the line is one line of a note: {look:?}");
         assert!(look.more.is_some_and(|more| more.contains("word word word")), "what the line leaves out is not lost");
-        // Words of several lines show the first and fold the others, whatever their length.
+        // Mended in r235 to the new fact: words of several lines run together into one line (`manager::in_one_line`), which is cut at a word like any other, and all of it is behind the chevron.
         let look = look_of_report("fixer", AgentState::Error, "Build failed\nmissing semicolon in settings.rs\nthird line", None);
-        assert_eq!(look.line, "failed: Build failed");
-        assert_eq!(look.more.as_deref(), Some("missing semicolon in settings.rs\nthird line"));
+        assert_eq!(look.line, "failed: Build failed missing\u{2026}");
+        assert_eq!(look.more.as_deref(), Some("failed: Build failed missing semicolon in settings.rs third line"));
     }
 
     #[test]
