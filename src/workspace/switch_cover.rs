@@ -329,7 +329,11 @@ impl Workspace {
         let Some(pane) = self.panes.get_mut(&id) else {
             return;
         };
+        // The session wears the name that its other form had for as long as no title comes that is a name, also after the pane lets go of `held`
+        // (`Terminal::wears`, build225 item 3).
+        let (terminal, worn) = (pane.terminal.clone(), held.name.clone());
         pane.switching = Some(held);
+        terminal.update(cx, |terminal, _| terminal.wears(worn));
         cx.notify();
         cx.spawn(async move |this, cx| {
             loop {
