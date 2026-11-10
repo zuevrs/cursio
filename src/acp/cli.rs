@@ -682,7 +682,9 @@ pub(super) fn start_agent_logged(
     // say first and the same program, folder and environment. Anything else is a start as it always was.
     let taken = if start.direct { super::warm::claim(&built, start) } else { None };
     type Pipes = (i32, Box<dyn Write + Send>, Box<dyn std::io::Read + Send>, Box<dyn std::io::Read + Send>, Box<dyn FnOnce() -> Option<i32> + Send>);
-    let (taken_skip, (pid, stdin, from_agent, errors, wait)): (Option<(String, Box<dyn FnOnce(bool) + Send>)>, Pipes) = match taken {
+    // The line that a taken adapter has already and is not written, and what is said when the engine's first line is at the door.
+    type Skipped = (String, Box<dyn FnOnce(bool) + Send>);
+    let (taken_skip, (pid, stdin, from_agent, errors, wait)): (Option<Skipped>, Pipes) = match taken {
         Some(taken) => (Some((taken.skip, taken.answer)), (taken.pid, taken.stdin, taken.from_agent, taken.errors, taken.wait)),
         None => {
             // A fork in another thread while a stand-in script was being written can hold the script's write count open for a moment, and
