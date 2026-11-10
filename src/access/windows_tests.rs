@@ -61,3 +61,16 @@ fn what_the_window_goes_by_follows_the_system_in_the_glass_the_row_and_the_plan_
     tell(Display::default());
     assert!(glass_shown(true, true, reduce_transparency()), "none: Glass again");
 }
+
+#[test]
+fn the_reader_of_the_system_is_built_wherever_the_module_that_calls_it_is_built() {
+    // `win32` is made in every build for Windows (the offscreen one too) and calls `windows_says`, so the function may be left out of a build only where `win32` is, and a second line
+    // of `cfg` on it that gates the feature `offscreen` breaks that one build. The tests never build the program itself, so only this sees it.
+    let source = include_str!("../access.rs");
+    let attributes_above = |item: &str| -> Vec<String> {
+        let at = source.find(item).unwrap_or_else(|| panic!("access.rs has {item}"));
+        source[..at].lines().rev().take_while(|line| line.starts_with("#[") || line.starts_with("///")).filter(|line| line.starts_with("#[")).map(str::to_string).collect()
+    };
+    assert_eq!(attributes_above("mod win32;"), ["#[cfg(windows)]"], "win32 is made in every build for Windows");
+    assert_eq!(attributes_above("pub fn windows_says("), ["#[cfg(any(windows, test))]"], "windows_says is there wherever win32 is, and in the tests");
+}
