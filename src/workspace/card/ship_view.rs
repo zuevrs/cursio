@@ -92,6 +92,16 @@ pub(super) fn changes_count_words(shown: usize, cut: usize) -> String {
     format!("{} file{}", diff::thousands(shown), if shown == 1 { "" } else { "s" })
 }
 
+/// What the line over the list says that the lines come to: the lines added and taken out in the files. The list of the staged files adds up its own
+/// rows: the total of all the changes would put the lines of the files that are not staged into a list that does not show them.
+fn lines_over_list<'a>(scope: ReviewScope, shown: impl Iterator<Item = &'a str>, lookup: &ChangesLookup) -> Option<(usize, usize)> {
+    let all = lookup.total?;
+    if scope != ReviewScope::StagedOnly {
+        return Some(all);
+    }
+    Some(shown.filter_map(|path| lookup.by_path.get(path).and_then(|(_, count)| *count)).fold((0, 0), |(added, removed), count| (added + count.added, removed + count.removed)))
+}
+
 /// The words over a section of files: its name and how many files it holds. Where the line over the list says that the list was cut
 /// (`cut`), the files of a section are at least that many, and the count says so (b52).
 fn group_words(label: &str, count: usize, cut: bool) -> String {
@@ -280,7 +290,7 @@ impl Workspace {
                 *guard = Some(ChangesLookup::build(changes, counts, &self.files.card.changes_count_lookups));
             }
         }
-        let total = self.files.card.changes_lookup.borrow().as_ref().and_then(|lookup| lookup.total);
+        let total = self.files.card.changes_lookup.borrow().as_ref().and_then(|lookup| lines_over_list(review_scope, rows.iter().map(|row| row.file.path.as_str()), lookup));
         let (head_words, head_cut) = self.changes_head_now(rows.len());
         // Once a file is viewed the line says how many (`card::viewed`): beside the count of files where it has the room, in its place where not.
         let counts_letters = total.map_or(0, |(added, removed)| {
@@ -2162,6 +2172,29 @@ mod tests {
 
     use super::{PullRequest, ShipDo, check_door_words, forget_the_failure, no_git_words, ship_lines};
     use crate::workspace::ship::{PushRow, Ship};
+
+    #[test]
+    fn the_line_over_the_staged_files_adds_up_the_lines_of_those_files_and_not_of_all_the_changes() {
+        use super::{ChangesLookup, Counted, ReviewScope, lines_over_list};
+        use crate::diff::Count;
+        use crate::disk::{Change, Mark};
+        let change = |path: &str, mark| Change { path: path.to_string(), mark };
+        let count = |added, removed| Count { added, removed, binary: false };
+        let changes = [change("a.rs", Mark::Added), change("b.rs", Mark::Modified), change("c.txt", Mark::Deleted)];
+        let counts = std::collections::HashMap::from([("a.rs".to_string(), count(3, 0)), ("b.rs".to_string(), count(2, 1)), ("c.txt".to_string(), count(0, 1))]);
+        let counted = Counted::new(std::path::PathBuf::from("project"), changes.to_vec(), counts);
+        let lookup = ChangesLookup::build(&changes, Some(&counted), &std::cell::Cell::new(0));
+        // Every file is in the whole list, and the line over it says all they come to.
+        let all = ["a.rs", "b.rs", "c.txt"];
+        assert_eq!(lines_over_list(ReviewScope::Uncommitted, all.into_iter(), &lookup), Some((5, 2)));
+        assert_eq!(lines_over_list(ReviewScope::BranchVsBase, all.into_iter(), &lookup), Some((5, 2)));
+        // The list of the staged files is two of them, and says what those two come to: it said +5 -2 over rows that come to +3 -1.
+        assert_eq!(lines_over_list(ReviewScope::StagedOnly, ["a.rs", "c.txt"].into_iter(), &lookup), Some((3, 1)));
+        assert_eq!(lines_over_list(ReviewScope::StagedOnly, std::iter::empty(), &lookup), Some((0, 0)));
+        // Nothing was counted yet: nothing is said, as it was.
+        let unread = ChangesLookup::build(&changes, None, &std::cell::Cell::new(0));
+        assert_eq!(lines_over_list(ReviewScope::StagedOnly, all.into_iter(), &unread), None);
+    }
 
     #[test]
     fn the_button_of_a_failed_check_adds_to_the_prompt_and_does_not_say_it_sends() {
