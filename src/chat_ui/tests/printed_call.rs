@@ -23,6 +23,7 @@ fn kinds(parts: &[Block]) -> Vec<&'static str> {
             Block::Quote(_) => "quote",
             Block::List(_) => "list",
             Block::Call(_) => "call",
+            Block::Rule => "rule",
         })
         .collect()
 }
