@@ -11,7 +11,7 @@ use agents_page::Places;
 
 /// One agent of the first screen: its name in the catalogue, the id that its card's controls are named by, the short key that its account and
 /// small-job controls are named by, whether the card has the account chip and `Add account`, and whether it has an address to open and a
-/// line to install it by.
+/// line to install it by (where this system has the line: `has_a_line`).
 struct Agent {
     name: &'static str,
     id: &'static str,
@@ -49,6 +49,12 @@ fn named(door: &str, agent: &Agent) -> String {
     door.replace("ID", agent.id).replace("KEY", agent.key)
 }
 
+/// Whether the catalogue has a line to install `agent` by on this system: the card draws `Install…` for an agent that has one and for no other. Codex and
+/// OpenCode have none on Windows, where their card says that they have no native way there (`vendors::windows`), and a door that is not drawn is not lost.
+fn has_a_line(agent: &Agent) -> bool {
+    !entries_named(&[agent.name])[0].how_to_install.is_empty()
+}
+
 /// The names that the open card of `agent` drew, as it stands in `state` (`here` for an agent that is installed).
 fn doors_of(agent: &Agent, here: bool) -> Vec<String> {
     let mut doors: Vec<String> = Vec::new();
@@ -65,7 +71,9 @@ fn doors_of(agent: &Agent, here: bool) -> Vec<String> {
     }
     if agent.links {
         doors.push(format!("catalogue-homepage-{}", agent.id));
-        doors.push(format!("catalogue-install-{}", agent.id));
+        if has_a_line(agent) {
+            doors.push(format!("catalogue-install-{}", agent.id));
+        }
     }
     doors
 }
