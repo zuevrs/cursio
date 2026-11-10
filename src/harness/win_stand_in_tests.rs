@@ -82,6 +82,9 @@ fn the_scene_tool_puts_a_copy_of_the_stand_in_in_every_world_and_starts_a_thread
     assert!(TOOL.contains(".Replace('{{ACP}}', $acp)"), "scene.ps1 does not give a scene {{ACP}}");
     assert!(TOOL.contains("-File ' + $acp"), "a Thread of a scene is not started on the stand-in that makes a tool call");
     assert!(TOOL.contains(".Replace('{{THREAD}}', $thread)"));
+    // The line is the one that the app itself writes, with Cursio's own program named by the variable of the pane, and not a name that a shell would find on its PATH: a scene that
+    // typed `cursio acp` went round the first place a Thread stopped on Windows (`os_shell::with_bin_for`).
+    assert!(TOOL.contains("$thread = '\"$CURSIO_BIN\" acp --name Stand-in -- powershell"), "the line of a Thread of a scene is not the line that the app writes");
     assert!(TOOL.contains("'stand_in_agent.ps1'"), "the first stand-in is still there for the scenes that name it");
     assert!(TOOL.contains("-NoProfile -ExecutionPolicy Bypass"), "the stand-in is started with no profile of the person's");
 }
@@ -181,7 +184,7 @@ fn the_scene_of_a_thread_that_is_started_through_a_cmd_file_names_it_by_its_bare
     assert!(scene.contains("#@ size 1180 760") && steps.iter().any(|line| line.starts_with("render ")) && steps.iter().any(|line| line.starts_with("dump ")));
     assert!(page.contains("`17_thread_shim`") && page.contains("{{SHIM}}"), "the page of the scenes does not list the scene of the file with `.cmd` or its token");
     // The line is the bare name of the program and `acp` after it, as an agent of a card is started, and the program is a file of a folder of the world that is on the PATH.
-    assert!(TOOL.contains("$shim = 'cursio acp --name Shim -- standin acp'") && TOOL.contains(".Replace('{{SHIM}}', $shim)"), "scene.ps1 does not give a scene {{SHIM}}");
+    assert!(TOOL.contains("$shim = '\"$CURSIO_BIN\" acp --name Shim -- standin acp'") && TOOL.contains(".Replace('{{SHIM}}', $shim)"), "scene.ps1 does not give a scene {{SHIM}}");
     assert!(TOOL.contains("'standin.cmd'") && TOOL.contains("%~dp0..\\stand_in_acp.ps1"), "scene.ps1 does not make the `.cmd` file of the stand-in beside its script");
     assert!(TOOL.contains("(Split-Path -Parent $Exe), $bin)"), "the folder of the `.cmd` file is not on the PATH of the app");
 }

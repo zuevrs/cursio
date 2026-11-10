@@ -344,6 +344,61 @@ pub fn hook_line(agent: &str) -> String {
     format!(r#"powershell.exe -NoProfile -NonInteractive -Command "if ({bin}) {{ & ({bin}) hook {agent} }}{otherwise}""#)
 }
 
+/// How many bytes at the start of `rest`, which begins with a quote, are the words in it: up to and with the closing quote, and all of it where there is none.
+/// A `\` keeps the `"` after it inside a double quote.
+#[cfg(any(windows, test))]
+fn quoted_len(rest: &str) -> usize {
+    let quote = rest.as_bytes()[0];
+    let mut escaped = false;
+    for (at, byte) in rest.bytes().enumerate().skip(1) {
+        if escaped {
+            escaped = false;
+        } else if byte == b'\\' && quote == b'"' {
+            escaped = true;
+        } else if byte == quote {
+            return at + 1;
+        }
+    }
+    rest.len()
+}
+
+/// A line typed to start Cursio's own program, as the code writes it everywhere (`"$CURSIO_BIN" acp --name ...`, and `$CURSIO_BIN` or `${CURSIO_BIN}` with or
+/// without the quotes), spelt as `shell` reads it. A POSIX shell reads it as it is. Windows PowerShell reads `"$CURSIO_BIN"` as a variable of its own that
+/// nobody has set, so what is left is an empty string and a word (`Unexpected token 'acp'`) and a Thread never starts; `cmd` looks for a program of that
+/// name. Every pane has `CURSIO_BIN` in its environment, so for PowerShell the line calls what that says, and for `cmd` it names `%CURSIO_BIN%`. The words
+/// that are in a quote are a person's and stay as they are (`'a $CURSIO_BIN'`, `"a $CURSIO_BIN"`), and `$CURSIO_BIN_DIR` is another variable. The name is
+/// where a program is named, which is the one place that the code puts it.
+#[cfg(any(windows, test))]
+pub fn with_bin_for(shell: &Path, line: &str) -> String {
+    let spelt = match dialect_of(shell) {
+        Dialect::Posix => return line.to_string(),
+        Dialect::PowerShell => r#"& "$env:CURSIO_BIN""#,
+        Dialect::Cmd => r#""%CURSIO_BIN%""#,
+    };
+    const NAMES: [&str; 4] = [r#""$CURSIO_BIN""#, r#""${CURSIO_BIN}""#, "${CURSIO_BIN}", "$CURSIO_BIN"];
+    let mut out = String::with_capacity(line.len() + 16);
+    let mut rest = line;
+    'scan: while let Some(first) = rest.chars().next() {
+        if first == '"' || first == '$' {
+            for name in NAMES {
+                let Some(after) = rest.strip_prefix(name) else {
+                    continue;
+                };
+                if name == "$CURSIO_BIN" && after.starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_') {
+                    continue;
+                }
+                out.push_str(spelt);
+                rest = after;
+                continue 'scan;
+            }
+        }
+        let taken = if first == '"' || first == '\'' { quoted_len(rest) } else { first.len_utf8() };
+        out.push_str(&rest[..taken]);
+        rest = &rest[taken..];
+    }
+    out
+}
+
 /// How a line that is typed into a shell is spelt: a name quoted so that the shell reads it as one word, a folder entered, and two commands
 /// run one after the other, the second only when the first went well. Each shell reads these in its own way and what one reads right another
 /// reads wrong: `&&` is no word of Windows PowerShell 5.1 (it joins with `;` and asks `$?`), `cmd` takes no single quote, and PowerShell reads
@@ -503,6 +558,9 @@ pub(crate) fn typed_form() -> &'static dyn Typed {
         form_of(Path::new(&crate::pty::user_shell()))
     }
 }
+
+#[cfg(test)]
+mod bin_tests;
 
 #[cfg(test)]
 mod tests {
