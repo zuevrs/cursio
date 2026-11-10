@@ -153,9 +153,12 @@ mod worn {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::sync::Mutex;
 
+    /// What a window was given: its handle, the material, the tone and the tint of the blur.
+    type Given = (isize, Asked, bool, [u8; 4]);
+
     /// What each window was last given, by its handle (the material, the tone, the tint of the blur): the same word again is not said again, since asking DWM for the material
     /// that a window has already makes it draw that material afresh, which is seen as a blink.
-    static WORN: Mutex<Vec<(isize, Asked, bool, [u8; 4])>> = Mutex::new(Vec::new());
+    static WORN: Mutex<Vec<Given>> = Mutex::new(Vec::new());
 
     /// The window's own handle, as the system has it.
     fn handle_of(window: &Window) -> Option<isize> {

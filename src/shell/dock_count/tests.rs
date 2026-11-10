@@ -185,8 +185,11 @@ mod taskbar {
     use std::rc::Rc;
 
     /// What the button was told, in order: a picture and the words that go with it, or none.
+    type Told = Vec<Option<(Badge, String)>>;
+
+    /// The button that keeps what it was told.
     #[derive(Clone, Default)]
-    struct Recorder(Rc<RefCell<Vec<Option<(Badge, String)>>>>);
+    struct Recorder(Rc<RefCell<Told>>);
 
     impl Overlay for Recorder {
         fn put(&mut self, badge: Option<(&Badge, &str)>) -> Result<(), String> {
@@ -196,7 +199,7 @@ mod taskbar {
     }
 
     impl Recorder {
-        fn told(&self) -> Vec<Option<(Badge, String)>> {
+        fn told(&self) -> Told {
             self.0.borrow().clone()
         }
     }
