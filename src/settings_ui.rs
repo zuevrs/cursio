@@ -2522,9 +2522,10 @@ impl SettingsView {
                     this.update(cx, |this, cx| this.pick(pick, cx));
                 }
             };
-            return div().flex_none().child(
-                controls::select(id, labels, chosen, self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop(id, cx)),
-            );
+            let select = controls::select(id, labels, chosen, self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop(id, cx));
+            // None of the palette's colours is the line's while one of the theme's own is (the two rows of the line's colour share one setting): the chip says so.
+            let select = if id == "focus-border-palette" { select.empty("None") } else { select };
+            return div().flex_none().child(select);
         }
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
