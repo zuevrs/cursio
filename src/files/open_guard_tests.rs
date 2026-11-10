@@ -119,13 +119,13 @@ const NEEDLES: [&str; 4] = ["files::open(", "\"/usr/bin/open\"", "cx.open_with_s
 
 /// Every place outside the tests that hands the Mac a path, with how many times and what the path is and how it is opened. A row says
 /// whether the Mac's `open` can RUN what it is given and what stops it.
-const FILE_DOORS: [(&str, &str, usize, &str); 14] = [
+const FILE_DOORS: [(&str, &str, usize, &str); 15] = [
     (
         "files::open(",
         "src/chat_ui/agent_sheet.rs",
-        2,
-        "the sheet of an agent's settings: its settings file as TEXT (`Open::Text`, which never runs) and its folder shown (`Open::Show`: a folder \
-         that runs, an app, is revealed by `-R`)",
+        3,
+        "the sheet of an agent's settings: its settings file as TEXT in two places, the head's `Open config file` and the keys line's `Open file` \
+         (`Open::Text`, which never runs), and its folder shown (`Open::Show`: a folder that runs, an app, is revealed by `-R`)",
     ),
     (
         "files::open(",
@@ -153,6 +153,13 @@ const FILE_DOORS: [(&str, &str, usize, &str); 14] = [
         1,
         "Settings, About: the dmg of a newer Cursio that Cursio downloaded and checked, shown in Finder (`Open::Show`, `-R`: the Mac selects it and runs \
          nothing; Cursio never opens the installer, and a quarantine mark is the Mac's to put when the person does)",
+    ),
+    (
+        "files::open(",
+        "src/settings_ui/catalogue_page/health.rs",
+        1,
+        "the Health page's fix `OpenFolder` (`agents_health`): an agent's own folder, its home when its settings file cannot be read or its folder of \
+         sessions when they cannot be listed, shown in Finder (`Open::Show`, `-R`: the Mac selects it and runs nothing)",
     ),
     ("files::open(", "src/workspace/firstrun.rs", 1, "the report that Report a Problem wrote, shown in Finder (`Open::Show`)"),
     (
