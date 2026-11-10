@@ -388,7 +388,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(*asked.borrow(), [file.clone()], "the shell is asked once, for the file");
+        assert_eq!(*asked.borrow(), std::slice::from_ref(&file), "the shell is asked once, for the file");
         assert!(file.exists(), "the stand-in of the shell took nothing, and the program did not touch the file itself");
     }
 
