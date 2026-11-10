@@ -196,20 +196,21 @@ pub fn follow(comments: &mut [Comment], path: &str, diff: &Diff) {
 
 /// Text that is safe to hand to an agent as it is: what is not a character to
 /// be read (a control, a bell, an escape) is a mark that says so, a tab is
-/// a few spaces, and no more than `most` characters.
+/// a few spaces, and no more than `most` characters. A text that is cut ends where a whole cluster ends and says so with one mark, so the
+/// name of a file with a family of emoji in it is not torn in two (build110, t4: `graphemes::head`, not a count of `char`s).
 pub(crate) fn plain(text: &str, most: usize) -> String {
-    let total = text.chars().count();
+    let cut = text.chars().count() > most;
+    let kept = if cut { crate::graphemes::head(text, most.saturating_sub(1)) } else { text };
     let mut out = String::new();
-    for (ix, ch) in text.chars().enumerate() {
-        if total > most && ix + 1 >= most {
-            out.push('\u{2026}');
-            break;
-        }
+    for ch in kept.chars() {
         match ch {
             '\t' => out.push_str("    "),
             ch if ch.is_control() => out.push('\u{fffd}'),
             ch => out.push(ch),
         }
+    }
+    if cut {
+        out.push('\u{2026}');
     }
     out
 }
