@@ -19,7 +19,9 @@
 //! while its adapter is put on the computer). It is the ONE place of those words while a Thread opens ready: the field's grey words are the ordinary
 //! ones, and the pill on the field's edge no longer says them over a conversation. It comes after the same `COME_AFTER` (an agent that is up in
 //! less than that shows nothing at all), it is told the time and reads no clock, it is no row, a run of pictures has it from its first frame
-//! (`Facts::steady`), and it goes in the very frame in which the agent is up (`Standing::starts` is false from `Hello { ready: true }` on).
+//! (`Facts::steady`), and it goes in the very frame in which the agent is up (`Standing::starts` is false from `Hello { ready: true }` on). It does not
+//! stand over the rows of a PREVIEW (a session read from its file while the agent comes up, build225): they are the Thread already, and the line would
+//! move them twice, up when it came and down when it went.
 
 use super::*;
 
@@ -152,6 +154,9 @@ pub(super) struct Standing {
     pub starting: bool,
     /// The agent that was let go of is being brought back: the Thread has its own note of that (`waking Claude Code...`), so the line does not say it twice.
     pub waking: bool,
+    /// A session that was read from its file stands as rows while the agent comes up (`ChatLog::previewing`), and the adapter of the agent is not being put
+    /// on the computer for the first time (`ChatLog::preparing`: those seconds are the line's own to say, there is nothing else that says them).
+    pub previewing: bool,
 }
 
 impl Standing {
@@ -165,12 +170,16 @@ impl Standing {
             link_down,
             starting: crate::chat_states::takes_words_while_starting(log),
             waking: log.waking,
+            previewing: log.previewing() && log.preparing.is_none(),
         }
     }
 
-    /// Whether the agent is on its way up and nothing else in the window says so, or asks, or has gone: the line says `Starting`.
+    /// Whether the agent is on its way up and nothing else in the window says so, or asks, or has gone: the line says `Starting`. Not over the rows of a
+    /// preview (build225): they are the Thread already, the field takes words for the agent, and a line that came 300 ms in would lift the end of a pane
+    /// by its room and let it down again in the frame in which the agent is up, so the Thread of a session that comes back from the agent's own screen
+    /// would move twice for words that nobody waits for.
     pub(super) fn starts(self) -> bool {
-        self.starting && !self.ready && !self.over && !self.asked && !self.link_down && !self.waking
+        self.starting && !self.ready && !self.over && !self.asked && !self.link_down && !self.waking && !self.previewing
     }
 
     /// Whether the agent is at work and nothing else in the window says so, or asks, or has gone.
