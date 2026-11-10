@@ -378,3 +378,4 @@ mod thread_edges;
 mod thread_gaps;
 mod wake_note_row;
 mod thread_foot;
+mod scroll_feel;

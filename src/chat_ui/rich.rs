@@ -607,7 +607,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         parts,
         |all_open| {
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
-            Some(scrolled(lit(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None), ix, all_open))
+            Some(scrolled(lit(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None), ix, all_open, look.view, cx))
         },
         all,
         cx,
@@ -633,15 +633,18 @@ fn tail_under(look: &Look) -> Option<AnyElement> {
 }
 
 /// What a well holds, in a box that is as tall as its lines and no taller than `SHELL_MOST` at rest: what is more is scrolled until
-/// the card is opened to all of its lines.
-fn scrolled(well: AnyElement, ix: usize, all_open: bool) -> AnyElement {
-    div()
-        .id(("tool-out", ix))
-        .w_full()
-        .when(!all_open, |this| this.max_h(px(SHELL_MOST)).overflow_y_scroll())
-        .rounded(px(CARD))
-        .child(well)
-        .into_any_element()
+/// the card is opened to all of its lines. The box keeps its place in the Thread's own state, and the wheel reaches it where the Thread's list
+/// cannot move (`nested_scroll`).
+fn scrolled(well: AnyElement, ix: usize, all_open: bool, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let card = div().id(("tool-out", ix)).w_full().rounded(px(CARD)).child(well);
+    if all_open {
+        return card.into_any_element();
+    }
+    let card = card.max_h(px(SHELL_MOST)).overflow_y_scroll();
+    match view.read_with(cx, |this, _| this.nested.handle(ix)) {
+        Ok(handle) => nested_scroll::listen(card.track_scroll(&handle).into_any_element(), handle, view.clone(), format!("chat-tool-out-{ix}")),
+        Err(_) => card.into_any_element(),
+    }
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------

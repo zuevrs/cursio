@@ -94,6 +94,7 @@ mod model_menu;
 mod model_search;
 mod model_stars;
 mod motion;
+mod nested_scroll;
 mod newroom;
 mod notes;
 mod agent_sheet;
@@ -1178,6 +1179,8 @@ pub struct ChatView {
     /// How many notes of the window's own were taken off the end of the Thread since the list was last built (a run of changes of a setting that came
     /// back to where it began, `ChatLog::note_setting`): the list takes them back as it takes back a message that waited, and shuts nothing that was open.
     retracted: usize,
+    /// Where the boxes that scroll their own lines are scrolled to, and where the wheel goes over them (see `nested_scroll`).
+    nested: nested_scroll::Boxes,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1686,6 +1689,7 @@ impl ChatView {
             folder_forms: Default::default(),
             folder_forms_for: Default::default(),
             retracted: 0,
+            nested: Default::default(),
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {
