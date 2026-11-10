@@ -731,6 +731,7 @@ mod steer_claude;
 mod omp_note_by_name;
 mod vendor_names;
 mod omp_unworded_events;
+mod omp_mounts;
 mod failure_secrets;
 mod folder_gone;
 mod kept_images;

@@ -1478,6 +1478,9 @@ pub struct ChatLog {
     /// The notes of `put_notes` that a replay from the beginning (`Event::Reset`) took out with the rows and that have not come back yet, each with how many messages
     /// of the person stood before it: they are put back where the replay has said as many (`carried_notes`, `b968`).
     pub(crate) carried: carried_notes::Carried,
+    /// What omp said of the tools that its servers mounted (`xd://: mounted mcp__...`): the servers and their tools, which the Thread says once as one
+    /// quiet note, and where that note stands (`mounts`, build225 item 2).
+    pub(crate) mounts: mounts::Mounts,
     /// The note that begins a Thread which went on with another agent in its own pane (`Continued with Codex · Summary`, `handoff::CONTINUED`): the
     /// window's own, which the agent's session has not (it begins with the pointer to the brief). It is kept across `Reset` and put above the pointer
     /// each time the session is told from its beginning, so that the pointer is a card and not a long box of words after the window was closed
@@ -1995,6 +1998,8 @@ impl ChatLog {
                 // The notes that stood before every message of the person come back before the first one that the replay tells.
                 if ready {
                     self.put_carried_back();
+                    // What omp said of its servers before it was up is put at the top again: the notes of a start went out with the first `Hello` (`mounts`).
+                    self.show_mounts(false);
                 }
             }
             Event::Settings { items } => self.settings = items,
@@ -2059,6 +2064,8 @@ impl ChatLog {
                     _ => self.add(Item::Said(text)),
                 }
             }
+            // What omp says of the tools that its servers mounted, worded as a thought (a status of an extension), is the Thread's one quiet note and no thought (`mounts`).
+            Event::Thought { text } if mounts::read(&text).is_some() => self.mounted_by(&text),
             // omp's notice that it waits to ask the provider again is not a thought of the agent: the working line says it (`retry`).
             Event::Thought { text } => match crate::acp::omp_rpc::retry_notice(&text) {
                 Some(notice) => self.retry = Some(notice),
@@ -2239,6 +2246,8 @@ impl ChatLog {
                 // The notes that stood after this turn come back after its footer: a replay of the last turn has no message after it to come before.
                 self.put_carried_back();
             }
+            // The words of omp's device, told as a note, are no row (`mounts`).
+            Event::Note { text, bad: false } if mounts::read(&text).is_some() => self.mounted_by(&text),
             // The same notice, as `translate_event_to_chat` words it (a note with no brackets), reads the same.
             Event::Note { text, bad } => match crate::acp::omp_rpc::retry_words(&text).filter(|_| !bad) {
                 Some(notice) => self.retry = Some(notice),
@@ -2530,6 +2539,10 @@ impl ChatLog {
         self.put_notes.extend(own);
         self.carried = behind.carried;
         self.hushed.extend(behind.hushed);
+        // What omp said of its servers while the replay was told is said once for the Thread, with what the window knew: the place of its note is the replay's.
+        let mut mounts = behind.mounts;
+        mounts.merge(std::mem::take(&mut self.mounts));
+        self.mounts = mounts;
         // The times that the file gave the rows go to the rows of the replay that say the same; a row that no row of the replay says again has
         // none to give.
         let given = std::mem::take(&mut self.told_at);
@@ -2537,6 +2550,7 @@ impl ChatLog {
         self.history = 0;
         self.swaps += 1;
         self.touch(0);
+        self.show_mounts(true);
     }
 
     /// When the session's own file says the item `ix` was said, if it does (`told_at`).
@@ -3294,6 +3308,11 @@ pub(crate) mod kept_notes;
 mod kept_notes_tests;
 #[cfg(test)]
 mod report_item_tests;
+
+/// What omp says of the tools that its servers mounted, as the one quiet note that it is (`build225`, item 2).
+mod mounts;
+#[cfg(test)]
+mod mounts_tests;
 
 #[cfg(test)]
 mod tests {
