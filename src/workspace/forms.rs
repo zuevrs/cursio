@@ -489,6 +489,19 @@ impl Workspace {
         {
             super::cursor_bridge::join_says(&mut held.then_says, Self::folder_gone_words(dir));
         }
+        // A screen on another Computer: what the person picked on it (the model, how much it thinks, the mode) is in the agent's files THERE, and `picks_seen_on_screen` reads this Mac's
+        // only, so the Thread has the choices it had. Where something may have been picked (the screen is not one that nobody used) and the card has a reader of the agent's files, the
+        // pane says so once, in the quiet line that a switch already has for what comes after it.
+        if switch.from == Form::Terminal
+            && !local
+            && switch.product.spec().session_picks.record.is_some()
+            && !self.screen_is_untouched(id, cx)
+            && let Some(held) = held.as_mut()
+        {
+            let machine = self.machine.as_deref().unwrap_or_default();
+            let words = format!("{} is on {machine}: what you picked on its screen (model, effort, mode) is not read here, so the Thread keeps the choices it had.", switch.product.name());
+            super::cursor_bridge::join_says(&mut held.then_says, words);
+        }
         // Where the Thread is being read goes with its session to the agent's own screen, and the Thread that comes back to the session takes it
         // (`chat_ui::reading_place`); a Thread that is read at its end keeps nothing, and lets go of what an earlier trip kept.
         if switch.from == Form::Chat
@@ -1304,6 +1317,10 @@ mod switch_quit_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_three_tests.rs"]
 mod switch_three_tests;
+// A screen on another computer, whose picks are not read here (`build221`, question 7).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_remote_tests.rs"]
+mod switch_remote_tests;
 
 #[cfg(test)]
 mod tests {
