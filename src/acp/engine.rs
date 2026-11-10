@@ -42,6 +42,8 @@ pub(super) use self::instructions::{Watch, instruction_words};
 #[cfg(test)]
 pub(super) use self::own_log::{failure_in_line, failure_in_text, failure_since, folders_of};
 pub(crate) use self::own_log::{folders_here, lines_seen};
+// Only the Unix side holds an adapter ahead of a Thread (`acp::warm`), so only it reads this name.
+#[cfg(unix)]
 pub(crate) use self::session::first_request;
 #[cfg(all(test, unix))]
 pub(super) use self::own_files::use_folder;
