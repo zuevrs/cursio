@@ -570,6 +570,13 @@ fn program_name(exe: &str) -> String {
     if name.chars().any(char::is_uppercase) && !name.chars().any(char::is_lowercase) { name.to_lowercase() } else { name.to_string() }
 }
 
+/// Every program that runs, as the system lists them at this moment: its number, the number of the program that started it, and its name as a person calls it
+/// (`program_name`). A hook that runs outside a pane looks for its agent among the programs above it in this list (`outside::processes`).
+#[cfg(windows)]
+pub fn program_list() -> Vec<(u32, u32, String)> {
+    windows_list::processes().into_iter().map(|row| (row.pid, row.parent, program_name(&row.exe))).collect()
+}
+
 /// What Windows is asked of the programs, by what `kernel32` declares: a snapshot of the list of them (`CreateToolhelp32Snapshot`), and when one began.
 #[cfg(windows)]
 mod windows_list {

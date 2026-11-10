@@ -265,11 +265,12 @@ pub fn parent_id() -> u32 {
     std::os::unix::process::parent_id()
 }
 
-/// Windows has no call that gives it in one step (the snapshot of the processes does, `CreateToolhelp32Snapshot`: M4), so until then it is `0`, the
-/// number that no process has, and what looks for the agent above finds none.
-#[cfg(all(windows, test))]
+/// Windows has no call that gives it in one step, and the list of the programs that the system gives does (`procinfo::program_list`, a snapshot): this program is looked for in
+/// it. It is `0`, the number that no process has, where it is not in the list (the list could not be had), and what looks for the agent above finds none.
+#[cfg(windows)]
 pub fn parent_id() -> u32 {
-    0
+    let own = std::process::id();
+    crate::procinfo::program_list().into_iter().find(|(pid, ..)| *pid == own).map_or(0, |(_, parent, _)| parent)
 }
 
 /// Asks every program of the group `pgid` (the number of the one that began it, see `own_group`) to end (`SIGTERM`).
@@ -709,7 +710,24 @@ mod windows_tests {
             assert!(error.to_string().ends_with("is not available on Windows yet"), "{error}");
         }
         assert!(!is_group_alive(NOBODY));
-        assert_eq!(parent_id(), 0, "no process has the number 0");
+    }
+
+    /// The parent of this program is told by the list of the programs that the system gives (`procinfo::program_list`), as the parent of any other is: it was `0` (no program has
+    /// that number, and what looked for the agent above a hook found none), and a hook that runs outside a pane begins from it now (build228 t2).
+    #[test]
+    fn the_parent_of_this_program_is_told_by_the_list_of_the_programs_as_the_parent_of_another_is() {
+        let own = std::process::id();
+        let parent = parent_id();
+        assert_ne!(parent, 0, "this program is in the list, and so is the one that started it");
+        assert_ne!(parent, own, "a program is not its own parent");
+        // A program that this one starts is listed under this one, by the name of its file as a person says it.
+        let mut child = Command::new("cmd.exe").args(["/d", "/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("cmd starts");
+        let started = child.id();
+        let listed = crate::procinfo::program_list();
+        let _ = child.kill();
+        let _ = child.wait();
+        let row = listed.into_iter().find(|(pid, ..)| *pid == started).map(|(_, parent, name)| (parent, name));
+        assert_eq!(row, Some((own, "cmd".to_string())));
     }
 
     /// A number that no program has: the system gives out multiples of four, and none that is near this one. (A small number such as 4242 may be a program of
