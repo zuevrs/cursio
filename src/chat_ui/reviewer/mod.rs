@@ -10,18 +10,28 @@
 //!
 //! Here: `offer` (what is listed, and whether a turn has anything to review: data), `menu` (the list), `slot` (what a Thread holds of its reviews and the
 //! doors into them), `brief` (the one text that goes to the reviewer, made by one pure function), `gather` (what the window reads of a turn for it), `line` (the line that
-//! starts the reviewer, held to reading) and `run` (one review that goes on: the reviewer's pane and what it is told).
+//! starts the reviewer, held to reading), `run` (one review that goes on: the reviewer's pane and what it is told), `verdicts` (the cards, as data, by the turn each is under),
+//! `kept` (the cards in a file of the session, so that they come back) and `card` (the card as it is drawn under the turn, and what its buttons do).
 
 use super::*;
 
 mod brief;
+mod card;
 mod gather;
+mod kept;
 mod line;
 mod menu;
 mod offer;
 mod run;
 mod slot;
+mod verdicts;
 
+pub(in crate::chat_ui) use card::under as review_cards;
+pub(crate) use kept::forget;
+#[cfg(test)]
+pub(crate) use kept::use_test_dir;
+#[cfg(test)]
+pub(crate) use verdicts::{State, Verdict};
 pub(crate) use line::review_line;
 pub(crate) use offer::{Candidate, in_order};
 #[cfg(test)]
@@ -40,3 +50,9 @@ mod gather_tests;
 mod line_tests;
 #[cfg(test)]
 mod run_tests;
+#[cfg(test)]
+mod card_tests;
+#[cfg(test)]
+mod kept_tests;
+#[cfg(test)]
+mod verdicts_tests;

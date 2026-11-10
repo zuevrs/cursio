@@ -917,6 +917,7 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
         "the card of a side is the frame, the head and the sub of the anatomy over its pane; the one border is the field's `bordered(false)`, counted by its name and meaning none, and no shadow is drawn beside the frame's",
     ),
     ("src/workspace/key_run.rs", 0, 0, "the question of the first run of a key's program is the frame, the head and the foot of the anatomy with the buttons of the library, and nothing is drawn round or beside it"),
+    ("src/chat_ui/reviewer/card.rs", 0, 0, "the card of a review is the frame, the head and the foot of the anatomy with the buttons of the library, and nothing is drawn round or beside it"),
 ];
 
 /// The files of the cards that are still to be turned to the calm way, and the slice of the order that does each. When it has, the file's

@@ -566,6 +566,8 @@ impl ChatView {
         self.open_refused_by_itself(cx);
         // The folder that the rows say a file from is the one the engine last said (b777): a word compared, and the disk asked only when it changed.
         self.folder_forms_sync(cx);
+        // The cards of the reviews that an earlier window kept for this Thread's session are read once, as soon as the session is known (`reviewer::kept`).
+        self.verdicts_load(cx);
         // What was said while the agent was on its way goes in the frame in which it is up, before anything below can return. What a Thread that
         // came before this one left waiting (`Try again`) is taken first, so that it goes the same way.
         self.adopt_pending_words(cx);

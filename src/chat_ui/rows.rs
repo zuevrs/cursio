@@ -603,6 +603,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     let inside = matches!(slot.shown, Shown::Inside(_));
     // The words that a fold has taken in have no buttons on the line of the fold.
     let strip = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
+    // The cards of the reviews that other agents made of the turn this answer ends stand under its buttons (`reviewer::card`).
+    let reviews = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { super::reviewer::review_cards(ix, theme, view, cx) } else { Vec::new() };
     let top_gap = if slot.fresh { 0.0 } else { slot.gap };
     // A row that says what Command-F looks for is lit (see `find_light`), and so is the message that a search of the words took the Thread to.
     let lit = view.read_with(cx, |this, _| this.find.hit(ix).or_else(|| this.hit_light(ix))).ok().flatten().map(|hit| find_light(hit, top_gap, ix, theme));
@@ -624,6 +626,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             .children(head)
             .child(body)
             .children(strip)
+            .children(reviews)
             .children(lit),
     );
     // What the agent ends a turn with, what it asks, and what the user said come up from a little below as they clear (see `motion::arrive`;

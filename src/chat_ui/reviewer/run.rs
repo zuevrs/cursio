@@ -7,6 +7,7 @@
 //! turn that was kept is read from git off the window's thread, `gather::read_kept`); the pane is closed as soon as the review has ended either way, and with the Thread.
 
 use super::offer::Candidate;
+use super::verdicts::{State, TurnKey};
 use super::{brief, gather, line};
 use super::*;
 use crate::chat::{ChatLog, How, Input, Item};
@@ -27,8 +28,10 @@ pub(crate) enum Outcome {
 
 /// One review that is going on in this window.
 pub(super) struct Run {
-    /// Which review this is, among the ones this window began for this Thread.
+    /// Which review this is: the number of its card (`verdicts`), among the ones this window gave for this Thread.
     pub id: u64,
+    /// The turn it is of, and so where its card stands.
+    pub turn: TurnKey,
     /// The reviewer's program, held here and never in a tab.
     terminal: Entity<Terminal>,
     /// Puts the side's name on the pane at the server, once the pane is known to be there.
@@ -43,6 +46,13 @@ pub(super) struct Run {
     refused: HashSet<u64>,
     _watch: Subscription,
     _wake: Task<()>,
+}
+
+impl Run {
+    /// The reviewer's pane is closed on the server, and the run is over.
+    pub(super) fn close(self, cx: &App) {
+        self.terminal.read(cx).close();
+    }
 }
 
 /// What a run does next.
@@ -99,10 +109,19 @@ impl ChatView {
         self.reviewer.runs.iter().map(|run| (run.id, run.phase.word())).collect()
     }
 
-    /// How the reviews that ended ended, in the order they did.
+    /// How the reviews that ended ended, as their cards say it, in the order the reviews were asked for.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn review_outcomes(&self) -> Vec<(u64, Outcome)> {
-        self.reviewer.outcomes.clone()
+        self.reviewer
+            .verdicts
+            .all()
+            .iter()
+            .filter_map(|card| match &card.state {
+                State::Reading => None,
+                State::Said(answer) => Some((card.id, Outcome::Answered(answer.clone()))),
+                State::Failed(why) => Some((card.id, Outcome::Failed(why.clone()))),
+            })
+            .collect()
     }
 
     /// The reviewer is told something, as `tell` tells the Thread's agent (and a test reads what was said): whether it was sent.
@@ -112,20 +131,19 @@ impl ChatView {
         terminal.read(cx).send_chat(input)
     }
 
-    /// A review of the turn whose last answer is the row `ix` is begun with `candidate`: its pane is started as a side of this Thread, held to reading, and the brief is made. Where
-    /// it cannot be begun the review ends at once with the reason (a card says it, item 4), and nothing is started.
+    /// A review of the turn whose last answer is the row `ix` is begun with `candidate`: its card is put under the turn, reading, its pane is started as a side of this Thread, held to
+    /// reading, and the brief is made. Where it cannot be begun the card says why, and nothing is started.
     pub(super) fn begin_review(&mut self, ix: usize, candidate: Candidate, cx: &mut Context<Self>) {
-        self.reviewer.next += 1;
-        let id = self.reviewer.next;
-        match self.start_reviewer(id, ix, &candidate, cx) {
-            Ok(()) => {}
-            Err(why) => self.reviewer.outcomes.push((id, Outcome::Failed(why))),
+        let Some(turn) = self.terminal.read(cx).chat().and_then(|log| TurnKey::of(&log.items, ix)) else { return };
+        let id = self.reviewer.verdicts.begin(turn, candidate.id.clone(), candidate.name.clone());
+        if let Err(why) = self.start_reviewer(id, turn, ix, &candidate, cx) {
+            self.reviewer.verdicts.fail(id, &why);
         }
-        cx.notify();
+        self.cards_changed(turn, cx);
     }
 
     /// The pane of the reviewer, made as the Thread's side is, and the work of the brief.
-    fn start_reviewer(&mut self, id: u64, ix: usize, candidate: &Candidate, cx: &mut Context<Self>) -> Result<(), String> {
+    fn start_reviewer(&mut self, id: u64, key: TurnKey, ix: usize, candidate: &Candidate, cx: &mut Context<Self>) -> Result<(), String> {
         // Only the line that holds the agent to reading starts it: an agent that has none was refused where the list was made, and is never started by another.
         let line = candidate.line.clone().ok_or_else(|| candidate.refused.clone().unwrap_or_else(|| line::no_line_words(&candidate.name)))?;
         let maker = self.side_maker().ok_or_else(|| NO_PANE.to_string())?;
@@ -147,6 +165,7 @@ impl ChatView {
         });
         self.reviewer.runs.push(Run {
             id,
+            turn: key,
             terminal,
             mark,
             marked: false,
@@ -235,10 +254,15 @@ impl ChatView {
         cx.notify();
     }
 
-    /// A review has ended: its pane is closed on the server, once, and how it ended is kept.
+    /// A review has ended: its pane is closed on the server, once, and its card says how it ended.
     fn end_run(&mut self, at: usize, outcome: Outcome, cx: &mut Context<Self>) {
         let run = self.reviewer.runs.remove(at);
-        run.terminal.read(cx).close();
-        self.reviewer.outcomes.push((run.id, outcome));
+        let (id, turn) = (run.id, run.turn);
+        run.close(cx);
+        match outcome {
+            Outcome::Answered(answer) => self.reviewer.verdicts.say(id, &answer),
+            Outcome::Failed(why) => self.reviewer.verdicts.fail(id, &why),
+        };
+        self.cards_changed(turn, cx);
     }
 }

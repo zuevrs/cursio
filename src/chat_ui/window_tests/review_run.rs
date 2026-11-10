@@ -15,9 +15,9 @@ use std::rc::Rc;
 
 /// What the stand-in way of starting a pane was asked, and the pane it made.
 #[derive(Default)]
-struct Standing {
-    starts: Vec<(String, Option<PathBuf>)>,
-    pane: Option<Entity<Terminal>>,
+pub(super) struct Standing {
+    pub(super) starts: Vec<(String, Option<PathBuf>)>,
+    pub(super) pane: Option<Entity<Terminal>>,
 }
 
 /// The line the stand-in Codex is started with: the way a reviewer's line is made, with no fork.
@@ -25,7 +25,7 @@ const CODEX_LINE: &str = "\"$CURSIO_BIN\" acp --name \"Codex\" --approve ask --t
 
 /// A Thread whose agent has done a turn that changed a file (rows: 0 his message, 1 the edit, 2 the answer, 3 the footer), in a window that has a way to start a pane and a list of
 /// two agents that can review and one that cannot.
-fn thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
+pub(super) fn thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Standing>>) {
     let said = vec![
         Event::Hello { who: "Claude".into(), cwd: work_folder(), ready: true, session: Some("s1".into()) },
         Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
@@ -76,7 +76,7 @@ fn thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Term
     (guard, handle, terminal, view, standing)
 }
 
-fn resized(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+pub(super) fn resized(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         view.update(cx, |_, cx| cx.notify());
@@ -86,14 +86,14 @@ fn resized(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatV
 }
 
 /// What a person does: presses `Review with…` under the answer, and then the agent's row.
-fn review_with(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, agent: &str) {
+pub(super) fn review_with(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, agent: &str) {
     resized(cx, handle, view);
     press_named(cx, handle, "msg-review-2");
     press_named(cx, handle, &format!("chat-review-agent-{agent}"));
 }
 
 /// What the reviewer's pane says, as the pane tells the window.
-fn reviewer_hears(cx: &mut TestAppContext, standing: &Rc<RefCell<Standing>>, told: Vec<Event>) {
+pub(super) fn reviewer_hears(cx: &mut TestAppContext, standing: &Rc<RefCell<Standing>>, told: Vec<Event>) {
     let pane = standing.borrow().pane.clone().expect("the reviewer's pane was made");
     cx.update(|cx| {
         pane.update(cx, |terminal, cx| {
@@ -104,11 +104,11 @@ fn reviewer_hears(cx: &mut TestAppContext, standing: &Rc<RefCell<Standing>>, tol
     cx.run_until_parked();
 }
 
-fn rows_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<String> {
+pub(super) fn rows_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<String> {
     cx.update(|cx| terminal.read(cx).chat().expect("a conversation").describe())
 }
 
-fn runs(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<(u64, &'static str)> {
+pub(super) fn runs(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<(u64, &'static str)> {
     cx.update(|cx| view.read(cx).review_runs())
 }
 
@@ -204,6 +204,6 @@ fn the_review_ends_with_the_answer_when_the_reviewers_turn_does_and_with_the_rea
     assert_eq!(cx.update(|cx| view.read(cx).review_outcomes()).last(), Some(&(2, Outcome::Failed(why.to_string()))));
 }
 
-fn frames_of_has(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> bool {
+pub(super) fn frames_of_has(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> bool {
     cx.update_window(handle, |_, window, cx| frames_of(window, cx).contains_key(name)).unwrap()
 }

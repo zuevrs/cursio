@@ -1220,6 +1220,8 @@ pub(super) fn said_part_row(
     let strip = (part + 1 == parts_len)
         .then(|| message_strip(ix, &Item::Said(String::new()), theme, view, group.clone(), cx))
         .flatten();
+    // The cards of the reviews of the turn that this answer ends stand under its buttons, on the last part (`reviewer::card`).
+    let reviews = if part + 1 == parts_len { super::reviewer::review_cards(ix, theme, view, cx) } else { Vec::new() };
     let fresh = part == 0 && slot.fresh;
     let top_gap = if part == 0 {
         if fresh { 0.0 } else { slot.gap }
@@ -1240,6 +1242,7 @@ pub(super) fn said_part_row(
             .children(head)
             .child(body)
             .children(strip)
+            .children(reviews)
             .children(lit),
     );
     let row = outer.into_any_element();
