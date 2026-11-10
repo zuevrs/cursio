@@ -620,7 +620,8 @@ impl Workspace {
                     | Command::NextComputer
                     | Command::PreviousComputer
                     | Command::OpenConfigFile => command.listed_when(cfg!(windows)),
-                    _ => true,
+                    // What only a Mac can do is not a row of a Windows palette (`Command::only_on_a_mac`): it would do nothing there.
+                    _ => command.listed_when(crate::os_words::windows_words()),
                 })
                 .map(|command| {
                     let entry = self.command_entry(*command, &editors);

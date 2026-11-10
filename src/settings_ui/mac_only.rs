@@ -89,6 +89,17 @@ impl MacOnly {
     }
 }
 
+/// The switches of the Terminal and Notifications pages that only a Mac has and that the palette would make a command of (`switches::facts`): the
+/// protection of password prompts (the lock that the Mac's keyboard layer keeps) and the number on the Dock icon. On Windows the palette makes no
+/// `Enable` or `Disable` for them. The third lock, `secure-keyboard-entry`, has a command of its own, which carries the flag of the command table
+/// (`palette::Command::only_on_a_mac`); a test holds the two to each other.
+const MAC_SWITCHES: [&str; 2] = ["auto-secure-input", "dock-badge"];
+
+/// Whether the switch called `id` is one that only a Mac has: the palette makes no command of it on Windows.
+pub(super) fn switch_is_a_macs(id: &str) -> bool {
+    MAC_SWITCHES.contains(&id)
+}
+
 /// Whether a test has the pages drawn as Windows draws them.
 static PRETEND: AtomicBool = AtomicBool::new(false);
 
@@ -139,6 +150,15 @@ mod tests {
         for setting in MacOnly::ALL {
             assert_eq!(setting.line(true), Some("Not available on Windows"), "{setting:?} on Windows shows the line, not a control that does nothing");
             assert_eq!(setting.line(false), None, "{setting:?} on a Mac, and on Linux, shows its control as it was");
+        }
+    }
+
+    #[test]
+    fn the_switches_that_only_a_mac_has_are_these_and_the_dock_badge_is_the_one_of_the_nine() {
+        assert_eq!(MAC_SWITCHES, ["auto-secure-input", "dock-badge"]);
+        assert!(switch_is_a_macs(MacOnly::DockBadge.word()), "the switch of the Dock badge is named as its line is");
+        for id in ["visual-bell", "secure-keyboard-entry", "notifications", ""] {
+            assert!(!switch_is_a_macs(id), "{id}: not in the list (the lock of the keyboard has a command of its own, which the table of the palette flags)");
         }
     }
 }
