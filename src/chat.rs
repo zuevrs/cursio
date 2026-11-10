@@ -1455,6 +1455,9 @@ pub struct ChatLog {
     pub loading_total: Option<u64>,
     /// Quiet notes that the window put into the conversation itself (`ChatLog::put`), which stay when the agent comes up (`Hello { ready: true }`).
     pub put_notes: Vec<String>,
+    /// The ids of the calls that update the to-do list (`activity::is_todo_update`), which the plan card draws and which are no row and no tool used:
+    /// the call that begins is told of and not kept (`hushes`), and what comes of it is dropped by its id. At most `MOST_HUSHED`.
+    pub(crate) hushed: std::collections::HashSet<String>,
     /// The notes of `put_notes` that a replay from the beginning (`Event::Reset`) took out with the rows and that have not come back yet, each with how many messages
     /// of the person stood before it: they are put back where the replay has said as many (`carried_notes`, `b968`).
     pub(crate) carried: carried_notes::Carried,
@@ -1520,6 +1523,8 @@ pub struct ChatLog {
 
 /// How many calls of child agents keep what they were sent to do (`ChatLog::assigned`): a Thread that started more keeps the first of them.
 const MOST_ASSIGNED: usize = 400;
+/// The most calls that update the to-do list that a log tells apart (`ChatLog::hushes`): a Thread of more of them shows the rest as the calls they are.
+const MOST_HUSHED: usize = 4096;
 
 /// Where each of the rows `shown` stands among the rows `now`, by what it says (the words of a message of the person, the words of the agent),
 /// found from the END: the nearest row of `now` before the place of the row that follows it that says the same. A row that says what no row of
@@ -1836,6 +1841,9 @@ impl ChatLog {
             )
         {
             self.retrying = None;
+        }
+        if self.hushes(&event) {
+            return;
         }
         match event {
             Event::Retrying { attempt, of, left } => self.retrying = Some(Retrying { attempt, of, left }),
@@ -2481,6 +2489,7 @@ impl ChatLog {
         let own: Vec<String> = behind.put_notes.into_iter().filter(|text| !self.put_notes.contains(text)).collect();
         self.put_notes.extend(own);
         self.carried = behind.carried;
+        self.hushed.extend(behind.hushed);
         // The times that the file gave the rows go to the rows of the replay that say the same; a row that no row of the replay says again has
         // none to give.
         let given = std::mem::take(&mut self.told_at);
@@ -2731,6 +2740,27 @@ impl ChatLog {
         match self.items.get(at)? {
             Item::User { text, files, queued: false } => Some((text.clone(), files.clone())),
             _ => None,
+        }
+    }
+
+    /// Whether `event` is of a call that updates the to-do list, which is no row (`activity::is_todo_update`): the plan card draws the list, and a row
+    /// that said `Update todos` stood in every fold and was counted as an other tool. The call that begins is told of and not kept; what comes of it
+    /// (its end, what it printed, its words told again) is dropped by its id. A call that is already a row stays one, and so does every call past
+    /// `MOST_HUSHED` of them.
+    fn hushes(&mut self, event: &Event) -> bool {
+        match event {
+            Event::ToolBegan { id, title, kind, .. } => {
+                if self.hushed.contains(id) {
+                    return true;
+                }
+                if crate::activity::is_todo_update(title, kind) && self.hushed.len() < MOST_HUSHED && self.tool_at(id).is_none() {
+                    self.hushed.insert(id.clone());
+                    return true;
+                }
+                false
+            }
+            Event::ToolEnded { id, .. } | Event::Output { id, .. } => self.hushed.contains(id),
+            _ => false,
         }
     }
 

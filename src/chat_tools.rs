@@ -8,7 +8,7 @@ use crate::chat::{Item, Tool, ToolState};
 use std::collections::HashMap;
 
 /// The kind that says a call starts a child agent (see `acp::child`); the model that says what agents do names it too.
-pub use crate::activity::SUBAGENT;
+pub use crate::activity::{SUBAGENT, WEB_SEARCH, web_query};
 
 // ---- what a command printed ------------------------------------------------------------------------------------------
 
@@ -102,6 +102,12 @@ pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
         "move" => (&["move", "moving", "rename", "renaming", "mv"], "Moving", "Moved"),
         "search" => (&["grep", "glob", "search", "searching", "searched", "find", "list", "ls", "websearch"], "Searching", if state == ToolState::Stopped { "Search" } else { "Searched" }),
         "fetch" => (&["fetch", "fetching", "fetched", "webfetch", "web"], "Fetching", if state == ToolState::Stopped { "Fetch" } else { "Fetched" }),
+        // The query is the whole of the title unless the title is worded round it: `web_query` reads that, so no word of it is the verb.
+        WEB_SEARCH => (
+            &[],
+            "Searching the web",
+            if state == ToolState::Stopped { "Search the web" } else { "Searched the web" },
+        ),
         "call" => (&["call", "calling", "called"], "Calling", "Called"),
         "other"
             if first_word(title).is_some_and(|word| matches!(word.as_str(), "call" | "calling" | "called"))
@@ -125,7 +131,14 @@ pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
     // What a command is is its words, which the agent may put in quotes of its own.
     let object = if tool.kind == "execute" { crate::activity::command_words(object) } else { object };
     let object = if object.is_empty() { title } else { object };
-    (if going { now } else { then }.to_string(), object.to_string())
+    // What a search was for is its pattern and its places, not the flags and the quotes of the command line that Claude Code words it as, and the
+    // query of a search of the web is in quotes once.
+    let object = match tool.kind.as_str() {
+        "search" => crate::activity::search_words(object),
+        WEB_SEARCH => web_query(object),
+        _ => object.to_string(),
+    };
+    (if going { now } else { then }.to_string(), object)
 }
 
 /// When an `execute` tool's title is a natural-language description that already begins with a capitalised verb or
@@ -235,6 +248,64 @@ fn hit_of(line: &str) -> Option<Hit> {
         }
     }
     pathy(line).then(|| Hit { path: line.to_string(), line: None })
+}
+
+/// A place that a search of the web found: what it is called (nothing where the tool did not say) and its address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebHit {
+    pub title: String,
+    pub url: String,
+}
+
+/// The most places of a search of the web that are read, and the longest line that is read for them: what a search finds is a dozen, and a print
+/// of more is not a list that a person reads.
+const MOST_WEB_HITS: usize = 200;
+const LONGEST_LINKS: usize = 262_144;
+/// How many letters of the name of a place are kept: it is drawn in one line, and a name of a megabyte is not one that a person reads.
+const LONGEST_TITLE: usize = 300;
+
+/// Whether `text` is an address that a search of the web may have found: `http` or `https`, no white space, and not longer than a link is.
+fn is_web_address(text: &str) -> bool {
+    (text.starts_with("https://") || text.starts_with("http://")) && text.len() <= 2048 && !text.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// The places that a search of the web found, from what it printed. Claude Code prints `Links: [{"title":"...","url":"..."}, ...]` in one line;
+/// other agents list a link on each line, as `[title](address)` (after a bullet or a number, perhaps) or as the address alone. A place has an address
+/// with a scheme or it is none, and each address is one place, the first time it is told.
+pub fn web_hits(lines: &[String]) -> Vec<WebHit> {
+    let mut found: Vec<WebHit> = Vec::new();
+    let add = |found: &mut Vec<WebHit>, title: &str, url: &str| {
+        if found.len() < MOST_WEB_HITS && is_web_address(url) && !found.iter().any(|hit| hit.url == url) {
+            let said = title.split_whitespace().take(LONGEST_TITLE).collect::<Vec<_>>().join(" ");
+            found.push(WebHit { title: crate::graphemes::head(&said, LONGEST_TITLE).to_string(), url: url.to_string() });
+        }
+    };
+    for line in lines {
+        if found.len() >= MOST_WEB_HITS {
+            break;
+        }
+        let line = line.trim();
+        if let Some(json) = line.strip_prefix("Links:").filter(|json| json.len() <= LONGEST_LINKS) {
+            if let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(json.trim()) {
+                for item in items.iter().take(MOST_WEB_HITS) {
+                    let text = |key: &str| item.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_string();
+                    add(&mut found, &text("title"), &text("url"));
+                }
+                continue;
+            }
+        }
+        let item = line.trim_start_matches(['-', '*', '\u{2022}']).trim_start();
+        let item = item.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(['.', ')']).map_or(item, str::trim_start);
+        if let Some(rest) = item.strip_prefix('[')
+            && let Some((title, address)) = rest.split_once("](")
+            && let Some(url) = address.strip_suffix(')')
+        {
+            add(&mut found, title, url.trim());
+        } else {
+            add(&mut found, "", item);
+        }
+    }
+    found
 }
 
 /// The page that a fetch was of: where, in words that are quick to read, and what it is called when what it printed says.
@@ -999,7 +1070,8 @@ mod tests {
         assert_eq!(said("edit", "Edit src/chat.rs", ToolState::Done), ("Edited".into(), "src/chat.rs".into()));
         assert_eq!(said("edit", "Write NOTES.md", ToolState::Done), ("Wrote".into(), "NOTES.md".into()));
         assert_eq!(said("edit", "Write NOTES.md", ToolState::Running), ("Writing".into(), "NOTES.md".into()));
-        assert_eq!(said("search", "grep \"fn main\" src", ToolState::Done), ("Searched".into(), "\"fn main\" src".into()));
+        // Mended to the new words (`build215_thread_content_polish`, 2.2): a search is said as its pattern and where, with no quote of the command line.
+        assert_eq!(said("search", "grep \"fn main\" src", ToolState::Done), ("Searched".into(), "fn main in src".into()));
         assert_eq!(said("fetch", "Fetch https://example.com/docs", ToolState::Done), ("Fetched".into(), "https://example.com/docs".into()));
         assert_eq!(said("delete", "Delete old.rs", ToolState::Done), ("Deleted".into(), "old.rs".into()));
         // A title that is only the verb is its own object; a word that is not a verb of the kind stays.

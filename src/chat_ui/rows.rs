@@ -135,7 +135,7 @@ pub(super) fn kind_icon(kind: &str) -> &'static str {
         "read" => assets::FILE,
         "edit" | "delete" | "move" => assets::PENCIL,
         "search" => assets::SEARCH,
-        "fetch" => assets::GLOBE,
+        "fetch" | crate::activity::WEB_SEARCH => assets::GLOBE,
         "think" => assets::THINK,
         _ => assets::WRENCH,
     }

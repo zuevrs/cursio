@@ -462,8 +462,24 @@ pub(crate) fn is_aborted_details(details: &[crate::chat::Detail]) -> bool {
     details.iter().any(|detail| matches!(detail, crate::chat::Detail::Output(text) if is_aborted_text(text)))
 }
 
+/// Whether a call searches the web: the tool's own name says so (Claude Code `WebSearch`, Codex `web_search`, OpenCode `websearch`, Gemini
+/// `google_web_search`), or the kind does, or the title is a bare name of that tool, or it words itself as a search of the web (`Searching the web`,
+/// `Web search: ...`) under a kind that is none of a command, a read, an edit: the agents give a search of the web the kind `fetch` that a page
+/// fetched has too, and Gemini the kind `search` of a search of files.
+fn is_web_search(raw: &str, tool_name: Option<&str>, title: &str) -> bool {
+    let named = |name: &str| matches!(name.trim().to_ascii_lowercase().as_str(), "websearch" | "web_search" | "web-search" | "google_web_search");
+    if named(raw) || tool_name.is_some_and(named) || named(title) {
+        return true;
+    }
+    if !matches!(raw, "" | "fetch" | "search" | "other") {
+        return false;
+    }
+    let title = title.trim().to_ascii_lowercase();
+    ["searching the web", "search the web", "searched the web", "web search"].iter().any(|head| title.starts_with(head))
+}
+
 /// Maps a tool call's raw `kind`, `_meta` tool name, `title`, and `rawInput` into Cursio's canonical `Tool` kind
-/// (`"read"`, `"edit"`, `"execute"`, `"search"`, `"fetch"`, `"subagent"`, `"think"`, `"other"`).
+/// (`"read"`, `"edit"`, `"execute"`, `"search"`, `"fetch"`, `"web_search"`, `"subagent"`, `"think"`, `"other"`).
 pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, title: &str, input: Option<&Value>) -> String {
     let raw = raw_kind.map(str::trim).unwrap_or_default();
     if input.and_then(omp_uri_in_args).is_some()
@@ -476,12 +492,16 @@ pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, ti
             || title.trim_start().to_ascii_lowercase().starts_with("read");
         return if is_read { "read".to_string() } else { "other".to_string() };
     }
+    // A search of the web is no page fetched, whatever kind the agent gave it.
+    if is_web_search(raw, tool_name, title) {
+        return crate::activity::WEB_SEARCH.to_string();
+    }
     match raw {
         "read" | "edit" | "execute" | "search" | "fetch" | "subagent" | "think" | "delete" => return raw.to_string(),
         "write" | "patch" | "apply_patch" | "file_edit" | "str_replace" | "multiedit" => return "edit".to_string(),
         "bash" | "sh" | "shell" | "command" | "terminal" | "exec" | "exec_command" | "run_terminal_cmd" | "run" => return "execute".to_string(),
         "grep" | "glob" | "find" | "ls" | "list_dir" | "codebase_search" => return "search".to_string(),
-        "webfetch" | "web_fetch" | "websearch" | "web_search" => return "fetch".to_string(),
+        "webfetch" | "web_fetch" => return "fetch".to_string(),
         "task" | "agent" | "spawn_agent" | "spawnagent" | "delegate" => return "subagent".to_string(),
         _ => {}
     }
@@ -779,7 +799,7 @@ pub(super) fn normalize_title(
         if let Some(token) = tool_name.or(Some(title.trim()))
             && canonical_tool_name(token) == "TodoWrite"
         {
-            return "Update todos".to_string();
+            return crate::activity::TODO_UPDATE.to_string();
         }
         match kind {
             "read" => {
@@ -804,6 +824,11 @@ pub(super) fn normalize_title(
                     .and_then(|cmd| cmd.lines().map(str::trim).find(|line| !line.is_empty()))
                 {
                     return cmd.to_string();
+                }
+            }
+            crate::activity::WEB_SEARCH => {
+                if let Some(query) = input.and_then(|inp| some(text(inp, "query"))) {
+                    return format!("Web search: {query}");
                 }
             }
             "search" => {

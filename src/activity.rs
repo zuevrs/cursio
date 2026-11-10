@@ -18,6 +18,14 @@ use std::time::Duration;
 /// The kind that says a call starts a child agent (see `acp::child`).
 pub const SUBAGENT: &str = "subagent";
 
+/// The kind that says a call searches the web (Claude Code's `WebSearch`, Codex's `web_search`, OpenCode's `websearch`): the agents say `fetch` of it, and
+/// a search of the web is no page fetched, so `acp::dialect::canonical_kind` gives it a kind of its own. It counts as a search everywhere.
+pub const WEB_SEARCH: &str = "web_search";
+
+/// The title that a call which updates the agent's to-do list is given when it has none of its own (`acp::dialect`), and the beginning of the
+/// words the agents give such a call (`Update todos`, `Update TODOs: write the parser`): the list is drawn by the plan card, so the call is no row.
+pub const TODO_UPDATE: &str = "Update todos";
+
 /// Seconds after the last word at which what an agent "does now" stops being known: a step that ended, or a guess at thinking.
 /// An agent that says nothing for this long while it works is at work, and that is all that is said of it.
 pub const LAPSE: u32 = 30;
@@ -55,7 +63,7 @@ impl Verb {
     pub fn of_kind(kind: &str) -> Verb {
         match kind {
             "read" => Verb::Read,
-            "search" => Verb::Search,
+            "search" | WEB_SEARCH => Verb::Search,
             "fetch" => Verb::Fetch,
             "execute" => Verb::Run,
             "edit" | "write" | "delete" | "move" => Verb::Edit,
@@ -152,8 +160,233 @@ pub fn object_of(kind: &str, title: &str) -> String {
         Some(word) if verbs.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
         _ => title,
     };
-    let object = if kind == "execute" { command_words(object) } else { object };
+    let said;
+    let object = match kind {
+        "execute" => command_words(object),
+        "search" => {
+            said = search_words(object);
+            said.as_str()
+        }
+        // A search of the web is said as what it is for, where the agent says it: `the web for "rust gpui"`.
+        WEB_SEARCH => {
+            said = match web_query(title) {
+                query if query.is_empty() => "the web".to_string(),
+                query => format!("the web for {query}"),
+            };
+            said.as_str()
+        }
+        _ => object,
+    };
     if object.is_empty() { title } else { object }.to_string()
+}
+
+/// How many letters of the query of a search of the web are said: it is a line, and the row has the width of one.
+const MOST_QUERY: usize = 300;
+
+/// What the title of a search of the web begins with when it says that and not the query, longest first: Codex words it `Web search: ...`, Gemini
+/// `Searching the web for: ...`, and the agents that name only the tool give `websearch`.
+const WEB_HEADS: [&str; 9] = [
+    "searching the web for",
+    "search the web for",
+    "searched the web for",
+    "web search for",
+    "searching the web",
+    "search the web",
+    "searched the web",
+    "web search",
+    "websearch",
+];
+
+/// The query of a search of the web as its row says it: in quotes, once, and cut at `MOST_QUERY` letters. The agents give the query itself as the
+/// title (Claude Code, in quotes of its own) or word the call round it (`Web search: rust gpui`, `Searching the web for: "rust gpui"`), and say
+/// nothing of it where all they say is that the web is searched (`Searching the web`, a bare `websearch`): then there are no words, and the verb
+/// says it all. Only the first letters of the title are read for the head, never the whole of a title that is a megabyte long.
+pub fn web_query(title: &str) -> String {
+    let title = title.trim();
+    let front: String = title.chars().take(24).collect::<String>().to_ascii_lowercase();
+    let mut query = title;
+    for head in WEB_HEADS {
+        if !front.starts_with(head) {
+            continue;
+        }
+        let rest = &title[head.len()..];
+        if rest.chars().next().is_none_or(|c| c.is_whitespace() || matches!(c, ':' | '-' | '\u{2014}')) {
+            query = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '-' | '\u{2014}'));
+            break;
+        }
+    }
+    let query = query.trim();
+    for (open, close) in [('"', '"'), ('\'', '\''), ('\u{201c}', '\u{201d}'), ('`', '`')] {
+        if let Some(inner) = query.strip_prefix(open).and_then(|rest| rest.strip_suffix(close)) {
+            let inner = inner.trim();
+            return if inner.is_empty() { String::new() } else { format!("\"{}\"", crate::graphemes::head(inner, MOST_QUERY)) };
+        }
+    }
+    if query.is_empty() {
+        String::new()
+    } else {
+        format!("\"{}\"", crate::graphemes::head(query, MOST_QUERY))
+    }
+}
+
+/// What a search was for and where, as a person says it: the pattern, then `in` and the place (`HashMap in src/`). Claude Code words a grep as the
+/// command line it ran (`-n "HashMap" src/`: flags and quotes in) and a glob with its pattern in backticks (`` `src/**/*.rs` ``); the flags are not
+/// what was asked, and the quotes and the backticks are the agent's own, so a row, a pill and the live line said `Searched -n "HashMap" src/`. Words
+/// that begin with neither a flag, a quote nor a backtick (`HashMap in src/`, `TODO`, a path) are left as they are, and so is anything that does not
+/// read as a pattern and its places (a quote that does not close, flags and no pattern, an empty pattern) and a title of more than `LONGEST_SEARCH`
+/// bytes, which no person says: the work here is read once from the front and never more than that.
+pub fn search_words(object: &str) -> String {
+    let object = object.trim();
+    if object.len() > LONGEST_SEARCH {
+        return object.to_string();
+    }
+    if object.starts_with('`') {
+        return unticked(object);
+    }
+    if !object.starts_with(['-', '"', '\'']) {
+        return object.to_string();
+    }
+    grep_words(object).unwrap_or_else(|| object.to_string())
+}
+
+/// The longest title that `search_words` reads (a command line of a search, at most: a longer one is shown as it came).
+const LONGEST_SEARCH: usize = 4096;
+
+/// `text` without the backticks that stand round a word or a run of words (`` `src/**/*.rs` in `docs` `` is `src/**/*.rs in docs`): a backtick that
+/// opens at the start of a word and closes at the end of one. One that does not close stays, and so does one inside a word.
+fn unticked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('`') {
+        let (before, after) = rest.split_at(open);
+        let opens_a_word = before.chars().next_back().is_none_or(char::is_whitespace);
+        let inner = &after[1..];
+        let closes = opens_a_word
+            .then(|| inner.match_indices('`').map(|(at, _)| at).find(|&at| inner[at + 1..].chars().next().is_none_or(char::is_whitespace)))
+            .flatten();
+        match closes {
+            Some(at) if at > 0 => {
+                out.push_str(before);
+                out.push_str(&inner[..at]);
+                rest = &inner[at + 1..];
+            }
+            _ => {
+                out.push_str(before);
+                out.push('`');
+                rest = inner;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The flags of `grep` and `rg` that are followed by a value of their own, which is not the pattern and not a place.
+fn takes_a_value(flag: &str) -> bool {
+    matches!(
+        flag,
+        "-A" | "-B" | "-C" | "-m" | "-g" | "-t" | "-T" | "-j" | "-M" | "-d" | "--glob" | "--iglob" | "--type" | "--type-not" | "--max-count"
+            | "--context" | "--after-context" | "--before-context" | "--max-columns" | "--include" | "--exclude" | "--threads" | "--max-depth"
+            | "--max-filesize" | "--sort" | "--sortr" | "--file" | "-f"
+    )
+}
+
+/// The words of a command line of a search that begins with a flag or a quote (`-n "HashMap" src/`): the pattern and the places, none of the flags.
+fn grep_words(object: &str) -> Option<String> {
+    let words = shell_words(object)?;
+    let is_flag = |(word, quoted): &(String, bool)| !quoted && word.len() > 1 && word.starts_with('-') && word != "--";
+    let mut at = 0;
+    let mut pattern: Option<String> = None;
+    while let Some(word) = words.get(at).filter(|word| is_flag(word)) {
+        at += 1;
+        if matches!(word.0.as_str(), "-e" | "--regexp") {
+            pattern = words.get(at).map(|(text, _)| text.clone());
+            at += 1;
+        } else if takes_a_value(&word.0) {
+            at += 1;
+        }
+    }
+    if words.get(at).is_some_and(|(word, quoted)| !quoted && word == "--") {
+        at += 1;
+    }
+    let pattern = match pattern {
+        Some(pattern) => pattern,
+        None => {
+            at += 1;
+            words.get(at - 1)?.0.clone()
+        }
+    };
+    if pattern.trim().is_empty() {
+        return None;
+    }
+    let mut places: Vec<&str> = Vec::new();
+    while let Some(word) = words.get(at) {
+        at += 1;
+        if is_flag(word) {
+            at += usize::from(takes_a_value(&word.0));
+        } else if !(places.is_empty() && !word.1 && word.0 == "in" && at < words.len()) {
+            places.push(&word.0);
+        }
+    }
+    Some(if places.is_empty() { pattern } else { format!("{pattern} in {}", places.join(", ")) })
+}
+
+/// The words of a shell line, each with whether a quote was in it: single quotes keep everything, double quotes keep it but for a backslash before
+/// a quote, a backslash, a dollar or a backtick, and a backslash outside quotes takes the next character as it is. None where a quote does not close.
+fn shell_words(line: &str) -> Option<Vec<(String, bool)>> {
+    let mut words: Vec<(String, bool)> = Vec::new();
+    let mut word = String::new();
+    let (mut quoted, mut has) = (false, false);
+    let mut chars = line.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' => {
+                quoted = true;
+                has = true;
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        other => word.push(other),
+                    }
+                }
+            }
+            '"' => {
+                quoted = true;
+                has = true;
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '\\' => match chars.next()? {
+                            escaped @ ('"' | '\\' | '$' | '`') => word.push(escaped),
+                            other => {
+                                word.push('\\');
+                                word.push(other);
+                            }
+                        },
+                        other => word.push(other),
+                    }
+                }
+            }
+            '\\' => {
+                has = true;
+                word.push(chars.next()?);
+            }
+            ch if ch.is_whitespace() => {
+                if has {
+                    words.push((std::mem::take(&mut word), quoted));
+                    (quoted, has) = (false, false);
+                }
+            }
+            other => {
+                has = true;
+                word.push(other);
+            }
+        }
+    }
+    if has {
+        words.push((word, quoted));
+    }
+    Some(words)
 }
 
 /// The words of a shell command that say what it does: the command without the quotes that the agent may have put round it and without the
@@ -668,11 +901,19 @@ fn is_non_file_read(tool: &Tool) -> bool {
     false
 }
 
+/// Whether a call updates the agent's to-do list: the plan card draws the list, so the call has no row and is no tool used. `title` and `kind` are
+/// what the call was told with (`Tool::title` and `Tool::kind`): a call of the kind `other` whose words begin with `Update todo`, in any case.
+pub fn is_todo_update(title: &str, kind: &str) -> bool {
+    const HEAD: &str = "update todo";
+    matches!(kind, "other" | "") && title.trim().get(..HEAD.len()).is_some_and(|head| head.eq_ignore_ascii_case(HEAD))
+}
+
 /// One more call of a tool of a chat in a tally: an edit by the files it changed and by how much, any other by its kind. The chat's
 /// fold line and what a window says of the whole turn count a call in this one way.
 pub fn count_tool(tally: &mut Tally, tool: &Tool) {
     if crate::acp::omp_rpc::is_never_ran_details(&tool.details)
         || crate::acp::omp_rpc::is_never_ran_details(&tool.whole)
+        || is_todo_update(&tool.title, &tool.kind)
     {
         return;
     }

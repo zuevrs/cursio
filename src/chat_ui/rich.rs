@@ -62,7 +62,7 @@ struct Parts {
 /// of the list that holds it, and how deep in the calls of child agents it is (0 for a row of the list).
 pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
     let server = tools::server_of(&tool.title).is_some() || (tool.args.is_some() && tool.kind == "other");
-    let known = matches!(tool.kind.as_str(), "execute" | "read" | "edit" | "write" | "delete" | "move" | "search" | "fetch" | tools::SUBAGENT) || server;
+    let known = matches!(tool.kind.as_str(), "execute" | "read" | "edit" | "write" | "delete" | "move" | "search" | "fetch" | tools::SUBAGENT | tools::WEB_SEARCH) || server;
     if !known {
         return None;
     }
@@ -74,6 +74,7 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
         "edit" | "write" | "delete" | "move" => change(&look, cx),
         "search" => search(&look, cx),
         "fetch" => fetch(&look, cx),
+        tools::WEB_SEARCH => web_search(&look, cx),
         _ => by_server(&look, cx),
     })
 }
@@ -1013,6 +1014,78 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
         all,
         cx,
     )
+}
+
+// ---- a search of the web ------------------------------------------------------------------------------------------------------
+
+/// A search of the web: `Searched the web` and the query, and how many places it found; it opens to the places, a title and an address for each in the
+/// quiet ink (each a link, which opens in the browser as every link of the program does), and to all of them. Where what it printed has no place that can
+/// be read (a tool that says only words) the card shows those lines, as the card of a fetch does, and the row claims no count.
+fn web_search(look: &Look, cx: &App) -> AnyElement {
+    let tool = look.tool;
+    let (verb, said) = tools::words(tool, look.state);
+    let lines = lines_of(&tool.details);
+    let (printed, _) = tools::printed(if tool.whole.is_empty() { lines } else { &tool.whole });
+    let found = tools::web_hits(&printed);
+    let mut chips = Vec::new();
+    if look.state == ToolState::Done && !found.is_empty() {
+        chips.push(chip(results_words(found.len()), dim(look.theme), None));
+    }
+    let object = object_el(&Object::Words(said), look);
+    let all = Some((found.len() > PLACES, format!("Show all {}", found.len()), PLACES));
+    let parts = Parts { verb, object, chips, usual: (turn::opens(&tool.details) || !found.is_empty()).then_some(false), line: None };
+    let (theme, ix) = (look.theme, look.ix);
+    let whole = tool.whole.clone();
+    frame(
+        look,
+        parts,
+        |all_open| {
+            if found.is_empty() {
+                let source: Vec<Detail> = plain(if all_open && !whole.is_empty() { &whole } else { lines });
+                return Some(lit(&source, if all_open { usize::MAX } else { HEAD }, look, None));
+            }
+            let most = if all_open { MOST_PLACES } else { PLACES };
+            Some(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .children(found.iter().take(most).enumerate().map(|(at, hit)| web_place(hit, ix, at, theme)))
+                    .when(found.len() > most, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(more_places_words(found.len() - most)))))
+                    .into_any_element(),
+            )
+        },
+        all,
+        cx,
+    )
+}
+
+/// A place that a search of the web found: what it is called in the ink of the row and its address after it in the quiet one (the host first, then the
+/// rest), both in one line that gives way at its end; a press opens it in the browser.
+fn web_place(hit: &tools::WebHit, ix: usize, at: usize, theme: Theme) -> AnyElement {
+    let page = tools::page(&hit.url, &[]);
+    let (host, path) = page.as_ref().map_or((hit.url.clone(), String::new()), |page| (page.host.clone(), page.path.clone()));
+    let title = if hit.title.is_empty() { host.clone() } else { hit.title.clone() };
+    let url = hit.url.clone();
+    let line = div()
+        .id(("web-place", ix.saturating_mul(1000).saturating_add(at)))
+        .w_full()
+        .min_w_0()
+        .min_h(px(TOOL_LINE))
+        .line_height(px(TOOL_LINE))
+        .px(px(S2))
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .overflow_hidden()
+        .rounded(px(design::R_SMALL))
+        .cursor_pointer()
+        .text_size(px(THREAD_ROW))
+        .hover(|style| style.bg(theme.pill_hover))
+        .child(div().min_w_0().max_w(px(420.0)).truncate().text_color(theme.text).child(SharedString::from(title)))
+        .child(div().min_w_0().flex_1().truncate().text_color(dim(theme)).child(SharedString::from(format!("{host}{path}"))))
+        .on_click(move |_: &ClickEvent, _, cx| crate::links::open(&url, cx));
+    named(line, move || format!("chat-web-place-{ix}-{at}")).into_any_element()
 }
 
 // ---- a tool of a server -------------------------------------------------------------------------------------------------------
