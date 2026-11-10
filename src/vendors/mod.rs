@@ -138,20 +138,6 @@ mod session_picks_lines_tests;
 // The flag that starts an agent's screen in the mode of its Thread.
 #[cfg(test)]
 mod session_picks_mode_tests;
-// What a session's own record says its picks are, laid over what a switch held, and the flag that starts the screen in the Thread's mode.
-pub mod session_picks;
-mod session_picks_read;
-#[cfg(test)]
-mod session_picks_tests;
-// What the tests of `session_picks` and of the window's switch lay down in a made-up home (OpenCode's database, its stored picks).
-#[cfg(test)]
-pub(crate) mod session_picks_fixture;
-// What the lines of the agents' session files say that a person changed on their screens (omp, pi, Claude Code, Codex).
-#[cfg(test)]
-mod session_picks_lines_tests;
-// The flag that starts an agent's screen in the mode of its Thread.
-#[cfg(test)]
-mod session_picks_mode_tests;
 // What Cursor Agent's folder says that a person did on its screen (the chat's store, its `meta.json`, the config the menu writes) and how the options named by their ids are laid over.
 #[cfg(test)]
 mod session_picks_cursor_tests;
