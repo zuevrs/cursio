@@ -168,13 +168,27 @@ mod tests {
     fn this_program_has_the_icon_the_version_block_and_the_manifest_that_build_rs_puts_into_it() {
         let exe = std::env::current_exe().expect("this program");
         let program = pe::Pe::open(&exe);
-        let held = |kind: u32, what: &str| program.resource(kind, 1).unwrap_or_else(|| panic!("{} has no {what} numbered 1", exe.display()));
-        // The icon of the app, in the group that Explorer, a shortcut and the taskbar take: a picture of each size that Windows asks for.
-        let mut sides: Vec<u32> = pe::pictures_of(&held(pe::RT_GROUP_ICON, "group of icons")).iter().map(|picture| picture.side).collect();
+        let held = |kind: u32, what: &str| {
+            program.resource(kind, 1).unwrap_or_else(|| panic!("{} has no {what} numbered 1; it has the numbers {:?}", exe.display(), program.numbers(kind)))
+        };
+        // The icon of the app, in the group that Explorer, a shortcut and the taskbar take: a picture of each size that Windows asks for, each of them in the program.
+        let pictures = pe::pictures_of(&held(pe::RT_GROUP_ICON, "group of icons"));
+        let mut sides: Vec<u32> = pictures.iter().map(|picture| picture.side).collect();
         sides.sort();
         assert_eq!(sides, [16, 24, 32, 48, 64, 128, 256]);
-        // The version block: the name of the product, which file this is, and the version of the package.
+        for picture in &pictures {
+            let number = picture.number;
+            assert!(program.resource(pe::RT_ICON, number).is_some(), "the group names the picture {number} and {} has none", exe.display());
+        }
+        // The version block: the name of the product, which file this is, and the version of the package (its major, minor and patch numbers, for the file and for the product).
         let version = pe::version_of(&held(pe::RT_VERSION, "version block"));
+        let package: [u16; 3] = [
+            env!("CARGO_PKG_VERSION_MAJOR").parse().expect("a number"),
+            env!("CARGO_PKG_VERSION_MINOR").parse().expect("a number"),
+            env!("CARGO_PKG_VERSION_PATCH").parse().expect("a number"),
+        ];
+        assert_eq!(version.file[..3], package, "the file version");
+        assert_eq!(version.product[..3], package, "the product version");
         assert_eq!(version.string("FileDescription"), Some("Cursio"));
         assert_eq!(version.string("OriginalFilename"), Some("cursio-launch.exe"));
         assert_eq!(version.string("ProductVersion"), Some(env!("CARGO_PKG_VERSION")));
@@ -189,8 +203,10 @@ mod tests {
     #[test]
     fn this_program_says_in_its_file_that_it_is_of_the_window_subsystem_so_windows_makes_no_console_for_it() {
         let exe = std::env::current_exe().expect("this program");
-        // `IMAGE_SUBSYSTEM_WINDOWS_GUI` in `winnt.h`; the reader of the package keeps only the console one, which its own tests ask for.
+        // `IMAGE_SUBSYSTEM_WINDOWS_GUI` in `winnt.h`; the reader of the package names only the console one, which its own tests ask for and this program is not.
         const WINDOWS_GUI: u16 = 2;
-        assert_eq!(pe::Pe::open(&exe).subsystem(), WINDOWS_GUI, "{} is not of the window subsystem", exe.display());
+        let subsystem = pe::Pe::open(&exe).subsystem();
+        assert_eq!(subsystem, WINDOWS_GUI, "{} is not of the window subsystem", exe.display());
+        assert_ne!(subsystem, pe::WINDOWS_CUI, "{} is of the console subsystem, which Windows gives a console when it is started from Explorer", exe.display());
     }
 }
