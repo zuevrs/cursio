@@ -529,6 +529,8 @@ pub(super) fn build_rows_range(
     let mut out = Vec::with_capacity(range.len());
     let start = range.start.max(from).min(log.items.len());
     let end = range.end.min(log.items.len());
+    // Whether the agent is quiet is asked once for the rows: it is what says that the last turn that was told again from a session is over.
+    let idle = !crate::chat_msgs::Now::of(log).busy;
     for ix in start..end {
         if crate::chat_states::is_ended_item(&log.items, ix) {
             continue;
@@ -542,7 +544,7 @@ pub(super) fn build_rows_range(
         {
             let parts_len = cached.blocks.len();
             let writing = log.working.is_some() && ix + 1 == log.items.len();
-            let closes_last = turn_end(&log.items, ix).is_some_and(|foot| last_footer == Some(foot));
+            let closes_last = closes_last_turn(&log.items, log.history, last_footer, idle, ix);
             for (part, &block_sig) in cached.block_sigs.iter().enumerate() {
                 let is_first = part == 0;
                 let is_last = part + 1 == parts_len;

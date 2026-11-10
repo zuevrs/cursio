@@ -103,9 +103,13 @@ pub(super) fn key(ix: usize) -> String {
 /// Whether the message at `ix` is the one that began the last turn that is over: the last thing that the user said (a message that waits
 /// is not yet said) is it, and a footer ends the turn that follows. The corner of its box is there for good, as the buttons under the last
 /// answer are, where the corner of the others shows when the pointer is on them.
-pub(super) fn begins_last_turn(items: &[Item], ix: usize) -> bool {
+///
+/// A turn that was told again from a session (the first `history` items, `ChatLog::history`) has no footer: the last of them is over where what
+/// was told ends, while the agent is quiet (`idle`, read again each frame, so that a turn that goes on is never closed this way), as the turn
+/// that the same Thread lived here was (build225 item 1).
+pub(super) fn begins_last_turn(items: &[Item], history: usize, idle: bool, ix: usize) -> bool {
     items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })) == Some(ix)
-        && items[ix + 1..].iter().any(|item| matches!(item, Item::Footer { .. }))
+        && (items[ix + 1..].iter().any(|item| matches!(item, Item::Footer { .. })) || (idle && ix < history.min(items.len())))
 }
 
 // ---- the tone of the box --------------------------------------------------------------------------------------------------------
@@ -295,17 +299,17 @@ mod tests {
         let waits = |text: &str| Item::User { text: text.into(), queued: true, files: Vec::new() };
         let footer = || Item::Footer { how: How::Fine, words: "done".into(), secs: 1 };
         let items = vec![said("one"), Item::Said("a".into()), footer(), said("two"), Item::Said("b".into()), footer()];
-        assert!(!begins_last_turn(&items, 0), "an older turn: the corner shows when it is pointed at");
-        assert!(begins_last_turn(&items, 3));
-        assert!(!begins_last_turn(&items, 1), "an answer is no message of his");
+        assert!(!begins_last_turn(&items, 0, true, 0), "an older turn: the corner shows when it is pointed at");
+        assert!(begins_last_turn(&items, 0, true, 3));
+        assert!(!begins_last_turn(&items, 0, true, 1), "an answer is no message of his");
         // A turn that goes on has no footer yet: nothing is for good while the agent works.
         let going = vec![said("one"), Item::Said("a".into()), footer(), said("two"), Item::Said("b".into())];
-        assert!(!begins_last_turn(&going, 3));
+        assert!(!begins_last_turn(&going, 0, true, 3));
         // A message that waits is not yet said: the last turn is still the one before it.
         let waiting = vec![said("one"), Item::Said("a".into()), footer(), waits("later")];
-        assert!(begins_last_turn(&waiting, 0));
-        assert!(!begins_last_turn(&waiting, 3));
-        assert!(!begins_last_turn(&[], 0));
+        assert!(begins_last_turn(&waiting, 0, true, 0));
+        assert!(!begins_last_turn(&waiting, 0, true, 3));
+        assert!(!begins_last_turn(&[], 0, true, 0));
     }
 
     #[test]

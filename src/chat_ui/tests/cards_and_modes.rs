@@ -283,22 +283,66 @@ use super::*;
         // 0 the user, 1 a first answer, 2 a thought, 3 a second answer, 4 the end, 5 the user again, 6 an answer whose turn goes on.
         let thought = Item::Thought("hmm".into());
         let items = vec![user("a", false), said("one"), thought, said("two"), fine(), user("b", false), said("three")];
-        assert_eq!(turn_end(&items, 1), None, "the agent goes on from the first answer");
-        assert_eq!(turn_end(&items, 3), Some(4), "a thought or a tool between does not end the turn, the footer does");
-        assert_eq!(turn_end(&items, 0), None, "what the user said is not an answer");
-        assert_eq!(turn_end(&items, 4), None, "an end is not an answer");
-        assert_eq!(turn_end(&items, 6), None, "its turn is not over");
-        assert_eq!(turn_end(&items, 99), None, "there is no such item");
+        assert_eq!(turn_end(&items, 0, true, 1), None, "the agent goes on from the first answer");
+        assert_eq!(turn_end(&items, 0, true, 3), Some(4), "a thought or a tool between does not end the turn, the footer does");
+        assert_eq!(turn_end(&items, 0, true, 0), None, "what the user said is not an answer");
+        assert_eq!(turn_end(&items, 0, true, 4), None, "an end is not an answer");
+        assert_eq!(turn_end(&items, 0, true, 6), None, "its turn is not over");
+        assert_eq!(turn_end(&items, 0, true, 99), None, "there is no such item");
         // A message that waits its turn does not end the one that goes on; one that was sent does.
         let queued = vec![said("one"), user("later", true), fine()];
-        assert_eq!(turn_end(&queued, 0), Some(2));
+        assert_eq!(turn_end(&queued, 0, true, 0), Some(2));
         let sent = vec![said("one"), user("now", false), fine()];
-        assert_eq!(turn_end(&sent, 0), None);
+        assert_eq!(turn_end(&sent, 0, true, 0), None);
         // Only the end of the last turn that is over keeps the buttons in sight.
         let two = vec![user("a", false), said("x"), fine(), user("b", false), said("y"), fine()];
-        assert!(!closes_last_turn(&two, 1) && closes_last_turn(&two, 4));
-        assert!(closes_last_turn(&items, 3), "the only end there is is the last");
-        assert!(!closes_last_turn(&items, 1) && !closes_last_turn(&items, 6), "an answer that the agent goes on from, or whose turn goes on");
+        let last = |items: &[Item]| items.iter().rposition(|item| matches!(item, Item::Footer { .. }));
+        let closes = |items: &[Item], ix: usize| closes_last_turn(items, 0, last(items), true, ix);
+        assert!(!closes(&two, 1) && closes(&two, 4));
+        assert!(closes(&items, 3), "the only end there is is the last");
+        assert!(!closes(&items, 1) && !closes(&items, 6), "an answer that the agent goes on from, or whose turn goes on");
+    }
+
+    #[test]
+    fn a_turn_that_was_told_again_from_a_session_ends_where_the_next_message_begins_and_the_last_where_the_replay_ends() {
+        // build225 item 1. What a session replays has no footer (`ChatLog::history`): 0 the user, 1 a thought, 2 a tool, 3 the answer, 4 the user again,
+        // 5 a first answer, 6 a tool, 7 the answer, 8 a note that the agent's replay put after it.
+        let user = |text: &str| Item::User { text: text.into(), files: Vec::new(), queued: false };
+        let said = |text: &str| Item::Said(text.into());
+        let note = Item::Note { text: "Connected to MCP servers".into(), bad: false };
+        let tool = Item::Thought("a tool stands here".into());
+        let told = vec![user("a"), Item::Thought("hmm".into()), tool.clone(), said("one"), user("b"), said("first"), tool, said("second"), note];
+        assert_eq!(turn_end(&told, 9, true, 3), Some(3), "the first turn ends at its answer, where the next message begins");
+        assert_eq!(turn_end(&told, 9, true, 5), None, "the agent goes on from the first answer of the second turn");
+        assert_eq!(turn_end(&told, 9, true, 7), Some(8), "the last turn ends at the last row that the replay told, a note after the answer or not");
+        assert_eq!(turn_end(&told, 9, true, 0), None, "what the user said is not an answer");
+        // The first turn is over for good; the last is over while the agent is quiet, and a turn that goes on is not closed by a replay.
+        assert_eq!(turn_end(&told, 9, false, 3), Some(3), "a turn that has a message after it was left by the agent");
+        assert_eq!(turn_end(&told, 9, false, 7), None, "the agent is at work: the last turn told again goes on");
+        // Only the end of the last turn that was told is the one that keeps the buttons in sight, and only while no turn lived after it has ended.
+        assert!(closes_last_turn(&told, 9, None, true, 7));
+        assert!(!closes_last_turn(&told, 9, None, true, 3), "an older turn shows its buttons when it is pointed at");
+        assert!(!closes_last_turn(&told, 9, None, false, 7), "the agent is at work");
+        let mut lived = told.clone();
+        lived.extend([user("c"), said("third"), Item::Footer { how: How::Fine, words: String::new(), secs: 4 }]);
+        let footer = lived.iter().rposition(|item| matches!(item, Item::Footer { .. }));
+        assert!(!closes_last_turn(&lived, 9, footer, true, 7), "a turn that was lived here since is the last that is over");
+        assert!(closes_last_turn(&lived, 9, footer, true, 10), "and its own footer is the end that counts");
+        // The agent was at work in the last turn when the session was loaded: what it says after the replay is the rest of that turn, and its end is the
+        // footer that comes (the answer under which the buttons stand is the last that was said).
+        let mut ended = told.clone();
+        ended.push(Item::Footer { how: How::Fine, words: String::new(), secs: 7 });
+        assert_eq!(turn_end(&ended, 9, false, 7), Some(9), "the turn that was at work when the session was loaded ends at the footer that comes");
+        assert!(closes_last_turn(&ended, 9, Some(9), false, 7));
+        let mut goes_on = told.clone();
+        goes_on.push(said("and then this"));
+        assert_eq!(turn_end(&goes_on, 9, true, 7), None, "it said more after the replay: the agent went on from that answer");
+        assert_eq!(turn_end(&goes_on, 9, true, 9), None, "and the turn of the answer that came is not over");
+        // A message that waits for the turn that the replay left at work does not say that it is over.
+        let mut waits = told.clone();
+        waits.push(Item::User { text: "later".into(), files: Vec::new(), queued: true });
+        assert_eq!(turn_end(&waits, 9, false, 7), None, "a message that waits is no turn lived after the replay");
+        assert_eq!(turn_end(&waits, 9, true, 7), Some(8));
     }
 
     #[test]

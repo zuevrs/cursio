@@ -14,22 +14,22 @@ use std::time::{Duration, UNIX_EPOCH};
 
 /// 2026-03-01 10:00:00 UTC in milliseconds: the moment of the first exchange that the file gave a time, a minute for each one after it. It is
 /// far from the moment of any run of the test, so that a time that is the moment of the load cannot pass for it.
-const FILE_START: u64 = 1_772_359_200_000;
+pub(super) const FILE_START: u64 = 1_772_359_200_000;
 
-fn file_time(exchange: usize) -> std::time::SystemTime {
+pub(super) fn file_time(exchange: usize) -> std::time::SystemTime {
     UNIX_EPOCH + Duration::from_millis(FILE_START + exchange as u64 * 60_000)
 }
 
-fn asked(n: usize) -> String {
+pub(super) fn asked(n: usize) -> String {
     format!("message {n}")
 }
 
-fn answered(n: usize) -> String {
+pub(super) fn answered(n: usize) -> String {
     format!("Answer {n}: what was found in the files, in a few words.")
 }
 
 /// What `cursio acp` reads from the file for the exchanges `range`, each with the time that the file gave it.
-fn timed_preview(range: std::ops::Range<usize>) -> Event {
+pub(super) fn timed_preview(range: std::ops::Range<usize>) -> Event {
     Event::Preview {
         rows: range
             .flat_map(|n| {
@@ -50,18 +50,18 @@ fn replay_of(range: std::ops::Range<usize>) -> Vec<Event> {
 }
 
 /// What the agent says when the replay is over and it is up.
-fn up() -> Vec<Event> {
+pub(super) fn up() -> Vec<Event> {
     vec![hello(true, Some("s-1")), Event::Resumed { loaded: true, told: 0 }]
 }
 
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     for _ in 0..4 {
         cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
         cx.run_until_parked();
     }
 }
 
-fn hear(cx: &mut TestAppContext, terminal: &Entity<Terminal>, view: &Entity<ChatView>, events: Vec<Event>) {
+pub(super) fn hear(cx: &mut TestAppContext, terminal: &Entity<Terminal>, view: &Entity<ChatView>, events: Vec<Event>) {
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
         view.update(cx, |view, cx| {
@@ -82,7 +82,7 @@ fn strip_stamp(view: &Entity<ChatView>, terminal: &Entity<Terminal>, ix: usize, 
 
 /// What the buttons say of a moment, as the window says it: by the wall clock of the window, which a test that steps the clock holds at 12:00 of a fixed
 /// day in 2026 (`step_clock_in_test`), so a moment of the file (March) is of an earlier day and says it (fix320).
-fn clock_of(at: std::time::SystemTime) -> String {
+pub(super) fn clock_of(at: std::time::SystemTime) -> String {
     clock_words(at, crate::chat_ui::when::wall(), &crate::sessions::utc_offset)
 }
 

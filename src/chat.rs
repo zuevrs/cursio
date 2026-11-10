@@ -1147,12 +1147,18 @@ pub fn run_of(items: &[Item], history: usize, at: usize) -> Option<Run> {
     let history = history.min(items.len());
     if at < history {
         let start = items[..=at].iter().rposition(is_message).unwrap_or(0);
-        let end = items[at + 1..history].iter().position(is_message).map_or(history - 1, |next| at + next);
-        return Some(Run { start, end: Some(end) });
+        return Some(Run { start, end: Some(told_run_end(items, history, at)) });
     }
     let start = items[..at].iter().rposition(|item| matches!(item, Item::Footer { .. })).map_or(0, |footer| footer + 1).max(history);
     let end = items[at..].iter().position(|item| matches!(item, Item::Footer { .. })).map(|footer| at + footer);
     Some(Run { start, end })
+}
+
+/// The last row of the turn that the row `at`, told again from a session, is of (`run_of`'s end for it, without the cost of its beginning): the row
+/// before the next message of the person's, or the last row that was told. `at` is within the first `history` items.
+pub fn told_run_end(items: &[Item], history: usize, at: usize) -> usize {
+    let history = history.min(items.len());
+    items[at + 1..history].iter().position(|item| matches!(item, Item::User { queued: false, .. })).map_or(history - 1, |next| at + next)
 }
 
 /// The plan of the turn that goes on, if it has told one: the last plan from where the turn began. A plan of a turn that has ended is not at
