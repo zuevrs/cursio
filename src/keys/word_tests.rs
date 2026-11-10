@@ -79,7 +79,7 @@ fn the_names_that_cursio_keys_has_and_gpui_has_not_are_written_as_gpui_writes_th
         ("f12", "f12"),
     ] {
         assert_eq!(gpui_word(word), gpui, "{word}");
-        assert!(Keystroke::parse(&gpui_word(word)).is_ok(), "{word} reads as a keystroke of GPUI's");
+        assert!(crate::testkit::keys::parse(&gpui_word(word)).is_ok(), "{word} reads as a keystroke of GPUI's");
     }
 }
 
@@ -99,7 +99,7 @@ fn cursio_keys_and_the_terminals_keyboard_type_the_same_bytes_for_the_words_both
     }
     words.extend(["ctrl-u", "ctrl-space", "ctrl-[", "alt-b", "alt-space", "alt-ctrl-u", "shift-tab"].map(String::from));
     for word in &words {
-        let key = Keystroke::parse(&gpui_word(word)).unwrap_or_else(|_| panic!("{word} reads as a keystroke of GPUI's"));
+        let key = crate::testkit::keys::parse(&gpui_word(word)).unwrap_or_else(|_| panic!("{word} reads as a keystroke of GPUI's"));
         for (mode, application) in [(TermMode::empty(), false), (TermMode::APP_CURSOR, true)] {
             let table = key_bytes(word, application);
             assert!(table.is_some(), "{word}: the table knows the word");

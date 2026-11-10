@@ -22,6 +22,11 @@ fn chord(word: &str) -> Chord {
     Chord::parse(word).unwrap_or_else(|| panic!("{word} is a key"))
 }
 
+/// How many bindings the keymap makes for a file. The kit's loader reads the app's key mapper and its host, so it needs an app.
+fn count_of(cx: &gpui_kit::TestAppContext, keys: &KeysConfig) -> usize {
+    cx.update(|cx| bindings(keys, cx)).len()
+}
+
 const PANES: &str = r#"
 [[key_mode]]
 name = "panes"
@@ -282,17 +287,17 @@ fn a_mode_that_ends_after_a_command_ends_when_a_key_of_it_has_run_it() {
     assert_eq!(switch.active(), None, "the command ran and the mode is over");
 }
 
-#[test]
-fn leaving_a_mode_restores_the_base_table_exactly() {
+#[gpui_kit::test]
+fn leaving_a_mode_restores_the_base_table_exactly(cx: &mut gpui_kit::TestAppContext) {
     let keys = file(&format!("{PANES}\n[keys]\n\"key-mode:panes\" = [\"ctrl-g\", \"cmd-alt-g\"]\nnew-tab = [\"cmd-t\", \"ctrl-a>c\"]\n"));
-    let base = (Armed::of(&keys), bindings(&keys).len(), edit::problems(&keys));
+    let base = (Armed::of(&keys), count_of(cx, &keys), edit::problems(&keys));
     let modes = Modes::of(&keys);
     let mut switch = Switch::default();
     for word in ["h", "escape", "q", "x"] {
         assert!(switch.enter(&modes, "panes"));
         step(&mut switch, &modes, word);
         // Whatever the mode did, the keymap's own tables are the ones that were made from the file: a mode adds nothing to them.
-        assert_eq!((Armed::of(&keys), bindings(&keys).len(), edit::problems(&keys)), base, "after {word}");
+        assert_eq!((Armed::of(&keys), count_of(cx, &keys), edit::problems(&keys)), base, "after {word}");
         switch.leave();
     }
     assert_eq!(switch.active(), None);
@@ -300,31 +305,31 @@ fn leaving_a_mode_restores_the_base_table_exactly() {
 
 // ---- the keys that turn a mode on and off -------------------------------------------------------------------------------------------
 
-#[test]
-fn an_entry_of_keys_turns_a_mode_on_by_the_chords_it_names() {
+#[gpui_kit::test]
+fn an_entry_of_keys_turns_a_mode_on_by_the_chords_it_names(cx: &mut gpui_kit::TestAppContext) {
     let keys = file(&format!("{PANES}\n[keys]\n\"key-mode:panes\" = [\"ctrl-g\", \"cmd-alt-g\"]\n"));
     assert_eq!(modes::problems(&keys), Vec::<String>::new());
     assert_eq!(
         modes::entries(&keys).map(|(id, entry, words)| (id, entry, words.len())).collect::<Vec<_>>(),
         [("key-mode:panes", Entry::Enter("panes".to_string()), 2)]
     );
-    let all = bindings(&keys);
-    let plain = bindings(&file(PANES));
-    assert_eq!(all.len(), plain.len() + 2, "a binding for each chord, and nothing else");
+    let all = count_of(cx, &keys);
+    let plain = count_of(cx, &file(PANES));
+    assert_eq!(all, plain + 2, "a binding for each chord, and nothing else");
     assert!(edit::problems(&keys).is_empty(), "{:?}", edit::problems(&keys));
 }
 
-#[test]
-fn the_entry_that_leaves_is_no_row_of_the_table_and_binds_the_chords_it_names() {
+#[gpui_kit::test]
+fn the_entry_that_leaves_is_no_row_of_the_table_and_binds_the_chords_it_names(cx: &mut gpui_kit::TestAppContext) {
     assert!(row_of(modes::LEAVE).is_none(), "it names no command of the window, as send-KEY does not");
     let keys = file(&format!("{PANES}\n[keys]\nkey-mode-leave = [\"ctrl-h\", \"ctrl-j\"]\n"));
     assert_eq!(modes::entries(&keys).map(|(id, entry, _)| (id, entry)).collect::<Vec<_>>(), [("key-mode-leave", Entry::Leave)]);
-    assert_eq!(bindings(&keys).len(), bindings(&file(PANES)).len() + 2);
+    assert_eq!(count_of(cx, &keys), count_of(cx, &file(PANES)) + 2);
     assert!(edit::problems(&keys).is_empty(), "{:?}", edit::problems(&keys));
 }
 
-#[test]
-fn an_entry_for_a_mode_that_is_not_there_or_with_a_key_that_is_not_one_is_said_in_words() {
+#[gpui_kit::test]
+fn an_entry_for_a_mode_that_is_not_there_or_with_a_key_that_is_not_one_is_said_in_words(cx: &mut gpui_kit::TestAppContext) {
     let keys = file(&format!("{PANES}\n[keys]\n\"key-mode:gone\" = \"ctrl-g\"\n\"key-mode:panes\" = [\"ctrl-a>b\", \"nonsense key\", \"ctrl-h\"]\n"));
     let lines = modes::problems(&keys);
     assert!(lines.contains(&"keys.key-mode:gone: there is no key mode called gone: it is left out".to_string()), "{lines:?}");
@@ -337,7 +342,7 @@ fn an_entry_for_a_mode_that_is_not_there_or_with_a_key_that_is_not_one_is_said_i
     let page = edit::problems(&keys);
     assert!(lines.iter().all(|line| page.contains(line)), "{page:?}");
     assert!(page.iter().all(|line| !line.contains("is not a command")), "{page:?}");
-    assert_eq!(bindings(&keys).len(), bindings(&file(PANES)).len() + 1, "only the one chord that is a key of the mode that is there");
+    assert_eq!(count_of(cx, &keys), count_of(cx, &file(PANES)) + 1, "only the one chord that is a key of the mode that is there");
 }
 
 #[test]

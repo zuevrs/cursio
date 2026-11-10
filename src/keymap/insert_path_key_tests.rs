@@ -11,13 +11,14 @@ fn own(rows: &[(&str, &[&str])]) -> KeysConfig {
     KeysConfig { rows: rows.iter().map(|(id, chords)| (id.to_string(), chords.iter().map(|chord| chord.to_string()).collect())).collect(), ..KeysConfig::default() }
 }
 
-/// The bindings of the action of the command, as `chord TAB action TAB context` lines.
-fn lines_of_the_action(keys: &KeysConfig) -> Vec<String> {
-    bindings(keys)
+/// The bindings of the action of the command, as `chord TAB action TAB context` lines. The kit's loader reads the app's key mapper and its host,
+/// so it needs an app.
+fn lines_of_the_action(cx: &gpui_kit::TestAppContext, keys: &KeysConfig) -> Vec<String> {
+    cx.update(|cx| bindings(keys, cx))
         .iter()
         .filter(|binding| binding.action().name() == "cursio::InsertRecentPath")
         .map(|binding| {
-            let chord = binding.keystrokes().iter().map(|stroke| crate::testkit::chords::with_cmd(&stroke.inner().unparse())).collect::<Vec<_>>().join(" ");
+            let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse(crate::testkit::keys::MAC)).collect::<Vec<_>>().join(" ");
             format!("{chord}\t{}\t{}", binding.action().name(), binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default())
         })
         .collect()
@@ -35,9 +36,9 @@ fn the_row_is_a_place_for_a_key_in_the_workspace_with_no_chord_given_and_a_perso
     assert!(row.default_chords().is_empty());
 }
 
-#[test]
-fn the_keymap_that_cursio_gives_binds_nothing_to_it_and_clashes_with_nothing() {
-    assert_eq!(lines_of_the_action(&KeysConfig::default()), Vec::<String>::new(), "no default key");
+#[gpui_kit::test]
+fn the_keymap_that_cursio_gives_binds_nothing_to_it_and_clashes_with_nothing(cx: &mut gpui_kit::TestAppContext) {
+    assert_eq!(lines_of_the_action(cx, &KeysConfig::default()), Vec::<String>::new(), "no default key");
     let pairs: Vec<String> = clashes(&KeysConfig::default())
         .into_iter()
         .filter(|(first, second, _)| first.id == "insert-recent-path" || second.id == "insert-recent-path")
@@ -46,13 +47,14 @@ fn the_keymap_that_cursio_gives_binds_nothing_to_it_and_clashes_with_nothing() {
     assert!(pairs.is_empty(), "{pairs:?}");
 }
 
-#[test]
-fn a_chord_that_a_person_gives_is_bound_for_the_workspace_and_stays_heard_with_the_palette_open() {
+#[gpui_kit::test]
+fn a_chord_that_a_person_gives_is_bound_for_the_workspace_and_stays_heard_with_the_palette_open(cx: &mut gpui_kit::TestAppContext) {
     let keys = own(&[("insert-recent-path", &["alt-cmd-j"])]);
-    assert_eq!(lines_of_the_action(&keys), ["alt-cmd-j\tcursio::InsertRecentPath\tWorkspace".to_string()]);
-    let quiet = bindings(&keys)
+    assert_eq!(lines_of_the_action(cx, &keys), ["alt-cmd-j\tcursio::InsertRecentPath\tWorkspace".to_string()]);
+    let quiet = cx
+        .update(|cx| bindings(&keys, cx))
         .iter()
-        .filter(|binding| binding.keystrokes().iter().map(|stroke| crate::testkit::chords::with_cmd(&stroke.inner().unparse())).collect::<Vec<_>>() == ["alt-cmd-j"])
+        .filter(|binding| binding.keystrokes().iter().map(|stroke| stroke.inner().unparse(crate::testkit::keys::MAC)).collect::<Vec<_>>() == ["alt-cmd-j"])
         .any(|binding| binding.action().name() == "zed::NoAction");
     assert!(!quiet, "no quiet line for the palette: the key opens this list in the place of the one that is open");
 }

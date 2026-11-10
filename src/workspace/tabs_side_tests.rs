@@ -15,7 +15,7 @@ use crate::sidebar as model;
 use crate::sidebar::hide::Cause;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase,
+    AnyWindowHandle, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -269,11 +269,12 @@ fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
 /// A swipe of two fingers across the trackpad, `total` points in six steps from `at`, and time for the window to ease and be drawn again.
 fn swipe(cx: &mut TestAppContext, handle: AnyWindowHandle, at: f32, total: f32) {
     let event = |phase: TouchPhase, across: f32| {
-        PlatformInput::ScrollWheel(ScrollWheelEvent {
+        PlatformInput::Scroll(ScrollEvent {
             position: here(at, MIDDLE),
             delta: ScrollDelta::Pixels(here(across, 0.0)),
             modifiers: Modifiers::none(),
             touch_phase: phase,
+            source: ScrollSource::Pointer,
         })
     };
     draw(cx, handle);

@@ -52,24 +52,24 @@ mod presets_tests;
 mod chains_tests;
 #[cfg(test)]
 mod taps_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod add_to_prompt_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod send_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod switch_key_tests;
 #[cfg(test)]
 mod sequences_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod modes_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod scripts_tests;
 #[cfg(test)]
 mod scripts_run_tests;
 #[cfg(test)]
 mod waits_tests;
 // The key of `Insert recent path...` (`build186`, l2): a row with a place for a key and no chord.
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod insert_path_key_tests;
 #[cfg(test)]
 mod windows_tests;

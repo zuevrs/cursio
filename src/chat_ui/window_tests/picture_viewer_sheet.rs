@@ -7,7 +7,7 @@ use super::message_time::{boxes, settle, size_to};
 use super::*;
 use crate::chat_ui::PictureViewer;
 use crate::chat_ui::picture_menu::{Of, ThreadPicture};
-use gpui_kit::{DismissEvent, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent};
+use gpui_kit::{DismissEvent, Modifiers, MouseButton, ScrollDelta, ScrollEvent};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -123,12 +123,12 @@ fn percent_of(words: &str) -> f32 {
 
 fn wheel(cx: &mut TestAppContext, handle: AnyWindowHandle, at: (f32, f32), up: f32) {
     cx.update_window(handle, |_, window, cx| {
-        let event = ScrollWheelEvent {
+        let event = ScrollEvent {
             position: gpui_kit::point(px(at.0), px(at.1)),
             delta: ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(up))),
             ..Default::default()
         };
-        window.dispatch_event(gpui_kit::PlatformInput::ScrollWheel(event), cx);
+        window.dispatch_event(gpui_kit::PlatformInput::Scroll(event), cx);
     })
     .unwrap();
     settle(cx, handle);

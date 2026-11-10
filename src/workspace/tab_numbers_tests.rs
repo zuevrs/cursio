@@ -344,11 +344,12 @@ fn a_list_scrolled_away_is_numbered_by_its_rows_and_not_by_where_the_window_cuts
     let drawn_before = shown(cx, &scene);
     let list = box_of(cx, &scene, "side-list");
     cx.update_window(scene.handle, |_, window, cx| {
-        let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        let wheel = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
             position: gpui_kit::point(gpui_kit::px(list[0] + list[2] / 2.0), gpui_kit::px(list[1] + list[3] / 2.0)),
             delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-500.0))),
             modifiers: cmd(),
             touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
         });
         window.dispatch_event(wheel, cx);
     })
