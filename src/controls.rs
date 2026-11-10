@@ -1507,7 +1507,12 @@ pub fn select(
     theme: Theme,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> Select {
-    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None, leading: None }
+    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None, leading: None, empty: None }
+}
+
+/// The words on the chip of a select: those of the option that is chosen, and `empty` where none is, so that a chip that has no choice does not stand blank.
+fn chip_words(options: &[SharedString], chosen: Option<usize>, empty: Option<&SharedString>) -> SharedString {
+    chosen.and_then(|at| options.get(at)).or(empty).cloned().unwrap_or_default()
 }
 
 /// What a select does with the index of the row that was taken.
@@ -1527,9 +1532,16 @@ pub struct Select {
     within: Option<Bounds<Pixels>>,
     focus: Option<FocusHandle>,
     leading: Option<Leading>,
+    empty: Option<SharedString>,
 }
 
 impl Select {
+    /// What the chip says while no option is chosen (a row that is lit in another row of the same setting): without it the chip has no words.
+    pub fn empty(mut self, words: impl Into<SharedString>) -> Self {
+        self.empty = Some(words.into());
+        self
+    }
+
     /// A small thing before the words of each option, `SELECT_LEAD` points to a side: on the chip for the option that is chosen and on each
     /// row of the list. The chip's is called `select-NAME-lead` and a row's `NAME-WORD-lead` to a script.
     pub fn leading(mut self, lead: impl Fn(usize) -> AnyElement + 'static) -> Self {
@@ -1553,7 +1565,7 @@ impl Select {
 
 impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Select { name, options, chosen, theme, on_pick, within, focus, leading } = self;
+        let Select { name, options, chosen, theme, on_pick, within, focus, leading, empty } = self;
         let child = |part: &'static str| ElementId::NamedChild(Arc::new(ElementId::from(name)), part.into());
         let state = window.use_keyed_state(child("select"), cx, |_, cx| SelectState {
             open: false,
@@ -1570,7 +1582,7 @@ impl RenderOnce for Select {
         // GPUI reads whether a tracked handle is a stop of the Tab key from the handle itself (the element's own `tab_stop` is for the handle it
         // makes), and a handle that the caller made with `cx.focus_handle()` is not one: the chip would be passed over by Tab.
         let handle = focus.unwrap_or(own).tab_stop(true);
-        let value = chosen.and_then(|at| options.get(at)).cloned().unwrap_or_default();
+        let value = chip_words(&options, chosen, empty.as_ref());
 
         let put_away = {
             let state = state.clone();

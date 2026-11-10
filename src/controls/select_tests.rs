@@ -39,3 +39,14 @@ fn a_list_is_its_rows_at_the_pitch_of_a_menu_and_the_room_of_its_card_over_and_u
     assert_eq!(select_height(0), 2.0 * SELECT_PAD);
     assert_eq!(select_height(5), 5.0 * MENU_PITCH + 2.0 * SELECT_PAD);
 }
+
+#[test]
+fn a_chip_with_no_choice_says_the_words_it_is_given_and_not_nothing() {
+    let options: Vec<SharedString> = ["Red", "Green", "Blue", "Black"].into_iter().map(SharedString::from).collect();
+    let none = SharedString::from("None");
+    assert_eq!(chip_words(&options, Some(1), Some(&none)).to_string(), "Green", "the option that is chosen is what the chip says");
+    assert_eq!(chip_words(&options, Some(1), None).to_string(), "Green");
+    assert_eq!(chip_words(&options, None, Some(&none)).to_string(), "None", "no option is chosen: the words that were given");
+    assert_eq!(chip_words(&options, Some(9), Some(&none)).to_string(), "None", "an index that is no option is no choice");
+    assert_eq!(chip_words(&options, None, None).to_string(), "", "without words of its own the chip is as it was");
+}
