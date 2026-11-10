@@ -205,6 +205,21 @@ impl ChatView {
         }
     }
 
+    /// What the two keys would do from here, told to a scripted run as two boxes: `chat-prompt-prev` and `chat-prompt-next` are the row of the message that each key
+    /// goes to, where that row is in sight. A key that goes to the end or nowhere has no box, nor has one whose message is out of sight. A person sees nothing of it.
+    #[cfg(feature = "offscreen")]
+    pub(super) fn say_the_ways(&self, cx: &App) {
+        let Some((left, right)) = self.spans.borrow().sides() else { return };
+        for (name, way) in [("chat-prompt-prev", Toward::Previous), ("chat-prompt-next", Toward::Next)] {
+            let Step::Message(item) = self.next_step(way, cx) else { continue };
+            let row = self.spans.borrow().rows().iter().copied().find(|row| row.0 == item);
+            if let Some((_, top, bottom)) = row {
+                let (at, size) = (gpui_kit::point(px(left), px(top)), gpui_kit::size(px(right - left), px(bottom - top)));
+                crate::probe::note(name, gpui_kit::Bounds::new(at, size));
+            }
+        }
+    }
+
     /// Whether a Thread has a message of the person to walk to: the palette lists its two commands only then.
     pub(crate) fn has_prompts(&self, cx: &App) -> bool {
         !self.prompts(cx).all().is_empty()
