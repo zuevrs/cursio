@@ -112,7 +112,7 @@ fn log_in(sessions: &Path, lines: &[String]) -> PathBuf {
 }
 
 fn look_at(since: u64) -> Look<'static> {
-    Look { product: Product::Dsh, cwd: Path::new(CWD), session: SESSION, since: UNIX_EPOCH + std::time::Duration::from_secs(since) }
+    Look { product: Product::Dsh, cwd: Path::new(CWD), session: SESSION, since: UNIX_EPOCH + std::time::Duration::from_secs(since), alone: true }
 }
 
 #[test]

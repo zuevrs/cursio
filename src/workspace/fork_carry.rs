@@ -158,7 +158,11 @@ impl Workspace {
         let Some(switch) = self.switch_of(id, cx).filter(|switch| switch.from == Form::Terminal) else { return held };
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.read(cx)) else { return held };
         let files = match (session, cwd.or(switch.cwd.as_deref()), self.machine.is_none()) {
-            (Some(session), Some(cwd), true) => session_picks::read(&ScreenLook { product: switch.product, cwd, session, since: terminal.program_began() }),
+            (Some(session), Some(cwd), true) => {
+                // The two agents that keep the model that was picked last in one file for the whole machine are read through it only for a screen that stands alone (`Look::alone`).
+                let alone = !self.another_screen_of(id, switch.product, cx);
+                session_picks::read(&ScreenLook { product: switch.product, cwd, session, since: terminal.program_began(), alone })
+            }
             _ => session_picks::Found::default(),
         };
         // Two readers of the screen's rows, for different agents: `fill` for Claude Code and Codex, `mode_on_screen` for Cursor Agent and OpenCode (it says nothing for the others). A kind that a file

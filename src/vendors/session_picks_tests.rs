@@ -145,7 +145,7 @@ fn the_newer_of_the_message_and_the_stored_pick_says_the_model_and_the_level() {
 const SESSION: &str = "ses_picks1";
 
 fn look(since: SystemTime) -> Look<'static> {
-    Look { product: Product::OpenCode, cwd: Path::new("/work/app"), session: SESSION, since }
+    Look { product: Product::OpenCode, cwd: Path::new("/work/app"), session: SESSION, since, alone: true }
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn a_session_id_that_is_no_word_never_reaches_the_query() {
     let messages = [(SESSION, seconds_ago(60), user("plan", GPT, None))];
     let Some((home, _pin)) = opencode_home("injection", &messages, None) else { return };
     for session in ["x' or '1'='1", "ses_picks1; drop table message", "", "-s", "a b"] {
-        assert_eq!(read(Record::OpenCodeStore, &Look { product: Product::OpenCode, cwd: Path::new("/work/app"), session, since: seconds_ago(3600) }), Found::default(), "{session:?}");
+        assert_eq!(read(Record::OpenCodeStore, &Look { product: Product::OpenCode, cwd: Path::new("/work/app"), session, since: seconds_ago(3600), alone: true }), Found::default(), "{session:?}");
     }
     let _ = std::fs::remove_dir_all(&home);
 }
