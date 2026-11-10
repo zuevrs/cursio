@@ -1300,6 +1300,10 @@ mod switch_ways_to_fail_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_quit_tests.rs"]
 mod switch_quit_tests;
+// Thread, screen, Thread, screen, Thread: the last choice wins in every direction (`build221`, question 6).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_three_tests.rs"]
+mod switch_three_tests;
 
 #[cfg(test)]
 mod tests {
