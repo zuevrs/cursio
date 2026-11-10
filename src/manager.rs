@@ -351,10 +351,22 @@ pub fn wake_note(who: &str, state: AgentState, said: Option<&str>) -> Option<Str
 }
 
 /// What a report of a helper says after the helper's name, with the space that follows the name: ` needs you: Run the tests?`, ` is done: “Wrote the
-/// schema”`, ` failed: exit 1`. It is what `wake_note` puts after the name, and what the row of a report (`chat::Item::Report`) draws after the name,
-/// which is a button of its own: the two read the same words. None for an agent at work.
+/// schema”`, ` failed: exit 1`. It is what `wake_note` puts after the name: one line, cut at a word (`in_one_line`). None for an agent at work.
 pub fn wake_after_name(state: AgentState, said: Option<&str>) -> Option<String> {
-    let said = said.map(|said| in_one_line(said, WAKE_SAID_MOST)).filter(|said| !said.is_empty());
+    sentence_after_name(state, said.map(|said| in_one_line(said, WAKE_SAID_MOST)))
+}
+
+/// The same sentence for the row of a report (`chat::Item::Report`), which draws it after the name that is a button of its own, with what the helper
+/// said as it said it: whole, and in its own lines. The row cuts the first line of it by the room it has and a chevron unfolds all of it, so the
+/// one line of a note, cut at `WAKE_SAID_MOST` letters, would lose there what the chevron is for. A message of one short line is the note's words,
+/// letter for letter. None for an agent at work.
+pub fn report_after_name(state: AgentState, said: Option<&str>) -> Option<String> {
+    sentence_after_name(state, said.map(|said| said.trim().to_string()))
+}
+
+/// The sentence that a state makes with the words that were said, after the name: what `wake_after_name` and `report_after_name` share.
+fn sentence_after_name(state: AgentState, said: Option<String>) -> Option<String> {
+    let said = said.filter(|said| !said.is_empty());
     Some(match (state, said) {
         (AgentState::Waiting, Some(ask)) => format!(" needs you: {ask}"),
         (AgentState::Waiting, None) => " needs you".to_string(),

@@ -19,9 +19,10 @@ fn key(ix: usize) -> String {
 }
 
 /// The words after the name, without the space that the sentence has there: what `manager::wake_note` says after the name of a helper that
-/// said `said`. A report of an agent at work says nothing (it is never told).
+/// said `said`, with all of what it said and in the lines it said it (`manager::report_after_name`): the note is one line that is cut at a word,
+/// and what the chevron unfolds is the whole. A report of an agent at work says nothing (it is never told).
 pub(super) fn tail_of(state: AgentState, said: &str) -> String {
-    crate::manager::wake_after_name(state, Some(said)).map(|tail| tail.trim_start().to_string()).unwrap_or_default()
+    crate::manager::report_after_name(state, Some(said)).map(|tail| tail.trim_start().to_string()).unwrap_or_default()
 }
 
 /// What a report shows in the room `line_room` leaves for its words after the name (measured by `fits` in the same way a note's line is): its
@@ -167,7 +168,7 @@ mod tests {
 
     #[test]
     fn the_row_reads_the_words_that_the_note_read() {
-        // What stands after the name is what `wake_note` put after it: the one sentence, said in one place (`manager::wake_after_name`).
+        // What stands after the name is what `wake_note` put after it: the one sentence, said in one place (`manager::sentence_after_name`).
         for (state, said) in [
             (AgentState::Done, "Settings page written"),
             (AgentState::Done, ""),
@@ -180,6 +181,21 @@ mod tests {
             assert_eq!(format!("builder {}", tail_of(state, said)), note, "{state:?} {said:?}");
         }
         assert_eq!(tail_of(AgentState::Working, "anything"), "", "an agent at work has nothing to report");
+    }
+
+    #[test]
+    fn what_the_chevron_unfolds_is_all_that_the_helper_said_in_the_lines_it_said_it() {
+        // The note is one line that is cut at a word (`manager::WAKE_SAID_MOST`); the row has the whole of the words, for its chevron opens all of them.
+        let said = format!("First of the lines\nSecond of the lines\n{}", "word ".repeat(100).trim());
+        assert!(said.chars().count() > 240, "more than a note carries");
+        for state in [AgentState::Done, AgentState::Waiting, AgentState::Error] {
+            let note = crate::manager::wake_note("builder", state, Some(&said)).expect("a note");
+            let tail = tail_of(state, &said);
+            assert!(tail.contains("First of the lines\nSecond of the lines\nword word"), "its lines are kept: {tail:?}");
+            assert!(tail.trim_end_matches('\u{201d}').ends_with("word word"), "nothing of the end is cut: {tail:?}");
+            assert_eq!(tail.matches("word").count(), 100, "{state:?}: all hundred words are in it");
+            assert!(!note.contains('\n') && note.chars().count() < tail.chars().count(), "the note is the one line, and cut: {note:?}");
+        }
     }
 
     #[test]

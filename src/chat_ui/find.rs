@@ -398,9 +398,10 @@ fn quick_item_sig(item: &Item) -> u64 {
     hasher.finish()
 }
 
-/// What a row of a helper's report says, as one line: its name and then what the row says after it (`manager::wake_after_name`).
+/// What a row of a helper's report says: its name and then what the row says after it, all of what the helper said (`manager::report_after_name`),
+/// for the chevron of the row unfolds it and a word of it is found.
 fn report_words(name: &str, state: crate::wire::AgentState, said: &str) -> String {
-    format!("{name}{}", crate::manager::wake_after_name(state, Some(said)).unwrap_or_default())
+    format!("{name}{}", crate::manager::report_after_name(state, Some(said)).unwrap_or_default())
 }
 
 fn words_at(items: &[Item], at: usize, item: &Item, pairs: &super::govern::PermissionPairs) -> String {
