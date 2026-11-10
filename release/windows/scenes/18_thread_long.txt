@@ -1,0 +1,27 @@
+# Scene 18: a long answer in a Thread, scrolled: the stand-in answers a message with the word long in it by sixty numbered lines. The transcript stands at its end when the turn is done, the wheel takes it up (a few notches, then to the first line) and back down to the last line. A picture and the boxes that are drawn are kept at each place.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+chatstart {{THREAD}}
+wait_for chat 30000 ready: yes
+type give me a long answer
+key enter
+wait_for chat 30000 footer fine: done
+wait 800
+controls {{OUT}}\controls_end.txt
+render {{OUT}}\long_end.png
+scroll 700 380 6
+wait 600
+controls {{OUT}}\controls_up_a_little.txt
+render {{OUT}}\long_up_a_little.png
+scroll 700 380 200
+wait 600
+controls {{OUT}}\controls_top.txt
+render {{OUT}}\long_top.png
+scroll 700 380 -400
+wait 600
+controls {{OUT}}\controls_back_at_the_end.txt
+render {{OUT}}\long_back_at_the_end.png
+dump {{OUT}}\dump.txt
+quit

@@ -7,7 +7,8 @@
   -Exe      a build of the `offscreen` shape (`cargo build --release --features offscreen`): the one that has the steps that write a picture.
   -Script   the scene: a script of the harness (`CURSIO_SCRIPT`, the steps are the header of `src/harness.rs`). Before it runs, `{{OUT}}` is the
             folder that its pictures and texts go to, `{{AGENT}}` the stand-in agent (a copy of scenes\stand_in_agent.ps1), `{{ACP}}` the one that
-            also makes a tool call (a copy of scenes\stand_in_acp.ps1), `{{THREAD}}` the line that starts a Thread of that one, `{{PROJECT}}` the sample project that its panes start in, `{{WORLD}}` the world. Lines that begin with
+            also makes a tool call (a copy of scenes\stand_in_acp.ps1), `{{THREAD}}` the line that starts a Thread of that one, `{{SHIM}}` the line that starts a
+            Thread of it by a `.cmd` file that is found by its bare name on the PATH (as the programs of npm are), `{{PROJECT}}` the sample project that its panes start in, `{{WORLD}}` the world. Lines that begin with
             `#@` are for this tool and the harness reads them as comments: `#@ config KEY = VALUE` is a line of the scene's settings file,
             `#@ size WIDTH HEIGHT` is the window's size in points, `#@ env NAME=VALUE` a variable of the app.
   -Tag      the name of the run: its results are in OutRoot\scene_TAG\.
@@ -101,17 +102,24 @@ try {
     $agent = Join-Path $world 'stand_in_agent.ps1'
     if (Test-Path -LiteralPath $standInAcp) { Copy-Item -LiteralPath $standInAcp -Destination (Join-Path $world 'stand_in_acp.ps1') }
     $acp = Join-Path $world 'stand_in_acp.ps1'
+    # The same agent behind a `.cmd` file in a folder of its own that is on the app's PATH, as the programs of npm are (the Cursor Agent's `agent.cmd` among them): it is found by
+    # its bare name and starts the script with the words that follow it.
+    $bin = Join-Path $world 'bin'
+    New-Item -ItemType Directory -Force -Path $bin | Out-Null
+    Write-Text (Join-Path $bin 'standin.cmd') ("@powershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0..\stand_in_acp.ps1`" %*`r`n")
     # Three lines that end as a Windows file's do (a carriage return and a line feed), for a script to put on the clipboard (`clipboard file {{WORLD}}\crlf.txt`).
     Write-Text (Join-Path $world 'crlf.txt') "one two three`r`nfour five`r`nsix"
     # A Thread of the stand-in agent that makes a tool call, as a pane's shell is told to start one: Cursio's own program by its name (the folder of the
     # program is on the app's PATH), `acp`, and after the `--` the agent as its program and words.
     $thread = 'cursio acp --name Stand-in -- powershell -NoProfile -ExecutionPolicy Bypass -File ' + $acp
+    # The same, by the `.cmd` file: its bare name, and `acp` after it as an agent's own program is asked to speak the protocol.
+    $shim = 'cursio acp --name Shim -- standin acp'
     $settings = New-Object System.Collections.Generic.List[string]
     $variables = @{}
     $size = $null
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($line in (Get-Content -LiteralPath $Script -Encoding UTF8)) {
-        $line = $line.Replace('{{OUT}}', $out).Replace('{{AGENT}}', $agent).Replace('{{ACP}}', $acp).Replace('{{THREAD}}', $thread).Replace('{{PROJECT}}', $project).Replace('{{WORLD}}', $world)
+        $line = $line.Replace('{{OUT}}', $out).Replace('{{AGENT}}', $agent).Replace('{{ACP}}', $acp).Replace('{{THREAD}}', $thread).Replace('{{SHIM}}', $shim).Replace('{{PROJECT}}', $project).Replace('{{WORLD}}', $world)
         if ($line -match '^#@\s+config\s+(.+)$') { $settings.Add($Matches[1].Trim()); continue }
         if ($line -match '^#@\s+size\s+(\d+)\s+(\d+)\s*$') { $size = "$($Matches[1]),$($Matches[2])"; continue }
         if ($line -match '^#@\s+env\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$') { $variables[$Matches[1]] = $Matches[2]; continue }
@@ -156,9 +164,9 @@ try {
     }
 
     # The environment of the app is made whole here and holds nothing of the person's: the system's own variables, the world's folders, and a PATH of
-    # the system's folders, the program's own, and git's (no agent is on it).
+    # the system's folders, the program's own, and git's (no agent is on it but the stand-in's `.cmd` file, in a folder of the world).
     $system = $env:SystemRoot
-    $path = @("$system\System32", $system, "$system\System32\Wbem", "$system\System32\WindowsPowerShell\v1.0", (Split-Path -Parent $Exe))
+    $path = @("$system\System32", $system, "$system\System32\Wbem", "$system\System32\WindowsPowerShell\v1.0", (Split-Path -Parent $Exe), $bin)
     if ($git) { $path += $git }
     $environment = [ordered]@{
         SystemRoot = $system; windir = $system; SystemDrive = $env:SystemDrive; ComSpec = "$system\System32\cmd.exe"

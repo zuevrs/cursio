@@ -1,0 +1,19 @@
+# Scene 17: a Thread of an agent that is started the way the programs of npm are on Windows (Cursor Agent's is one): a `.cmd` file that is found by its bare name on the PATH and starts the real program, with `acp` after it. The Thread comes up, is answered, shows the tool row and ends its turn as it does when the program is started by its path.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+chatstart {{SHIM}}
+wait_for chat 30000 ready: yes
+chat {{OUT}}\shim_started.txt
+type hello by the shim
+key enter
+wait_for chat 30000 footer fine: done
+wait 600
+chat {{OUT}}\shim_answered.txt
+describe {{OUT}}\describe.txt
+dump {{OUT}}\dump.txt
+controls {{OUT}}\controls.txt
+render {{OUT}}\thread_shim.png
+window {{OUT}}\window.txt
+quit
