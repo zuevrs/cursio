@@ -1,0 +1,109 @@
+# Scene 18: the Files tree of a project that has a folder eight levels deep, names that are long (a file of a hundred letters and more, a folder of dashes), a name with an emoji, a name with Japanese letters, names with spaces and parentheses (fixture tree), and the Changes panel of the same project with one change of each kind (added, modified, deleted, renamed; fixture kinds), then the diff peek of each of the four, in a unified and in a split view. The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+#@ size 1180 760
+#@ config theme = "dark"
+#@ fixture tree
+#@ fixture kinds
+wait 1500
+wait_for dump 20000 project>
+dump {{OUT}}\dump.txt
+ctl files
+wait 2000
+frame
+frame
+controls {{OUT}}\controls_files.txt
+render {{OUT}}\f01_files_top.png 202020
+ctl file-docs
+wait 800
+frame
+frame
+render {{OUT}}\f02_files_docs.png 202020
+ctl file-packages
+wait 500
+ctl file-packages-core
+wait 500
+ctl file-packages-core-src
+wait 500
+ctl file-packages-core-src-internal
+wait 500
+ctl file-packages-core-src-internal-platform
+wait 500
+ctl file-packages-core-src-internal-platform-windows
+wait 500
+ctl file-packages-core-src-internal-platform-windows-handlers
+wait 500
+ctl file-packages-core-src-internal-platform-windows-handlers-keyboard
+wait 800
+frame
+frame
+controls {{OUT}}\controls_tree.txt
+render {{OUT}}\f03_files_deep.png 202020
+ctlhover file-packages-core-src-internal-platform-windows-handlers-keyboard-layout-translation-table-rs
+wait 500
+render {{OUT}}\f04_files_deep_hover.png 202020
+scroll 1020 400 -10
+wait 600
+frame
+frame
+controls {{OUT}}\controls_scrolled.txt
+render {{OUT}}\f05_files_scrolled.png 202020
+ctl files-search
+wait 400
+type notes
+wait 800
+frame
+frame
+controls {{OUT}}\controls_search.txt
+render {{OUT}}\f06_files_search.png 202020
+ctl card-changes
+wait 1500
+frame
+frame
+controls {{OUT}}\controls_changes.txt
+render {{OUT}}\c01_changes.png 202020
+ctlhover change-1
+wait 500
+render {{OUT}}\c02_changes_hover.png 202020
+ctl change-3
+wait 1500
+frame
+frame
+controls {{OUT}}\controls_peek.txt
+render {{OUT}}\c03_peek_modified.png 202020
+ctl change-0
+wait 1500
+frame
+frame
+render {{OUT}}\c04_peek_renamed.png 202020
+ctl change-1
+wait 1500
+frame
+frame
+render {{OUT}}\c05_peek_added.png 202020
+ctl change-2
+wait 1500
+frame
+frame
+render {{OUT}}\c06_peek_deleted.png 202020
+ctl change-3
+wait 1500
+frame
+frame
+ctl peek-split
+wait 800
+frame
+frame
+render {{OUT}}\c07_peek_split.png 202020
+ctl peek-close
+wait 800
+ctl changes-scope-staged
+wait 800
+frame
+frame
+render {{OUT}}\c08_changes_staged.png 202020
+ctl changes-scope-branch
+wait 800
+frame
+frame
+render {{OUT}}\c09_changes_branch.png 202020
+scale {{OUT}}\scale.txt
+quit
