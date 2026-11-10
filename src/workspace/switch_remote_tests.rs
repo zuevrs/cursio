@@ -38,7 +38,9 @@ fn a_screen_on_this_computer_says_nothing_of_picks_because_they_are_read(cx: &mu
         ws.switch_form_with(91, None, false, window, cx);
         let thread = ws.tabs[0].focused;
         assert_ne!(thread, 91);
-        assert_eq!(then_says(ws, thread), None, "its files are here, and read: there is nothing to say");
+        // The stand-in's folder (`/tmp/project`) is not on this Mac, and a switch says so (question 4): that line is not what is looked for here, only that nothing is said of the picks.
+        let said = then_says(ws, thread);
+        assert!(said.as_deref().is_none_or(|words| !words.contains("not read here") && !words.contains("keeps the choices")), "its files are here, and read: nothing is said of the picks: {said:?}");
     });
 }
 
