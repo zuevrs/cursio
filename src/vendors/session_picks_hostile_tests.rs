@@ -328,11 +328,15 @@ impl Drop for Watch {
     }
 }
 
+/// How a rig is made in a folder of its own.
+#[cfg(unix)]
+type Make = fn(&Path) -> Rig;
+
 /// What the readers may do with a hostile file, for each of them and each shape.
 #[cfg(unix)]
 #[test]
 fn every_reader_says_what_the_clean_file_says_or_nothing_for_every_hostile_file_and_takes_no_longer_than_it_may() {
-    let rigs: [(&str, fn(&Path) -> Rig); 6] = [("claude", claude), ("codex", codex), ("omp", omp), ("opencode", opencode), ("cursor", cursor), ("dsh", dsh)];
+    let rigs: [(&str, Make); 6] = [("claude", claude), ("codex", codex), ("omp", omp), ("opencode", opencode), ("cursor", cursor), ("dsh", dsh)];
     let mut faults = Vec::new();
     for (name, make) in rigs {
         for shape in SHAPES {
