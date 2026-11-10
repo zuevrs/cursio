@@ -8,7 +8,8 @@
 //! was written AFTER the screen began is what the person did there (`Found`), and it is laid over what the pane held (`Found::over`): a pick that was not touched on the
 //! screen stays what the Thread had, a pick that was is what the screen says. A word that the agent only RAN with (a reply's model id, a prompt's permission mode: `Pick::Ran`)
 //! changes a held pick only where it names another choice of the Thread's own list. Where the agent's own answer to `session/load` already says it, nothing is asked at all
-//! (`fork_carry::to_repeat` compares with what the Thread has).
+//! (`fork_carry::to_repeat` compares with what the Thread has). A mode that was chosen before the agent's first message is in no file for two of them (Cursor Agent's chat and OpenCode's
+//! session are made by that message), and the words on the screen's own foot say it (`mode_on_screen`).
 //!
 //! Nothing is written to an agent's file and no agent is run: the files are read as they lie, and OpenCode's database through `sqlite3` with `-readonly`, within a second
 //! (`session_picks_read`). A reading that fails for any reason finds nothing, and what the pane held is asked for as it always was.
@@ -216,6 +217,19 @@ pub fn read(look: &Look) -> Found {
         return Found::default();
     }
     super::session_picks_read::read(record, look)
+}
+
+/// The mode that an agent's own screen SHOWS, in the Thread's words, for an agent whose card has a reader of its screen's text (the card's `Record` says which): Cursor Agent makes its
+/// chat's store, and OpenCode its session in the database, with the FIRST message, so a mode chosen with Shift+Tab or Tab before it is in no file for `read` to find, and the words on
+/// the screen are the only trace of it. None where the screen shows no mode (Cursor Agent draws none in its own mode), and for every other agent: its words are read for no other.
+pub fn mode_on_screen(product: Product, screen: &str) -> Option<Pick> {
+    use super::session_picks_cursor::{mode_on_footer, mode_on_opencode_footer, thread_mode};
+    let mode = match product.spec().session_picks.record? {
+        Record::CursorStore => mode_on_footer(screen).and_then(thread_mode),
+        Record::OpenCodeStore => mode_on_opencode_footer(screen),
+        _ => None,
+    }?;
+    Some(Pick::Is(mode.to_string()))
 }
 
 /// The choice of an option that a word read out of an agent's files names: the choice that has the word as its value; for a model, which a file names by its concrete id

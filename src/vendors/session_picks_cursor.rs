@@ -9,6 +9,10 @@
 //! A reading counts only what was written after the screen began (the store's own time, the later of `store.db` and its write-ahead log; the turn's time in `meta.json`; the config's time).
 //! The agent writes some of these files itself when it starts a chat up again, so what lies within the first seconds (`STORED_GRACE`) is not a pick. The store is read with
 //! `sqlite3 -readonly` when the files say something is new, and a reading that fails for any reason finds nothing.
+//!
+//! A chat that has sent nothing has no store (the first message makes it), so a mode chosen with Shift+Tab before it is in no file: it stands on the screen's own foot line, and
+//! `mode_on_footer` reads it from the screen's text. OpenCode is the same (its session is in the database only after the first message, a Tab changes the agent in the program's
+//! memory), and `mode_on_opencode_footer` reads the agent from its prompt box; they sit here beside `thread_mode` because they say the same words from a screen.
 
 use super::session_picks::{Found, Look, Pick};
 use super::session_picks_read::{ANSWER_WITHIN, STORED_GRACE, text};
@@ -86,6 +90,69 @@ pub(super) fn thread_mode(word: &str) -> Option<&'static str> {
         "default" | "debug" => Some("agent"),
         "plan" => Some("plan"),
         "search" => Some("ask"),
+        _ => None,
+    }
+}
+
+/// How many of the last rows that Cursor Agent drew are its foot: the line that names a mode stands over the model's line and the folder's, a few rows from the last.
+const FOOT_ROWS: usize = 8;
+
+/// What Cursor Agent draws after the name of a mode that is not its own (`Plan (shift+tab to cycle)`).
+const CYCLE_HINT: &str = "(shift+tab to cycle)";
+
+/// What OpenCode draws under its prompt box, and how many rows under the box's last line it may stand (the bar of `▀` is the row between).
+const OPENCODE_HINTS: &str = "tab agents";
+const HINTS_WITHIN: usize = 3;
+
+/// The rows of a screen's text up to the last one that has anything drawn in it. A pane taller than what an agent has drawn has blank rows under it: Cursor Agent draws from the TOP of the
+/// pane while its chat is new (14 of 34 rows in a real capture) and OpenCode's home screen stands its prompt in the middle, so the rows to look in are counted from the last drawn one.
+fn drawn_rows(screen: &str) -> Vec<&str> {
+    let mut rows: Vec<&str> = screen.lines().collect();
+    while rows.last().is_some_and(|row| row.trim().is_empty()) {
+        rows.pop();
+    }
+    rows
+}
+
+/// The mode that the foot of Cursor Agent's screen shows, in the words of the chat's store (`plan`, `debug`, `search`; `thread_mode` turns them into the Thread's). The screen's own
+/// words are the only trace of a mode that was chosen before the first message: Shift+Tab writes it to the chat's store, but the store is made BY that message, so a screen that has
+/// sent nothing has no file that says it (a real v2026.11.05, 2026-11-10). The line is `Plan (shift+tab to cycle)`, `Debug (...)` or `Ask (...)`, over the model's line, within the
+/// last `FOOT_ROWS` rows drawn; the agent's own mode has none, and so none is a screen that shows no mode. The words anywhere higher (a Thread's text that quotes them) are not read.
+pub(super) fn mode_on_footer(screen: &str) -> Option<&'static str> {
+    let rows = drawn_rows(screen);
+    rows[rows.len().saturating_sub(FOOT_ROWS)..].iter().rev().find_map(|row| {
+        let row = row.trim_start();
+        if !row.contains(CYCLE_HINT) {
+            return None;
+        }
+        [("Plan", "plan"), ("Debug", "debug"), ("Ask", "search")].into_iter().find_map(|(name, word)| {
+            let rest = row.strip_prefix(name)?;
+            rest.chars().next().is_none_or(|next| !next.is_alphanumeric()).then_some(word)
+        })
+    })
+}
+
+/// The agent of OpenCode's prompt box, `┃  Plan · glm-5.3-flash router`, as one word: what stands between the bar and the ` · ` after it.
+fn agent_on_prompt_row(row: &str) -> Option<&str> {
+    let rest = row.trim_start().strip_prefix('┃')?;
+    let (word, _) = rest.trim_start().split_once(" · ")?;
+    (!word.is_empty() && !word.contains(char::is_whitespace)).then_some(word)
+}
+
+/// The agent (`build`, `plan`) that OpenCode's prompt box shows, for a session that is not in its database yet: a Tab on the screen changes the agent in the program's memory, and the
+/// database has the session only after the first message (a real 1.19.0, 2026-11-10), so the box's own words are the only trace. The box's last line is `Build · model provider` (and
+/// ` · variant`), over a bar of `▀` and the row of hints `tab agents  ctrl+p commands`; the box stands in the middle of the pane while the screen is new and at its foot once a turn runs,
+/// so the whole drawn screen is looked at and it is the hints within `HINTS_WITHIN` rows under a line that make it the box. The last such line decides. A person's own agent (any word
+/// but `Build` and `Plan`) is not guessed, and a screen with no such box shows no agent.
+pub(super) fn mode_on_opencode_footer(screen: &str) -> Option<&'static str> {
+    let rows = drawn_rows(screen);
+    let agent = rows.iter().enumerate().rev().find_map(|(at, row)| {
+        let agent = agent_on_prompt_row(row)?;
+        rows[at + 1..].iter().take(HINTS_WITHIN).any(|below| below.contains(OPENCODE_HINTS)).then_some(agent)
+    })?;
+    match agent {
+        "Build" => Some("build"),
+        "Plan" => Some("plan"),
         _ => None,
     }
 }
