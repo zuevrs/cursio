@@ -131,7 +131,7 @@ impl ChatView {
         // What the person said and the end of each turn are stamped with the time that they came, and what was told again from the session's own
         // history is not (b570): the moment that the window loaded it is no time of theirs. A thing that the file gave a time (`ChatLog::told_time`)
         // shows that, and the rest shows none; only what is after the replay (a message that came while the swap was made) is stamped here.
-        sync_stamps_from(&mut self.stamps, &log.items, log.history.max(log.preview_rows()), crate::sessions::wall_now());
+        sync_stamps_from(&mut self.stamps, &log.items, log.history.max(log.preview_rows()), when::wall());
         // The rows were replaced whole: none of them was seen to come.
         self.moments.whens.restart(log.items.len(), widgets::now());
         self.strips.borrow_mut().clear();

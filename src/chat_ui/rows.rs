@@ -542,7 +542,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
                 let carried = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| carried::facts_of(&log.items, ix))).ok().flatten();
                 match carried {
                     Some(facts) => carried::card(&facts, text, ix, theme, view, cx),
-                    None => user_row(text, files, ix, item, theme, view, group.clone(), cx),
+                    None => user_row(text, files, ix, item, theme, view, group.clone(), window, cx),
                 }
             }
             Item::Said(text) => {
@@ -936,6 +936,20 @@ pub(super) fn clock_words(at: SystemTime, now: SystemTime, offset_of: &dyn Fn(Sy
     let (day, today) = (local.div_euclid(crate::zone::DAY), when::day_of(now, offset_of));
     if day < today { format!("{}, {clock}", when::date_words(day, today)) } else { clock }
 }
+
+/// His words with the room at their end that the corner of his box needs (`user_box::with_corner_room`): as wide as the stamp that the message wears
+/// (`stamp`, which `message_corner` draws in `THREAD_META`: the words of its day add their width to the room that a clock has), counted in the width that
+/// this window sets an em space at, in the prose's size. Both are measured with the window's own text system, as the corner and the words are laid out
+/// with it, so a stamp of another year, which is wider than one of this year, which is wider than a clock, never stands over the last line.
+fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
+    let set_in = |words: &str, size: f32| {
+        let run = window.text_style().to_run(words.len());
+        f32::from(window.text_system().shape_line(SharedString::from(words.to_string()), px(size), &[run], None).width)
+    };
+    let day = stamp.map(user_box::day_part).filter(|day| !day.is_empty()).map_or(0.0, |day| set_in(day, THREAD_META));
+    user_box::with_corner_room(text, day, set_in(&user_box::EM_SPACE.to_string(), PROSE))
+}
+
 /// What the user said, in a quiet card of its own across the column, from its left edge to its right one (the words of the rows stand `user_box::TEXT_IN`
 /// in from that edge, where his own words stand in the card), his words left-aligned in it, with what went along above it. A message that waits for its turn has no card: it is
 /// the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner of the card, at the
@@ -943,7 +957,7 @@ pub(super) fn clock_words(at: SystemTime, now: SystemTime, offset_of: &dyn Fn(Sy
 /// card. Words of more than three and a half lines are cut there and fade into the card's own tone; a press opens the card (`msg-fold-N`),
 /// and a second one cuts it again.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> AnyElement {
+pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, window: &Window, cx: &App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
     let sender = crate::control::untagged(text);
     let text = sender.as_ref().map_or(text, |sender| sender.words);
@@ -990,7 +1004,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     });
     let (words_row, alone_row) = if has_words { (thumbs_row, None) } else { (None, thumbs_row) };
     let card = has_words.then(|| {
-        let words = if in_card.is_some() { user_box::with_corner_room(text) } else { text.to_string() };
+        let words = if in_card.is_some() { corner_words(text, facts.as_ref().and_then(|facts| facts.stamp.as_deref()), window) } else { text.to_string() };
         let spoken = div()
             .w_full()
             .text_size(px(PROSE))
