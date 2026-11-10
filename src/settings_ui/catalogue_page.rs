@@ -84,6 +84,10 @@ pub(super) struct CataloguePage {
     _health: Option<Task<()>>,
     /// The row whose six facts are shown: `Details` of its health line.
     health_open: Option<String>,
+    /// A test's own place to look at (a home that it made): the look is then made at once, on the window's thread, at that place, so that what a step does to the files
+    /// and the look after it can be tested end to end (`catalogue_look_in`).
+    #[cfg(all(test, feature = "offscreen"))]
+    health_place: Option<crate::agents_health::Where>,
 }
 
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
@@ -141,6 +145,8 @@ impl CataloguePage {
             health: HashMap::new(),
             _health: None,
             health_open: None,
+            #[cfg(all(test, feature = "offscreen"))]
+            health_place: None,
         };
         page.refresh(config);
         page
@@ -617,6 +623,13 @@ impl SettingsView {
         }));
     }
 
+    /// A test's page, told where to look and looking there at once: the same look, at the home that the test made, now and after each step.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn catalogue_look_in(&mut self, place: crate::agents_health::Where, cx: &mut Context<Self>) {
+        self.catalogue.health_place = Some(place);
+        self.catalogue_ask_health(cx);
+    }
+
     /// A test's page, told what the look at the computer found of these agents (by card).
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn catalogue_told_health(&mut self, found: Vec<(crate::vendors::VendorId, crate::agents_health::Found)>) {
@@ -627,6 +640,15 @@ impl SettingsView {
     /// (`agents_health::read_all`). The newest versions are not read here: the page has them from the About page's record, which its head draws. A test starts
     /// nothing: it tells the page what the look would have found (`catalogue_told_health`).
     pub(super) fn catalogue_ask_health(&mut self, cx: &mut Context<Self>) {
+        #[cfg(all(test, feature = "offscreen"))]
+        {
+            // A test that gave a place looks at it now, on this thread: nothing else of a window test waits for a read that is made out of the way.
+            if let Some(place) = self.catalogue.health_place.clone() {
+                self.catalogue.health = crate::agents_health::read_all(&place).into_iter().collect();
+                cx.notify();
+                return;
+            }
+        }
         if cfg!(test) {
             return;
         }

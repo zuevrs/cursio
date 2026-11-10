@@ -132,7 +132,7 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
         here,
         version: program.as_deref().and_then(version_at),
         signed_in: if here { evidence(card, w) } else { None },
-        hooks: hooks_standing(card, &folder, here),
+        hooks: hooks_standing(card, &folder),
         adapter: super::adapter_of(card).map(|adapter| AdapterFound {
             disk: adapters::on_disk(&w.adapters, &adapter),
             cached: w.npm_cache.as_deref().and_then(|cache| in_npm_cache(cache, &adapter.package)),
@@ -154,12 +154,14 @@ fn evidence(card: &VendorSpec, w: &Where) -> Option<bool> {
 }
 
 /// How the agent's hooks stand, as the first run reads them: its card's own reader on the agent's folder; an agent that tells Cursio by
-/// itself (omp) needs none, and one with no hooks and no such word has none to speak of.
-fn hooks_standing(card: &VendorSpec, folder: &Path, here: bool) -> Option<welcome::Standing> {
+/// itself (omp) needs none, and one with no hooks and no such word has none to speak of. Whether the program is here is not asked: the folder is read as it is
+/// for an agent that is here, and `judge` leaves the fact out where the program is not (`not_here`). The page may know better than this look at the programs'
+/// folders (it asks the person's shell too), so what the files say has to be there for it to judge from (a folder that was never made reads as hooks not installed).
+fn hooks_standing(card: &VendorSpec, folder: &Path) -> Option<welcome::Standing> {
     match card.hooks {
         Some(hooks) => {
             let (hooked, _) = hooks.is_installed_in(folder);
-            Some(welcome::standing_of(&hooked, here))
+            Some(welcome::standing_of(&hooked, true))
         }
         None if super::tells_itself(card) => Some(welcome::Standing::Itself),
         None => None,
