@@ -93,7 +93,9 @@ struct Here;
 impl System for Here {
     fn children(&self, pid: i32) -> (Vec<i32>, bool) {
         let children = crate::procinfo::children_of(pid);
-        let cut = children.len() >= crate::procinfo::CHILDREN_LISTED_AT_MOST;
+        // `==` and not `>=`: off the Mac the cap is `usize::MAX`, which clippy denies as the right side of `>=` (`absurd_extreme_comparisons`),
+        // and the list never holds more than the cap, so the two read the same where it is a real number.
+        let cut = children.len() == crate::procinfo::CHILDREN_LISTED_AT_MOST;
         (children, cut)
     }
 
