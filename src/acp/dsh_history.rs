@@ -205,18 +205,24 @@ fn parse_generation_filename(name: &str) -> Option<(u32, u8)> {
 /// If a trailing or intermediate frame is truncated or corrupt (for example after an unclean shutdown), all valid
 /// frames before and after it are still recovered.
 pub fn decode_bytes(bytes: &[u8]) -> Option<String> {
+    decode_bytes_within(bytes, usize::MAX)
+}
+
+/// `decode_bytes`, giving up whole (nothing, not the part that fitted) once the text would be longer than `most` bytes. A frame can be a few bytes on disk and hundreds of megabytes
+/// decoded, so a reader that only looks into a log for what it said last (`vendors::session_picks_dsh`) is given room for a session and no more, and is not made to hold the rest.
+pub fn decode_bytes_within(bytes: &[u8], most: usize) -> Option<String> {
     if bytes.is_empty() {
         return None;
     }
     if !starts_with_zstd_or_skippable(bytes) {
         let trimmed = bytes.iter().copied().find(|b| !b.is_ascii_whitespace());
         if trimmed == Some(b'{') {
-            return Some(String::from_utf8_lossy(bytes).into_owned());
+            return (bytes.len() <= most).then(|| String::from_utf8_lossy(bytes).into_owned());
         }
         let first_magic = find_next_zstd_magic(bytes)?;
-        return decode_zstd_frames(&bytes[first_magic..]);
+        return decode_zstd_frames(&bytes[first_magic..], most);
     }
-    decode_zstd_frames(bytes)
+    decode_zstd_frames(bytes, most)
 }
 
 fn starts_with_zstd_or_skippable(bytes: &[u8]) -> bool {
@@ -234,7 +240,7 @@ fn find_next_zstd_magic(bytes: &[u8]) -> Option<usize> {
     bytes.windows(4).position(|w| w == ZSTD_MAGIC)
 }
 
-fn decode_zstd_frames(bytes: &[u8]) -> Option<String> {
+fn decode_zstd_frames(bytes: &[u8], most: usize) -> Option<String> {
     let mut out = Vec::new();
     let mut decoder = FrameDecoder::new();
     let mut rest = bytes;
@@ -256,10 +262,17 @@ fn decode_zstd_frames(bytes: &[u8]) -> Option<String> {
                             break;
                         }
                     }
+                    // Looked at after every piece of 64 KiB that was decoded, so that a frame that is run-length blocks of nothing is let go of before it is held.
+                    if out.len() > most {
+                        return None;
+                    }
                 }
                 if !frame_failed {
                     decoded_any_frame = true;
                     let _ = decoder.collect_to_writer(&mut out);
+                    if out.len() > most {
+                        return None;
+                    }
                 } else {
                     let search_in = if rest.len() == before && !rest.is_empty() { &rest[1..] } else { rest };
                     if let Some(next) = find_next_zstd_magic(search_in) {
@@ -290,7 +303,7 @@ fn decode_zstd_frames(bytes: &[u8]) -> Option<String> {
         }
     }
 
-    if !decoded_any_frame && out.is_empty() {
+    if (!decoded_any_frame && out.is_empty()) || out.len() > most {
         return None;
     }
     Some(String::from_utf8_lossy(&out).into_owned())
