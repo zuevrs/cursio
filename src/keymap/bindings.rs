@@ -65,10 +65,10 @@ pub fn assemble(keys: &KeysConfig, chords_in: impl Fn(&Row, &str, &KeysConfig) -
         }
     }
     // The entries that type a key come last, so that a chord that a person gave one is not taken by a command's default of an older context.
-    all.extend(super::send::bindings(keys));
+    all.extend(super::send::bindings(keys, cx));
     // So do the entries that turn a key mode on or off (`modes.rs`), for the same reason.
-    all.extend(super::modes::bindings(keys));
+    all.extend(super::modes::bindings(keys, cx));
     // And the keys that run a program (`scripts.rs`), last of all: a key that a person gave a program is theirs over a command's default.
-    all.extend(super::scripts::bindings(keys));
+    all.extend(super::scripts::bindings(keys, cx));
     all
 }

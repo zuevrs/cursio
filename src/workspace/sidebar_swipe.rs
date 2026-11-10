@@ -21,7 +21,7 @@ use crate::config::SidebarSwipe;
 use crate::sidebar::swipe::{Ask, Hand, Phase, Rules};
 use crate::sidebar::{self as model};
 use alacritty_terminal::term::TermMode;
-use gpui_kit::{AnyElement, ScrollDelta, ScrollWheelEvent, TouchPhase, canvas};
+use gpui_kit::{AnyElement, ScrollDelta, ScrollEvent, TouchPhase, canvas};
 
 impl Workspace {
     /// The ear of the swipe for the frame that is drawn: a layer that paints nothing and puts up one listener of the wheel, and no layer
@@ -35,7 +35,7 @@ impl Workspace {
             canvas(
                 |_, _, _| {},
                 move |_, (), window, _| {
-                    window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                    window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                         // Heard before anything below can stop it, and let through: the pane under the fingers scrolls as it did.
                         if phase.capture() {
                             let width = f32::from(crate::scale::viewport(window).width);
@@ -53,7 +53,7 @@ impl Workspace {
     }
 
     /// One scroll event of the window: the reader hears it with what the window knows now, and the list goes or comes when it says so.
-    fn hear_swipe(&mut self, event: &ScrollWheelEvent, window_width: f32, cx: &mut Context<Self>) {
+    fn hear_swipe(&mut self, event: &ScrollEvent, window_width: f32, cx: &mut Context<Self>) {
         let mode = self.config.sidebar_swipe;
         if mode == SidebarSwipe::Off || !self.vertical() {
             self.sidebar.swipe.forget();

@@ -7,7 +7,7 @@
 
 use crate::config::OptionKey;
 use alacritty_terminal::term::TermMode;
-use gpui_kit::Keystroke;
+use gpui_kit::{Keystroke, OperatingSystem};
 
 /// What happened to a key. A program hears of more than presses only when it asked (the second flag of the kitty
 /// keyboard protocol).
@@ -41,7 +41,7 @@ pub fn encode_event(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event:
 pub fn word_bytes(word: &str, mode: TermMode) -> Option<Vec<u8>> {
     let table = crate::control::key_bytes(word, mode.contains(TermMode::APP_CURSOR))?;
     if mode.intersects(TermMode::KITTY_KEYBOARD_PROTOCOL)
-        && let Some(told) = Keystroke::parse(&gpui_word(word)).ok().and_then(|ks| encode_event(&ks, mode, true, Event::Press))
+        && let Some(told) = Keystroke::parse_with_os(&gpui_word(word), if cfg!(target_os = "macos") { OperatingSystem::Mac } else { OperatingSystem::Linux }).ok().and_then(|ks| encode_event(&ks, mode, true, Event::Press))
     {
         return Some(told);
     }

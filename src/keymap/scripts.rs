@@ -16,7 +16,7 @@ use super::edit::{self, Token, same_key};
 use super::table::ROWS;
 use crate::config::KeysConfig;
 use crate::config::key_runs::{KeyRun, Place};
-use gpui_kit::KeyBinding;
+use gpui_kit::{App, KeyBinding};
 use std::path::Path;
 
 /// The context that the keys of these entries live in: the whole window, as most commands do.
@@ -190,11 +190,11 @@ pub fn words_of(line: &str) -> Result<Vec<String>, String> {
 }
 
 /// The bindings of the scripts: one for each chord of each, to `RunKeyScript` in the window's context.
-pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
+pub fn bindings(keys: &KeysConfig, cx: &App) -> Vec<KeyBinding> {
     let mut all = Vec::new();
     for script in Scripts::of(keys).iter() {
         for chord in &script.keys {
-            all.extend(bind(&chord.unparse(), Box::new(crate::actions::RunKeyScript(script.at)), CONTEXT));
+            all.extend(bind(&chord.unparse(), Box::new(crate::actions::RunKeyScript(script.at)), CONTEXT, cx));
         }
     }
     all

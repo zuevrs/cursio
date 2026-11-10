@@ -26,7 +26,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, StyledEx
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Axis, Bounds, Context, ElementId, Entity, FollowMode, Hsla, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels, Point,
-    RenderOnce, Role, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, linear_color_stop, linear_gradient, list, point, px, rems,
+    RenderOnce, Role, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, linear_color_stop, linear_gradient, list, point, px, rems,
 };
 use std::cell::Cell;
 use std::ops::Range;
@@ -95,6 +95,11 @@ impl MessageScrollerState {
 
     pub fn item_count(&self) -> usize {
         self.list_state.item_count()
+    }
+
+    /// The row at the top of the list and how far into it the list is scrolled.
+    pub fn logical_scroll_top(&self) -> ListOffset {
+        self.list_state.logical_scroll_top()
     }
 
     /// Whether the reader has scrolled away from the latest content.
@@ -497,7 +502,7 @@ fn wheel_log(path: &'static Path) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
-            window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, _| {
+            window.on_mouse_event(move |event: &ScrollEvent, phase, _, _| {
                 if phase.capture() && bounds.contains(&event.position) {
                     scroll_log::wheel(Some(path), event);
                 }

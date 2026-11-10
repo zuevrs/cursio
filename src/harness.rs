@@ -989,11 +989,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         let (held, phase) = (held_keys(rest), touch_phase_of(rest));
                         let _ = window.update(cx, |_, window, cx| {
                             window.dispatch_event(
-                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                PlatformInput::Scroll(ScrollEvent {
                                     position,
                                     delta: ScrollDelta::Pixels(Point { x: px(at[2]), y: px(0.0) }),
                                     modifiers: held,
                                     touch_phase: phase,
+                                    source: ScrollSource::Pointer,
                                 }),
                                 cx,
                             );
