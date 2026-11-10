@@ -54,6 +54,9 @@ mod one_off_cut_tests;
 // How far a project's list reaches: the bound is for the project (build164 s2), and the cut to the newest comes after what the card does not list (s5).
 #[cfg(test)]
 mod project_bound_tests;
+// A Codex thread that went on in a second rollout after a rewind: found by its id, handed over, searched and listed as one.
+#[cfg(test)]
+mod codex_rewound_tests;
 // Cursor Agent's Thread store as the bridge sees it (`cursor_store`): whether a Thread has said anything, and the job of bringing a session over.
 pub mod cursor_live;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
@@ -1096,6 +1099,21 @@ fn digests() -> &'static Mutex<HashMap<PathBuf, KnownUsage>> {
 /// shrank or had its head rewritten is read again from byte 0.
 pub fn digest(past: &Past) -> Option<Digest> {
     let path = past.file.as_ref()?;
+    let mut digest = digest_of(past.product, path)?;
+    if past.product == Product::Codex {
+        // A thread that Codex went on in a second file after a rewind used what each of its files used: the turns that the rewind took
+        // away were paid for all the same.
+        for earlier in codex::pieces(path).iter().filter(|piece| piece.path != *path) {
+            if let Some(used) = digest_of(past.product, &earlier.path) {
+                digest = digest.and(used);
+            }
+        }
+    }
+    Some(digest)
+}
+
+/// What the file of a session used and how it ended, by itself (see `digest`).
+fn digest_of(product: Product, path: &Path) -> Option<Digest> {
     let meta = std::fs::metadata(path).ok()?;
     let (mtime, len) = (meta.modified().ok()?, meta.len());
     if len > MOST_DIGESTED {
@@ -1103,25 +1121,43 @@ pub fn digest(past: &Past) -> Option<Digest> {
     }
     let previous = if let Ok(known) = digests().lock() {
         if let Some(entry) = known.get(path) {
-            if entry.product == past.product && entry.mtime == mtime && entry.len == len {
+            if entry.product == product && entry.mtime == mtime && entry.len == len {
                 return Some(entry.digest.clone());
             }
-            (entry.product == past.product).then(|| entry.clone())
+            (entry.product == product).then(|| entry.clone())
         } else {
             None
         }
     } else {
         None
     };
-    let entry = digest_file_from(past.product, path, mtime, len, previous.as_ref())?;
+    let entry = digest_file_from(product, path, mtime, len, previous.as_ref())?;
     let digest = entry.digest.clone();
     if let Ok(mut known) = digests().lock() {
         if known.len() >= MOST_KNOWN && !known.contains_key(path) {
             known.clear();
         }
-        known.insert(path.clone(), entry);
+        known.insert(path.to_path_buf(), entry);
     }
     Some(digest)
+}
+
+impl Digest {
+    /// What a session used that went on in more than one file: what the file `self` is of used and what an earlier one did, together. The
+    /// last thing said is the later file's, and the earlier one's only where the later has none.
+    fn and(mut self, earlier: Digest) -> Digest {
+        self.usage = match (self.usage, earlier.usage) {
+            (Some(mut now), Some(before)) => {
+                now.add(before);
+                Some(now)
+            }
+            (now, before) => now.or(before),
+        };
+        self.models = parts_of(self.models.into_iter().chain(earlier.models).map(|part| (part.model, part.usage)));
+        self.recap = self.recap.or(earlier.recap);
+        self.cost_nanos = self.cost_nanos.saturating_add(earlier.cost_nanos);
+        self
+    }
 }
 
 /// The longest line of a session's file that is read for its digest, in bytes: a longer one is let go of, unread. The longest line

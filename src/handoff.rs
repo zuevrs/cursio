@@ -1143,12 +1143,26 @@ fn line_of(product: Product, line: &Value, into: &mut Builder) {
     store.handoff_line(line, into);
 }
 
+/// Every line of the session whose newest file is `path` that is JSON, in order (see `for_each_line`). A thread of Codex that went on in a
+/// second file after a rewind is the first file up to where the rewind was and then the second, and that is what is read.
+fn for_each_line_of(product: Product, path: &Path, mut each: impl FnMut(&Value)) -> Option<()> {
+    if product != Product::Codex {
+        return for_each_line(path, None, each);
+    }
+    // The newest file is the last, and the one that has to open: an earlier one was found to be there.
+    let mut read = None;
+    for piece in crate::sessions::codex::pieces(path) {
+        read = for_each_line(&piece.path, piece.limit, &mut each);
+    }
+    read
+}
+
 /// Every line of a session file that is JSON, in order, with the bounds that reading a session has: a line that is not JSON, or is more
-/// than a few megabytes, is let go of, and so are bytes that are not UTF-8 (the words around them are kept). None where the file cannot
-/// be opened or read.
-fn for_each_line(path: &Path, mut each: impl FnMut(&Value)) -> Option<()> {
+/// than a few megabytes, is let go of, and so are bytes that are not UTF-8 (the words around them are kept). Only the first `limit` bytes
+/// of the file are read when it says. None where the file cannot be opened or read.
+fn for_each_line(path: &Path, limit: Option<u64>, mut each: impl FnMut(&Value)) -> Option<()> {
     let file = open_regular(path)?;
-    let mut reader = std::io::BufReader::new(file.take(MOST_READ));
+    let mut reader = std::io::BufReader::new(file.take(limit.map_or(MOST_READ, |limit| limit.min(MOST_READ))));
     let mut line: Vec<u8> = Vec::new();
     loop {
         line.clear();
@@ -1180,7 +1194,7 @@ fn for_each_line(path: &Path, mut each: impl FnMut(&Value)) -> Option<()> {
 /// opened.
 pub fn read_file(product: Product, path: &Path, origin: Origin, changed: &[String]) -> Option<Brief> {
     let mut builder = Builder::new();
-    for_each_line(path, |value| line_of(product, value, &mut builder))?;
+    for_each_line_of(product, path, |value| line_of(product, value, &mut builder))?;
     Some(builder.finish(origin, changed))
 }
 
@@ -1215,7 +1229,7 @@ pub fn read_rows(product: Product, path: &Path, folder: &str, keep: usize) -> Op
     let mut rows = Rows::default();
     let mut last: VecDeque<Row> = VecDeque::new();
     let origin = Origin { folder: folder.to_string(), ..Origin::default() };
-    for_each_line(path, |value| {
+    for_each_line_of(product, path, |value| {
         let mut one = Builder::new();
         line_of(product, value, &mut one);
         let brief = one.finish(origin.clone(), &[]);

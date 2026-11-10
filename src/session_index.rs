@@ -385,10 +385,24 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<Said>, bytes: &mut usi
 /// it is read, for one), or is more than `MOST_LINE`, is let go of; so are bytes that are not UTF-8. None where the file cannot be
 /// opened or read.
 pub fn read_messages(product: Product, path: &Path) -> Option<Vec<Said>> {
+    let (mut said, mut bytes) = (Vec::new(), 0usize);
+    if product != Product::Codex {
+        read_part(product, path, None, &mut said, &mut bytes)?;
+        return Some(said);
+    }
+    // A thread of Codex that went on in a second file after a rewind is the first file up to where the rewind was and then the second. The
+    // newest file is the last, and the one that has to open: an earlier one was found to be there.
+    let mut read = None;
+    for piece in crate::sessions::codex::pieces(path) {
+        read = read_part(product, &piece.path, piece.limit, &mut said, &mut bytes);
+    }
+    read.map(|()| said)
+}
+
+/// What was said in the first `limit` bytes of the file (all of it, where there is none), added to what is in `said`.
+fn read_part(product: Product, path: &Path, limit: Option<u64>, said: &mut Vec<Said>, bytes: &mut usize) -> Option<()> {
     let file = open_regular(path)?;
-    let mut reader = std::io::BufReader::new(file.take(MOST_READ));
-    let mut said = Vec::new();
-    let mut bytes = 0usize;
+    let mut reader = std::io::BufReader::new(file.take(limit.map_or(MOST_READ, |limit| limit.min(MOST_READ))));
     let mut line: Vec<u8> = Vec::new();
     loop {
         line.clear();
@@ -407,7 +421,7 @@ pub fn read_messages(product: Product, path: &Path) -> Option<Vec<Said>> {
             }
             continue;
         }
-        if bytes >= MOST_PER_THREAD {
+        if *bytes >= MOST_PER_THREAD {
             break;
         }
         // A big line that carries what a tool printed is not words, and is not worth parsing.
@@ -415,9 +429,9 @@ pub fn read_messages(product: Product, path: &Path) -> Option<Vec<Said>> {
             continue;
         }
         let Ok(value) = serde_json::from_slice::<Value>(&line) else { continue };
-        said_in(product, &value, &mut said, &mut bytes);
+        said_in(product, &value, said, bytes);
     }
-    Some(said)
+    Some(())
 }
 
 // ---- the index -----------------------------------------------------------------------------------------------------
