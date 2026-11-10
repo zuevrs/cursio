@@ -155,13 +155,8 @@ mod tests {
         assert!(launcher.contains(&format!("exit /b {NOT_THERE}")), "and ends with the same code");
     }
 
-    /// What `build.rs` links into this program, read from the test build of it, which is linked as the program is: what it holds is what `cursio-launch.exe`
-    /// holds. The reader is the one of the tests of the package; it reads bytes and calls nothing of Windows. It is the package's file whole and the tests of the
-    /// package use the parts of it that these two have no use for, which is why it is not told off here for the parts that nothing of this program calls.
     #[cfg(windows)]
-    #[allow(dead_code)]
-    #[path = "../../../src/win_image_tests/pe.rs"]
-    mod pe;
+    use super::pe;
 
     #[cfg(windows)]
     #[test]
@@ -210,3 +205,15 @@ mod tests {
         assert_ne!(subsystem, pe::WINDOWS_CUI, "{} is of the console subsystem, which Windows gives a console when it is started from Explorer", exe.display());
     }
 }
+
+// The reader stands here, at the level of the file, and not in `mod tests`: the path of a module that is declared inside an inline module is read from a folder
+// named for it (`release/windows/tests/`), which does not exist, and a system that walks the real folders, as a Unix does when it checks this file for Windows,
+// stops there, where Windows folds the `..` by name and finds the file. It is after the tests because `win_image_tests/stub.rs` reads what is above them as the
+// program, which shares no code with the app.
+/// What `build.rs` links into this program, read from the test build of it, which is linked as the program is: what it holds is what `cursio-launch.exe`
+/// holds. The reader is the one of the tests of the package; it reads bytes and calls nothing of Windows. It is the package's file whole and the tests of the
+/// package use the parts of it that these two have no use for, which is why it is not told off here for the parts that nothing of this program calls.
+#[cfg(all(test, windows))]
+#[allow(dead_code)]
+#[path = "../../src/win_image_tests/pe.rs"]
+mod pe;
