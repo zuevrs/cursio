@@ -407,28 +407,9 @@ struct RawSaved {
     fallback_env: Option<String>,
 }
 
-/// Strips ANSI CSI escape sequences so a line of `omp config list` parses even if `NO_COLOR=1` was ignored.
+/// Strips the escape sequences of a terminal (`escapes` reads them) so that a line of `omp config list` parses even if `NO_COLOR=1` was ignored.
 fn strip_ansi(line: &str) -> String {
-    let bytes = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'[') {
-            i += 2;
-            while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
-                i += 1;
-            }
-            if i < bytes.len() {
-                i += 1;
-            }
-        } else if let Some(ch) = line[i..].chars().next() {
-            out.push(ch);
-            i += ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    out
+    crate::escapes::without_escapes(line).into_owned()
 }
 
 fn kind_of(json_type: &str, display_type: &str) -> Option<Kind> {
@@ -753,6 +734,8 @@ fn parse_saved(stdout: &str) -> Result<Saved, Error> {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod escapes_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

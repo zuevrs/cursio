@@ -581,9 +581,20 @@ impl Sgr {
     }
 }
 
-/// A line with colours in it (`ESC [ ... m`), as the text and what is done to parts of it; every other sequence is let go, and
-/// so is every control character but the tab, which is four spaces.
+/// A line with colours in it (`ESC [ ... m`), as the text and what is done to parts of it; every other sequence is let go whole (`escapes` says where one ends),
+/// and so is every control character but the tab, which is four spaces. The words of a title (`ESC ] ... BEL`) stay, as the page of an agent has always shown them.
 fn ansi_line(line: &str, theme: &Theme) -> (String, Vec<(Range<usize>, HighlightStyle)>) {
+    use crate::escapes::{pieces, sgr_params, Piece};
+    /// What stands among the words: a tab is four spaces and a control character is let go.
+    fn put(text: &mut String, words: &str) {
+        for ch in words.chars() {
+            if ch == '\t' {
+                text.push_str("    ");
+            } else if !ch.is_control() {
+                text.push(ch);
+            }
+        }
+    }
     let (mut text, mut runs) = (String::new(), Vec::new());
     let (mut now, mut start) = (Sgr::default(), 0);
     // What was written since the last change of colours is a run, when it is not in the plain style.
@@ -594,40 +605,23 @@ fn ansi_line(line: &str, theme: &Theme) -> (String, Vec<(Range<usize>, Highlight
         }
         *start = text.len();
     };
-    let mut chars = line.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '\t' {
-            text.push_str("    ");
-            continue;
-        }
-        if ch != '\u{1b}' {
-            if !ch.is_control() {
-                text.push(ch);
+    for piece in pieces(line) {
+        match piece {
+            Piece::Text(words) => put(&mut text, words),
+            Piece::Sequence(sequence) => {
+                if let Some(params) = sgr_params(sequence) {
+                    close(&text, &mut runs, &mut start, now);
+                    if params.is_empty() {
+                        now = Sgr::default();
+                    } else {
+                        let numbers: Vec<u32> = params.split([';', ':']).map(|part| part.parse().unwrap_or(0)).collect();
+                        now.apply(&numbers, theme);
+                    }
+                } else if let Some(title) = sequence.strip_prefix("\u{1b}]") {
+                    put(&mut text, "]");
+                    put(&mut text, title.strip_suffix("\u{1b}\\").unwrap_or(title));
+                }
             }
-            continue;
-        }
-        if chars.peek() != Some(&'[') {
-            continue;
-        }
-        chars.next();
-        let (mut params, mut last) = (String::new(), ' ');
-        for next in chars.by_ref() {
-            if next.is_ascii_digit() || next == ';' || next == ':' {
-                params.push(next);
-            } else {
-                last = next;
-                break;
-            }
-        }
-        if last != 'm' {
-            continue;
-        }
-        close(&text, &mut runs, &mut start, now);
-        if params.is_empty() {
-            now = Sgr::default();
-        } else {
-            let numbers: Vec<u32> = params.split([';', ':']).map(|part| part.parse().unwrap_or(0)).collect();
-            now.apply(&numbers, theme);
         }
     }
     close(&text, &mut runs, &mut start, now);
@@ -2465,6 +2459,8 @@ impl Render for TspView {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod escapes_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
