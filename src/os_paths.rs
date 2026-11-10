@@ -105,16 +105,55 @@ pub fn shown(path: &Path) -> String {
     }
     #[cfg(windows)]
     {
-        let home = crate::procinfo::home().unwrap_or_else(home_dir);
-        let local = windows_folder(std::env::var_os("LOCALAPPDATA"), &home, "AppData/Local");
-        let roaming = config_dir();
-        // The one folder that a person may have chosen for all that Cursio keeps (`CURSIO_HOME`) is named by the variable that says so.
-        let chosen = std::env::var_os("CURSIO_HOME").map(PathBuf::from).unwrap_or_default();
-        shown_on_windows(
-            path,
-            &[("%LOCALAPPDATA%", &local), ("%APPDATA%", &roaming), ("%USERPROFILE%", &home), ("%CURSIO_HOME%", &chosen)],
-        )
+        let names = windows_names();
+        let folders: Vec<(&str, &Path)> = names.iter().map(|(name, folder)| (*name, folder.as_path())).collect();
+        shown_on_windows(path, &folders)
     }
+}
+
+/// A place as `shown` wrote it, with the folder that its first word names told in full: on Windows `%APPDATA%\cursio\config.toml` is
+/// `C:\Users\Ann\AppData\Roaming\cursio\config.toml`. What a program prints for a person to read at a prompt, or for the window of another
+/// computer to show, has no shell or window of the system to turn `%APPDATA%` into the folder, so it says the folder. A text that does not begin with
+/// one of those words is as it was, and on a Mac or Linux `shown` writes no such word (`~` is what the person's own shell reads), so nothing changes there.
+pub fn shown_in_full(place: &str) -> String {
+    #[cfg(windows)]
+    {
+        let names = windows_names();
+        let folders: Vec<(&str, &Path)> = names.iter().map(|(name, folder)| (*name, folder.as_path())).collect();
+        shown_in_full_on_windows(place, &folders)
+    }
+    #[cfg(not(windows))]
+    {
+        place.to_string()
+    }
+}
+
+/// The folders that `shown` names a place by on Windows, each with the word that names it. A folder that is not known (`CURSIO_HOME`, when no one chose
+/// one) is empty, and names nothing.
+#[cfg(windows)]
+fn windows_names() -> [(&'static str, PathBuf); 4] {
+    let home = crate::procinfo::home().unwrap_or_else(home_dir);
+    let local = windows_folder(std::env::var_os("LOCALAPPDATA"), &home, "AppData/Local");
+    let roaming = config_dir();
+    // The one folder that a person may have chosen for all that Cursio keeps (`CURSIO_HOME`) is named by the variable that says so.
+    let chosen = std::env::var_os("CURSIO_HOME").map(PathBuf::from).unwrap_or_default();
+    [("%LOCALAPPDATA%", local), ("%APPDATA%", roaming), ("%USERPROFILE%", home), ("%CURSIO_HOME%", chosen)]
+}
+
+/// `shown_in_full` for Windows, with the folders given as name and place: a text that begins with a name, whole (`%APPDATA%` and not `%APPDATAX%`), has it
+/// told as the folder, and what follows keeps the backslashes that `shown_on_windows` put there.
+#[cfg(any(windows, test))]
+fn shown_in_full_on_windows(place: &str, folders: &[(&str, &Path)]) -> String {
+    for (name, folder) in folders {
+        let Some(rest) = place.strip_prefix(name) else { continue };
+        if folder.as_os_str().is_empty() || !(rest.is_empty() || rest.starts_with('\\')) {
+            continue;
+        }
+        let folder = folder.display().to_string();
+        // A folder that is a drive's root already ends in the backslash that `rest` begins with.
+        return if rest.is_empty() { folder } else { format!("{}{rest}", folder.trim_end_matches('\\')) };
+    }
+    place.to_string()
 }
 
 /// `shown` for Windows, with the folders given as name and place: the one that holds the path most closely names it (`%LOCALAPPDATA%` is
@@ -504,6 +543,35 @@ mod tests {
         let chosen = [("%LOCALAPPDATA%", local), ("%USERPROFILE%", home), ("%CURSIO_HOME%", Path::new("C:/Users/me/AppData/Local/elsewhere"))];
         assert_eq!(shown_on_windows(Path::new("C:/Users/me/AppData/Local/elsewhere/window.log"), &chosen), r"%CURSIO_HOME%\window.log");
         assert_eq!(shown_on_windows(Path::new("C:/Users/me/AppData/Local/cursio/window.log"), &chosen), r"%LOCALAPPDATA%\cursio\window.log");
+    }
+
+    #[test]
+    fn a_place_that_a_folder_of_windows_names_is_told_in_full_and_any_other_is_left_as_it_is() {
+        let folders = [
+            ("%LOCALAPPDATA%", Path::new(r"C:\Users\me\AppData\Local")),
+            ("%APPDATA%", Path::new(r"C:\Users\me\AppData\Roaming")),
+            ("%USERPROFILE%", Path::new(r"C:\Users\me")),
+            ("%CURSIO_HOME%", Path::new("")),
+        ];
+        for (place, told) in [
+            (r"%USERPROFILE%\.claude\settings.json", r"C:\Users\me\.claude\settings.json"),
+            (r"%APPDATA%\cursio\config.toml", r"C:\Users\me\AppData\Roaming\cursio\config.toml"),
+            (r"%LOCALAPPDATA%\cursio", r"C:\Users\me\AppData\Local\cursio"),
+            ("%USERPROFILE%", r"C:\Users\me"),
+            // A word that only begins like a name is no folder, and a folder that no one chose names nothing.
+            (r"%USERPROFILE%x\y", r"%USERPROFILE%x\y"),
+            (r"%CURSIO_HOME%\window.log", r"%CURSIO_HOME%\window.log"),
+            // What is not named by one is as it was written: a `~` of a Mac, a folder in full, nothing.
+            ("~/.claude/settings.json", "~/.claude/settings.json"),
+            (r"D:\work\x", r"D:\work\x"),
+            ("", ""),
+        ] {
+            assert_eq!(shown_in_full_on_windows(place, &folders), told, "{place}");
+        }
+        // The root of a drive ends in the backslash that what follows begins with, and says it once.
+        let root = [("%CURSIO_HOME%", Path::new(r"D:\"))];
+        assert_eq!(shown_in_full_on_windows(r"%CURSIO_HOME%\window.log", &root), r"D:\window.log");
+        assert_eq!(shown_in_full_on_windows("%CURSIO_HOME%", &root), r"D:\");
     }
 
     #[cfg(windows)]
