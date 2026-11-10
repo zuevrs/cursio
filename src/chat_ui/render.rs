@@ -167,6 +167,13 @@ impl ChatView {
         // A glide of the list to a message that a key between messages went to (`prompt_walk`): the list is taken the part of the way that the time says,
         // before the rows are laid out, and put at the message to the last bit when the time is up.
         self.glide_walk(window, cx);
+        // Where the two keys would go, for a scripted run to read (`prompt_walk`): the rows of the last frame, so it is the place that the keys will act from.
+        #[cfg(feature = "offscreen")]
+        {
+            crate::probe::forget_exact("chat-prompt-prev");
+            crate::probe::forget_exact("chat-prompt-next");
+            self.say_the_ways(cx);
+        }
         // The line after the last row that says what the agent does now, and the room that it keeps under the row where the rest keeps none (see
         // `live_line`). A frame is asked for while it comes, changes its words or moves the room, unless the clock is stepped by hand.
         let laid = {
