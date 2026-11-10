@@ -39,7 +39,7 @@ use std::path::PathBuf;
 // Where the standard library has no Unix socket the same two names are the loopback socket with a key (`os_socket`).
 #[cfg(windows)]
 use crate::os_socket::{Listener as UnixListener, Stream as UnixStream};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -496,6 +496,8 @@ struct Pane {
     parent_pane: Mutex<Option<u32>>,
     /// The person marked the agent in this pane as a manager (`Request::Manager`): what changes is what is shown of it.
     manager: AtomicBool,
+    /// When this pane, as a helper, wakes the pane that started it (`wire::WakeMode::as_u8`: `end` until `Request::WakeMode` says another).
+    wake_mode: AtomicU8,
     /// The person parked the pane (`Request::Park`): it is in no tab of any window, and a window that comes up leaves it in the pile.
     parked: AtomicBool,
     /// A window floats the pane over its tab (`Request::Float`): only what its info says, for `cursio ps` and for a window that comes up later.
@@ -1477,6 +1479,11 @@ impl Pane {
         self.manager.load(Ordering::Acquire)
     }
 
+    /// When this pane, as a helper, wakes the pane that started it (`Request::WakeMode`).
+    pub(crate) fn wake_mode(&self) -> wire::WakeMode {
+        wire::WakeMode::from_u8(self.wake_mode.load(Ordering::Acquire))
+    }
+
     fn info(&self) -> PaneInfo {
         let inner = lock(&self.inner);
         PaneInfo {
@@ -1501,7 +1508,13 @@ impl Pane {
             floating: self.floating.load(Ordering::Acquire),
             restarted_from: None,
             heard_secs: inner.heard_ago(Instant::now()).map(|ago| ago.as_secs()),
+            wake_mode: self.told_wake_mode(),
         }
+    }
+
+    /// The mode that a window is told: none for `end`, which is what every helper does.
+    fn told_wake_mode(&self) -> Option<wire::WakeMode> {
+        Some(self.wake_mode()).filter(|mode| *mode != wire::WakeMode::End)
     }
 
     /// What the windows are told about the pane's program.
@@ -1519,6 +1532,7 @@ impl Pane {
         same_file: inner.quiet.same_file.clone(),
             closed: inner.closed.clone(),
             password: inner.password,
+            wake_mode: self.told_wake_mode(),
         }
     }
 
@@ -1706,6 +1720,8 @@ impl Said {
 struct PendingReplacement {
     parent_pane: Option<u32>,
     manager: bool,
+    /// When the pane it replaces woke its Manager (`Request::WakeMode`): a helper switched between a Thread and its own screen keeps what it was asked.
+    wake_mode: wire::WakeMode,
 }
 
 /// How long a poll of `cursio wait` keeps `waiting_on` alive on the server before the next poll refreshes it.
@@ -2425,6 +2441,7 @@ impl Server {
             pid: 100 + id,
             parent_pane: Mutex::new(parent.filter(|&p| p != id)),
             manager: AtomicBool::new(parent.is_none()),
+            wake_mode: AtomicU8::new(0),
             parked: AtomicBool::new(false),
             floating: AtomicBool::new(false),
             started_as_agent,
@@ -2816,6 +2833,7 @@ impl Server {
             pid,
             parent_pane: Mutex::new(parent_pane),
             manager: AtomicBool::new(replaced.as_ref().is_some_and(|r| r.manager)),
+            wake_mode: AtomicU8::new(replaced.as_ref().map_or(0, |r| r.wake_mode.as_u8())),
             parked: AtomicBool::new(false),
             floating: AtomicBool::new(false),
             started_as_agent: check_agent_caps && spec.input.is_some(),
@@ -3560,6 +3578,9 @@ impl Server {
         };
         let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
             .then(|| format_single_child_report(&child_report, 0));
+        // The Manager asked to hear less of this helper (`wire::WakeMode`): its report is not typed to the Manager's agent, as one it already waits for is not, and the
+        // person's windows, the roster and the Thread's row are told as always.
+        let quiet = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error) && !child.wake_mode().wakes(state);
         let waited = match state {
             AgentState::Working => true,
             _ if upgraded_end => {
@@ -3583,7 +3604,7 @@ impl Server {
             message,
             ask,
             report: report_text,
-            waited,
+            waited: waited || quiet,
         };
         crate::asked::record_subagent_wake(&wake);
         if let Some(parent) = self.pane(parent_id) {
@@ -3629,7 +3650,7 @@ impl Server {
                 if parent.chat.is_some() && !parent_inner.chat_over {
                     let cmd = crate::chat::input_command(&crate::chat::Input::SubagentWake(wake.clone()));
                     parent.write(cmd.into_bytes());
-                } else if parent.chat.is_none() && !waited {
+                } else if parent.chat.is_none() && !waited && !quiet {
                     let mut reports = lock(&self.parent_reports);
                     let inbox = reports.entry(parent_id).or_default();
                     if upgraded_end {
@@ -3979,6 +4000,7 @@ impl Server {
         let old = self.pane(pane);
         let was_manager = old.as_ref().is_some_and(|p| p.is_manager());
         let old_parent = old.as_ref().and_then(|p| p.parent());
+        let old_wake_mode = old.as_ref().map_or(wire::WakeMode::End, |p| p.wake_mode());
         if let Some(old_pane) = &old {
             *lock(&old_pane.parent_pane) = None;
         }
@@ -4013,12 +4035,14 @@ impl Server {
                 if was_manager {
                     new_pane.manager.store(true, Ordering::Release);
                 }
+                new_pane.wake_mode.store(old_wake_mode.as_u8(), Ordering::Release);
             } else if was_manager || old_parent.is_some() {
                 lock(&self.pending_replacements).insert(
                     new_id,
                     PendingReplacement {
                         parent_pane: old_parent.filter(|&p| p != new_id),
                         manager: was_manager,
+                        wake_mode: old_wake_mode,
                     },
                 );
             }
@@ -4582,6 +4606,22 @@ impl Server {
         Ok(())
     }
 
+    /// Says when the helper in `id` wakes the pane that started it (`Request::WakeMode`). A pane that no pane started wakes nobody, and is refused in words: the mode
+    /// would be kept for a parent that it never has, and a person who typed `--notify` in a shell would think it held. It lowers what a Manager hears and never raises it.
+    fn set_wake_mode(&self, id: u32, mode: wire::WakeMode) -> Result<(), String> {
+        let pane = self.pane(id).ok_or("no such pane")?;
+        if pane.parent().is_none() {
+            return Err("no pane started that one, so it wakes none".into());
+        }
+        if pane.wake_mode.swap(mode.as_u8(), Ordering::AcqRel) != mode.as_u8() {
+            // The windows that look at the pane say it on its row: the same news as every other word of a pane that a card shows.
+            let mut inner = lock(&pane.inner);
+            let reply = pane.info_reply(&inner);
+            inner.broadcast_reply(&reply);
+        }
+        Ok(())
+    }
+
     /// Marks a pane as parked, or takes the mark away (`Request::Park`). It changes nothing about the pane but what its info says.
     fn set_parked(&self, id: u32, on: bool) -> Result<(), String> {
         let pane = self.pane(id).ok_or("no such pane")?;
@@ -5046,6 +5086,14 @@ impl Server {
                 }
             },
             Request::Manager { pane, on } => match self.set_manager(pane, on) {
+                Ok(()) => {
+                    client.reply(&Reply::Ok);
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
+            Request::WakeMode { pane, mode } => match self.set_wake_mode(pane, mode) {
                 Ok(()) => {
                     client.reply(&Reply::Ok);
                 }
@@ -6556,6 +6604,11 @@ mod doors_tests;
 #[cfg(test)]
 #[path = "server_unwaited_tests.rs"]
 mod unwaited_tests;
+
+/// When a helper wakes the pane that started it (`Request::WakeMode`, `cursio agent start --notify`): `end`, `stuck`, `off`.
+#[cfg(test)]
+#[path = "server_wake_mode_tests.rs"]
+mod wake_mode_tests;
 
 /// The scrollback that is kept on disk against a folder that refuses it: no panic, no write every second, the next change is saved whole.
 #[cfg(test)]
@@ -8548,6 +8601,7 @@ sleep 6
             pid: 0,
             parent_pane: Mutex::new(spec.parent_pane.filter(|&p| p != spec.pane)),
             manager: AtomicBool::new(false),
+            wake_mode: AtomicU8::new(0),
             parked: AtomicBool::new(false),
             floating: AtomicBool::new(false),
             started_as_agent: spec.input.is_some(),

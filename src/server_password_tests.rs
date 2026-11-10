@@ -54,6 +54,7 @@ fn a_window_of_the_build_before_reads_the_word_and_a_server_of_the_build_before_
         same_file: None,
         closed: Vec::new(),
         password: true,
+        wake_mode: None,
     });
     let text = String::from_utf8_lossy(&said).into_owned();
     assert!(text.contains(r#""password":true"#), "{text}");
@@ -70,6 +71,7 @@ fn a_window_of_the_build_before_reads_the_word_and_a_server_of_the_build_before_
         same_file: None,
         closed: Vec::new(),
         password: true,
+        wake_mode: None,
     })
     .unwrap();
     let Before::Info { pane, process, parent, quiet, closed } = serde_json::from_value(json).expect("a window of the build before still reads the pane");

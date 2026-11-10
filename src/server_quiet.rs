@@ -125,6 +125,10 @@ impl Server {
 
     /// Tells the parent of a quiet helper, through the door that the reports of a helper that finished use.
     fn tell_parent_quiet(&self, child: u32, spell: Spell, now: Instant) {
+        // A helper that its Manager asked never to be woken by is not told of even a quarter of an hour of silence (`wire::WakeMode::Off`).
+        if self.pane(child).is_some_and(|pane| !pane.wake_mode().wakes(AgentState::Working)) {
+            return;
+        }
         let who = if spell.who.trim().is_empty() { "agent".to_string() } else { spell.who.trim().to_string() };
         let note = note_words(&who, spell.silence.as_secs(), spell.step.as_deref());
         let report = ChildReport {

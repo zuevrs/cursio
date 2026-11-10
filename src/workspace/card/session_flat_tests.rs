@@ -12,7 +12,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 /// A window whose panel at the left lists `list` under one Thread at work for each of `at_work` (the name of its tab, and which agent it is),
 /// each in a tab of its own, as the scripts of the Sessions panel have them.
-fn panel_at_work(cx: &mut TestAppContext, at_work: &[(&'static str, &'static str)], list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn panel_at_work(cx: &mut TestAppContext, at_work: &[(&'static str, &'static str)], list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let tabs = at_work.to_vec();
     let (guard, handle, view) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);

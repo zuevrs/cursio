@@ -45,7 +45,37 @@ enum FamilyDo {
     Open,
     OpenParent,
     End,
+    /// When this helper wakes the pane that started it (`Session::set_wake_mode`).
+    Wake(crate::wire::WakeMode),
 }
+
+/// The words of that: none for the usual.
+pub(super) fn wake_words(mode: crate::wire::WakeMode) -> Option<&'static str> {
+    match mode {
+        crate::wire::WakeMode::End => None,
+        crate::wire::WakeMode::Stuck => Some("Manager: if stuck"),
+        crate::wire::WakeMode::Off => Some("Manager: never"),
+    }
+}
+
+/// The words under the name of a helper's row: how its Manager is told of it when that is not at every end (`wake_words`, nothing for the usual), then
+/// what the row says of a pane that another began (`family::kid_line`). The wake words come first, so that a panel at its narrowest cuts the end of the
+/// line and not the one fact that was changed; they are said under the name and not at the row's end, where the state stands and a row of the least
+/// width has no room left.
+pub(super) fn second_words(mode: crate::wire::WakeMode, kid: Option<String>) -> Option<String> {
+    match (wake_words(mode), kid) {
+        (Some(wake), Some(kid)) => Some(format!("{wake} \u{b7} {kid}")),
+        (Some(wake), None) => Some(wake.to_string()),
+        (None, kid) => kid,
+    }
+}
+
+/// The three lines of a helper's menu that say when its Manager is told of it, and the key each is known by to a script.
+pub(super) const WAKE_LINES: [(&str, &str, crate::wire::WakeMode); 3] = [
+    ("Tell the Manager: every end", "wake-end", crate::wire::WakeMode::End),
+    ("Tell the Manager: only when stuck", "wake-stuck", crate::wire::WakeMode::Stuck),
+    ("Tell the Manager: never", "wake-off", crate::wire::WakeMode::Off),
+];
 
 /// What a row of a pane that another began says under its name: what it asks when it asks (the question itself: that it needs the person
 /// is said at the end of the row), else what it does. What it is called already is not said twice.
@@ -363,13 +393,20 @@ impl Workspace {
             },
             Role::Head { .. } if self.feed_holds_the_fold(&line.agent, cx) => (None, 0.0),
             Role::Head { kids, folded } => (Some(self.started_line(ix, &line.agent, kids, *folded, cx)), FOLD_ROOM),
-            Role::Kid { via, .. } => (
-                family::kid_line(via.as_deref(), detail_of(title, &line.agent).as_deref()).map(|words| {
-                    let ink = if line.agent.look == rail::Look::Waiting { theme.warn } else { theme.text_faint };
-                    div().w_full().min_w_0().truncate().text_size(px(10.5)).line_height(px(13.0)).text_color(ink).child(SharedString::from(words)).into_any_element()
-                }),
-                0.0,
-            ),
+            Role::Kid { via, .. } => {
+                // How this helper's Manager is told of it, said only when it is not at every end (the calm rule); a pane of another computer is not known to this window's list of modes.
+                let wake = if line.agent.key.0 == self.machine { self.session.wake_mode_of(line.agent.key.1) } else { crate::wire::WakeMode::End };
+                let said = wake_words(wake).is_some();
+                let words = second_words(wake, family::kid_line(via.as_deref(), detail_of(title, &line.agent).as_deref()));
+                (
+                    words.map(|words| {
+                        let ink = if line.agent.look == rail::Look::Waiting { theme.warn } else { theme.text_faint };
+                        let text = div().w_full().min_w_0().truncate().text_size(px(10.5)).line_height(px(13.0)).text_color(ink).child(SharedString::from(words));
+                        if said { probe::named(text, move || format!("session-wake-chip-{ix}")).into_any_element() } else { text.into_any_element() }
+                    }),
+                    0.0,
+                )
+            }
         };
         // A start that the caps refused for this pane stands under it, also when it has nothing else to say there; with something it
         // is a line more, and the row is made that much taller.
@@ -580,18 +617,26 @@ impl Workspace {
         if begun_by.is_some() {
             lines.push(("Open parent".to_string(), "parent", FamilyDo::OpenParent));
         }
+        // How its Manager is told of it: only for a helper, and only where the server can keep the word.
+        let wake_now = self.session.wake_mode_of(pane);
+        let says_wake = begun_by.is_some() && self.session.serves(crate::wire::READS_WAKE_MODE);
+        if says_wake {
+            lines.extend(WAKE_LINES.iter().map(|(label, key, mode)| (label.to_string(), *key, FamilyDo::Wake(*mode))));
+        }
         lines.push((family::end_words(started), "end", FamilyDo::End));
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(216.0));
+            // The line `Tell the Manager: only when stuck` and its `now` need more room than the others.
+            menu = menu.min_w(px(if says_wake { 264.0 } else { 216.0 }));
             for (label, key, what) in lines {
                 let this = this.clone();
-                // What ends something sits apart from what only goes to a pane.
-                if what == FamilyDo::End {
+                // What ends something sits apart from what only goes to a pane, and so does the word of how its Manager is told.
+                if what == FamilyDo::End || what == FamilyDo::Wake(crate::wire::WakeMode::End) {
                     menu = menu.separator();
                 }
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook { destructive: what == FamilyDo::End, ..controls::MenuLook::default() };
+                        let note = (what == FamilyDo::Wake(wake_now)).then(|| SharedString::from("now"));
+                        let look = controls::MenuLook { destructive: what == FamilyDo::End, note, ..controls::MenuLook::default() };
                         probe::named(controls::menu_line(label.clone(), look, true, theme), move || format!("family-menu-{key}"))
                     })
                     .on_click(move |_, window, cx| {
@@ -629,6 +674,9 @@ impl Workspace {
                 if let Some(parent) = self.session.parent_pane(pane) {
                     self.reveal(parent, window, cx);
                 }
+            }
+            FamilyDo::Wake(mode) => {
+                self.session.set_wake_mode(pane, mode);
             }
             // The server ends the pane and every pane that descends from it, the children first; each one is taken out of its tab here.
             FamilyDo::End => {

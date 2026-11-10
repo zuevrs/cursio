@@ -2487,3 +2487,7 @@ mod list_earlier_archived_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_no_title_tests.rs"]
 mod session_no_title_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "wake_chip_tests.rs"]
+mod wake_chip_tests;

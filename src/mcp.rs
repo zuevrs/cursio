@@ -1070,6 +1070,7 @@ pub fn pane_tools() -> Vec<Tool> {
                 yes("wait", "With a prompt: wait until the agent is done with it, or needs the user. For several helpers leave it out and make one `pane_wait` for all."),
                 number("timeout", "Seconds to wait at most, with wait (30 when left out)."),
                 yes("same_folder", "Keep a helper that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree; one that only reads shares the Folder)."),
+                text("notify", "When this helper wakes you: `end` (every end; the default), `stuck` (only when it asks or fails) or `off` (never). The person still sees every end."),
                 machine(),
                 text("model", "The model to run on: selected via session/set_config_option after session/new for a Thread helper (refused with the agent's offered list if not offered), or passed via the agent's CLI flag for a Terminal helper where its vendor card has one. Ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do."),
             ],
@@ -1096,6 +1097,7 @@ pub fn pane_tools() -> Vec<Tool> {
                     .option("--model", model)
                     .option("--profile", profile)
                     .option("--prompt", prompt)
+                    .option("--notify", params.some("notify"))
                     .option("--timeout", wait.then(|| waits.to_string()))
                     .flag("--", command.is_some())
                     .word_if(command)
@@ -3639,6 +3641,7 @@ mod tests {
     mod run_tool;
     mod machines;
     mod profile_start;
+    mod notify_start;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()

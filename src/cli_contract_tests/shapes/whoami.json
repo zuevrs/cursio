@@ -18,6 +18,7 @@
     "number"
   ],
   "name": "null|string",
+  "notify": "null",
   "pane": "null|number",
   "parent": "null|number",
   "program": "null|string",
