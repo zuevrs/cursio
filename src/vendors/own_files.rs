@@ -9,7 +9,7 @@
 //! inside a place under the home folder, or where the environment moved it (`CLAUDE_CONFIG_DIR`), is the agent's.
 //!
 //! What is decided from the words of the path alone, with no look at the disk: `~`, `.` and `..`, a trailing slash, a relative path (it is
-//! under the Thread's folder, and a folder that is the home itself makes `.claude/plans/x.md` the agent's), and on macOS a difference in case.
+//! under the Thread's folder, and a folder that is the home itself makes `.claude/plans/x.md` the agent's), and on macOS and Windows a difference in case.
 //! What needs the disk and is looked at only when the words say no: a link on the way that leads into a place, and a place that is itself a link.
 
 use std::cell::RefCell;
@@ -232,15 +232,15 @@ fn clean(path: &Path) -> PathBuf {
     clean
 }
 
-/// Whether `path` is `place` or is in it, whole folders at a time (`~/.claude-notes` is not in `~/.claude`). macOS tells `.Claude` from `.claude`
-/// by nothing, and so do we there.
+/// Whether `path` is `place` or is in it, whole folders at a time (`~/.claude-notes` is not in `~/.claude`). A Mac and a Windows PC tell `.Claude`
+/// from `.claude` by nothing, and so do we there.
 fn inside(path: &Path, place: &Path) -> bool {
     let mut path = path.components();
     place.components().all(|part| path.next().is_some_and(|mine| same_part(mine.as_os_str(), part.as_os_str())))
 }
 
 fn same_part(a: &OsStr, b: &OsStr) -> bool {
-    a == b || (cfg!(target_os = "macos") && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase())
+    a == b || (cfg!(any(target_os = "macos", windows)) && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase())
 }
 
 /// Where `path` leads when the links on its way are followed: the longest part of it that is on the disk is made canonical, and what is not
