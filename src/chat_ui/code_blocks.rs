@@ -811,6 +811,13 @@ fn words_blocks(text: &str) -> Vec<Block> {
                 code.push(next);
             }
             out.push(Block::Code { lang, code: code.join("\n") });
+        } else if let Some((formula, more)) = math::display(line, &lines) {
+            // Display math, `$$` on a line of its own, is the card that a fence of `math` makes.
+            flush(&mut prose, &mut out);
+            for _ in 0..more {
+                lines.next();
+            }
+            out.push(Block::Code { lang: "math".to_string(), code: formula });
         } else if let Some((level, words)) = heading_of(line) {
             flush(&mut prose, &mut out);
             out.push(Block::Heading(level, marks_capped(&words, 0).into_owned()));
@@ -1261,7 +1268,7 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
     };
     if words.len() <= MOST_PIECE {
         // The plain `owner/repo#12` that GitHub has answered for are written as the link a chip is made from (`plain_refs`), last, on the words as the library reads them.
-        return build(id.into(), plain_refs::shared(soft_breaks::shared(angles::shared(words)))).into_any_element();
+        return build(id.into(), plain_refs::shared(soft_breaks::shared(angles::shared(math::shared(words))))).into_any_element();
     }
     in_pieces(id, words.as_ref(), |id, words| build(id, SharedString::from(words)))
 }
@@ -1271,8 +1278,10 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
 /// views are told apart by the id of the whole and the place of the piece; a selection of words goes on within a piece and stops
 /// at its end (the views know nothing of each other), which only a text of more than 16 KiB in one block can meet.
 pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
+    // A formula in a line is set as code before anything else reads the words (`math`).
+    let words = math::inline(words);
     // The words in angle brackets that are no tags are marked before the text is cut, so that the marking sees the whole of it (`angles`).
-    let words = angles::kept(words);
+    let words = angles::kept(&words);
     // A single line break of the words is kept as a line break, and not as the space that Markdown reads it as (`soft_breaks`); the pieces are cut at line ends, after it.
     let words = soft_breaks::keep_soft_breaks(&words);
     // The plain `owner/repo#12` that GitHub has answered for are links for the chips (`plain_refs`), before the words are cut at the ends of lines.
