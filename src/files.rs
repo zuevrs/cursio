@@ -722,6 +722,13 @@ mod tests {
         dir
     }
 
+    /// What the shell of a pane is told for `name` (`os_shell::typed_form`). A Unix types to the POSIX shell, so the literal given there is the one it has always
+    /// had; Windows types to the shell that the computer which runs the test starts in a pane (PowerShell, `cmd`, or the one that `SHELL` names), and each quotes a
+    /// name its own way (`cmd` puts a name with a `/` in `"`), so what is pinned there is that the name is told as that shell tells it.
+    fn told(posix: &str, name: &str) -> String {
+        if cfg!(unix) { posix.to_string() } else { crate::view::shell_quote(name).expect("a name with no control character has a spelling") }
+    }
+
     fn names(rows: &[Row]) -> Vec<String> {
         rows.iter()
             .map(|row| match row {
@@ -991,13 +998,13 @@ mod tests {
     fn a_file_is_named_for_an_agent_with_an_at_and_for_a_shell_quoted() {
         let base = Path::new("/work/app");
         assert_eq!(mention(Path::new("/work/app/src/main.rs"), base, true), "@src/main.rs");
-        assert_eq!(mention(Path::new("/work/app/src/main.rs"), base, false), "src/main.rs");
+        assert_eq!(mention(Path::new("/work/app/src/main.rs"), base, false), told("src/main.rs", "src/main.rs"));
         assert_eq!(mention(Path::new("/work/app/my notes.md"), base, true), "@\"my notes.md\"");
-        assert_eq!(mention(Path::new("/work/app/my notes.md"), base, false), "'my notes.md'");
+        assert_eq!(mention(Path::new("/work/app/my notes.md"), base, false), told("'my notes.md'", "my notes.md"));
         // From a folder inside the project, the way up and down again.
         let inside = Path::new("/work/app/src/ui");
         assert_eq!(mention(Path::new("/work/app/README.md"), inside, true), "@../../README.md");
-        assert_eq!(mention(Path::new("/work/app/src/main.rs"), inside, false), "../main.rs");
+        assert_eq!(mention(Path::new("/work/app/src/main.rs"), inside, false), told("../main.rs", "../main.rs"));
         assert_eq!(mention(Path::new("/work/app/src/ui/view.rs"), inside, true), "@view.rs");
         // Not near the folder: the whole path, and it is the whole path where only the disk is shared.
         assert_eq!(mention(Path::new("/etc/hosts"), base, true), "@/etc/hosts");
@@ -1009,7 +1016,8 @@ mod tests {
         let base = Path::new("/work/app");
         let picked = [PathBuf::from("/work/app/src/main.rs"), PathBuf::from("/work/app/my notes.md"), PathBuf::from("/work/app/Cargo.toml")];
         assert_eq!(mentions(&picked, base, true), "@src/main.rs @\"my notes.md\" @Cargo.toml");
-        assert_eq!(mentions(&picked, base, false), "src/main.rs 'my notes.md' Cargo.toml");
+        let (main, notes, cargo) = (told("src/main.rs", "src/main.rs"), told("'my notes.md'", "my notes.md"), told("Cargo.toml", "Cargo.toml"));
+        assert_eq!(mentions(&picked, base, false), format!("{main} {notes} {cargo}"));
         // One file is its own name, and none is nothing: the line that takes them adds the space after.
         assert_eq!(mentions(&picked[..1], base, true), "@src/main.rs");
         assert_eq!(mentions(&[], base, true), "");
