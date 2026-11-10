@@ -49,6 +49,66 @@ pub(crate) fn forget(agent: &str) {
     held(&LEFT_OUT).remove(agent);
 }
 
+/// What the store held for the agents of the product at one moment, given back when this is dropped.
+///
+/// The lists are the process's, and about seventy window tests of the Thread tell the store one: opening the model chip or its menu is all it takes (`ChatView::model_list_seen`), and the
+/// list is a stand-in's (`model-a, model-b`, `opus, sonnet, haiku`, `a, b, c`). So the window test that ran next, whatever its file, found the list of Claude's models that the last of them left
+/// and, with a small-job model set, a Settings row that said "not used now" about a model that list lacks. No one test is the one that leaves it, so none is made to fail: the window lock
+/// (`probe::lock_window`) holds one of these for each window test and gives the store back as the test found it, also when the test fails. Only the keys of the agents' own cards are put back; the
+/// tests of this file keep their own (`small-jobs-test-*`) while a window test runs.
+#[cfg(test)]
+pub(crate) struct Kept {
+    listed: Vec<(&'static str, Option<Vec<(String, String)>>)>,
+    left_out: Vec<(&'static str, Option<String>)>,
+}
+
+#[cfg(test)]
+impl Kept {
+    /// What the store holds now for each agent of the product.
+    pub(crate) fn take() -> Kept {
+        let keys: Vec<&'static str> = crate::vendors::all().iter().map(|vendor| vendor.spec().key).collect();
+        let listed = {
+            let lists = held(&LISTED);
+            keys.iter().map(|&key| (key, lists.get(key).cloned())).collect()
+        };
+        let left_out = {
+            let tries = held(&LEFT_OUT);
+            keys.iter().map(|&key| (key, tries.get(key).cloned())).collect()
+        };
+        Kept { listed, left_out }
+    }
+}
+
+#[cfg(test)]
+impl Drop for Kept {
+    fn drop(&mut self) {
+        // One store at a time: no code of this file holds both, so no order of the two locks is owed.
+        let mut lists = held(&LISTED);
+        for (key, was) in self.listed.drain(..) {
+            match was {
+                Some(models) => {
+                    lists.insert(key, models);
+                }
+                None => {
+                    lists.remove(key);
+                }
+            }
+        }
+        drop(lists);
+        let mut tries = held(&LEFT_OUT);
+        for (key, was) in self.left_out.drain(..) {
+            match was {
+                Some(asked) => {
+                    tries.insert(key, asked);
+                }
+                None => {
+                    tries.remove(key);
+                }
+            }
+        }
+    }
+}
+
 /// Whether the agent lists `value` among its models now, where a Thread of it said what it lists; None where none did.
 pub(crate) fn is_listed(agent: &str, value: &str) -> Option<bool> {
     held(&LISTED).get(agent).map(|models| models.iter().any(|(own, _)| own == value))

@@ -504,6 +504,9 @@ pub struct WindowGuard {
     /// home of its own before it took the lock keeps that one (`None` here). A test that wants the home folder the WINDOW has reads `procinfo::home()` once the window is open and never before
     /// it: the value read before the lock is the Mac's, and a window that compares a path with its home does not agree with it (`start_in_folder_tests`, `open_from_outside_tests`).
     _home: Option<crate::testkit::home::ThrowawayHome>,
+    /// What the store of model lists (`small_jobs`) held for the agents when the lock was taken: it is the process's, a Thread that opens its model menu writes it, and the window test after this
+    /// one would find the list that this one left (`small_jobs::Kept`). It sits before the mutex, so it is given back while the lock is still held, also when the test fails.
+    _models: crate::small_jobs::Kept,
     _mutex: std::sync::MutexGuard<'static, ()>,
     _file: Option<std::fs::File>,
     /// When the lock was taken: how long it was kept is what a window test costs the gate (see `Drop`).
@@ -577,7 +580,7 @@ pub fn lock_window() -> WindowGuard {
     forget();
     crate::machines::forget_kept_hosts();
     let home = (!crate::procinfo::home_is_pinned_in_test()).then(|| crate::testkit::home::ThrowawayHome::new("window-home"));
-    WindowGuard { _home: home, _mutex: mutex, _file: file, taken: std::time::Instant::now(), found: ProcessFlags::read() }
+    WindowGuard { _home: home, _models: crate::small_jobs::Kept::take(), _mutex: mutex, _file: file, taken: std::time::Instant::now(), found: ProcessFlags::read() }
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -686,6 +689,9 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod leak_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod model_store_tests;
 
 #[cfg(test)]
 mod flag_rules;
