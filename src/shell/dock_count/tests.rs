@@ -175,7 +175,7 @@ fn an_ask_is_counted_once_with_the_new_setting_as_with_the_old(cx: &mut TestAppC
 // The Dock icon of a Mac says how many agents ask for the person while the window is away; on Windows the taskbar button does, with a small picture
 // laid over its icon (`os_taskbar`). The number is the Dock's own (`notify::dock_label`, from the same queue and the same setting), so what these read
 // beside the picture is the line that the report keeps for the Dock. The shell touches the button through the one field `Shell::taskbar`, where these put
-// a recorder, so no button of the laptop is touched.
+// a recorder, so no button of the computer that runs the test is touched.
 
 #[cfg(windows)]
 mod taskbar {

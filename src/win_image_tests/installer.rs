@@ -262,7 +262,7 @@ fn the_start_entry_carries_the_id_that_the_program_gives_its_own_process() {
     let identity = read("src/os_identity.rs");
     let id = identity
         .lines()
-        .find_map(|line| line.strip_prefix("const APP_USER_MODEL_ID: &str = \"")?.strip_suffix("\";"))
+        .find_map(|line| line.trim_start_matches("pub(crate) ").strip_prefix("const APP_USER_MODEL_ID: &str = \"")?.strip_suffix("\";"))
         .expect("src/os_identity.rs names the id of the process in a constant");
     let entries: Vec<String> = section(&text, "Icons").into_iter().filter(|line| line.contains("{autoprograms}\\Cursio")).collect();
     assert_eq!(entries.len(), 1, "one entry of the Start menu: {entries:?}");

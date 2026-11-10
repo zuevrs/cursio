@@ -4,7 +4,6 @@
 
 use super::{read, unix};
 
-use super::pe::pictures_in_ico;
 // What only the tests of Windows use is imported for Windows alone: any other system reads the tree's own files and has no program of this kind to read.
 #[cfg(windows)]
 use super::pe::{Pe, RT_GROUP_ICON, RT_ICON, RT_VERSION, pictures_of, version_of};
@@ -14,6 +13,22 @@ use super::pe::{Pe, RT_GROUP_ICON, RT_ICON, RT_VERSION, pictures_of, version_of}
 const SIDES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 
 const ICON: &str = "release/windows/cursio.ico";
+
+/// The pictures of an .ico file by their side: the bytes of each, as the file keeps them (a header of six bytes, then 16 for each, with where it is).
+/// It reads a file of the tree, so every system uses it (the reader of a program's resources, `pe`, is for Windows alone).
+fn pictures_in_ico(file: &[u8]) -> Vec<(u32, Vec<u8>)> {
+    assert_eq!(&file[..4], &[0, 0, 1, 0], "an .ico file begins with nought and one");
+    let count = u16::from_le_bytes([file[4], file[5]]) as usize;
+    (0..count)
+        .map(|ix| {
+            let at = 6 + 16 * ix;
+            let side = if file[at] == 0 { 256 } else { u32::from(file[at]) };
+            let length = u32::from_le_bytes([file[at + 8], file[at + 9], file[at + 10], file[at + 11]]) as usize;
+            let start = u32::from_le_bytes([file[at + 12], file[at + 13], file[at + 14], file[at + 15]]) as usize;
+            (side, file[start..start + length].to_vec())
+        })
+        .collect()
+}
 
 fn bytes_of(relative: &str) -> Vec<u8> {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
