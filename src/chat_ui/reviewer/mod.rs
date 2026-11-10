@@ -9,10 +9,12 @@
 //! the turn (`card`), which is no message of the person and never enters the agent's own session.
 //!
 //! Here: `offer` (what is listed, and whether a turn has anything to review: data), `menu` (the list), `slot` (what a Thread holds of its reviews and the
-//! doors into them).
+//! doors into them), `brief` (the one text that goes to the reviewer, made by one pure function) and `gather` (what the window reads of a turn for it).
 
 use super::*;
 
+mod brief;
+mod gather;
 mod menu;
 mod offer;
 mod slot;
@@ -23,3 +25,7 @@ pub(in crate::chat_ui) use slot::Slot;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod brief_tests;
+#[cfg(test)]
+mod gather_tests;
