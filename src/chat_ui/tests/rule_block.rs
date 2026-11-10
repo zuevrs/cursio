@@ -15,6 +15,7 @@ fn kinds(text: &str) -> Vec<&'static str> {
             Block::List(_) => "list",
             Block::Call(_) => "call",
             Block::Rule => "rule",
+            Block::Fold { .. } => "fold",
         })
         .collect()
 }

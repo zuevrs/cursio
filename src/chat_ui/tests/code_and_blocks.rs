@@ -193,6 +193,7 @@ use super::*;
                         most = most.max(lines.next().map_or(0, |line| 1 + marks_in(line))).max(lines.map(marks_in).max().unwrap_or(0));
                     }
                 }
+                Block::Fold { body, .. } => most = most.max(most_marks_in(body)),
                 Block::Code { .. } | Block::Call(_) | Block::Rule => {}
             }
         }

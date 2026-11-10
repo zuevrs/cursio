@@ -128,6 +128,8 @@ pub(super) enum Block {
     Call(String),
     /// A thematic break (`---`, `***`, `___` on a line of its own): one hairline across the answer.
     Rule,
+    /// A fold (`<details>`, see `folds`): its summary, whether its tag said `open`, and what stands inside it, as the blocks of an answer.
+    Fold { summary: String, open: bool, body: Vec<Block> },
 }
 
 /// One item of a list: how far in it stands (0 for the first level), what stands before it (a dot, or `3.` as it was written) and
@@ -155,6 +157,8 @@ pub(super) enum SharedBlock {
     List(Arc<[SharedBullet]>),
     Call(SharedString),
     Rule,
+    /// A fold (`folds`): the words of its head, whether its tag said `open`, and the blocks inside it.
+    Fold { summary: SharedString, open: bool, body: Arc<[SharedBlock]> },
 }
 
 impl SharedBlock {
@@ -166,6 +170,7 @@ impl SharedBlock {
             Block::Quote(words) => Self::Quote(SharedString::from(words)),
             Block::Call(words) => Self::Call(SharedString::from(words)),
             Block::Rule => Self::Rule,
+            Block::Fold { summary, open, body } => Self::Fold { summary: SharedString::from(summary), open, body: body.into_iter().map(Self::from_block).collect::<Vec<_>>().into() },
             Block::List(bullets) => Self::List(
                 bullets
                     .into_iter()
@@ -188,6 +193,9 @@ impl SharedBlock {
             (Self::Quote(a), Block::Quote(b)) => a.as_ref() == b.as_str(),
             (Self::Call(a), Block::Call(b)) => a.as_ref() == b.as_str(),
             (Self::Rule, Block::Rule) => true,
+            (Self::Fold { summary: sa, open: oa, body: ba }, Block::Fold { summary: sb, open: ob, body: bb }) => {
+                sa.as_ref() == sb.as_str() && oa == ob && ba.len() == bb.len() && ba.iter().zip(bb).all(|(a, b)| a.matches_block(b))
+            }
             (Self::List(a), Block::List(b)) => {
                 a.len() == b.len()
                     && a.iter().zip(b).all(|(sa, sb)| {
@@ -211,6 +219,9 @@ impl SharedBlock {
             Self::Code { code, .. } => crate::fold::lower(code).contains(needle_lower),
             Self::Call(words) => crate::fold::lower(words.as_ref()).contains(needle_lower),
             Self::Rule => false,
+            Self::Fold { summary, body, .. } => {
+                crate::fold::lower(&chat_msgs::plain_of(summary.as_ref())).contains(needle_lower) || body.iter().any(|block| block.contains_query(needle_lower))
+            }
             Self::List(items) => items
                 .iter()
                 .any(|b| crate::fold::lower(&chat_msgs::plain_of(b.text.as_ref())).contains(needle_lower)),
@@ -786,8 +797,28 @@ fn is_rule(line: &str) -> bool {
     count >= 3
 }
 
-/// What the words of an answer are cut into: the parts of `blocks` that are not a printed call.
+/// What the words of an answer are cut into: the parts of `blocks` that are not a printed call. A `<details>` that is closed is a fold (`folds`): it is cut out
+/// first, and what stands in it is cut again as the words of an answer are, to as many folds in folds as `folds::MOST_DEPTH`.
 fn words_blocks(text: &str) -> Vec<Block> {
+    words_blocks_in(text, 0)
+}
+
+fn words_blocks_in(text: &str, depth: usize) -> Vec<Block> {
+    if depth >= folds::MOST_DEPTH || !folds::may_hold(text) {
+        return plain_words_blocks(text);
+    }
+    let mut out = Vec::new();
+    for part in folds::parts(text) {
+        match part {
+            folds::Part::Words(range) => out.extend(plain_words_blocks(&text[range])),
+            folds::Part::Fold { summary, open, body } => out.push(Block::Fold { summary, open, body: words_blocks_in(&text[body], depth + 1) }),
+        }
+    }
+    out
+}
+
+/// The words of an answer with no fold in them, cut into blocks.
+fn plain_words_blocks(text: &str) -> Vec<Block> {
     fn flush(prose: &mut Vec<std::borrow::Cow<str>>, out: &mut Vec<Block>) {
         let joined = prose.join("\n");
         if !joined.trim().is_empty() {
@@ -1063,6 +1094,7 @@ pub(super) fn shared_block_view(
             .into_any_element(),
         SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view, motion, narrow),
         SharedBlock::Call(words) => call_view(words, id, theme, mono, view, cx),
+        SharedBlock::Fold { summary, open, body } => fold_view(summary, *open, body, ix, at, theme, mono, view, cx, motion),
         // One hairline across the answer, in the ink that a quotation's bar has but fainter: the library's own rule is drawn in a colour that is clear on
         // purpose (`Theme::component_theme`: every stroke of the library would come back with it), so the rule is drawn here.
         SharedBlock::Rule => named(div().w_full().h(px(1.0)).bg(mix(pane(theme), theme.text, 0.2)), move || format!("chat-rule-{id}")).into_any_element(),
@@ -1672,6 +1704,87 @@ fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &W
             this.child(named(body, move || format!("chat-call-body-{id}")))
         });
     named(card, move || format!("chat-call-{id}")).into_any_element()
+}
+
+/// The place that the block `k` of a fold at the place `at` has in the ids of an answer's parts (`part_id`): above every place that the blocks of an answer reach, and told from
+/// the other blocks of the fold and of the other folds by a mix of the two numbers.
+fn inner_at(at: usize, k: usize) -> usize {
+    const INNER: usize = 1 << 23;
+    INNER | (at.wrapping_mul(0x9E37).wrapping_add(k + 1) & (INNER - 1))
+}
+
+/// A `<details>` of an answer (`folds`): a quiet card with the chevron of the rows of a tool and the summary at its head, shut unless the tag said `open`, and under the head,
+/// when it is open, what stands in the fold as the blocks of an answer. A press on the head opens and shuts it, and so do Enter and Space where it holds the keyboard. The find
+/// opens it for as long as a word that only its body says is the match, as it opens a row of a tool, and it goes back when the find has gone on. A script knows the card
+/// by `chat-details-N`, its head by `chat-details-head-N` and its body, while it is open, by `chat-details-body-N` (`chat-fold-N` is the line of a run of work).
+#[allow(clippy::too_many_arguments)]
+fn fold_view(
+    summary: &SharedString,
+    usual: bool,
+    body: &Arc<[SharedBlock]>,
+    ix: usize,
+    at: usize,
+    theme: Theme,
+    mono: &SharedString,
+    view: &WeakEntity<ChatView>,
+    cx: &App,
+    motion: Option<&TextViewMotion>,
+) -> AnyElement {
+    let id = part_id(ix, at);
+    let key = format!("details-{id}");
+    let found = view
+        .read_with(cx, |this, _| {
+            let needle = crate::fold::lower(this.find.query().trim());
+            this.find.is_open() && this.find.item() == Some(ix) && !needle.is_empty() && body.iter().any(|block| block.contains_query(&needle))
+        })
+        .unwrap_or(false);
+    let open = found || view.read_with(cx, |this, _| this.is_open(&key, usual)).unwrap_or(usual);
+    let (toggle, press) = (view.clone(), key.clone());
+    let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("details-open-{id}"), cx)).unwrap_or_else(|_| cx.focus_handle());
+    let head = div()
+        .id(("details-head", id))
+        .w_full()
+        .h(px(28.0))
+        .px(px(S3))
+        .flex()
+        .items_center()
+        .gap(px(S2))
+        .text_size(px(META))
+        .text_color(theme.text)
+        .cursor_pointer()
+        .on_click(move |_: &ClickEvent, _, cx| {
+            let key = press.clone();
+            toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+        })
+        .child(rich::chevron(open, None, ("details-chevron", id), theme))
+        .child(div().flex_1().min_w_0().truncate().child(summary.clone()));
+    // The head is a stop of the Tab key like the rows of a tool: Enter and Space open it.
+    let head = crate::controls::key_stop(head, &stop, format!("details-open-{id}"), &theme);
+    let inside = (open && !body.is_empty()).then(|| {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(BLOCK_GAP))
+            .p(px(S3))
+            .border_t_1()
+            .border_color(theme.card_border)
+            .children(body.iter().enumerate().map(|(k, block)| shared_block_view(block, ix, inner_at(at, k), false, theme, mono, view, cx, motion)))
+    });
+    if inside.is_none() {
+        forget_named(&format!("chat-details-body-{id}"));
+    }
+    let card = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(CARD))
+        .border_1()
+        .border_color(theme.card_border)
+        .overflow_hidden()
+        .child(named(head, move || format!("chat-details-head-{id}")))
+        .when_some(inside, |this, inside| this.child(named(inside, move || format!("chat-details-body-{id}"))));
+    named(card, move || format!("chat-details-{id}")).into_any_element()
 }
 
 
