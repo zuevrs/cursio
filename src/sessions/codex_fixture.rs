@@ -236,6 +236,88 @@ pub fn lines(sess: &Sess) -> Vec<String> {
     ]
 }
 
+/// A thread that Codex went on in a second rollout after it was rewound, shaped as the one pair that was seen was (its keys and its numbers; the
+/// words are made up). The first file has the lines the thread kept and, after them, the lines the rewind took away; the second says in `history_base`
+/// where the first stops (`end_byte_offset` is the end of one of its lines, and the first file is the longer) and has what was said after.
+pub struct Rewound {
+    pub id: &'static str,
+    pub first: PathBuf,
+    pub second: PathBuf,
+    /// How many bytes of the first file are the thread's, and how many lines of it.
+    pub kept: u64,
+    pub kept_lines: usize,
+}
+
+/// What a rewound thread's second file is named after: `rollout-<time>-<thread>_<this>.jsonl`.
+pub const SECOND_ROLLOUT: &str = "0192e3a1-7c4b-7000-8000-00000000cafe";
+
+/// A rewound thread under `home/sessions/`: its first file was last written five days before `now`, its second three. In the first, the thread asked to
+/// plant and to water the sunflowers (kept), then to dig them up (taken away); in the second, to plant the tulips. Each file says what it had used so far,
+/// the first one a total that comes after the part that was taken away.
+pub fn put_rewound(home: &Path, now: SystemTime) -> Rewound {
+    let (id, shape) = ("rw1", Shape::New);
+    let input = |text: &str| vec![words(shape, "input_text", text)];
+    let output = |text: &str| vec![words(shape, "output_text", text)];
+    let total = |ordinal: usize, fresh: u64, out: u64| {
+        let usage = json!({"cached_input_tokens": 0, "input_tokens": fresh, "output_tokens": out, "total_tokens": fresh + out});
+        record(shape, ordinal, "event_msg", json!({"info": {"total_token_usage": usage}, "type": "token_count"}))
+    };
+    let meta = |ordinal: usize, base: Option<(usize, u64)>| {
+        let mut meta = serde_json::Map::new();
+        meta.insert("id".into(), json!(id));
+        meta.insert("session_id".into(), json!(id));
+        if let Some((lines, bytes)) = base {
+            meta.insert("history_base".into(), json!({"end_byte_offset": bytes, "end_ordinal_exclusive": lines, "thread_id": id}));
+        }
+        for (key, value) in [
+            ("history_mode", json!("paginated")),
+            ("thread_source", json!("user")),
+            ("originator", json!("Codex Desktop")),
+            ("cli_version", json!("0.154.0")),
+            ("cwd", json!(at::APP)),
+            ("model_provider", json!("acme")),
+            ("timestamp", json!("2026-09-14T10:00:00.000Z")),
+        ] {
+            meta.insert(key.into(), value);
+        }
+        record(shape, ordinal, "session_meta", Value::Object(meta))
+    };
+    let environment = format!("<environment_context>\n  <cwd>{}</cwd>\n</environment_context>", at::APP);
+    let mut first = vec![
+        meta(0, None),
+        record(shape, 1, "event_msg", json!({"turn_id": "t1", "type": "task_started"})),
+        said(shape, 2, "user", input(&environment)),
+        said(shape, 3, "user", input("plant the sunflowers")),
+        said(shape, 4, "assistant", output("The sunflowers are planted.")),
+        total(5, 1_000, 100),
+        said(shape, 6, "user", input("water the sunflowers")),
+        said(shape, 7, "assistant", output("The sunflowers are watered.")),
+    ];
+    let kept_lines = first.len();
+    let kept = first.iter().map(|line| line.len() as u64 + 1).sum();
+    first.extend([
+        said(shape, 8, "user", input("dig up the sunflowers")),
+        said(shape, 9, "assistant", output("The sunflowers are dug up.")),
+        total(10, 1_500, 200),
+    ]);
+    let second = [
+        meta(kept_lines, Some((kept_lines, kept))),
+        record(shape, kept_lines + 1, "event_msg", json!({"settings": filler(300), "type": "thread_settings_applied"})),
+        record(shape, kept_lines + 2, "event_msg", json!({"started_at": 1_789_380_000, "turn_id": "t2", "type": "task_started"})),
+        said(shape, kept_lines + 3, "user", input("plant the tulips")),
+        said(shape, kept_lines + 4, "assistant", output("The tulips are in.")),
+        total(kept_lines + 5, 400, 50),
+    ];
+    let sessions = home.join("sessions/2026/09");
+    let (first_file, second_file) = (
+        sessions.join(format!("10/rollout-2026-09-10T10-00-00-{id}.jsonl")),
+        sessions.join(format!("12/rollout-2026-09-12T10-00-00-{id}_{SECOND_ROLLOUT}.jsonl")),
+    );
+    put(&first_file, &first, Duration::from_secs(5 * 86_400), now);
+    put(&second_file, &second, Duration::from_secs(3 * 86_400), now);
+    Rewound { id, first: first_file, second: second_file, kept, kept_lines }
+}
+
 /// A file of `lines` that was last written `age` seconds before `now`.
 pub fn put(path: &Path, lines: &[String], age: Duration, now: SystemTime) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

@@ -88,39 +88,70 @@ pub(crate) fn sessions(home: &Path, ask: Ask, now: SystemTime) -> Vec<Past> {
     files.sort_by_key(|file| std::cmp::Reverse(file.0));
     files.truncate(ask.reach.files);
     let names = if ask.going || files.is_empty() { Names::default() } else { Names::of(home) };
-    let mut found = Vec::new();
+    // A thread that Codex went on in a second file after a rewind has the files of one session, each with its id in its header: they are
+    // put together here, so that the thread is one row and not two (`pieces` is how it is read).
+    let mut order: Vec<String> = Vec::new();
+    let mut threads: HashMap<String, Vec<Rollout>> = HashMap::new();
+    let mut going: Vec<String> = Vec::new();
     for (at, path, put_away) in files {
         let ago = now.duration_since(at).unwrap_or_default();
-        // Being written to: that session is going on.
+        // Being written to: that session is going on, and so is the thread whose file it is, in whatever file it began.
         if !ask.going && ago < LIVE {
+            going.extend(id_of(&path));
             continue;
         }
         if ask.within.is_some_and(|within| ago > within) {
             continue;
         }
-        let Some(head) = head_of(&path) else { continue };
-        let Some(id) = head.id else { continue };
+        let Some(Head { id: Some(id), cwd, asked, base }) = head_of(&path) else { continue };
+        if !threads.contains_key(&id) {
+            order.push(id.clone());
+        }
+        threads.entry(id).or_default().push(Rollout { at, path, put_away, cwd, asked, goes_on: base.is_some() });
+    }
+    let mut found = Vec::new();
+    for id in order {
+        if going.contains(&id) {
+            continue;
+        }
+        // The files of the thread, the newest first: the newest is the one that goes on.
+        let files = &threads[&id];
+        let newest = &files[0];
         let thread = names.threads.get(&id);
-        let archived = put_away || thread.is_some_and(|thread| thread.archived);
+        let archived = newest.put_away || thread.is_some_and(|thread| thread.archived);
         if archived && !ask.archived {
             continue;
         }
         // The folder the file says, else the one the database has for the thread.
-        let Some(cwd) = head.cwd.or_else(|| thread.and_then(|thread| thread.cwd.clone())) else { continue };
+        let Some(cwd) = files.iter().find_map(|file| file.cwd.clone()).or_else(|| thread.and_then(|thread| thread.cwd.clone())) else { continue };
         if ask.roots.is_some_and(|roots| !within(roots, &cwd)) {
             continue;
         }
-        // A name that Codex Desktop shows, then the title it keeps, then what was asked first. A session that has none of
-        // them is one that nothing was asked in: it is not listed.
+        // A name that Codex Desktop shows, then the title it keeps, then what was asked first, which is in the file that the thread began in.
+        // A session that has none of them is one that nothing was asked in: it is not listed.
         let given = names.index.get(&id).cloned().or_else(|| thread.and_then(|thread| thread.title.clone()));
-        let (title, named) = match (given, head.asked) {
+        // The oldest file listed may be one that the thread went on in, with its first file older than the window or past the most files: that
+        // one is read for it, and what was asked in the second would be a title of something that came later.
+        let began = files.last().filter(|oldest| oldest.goes_on).and_then(|oldest| began_in(&oldest.path)).and_then(|head| head.asked);
+        let (title, named) = match (given, began.or_else(|| files.iter().rev().find_map(|file| file.asked.clone()))) {
             (Some(name), _) => (name, true),
             (None, Some(asked)) => (asked, false),
             (None, None) => continue,
         };
-        found.push(Past { product: Product::Codex, id, title, cwd, at, file: Some(path), archived, named });
+        found.push(Past { product: Product::Codex, id, title, cwd, at: newest.at, file: Some(newest.path.clone()), archived, named });
     }
     found
+}
+
+/// A file of a thread, with what its head says.
+struct Rollout {
+    at: SystemTime,
+    path: PathBuf,
+    put_away: bool,
+    cwd: Option<PathBuf>,
+    asked: Option<String>,
+    /// Whether the file says it goes on from another file of the thread (`history_base`).
+    goes_on: bool,
 }
 
 /// Every session of Codex in `home`, in whatever folder it was in, the newest first, at most `most` of them (those that Codex put
@@ -150,9 +181,16 @@ fn named(dir: &Path, reach: Reach) -> Vec<(PathBuf, bool)> {
     collect_rollouts(dir, &mut rollouts, 0, &[".jsonl"]);
     rollouts
         .into_iter()
-        .filter(|path| path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| reach.names(stem, &['-'])))
+        .filter(|path| path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| is_of_thread(reach, stem)))
         .map(|path| (path, false))
         .collect()
+}
+
+/// Whether the rollout named `stem` is a file of the session `reach` asks for: the file the thread began in, which is named after the thread
+/// (`rollout-<time>-<thread>`), or one that Codex went on in after the thread was rewound, which has the rollout's own id after that
+/// (`rollout-<time>-<thread>_<rollout>`).
+pub(super) fn is_of_thread(reach: Reach, stem: &str) -> bool {
+    reach.names(stem, &['-']) || stem.rsplit_once('_').is_some_and(|(thread, rollout)| !rollout.is_empty() && reach.names(thread, &['-']))
 }
 
 /// Every `rollout-*` file under the folder of the days, a few folders deep. What is not a regular file or a folder (a pipe, a link:
@@ -181,12 +219,37 @@ fn collect_rollouts(dir: &Path, into: &mut Vec<PathBuf>, depth: usize, ends: &[&
 
 // ---- the head of a rollout ---------------------------------------------------
 
-/// What the first lines of a rollout say: the session's id, the folder it was in (when the file says), and what was asked first.
+/// What the first lines of a rollout say: the session's id, the folder it was in (when the file says), what was asked first, and, for a file
+/// that a rewound thread went on in, the thread's first file that it goes on from (`history_base`: the thread, and how many bytes of that file are the thread's).
 #[derive(Default)]
 struct Head {
     id: Option<String>,
     cwd: Option<PathBuf>,
     asked: Option<String>,
+    base: Option<(String, u64)>,
+}
+
+/// What a rollout's first line, `session_meta`, says. None for a line that is anything else: a file that begins with it is a session.
+fn header_of(line: &Line) -> Option<Head> {
+    let Line::Whole(bytes) = line else { return None };
+    let meta = serde_json::from_slice::<Value>(bytes).ok()?;
+    if meta.get("type").and_then(Value::as_str) != Some("session_meta") {
+        return None;
+    }
+    let payload = meta.get("payload");
+    let text = |key: &str| payload.and_then(|payload| payload.get(key)).and_then(Value::as_str);
+    // The base is of the same thread as the file (the id is the same in the header, in `history_base` and in the name of a file that went on).
+    let base = payload.and_then(|payload| payload.get("history_base")).and_then(|base| {
+        let thread = base.get("thread_id")?.as_str()?;
+        let offset = base.get("end_byte_offset")?.as_u64()?;
+        (text("id") == Some(thread)).then(|| (thread.to_string(), offset))
+    });
+    Some(Head {
+        id: text("id").filter(|id| !id.is_empty()).map(str::to_string),
+        cwd: text("cwd").map(PathBuf::from).filter(|cwd| cwd.is_absolute()),
+        asked: None,
+        base,
+    })
 }
 
 fn head_of(path: &Path) -> Option<Head> {
@@ -195,15 +258,8 @@ fn head_of(path: &Path) -> Option<Head> {
     read_lines(path, |index, line| {
         if index == 0 {
             // The session's own header, which is always the first: a file that begins with anything else is not a session.
-            let Line::Whole(bytes) = line else { return false };
-            let Ok(meta) = serde_json::from_slice::<Value>(bytes) else { return false };
-            if meta.get("type").and_then(Value::as_str) != Some("session_meta") {
-                return false;
-            }
-            let payload = meta.get("payload");
-            let text = |key: &str| payload.and_then(|payload| payload.get(key)).and_then(Value::as_str);
-            head.id = text("id").filter(|id| !id.is_empty()).map(str::to_string);
-            head.cwd = text("cwd").map(PathBuf::from).filter(|cwd| cwd.is_absolute());
+            let Some(first) = header_of(&line) else { return false };
+            (head.id, head.cwd, head.base) = (first.id, first.cwd, first.base);
             header = head.id.is_some();
             return header;
         }
@@ -218,6 +274,87 @@ fn head_of(path: &Path) -> Option<Head> {
         head.asked.is_none()
     })?;
     header.then_some(head)
+}
+
+/// The session a rollout is of, by the id in its first line: no more of the file is read.
+fn id_of(path: &Path) -> Option<String> {
+    let mut id = None;
+    read_lines(path, |_, line| {
+        id = header_of(&line).and_then(|header| header.id);
+        false
+    })?;
+    id
+}
+
+// ---- a thread that went on in a second file ----------------------------------
+
+/// The most files that one thread is put together from.
+const MOST_PIECES: usize = 8;
+
+/// A part of what a thread is read from: a file, and how many of its first bytes are the thread's (none: all of it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Piece {
+    pub path: PathBuf,
+    pub limit: Option<u64>,
+}
+
+/// What the thread whose newest file is `file` is read from, the oldest first. A thread that Codex went on in a second file after it was
+/// rewound (`rollout-<time>-<thread>_<rollout>.jsonl`) is its first file up to the end of the line that the second one's `history_base`
+/// names, and then the second: the rest of the first file is what the rewind took away. A file that says nothing of the kind, or whose
+/// first file is gone or is not the one that it names, is read alone.
+pub(crate) fn pieces(file: &Path) -> Vec<Piece> {
+    let mut pieces = vec![Piece { path: file.to_path_buf(), limit: None }];
+    while pieces.len() < MOST_PIECES {
+        let Some(base) = base_of(&pieces[0].path) else { break };
+        pieces.insert(0, base);
+    }
+    pieces
+}
+
+/// The file that `second` goes on from, with how much of it is the thread's: the newest file of the thread that came before `second`, whose
+/// bytes end a line where `second`'s `history_base` says they do. None for a file that does not go on from another.
+fn base_of(second: &Path) -> Option<Piece> {
+    let stem = second.file_stem()?.to_str()?;
+    // Only a file that is named after a rollout as well as a thread can be one that a thread went on in.
+    if !stem.contains('_') {
+        return None;
+    }
+    let (thread, offset) = history_base(second)?;
+    // Codex keeps its files in `sessions/` and, once they are put away, in `archived_sessions/`, beside each other.
+    let home = second.ancestors().skip(1).find(|dir| dir.file_name().is_some_and(|name| name == "sessions" || name == "archived_sessions"))?.parent()?;
+    let mut named = Vec::new();
+    collect_rollouts(&home.join("sessions"), &mut named, 0, &[".jsonl"]);
+    collect_rollouts(&home.join("archived_sessions"), &mut named, 0, &[".jsonl", ".json"]);
+    let reach = Reach::one(&thread);
+    let stem_of = |path: &Path| path.file_stem().and_then(|stem| stem.to_str()).map(str::to_string);
+    named.retain(|path| stem_of(path).is_some_and(|name| name.as_str() < stem && is_of_thread(reach, &name)));
+    // The names begin with the time: the last is the newest of the files that came before this one.
+    named.sort_by_key(|path| std::cmp::Reverse(stem_of(path)));
+    named.into_iter().find(|path| ends_a_line(path, offset)).map(|path| Piece { path, limit: Some(offset) })
+}
+
+/// What the head of the first file of a thread says, for the file `second` that the thread went on in: none where it is the first file itself.
+fn began_in(second: &Path) -> Option<Head> {
+    let first = pieces(second).into_iter().next().filter(|piece| piece.path != second)?;
+    head_of(&first.path)
+}
+
+/// What a file of a thread that was rewound says of the file it goes on from: the thread, and how many bytes of that file are the thread's.
+fn history_base(path: &Path) -> Option<(String, u64)> {
+    let mut base = None;
+    read_lines(path, |_, line| {
+        base = header_of(&line).and_then(|header| header.base);
+        false
+    })?;
+    base
+}
+
+/// Whether the first `offset` bytes of the file end a line of it: it is at least so long, and the last of them is a newline.
+fn ends_a_line(path: &Path, offset: u64) -> bool {
+    let Some(mut file) = open_regular(path) else { return false };
+    let Some(last) = offset.checked_sub(1) else { return false };
+    let mut byte = [0u8];
+    file.metadata().is_ok_and(|meta| meta.len() >= offset) && file.seek(SeekFrom::Start(last)).is_ok() && file.read_exact(&mut byte).is_ok() && byte[0] == b'\n'
 }
 
 /// What the user asked, in a line of a session of Codex: it says it as an
