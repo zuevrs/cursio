@@ -140,17 +140,53 @@ fn text_of(now: &Shared, limit: usize) -> (String, bool) {
     (text, now.cut || start > 0)
 }
 
+/// How many bytes at the end of `bytes` are the front of a UTF-8 character whose last bytes have not come yet: 0 to 3. A byte that can begin no
+/// character, and a front that no byte could finish, are not waited for.
+fn unfinished(bytes: &[u8]) -> usize {
+    // A character is four bytes at most, so the first of one that is not whole is among the last three bytes.
+    for back in 1..=bytes.len().min(3) {
+        let byte = bytes[bytes.len() - back];
+        if byte & 0xC0 == 0x80 {
+            continue;
+        }
+        let length = match byte {
+            0xC2..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF4 => 4,
+            _ => 1,
+        };
+        return if length > back { back } else { 0 };
+    }
+    0
+}
+
+/// Reads one pipe to its end into what the command printed. The front of a character that a read ends in the middle of is held back until the read
+/// that brings its rest, because the other pipe's reader may add its bytes in between and a character that was split by them is two broken ones;
+/// if the pipe ends before the rest comes, the front goes in as it is.
 fn read_pipe(mut pipe: impl Read, shared: Arc<Mutex<Shared>>, limit: usize) {
-    let mut chunk = [0_u8; 8192];
+    // What is held back (three bytes at most) stands at the start of the chunk, and the next read goes in after it.
+    let mut chunk = [0_u8; 8192 + 3];
+    let mut held_back = 0;
     loop {
-        match pipe.read(&mut chunk) {
+        match pipe.read(&mut chunk[held_back..]) {
             Ok(0) => break,
-            Ok(got) => keep(&mut held(&shared), &chunk[..got], limit),
+            Ok(got) => {
+                let total = held_back + got;
+                let whole = total - unfinished(&chunk[..total]);
+                if whole > 0 {
+                    keep(&mut held(&shared), &chunk[..whole], limit);
+                }
+                chunk.copy_within(whole..total, 0);
+                held_back = total - whole;
+            }
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => break,
         }
     }
     let mut now = held(&shared);
+    if held_back > 0 {
+        keep(&mut now, &chunk[..held_back], limit);
+    }
     now.readers = now.readers.saturating_sub(1);
 }
 
@@ -467,6 +503,82 @@ mod tests {
         let mut broken = kept(&[b"ab", &[0xC3]], 100);
         broken.exit = Some(Exit { code: Some(0), signal: None });
         assert_eq!(text_of(&broken, 100), ("ab\u{fffd}".to_string(), false), "a command that ended is told as it is");
+    }
+
+    /// A pipe that hands over its parts one to a read. Before every part but the first the OTHER pipe prints a bar into the same buffer, which is
+    /// what happens when the two readers take turns in the middle of a letter.
+    struct Turns {
+        parts: Vec<&'static [u8]>,
+        next: usize,
+        other: Arc<Mutex<Shared>>,
+    }
+
+    impl Read for Turns {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let Some(part) = self.parts.get(self.next) else { return Ok(0) };
+            if self.next > 0 {
+                keep(&mut held(&self.other), b"|", 100);
+            }
+            self.next += 1;
+            buf[..part.len()].copy_from_slice(part);
+            Ok(part.len())
+        }
+    }
+
+    #[test]
+    fn a_letter_cut_between_two_reads_of_a_pipe_is_whole_when_the_other_pipes_bytes_came_between() {
+        let cases: [(Vec<&'static [u8]>, &str); 5] = [
+            (vec![b"<\xC3", b"\xA9>"], "<|\u{e9}>"),
+            (vec![b"<\xE2\x82", b"\xAC>"], "<|\u{20ac}>"),
+            (vec![b"<\xE2", b"\x82\xAC>"], "<|\u{20ac}>"),
+            (vec![b"<\xF0\x9F\x98", b"\x80>"], "<|\u{1f600}>"),
+            // Three reads for one letter: its first bytes wait for the rest, whatever the other pipe prints at each turn.
+            (vec![b"<\xF0", b"\x9F", b"\x98\x80>"], "<||\u{1f600}>"),
+        ];
+        for (parts, said) in cases {
+            let shared = Arc::new(Mutex::new(Shared { readers: 1, ..Shared::default() }));
+            read_pipe(Turns { parts, next: 0, other: shared.clone() }, shared.clone(), 100);
+            let now = held(&shared);
+            assert_eq!(text_of(&now, 100), (said.to_string(), false));
+            assert_eq!(now.readers, 0);
+        }
+    }
+
+    #[test]
+    fn a_letter_that_never_gets_its_rest_goes_in_as_it_is_when_its_pipe_ends() {
+        let shared = Arc::new(Mutex::new(Shared { readers: 1, ..Shared::default() }));
+        // The first two bytes of a letter of three, and the pipe is closed.
+        read_pipe(&[b'a', 0xE2, 0x82][..], shared.clone(), 100);
+        assert_eq!(held(&shared).bytes, vec![b'a', 0xE2, 0x82]);
+    }
+
+    #[test]
+    fn only_the_front_of_a_letter_that_could_still_be_finished_is_held_back() {
+        let table: [(&[u8], usize); 17] = [
+            (b"", 0),
+            (b"abc", 0),
+            // The front of a letter of two, three and four bytes: all of it that came is held.
+            (b"ab\xC3", 1),
+            (b"ab\xE2", 1),
+            (b"ab\xE2\x82", 2),
+            (b"ab\xF0", 1),
+            (b"ab\xF0\x9F", 2),
+            (b"ab\xF0\x9F\x98", 3),
+            // A letter that is whole, in each length.
+            ("\u{e9}".as_bytes(), 0),
+            ("\u{20ac}".as_bytes(), 0),
+            ("\u{1f600}".as_bytes(), 0),
+            // Bytes that no letter could be finished from: the front of a letter that a plain byte follows, stray continuation bytes, bytes that begin none.
+            (b"\xE2A", 0),
+            (b"\x80\x80\x80\x80", 0),
+            (b"\xC0", 0),
+            (b"\xC1\xBF", 0),
+            (b"\xF5", 0),
+            (b"\xFF", 0),
+        ];
+        for (bytes, held_back) in table {
+            assert_eq!(unfinished(bytes), held_back, "{bytes:?}");
+        }
     }
 
     #[test]
