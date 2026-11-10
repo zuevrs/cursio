@@ -80,8 +80,10 @@ fn strip_stamp(view: &Entity<ChatView>, terminal: &Entity<Terminal>, ix: usize, 
     })
 }
 
+/// What the buttons say of a moment, as the window says it: by the wall clock of the window, which a test that steps the clock holds at 12:00 of a fixed
+/// day in 2026 (`step_clock_in_test`), so a moment of the file (March) is of an earlier day and says it (fix320).
 fn clock_of(at: std::time::SystemTime) -> String {
-    clock_words(at, crate::sessions::utc_offset(at))
+    clock_words(at, crate::chat_ui::when::wall(), &crate::sessions::utc_offset)
 }
 
 #[gpui_kit::test]
@@ -101,6 +103,8 @@ fn a_message_that_the_file_gave_a_time_shows_that_time_after_the_swap_and_one_it
         let said = strip_stamp(&view, &terminal, 2 * n, cx);
         if n >= 12 {
             assert_eq!(said, Some(clock_of(file_time(n))), "the message {n} was read from the file with its time, and the replay's row that says it has it");
+            // The file's day is in March and the window's is in October: the time says its day, which the clock alone (five letters) does not (fix320).
+            assert!(said.as_deref().is_some_and(|stamp| stamp.len() > "00:00".len()), "the message {n} is of an earlier day than today: {said:?}");
         } else {
             assert_eq!(said, None, "the message {n} was not in the rows that were read: no file gave it a time, and the load is not one");
         }

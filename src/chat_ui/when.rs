@@ -73,7 +73,7 @@ fn secs_of(at: SystemTime) -> i64 {
 
 /// The wall clock of someone at a moment, in seconds: how many the clock is ahead of UTC at that very moment is `offset_of`'s to say, so that
 /// a night in which the clock was set back or forward is each of its two days (and never a day of 23 or 25 hours measured by one offset).
-fn local_secs(at: SystemTime, offset_of: &dyn Fn(SystemTime) -> i64) -> i64 {
+pub(super) fn local_secs(at: SystemTime, offset_of: &dyn Fn(SystemTime) -> i64) -> i64 {
     secs_of(at).saturating_add(offset_of(at))
 }
 
@@ -82,8 +82,9 @@ pub(super) fn day_of(at: SystemTime, offset_of: &dyn Fn(SystemTime) -> i64) -> i
     local_secs(at, offset_of).div_euclid(zone::DAY)
 }
 
-/// The date of a day number as the label says it: `Oct 28`, with the year after it when it is not this year's.
-fn date_words(day: i64, today: i64) -> String {
+/// The date of a day number as the label says it: `Oct 28`, with the year after it when it is not this year's. The time under a message
+/// (`rows::clock_words`) says its day in the same words.
+pub(super) fn date_words(day: i64, today: i64) -> String {
     let (year, month, date) = zone::civil_from_days(day);
     let month = MONTHS[usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0)];
     if year == zone::civil_from_days(today).0 { format!("{month} {date}") } else { format!("{month} {date}, {year}") }
