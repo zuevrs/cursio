@@ -126,6 +126,7 @@ mod claude_level_tests;
 pub mod session_picks;
 mod session_picks_read;
 mod session_picks_cursor;
+mod session_picks_dsh;
 #[cfg(test)]
 mod session_picks_tests;
 // What the tests of `session_picks` and of the window's switch lay down in a made-up home (OpenCode's database, its stored picks).
@@ -154,6 +155,9 @@ mod session_picks_mode_tests;
 // What Cursor Agent's folder says that a person did on its screen (the chat's store, its `meta.json`, the config the menu writes) and how the options named by their ids are laid over.
 #[cfg(test)]
 mod session_picks_cursor_tests;
+// What dsh's session log says that its newest request ran with.
+#[cfg(test)]
+mod session_picks_dsh_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
