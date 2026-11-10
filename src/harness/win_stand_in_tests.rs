@@ -300,7 +300,7 @@ mod run {
                 break message;
             }
             assert_eq!(update_of(&message).0, "agent_message_chunk", "{message}");
-            assert!(began.elapsed() < Duration::from_secs(15), "the turn went on after the cancel");
+            assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(15)), "the turn went on after the cancel");
         };
         assert_eq!((ended["id"].clone(), ended["result"]["stopReason"].as_str()), (4.into(), Some("cancelled")), "{ended}");
 
