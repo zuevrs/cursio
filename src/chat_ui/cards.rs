@@ -1579,9 +1579,39 @@ pub(super) const SEND_FROM: f32 = 0.92;
 /// The place of the footer that ends the turn which the message at `ix` is the last answer of: the first footer after it, with no
 /// other answer and no message that was sent in between. None for what is not an answer, for an answer that the agent goes on from, and
 /// for one whose turn is not over.
-pub(super) fn turn_end(items: &[Item], ix: usize) -> Option<usize> {
+///
+/// What was told again from the history of a session that was gone back to (the first `history` items, `ChatLog::history`) has no footer: a
+/// turn lived there ends where the next message of the person's begins, and the last of them where the replay ends (the rule of `chat::run_of`,
+/// the one rule of which turn a row is of, as `chat::told_run_end`). For such an answer it is the place of that last row that is said, since a
+/// turn that no footer was there to end is no less over for the strip: the Thread that comes back from the agent's own screen is the Thread
+/// that left (build225 item 1: a turn that was lived here had the buttons for good and the time under its last answer, and the same turn told
+/// again had neither). Nothing in a replay says that the last turn of it is over; where nothing was lived after it, the agent's being quiet
+/// does (`idle`: nothing at work and nothing asked, `chat_msgs::Now::busy`), read again at every frame, so a turn that goes on on the agent's
+/// side is never closed by it.
+pub(super) fn turn_end(items: &[Item], history: usize, idle: bool, ix: usize) -> Option<usize> {
     if !matches!(items.get(ix), Some(Item::Said(_))) {
         return None;
+    }
+    let told = history.min(items.len());
+    if ix < told {
+        let end = chat::told_run_end(items, told, ix);
+        if items[ix + 1..=end].iter().any(|item| matches!(item, Item::Said(_))) {
+            return None;
+        }
+        if end + 1 < told {
+            return Some(end);
+        }
+        // The last turn that was told: what is lived after it, up to a footer, is the rest of it (the agent was at work in it when the session was
+        // loaded, and says its end), and where nothing was, the agent's being quiet is what says that it is over.
+        for (at, item) in items.iter().enumerate().skip(told) {
+            match item {
+                Item::Footer { .. } => return Some(at),
+                Item::Said(_) => return None,
+                Item::User { queued: false, .. } => return Some(end),
+                _ => {}
+            }
+        }
+        return idle.then_some(end);
     }
     for (at, item) in items.iter().enumerate().skip(ix + 1) {
         match item {
@@ -1595,9 +1625,19 @@ pub(super) fn turn_end(items: &[Item], ix: usize) -> Option<usize> {
 
 /// Whether the message at `ix` is the last that the agent said in the last turn that is over. The buttons under it are shown there
 /// all the time, as the copy and the time of day are at the end of that turn, where they are most wanted.
-#[cfg(test)]
-pub(super) fn closes_last_turn(items: &[Item], ix: usize) -> bool {
-    turn_end(items, ix).is_some_and(|end| items.iter().rposition(|item| matches!(item, Item::Footer { .. })) == Some(end))
+///
+/// A turn with a footer is over at it, and it is the last of them when no footer comes after (`last_footer`). The last turn that was told again
+/// from a session has no footer: it is the last turn that is over while it is the end of what was told (`turn_end` says whether it is over) and no
+/// footer of a turn lived after it comes later; that turn's own footer is the last then.
+pub(super) fn closes_last_turn(items: &[Item], history: usize, last_footer: Option<usize>, idle: bool, ix: usize) -> bool {
+    let Some(end) = turn_end(items, history, idle, ix) else {
+        return false;
+    };
+    if matches!(items[end], Item::Footer { .. }) {
+        return last_footer == Some(end);
+    }
+    let told = history.min(items.len());
+    end + 1 == told && last_footer.is_none_or(|footer| footer < told)
 }
 
 /// What the buttons of a message need to know of the conversation, read once for the buttons under an answer (`message_strip`) and
@@ -1631,11 +1671,16 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
         let confirm = this.revert_confirm.as_ref().and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
         // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.
-        let end_of_turn = turn_end(&log.items, ix);
+        let idle = !chat_msgs::Now::of(log).busy;
+        let end_of_turn = turn_end(&log.items, log.history, idle, ix);
         let stamped = if by_user { Some(ix) } else { end_of_turn };
         // A thing that was told again from the session's own history shows the time that the session's file gave it, and none where it gave none.
+        // The last row of a turn that was told again is no footer, so the file gave no time to its end: the answer has its own (never the moment that
+        // the window loaded it, which only what is said in the window is stamped with).
+        let told_answer = !by_user && end_of_turn.is_some() && ix < log.history.min(log.items.len());
         let stamp = stamped
             .and_then(|at| this.stamps.get(&at).copied().or_else(|| log.told_time(at)))
+            .or_else(|| if told_answer { log.told_time(ix) } else { None })
             .map(|at| clock_words(at, when::wall(), &crate::sessions::utc_offset));
         let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
         let then = match this.revert_ask.as_ref().filter(|ask| ask.ix == ix) {
@@ -1649,7 +1694,7 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         } else {
             log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
         };
-        let for_good = if by_user { user_box::begins_last_turn(&log.items, ix) } else { end_of_turn.is_some() && end_of_turn == last_footer };
+        let for_good = if by_user { user_box::begins_last_turn(&log.items, log.history, idle, ix) } else { closes_last_turn(&log.items, log.history, last_footer, idle, ix) };
         let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
         Some(StripFacts { actions, copied, for_good, over, focus, confirm, stamp, asking, then, can_edit })
     })
