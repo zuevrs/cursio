@@ -1139,9 +1139,7 @@ impl SessionFold for ClaudeFold {
 }
 
 pub(crate) fn claude_handoff_line(line: &Value, into: &mut crate::handoff::Builder) {
-    if line.get("isSidechain").and_then(Value::as_bool) == Some(true)
-        || line.get("isMeta").and_then(Value::as_bool) == Some(true)
-    {
+    if crate::handoff::is_unsaid(line) {
         return;
     }
     let kind = line.get("type").and_then(Value::as_str).unwrap_or_default();

@@ -321,7 +321,7 @@ fn parts_that_are_text(content: Option<&Value>, kind: &str) -> Vec<String> {
 fn said_in(product: Product, line: &Value, into: &mut Vec<Said>, bytes: &mut usize) {
     match product {
         Product::Claude => {
-            if line.get("isSidechain").and_then(Value::as_bool) == Some(true) || line.get("isMeta").and_then(Value::as_bool) == Some(true) {
+            if crate::handoff::is_unsaid(line) {
                 return;
             }
             let message = line.get("message");
