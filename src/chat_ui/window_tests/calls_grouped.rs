@@ -35,11 +35,12 @@ fn standing(view: &Entity<ChatView>, cx: &App) -> usize {
 
 /// A turn of the wheel that takes the reader up by `up` points, and a second of frames after it.
 fn scroll_up(window: &mut Window, cx: &mut App, up: f32) {
-    let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+    let wheel = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
         position: gpui_kit::point(px(280.0), px(300.0)),
         delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(up))),
         modifiers: gpui_kit::Modifiers::none(),
         touch_phase: gpui_kit::TouchPhase::Moved,
+        source: gpui_kit::ScrollSource::Pointer,
     });
     window.dispatch_event(wheel, cx);
     a_second(window, cx);

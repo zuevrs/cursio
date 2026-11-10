@@ -105,35 +105,35 @@ fn an_entry_becomes_a_script_with_its_name_its_words_its_place_and_its_keys() {
     assert!(scripts.get(2).is_none());
 }
 
-#[test]
-fn no_entry_is_no_scripts_no_bindings_and_nothing_to_tell() {
+#[gpui_kit::test]
+fn no_entry_is_no_scripts_no_bindings_and_nothing_to_tell(cx: &mut gpui_kit::TestAppContext) {
     let keys = KeysConfig::default();
     assert!(Scripts::of(&keys).is_empty());
-    assert!(bindings(&keys).is_empty());
+    assert!(cx.update(|cx| bindings(&keys, cx)).is_empty());
     assert!(problems(&keys).is_empty());
     assert!(edit::problems(&keys).is_empty());
     assert!(ROWS.iter().all(|row| !row.id.contains("key-run") && !row.id.contains("script")), "a script is no row of the table");
 }
 
-#[test]
-fn each_key_of_each_script_is_bound_to_the_action_that_names_the_script_in_the_window() {
+#[gpui_kit::test]
+fn each_key_of_each_script_is_bound_to_the_action_that_names_the_script_in_the_window(cx: &mut gpui_kit::TestAppContext) {
     let keys = file("[[key_run]]\nkeys = [\"cmd-shift-u\", \"ctrl-alt-u\"]\nrun = \"a\"\n\n[[key_run]]\nkeys = \"f5\"\nrun = \"b\"\n");
-    let made = bindings(&keys);
+    let made = cx.update(|cx| bindings(&keys, cx));
     let seen: Vec<(String, usize, String)> = made
         .iter()
         .map(|binding| {
             let at = binding.action().as_any().downcast_ref::<RunKeyScript>().expect("the action runs a script").0;
-            let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>().join(" ");
+            let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse(crate::testkit::keys::MAC)).collect::<Vec<_>>().join(" ");
             (chord, at, binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default())
         })
         .collect();
     let expect = |chord: &str, at: usize| {
-        let chord = gpui_kit::Keystroke::parse(chord).expect("a chord").unparse();
+        let chord = crate::testkit::keys::parse(chord).expect("a chord").unparse(crate::testkit::keys::MAC);
         (chord, at, "Workspace".to_string())
     };
     assert_eq!(seen, [expect("cmd-shift-u", 0), expect("ctrl-alt-u", 0), expect("f5", 1)]);
     // And the table's own bindings carry them: the keymap that the window binds has the scripts in it.
-    let all = super::bindings::bindings(&keys);
+    let all = cx.update(|cx| super::bindings::bindings(&keys, cx));
     assert!(all.iter().any(|binding| binding.action().as_any().downcast_ref::<RunKeyScript>().is_some_and(|run| run.0 == 1)));
 }
 
@@ -177,10 +177,10 @@ fn a_function_key_and_a_key_that_holds_command_control_or_option_may_run_a_progr
     }
 }
 
-#[test]
-fn the_same_key_twice_in_one_entry_is_told_once_is_enough_and_is_bound_once() {
+#[gpui_kit::test]
+fn the_same_key_twice_in_one_entry_is_told_once_is_enough_and_is_bound_once(cx: &mut gpui_kit::TestAppContext) {
     let keys = file("[[key_run]]\nkeys = [\"cmd-u\", \"cmd-u\", \"cmd-shift-j\"]\nrun = \"x\"\n");
-    assert_eq!(bindings(&keys).len(), 2);
+    assert_eq!(cx.update(|cx| bindings(&keys, cx)).len(), 2);
     assert_eq!(problems(&keys), ["key_run \"x\": cmd-u is there twice: once is enough"]);
 }
 

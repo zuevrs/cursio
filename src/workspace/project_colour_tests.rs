@@ -10,7 +10,7 @@ use crate::config::{Config, State, TabsLayout};
 use crate::session::Session;
 use crate::theme::{Appearance, PROJECT_COLOURS, PROJECT_NAMES};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext, point, px};
+use gpui_kit::{AnyWindowHandle, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext, point, px};
 use project_colour::{Colours, after_press, index_of, next_after, words_of};
 use std::collections::BTreeMap;
 
@@ -82,7 +82,7 @@ fn right_click(cx: &mut TestAppContext, scene: &Scene, prefix: &str, name: &str)
 fn press(cx: &mut TestAppContext, scene: &Scene, key: &str) {
     cx.update_window(scene.handle, |_, window, cx| {
         let _ = window.dispatch_event(
-            gpui_kit::PlatformInput::KeyDown(KeyDownEvent { keystroke: Keystroke::parse(key).expect("a key"), is_held: false, prefer_character_input: false }),
+            gpui_kit::PlatformInput::KeyDown(KeyDownEvent { keystroke: crate::testkit::keys::parse(key).expect("a key"), is_held: false, prefer_character_input: false }),
             cx,
         );
         window.render_frame(cx);

@@ -11,7 +11,7 @@ use crate::sidebar as model;
 use crate::sidebar::hide::{Cause, EDGE, LEAVE};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollWheelEvent, TestAppContext,
+    AnyWindowHandle, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext,
     TouchPhase,
 };
 use std::cell::RefCell;
@@ -261,11 +261,12 @@ fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
 /// A swipe of two fingers across the trackpad, `total` points in six steps from `at`, and time for the window to be drawn again.
 fn swipe(cx: &mut TestAppContext, handle: AnyWindowHandle, at: f32, total: f32) {
     let event = |phase: TouchPhase, across: f32| {
-        PlatformInput::ScrollWheel(ScrollWheelEvent {
+        PlatformInput::Scroll(ScrollEvent {
             position: here(at, MIDDLE),
             delta: ScrollDelta::Pixels(here(across, 0.0)),
             modifiers: Modifiers::none(),
             touch_phase: phase,
+            source: ScrollSource::Pointer,
         })
     };
     draw(cx, handle);

@@ -46,7 +46,7 @@ fn press(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle, keystroke: 
         window.render_frame(cx);
         window.dispatch_event(
             gpui_kit::PlatformInput::KeyDown(KeyDownEvent {
-                keystroke: gpui_kit::Keystroke::parse(keystroke).expect("a keystroke"),
+                keystroke: crate::testkit::keys::parse(keystroke).expect("a keystroke"),
                 is_held: false,
                 prefer_character_input: false,
             }),

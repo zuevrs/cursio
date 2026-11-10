@@ -12,11 +12,12 @@ use crate::widgets;
 /// A turn of the wheel, `by` points: positive takes the reader up in the conversation. Three frames after it, as a window draws them.
 fn wheel(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, by: f32) {
     cx.update_window(handle, |_, window, cx| {
-        let event = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        let event = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
             position: gpui_kit::point(px(430.0), px(300.0)),
             delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(by))),
             modifiers: gpui_kit::Modifiers::none(),
             touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
         });
         window.dispatch_event(event, cx);
         for _ in 0..3 {

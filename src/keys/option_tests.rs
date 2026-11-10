@@ -12,7 +12,7 @@ const EVERY_CHOICE: [OptionKey; 5] = [OptionKey::Alt, OptionKey::Special, Option
 
 /// A press of `source` that typed `text` under Option (what the layout makes of it; none where the platform gave no text).
 fn press(source: &str, text: Option<&str>) -> Keystroke {
-    let mut keystroke = Keystroke::parse(source).unwrap();
+    let mut keystroke = crate::testkit::keys::parse(source).unwrap();
     keystroke.key_char = text.map(str::to_string);
     keystroke
 }
@@ -83,14 +83,15 @@ fn the_bytes_of_an_alt_key_are_the_old_ones_in_every_mode_and_a_special_one_is_t
     ];
     for mode in modes {
         for keystroke in &presses {
+            let said = keystroke.unparse(crate::testkit::keys::MAC);
             let alt = encode_event(keystroke, mode, true, Event::Press);
             let special = encode_event(keystroke, mode, false, Event::Press);
-            assert_eq!(sent(OptionKey::Alt, None, keystroke, mode), alt, "alt {mode:?} {keystroke}");
-            assert_eq!(sent(OptionKey::Special, LEFT, keystroke, mode), special, "special {mode:?} {keystroke}");
-            assert_eq!(sent(OptionKey::Left, LEFT, keystroke, mode), alt, "left, the left key {mode:?} {keystroke}");
-            assert_eq!(sent(OptionKey::Left, RIGHT, keystroke, mode), special, "left, the right key {mode:?} {keystroke}");
-            assert_eq!(sent(OptionKey::Right, RIGHT, keystroke, mode), alt, "right, the right key {mode:?} {keystroke}");
-            assert_eq!(sent(OptionKey::Right, LEFT, keystroke, mode), special, "right, the left key {mode:?} {keystroke}");
+            assert_eq!(sent(OptionKey::Alt, None, keystroke, mode), alt, "alt {mode:?} {said}");
+            assert_eq!(sent(OptionKey::Special, LEFT, keystroke, mode), special, "special {mode:?} {said}");
+            assert_eq!(sent(OptionKey::Left, LEFT, keystroke, mode), alt, "left, the left key {mode:?} {said}");
+            assert_eq!(sent(OptionKey::Left, RIGHT, keystroke, mode), special, "left, the right key {mode:?} {said}");
+            assert_eq!(sent(OptionKey::Right, RIGHT, keystroke, mode), alt, "right, the right key {mode:?} {said}");
+            assert_eq!(sent(OptionKey::Right, LEFT, keystroke, mode), special, "right, the left key {mode:?} {said}");
         }
     }
 }

@@ -40,6 +40,7 @@ impl gpui_kit::Render for Host {
             clicked: Rc::new(move |path, _, _, _| clicks.borrow_mut().push(path.to_path_buf())),
             menu: Rc::new(|_, _, _, _, _| {}),
             width: 0.0,
+            icons: crate::config::FileIcons::Calm,
         };
         view(&self.state, shown, cx)
     }

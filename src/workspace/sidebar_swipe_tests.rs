@@ -12,7 +12,7 @@ use crate::palette::Choice;
 use crate::sidebar as model;
 use crate::sidebar::swipe::EDGE;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, InputEvent as _, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase};
+use gpui_kit::{AnyWindowHandle, InputEvent as _, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -102,11 +102,12 @@ fn event(cx: &mut TestAppContext, handle: AnyWindowHandle, phase: TouchPhase, by
             ScrollDelta::Lines(gpui_kit::point(by.0, by.1))
         };
         window.dispatch_event(
-            PlatformInput::ScrollWheel(ScrollWheelEvent {
+            PlatformInput::Scroll(ScrollEvent {
                 position: gpui_kit::point(gpui_kit::px(at), gpui_kit::px(300.0)),
                 delta,
                 modifiers: Modifiers { alt, ..Modifiers::none() },
                 touch_phase: phase,
+                source: ScrollSource::Pointer,
             }),
             cx,
         );

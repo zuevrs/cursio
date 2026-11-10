@@ -5,7 +5,6 @@ use super::edit::problems;
 use super::send::{bindings, is_key, key_of};
 use crate::actions::SendKey;
 use crate::config::KeysConfig;
-use gpui_kit::Keystroke;
 
 fn keys(entries: &[(&str, &[&str])]) -> KeysConfig {
     KeysConfig {
@@ -14,15 +13,20 @@ fn keys(entries: &[(&str, &[&str])]) -> KeysConfig {
     }
 }
 
+/// What `bindings` makes for a file: the kit's loader reads the app's key mapper and its host, so it needs an app.
+fn bound(cx: &gpui_kit::TestAppContext, file: &KeysConfig) -> Vec<gpui_kit::KeyBinding> {
+    cx.update(|cx| bindings(file, cx))
+}
+
 /// What a binding presses and what it types, as the keymap keeps them.
 fn pair(binding: &gpui_kit::KeyBinding) -> (String, String) {
-    let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse()).collect::<Vec<_>>().join(" ");
+    let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse(crate::testkit::keys::MAC)).collect::<Vec<_>>().join(" ");
     (chord, binding.action().as_any().downcast_ref::<SendKey>().expect("the action types a key").0.clone())
 }
 
 /// A chord as the keymap writes it once GPUI has read it: modifiers in GPUI's own order.
 fn as_gpui(chord: &str) -> String {
-    Keystroke::parse(chord).expect("a chord").unparse()
+    crate::testkit::keys::parse(chord).expect("a chord").unparse(crate::testkit::keys::MAC)
 }
 
 #[test]
@@ -45,10 +49,10 @@ fn the_keys_that_cursio_keys_knows_are_keys_and_nothing_else_is() {
     }
 }
 
-#[test]
-fn an_entry_binds_each_of_its_chords_to_its_key_in_the_terminal_context_and_in_no_other() {
+#[gpui_kit::test]
+fn an_entry_binds_each_of_its_chords_to_its_key_in_the_terminal_context_and_in_no_other(cx: &mut gpui_kit::TestAppContext) {
     let file = keys(&[("send-ctrl-u", &["cmd-shift-u", "ctrl-alt-u"]), ("send-f5", &["cmd-r"])]);
-    let made = bindings(&file);
+    let made = bound(cx, &file);
     assert_eq!(made.len(), 3, "one binding for each chord");
     for binding in &made {
         assert_eq!(binding.predicate().map(|predicate| predicate.to_string()).as_deref(), Some("Terminal"), "only a terminal pane hears it");
@@ -63,18 +67,18 @@ fn an_entry_binds_each_of_its_chords_to_its_key_in_the_terminal_context_and_in_n
     );
 }
 
-#[test]
-fn the_entries_come_last_in_the_keymap_and_add_one_binding_for_each_chord() {
-    let plain = super::bindings(&KeysConfig::default());
-    let with = super::bindings(&keys(&[("send-ctrl-u", &["cmd-shift-u"])]));
+#[gpui_kit::test]
+fn the_entries_come_last_in_the_keymap_and_add_one_binding_for_each_chord(cx: &mut gpui_kit::TestAppContext) {
+    let plain = cx.update(|cx| super::bindings(&KeysConfig::default(), cx));
+    let with = cx.update(|cx| super::bindings(&keys(&[("send-ctrl-u", &["cmd-shift-u"])]), cx));
     assert_eq!(with.len(), plain.len() + 1, "the entry adds one binding and takes none away");
     assert_eq!(pair(with.last().unwrap()), (as_gpui("cmd-shift-u"), "ctrl-u".to_string()), "and it is the last: a later binding of a chord is read first");
 }
 
-#[test]
-fn an_entry_with_no_chord_or_with_a_key_that_is_no_key_binds_nothing() {
+#[gpui_kit::test]
+fn an_entry_with_no_chord_or_with_a_key_that_is_no_key_binds_nothing(cx: &mut gpui_kit::TestAppContext) {
     for file in [keys(&[("send-ctrl-u", &[])]), keys(&[("send-foo", &["cmd-k"])]), keys(&[("send-ctrl-u", &["banana"])]), keys(&[("send-f5", &["prefix r"])])] {
-        assert!(bindings(&file).is_empty(), "{:?}", file.rows);
+        assert!(bound(cx, &file).is_empty(), "{:?}", file.rows);
     }
 }
 

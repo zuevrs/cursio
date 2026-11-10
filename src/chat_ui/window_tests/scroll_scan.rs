@@ -43,11 +43,12 @@ impl Wheel {
             Wheel::Pixels(by) => gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(by))),
             Wheel::Notch => gpui_kit::ScrollDelta::Lines(gpui_kit::point(0.0, 1.0)),
         };
-        gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
             position: gpui_kit::point(px(at.0), px(at.1)),
             delta,
             modifiers: gpui_kit::Modifiers::none(),
             touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
         })
     }
 }

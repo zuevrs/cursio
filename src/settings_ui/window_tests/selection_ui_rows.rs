@@ -21,7 +21,7 @@ fn type_into(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Set
 }
 
 fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) {
-    cx.update_window(handle, |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse(key).expect("a keystroke"), cx)).expect("the window is open");
+    cx.update_window(handle, |_, window, cx| window.dispatch_keystroke(crate::testkit::keys::parse(key).expect("a keystroke"), cx)).expect("the window is open");
 }
 
 #[gpui_kit::test]
