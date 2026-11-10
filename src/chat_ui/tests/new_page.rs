@@ -396,9 +396,11 @@ fn a_frame_of_the_move_with_no_rows_drawn_keeps_the_room_of_the_frame_before() {
     let mut blind = gliding(started, 0, top, end, 30.0);
     blind.owner = None;
     assert_eq!(page.frame(&blind), Some(30.0), "no rows yet: the room that the rest had");
-    assert_eq!(page.frame(&gliding(started, 48, top, end, 30.0)).map(f32::round), Some(30.0), "the first frame with the rows is where the move begins, and the room holds the message where it stands");
+    // Mended to the new fact by `fix324`: the first frame with the rows is told of rows that the frame before it drew (the one at 0), so the move began there and is 48 ms
+    // on its way in this frame (it began in this very frame, and the room held the message where it stood, when the time was counted from the frame that was told).
+    assert_eq!(page.frame(&gliding(started, 48, top, end, 30.0)).map(f32::round), Some(502.0), "the move began in the frame that drew the rows, 48 ms ago");
     let before = page.frame(&gliding(started, 80, top, end, 30.0)).unwrap();
-    assert!(before > 30.0, "the move is on its way: {before}");
+    assert!(before > 502.0, "the move is on its way: {before}");
     let mut blind = gliding(started, 96, top, end, 30.0);
     blind.end = None;
     assert_eq!(page.frame(&blind), Some(before), "a frame in the middle of the move in which the end was not drawn does not let the room fall back");
