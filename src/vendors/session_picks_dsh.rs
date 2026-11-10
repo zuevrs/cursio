@@ -7,7 +7,7 @@
 //!
 //! A pick that was made and not yet used by a request is in no log. The screen cannot be started in the Thread's model or level (there is no flag), so a request that it made is what the
 //! session ran with, and a level that is only the adapter's default is not read: the Thread's own pick is then still the person's. The log is decoded only when it was written after the
-//! screen began, within a size that an ordinary session never reaches, and a log that cannot be read finds nothing.
+//! screen began, within a size that an ordinary session never reaches (on disk and decoded), and a log that cannot be read finds nothing.
 
 use super::session_picks::{Found, Look, Pick};
 use super::session_picks_read::text;
@@ -17,6 +17,10 @@ use std::time::UNIX_EPOCH;
 
 /// A log whose file is larger than this is let go of, since it is decoded whole.
 const MOST_LOG: u64 = 32 << 20;
+
+/// A log that decodes to more text than this is let go of, whole: a few kilobytes of Zstandard can stand for hundreds of megabytes of one letter, and the window thread that reads the
+/// log (a switch) is not to hold them. A session's own log is far under it (a log of 64 MiB of text is a session of days); past it nothing is read and the Thread keeps what it had.
+const MOST_TEXT: usize = 64 << 20;
 
 /// What the session's log says that its newest request ran with, when the request was made at or after `since` (Unix seconds): the log is looked for in dsh's own sessions folder, then in
 /// the `.dsh/sessions` of each folder above the session's, as dsh itself finds it.
@@ -42,7 +46,7 @@ fn found_in_file(file: &Path, since: u64) -> Found {
     if meta.modified().ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok()).is_none_or(|at| at.as_secs() < since) {
         return Found::default();
     }
-    let Some(text) = std::fs::read(file).ok().and_then(|bytes| crate::acp::dsh_history::decode_bytes(&bytes)) else { return Found::default() };
+    let Some(text) = std::fs::read(file).ok().and_then(|bytes| crate::acp::dsh_history::decode_bytes_within(&bytes, MOST_TEXT)) else { return Found::default() };
     found_in_log(&text, since)
 }
 
