@@ -239,6 +239,13 @@ impl Workspace {
                 }
             }
             Command::UndoLastTurn => self.undo_last_turn(window, cx),
+            // The keys between the person's messages are the Thread's own (with the keyboard on it); these are their doors in the palette, for the Thread in front.
+            Command::ThreadPreviousPrompt | Command::ThreadNextPrompt => {
+                let way = if command == Command::ThreadNextPrompt { crate::chat_ui::Toward::Next } else { crate::chat_ui::Toward::Previous };
+                if let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) {
+                    chat.update(cx, |chat, cx| chat.walk_prompts(way, cx));
+                }
+            }
             Command::HandOff => self.open_front_hand_off_door(window, cx),
             Command::NewChat => self.new_chat(window, cx),
             Command::NewChatWith => self.open_chat_agents(window, cx),

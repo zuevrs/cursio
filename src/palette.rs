@@ -489,6 +489,11 @@ pub enum Command {
     /// first and two seconds apart: what `Continue all 3` on the banner of a limit's reset does (`workspace/continue_all.rs`, `build230`, his A703). Listed
     /// while two or more Threads stand so. It has no key of its own.
     ContinueAllStopped,
+    /// The Thread in front goes to the message of the person before the place that is read: what `⌘↑` does with the keyboard on the Thread and not in its field
+    /// (`chat_ui/prompt_walk.rs`). Listed where the pane in front is a Thread with a message of the person in it.
+    ThreadPreviousPrompt,
+    /// The Thread in front goes to the message of the person after the place that is read, and from the last of them to the end of the Thread (`⌘↓`).
+    ThreadNextPrompt,
 }
 
 impl Command {
@@ -565,6 +570,8 @@ impl Command {
         Command::ToggleDensity,
         Command::PreviousPrompt,
         Command::NextPrompt,
+        Command::ThreadPreviousPrompt,
+        Command::ThreadNextPrompt,
         Command::SelectLastOutput,
         Command::CopyLastOutput,
         Command::SelectBlockOutput,
@@ -756,6 +763,8 @@ impl Command {
             Command::ToggleDensity => "Use compact rows",
             Command::PreviousPrompt => "Go to the previous prompt",
             Command::NextPrompt => "Go to the next prompt",
+            Command::ThreadPreviousPrompt => "Go to your previous message",
+            Command::ThreadNextPrompt => "Go to your next message",
             Command::SelectLastOutput => "Select the output of the last command",
             Command::CopyLastOutput => "Copy the output of the last command",
             Command::SelectBlockOutput => "Select the output of the command under the pointer",
@@ -1120,6 +1129,8 @@ impl Command {
             Command::ZoomInterfaceReset => "reset-interface",
             Command::AskOnTheSide => "ask-on-the-side",
             Command::InsertRecentPath => "insert-recent-path",
+            Command::ThreadPreviousPrompt => "thread-prev-prompt",
+            Command::ThreadNextPrompt => "thread-next-prompt",
             Command::ToggleDensity => return None,
         })
     }
@@ -1262,6 +1273,8 @@ impl Command {
             Command::ToggleDensity => "toggle togglecompact density compact comfortable tight rows spacing lists dense roomy lower smaller",
             Command::PreviousPrompt => "jump scroll back command block shell mark earlier above up iterm",
             Command::NextPrompt => "jump scroll forward command block shell mark later below down iterm",
+            Command::ThreadPreviousPrompt => "thread chat message question prompt earlier above up back scroll jump walk previous yours your own sent",
+            Command::ThreadNextPrompt => "thread chat message question prompt later below down forward end latest scroll jump walk next yours your own sent",
             Command::SelectLastOutput => "command block result printed text shell mark highlight iterm",
             Command::CopyLastOutput => "command block result printed text shell mark clipboard iterm",
             Command::SelectBlockOutput => "command block result printed text shell mark highlight mouse hover click",
@@ -4832,9 +4845,12 @@ mod tests {
         assert_eq!(Command::History.shortcut(), Some("⌘R"));
         // Pin Tab and Unpin Tab, Zoom Pane and Unzoom Pane, Pop out pane and Return pane to split are one key that toggles: the palette shows one of
         // them at a time. (Mended in build81 to the new fact: f2 made the third pair, Control-Command-P, and this pin was not run with it.)
+        // Mended again to the new fact in the walk between a person's messages: Go to your previous and next message are the Terminal's two prompt keys,
+        // Command-Up and Command-Down, bound in the Thread's own context, so each of the two keys is one key for each kind of pane (the two contexts never
+        // share a pane, `keymap::edit::overlap`).
         let mut keys: Vec<&str> = Command::ALL
             .iter()
-            .filter(|command| !matches!(command, Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit))
+            .filter(|command| !matches!(command, Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit | Command::ThreadPreviousPrompt | Command::ThreadNextPrompt))
             .filter_map(|command| command.shortcut())
             .collect();
         let count = keys.len();

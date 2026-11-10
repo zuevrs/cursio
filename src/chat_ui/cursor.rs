@@ -213,6 +213,8 @@ pub(super) struct Spans {
     line: Option<(usize, bool)>,
     /// The item that a search took the list to, which stands at the top edge until the frame that draws it takes it down (`aim_at`).
     aim: Option<usize>,
+    /// How many times the list was begun to be drawn: a key between messages that comes before the next frame knows that no frame has shown it where it went.
+    frames: u64,
 }
 
 /// How much of a card must be over the list for the card to be in sight: this many points, or all of it where it is lower.
@@ -221,6 +223,7 @@ const IN_SIGHT: f32 = 40.0;
 impl Spans {
     /// The list is about to be drawn: where its top and its bottom are, and nothing of its rows is known yet.
     pub(super) fn begin(&mut self, top: f32, bottom: f32) {
+        self.frames += 1;
         self.top = top;
         self.bottom = bottom;
         self.first = None;
@@ -342,6 +345,16 @@ impl Spans {
     /// Where the top of the list is, in the window, as the last frame drew it.
     pub(super) fn top(&self) -> f32 {
         self.top
+    }
+
+    /// How high the list was drawn the last time.
+    pub(super) fn height(&self) -> f32 {
+        (self.bottom - self.top).max(0.0)
+    }
+
+    /// How many frames of the list were begun (`begin`).
+    pub(super) fn frames(&self) -> u64 {
+        self.frames
     }
 
     /// Every row that was drawn, as the item it is and the heights it reaches from and to (what the strip at the side finds the message

@@ -13,6 +13,7 @@ mod loaded_runs;
 mod perf_thread;
 mod history_rail;
 mod prompt_index;
+mod prompt_walk;
 mod strip_narrow;
 mod strip_left;
 mod strip_levels;

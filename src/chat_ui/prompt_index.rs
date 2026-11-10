@@ -9,8 +9,6 @@
 //!
 //! The index is data and nothing else: items and row numbers, no view and no drawing. It is made again only when the list or the log changed
 //! (`Stamp`), so a key and a frame at rest read no item.
-// The keys and the line that ask for it come in the next commits.
-#![allow(dead_code)]
 
 use super::*;
 use std::cell::RefCell;

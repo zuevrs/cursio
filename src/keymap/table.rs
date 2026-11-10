@@ -113,6 +113,10 @@ pub static ROWS: &[Row] = &[
     // Between the prompts of a shell that says where they are (iTerm2's keys for its marks). Where there are none the keys go on to the program.
     row("previous-prompt", "Go to the previous prompt", Group::Terminal, || Box::new(PreviousPrompt), &[at(TERMINAL, &["cmd-up"])]),
     row("next-prompt", "Go to the next prompt", Group::Terminal, || Box::new(NextPrompt), &[at(TERMINAL, &["cmd-down"])]),
+    // The same two keys between the person's own messages in a Thread. They are bound in the Thread's context, which the field of the Thread is inside of and has
+    // `⌘↑` and `⌘↓` of its own in (the start and the end of the draft): the field keeps them, and these work where the keyboard is on the Thread and not in it.
+    row("thread-prev-prompt", "Go to your previous message", Group::GoTo, || Box::new(ThreadPreviousPrompt), &[at("Chat", &["cmd-up"])]),
+    row("thread-next-prompt", "Go to your next message", Group::GoTo, || Box::new(ThreadNextPrompt), &[at("Chat", &["cmd-down"])]),
     row("select-last-output", "Select the output of the last command", Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
     row("copy-last-output", "Copy the output of the last command", Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
     row("select-block-output", "Select the output of the command under the pointer", Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),

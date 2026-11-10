@@ -271,7 +271,7 @@ fn part_of(command: Command) -> Part {
         ContinueAllStopped => Part::Out(NEEDS_TWO_STOPPED),
         // Needs a conversation with something in it.
         AskAgent | UndoLastTurn | HandOff | AskOnTheSide | ContinueFromSummary | BriefManager | PreviousPrompt | NextPrompt | SelectLastOutput
-        | CopyLastOutput | SelectBlockOutput => Part::Out(NEEDS_A_TURN),
+        | CopyLastOutput | SelectBlockOutput | ThreadPreviousPrompt | ThreadNextPrompt => Part::Out(NEEDS_A_TURN),
     }
 }
 
