@@ -1,5 +1,5 @@
 //! A Thread that went on with another agent and was not spoken to since, shown on the agent's own screen and back, keeps what it was above the agent's
-//! session (`build229_switch_random_walks`, found by the random walks: seed 107, four steps).
+//! session (found by a long chain of steps, cut down to four: send, switch the agent, Show Terminal, Show Thread).
 //!
 //! The rows of the agent before, the note of the switch and the card of the pointer are the window's own: the agent's files hold none of them, and the pointer
 //! waits for the person's first words. The Thread files them under its session, and a trip to the screen finds them there where the agent went back to that
