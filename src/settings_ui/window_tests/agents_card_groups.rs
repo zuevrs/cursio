@@ -48,15 +48,18 @@ fn said_in_a_frame(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
 fn the_open_card_has_four_groups_in_one_order_and_each_control_is_in_the_group_that_holds_it(cx: &mut TestAppContext) {
     let home = home_of("card-groups");
     let agents = entries_named(&["Codex"]);
+    // `Install…` is drawn where the catalogue has a line to install Codex by on this system, and Windows has none (`vendors::windows`): a door that is not drawn is not in a group.
+    let installs = !agents[0].how_to_install.is_empty();
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents.into_iter().map(|entry| (entry, State::Ready)).collect(), &home);
     let boxes = open_panel(cx, handle, &view, "codex");
     let groups = ["use", "account", "setup", "about"].map(|slug| boxes.at(&format!("agent-group-codex-{slug}")));
     assert!(groups.windows(2).all(|pair| pair[0].bottom() <= pair[1].y + 0.5), "the groups follow one another and do not overlap: {groups:?}");
     // Each control is in its own group.
+    let setup: &[&str] = if installs { &["catalogue-start-codex", "catalogue-check-codex", "catalogue-install-codex"] } else { &["catalogue-start-codex", "catalogue-check-codex"] };
     let holds: [(&str, &[&str]); 4] = [
         ("use", &["opens-codex-thread", "opens-codex-terminal", "settings-small-job-codex", "catalogue-default-codex"]),
         ("account", &["account-switch-codex", "agent-account-add-codex", "agent-help-codex-sign-in"]),
-        ("setup", &["catalogue-start-codex", "catalogue-check-codex", "catalogue-install-codex"]),
+        ("setup", setup),
         ("about", &["catalogue-homepage-codex", "agent-command-codex"]),
     ];
     for (slug, names) in holds {
