@@ -511,6 +511,7 @@ impl ChatView {
         let pointed = user_box::pointed(&theme);
         let view = cx.entity().downgrade();
         let back = view.clone();
+        let go = view.clone();
         let revert = named(
             div()
                 .id("chat-sticky-revert-button")
@@ -524,6 +525,8 @@ impl ChatView {
                 .hover(move |style| style.bg(pointed))
                 .tooltip(widgets::tip(Action::Revert.label(), Action::Revert.about(), None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| {
+                    // The arrow lies over the card, which goes to its message on a press: a press on the arrow is the arrow's alone.
+                    cx.stop_propagation();
                     back.update(cx, |this, cx| this.begin_revert(at, window, cx)).ok();
                 })
                 .child(glyph(assets::UNDO, 12.0, dim(theme))),
@@ -541,6 +544,19 @@ impl ChatView {
             .px(px(S3))
             .pt(px(S2))
             .pb(px(S3))
+            // A press on the card takes the list to the message it shows (the way the rows of the strip do). It is the card's own: the Thread has the keyboard, as
+            // for any press in it, and no selection starts in the row that is under the card.
+            .cursor_pointer()
+            .on_mouse_down(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| {
+                    window.focus(&this.focus, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .on_click(move |_: &ClickEvent, _, cx| {
+                go.update(cx, |this, cx| this.go_to_message(at, cx)).ok();
+            })
             // The words keep clear of the arrow at the bottom right.
             .child(
                 div()
