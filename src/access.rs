@@ -126,6 +126,8 @@ fn high_contrast_flags() -> Option<u32> {
 /// contrast. Any one of the three takes the see-through from a window, so any one is Reduce transparency. Increase contrast is not said here: high contrast is that as well, and
 /// `read` asks the system for it apart (`high_contrast_flags`).
 #[cfg(any(windows, test))]
+/// Only the program on Windows reads the system with it; every other build has it for the tests alone.
+#[cfg(any(test, all(windows, not(feature = "offscreen"))))]
 pub fn windows_says(effects: Option<u32>, battery_saver: bool, high_contrast: bool) -> Display {
     Display { increase_contrast: false, reduce_transparency: effects == Some(0) || battery_saver || high_contrast }
 }
