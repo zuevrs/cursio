@@ -86,14 +86,17 @@ fn the_path_of_the_shell_that_a_windows_console_says_as_its_title_is_no_title_an
     let (_session, terminal) = attached_pane(64, cx);
     // What the console of a pane on Windows says before its program says a title of its own: the program's path, as the tab and the head of the pane
     // were called by it (`C:\windows\System32\Win...`), where a Mac's zsh says nothing and the pane goes by its folder.
-    for path in [
-        r"C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe",
-        r"C:\Program Files\PowerShell\7\pwsh.exe",
-        r"C:\WINDOWS\system32\CMD.EXE",
-        r"c:/windows/system32/cmd.exe",
-        r"\\server\share\tools\sh.exe",
+    // Mended in r235 to the new fact (`l4`, `9a498c1a`): Windows keeps the path and calls the pane by the name that people know its program by (`os_shell::profile`,
+    // which the test below tries), and by its folder where they know it by none; the other systems drop the title and go by the folder.
+    for (path, known_by) in [
+        (r"C:\windows\System32\WindowsPowerShell\v1.0\powershell.exe", "Windows PowerShell"),
+        (r"C:\Program Files\PowerShell\7\pwsh.exe", "PowerShell"),
+        (r"C:\WINDOWS\system32\CMD.EXE", "Command Prompt"),
+        (r"c:/windows/system32/cmd.exe", "Command Prompt"),
+        (r"\\server\share\tools\sh.exe", "billing-service"),
     ] {
-        assert_eq!(called(&terminal, Some(path), "zsh", TabTitle::Shell, cx), "billing-service", "{path} is the shell itself, not what the pane is called");
+        let called_by = if cfg!(windows) { known_by } else { "billing-service" };
+        assert_eq!(called(&terminal, Some(path), "zsh", TabTitle::Shell, cx), called_by, "{path} is the shell itself, not what the pane is called");
     }
     // A title that says more than a program's path, a folder, a name of a program and a path of a file are titles, as they were.
     for title in [
