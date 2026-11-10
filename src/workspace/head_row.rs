@@ -1,7 +1,10 @@
 //! The head of a pane in the bar's row (`design22_one_row_chrome`, the owner's way A). With the tabs in a list at the left the window had two rows over a Thread: the
 //! bar (44 points, which holds the buttons of the window and little else) and, inside the card, the head of the pane (36). Now the head moves up into the bar's row:
-//! the mark, the name, the chips and the buttons of each pane that stands at the top are drawn above its card, on the ground, from the card's left edge to where the
-//! bar's own buttons begin at the right, and the card has no head of its own. The top of the window is ONE row (44 points, or 38 in the compact look, `design::top_row`)
+//! the mark, the name, the chips and the buttons of each pane that stands at the top are drawn above its card, from the card's left edge to where the
+//! bar's own buttons begin at the right, and the card has no head of its own. The row is the TOP of that card (`render_row_fills`, `fix330`: his words about the Glass, where it
+//! was a band of its own, wider than the card, with a seam between): the card's fill and width run up through it to the window's top, the line down its sides is one line from
+//! there, and the card has no line across its top and no round corner there; the gap between two cards, the ring at the sides and the list stay the ground.
+//! The top of the window is ONE row (44 points, or 38 in the compact look, `design::top_row`)
 //! and the Thread begins right under it: 36 points more room (32 in the compact look, which also lowers the bar). The head is the very one `render_pane` draws
 //! everywhere else (one implementation, every probe name kept). A pane that is not in the top row (the lower one of two stacked), a list that is put away
 //! (`one_row.rs` has its own way), a list at the right edge (`tabs_side`: the bar is the row it always was there), the tabs along the top, a window under 480 points
@@ -47,7 +50,67 @@ pub(super) fn group_room(draws: &bar::BarDraws, update: f32) -> f32 {
     bar::keeps_room(draws.files, draws.new_task || draws.board, draws.project) + update
 }
 
+/// What the row above a card is filled with where the head stands in it: the card's own fill, so that row and card are one surface. A head that could not be read on a program's ground
+/// (`ground::head_reads_on`) keeps the card's own tone, as it does inside the card, and a pane with no ground of a program is the card's.
+pub(super) fn row_fill(theme: &Theme, ground: Option<Hsla>) -> Hsla {
+    match ground {
+        Some(colour) if crate::ground::head_reads_on(theme, colour) => colour,
+        _ => theme.card,
+    }
+}
+
 impl Workspace {
+    /// Whether the row that the heads stand in is the top of their cards: with the list at the LEFT each card begins at the window's top edge, its fill, its width and the one line down
+    /// each of its sides run on up through the row (`render_row_fills`), and the bar has no band of its own behind them. A window of Windows is left as it was: its caption lays its own
+    /// ground under everything (`caption.rs`).
+    pub(super) fn row_joins_card(&self) -> bool {
+        self.heads_are_in_the_bar() && !crate::caption::windows_window()
+    }
+
+    /// The colour a program's screen gives the card of this pane, when it paints the whole edge of it in one colour and the pane is not a Thread; none otherwise.
+    pub(super) fn card_ground(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Hsla> {
+        let pane = self.panes.get(&id)?;
+        pane.view.read(cx).ground.worn(&self.theme.term).filter(|_| !pane.shows_chat())
+    }
+
+    /// The line round the card of a pane: the faint one every card has, or the pane's focus line where it has the keyboard among several and the focus line is the pane's own border.
+    /// The card and its row (`render_row_fills`) take it from here, so that the line down their side is one colour.
+    pub(super) fn card_edge(&self, focused: bool) -> Hsla {
+        let multiple = self.layout.panes.len() > 1;
+        if focused && multiple && focus_border::Look::of(&self.config).is_today() { self.theme.pane_focus } else { self.theme.card_border }
+    }
+
+    /// The row of each card whose head stands in the bar's row, as boxes in the layer UNDER the bar (the bar's buttons stand on them): the card's fill from the window's top edge down to
+    /// the card, across the card's own width, and the card's line down its left and right side. The card below has no line across its top and no round corner there, so row and card are
+    /// one surface with ONE line down each side from the window's top, as one card. The gap between two cards stays the ground, and so do the rim at the sides and the list's own column.
+    pub(super) fn render_row_fills(&self, focused: PaneId, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        if !self.row_joins_card() {
+            return Vec::new();
+        }
+        let Some(frame) = self.sidebar.one_row.head_row.borrow().clone() else {
+            return Vec::new();
+        };
+        let theme = self.theme;
+        frame
+            .top
+            .iter()
+            .map(|(id, rect)| {
+                let clear = 1.0 - self.fades.of(*id, widgets::now()).surface;
+                div()
+                    .absolute()
+                    .left(px(rect.x))
+                    .top_0()
+                    .w(px(rect.w))
+                    .h(px(frame.row))
+                    .bg(row_fill(&theme, self.card_ground(*id, cx)).opacity(clear))
+                    .border_l_1()
+                    .border_r_1()
+                    .border_color(self.card_edge(*id == focused).opacity(clear))
+                    .into_any_element()
+            })
+            .collect()
+    }
+
     /// Whether the heads of the panes at the top stand in the bar's row: the list of the tabs is at the LEFT (the layout has it there: not put away, not hiding, not a window
     /// under 480 points, and `tabs_side` is `left`) and the browser's window, which has all the room of the panes and a head of its own, is not open. With the list at the
     /// right the heads stay in their cards and the bar is the row it always was there (the owner's to change by a word: the rule where design22 and `tabs_side` meet).

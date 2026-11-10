@@ -173,3 +173,90 @@ fn the_rim_round_the_cards_of_a_window_is_the_colour_of_the_list_in_glass_and_in
         assert!(within_a_level(rim, inside), "Classic: the rim {what} ({x:.0}, {y:.0}) is {rim:?} and the list is {inside:?}: a second band shows between them");
     }
 }
+
+/// How near a painted edge has to be to the card's box to be its edge: a half point, which is the step the scan below walks in.
+const EDGE: f32 = 0.5;
+
+/// Where the surface under a line of the picture begins, walking from `from` towards `to` in half points: the first point that is not the colour of the ground. None if all of it is.
+fn first_not_ground(seen: &Picture, ground: [f32; 4], y: f32, from: f32, to: f32) -> Option<f32> {
+    let sign = if to >= from { 1.0 } else { -1.0 };
+    (0..((to - from).abs() / EDGE) as usize)
+        .map(|step| from + sign * (step as f32 * EDGE + EDGE / 2.0))
+        .find(|x| !within_a_level(seen.colour_at(*x, y), ground))
+}
+
+/// The row that a card's head stands in is the top of that card (`fix330`; his words of 2026-11-10: in the Glass the head is crooked, with borders, and Cursor's is ONE surface with ONE
+/// hairline from the window's top). The row used to be a band of its own, laid from the list to the window's right edge, 12 points wider on each side than the card under it, and the
+/// card began with its own line across the top and its round corners, so the head and the card were two surfaces with a seam between them. Now the card's colour and width run up
+/// through the row to the window's top, the line down its side is one line from there, and the card has no line across its top and no round corner there. At 1440 points, the list at
+/// the left, in Glass (where a build can wear it) and in Classic, which follows the same rule.
+#[gpui_kit::test]
+fn the_row_of_a_head_is_the_top_of_its_card_in_glass_and_in_classic(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx);
+    let width = 1440.0;
+    for (name, style, glass) in [("Glass", InterfaceStyle::Glass, true), ("Classic", InterfaceStyle::Classic, false)] {
+        if glass && !crate::theme::glass_supported() {
+            continue;
+        }
+        wear(cx, handle, &workspace, style);
+        size_to(cx, handle, width);
+        let list = *spots(cx, handle, "side").get("sidebar").expect("the list of the tabs is drawn at 1440 points");
+        let list_right = list[0] + list[2];
+        let card = cx.update(|cx| workspace.read(cx).layout.panes[0].1);
+        let seen = picture(cx, handle);
+        let ground = seen.colour_at(100.0, HEIGHT / 2.0);
+        let middle = card.x + card.w / 2.0;
+        let inside = seen.colour_at(middle, 300.0);
+        assert!(!within_a_level(inside, ground), "{name}: the card is the colour of the ground, so nothing tells them apart: {inside:?}");
+
+        // The middle of the row is the card's colour, and the ground shows nowhere between the window's top and the card's first row.
+        let row = seen.colour_at(middle, 12.0);
+        assert!(within_a_level(row, inside), "{name}: the row at ({middle:.0}, 12) is {row:?} and the card's inside is {inside:?}: the row is a surface of its own");
+        for x in [card.x + 2.0, middle, card.x + card.w - 2.0] {
+            for y in 0..(card.y as usize + 4) {
+                let here = seen.colour_at(x, y as f32);
+                assert!(!within_a_level(here, ground), "{name}: the ground shows at ({x:.0}, {y}) between the window's top and the card's first row: {here:?}");
+            }
+        }
+
+        // The card's left and right edges stand at the same x at every height: in the row, at the card's first row, and down inside it.
+        for y in [5.0, 12.0, card.y - 2.0, card.y + 1.0, 300.0] {
+            let left = first_not_ground(&seen, ground, y, list_right, middle).unwrap_or(f32::NAN);
+            assert!((left - card.x).abs() <= EDGE, "{name}: the surface's left edge at y={y} is x={left}, and the card's is {}: the row is wider than the card", card.x);
+            let right = first_not_ground(&seen, ground, y, width, middle).unwrap_or(f32::NAN);
+            assert!((right - (card.x + card.w)).abs() <= EDGE, "{name}: the surface's right edge at y={y} is x={right}, and the card's is {}", card.x + card.w);
+        }
+
+        // The line down the card's side is ONE line from the window's top to the card's bottom, and there is none across the card's top: the pieces that carry it (the row's and the
+        // card's own) meet with no gap, and none has a line along its top or a round corner there. The scene holds each quad of the window more than once (the frames drawn to settle
+        // it are kept), so the pieces are laid one over another and a piece that is there again is not a break.
+        let mut sides: Vec<&gpui_kit::Quad> = seen
+            .quads
+            .iter()
+            .filter(|quad| {
+                let (left, _, wide, _) = seen.within(quad.bounds);
+                (left - card.x).abs() <= EDGE && (wide - card.w).abs() <= EDGE && seen.points(quad.border_widths.left) > 0.0 && quad.background.as_solid().is_some()
+            })
+            .collect();
+        sides.sort_by(|a, b| seen.within(a.bounds).1.total_cmp(&seen.within(b.bounds).1));
+        let pieces: Vec<String> = sides
+            .iter()
+            .map(|quad| {
+                let (_, top, _, high) = seen.within(quad.bounds);
+                let corners = [quad.corner_radii.top_left, quad.corner_radii.top_right, quad.corner_radii.bottom_right, quad.corner_radii.bottom_left];
+                format!("[top {top:.0} high {high:.0} line {:.0} corners {:?}]", seen.points(quad.border_widths.top), corners.map(|corner| seen.points(corner)))
+            })
+            .collect();
+        assert!(!sides.is_empty(), "{name}: nothing is drawn with a line down the card's side");
+        let mut reached = 0.0;
+        for quad in &sides {
+            let (_, top, _, high) = seen.within(quad.bounds);
+            assert!(top <= reached + EDGE, "{name}: the line down the card's side breaks at y={reached}: the next piece begins at y={top}: {pieces:?}");
+            assert_eq!(seen.points(quad.border_widths.top), 0.0, "{name}: the piece that begins at y={top} has a line along its top: a seam between the row and the card: {pieces:?}");
+            let corners = seen.points(quad.corner_radii.top_left) + seen.points(quad.corner_radii.top_right);
+            assert_eq!(corners, 0.0, "{name}: the piece that begins at y={top} has round corners at its top: {pieces:?}");
+            reached = reached.max(top + high);
+        }
+        assert!((reached - (card.y + card.h)).abs() <= EDGE, "{name}: the line down the card's side ends at y={reached}, the card's bottom is {}: {pieces:?}", card.y + card.h);
+    }
+}
