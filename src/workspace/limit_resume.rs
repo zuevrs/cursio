@@ -3,9 +3,10 @@
 //!
 //! Only what is CERTAIN is kept. A Thread is waited for when its last turn ended in a failure that the agent worded as a limit
 //! (`accounts::is_rate_limit_error`) AND something says when it resets: the agent's own words (`resets in 2h`, `try again in 3 days 4
-//! hours`, a time stamp it gave, whole), or, where those have no time, the window of the agent's limits that it itself reported full
-//! (`limits::Limits`: used 100, with its reset). A clock time without a zone (`resets 3pm`), an `about`, a stop that no words call a limit:
-//! no reset is guessed, and the Thread is left out.
+//! hours`, a time stamp it gave, whole, or a clock WITH its zone: `resets 6:20pm (Asia/Calcutta)`, `resets tomorrow 9am (Europe/Moscow)`,
+//! `resets Nov 14, 5am (Asia/Calcutta)`), or, where those have no time, the window of the agent's limits that it itself reported full
+//! (`limits::Limits`: used 100, with its reset). A clock time without a zone (`resets 3pm`), in a zone that this computer does not know, with
+//! no am or pm, an `about`, a stop that no words call a limit: no reset is guessed, and the Thread is left out.
 //!
 //! The wait is a table with a bound, kept in the layout file (`config::LimitWait`), so that it survives a restart of the window; a reset that
 //! passed while the window was closed is not told at the start (the person is back and sees the Thread). Time is never read here: every
@@ -17,6 +18,8 @@ use crate::chat::{ChatLog, How, Item};
 use crate::config::LimitWait;
 use crate::limits::{self, Limits};
 use crate::notify::{self, Kind};
+use crate::zone::{self, Wall, Zone};
+use std::cell::RefCell;
 
 /// The word that `Continue` says to the Thread.
 pub(crate) const CONTINUE: &str = "continue";
@@ -71,8 +74,8 @@ fn span(text: &str) -> Option<i64> {
 }
 
 /// What an agent says of when its limit resets, in words that leave no doubt: a span after `try again in` and its kind, a Unix time stamp
-/// after `limit reached|` (Claude Code's own old form) or in `resets_at`, or the seconds that `resets_in_seconds` and `retry_after` give.
-/// Unix seconds, and not checked against the clock (`reset_of` does that).
+/// after `limit reached|` (Claude Code's own old form) or in `resets_at`, the seconds that `resets_in_seconds` and `retry_after` give, or,
+/// last, a clock with the zone it is read in (`clock_reset`). Unix seconds, and not checked against the clock (`reset_of` does that).
 fn said_reset(words: &str, now: i64) -> Option<i64> {
     let lower = words.to_ascii_lowercase();
     for marker in ["try again in ", "resets in ", "reset in ", "retry in ", "available in ", "retry after "] {
@@ -109,6 +112,177 @@ fn said_reset(words: &str, now: i64) -> Option<i64> {
     for key in ["\"resets_in_seconds\"", "\"retry_after\"", "\"retry-after\""] {
         if let Some(secs) = number_after(key).filter(|secs| *secs > 0) {
             return now.checked_add(secs);
+        }
+    }
+    clock_reset(words, &lower, now)
+}
+
+// ---- a clock, and the zone that it is read in --------------------------------------------------------------------------------
+
+thread_local! {
+    /// The zones that the words of limits named, so that a frame that draws a dozen rows does not read a time zone file for each of them
+    /// (`limit_mark::words` asks at every frame). A name that is no zone is kept too, or a line with a made-up name would be looked for on
+    /// the disk at every frame. A window is one thread, so there is one list for each.
+    static ZONES: RefCell<Vec<(String, Option<Rc<Zone>>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How many zones are kept: the one or two that a person's agents word their limits in, and some more for lines that name others.
+const MOST_ZONES: usize = 16;
+
+/// How many zone names one text may make this look up: a person's limit says one clock, and a text of thousands of them is not one.
+const MOST_LOOKUPS: usize = 4;
+
+/// The zone called `name` (as the zone files of this computer have it), or none when this computer has no zone of that name.
+fn zone_named(name: &str) -> Option<Rc<Zone>> {
+    ZONES.with(|zones| {
+        let mut zones = zones.borrow_mut();
+        if let Some((_, zone)) = zones.iter().find(|(asked, _)| asked == name) {
+            return zone.clone();
+        }
+        let zone = Zone::named(name).ok().map(Rc::new);
+        if zones.len() == MOST_ZONES {
+            zones.remove(0);
+        }
+        zones.push((name.to_string(), zone.clone()));
+        zone
+    })
+}
+
+/// The day that a clock says it is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum On {
+    /// Not said: the first time that the clock says it, which is today's if that is still ahead.
+    Next,
+    /// The day after the zone's today, whether or not the clock has passed today.
+    Tomorrow,
+    /// A date (`Nov 14`), in the first year that has it ahead.
+    Date { month: i64, day: i64 },
+}
+
+const MONTHS: [&str; 12] =
+    ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/// The month that a word names, 1 to 12: its first three letters, `sept`, or the whole name.
+fn month_of(word: &str) -> Option<i64> {
+    let at = MONTHS
+        .iter()
+        .position(|name| word == *name || (word.len() == 3 && name.starts_with(word)) || (word == "sept" && *name == "september"))?;
+    Some(at as i64 + 1)
+}
+
+/// What a clock says as seconds into the day, and what follows it: `6:20pm` is 66,000, `9am` is 32,400. The hour is 1 to 12, the minutes (if
+/// any) are two digits to 59, and am or pm is there and ends a word (`5amazing` says nothing); `12am` is midnight and `12pm` is noon. A
+/// 24-hour clock says nothing: with no am or pm nothing says that it is not a number of something else.
+fn clock_of(text: &str) -> Option<(i64, &str)> {
+    let digits = |text: &str| text.bytes().take_while(u8::is_ascii_digit).count();
+    let hour_digits = digits(text);
+    if !(1..=2).contains(&hour_digits) {
+        return None;
+    }
+    let hour: i64 = text[..hour_digits].parse().ok()?;
+    let mut rest = &text[hour_digits..];
+    let mut minute = 0;
+    if let Some(after) = rest.strip_prefix(':') {
+        if digits(after) != 2 {
+            return None;
+        }
+        minute = after[..2].parse().ok()?;
+        rest = &after[2..];
+    }
+    let (morning, after) = match rest.strip_prefix("am") {
+        Some(after) => (true, after),
+        None => (false, rest.strip_prefix("pm")?),
+    };
+    if after.starts_with(|c: char| c.is_ascii_alphanumeric()) || !(1..=12).contains(&hour) || minute > 59 {
+        return None;
+    }
+    Some(((hour % 12 + if morning { 0 } else { 12 }) * 3600 + minute * 60, after))
+}
+
+/// The text without the spaces at its front and an `at` after them: `at 3pm` and ` 3pm` are `3pm`.
+fn after_at(text: &str) -> &str {
+    let text = text.trim_start_matches(' ');
+    text.strip_prefix("at ").map_or(text, |after| after.trim_start_matches(' '))
+}
+
+/// What follows `resets`, up to the bracket of the zone: the day (`tomorrow`, `Nov 14,`, or none), the clock, and what comes after the clock.
+fn day_and_clock(text: &str) -> Option<(On, i64, &str)> {
+    let mut rest = after_at(text);
+    let mut on = On::Next;
+    if let Some(after) = rest.strip_prefix("tomorrow").filter(|after| after.starts_with(' ')) {
+        on = On::Tomorrow;
+        rest = after_at(after);
+    } else if rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        let letters = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+        let month = month_of(&rest[..letters])?;
+        let after = rest[letters..].trim_start_matches(' ');
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        if !(1..=2).contains(&digits) {
+            return None;
+        }
+        let day: i64 = after[..digits].parse().ok()?;
+        if !(1..=31).contains(&day) {
+            return None;
+        }
+        on = On::Date { month, day };
+        rest = after_at(after[digits..].trim_start_matches(','));
+    }
+    let (seconds, after) = clock_of(rest)?;
+    Some((on, seconds, after))
+}
+
+/// The instant at which the wall clock of `zone` says `seconds` into the day `day` (a day number as the clock counts them), if that is after
+/// `now`. A clock that is said twice in a night (the hour that a clock repeats) is the first of the two that is still ahead; one that is
+/// never said (the hour that a clock skips) is the instant that the clock jumps over it, as a schedule reads it.
+fn moment_of(zone: &Zone, day: i64, seconds: i64, now: i64) -> Option<i64> {
+    match zone.resolve(day.checked_mul(zone::DAY)?.checked_add(seconds)?) {
+        Wall::One(at) | Wall::Skipped(at) => (at > now).then_some(at),
+        Wall::Twice(first, second) => [first, second].into_iter().find(|at| *at > now),
+    }
+}
+
+/// The first moment after `now` that the wall clock of `zone` says `seconds` into the day that `on` names.
+fn reset_at(zone: &Zone, on: On, seconds: i64, now: i64) -> Option<i64> {
+    let today = now.checked_add(zone.offset_at(now))?.div_euclid(zone::DAY);
+    match on {
+        On::Next => [today, today.checked_add(1)?].into_iter().find_map(|day| moment_of(zone, day, seconds, now)),
+        On::Tomorrow => moment_of(zone, today.checked_add(1)?, seconds, now),
+        On::Date { month, day } => {
+            let (year, _, _) = zone::civil_from_days(today);
+            // A day that the month does not have that year (`Feb 29`, `Nov 31`) is no day of that year.
+            [year, year.checked_add(1)?]
+                .into_iter()
+                .filter(|year| day <= zone::days_in_month(*year, month))
+                .find_map(|year| moment_of(zone, zone::days_from_civil(year, month, day), seconds, now))
+        }
+    }
+}
+
+/// When a reset comes that is worded as a clock and the zone it is read in: `resets 6:20pm (Asia/Calcutta)`, `resets tomorrow 9am
+/// (Europe/Moscow)`, `resets Nov 14, 5am (Asia/Calcutta)`, with or without an `at`. A clock alone says no place and no day, so with no
+/// zone, a zone that this computer has not got, no am or pm, or a clock or a date that is not one, it says nothing (`None`): the same words
+/// as before, left out as guesses. `lower` is `words` in lower case; the name of the zone is read from `words`, as the zone files tell
+/// `Asia/Calcutta` from `asia/calcutta` on a computer whose disk does.
+fn clock_reset(words: &str, lower: &str, now: i64) -> Option<i64> {
+    let marker = "resets ";
+    let mut from = 0;
+    let mut lookups = 0;
+    while let Some(found) = lower[from..].find(marker) {
+        let at = from + found;
+        // A word that only ends in the marker (`unresets 3pm`) is another word.
+        let whole = at == 0 || !lower.as_bytes()[at - 1].is_ascii_alphanumeric();
+        from = at + marker.len();
+        let Some((on, seconds, after)) = whole.then(|| day_and_clock(&lower[from..])).flatten() else { continue };
+        // The zone stands in brackets right after the clock; a name is no longer than a zone file's, so a bracket far off is no zone's.
+        let Some(inside) = after.trim_start_matches(' ').strip_prefix('(') else { continue };
+        let Some(close) = inside.bytes().take(65).position(|byte| byte == b')') else { continue };
+        lookups += 1;
+        if lookups > MOST_LOOKUPS {
+            return None;
+        }
+        let name = &words[words.len() - inside.len()..][..close];
+        if let Some(at) = zone_named(name).and_then(|zone| reset_at(&zone, on, seconds, now)) {
+            return Some(at);
         }
     }
     None
@@ -505,9 +679,9 @@ mod tests {
         assert_eq!(said("Claude AI usage limit reached|1790003600123"), Some(1_790_003_600));
         assert_eq!(said(r#"{"error":{"type":"usage_limit_reached","resets_at":1790007200,"resets_in_seconds":7200}}"#), Some(1_790_007_200));
         assert_eq!(said(r#"{"retry_after": 90}"#), Some(NOW + 90));
-        // A clock time says no day and no zone; an `about` says it is not exact; nothing says nothing.
+        // A clock time with no zone says no day and no place (one with its zone is read: `a_clock_and_a_zone_say_when_it_resets`); an `about`
+        // says it is not exact; nothing says nothing.
         for guess in [
-            "5-hour limit reached · resets 3pm (Europe/Moscow)",
             "You've hit your limit · resets 7pm",
             "Try again in about 2 hours",
             "Usage limit reached. Try again later.",
@@ -517,6 +691,176 @@ mod tests {
         ] {
             assert_eq!(said(guess), None, "{guess:?}");
         }
+    }
+
+    /// A moment as UTC says it.
+    fn utc(year: i64, month: i64, day: i64, hour: i64, minute: i64) -> i64 {
+        crate::zone::days_from_civil(year, month, day) * crate::zone::DAY + hour * 3600 + minute * 60
+    }
+
+    /// Whether this computer has the time zone files of these places (a Windows one has none): a test that names a place says so and stands down.
+    fn has_zones(names: &[&str]) -> bool {
+        let missing = names.iter().find(|name| crate::zone::Zone::named(name).is_err());
+        if let Some(name) = missing {
+            println!("SKIPPED: {name} is not in this computer's time zone files");
+        }
+        missing.is_none()
+    }
+
+    #[test]
+    fn a_clock_and_a_zone_say_when_it_resets() {
+        if !has_zones(&["Asia/Calcutta", "Europe/Moscow"]) {
+            return;
+        }
+        // 2026-11-10 03:30 UTC is 09:00 in Calcutta and 06:30 in Moscow.
+        let now = utc(2026, 11, 10, 3, 30);
+        let said = |words: &str| said_reset(words, now);
+        // The first moment after now at that clock; the day after the zone's today for `tomorrow`; the date, in the first year that is ahead.
+        assert_eq!(said("5-hour limit reached · resets 6:20pm (Asia/Calcutta)"), Some(utc(2026, 11, 10, 12, 50)));
+        assert_eq!(said("You've hit your limit · resets tomorrow 9am (Europe/Moscow)"), Some(utc(2026, 11, 11, 6, 0)));
+        assert_eq!(said("Weekly limit reached · resets Nov 14, 5am (Asia/Calcutta)"), Some(utc(2026, 11, 13, 23, 30)));
+        assert_eq!(said("5-hour limit reached · resets 3pm (Europe/Moscow)"), Some(utc(2026, 11, 10, 12, 0)));
+        // A clock that has passed today is the one of tomorrow; `at` and the capitals of the words change nothing.
+        assert_eq!(said("You've hit your limit · resets at 6AM (Europe/Moscow)"), Some(utc(2026, 11, 11, 3, 0)));
+        // `tomorrow` is the next day of the zone, also for a clock that has not passed today (the first moment after now plus a day would be the day after).
+        assert_eq!(said("You've hit your limit · resets tomorrow 6am (Europe/Moscow)"), Some(utc(2026, 11, 11, 3, 0)));
+        assert_eq!(said("You've hit your limit · resets tomorrow 9:30am (Europe/Moscow)"), Some(utc(2026, 11, 11, 6, 30)));
+        assert_eq!(said("You've hit your limit · resets Nov 14 at 5am (Asia/Calcutta)"), Some(utc(2026, 11, 13, 23, 30)));
+        // The date goes into the next year when this year's has passed.
+        assert_eq!(said_reset("limit reached · resets Jan 2, 5am (UTC)", utc(2026, 12, 30, 12, 0)), Some(utc(2027, 1, 2, 5, 0)));
+        // The farthest that a week and a day can hold still bounds it.
+        assert_eq!(reset_of("it failed: 5-hour limit reached · resets Nov 14, 5am (UTC)", None, now), Some(utc(2026, 11, 14, 5, 0)));
+        assert_eq!(reset_of("it failed: 5-hour limit reached · resets Nov 14, 5am (UTC)", None, utc(2026, 9, 21, 12, 0)), None);
+    }
+
+    #[test]
+    fn midnight_and_noon_are_12am_and_12pm_in_a_zone_that_needs_no_file() {
+        let now = utc(2026, 11, 10, 3, 30);
+        assert_eq!(said_reset("5-hour limit reached · resets 12am (UTC)", now), Some(utc(2026, 11, 11, 0, 0)));
+        assert_eq!(said_reset("5-hour limit reached · resets 12pm (UTC)", now), Some(utc(2026, 11, 10, 12, 0)));
+        assert_eq!(said_reset("5-hour limit reached · resets 12:30am (UTC)", now), Some(utc(2026, 11, 11, 0, 30)));
+        assert_eq!(said_reset("5-hour limit reached · resets 11:59pm (UTC+3)", now), Some(utc(2026, 11, 10, 20, 59)));
+    }
+
+    #[test]
+    fn a_clock_that_is_not_whole_or_has_no_zone_that_is_known_says_nothing() {
+        let now = utc(2026, 11, 10, 3, 30);
+        for guess in [
+            // No zone, a zone that is not one, a zone that is not named.
+            "5-hour limit reached · resets 3pm",
+            "5-hour limit reached · resets 3pm ()",
+            "5-hour limit reached · resets 3pm (Nowhere/Land)",
+            "5-hour limit reached · resets 3pm (soon)",
+            "5-hour limit reached · resets 3pm (../../etc/passwd)",
+            "5-hour limit reached · resets 3pm UTC",
+            // No am or pm, a clock that is not one.
+            "5-hour limit reached · resets 15:00 (UTC)",
+            "5-hour limit reached · resets 3 (UTC)",
+            "5-hour limit reached · resets 0am (UTC)",
+            "5-hour limit reached · resets 13pm (UTC)",
+            "5-hour limit reached · resets 3:75pm (UTC)",
+            "5-hour limit reached · resets 3:5pm (UTC)",
+            "5-hour limit reached · resets 5amazing (UTC)",
+            // A date that is not one.
+            "5-hour limit reached · resets Nov 31, 5am (UTC)",
+            "5-hour limit reached · resets Nov 0, 5am (UTC)",
+            "5-hour limit reached · resets Feb 29, 5am (UTC)",
+            "5-hour limit reached · resets Foo 14, 5am (UTC)",
+            "5-hour limit reached · resets Nov, 5am (UTC)",
+            // A word that only ends in `resets`.
+            "5-hour limit unresets 3pm (UTC)",
+        ] {
+            assert_eq!(said_reset(guess, now), None, "{guess:?}");
+        }
+    }
+
+    #[test]
+    fn a_reset_in_a_span_wins_over_a_clock_in_the_same_words() {
+        let now = utc(2026, 11, 10, 3, 30);
+        assert_eq!(said_reset("5-hour limit reached · resets in 2h · resets 9pm (UTC)", now), Some(now + 7200));
+    }
+
+    #[test]
+    fn a_clock_that_a_zone_skips_or_says_twice_is_the_instant_of_the_jump_or_the_first_time_that_is_ahead() {
+        // Central Europe: the clock goes from 02:00 to 03:00 on 2027-03-28 and from 03:00 back to 02:00 on 2027-10-31, both at 01:00 UTC.
+        let zone = Zone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap();
+        let half_past_two = 2 * 3600 + 30 * 60;
+        // The night that skips 02:00 to 03:00 has no 02:30: the reset is when the clock jumps over it.
+        assert_eq!(reset_at(&zone, On::Tomorrow, half_past_two, utc(2027, 3, 27, 21, 0)), Some(utc(2027, 3, 28, 1, 0)));
+        // The night that says 02:30 twice (at 00:30 and at 01:30 UTC): the first of them that is still ahead, and the next day's once it is over.
+        assert_eq!(reset_at(&zone, On::Next, half_past_two, utc(2027, 10, 31, 0, 10)), Some(utc(2027, 10, 31, 0, 30)));
+        assert_eq!(reset_at(&zone, On::Next, half_past_two, utc(2027, 10, 31, 0, 45)), Some(utc(2027, 10, 31, 1, 30)));
+        assert_eq!(reset_at(&zone, On::Next, half_past_two, utc(2027, 10, 31, 1, 45)), Some(utc(2027, 11, 1, 1, 30)));
+        // An ordinary hour on the day of the change is read with the offset that the clock has then, not the one it has now.
+        assert_eq!(reset_at(&zone, On::Date { month: 3, day: 28 }, 9 * 3600, utc(2027, 3, 20, 12, 0)), Some(utc(2027, 3, 28, 7, 0)));
+        // A clock that has jumped over the hour already is the next day's.
+        assert_eq!(reset_at(&zone, On::Next, half_past_two, utc(2027, 3, 28, 1, 30)), Some(utc(2027, 3, 29, 0, 30)));
+    }
+
+    #[test]
+    fn the_day_of_a_clock_is_the_day_of_its_zone_and_not_of_utc() {
+        // At 22:30 UTC it is already the 16th at 04:00 in a zone 5 hours 30 minutes ahead, so its tomorrow is the 17th.
+        let ahead = Zone::fixed("ahead", 5 * 3600 + 1800);
+        let late = utc(2027, 1, 15, 22, 30);
+        assert_eq!(reset_at(&ahead, On::Tomorrow, 9 * 3600, late), Some(utc(2027, 1, 17, 3, 30)));
+        assert_eq!(reset_at(&ahead, On::Next, 9 * 3600, late), Some(utc(2027, 1, 16, 3, 30)));
+        // At 02:00 UTC it is still the 15th at 18:00 in a zone 8 hours behind: today's 9am has gone, and the next is the 16th's.
+        let behind = Zone::fixed("behind", -8 * 3600);
+        assert_eq!(reset_at(&behind, On::Next, 9 * 3600, utc(2027, 1, 16, 2, 0)), Some(utc(2027, 1, 16, 17, 0)));
+        // `tomorrow` is the zone's next day also when the clock is still ahead today.
+        assert_eq!(reset_at(&behind, On::Tomorrow, 20 * 3600, utc(2027, 1, 16, 2, 0)), Some(utc(2027, 1, 17, 4, 0)));
+        // The first moment AFTER now: the very second of the clock is today's already gone.
+        let here = Zone::utc();
+        assert_eq!(reset_at(&here, On::Next, 9 * 3600, utc(2027, 1, 15, 9, 0)), Some(utc(2027, 1, 16, 9, 0)));
+    }
+
+    #[test]
+    fn a_date_goes_into_the_next_year_when_this_years_is_over_and_skips_a_year_that_has_no_such_day() {
+        let zone = Zone::utc();
+        let new_year = On::Date { month: 1, day: 1 };
+        assert_eq!(reset_at(&zone, new_year, 0, utc(2026, 12, 31, 23, 30)), Some(utc(2027, 1, 1, 0, 0)));
+        assert_eq!(reset_at(&zone, new_year, 0, utc(2027, 1, 1, 0, 0)), Some(utc(2028, 1, 1, 0, 0)));
+        // The 29th of February is in the next year that has one, and a text that says it in a year that cannot is not read.
+        let leap_day = On::Date { month: 2, day: 29 };
+        assert_eq!(reset_at(&zone, leap_day, 5 * 3600, utc(2027, 12, 30, 12, 0)), Some(utc(2028, 2, 29, 5, 0)));
+        assert_eq!(reset_at(&zone, leap_day, 5 * 3600, utc(2026, 11, 10, 12, 0)), None);
+        assert_eq!(reset_at(&zone, On::Date { month: 4, day: 31 }, 0, utc(2026, 11, 10, 12, 0)), None);
+    }
+
+    #[test]
+    fn the_zones_that_words_name_are_asked_for_as_they_were_written_and_a_text_of_many_asks_for_few() {
+        ZONES.with(|zones| zones.borrow_mut().clear());
+        let now = utc(2026, 11, 10, 3, 30);
+        let kept = || ZONES.with(|zones| zones.borrow().iter().map(|(name, _)| name.clone()).collect::<Vec<_>>());
+        // The name is read from the words as they were written (`Asia/Calcutta`, not `asia/calcutta`), whether or not this computer has it.
+        said_reset("5-hour limit reached · resets 3pm (Asia/Calcutta)", now);
+        assert_eq!(kept(), ["Asia/Calcutta"]);
+        // The same words again, at every frame, ask nothing more of the disk: the zone, or that there is none, is kept.
+        said_reset("5-hour limit reached · resets 3pm (Asia/Calcutta)", now);
+        said_reset("5-hour limit reached · resets 4pm (Asia/Calcutta)", now);
+        assert_eq!(kept(), ["Asia/Calcutta"]);
+        // A text that names a thousand zones is made to ask after a few, whatever they are, and the list never grows past its bound.
+        ZONES.with(|zones| zones.borrow_mut().clear());
+        let many: String = (0..1000).map(|n| format!("resets 3pm (Nowhere/Land{n}) ")).collect();
+        assert_eq!(said_reset(&many, now), None);
+        assert_eq!(kept().len(), MOST_LOOKUPS);
+        for n in 0..100 {
+            said_reset(&format!("resets 3pm (Nowhere/Place{n})"), now);
+        }
+        assert_eq!(kept().len(), MOST_ZONES);
+    }
+
+    #[test]
+    fn a_text_of_nothing_but_the_marker_and_half_a_clock_says_nothing_and_asks_for_no_zone() {
+        // The marker alone, a clock with no zone, a bracket that never closes, a day with no clock, a word that only ends in the marker: each is
+        // left at the first bracket or word that is wrong, so none asks the disk for a zone.
+        ZONES.with(|zones| zones.borrow_mut().clear());
+        let now = utc(2026, 11, 10, 3, 30);
+        for unit in ["resets ", "resets 3pm ", "resets 3pm (", "resets tomorrow ", "resets Nov 14, 5am (UTC", "unresets 3pm (UTC) "] {
+            let text = unit.repeat(200_000 / unit.len());
+            assert_eq!(said_reset(&text, now), None, "{unit:?}");
+        }
+        assert!(ZONES.with(|zones| zones.borrow().is_empty()));
     }
 
     #[test]
