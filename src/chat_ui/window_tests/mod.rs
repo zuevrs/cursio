@@ -269,6 +269,8 @@ mod preview_swap;
 mod replay_times;
 /// The buttons and the time under the last answer of a Thread that was told its session again, in the way of each agent's replay (build225 item 1).
 mod replay_strip;
+/// The Thread that comes back from the agent's own screen stands still while its session takes the place of the preview (build225 item 4).
+mod replay_no_jump;
 mod ask_attach_set;
 
 // The rows of the Thread list at the sizes of a real person (`night_scaling_not_quadratic`): they need what a window test has, so the file is kept with the
