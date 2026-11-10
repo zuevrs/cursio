@@ -1271,6 +1271,7 @@ fn run(mut options: Options) -> i32 {
         }
     });
     quiet.over(prepared.in_use.is_some(), prepared.say.as_deref());
+    let by_npx = prepared.by_npx;
     let (mut direct, mut said) = (prepared.in_use, prepared.say);
     let first = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
@@ -1358,6 +1359,9 @@ fn run(mut options: Options) -> i32 {
         std::thread::spawn(move || look_for_leftovers(&tx));
     }
     let mut engine = Engine::new(options);
+    if by_npx {
+        engine.starts_by_npx();
+    }
     // The door of a Thread that has one puts the questions of Cursio's own question tool to the person through the engine's event channel.
     engine.listen_for_tools(tx.clone());
     if let Some(gate) = preview {

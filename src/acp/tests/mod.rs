@@ -93,6 +93,9 @@ mod warm;
 mod drive;
 #[cfg(unix)]
 mod warm_fails;
+// The first start of an adapter that `npx` fetches is a wait that the Thread says (build226); one test runs a stand-in process.
+#[cfg(unix)]
+mod npx_first_start;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

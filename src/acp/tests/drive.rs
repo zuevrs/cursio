@@ -23,6 +23,10 @@ pub(super) struct Drive<'a> {
     pub(super) run: Option<Vec<String>>,
     /// Whether the engine is given a tick whenever the agent has said nothing for a quarter of a second, as the program of a Thread gives it.
     pub(super) ticks: bool,
+    /// Whether the engine is told that the line goes through `npx` as it was given (`Engine::starts_by_npx`).
+    pub(super) by_npx: bool,
+    /// Words that end the run as soon as the engine has said a line that has them in it, where waiting for the agent to be quiet would take longer than the test needs.
+    pub(super) until: Option<&'a str>,
     /// How long the agent may say nothing before the run is over, where that is not the usual (a stand-in that takes seconds to answer).
     pub(super) quiet: Option<Duration>,
 }
@@ -48,6 +52,9 @@ pub(super) fn drive(options: Options, how: Drive<'_>) -> Vec<String> {
     let start = cli::Start { command: &command, cwd: &cwd, omp_rpc: false, accounts: &accounts, own: &|name| std::env::var_os(name).is_some(), direct: true };
     let agent = cli::start_agent_in(&start, &tx, &backlog).expect("the stand-in starts");
     let mut engine = Engine::new(options);
+    if how.by_npx {
+        engine.starts_by_npx();
+    }
     let quiet = crate::testkit::slack_for(how.quiet.unwrap_or(QUIET));
     let step = if how.ticks { TICK } else { quiet };
     let began = Instant::now();
@@ -64,7 +71,7 @@ pub(super) fn drive(options: Options, how: Drive<'_>) -> Vec<String> {
                 other => said.push(format!("{other:?}")),
             }
         }
-        if ended {
+        if ended || how.until.is_some_and(|words| said.iter().any(|line| line.contains(words))) {
             break;
         }
         event = match rx.recv_timeout(step) {

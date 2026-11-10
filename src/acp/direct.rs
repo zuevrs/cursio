@@ -11,6 +11,9 @@ pub(super) struct Prepared {
     /// A line for the Thread where a direct start was not possible and has not been said before: told after the agent is up, when a quiet
     /// note is kept (`ChatLog` drops the notes that were told before).
     pub(super) say: Option<String>,
+    /// Whether the agent is started through `npx` as it was given, which fetches it when it is not on the computer yet: the Thread's wait for
+    /// the first answer says so (`Engine::starts_by_npx`). An adapter that Cursio put on the computer itself is never started so.
+    pub(super) by_npx: bool,
 }
 
 /// Makes the adapter of `command` ready. The first time it is installed, and the Thread is told the seconds that go by (`tell`, once for
@@ -30,12 +33,13 @@ pub(super) fn prepare(command: &[String], mut tell: impl FnMut(chat::Event)) -> 
     }
     let w = Where::here();
     match ready {
-        Ready::Direct(in_use) => Prepared { in_use: Some(in_use), say: None },
+        Ready::Direct(in_use) => Prepared { in_use: Some(in_use), say: None, by_npx: false },
         Ready::Npx { why: Some(why) } => {
             let said = adapters::adapter_for(command).is_some_and(|(adapter, _)| adapters::said_once(&w, &adapter, &why));
-            Prepared { in_use: None, say: said.then_some(why) }
+            Prepared { in_use: None, say: said.then_some(why), by_npx: true }
         }
-        Ready::Npx { why: None } | Ready::Own => Prepared { in_use: None, say: None },
+        Ready::Npx { why: None } => Prepared { in_use: None, say: None, by_npx: true },
+        Ready::Own => Prepared { in_use: None, say: None, by_npx: false },
     }
 }
 
