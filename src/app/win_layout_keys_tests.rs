@@ -25,7 +25,7 @@ fn bound(cx: &mut TestAppContext) -> usize {
     cx.update(|cx| {
         gpui_kit::init(cx);
         let library = cx.key_bindings().borrow().bindings().count();
-        let mut bindings = crate::keymap::bindings::assemble(&crate::config::KeysConfig::default(), crate::keymap::windows::chords_in);
+        let mut bindings = crate::keymap::bindings::assemble(&crate::config::KeysConfig::default(), crate::keymap::windows::chords_in, cx);
         bindings.extend(field_keys_as(true));
         cx.bind_keys(bindings);
         library
@@ -179,7 +179,7 @@ fn with(words: &str) -> Mods {
 
 /// The keystroke of a key that has a name (an arrow, Insert, F4), which is the same on every layout.
 fn named(words: &str) -> Keystroke {
-    Keystroke::parse(words).expect("a keystroke")
+    crate::testkit::keys::parse(words).expect("a keystroke")
 }
 
 /// The layouts of the fixtures with the Russian one first: it is the first that every check of a key is made on.
@@ -259,7 +259,7 @@ fn the_component_library_binds_control_and_alt_on_windows_only_with_the_two_arro
             .filter_map(|binding| {
                 let [stroke] = binding.keystrokes() else { return None };
                 let held = stroke.modifiers();
-                (held.control && held.alt).then(|| format!("{} -> {}", stroke.inner().unparse(), binding.action().name()))
+                (held.control && held.alt).then(|| format!("{} -> {}", stroke.inner().unparse(crate::testkit::keys::MAC), binding.action().name()))
             })
             .collect()
     });
@@ -348,7 +348,7 @@ fn the_dropdowns_the_popover_and_the_dialog_of_the_library_have_the_keys_that_th
                 .filter(|binding| binding.predicate().is_some_and(|predicate| predicate.to_string() == context))
                 .filter_map(|binding| {
                     let [stroke] = binding.keystrokes() else { return None };
-                    Some(stroke.inner().unparse())
+                    Some(stroke.inner().unparse(crate::testkit::keys::MAC))
                 })
                 .collect()
         });
@@ -431,9 +431,9 @@ fn real_window_hears(cx: &mut TestAppContext, who: &str, presses: [(&str, &str);
             other => panic!("{other} is not a modifier"),
         });
         let arrived = keystroke_of(&layout, at, mods);
-        cx.simulate_keystrokes(handle, &arrived.unparse());
+        cx.simulate_keystrokes(handle, &arrived.unparse(crate::testkit::keys::MAC));
         let mut now = told.borrow_mut();
-        heard.push(now.pop().unwrap_or_else(|| format!("nothing for {}", arrived.unparse())));
+        heard.push(now.pop().unwrap_or_else(|| format!("nothing for {}", arrived.unparse(crate::testkit::keys::MAC))));
         now.clear();
     }
     heard

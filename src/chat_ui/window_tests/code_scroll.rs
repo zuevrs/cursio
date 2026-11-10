@@ -18,11 +18,12 @@ fn thread(lines: usize, long: usize) -> Vec<Event> {
 
 /// The wheel turned along the line, as a swipe of two fingers does: negative goes to the right.
 fn wheel_along(window: &mut Window, cx: &mut App, at: (f32, f32), by: f32) {
-    let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+    let wheel = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
         position: gpui_kit::point(px(at.0), px(at.1)),
         delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(by), px(0.0))),
         modifiers: gpui_kit::Modifiers::none(),
         touch_phase: gpui_kit::TouchPhase::Moved,
+        source: gpui_kit::ScrollSource::Pointer,
     });
     window.dispatch_event(wheel, cx);
 }
