@@ -4,13 +4,15 @@
 //! is on its card (`vendors::settings_sheet`); this is the one reader of all of them.
 //!
 //! Three rules, because the sheet must never break them:
-//! - It reads and never writes: not a byte of an agent's file, not a folder, not a mode. A test lists the fixture files before and after.
+//! - Reading never writes: not a byte of an agent's file, not a folder, not a mode. A test lists the fixture files before and after. The one
+//!   writer is `write`: this file has no call to it, and the page calls it from a person's press on a control and from `Undo`, for the keys that a
+//!   card marks `Pick` or `Toggle` (Codex's four; the pages of the other six agents only read) and from no other place (`never_tests`).
 //! - A value that may be a secret is never put into a `Facts`. A key the card does not name is not read; an `env` is counted and not read;
 //!   a server is told by its program (and, for a launcher such as `npx`, the package it starts) or by the host of its address, and never
 //!   by an option, an environment value, a header or the rest of a URL; a parse error is told by its line and never by the text.
 //! - What it cannot say, it does not say: a file it cannot read is told in words that carry nothing of the file or of the system.
 
-use crate::vendors::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, SettingsSheet, Skip};
+use crate::vendors::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, SettingsSheet, Skip, Word};
 use crate::vendors::{McpConfigShape, VendorId};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -267,17 +269,22 @@ fn shown_of(key: &SettingKey, root: &Value) -> Option<String> {
         return rules_sentence(value);
     }
     Some(match key.kind {
-        KeyKind::Switch => match value {
+        KeyKind::Switch | KeyKind::Toggle => match value {
             Value::Bool(true) => "On".to_string(),
             Value::Bool(false) => "Off".to_string(),
             other => as_text(other).map_or_else(|| SET_NOT_SHOWN.to_string(), |text| cut(&text)),
         },
-        KeyKind::Choice(words) => match as_text(value) {
-            Some(text) => words.iter().find(|word| word.value == text).map_or_else(|| cut(&text), |word| word.shown.to_string()),
-            None => SET_NOT_SHOWN.to_string(),
-        },
+        KeyKind::Choice(_) | KeyKind::Pick(_) => choice_words(&key.kind.words(), value),
         KeyKind::Text | KeyKind::PermissionRules => as_text(value).map_or_else(|| SET_NOT_SHOWN.to_string(), |text| cut(&text)),
     })
+}
+
+/// The word of the card for what a file holds at a choice, or what it holds as the file spells it.
+fn choice_words(words: &[Word], value: &Value) -> String {
+    match as_text(value) {
+        Some(text) => words.iter().find(|word| word.value == text).map_or_else(|| cut(&text), |word| word.shown.to_string()),
+        None => SET_NOT_SHOWN.to_string(),
+    }
 }
 
 /// How many entries a list or a table has.
@@ -560,6 +567,8 @@ impl Facts {
         self.file.as_ref().is_some_and(|file| file.path.is_file())
     }
 }
+
+pub mod write;
 
 #[cfg(test)]
 mod hostile_tests;

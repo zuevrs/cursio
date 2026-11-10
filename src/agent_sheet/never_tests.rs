@@ -1,7 +1,8 @@
 //! What the readers and the cards of the settings sheet must NEVER do, said as tests that fail the day one does (the owner chose the way
-//! that only reads, 2026-10-21; way B, with controls that write a key into an agent's file, is later and one agent at a time): write a
-//! byte of an agent's files or make a folder for it, hold a call that writes or starts a program, say that a running agent has what a
-//! file says, or word a way to ask no questions. The window side of the same is `chat_ui::window_tests::agent_sheet_never`.
+//! that only reads, 2026-10-21; way B, with controls that write a key into an agent's file, came for Codex alone, one agent at a time, and
+//! its one writer is `agent_sheet::write`, which a press on a control calls and a read never does): write a byte of an agent's files or make
+//! a folder for it by reading, hold a call that writes or starts a program outside that writer, say that a running agent has what a file
+//! says, or word a way to ask no questions. The window side of the same is `chat_ui::window_tests::agent_sheet_never`.
 
 use super::test_home::TestHome;
 use crate::vendors::VendorId;
@@ -93,10 +94,9 @@ fn words_of_the_cards() -> Vec<(VendorId, String)> {
         for key in sheet.keys {
             push(key.label);
             push(key.about);
-            if let crate::vendors::settings_sheet::KeyKind::Choice(words) = key.kind {
-                for word in words {
-                    push(word.shown);
-                }
+            // The words of a choice that the page writes are the card's words too, the ones that are only named included.
+            for word in key.kind.words() {
+                push(word.shown);
             }
         }
         for counted in sheet.counted {
@@ -139,4 +139,33 @@ fn no_card_words_a_way_to_ask_no_questions_or_to_change_a_setting() {
             assert!(!lower.contains(word), "{vendor:?}: {text:?} has {word:?}: the sheet shows what a file says and offers nothing to set");
         }
     }
+}
+
+/// A file of a test, which may name the writer to prove what it does.
+fn is_test_file(path: &str) -> bool {
+    path.contains("tests.rs") || path.contains("/tests/") || path.contains("/window_tests/") || path.contains("_tests/") || path.contains("_tests.rs")
+}
+
+#[test]
+fn no_file_of_the_program_but_the_page_names_the_writer() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    crate::inbound_doors_tests::walk(&src, &mut files);
+    assert!(files.len() > 500, "the walk of src finds the program's files; it found {}", files.len());
+    let mut found = String::new();
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        let own = ["src/agent_sheet.rs", "src/agent_sheet/write.rs", "src/chat_ui/agent_sheet.rs"].iter().any(|own| path.ends_with(own));
+        if !path.ends_with(".rs") || is_test_file(&path) || own || path.contains("src/agent_sheet/write/") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        for (number, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or_default();
+            if code.contains("agent_sheet::write") || (code.contains("agent_sheet::{") && code.contains("write")) {
+                found.push_str(&format!("{}:{}: {}\n", path.rsplit("/src/").next().unwrap_or(&path), number + 1, line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "the one writer of an agent's file is called from a press on a control of the sheet's page, and from nowhere else (a read, a command, a script step, an agent's tool):\n{found}");
 }
