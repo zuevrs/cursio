@@ -251,14 +251,21 @@ impl ChatView {
             let row_marks = marks.clone();
             let moves = widgets::moves();
             let sent_room = self.rest.page.owns_the_end();
+            // While the way back to the latest is up, the foot of the list lets go of the rows over clear ground that the way back stands on: a soft band of the
+            // pane's colour where the pane is solid, and rows cut above that ground (`cursor::above_foot`, as `below_stand` cuts them under the stand) where it
+            // is see-through, for nothing of the Thread's own can be painted in the colour of such a pane.
+            let see_through = theme.pane_is_see_through();
+            let rise: std::rc::Rc<std::cell::Cell<f32>> = Default::default();
+            let rows_rise = rise.clone();
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
                 // The last row takes the height that a bar took from the foot of the list in this very frame from its room, so that no row moves (see `rest`).
                 // A row that cannot be made is caught here: the Thread says so in a card and the window goes on (`undrawable::guard_row`).
                 let (row, ends) = undrawable::guard_row(&guard, cx, |cx| row_at(at, window, cx));
                 let row = rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 }, sent_room);
-                if theme.pane_is_see_through() { cursor::below_stand(row, &foot) } else { row }
+                if see_through { cursor::above_foot(cursor::below_stand(row, &foot), &rows_rise) } else { row }
             })
             .jump_button(self.pill_allowed())
+            .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), rise })
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin + gutter)).pr(px(margin)))
