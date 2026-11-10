@@ -947,12 +947,15 @@ impl States {
         self.fresh(cx) && matches!(self.state(cx), State::Plain)
     }
 
-    /// Whether the Thread was asked to go back to a session and is in it still: the pane was started for it (`Terminal::resumes`) and its agent has
-    /// named no other (a `/new` makes the agent say another, and the room of a new conversation is a new Thread's). Its field stood at the foot
-    /// while the session loaded, and stays there (`field_wants_middle`).
+    /// Whether the Thread was asked to go back to a session and is in it still: the pane was told that it resumes one (`Terminal::resumes`: a switch,
+    /// the card of the Sessions) or was started with a line that says `--resume ID` (`Terminal::thread_goes_back_to`: a tab that the window restored
+    /// without its saved session, a line that a person typed), and its agent has named no other (a `/new` makes the agent say another, and the room of
+    /// a new conversation is a new Thread's). Its field stood at the foot while the session loaded, and stays there (`field_wants_middle`). Before
+    /// build225 (item 5) only the pane that was TOLD had it, and a line of `--resume` whose session loaded with nothing in it sent the field up to
+    /// the middle once the agent was up, which a person who asked for a session saw as the field jumping for nothing.
     pub fn went_back(&self, cx: &App) -> bool {
         let terminal = self.terminal.read(cx);
-        terminal.resumed_from().is_some_and(|asked| terminal.chat().is_none_or(|log| log.session.as_deref().is_none_or(|told| told == asked)))
+        terminal.thread_goes_back_to().is_some_and(|asked| terminal.chat().is_none_or(|log| log.session.as_deref().is_none_or(|told| told == asked)))
     }
 
     /// Whether what is drawn here is all that is shown, the list of messages not being: while the session is asked for (what the

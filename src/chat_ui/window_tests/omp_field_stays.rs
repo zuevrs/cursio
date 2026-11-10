@@ -28,6 +28,9 @@ pub(super) enum Begins {
     Anew,
     /// A Thread that was started to go back to this session (`Terminal::resumes`, the `resume` of a card).
     Asked(&'static str),
+    /// A Thread that was started with a line that says `--resume` this session, and that nothing told that it resumes it: what a tab that a window
+    /// restored without its saved session, or a line that a person typed, is (`Terminal::thread_goes_back_to`, build225 item 5).
+    Line(&'static str),
 }
 
 pub(super) fn hello(ready: bool, session: Option<&str>) -> Event {
@@ -75,10 +78,15 @@ pub(super) fn omp_window(cx: &mut TestAppContext, begins: Begins, first: Vec<Eve
         let terminal = cx.new(|cx| Terminal::attach(&server, &info, theme.term, cx));
         // The stand-in server has no pane 3 (see `chat_window`).
         server.unregister(info.id);
-        terminal.update(cx, |terminal, _| match begins {
+        terminal.update(cx, |terminal, cx| match begins {
             Begins::New => {}
             Begins::Anew => terminal.begins_anew(),
             Begins::Asked(session) => terminal.resumes(session.to_string()),
+            Begins::Line(session) => {
+                // The line is the pane's own and the pane is attached to nothing, so the hold and its release only set it: nothing starts.
+                terminal.hold_for_switch_lookup();
+                terminal.finish_switch_lookup(Some(format!("\"$CURSIO_BIN\" acp --name omp --resume {session} -- omp acp\r")), None, cx);
+            }
         });
         terminal.update(cx, |terminal, cx| terminal.hears(&first, cx));
         let (handle, view) = gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -494,6 +502,42 @@ fn a_session_that_was_asked_for_and_loads_with_nothing_in_it_keeps_its_field_at_
         "the first message does not take the field anywhere:\n{}",
         timeline(&frames)
     );
+}
+
+#[gpui_kit::test]
+fn a_thread_that_was_started_with_a_line_of_resume_and_loads_with_nothing_in_it_keeps_its_field_at_the_foot_too(cx: &mut TestAppContext) {
+    // build225 item 5 (C123, his hand check; taken under A544a as the recommended way). The test above is for a pane that was TOLD that it resumes
+    // (`Terminal::resumes`); a Thread that was only STARTED with a line that says `--resume ID` (a tab that the window restored, a line that a person
+    // typed) was not, and `States::went_back` let it go up to the middle once the agent said it was up and the session had nothing in it: the field
+    // glided from the foot, where the wait for the session had it, to the middle, for nothing. `went_back` asks `thread_goes_back_to`, which reads
+    // the line as well, so this Thread holds the foot as that one does, and the first message comes in over the field where it stands.
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Line("omp-old"), vec![Event::Reset, hello(false, Some("omp-old"))]);
+    let mut script = start(Some("omp-old"));
+    told_none(&mut script, true);
+    also(&mut script, 2000, vec![user("Begin with the tests."), Event::Started, Event::Working { doing: None, secs: 0 }]);
+    let frames = play(cx, handle, &terminal, &view, script);
+    let (empty, said): (Vec<Frame>, Vec<Frame>) = frames.iter().cloned().partition(|frame| frame.at < 2000);
+    at_the_foot(&empty, "a Thread that was started with a line of --resume and loaded with nothing in it");
+    assert!(
+        empty.iter().filter(|frame| frame.at >= 1000).all(|frame| frame.line.contains("state \"plain\"") && frame.line.contains("wants_middle false")),
+        "once it is up the room is the plain one, and it asks for no middle:\n{}",
+        timeline(&frames)
+    );
+    assert!(!said.is_empty() && said.iter().all(|frame| !frame.middle && !frame.moving && HEIGHT - frame.bottom() < 40.0), "and the first message takes the field nowhere:\n{}", timeline(&frames));
+}
+
+#[gpui_kit::test]
+fn a_thread_that_was_started_with_a_line_of_resume_and_whose_agent_names_another_session_is_a_new_thread_with_its_field_in_the_middle(cx: &mut TestAppContext) {
+    // The other side of the same rule, which `went_back` has always had for a pane that was told: the agent says another session than the line asked
+    // for (a `/new`), and the room is a new Thread's, with the field in the middle.
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = omp_window(cx, Begins::Line("omp-old"), vec![Event::Reset, hello(false, Some("omp-old"))]);
+    let mut script = start(Some("omp-new"));
+    told_none(&mut script, true);
+    let frames = play(cx, handle, &terminal, &view, script);
+    let last = frames.last().unwrap();
+    assert!(last.middle, "a session that the line did not ask for is a new conversation, and its empty room has the field in the middle:\n{}", timeline(&frames));
 }
 
 // ---- 4. the first message that is not the person's --------------------------------------------------------------------------------
