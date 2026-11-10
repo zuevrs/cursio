@@ -25,7 +25,12 @@ fn the_brief_is_the_request_the_answer_the_files_with_their_diff_and_the_one_ins
         "What the person asked:\nFix the lexer so it handles tabs.\n\nWhat the agent said:\nI changed the lexer.\n\nThe turn changed 1 file:\nsrc/lexer.rs\n\nThe diff:\n```diff\n{LEXER_DIFF}```\n\n{INSTRUCTION}\n"
     );
     assert_eq!(review_brief(&lexer_turn()), expected);
-    assert_eq!(INSTRUCTION, "Review this change. Say what is wrong or risky, file by file. Do not edit anything.");
+    // MENDED to the new fact (item 5 of build235, 'never told the main agent's answer is wrong'): the instruction of item 2 said 'Say what is wrong or risky', which sends a
+    // reviewer looking for a fault; it asks for what the reviewer finds, what it checked and found fine, and says that finding nothing is an answer.
+    assert_eq!(
+        INSTRUCTION,
+        "Review this change, file by file. Say what you find that is risky or unclear, and what you checked and found fine. If you find nothing, say so. Do not edit anything."
+    );
     assert_eq!(review_brief(&lexer_turn()).matches(INSTRUCTION).count(), 1, "one instruction, said once");
 }
 
@@ -89,4 +94,26 @@ fn a_line_that_looks_like_a_key_is_sent_as_it_is_and_the_brief_never_holds_the_p
             assert!(!brief.contains(&value), "the brief carries the value of {name}");
         }
     }
+}
+
+/// The words that would say that the agent whose turn it was is wrong, or that something is.
+const JUDGING: [&str; 10] = ["wrong", "incorrect", "mistake", "bug", "error", "flaw", "fault", "broken", "bad", "fail"];
+
+#[test]
+fn the_brief_never_tells_the_reviewer_that_the_agents_answer_is_wrong_whatever_part_of_it_is_made() {
+    // The words of the turn are plain, so what is found in the brief is what the brief itself says: its labels, its notes of a cut and its instruction.
+    let plain = Turn { request: "Add a header to the page.".into(), answer: "I added the header.".into(), files: vec!["src/page.rs".into()], diff: big_file("src/page.rs", 2) };
+    let cut = Turn { diff: format!("{}{}", big_file("src/page.rs", 700), big_file("src/other.rs", 700)), files: vec!["src/page.rs".into(), "src/other.rs".into()], ..plain.clone() };
+    let long = Turn { answer: "I added the header. ".repeat(ANSWER_CHARS), ..plain.clone() };
+    let no_diff = Turn { diff: String::new(), ..plain.clone() };
+    let no_files = Turn { files: Vec::new(), diff: String::new(), ..plain.clone() };
+    for (what, turn) in [("a plain turn", plain), ("a diff that was cut", cut), ("an answer that was cut", long), ("a turn with no diff kept", no_diff), ("a turn with no file", no_files)] {
+        let brief = review_brief(&turn);
+        // The diff's own lines are the change, not the brief's words: they are left out of what is read for judging words.
+        let said: String = brief.lines().filter(|line| !line.starts_with(['+', '-', '@']) && !line.starts_with("diff --git")).collect::<Vec<_>>().join("\n").to_lowercase();
+        for word in JUDGING {
+            assert!(!said.contains(word), "{what}: the brief says \"{word}\":\n{brief}");
+        }
+    }
+    assert!(!INSTRUCTION.to_lowercase().contains("wrong"), "the one instruction does not say what is wrong");
 }

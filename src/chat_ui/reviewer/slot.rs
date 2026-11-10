@@ -4,7 +4,7 @@
 use super::card::{Act, Shown};
 use super::offer::{Candidate, has_something, in_order};
 use super::run::Run;
-use super::verdicts::{TurnKey, Verdicts, end_row};
+use super::verdicts::{Asked, TurnKey, Verdicts, end_row};
 use super::{kept, menu};
 use super::*;
 use std::collections::HashSet;
@@ -45,7 +45,9 @@ impl ChatView {
     /// Opens the list of `Review with…` at `at`, for the turn whose last answer is the row `ix`.
     pub(in crate::chat_ui) fn open_review_menu(&mut self, ix: usize, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.reviewer.source.clone() else { return };
-        let list = in_order(source(cx));
+        // What has been asked of this turn already is read when the list opens, and the list says it (item 5): one review at a time for a turn, and `Reviewed already` once one has answered.
+        let asked = self.terminal.read(cx).chat().and_then(|log| TurnKey::of(&log.items, ix)).map_or(Asked::Not, |turn| self.reviewer.verdicts.asked(turn));
+        let plan = menu::plan(in_order(source(cx)), &asked);
         self.open_popup(
             "chat-review-popup",
             at,
@@ -57,7 +59,7 @@ impl ChatView {
                     })
                     .ok();
                 });
-                menu::fill(menu, list, pick, theme)
+                menu::fill(menu, plan.clone(), pick, theme)
             },
             window,
             cx,

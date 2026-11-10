@@ -56,3 +56,5 @@ mod card_tests;
 mod kept_tests;
 #[cfg(test)]
 mod verdicts_tests;
+#[cfg(test)]
+mod once_tests;

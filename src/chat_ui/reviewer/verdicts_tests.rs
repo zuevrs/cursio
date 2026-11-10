@@ -131,9 +131,9 @@ fn a_card_that_reads_is_not_kept_for_a_file_and_one_that_ended_is() {
     let kept = cards.kept();
     assert_eq!(kept.iter().map(|card| card.agent.as_str()).collect::<Vec<_>>(), ["gemini", "pi"]);
     assert_eq!(kept[1].state, State::Failed("it failed".to_string()), "the reason is trimmed");
-    assert!(cards.is_reading(key()) && cards.get(reading).is_some());
+    assert!(matches!(cards.asked(key()), Asked::Reading(_)) && cards.get(reading).is_some());
     cards.dismiss(reading);
-    assert!(!cards.is_reading(key()));
+    assert!(!matches!(cards.asked(key()), Asked::Reading(_)));
 }
 
 #[test]
