@@ -17,7 +17,8 @@ fn the_rows_that_stand_in_for_the_mac_menu_are_listed_on_windows_and_nowhere_els
     for command in Command::ALL {
         let stands_in = STAND_IN.iter().any(|(row, _)| row == command);
         assert_eq!(command.stands_in_for_the_menu(), stands_in, "{command:?}");
-        assert!(command.listed_when(true), "{command:?}: Windows lists every row");
+        // Windows lists every stand-in, and every other row too but the ones that only a Mac can do (`mac_only_tests`).
+        assert_eq!(command.listed_when(true), !command.only_on_a_mac(), "{command:?}: Windows lists every row that is not a Mac's own");
         assert_eq!(command.listed_when(false), !stands_in, "{command:?}: a Mac's palette is the list it was");
     }
 }

@@ -551,8 +551,15 @@ pub fn title_of(named: &str, on: bool) -> String {
 /// The commands of the switches that the palette makes, for these settings: one for each switch, by the state it is in. A switch that has a
 /// command of its own written by hand (`Hand::Own`) is not here.
 pub fn facts(config: &Config) -> Vec<Fact> {
+    facts_as(crate::os_words::windows_words(), config)
+}
+
+/// `facts` for a system that is Windows (`windows`) or is not, so that one test says both. On Windows a switch that only a Mac has (the number on the
+/// Dock icon, the protection of password prompts) is not made a command: it would change nothing there (`mac_only::switch_is_a_macs`).
+pub fn facts_as(windows: bool, config: &Config) -> Vec<Fact> {
     sources()
         .filter(|source| source.hand() == Hand::Made)
+        .filter(|source| !(windows && super::mac_only::switch_is_a_macs(&source.id())))
         .map(|source| {
             let on = source.on(config);
             Fact {

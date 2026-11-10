@@ -1120,10 +1120,27 @@ impl Command {
         )
     }
 
+    /// Whether what the command does is only a Mac's: the quick-entry bar that opens over every app, the frame that is drawn round the screen (the
+    /// picture is taken by the Mac's own tool), the rail over full-screen apps (it takes away the Dock icon), the Glass look that lets the desktop
+    /// through (`theme::glass_supported`), and the lock that the Mac's keyboard layer keeps. On Windows each would do nothing, so the palette does
+    /// not list it there (`listed_when`). It is the one flag of the table for this: the rows of Settings that only a Mac has are held to it
+    /// (`settings_ui::mac_only`, `build208_win_words_and_dead_rows`, w3).
+    pub fn only_on_a_mac(self) -> bool {
+        matches!(
+            self,
+            Command::QuickEntry
+                | Command::PointAtScreen
+                | Command::RailOverFullScreen
+                | Command::ToggleGlass
+                | Command::ChangeInterfaceStyle
+                | Command::ToggleSecureKeyboardEntry
+        )
+    }
+
     /// Whether the palette lists it, where the window is a Windows one (`windows`) or is not. The rows that stand in for the menu are listed on Windows
-    /// and not elsewhere, so that a Mac's palette is the list it was.
+    /// and not elsewhere, and the rows that only a Mac can do are listed elsewhere and not on Windows, so that a Mac's palette is the list it was.
     pub fn listed_when(self, windows: bool) -> bool {
-        windows || !self.stands_in_for_the_menu()
+        if windows { !self.only_on_a_mac() } else { !self.stands_in_for_the_menu() }
     }
 
     /// Running it shows a list to choose from, and not the thing itself: its row ends in a chevron.
@@ -5679,3 +5696,6 @@ mod tabs_side_tests;
 // The rows that stand in for the Mac's menu bar on Windows (`build177_win_keys_fonts_and_look`, t4).
 #[cfg(test)]
 mod menu_rows_tests;
+// The commands that only a Mac has, which the palette of Windows does not list (`build208_win_words_and_dead_rows`, w3).
+#[cfg(test)]
+mod mac_only_tests;
