@@ -10,11 +10,18 @@
 //! back is the pane's own (what the server saw the program end with); the one after the second mark is only what is left when the server does
 //! not say.
 //!
+//! A pane whose shell is `cmd` (Windows, where `exec`, `sh` and `printf` are not there) is typed a line of `cmd` instead: it prints the first
+//! mark, runs the command as the person's own line, prints the second mark and ends the shell, which keeps the code of the command. The
+//! command is then a line of `cmd`, as it is a line of `sh` on a Mac. A pane whose shell is PowerShell is refused with the reason, and
+//! the shells that read a line as `sh` does (a Git Bash) and every pane of another computer (`--machine`) are typed the script of `sh`.
+//!
 //! What comes back is what the pane SHOWED, not the program's raw bytes: no colours, a line longer than the pane is wide (110 columns for a
 //! pane that no window has looked at) is broken at it, and a row has no spaces at its end. `Panes` is the four things that a run asks of
 //! the session, so a test can give it a stand-in that runs the typed line with `sh` and no terminal.
 
 use super::*;
+#[cfg(any(windows, test))]
+use crate::os_shell::{Dialect, dialect_of};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The most of what a command wrote that is given back: its last 64 KB. A command may write megabytes, and a caller that asked for the
@@ -57,6 +64,13 @@ impl Marks {
         let middle = mark.len() / 2;
         format!("{} {}", crate::agents::quoted(&mark[..middle]), crate::agents::quoted(&mark[middle..]))
     }
+
+    /// The mark as `cmd` is typed it: each `<` and `>` after a `^`, which `cmd` takes off, so that `echo` prints the mark whole and the echo of
+    /// the typed line, which keeps the carets, never holds it.
+    #[cfg(any(windows, test))]
+    fn carets(mark: &str) -> String {
+        mark.replace('<', "^<").replace('>', "^>")
+    }
 }
 
 /// A word that is not the same in two runs, whatever the clock does: the process, the time and a count.
@@ -80,6 +94,107 @@ pub(super) fn typed_for(line: &str, marks: &Marks) -> String {
     format!("exec sh -c {}\r", crate::agents::quoted(&script))
 }
 
+/// A word of a command as `cmd` hands it to the program it starts: as it is when it is plain, else in `"`. Each `"` in it is written twice: the
+/// program reads `""` inside quotes as one `"`, and `cmd` takes the two for a quote that closes and opens again, so what is between them stays
+/// between quotes and its `&`, `|` and `^` are the program's. A run of backslashes before a `"`, or before the closing one, is written twice, or
+/// the quote would be read as part of the word. A `%name%` is read by `cmd` wherever it stands, in quotes too.
+#[cfg(any(windows, test))]
+fn cmd_quoted(word: &str) -> String {
+    let plain = |ch: char| ch.is_ascii_alphanumeric() || "\\/._-:+@".contains(ch);
+    if !word.is_empty() && word.chars().all(plain) {
+        return word.to_string();
+    }
+    let mut quoted = String::with_capacity(word.len() + 2);
+    quoted.push('"');
+    let mut backslashes = 0;
+    for ch in word.chars() {
+        match ch {
+            '"' => {
+                quoted.push_str(&"\\".repeat(backslashes));
+                quoted.push_str("\"\"");
+                backslashes = 0;
+            }
+            '\\' => {
+                quoted.push('\\');
+                backslashes += 1;
+            }
+            other => {
+                quoted.push(other);
+                backslashes = 0;
+            }
+        }
+    }
+    quoted.push_str(&"\\".repeat(backslashes));
+    quoted.push('"');
+    quoted
+}
+
+/// What `agents::command_line` is for `sh`, for `cmd`: one word is the command line itself (`"cd src && make"`), several are a program and what it
+/// is given, each quoted as `cmd_quoted` says.
+#[cfg(any(windows, test))]
+fn cmd_command_line(words: &[String]) -> String {
+    match words {
+        [one] => one.clone(),
+        several => several.iter().map(|word| cmd_quoted(word)).collect::<Vec<_>>().join(" "),
+    }
+}
+
+/// What is typed into a pane whose shell is `cmd` for the command line `line`: a line that prints the first mark, runs `line` as the person's own
+/// line, puts a row of its own after what it wrote (the newline that `extract` takes off before the second mark), prints the second mark and ends
+/// the shell, which ends with the code of the command (`exit` with no code keeps the one the last program left, and `echo` leaves it alone). Each
+/// mark is printed by an `echo` whose line has the `<` and `>` after a `^` (`Marks::carets`), so the echo of the typed line holds no whole mark. The
+/// second mark has no code after it: `cmd` can say the code of the command before it only with delayed expansion, which would read every `!` of the
+/// command as its own, and the code that a run reports is the pane's (`settled`). A line break, a tab or any other control character is refused: the
+/// console would read it as a key (Return runs what is typed so far, Tab completes a name).
+#[cfg(any(windows, test))]
+pub(super) fn typed_for_cmd(line: &str, marks: &Marks) -> Result<String, String> {
+    if line.trim().is_empty() {
+        return Err("run wants a command: cursio run [--timeout SECONDS] [--json] -- COMMAND [ARGUMENT...]".into());
+    }
+    if line.chars().any(|ch| ch.is_ascii_control()) {
+        return Err("a command with a line break, a tab or another control character cannot be typed into a pane of cmd: the console would read it as a key".into());
+    }
+    Ok(format!("echo {}& {line} & echo(& echo {}& exit\r", Marks::carets(&marks.begin), Marks::carets(&marks.end)))
+}
+
+/// The command line of a run and what is typed into its pane, for the shell `shell` that the pane has: the line of `cmd` for `cmd`, the script of
+/// `sh` for the shells that read a line as `sh` does, and for PowerShell a fault that says why nothing is typed (its line is not spelt yet, and
+/// a line of `cmd` typed into it would run nothing and be waited for to the end of `--timeout`).
+#[cfg(any(windows, test))]
+fn line_for_shell(shell: &Path, words: &[String], marks: &Marks) -> Result<(String, String), String> {
+    match dialect_of(shell) {
+        Dialect::Cmd => {
+            let command = cmd_command_line(words);
+            let typed = typed_for_cmd(&command, marks)?;
+            Ok((command, typed))
+        }
+        Dialect::PowerShell => Err(
+            "cursio run types its line into the shell of the pane, and the shell of the panes here is PowerShell, which it does not spell for yet: \
+             set SHELL to cmd.exe (or to a Git Bash) for the panes that Cursio starts"
+                .into(),
+        ),
+        Dialect::Posix => Ok(posix_line(words, marks)),
+    }
+}
+
+/// The command line of a run and what is typed into its pane where the shell reads a line as `sh` does: the script of `sh`.
+fn posix_line(words: &[String], marks: &Marks) -> (String, String) {
+    let command = crate::agents::command_line(words);
+    let typed = typed_for(&command, marks);
+    (command, typed)
+}
+
+/// The command line of a run and what is typed into its pane. Where the pane is of this computer and this one is a Windows, it is spelt for the
+/// shell that the pane starts (`pty::user_shell`: the same question that the server answers for it); on a Mac, on Linux and for another computer's
+/// pane (`--machine`: its shell is not this one's) it is the script of `sh`, as it always was.
+fn line_for_the_pane(words: &[String], marks: &Marks) -> Result<(String, String), String> {
+    #[cfg(windows)]
+    if machine().is_none() {
+        return line_for_shell(Path::new(&crate::pty::user_shell()), words, marks);
+    }
+    Ok(posix_line(words, marks))
+}
+
 /// What a command wrote, as it is found in the text of the pane.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Found {
@@ -87,7 +202,8 @@ pub(super) struct Found {
     pub output: String,
     /// What came first is left out: it was more than `MOST_OUTPUT`, or the pane had let go of it.
     pub truncated: bool,
-    /// The code that the script printed after the second mark: none while that mark is not on the screen yet.
+    /// The code that the script printed after the second mark: none while that mark is not on the screen yet, and none for a pane of `cmd`, whose
+    /// second mark has no code after it (`typed_for_cmd`).
     pub code: Option<i32>,
 }
 
@@ -224,9 +340,8 @@ pub(super) fn run_command(rest: &[String]) -> Done {
         return Err("run wants a command: cursio run [--timeout SECONDS] [--json] -- COMMAND [ARGUMENT...]".into());
     }
     let timeout = args.seconds(&["--timeout"])?;
-    let command = crate::agents::command_line(&args.words);
     let marks = Marks::new(&nonce());
-    let typed = typed_for(&command, &marks);
+    let (command, typed) = line_for_the_pane(&args.words, &marks)?;
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
     check_machine_power(caller, &[typed.as_str()])?;
@@ -276,3 +391,8 @@ pub(super) fn run_command(rest: &[String]) -> Done {
 #[cfg(test)]
 #[path = "run_verb_tests.rs"]
 mod tests;
+
+// What is typed into a pane of `cmd` and what the marks find there (the Windows way of the verb).
+#[cfg(test)]
+#[path = "run_verb_cmd_tests.rs"]
+mod cmd_tests;
