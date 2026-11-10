@@ -156,8 +156,10 @@ mod tests {
     }
 
     /// What `build.rs` links into this program, read from the test build of it, which is linked as the program is: what it holds is what `cursio-launch.exe`
-    /// holds. The reader is the one of the tests of the package; it reads bytes and calls nothing of Windows.
+    /// holds. The reader is the one of the tests of the package; it reads bytes and calls nothing of Windows. It is the package's file whole and the tests of the
+    /// package use the parts of it that these two have no use for, which is why it is not told off here for the parts that nothing of this program calls.
     #[cfg(windows)]
+    #[allow(dead_code)]
     #[path = "../../../src/win_image_tests/pe.rs"]
     mod pe;
 
