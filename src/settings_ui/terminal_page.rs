@@ -205,6 +205,11 @@ pub(super) const MODEL_ROWS_ABOUT: &str = "The agent and its model under the nam
 pub(super) fn menu_bar_about() -> &'static str {
     crate::os_words::system_words("\u{2325}-click shows or hides the window")
 }
+/// The line under `Secure Keyboard Entry`, in the words of the system (`os_words::system_words`): the other programs are those of the computer the window is on, which a PC
+/// calls a PC. The page and the index of its search both read this, so that a row is not found by one line and shown with another.
+pub(super) fn secure_about() -> &'static str {
+    crate::os_words::system_words("Other programs on this Mac cannot read what you type in Cursio")
+}
 /// The word of the file that a press on the switch of the row `Model under Threads` writes: on is `with_model`, off is `title`.
 fn model_rows_pick(on: bool) -> Pick {
     Pick::ListRows(config::ListRows::from_switch(on))
@@ -619,17 +624,19 @@ impl SettingsView {
             },
             Item::Heading("Keyboard"),
             self.row(crate::os_words::system_words("Option as Meta"), OPTION_KEY.0, OPTION_KEY.1, meta),
-            self.row(
-                "Secure Keyboard Entry",
-                "Other programs on this Mac cannot read what you type in Cursio",
+            // The call that keeps other programs from reading the keys is the Mac's alone (`secure_input.rs`): on Windows the two rows keep their titles and say that they are not
+            // here, in place of switches that do nothing (`mac_only`).
+            self.row_mac_only(
+                mac_only::MacOnly::SecureKeyboardEntry,
+                Some((SharedString::from(secure_about()), self.theme.text_dim)),
                 "secure keyboard entry input password privacy keylogger event tap protect typing always lock",
-                secure,
+                || secure,
             ),
-            self.row(
-                "Protect password prompts",
-                "Secure Keyboard Entry comes on at a password prompt, but not inside tmux",
+            self.row_mac_only(
+                mac_only::MacOnly::PasswordPrompts,
+                Some((SharedString::from("Secure Keyboard Entry comes on at a password prompt, but not inside tmux"), self.theme.text_dim)),
                 "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off tmux screen multiplexer limit",
-                secure_auto,
+                || secure_auto,
             ),
             Item::Heading("Display"),
             self.row("Prefer generated titles", TAB_TITLE.0, TAB_TITLE.1, generated),

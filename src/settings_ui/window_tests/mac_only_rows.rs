@@ -1,9 +1,10 @@
 //! The settings that only a Mac can keep, on Windows (`build177_win_keys_fonts_and_look`, t6): where the pages are drawn as Windows draws them, the
 //! keys that work from any app (Quick Entry's, and p4-2 of `build199_win_one_row_native`: Show Cursio, Answer agents, Point at the
 //! screen, Next agent that waits) and dictation have one quiet line, `Not available on Windows`, where their control stood, and no control; where the
-//! pages are drawn as a Mac draws them, they have their controls and not the line. The click on the menu bar icon and the row of the icon itself have no
-//! row at all on Windows: both are hidden there (w1 of `build208_win_words_and_dead_rows`, `hidden_rows.rs`), and `each_page_draws` holds them to that.
-//! The Dock icon's bounce has no setting to show either way.
+//! pages are drawn as a Mac draws them, they have their controls and not the line. The click on the menu bar icon, the row of the icon itself, and Secure
+//! Keyboard Entry with the form of it at a password prompt (the call is the Mac's, `secure_input.rs`; t7 of `build218_win_thread_comes_up` had these two show the
+//! line) have no row at all on Windows: all four are hidden there (w1 of `build208_win_words_and_dead_rows`, `hidden_rows.rs`), and `each_page_draws` holds them
+//! to that. The Dock icon's bounce has no setting to show either way.
 //!
 //! The Dock badge (with what it counts) was the other two of eight until `build209_win_notifications_taskbar` (n5): on Windows the number is laid over
 //! the button of the window on the taskbar, so its two rows work there, and a test of their own says they have their controls where the pages are
@@ -35,9 +36,10 @@ impl Drop for PretendWindows {
 
 /// Each of them: the page that holds it, and the controls that a Mac draws for it, by the names a script clicks.
 // Mended to the NEW fact (build209, n6): the two rows of the Dock badge are not a Mac's alone any more (the number is on the button of the taskbar), and the row of
-// the Interface style is not either since `build213` (its cards are drawn on Windows too), so they are eight and not eleven, and
-// `the_number_on_the_button_has_its_two_rows_...` below holds the other two.
-const THEM: [(Page, MacOnly, &[&str]); 8] = [
+// the Interface style is not either since `build213` (its cards are drawn on Windows too), so they were eight and not eleven, and
+// `the_number_on_the_button_has_its_two_rows_...` below holds the other two. The last two are the rows of the Terminal page that keep other programs from reading the
+// keys (`build218_win_thread_comes_up`, t7): a Mac draws their controls, and a Windows page draws no row for either (`ABSENT`), so they are ten.
+const THEM: [(Page, MacOnly, &[&str]); 10] = [
     (Page::Shortcuts, MacOnly::SummonKey, &["shortcut-0"]),
     (Page::Shortcuts, MacOnly::QuickEntryKey, &["shortcut-5"]),
     (Page::Shortcuts, MacOnly::MenuBarClick, &["menubar-click-quick-entry", "menubar-click-menu"]),
@@ -46,6 +48,8 @@ const THEM: [(Page, MacOnly, &[&str]); 8] = [
     (Page::Shortcuts, MacOnly::NextWaitingKey, &["shortcut-4"]),
     (Page::Dictation, MacOnly::Dictation, &["dictation", "voice-mode-hold", "voice-mode-toggle", "voice-send", "voice-device", "voice-language-system", "shortcut-1"]),
     (Page::Appearance, MacOnly::MenuBarIcon, &["menubar-icon"]),
+    (Page::Terminal, MacOnly::SecureKeyboardEntry, &["secure-keyboard-entry"]),
+    (Page::Terminal, MacOnly::PasswordPrompts, &["auto-secure-input"]),
 ];
 
 /// What each page draws of the four, once as the system of the test has the pages and once as Windows does: the controls only where they work, the
@@ -60,7 +64,8 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
             assert_eq!(boxes.has(name), !windows, "{}: {name} is drawn only where it does something (windows: {windows}); drawn: {shown:?}", setting.title());
         }
         let line = format!("not-on-windows-{}", setting.word());
-        // The menu bar icon and the click on it are not drawn on Windows, with or without a line (`mac_only::ABSENT`, w1 of `build208_win_words_and_dead_rows`).
+        // The menu bar icon, the click on it and the two rows of the lock on what is typed are not drawn on Windows, with or without a line (`mac_only::ABSENT`, w1 of
+        // `build208_win_words_and_dead_rows`).
         let hidden = windows && mac_only::absent_on(true, page, setting.title());
         assert_eq!(boxes.has(&line), windows && !hidden, "{}: {line} is drawn only on Windows, and not for a row that is hidden there; drawn: {shown:?}", setting.title());
         let title = format!("settings-row-{}", setting.title().to_lowercase().replace(' ', "-"));
@@ -80,12 +85,12 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
 }
 
 #[gpui_kit::test]
-fn on_windows_the_keys_from_any_app_and_dictation_have_the_one_line_and_no_control_and_the_menu_bar_icon_and_its_click_have_no_row(cx: &mut TestAppContext) {
+fn on_windows_the_keys_from_any_app_and_dictation_have_the_one_line_and_no_control_and_the_menu_bar_icon_its_click_and_secure_keyboard_entry_have_no_row(cx: &mut TestAppContext) {
     each_page_draws(cx, true);
 }
 
 #[gpui_kit::test]
-fn on_a_mac_the_same_eight_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
+fn on_a_mac_the_same_ten_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
     each_page_draws(cx, false);
 }
 
