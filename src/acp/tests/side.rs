@@ -51,7 +51,7 @@ fn a_side_is_named_on_the_command_line_by_its_setting_and_its_value_and_is_a_for
     let options = parse_args(&words("--fork s1 --side mode=read-only -- agent"), false, false, 80).unwrap();
     assert_eq!(options.side, Some(("mode".to_string(), "read-only".to_string())));
     assert_eq!(parse_args(&words("--fork s1 -- agent"), false, false, 80).unwrap().side, None);
-    // The new fact of `build235_review_with_another_agent`: a side with no `--fork` is a session of its own that only reads (a review by another agent), where it was
+    // The new fact: a side with no `--fork` is a session of its own that only reads (a review by another agent), where it was
     // an error. What it is asked is still never on the line, and a session that is gone back to is no side.
     let options = parse_args(&words("--side mode=plan -- agent"), false, false, 80).unwrap();
     assert_eq!((options.side, options.fork), (Some(("mode".to_string(), "plan".to_string())), None));

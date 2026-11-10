@@ -1,4 +1,4 @@
-//! The card of a review, under the turn it is of (item 4 of `build235_review_with_another_agent`). It stands under the strip of the turn's last answer, in the column of the answer, as
+//! The card of a review, under the turn it is of. It stands under the strip of the turn's last answer, in the column of the answer, as
 //! one card of the window's anatomy (`design::card`): its name (`Reviewed by Codex`), what the reviewer found (the first paragraph of its answer, or all of it once `Open` was
 //! pressed), and its own actions at its bottom right with the main one last: `Dismiss`, `Open` and `Send to Claude Code`. A review that is still reading says so under its name, and one
 //! that could not be done says why in the colour of a failure.

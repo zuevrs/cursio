@@ -1,4 +1,4 @@
-//! The card of a review under its turn, in a window (item 4 of `build235_review_with_another_agent`): what the reviewer found comes back as ONE card under the turn that was
+//! The card of a review under its turn, in a window: what the reviewer found comes back as ONE card under the turn that was
 //! reviewed (its name, the first paragraph, `Open`, `Send to`, `Dismiss`), it stays under that turn as the Thread goes on, it comes back when the window is opened again, it is no
 //! row of the Thread and no message of the person, and nothing of it is said to the Thread's own agent: `Send to` only quotes the findings into the field. No agent runs: the
 //! reviewer is a stand-in pane and what it says is told by hand.
@@ -53,7 +53,7 @@ fn the_answer_comes_back_as_one_card_under_that_turn_and_it_is_no_row_of_the_thr
     for name in ["chat-review-card-1", "chat-review-title-1", "chat-review-words-1", "chat-review-open-1", "chat-review-send-1", "chat-review-dismiss-1"] {
         assert!(frames_of_has(cx, handle, name), "{name} is part of the card");
     }
-    // The rows: 0 his message, 1 the edit, 2 the answer, 3 the footer. The card is under the answer, and under no other row.
+    // The rows: 0 the person's message, 1 the edit, 2 the answer, 3 the footer. The card is under the answer, and under no other row.
     let (main, cards) = cards_at(cx, &view, 2).expect("a card under the answer of the turn");
     assert_eq!(main, "Claude", "`Send to` names the Thread's own agent");
     assert_eq!(cards.len(), 1);
@@ -108,7 +108,7 @@ fn the_card_stays_under_its_turn_as_the_thread_goes_on_and_no_other_turn_has_it(
         vec![message("now the tests"), Event::Started, Event::Said { text: "Added.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }],
     );
     resized(cx, handle, &view);
-    // The rows: 4 his second message, 5 its answer, 6 the footer.
+    // The rows: 4 the person's second message, 5 its answer, 6 the footer.
     assert!(cards_at(cx, &view, 2).is_some(), "the card is still under the turn that was reviewed");
     assert!(cards_at(cx, &view, 5).is_none(), "and the turn that came after has none");
     assert!(frames_of_has(cx, handle, "chat-review-card-1"));

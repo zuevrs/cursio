@@ -1,4 +1,4 @@
-//! What the list of `Review with…` is made of, and which turns offer it (item 1 of `build235_review_with_another_agent`).
+//! What the list of `Review with…` is made of, and which turns offer it.
 
 use super::offer::{Candidate, has_something, in_order, says_code};
 use crate::chat::{Detail, Item, Tool, ToolState};

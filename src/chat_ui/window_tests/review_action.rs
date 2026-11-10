@@ -1,4 +1,4 @@
-//! `Review with…` under the last answer of a turn (item 1 of `build235_review_with_another_agent`): the button stands where a turn changed a file or said
+//! `Review with…` under the last answer of a turn: the button stands where a turn changed a file or said
 //! code and the window gave the Thread a way to list the agents, and it opens the list with the Thread's own agent last.
 
 use super::composer_and_bar::frames_of;
@@ -56,7 +56,7 @@ fn review_with_stands_under_the_answer_of_a_turn_that_changed_a_file_and_under_n
         assert!(!all.keys().any(|name| name.starts_with("msg-review-")), "no way was given, so no button: {:?}", all.keys().collect::<Vec<_>>());
         view.update(cx, |view, _| view.set_review_source(agents()));
         let all = frames_of(window, cx);
-        // The rows: 0 his message, 1 the edit, 2 the answer, 3 the footer, 4 his message, 5 the answer, 6 the footer.
+        // The rows: 0 the person's message, 1 the edit, 2 the answer, 3 the footer, 4 the person's message, 5 the answer, 6 the footer.
         assert!(all.contains_key("msg-review-2"), "the turn that changed a file offers it: {:?}", all.keys().collect::<Vec<_>>());
         assert!(!all.contains_key("msg-review-5"), "the turn that only answered in words does not");
         assert!(!all.keys().any(|name| name.starts_with("msg-review-") && name != "msg-review-2"));

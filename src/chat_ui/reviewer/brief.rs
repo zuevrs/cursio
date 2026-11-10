@@ -1,11 +1,11 @@
-//! The brief that goes to the reviewer (item 2 of `build235_review_with_another_agent`): ONE text made by ONE pure function from what a turn is. It holds the
+//! The brief that goes to the reviewer: ONE text made by ONE pure function from what a turn is. It holds the
 //! person's request of that turn, the first part of the agent's answer, the files the turn changed with their diff, and ONE instruction. It holds nothing else:
 //! not the person's environment, not a file the turn did not change, not the rest of the Thread. What the diff says is sent as it is (a line that looks like a key
 //! is no business of this text to hide or to change: the reviewer is an agent the person chose, and a review of a changed diff would be a review of something
 //! that was not done).
 
 /// The one instruction, said last. It asks for what the reviewer finds and does not say what it is to find: the agent whose turn this is is not told to be wrong, and the
-/// reviewer is not told that it is (item 5: a reviewer that is sent looking for a fault finds one). `Do not edit anything` is said in words as well as held by the way the
+/// reviewer is not told that it is (a reviewer that is sent looking for a fault finds one). `Do not edit anything` is said in words as well as held by the way the
 /// reviewer is started (`line`).
 pub(crate) const INSTRUCTION: &str = "Review this change, file by file. Say what you find that is risky or unclear, and what you checked and found fine. If you find nothing, say so. Do not edit anything.";
 /// How much of the agent's answer goes along: its first characters. The diff is the change; the answer says what the agent meant by it.

@@ -53,7 +53,7 @@ mod start_stages;
 mod slow_start;
 mod bidi_words;
 mod side;
-// A side with no fork: the session of a review by another agent (`build235_review_with_another_agent`).
+// A side with no fork: the session of a review by another agent.
 mod side_fresh;
 mod retry_turns;
 mod asleep;

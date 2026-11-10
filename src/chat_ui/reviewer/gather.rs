@@ -1,4 +1,4 @@
-//! What the window reads of a turn for its brief (item 2 of `build235_review_with_another_agent`): the request and the answer from the rows, and the files with
+//! What the window reads of a turn for its brief: the request and the answer from the rows, and the files with
 //! their diff from the turn's own checkpoint where it was kept, else from what the rows of the turn say each file went through. Nothing is read that the turn did not
 //! touch: no other file of the folder, and no environment.
 

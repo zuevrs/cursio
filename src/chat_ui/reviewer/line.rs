@@ -1,4 +1,4 @@
-//! What starts the reviewer (item 3 of `build235_review_with_another_agent`): an agent that is asked to review a turn is started as a SIDE of the Thread (the Thread's
+//! What starts the reviewer: an agent that is asked to review a turn is started as a SIDE of the Thread (the Thread's
 //! own `side` machinery, `chat_ui::side`) in the way its card says it only reads, never in a way that could edit. A review has no session of the Thread's to fork
 //! (the brief carries what the reviewer needs), so its line is the catalogue's own line for the agent, made the way a side's line is made and with no `--fork`.
 //!

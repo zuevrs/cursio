@@ -99,7 +99,7 @@ mod focus_areas;
 mod cursor_bridge;
 mod quiet_switch;
 mod kept_rows;
-// The agents that `Review with…` lists for a Thread (`build235_review_with_another_agent`).
+// The agents that `Review with…` lists for a Thread.
 mod reviewers;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;

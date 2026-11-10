@@ -1,4 +1,4 @@
-//! What starts the reviewer, for each of the ways an agent's card holds it to reading (item 3 of `build235_review_with_another_agent`): the mode IS the guard
+//! What starts the reviewer, for each of the ways an agent's card holds it to reading: the mode IS the guard
 //! (`Held::Refuses`), the mode still asks and the window's refusal of every ask is the guard (`Held::AsksFirst`), the card has no way that only reads (`NO_SIDE`, so the
 //! agent is not offered), and the way that is a pair of flags of the agent's own (omp's `flags`). The card has no third `Held`: what the task called a third kind is an
 //! agent with no way at all, and it is here as the third.

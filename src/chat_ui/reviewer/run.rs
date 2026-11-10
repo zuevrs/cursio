@@ -1,4 +1,4 @@
-//! One review that goes on (item 3 of `build235_review_with_another_agent`): the reviewer's pane, what it has been told, and what it does next. The reviewer is a SIDE of the
+//! One review that goes on: the reviewer's pane, what it has been told, and what it does next. The reviewer is a SIDE of the
 //! Thread (`chat_ui::side`) with a session of its own: the Thread's own way to start a side's pane (`Maker`), the line that holds its agent to the way its card says it only
 //! reads (`line`), the phase a side goes through (`side::step`) and the answer no to every question its agent asks (`side::refusal`, which is what holds an agent whose read-only mode
 //! still asks). Nothing of it is a row of the Thread, and nothing is said to the Thread's own agent.
@@ -137,7 +137,7 @@ impl ChatView {
     /// reading, and the brief is made. Where it cannot be begun the card says why, and nothing is started.
     pub(super) fn begin_review(&mut self, ix: usize, candidate: Candidate, cx: &mut Context<Self>) {
         let Some(turn) = self.terminal.read(cx).chat().and_then(|log| TurnKey::of(&log.items, ix)) else { return };
-        // ONE review at a time for a turn, and one card for each agent (item 5). The list says it and offers nobody it would refuse; this is what holds it where the list is not
+        // ONE review at a time for a turn, and one card for each agent. The list says it and offers nobody it would refuse; this is what holds it where the list is not
         // what asked (a press that was already on its way when another review began).
         match self.reviewer.verdicts.asked(turn) {
             Asked::Reading(_) => return,

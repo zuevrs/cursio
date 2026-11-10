@@ -1,4 +1,4 @@
-//! What the script and the scenes of the review lean on (item 6 of `build235_review_with_another_agent`): the names of its parts, in the order a person meets them, and the room that the
+//! What the script and the scenes of the review lean on: the names of its parts, in the order a person meets them, and the room that the
 //! cards keep. `review_with_gui.sh` and the golden scenes `golden_review_*` press and read exactly these names, so a name that moves fails here first, and says which one. No agent runs:
 //! the reviewers are stand-in panes and what they say is told by hand.
 

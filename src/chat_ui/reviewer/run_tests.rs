@@ -1,4 +1,4 @@
-//! What a review that goes on does next, as data (item 3 of `build235_review_with_another_agent`): the brief goes once, when the reviewer is up and the brief is made; a
+//! What a review that goes on does next, as data: the brief goes once, when the reviewer is up and the brief is made; a
 //! reviewer that failed ends the review with its reason; and the end of the reviewer's turn is an answer or a failure in words.
 
 use super::run::{Move, answer_of, ended_with, next};

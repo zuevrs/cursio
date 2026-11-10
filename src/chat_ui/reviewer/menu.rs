@@ -2,7 +2,7 @@
 //! that is ready, its mark and its name at the left, and at the right, quiet, `same agent` on the Thread's own. An agent that cannot be offered is a row that cannot
 //! be chosen, and the pointer resting on it says why (the tip).
 //!
-//! What the list says of a turn that was asked already (item 5) is `plan`, as data: ONE review at a time for a turn, so while one is reading the list says it is under way
+//! What the list says of a turn that was asked already is `plan`, as data: ONE review at a time for a turn, so while one is reading the list says it is under way
 //! and offers nobody; once one has answered the list says `Reviewed already`, and the agent that did stays a row that cannot be chosen (its card stands under the turn; dismissing
 //! the card asks it again), while another agent may be chosen and its card stands under the first. `fill` draws the plan.
 
