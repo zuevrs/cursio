@@ -64,6 +64,7 @@ mod agents_card_doors;
 mod agents_card_groups;
 mod hidden_rows;
 mod mac_words;
+mod rows_dump;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {

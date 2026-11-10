@@ -3391,7 +3391,7 @@ impl SettingsView {
             Page::Rail => self.rail_items(cx),
             Page::About => self.about_items(cx),
         };
-        mac_only::left_out(mac_only::windows_here(), page, items)
+        mac_only::left_out(mac_only::hides_rows(), page, items)
     }
 
     // ---- where projects are looked for ----------------------------------------
@@ -3734,7 +3734,7 @@ impl SettingsView {
     /// The searchable entries of a page (`(title, detail, words, group)`) without building any widget tree or control. On Windows the rows that only a Mac
     /// has are not in it (`mac_only::ABSENT`): their words go with them, so that a search finds nothing of them, as the page draws none.
     pub(super) fn searchable_of(&self, page: Page) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let windows = mac_only::windows_here();
+        let windows = mac_only::hides_rows();
         let mut rows = self.searchable_plan(page);
         rows.retain(|(title, ..)| !mac_only::absent_on(windows, page, title));
         rows

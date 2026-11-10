@@ -154,6 +154,31 @@ pub(super) fn windows_here() -> bool {
     if cfg!(test) { PRETEND.load(Ordering::Relaxed) } else { cfg!(windows) }
 }
 
+/// Whether the pages leave out the rows of `ABSENT`: they do where they are drawn as Windows draws them.
+pub(super) fn hides_rows() -> bool {
+    windows_here() && !shown_anyway()
+}
+
+/// Whether a test asks for the rows of `ABSENT` on a Windows page too, as the pages were before they were left out: only the list of rows that is kept to
+/// compare with (`window_tests::rows_dump`) does, and it holds the window while it is set.
+#[cfg(all(test, feature = "offscreen"))]
+static SHOW_ABSENT: AtomicBool = AtomicBool::new(false);
+
+#[cfg(all(test, feature = "offscreen"))]
+fn shown_anyway() -> bool {
+    SHOW_ABSENT.load(Ordering::Relaxed)
+}
+
+#[cfg(not(all(test, feature = "offscreen")))]
+fn shown_anyway() -> bool {
+    false
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+pub(super) fn show_absent(on: bool) {
+    SHOW_ABSENT.store(on, Ordering::Relaxed);
+}
+
 /// Has the pages of a window test drawn as Windows draws them. The window tests of one run share the one flag, so a test that sets it holds the
 /// window (`lock_window`) while it is set and puts it back to off.
 #[cfg(all(test, feature = "offscreen"))]
