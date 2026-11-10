@@ -195,8 +195,9 @@ fn rows_in(product: Product, bytes: &[u8], whole_start: bool) -> Vec<PreviewRow>
 
 /// The last `exchanges` exchanges of what the rows say: from the person's message that is that far from the end, and not from an answer whose
 /// question is not in the bytes that were read. Each row is cut at `MOST_ROW`, and the oldest exchanges go until all the rows weigh no more than
-/// `MOST_TEXT`; what is left begins with the person's words, or is nothing.
-fn last_of(rows: Vec<PreviewRow>, exchanges: usize) -> Vec<PreviewRow> {
+/// `MOST_TEXT`; what is left begins with the person's words, or is nothing. The rows of a Thread that was left (`Workspace::thread_at_once`) are
+/// cut by the same rule as the rows of a file, so that the one preview is no heavier than the other.
+pub fn last_of(rows: Vec<PreviewRow>, exchanges: usize) -> Vec<PreviewRow> {
     let mut seen = 0;
     let mut from = 0;
     for (at, row) in rows.iter().enumerate().rev() {

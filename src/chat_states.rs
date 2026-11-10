@@ -1940,6 +1940,10 @@ impl Render for States {
             // The line that says why it is empty goes under the room, where it stood under the greeting.
             State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd, commands, cx)).child(self.anew(&who)).into_any_element(),
             State::Anew => self.anew(&who),
+            // A Thread on its way back to a session whose last rows are being read from the agent's file draws nothing for the first moments:
+            // they are there in a few tens of milliseconds, and the card of the wait that goes in two frames is a flash. The field is where it
+            // stands for the wait, and the list is hidden as for it (`hides_the_list`): only the card is held back (`Terminal::preview_pending`).
+            State::Loading { waiting: None } if widgets::moves() && self.terminal.read(cx).preview_pending() => div().into_any_element(),
             State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total, cx),
             State::Failed { words, details } => self.failed(DeadEnd::DidNotOpen, &who, &words, &details, cx),
             State::Ended(Ended { why: Why::NotInstalled, code }) => {

@@ -566,7 +566,9 @@ impl Workspace {
             widgets::Face::Glyph(_) => "glyph".to_string(),
         });
         let (drawn, failed) = self.switch_seen(id, cx);
+        // A switch that drew no card is told so whatever the cover would say of it: `switch_layer` puts nothing over its body.
         let cover = match switch_cover(Some(held), drawn, failed, Instant::now()) {
+            _ if held.cardless => "no card".to_string(),
             Cover::None if held.left.is_some() => "going out".to_string(),
             Cover::None => "none".to_string(),
             Cover::Card { words } => format!("card {words:?}"),

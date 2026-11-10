@@ -45,7 +45,10 @@ impl Terminal {
     /// (`ChatLog::preview_with` takes them as the first rows of a Thread that has nothing yet; the preview that the program tells after is no
     /// second one, and the replay takes their place as it does for that one).
     pub fn show_preview(&mut self, rows: Vec<chat::PreviewRow>, cx: &mut Context<Self>) {
+        // The read is over, with rows or without: what the Thread says of its wait is no longer held back.
+        self.preview_wait = None;
         if rows.is_empty() {
+            cx.notify();
             return;
         }
         let Some(log) = self.chat.as_mut() else {
@@ -54,7 +57,22 @@ impl Terminal {
         log.apply(chat::Event::Preview { rows });
         cx.notify();
     }
+
+    /// The window has begun to read the rows of the preview. Until it has them (or, at the most, `PREVIEW_HOLD`) the Thread does not draw the
+    /// card of its wait: the rows are there in a few tens of milliseconds, and a card that goes in two frames is a flash.
+    pub fn expect_preview(&mut self) {
+        self.preview_wait = Some(crate::widgets::now());
+    }
+
+    /// Whether the rows of the preview are being read and it is early enough to wait for them (`expect_preview`, `PREVIEW_HOLD`).
+    pub fn preview_pending(&self) -> bool {
+        self.preview_wait.is_some_and(|since| crate::widgets::now().saturating_duration_since(since) < PREVIEW_HOLD)
+    }
 }
+
+/// How long the card of the wait of a Thread is held back for the rows of its preview. Longer than a read takes on a session of a normal size,
+/// shorter than a person waits before they wonder.
+pub const PREVIEW_HOLD: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// The folder as the program's own first `Hello` says it: the home folder as `~`.
 fn tidy_folder(cwd: Option<&Path>) -> String {
