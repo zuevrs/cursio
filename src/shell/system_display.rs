@@ -5,8 +5,9 @@
 use super::*;
 use crate::access::{self, Display};
 
-/// How often the switches are looked at: the longest a person waits for the window to follow one.
+/// How often the switches are looked at: the longest a person waits for the window to follow one. The window's log says it is every second, and this keeps that true.
 const LOOK_EVERY: Duration = Duration::from_millis(1000);
+const _: () = assert!(LOOK_EVERY.as_millis() == 1000);
 
 impl Shell {
     /// Begins to look at what the system says, for as long as the window lives. Only Windows has switches that change while a window is open, and a test does not look: a test says
@@ -15,7 +16,7 @@ impl Shell {
         if !cfg!(windows) || cfg!(test) {
             return;
         }
-        crate::window_log::note(&format!("display: the switches of Windows that take the see-through from a window are looked at every {} ms", LOOK_EVERY.as_millis()));
+        crate::window_log::note("display: the switches of Windows that take the see-through from a window are looked at every second");
         self.display_watch = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOK_EVERY).await;

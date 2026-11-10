@@ -295,6 +295,29 @@ mod tests {
     }
 
     #[test]
+    fn a_persons_own_keys_keep_their_meaning_for_the_material_in_either_direction() {
+        // The older key `glass` and the style word both name a style, and the plan goes by the style: a file that says Glass gets the blur and one that says Classic gets Mica
+        // (or solid where the build has no Mica), whichever key said it and whichever way the two keys were written.
+        use crate::config::Config;
+        let (windows_11, windows_10) = (26200, 19045);
+        for (text, glass) in [
+            ("", false),
+            ("glass = true\n", true),
+            ("glass = false\n", false),
+            ("interface_style = \"glass\"\n", true),
+            ("interface_style = \"classic\"\n", false),
+            ("interface_style = \"glass\"\nglass = false\n", true),
+            ("interface_style = \"classic\"\nglass = true\n", false),
+        ] {
+            let style = Config::parse(text).unwrap().interface_style;
+            assert_eq!(style.is_glass(), glass, "{text:?}");
+            assert_eq!(windows_backdrop(windows_11, true, style), if glass { Backdrop::Acrylic } else { Backdrop::Mica }, "{text:?} on Windows 11");
+            assert_eq!(windows_backdrop(windows_10, true, style), if glass { Backdrop::Acrylic } else { Backdrop::Solid }, "{text:?} on Windows 10");
+            assert_eq!(windows_backdrop(windows_11, false, style), Backdrop::Solid, "{text:?} with the system's see-through off");
+        }
+    }
+
+    #[test]
     fn a_test_never_asks_the_system_what_it_is_so_every_style_is_solid_in_one() {
         assert_eq!(build_number(), 0);
         for style in InterfaceStyle::ALL {
