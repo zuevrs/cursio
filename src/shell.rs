@@ -71,6 +71,10 @@ mod schemes_heard;
 mod system_look;
 #[cfg(all(test, feature = "offscreen"))]
 mod system_look_tests;
+// What Windows says of transparency, followed while the window is open (`build213`).
+mod system_display;
+#[cfg(all(test, feature = "offscreen"))]
+mod system_display_tests;
 // The notification grid asked of the real paths: the banner, the tone and the number on the Dock for each state (`build106`).
 #[cfg(all(test, feature = "offscreen"))]
 mod grid_paths_tests;
@@ -345,6 +349,8 @@ pub struct Shell {
     config_seen: Option<Stamp>,
     /// Looks at the config file now and then.
     config_watch: Option<Task<()>>,
+    /// Looks at what Windows says of transparency now and then (`system_display`).
+    display_watch: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
     /// The dialog that brings another terminal's settings along, while it is open over the window (and over the welcome
     /// or the settings that asked for it).
@@ -542,6 +548,7 @@ impl Shell {
             sign_ins: Vec::new(),
             config_seen: config_stamp(),
             config_watch: None,
+            display_watch: None,
             _subscriptions: subscriptions,
             import: None,
             _import_events: None,
@@ -562,6 +569,7 @@ impl Shell {
         }));
         shell.set_up_summoning(window, cx);
         shell.watch_config(window, cx);
+        shell.watch_display(window, cx);
         shell.watch_schemes(window, cx);
         crate::app::show_secure_keyboard_entry_checked(shell.config.secure_keyboard_entry, cx);
         // The first time, the welcome comes by itself.

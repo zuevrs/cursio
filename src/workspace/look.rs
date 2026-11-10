@@ -345,6 +345,12 @@ impl Workspace {
                 WindowBackgroundAppearance::Transparent
             });
         }
+        self.dress_again(window, cx);
+    }
+
+    /// The window is dressed again in the scheme it wears, as the style, the glass and what the system says of transparency now make it (`access`): the colours, the fills and, on
+    /// Windows, the material behind the window.
+    pub fn dress_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
         self.set_scheme(scheme, window, cx);
     }
