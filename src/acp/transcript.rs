@@ -176,6 +176,8 @@ pub struct Transcript {
     message: Option<String>,
     /// What it said since its last step: the answer, if this is the last.
     said: String,
+    /// Whether the last thing that was said is a picture, so that the words that come next begin a paragraph of their own (`separated`).
+    picture_last: bool,
     /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole. Its id, its words and the files
     /// of its pictures.
     asked: Option<(Option<String>, String, Vec<String>)>,
@@ -1020,6 +1022,23 @@ impl Transcript {
         }
     }
 
+    /// What the agent says next, set apart from what it said before where it is a picture or follows one: the Thread draws a picture only where it
+    /// stands in a paragraph of its own (`chat::picture_address`), and a picture that came after words was part of their line and drew nothing
+    /// (`build215_thread_content_polish`, 5.1). The blank line goes in front of the picture and in front of the words that come after it, and only where
+    /// there is something before them and no blank line already: a picture that begins a message is told as it was.
+    fn separated(&mut self, piece: String) -> String {
+        let is_picture = crate::chat::picture_address(piece.trim()).is_some();
+        let set_apart = (is_picture || self.picture_last) && !self.said.is_empty();
+        self.picture_last = is_picture;
+        if !set_apart {
+            return piece;
+        }
+        // As many line breaks as are missing of the two that part paragraphs, counting those that end what was said and those that begin the piece.
+        let before = self.said.chars().rev().take_while(|c| *c == '\n').count().min(2);
+        let after = piece.chars().take_while(|c| *c == '\n').count().min(2);
+        format!("{}{piece}", "\n".repeat(2usize.saturating_sub(before + after)))
+    }
+
     /// What the agent said is kept to its end, and trimmed at twice that, so that a message that never ends costs little at each piece.
     fn trim_said(&mut self) {
         if self.said.len() > 2 * MOST_SAID {
@@ -1080,7 +1099,9 @@ impl Transcript {
                 }
                 if fresh {
                     self.said.clear();
+                    self.picture_last = false;
                 }
+                let piece = self.separated(piece);
                 self.said.push_str(&piece);
                 self.trim_said();
                 vec![Draw::Said { text: piece, fresh }]

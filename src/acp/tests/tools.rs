@@ -247,15 +247,18 @@ fn a_picture_that_the_agent_says_is_kept_in_a_file_of_the_users_alone_and_said_a
     assert!(text.starts_with("![image](file:///"), "{text}");
     let path = picture_in(&text);
     is_the_pixel_kept_privately(&path);
-    // It is named by what it is made of: the same picture again is the one file, and it still is whole.
+    // It is named by what it is made of: the same picture again is the one file, and it still is whole. Mended to the new fact: a picture that comes after
+    // another one stands on a paragraph of its own (the Thread draws a picture only where it is the whole of one), so what is said of it begins with the
+    // blank line that parts them.
     talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": pixel()}));
-    assert_eq!(picture_in(&said_in(&talk.heard())), path);
+    let again = said_in(&talk.heard());
+    assert_eq!(picture_in(again.strip_prefix("\n\n").unwrap_or_else(|| panic!("a blank line before the second picture: {again:?}"))), path);
     is_the_pixel_kept_privately(&path);
-    // Words that go with it stay what they were.
+    // Words that go with it stay what they were, and the picture after them is a paragraph of its own, with the same blank line in front.
     talk.update(said("Here it is: "));
     talk.heard();
     talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": pixel()}));
-    assert!(said_in(&talk.heard()).starts_with("![image](file:///"));
+    assert!(said_in(&talk.heard()).starts_with("\n\n![image](file:///"));
 }
 
 #[cfg(unix)]
