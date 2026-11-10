@@ -12,8 +12,11 @@
 //!
 //! A pane whose shell is `cmd` (Windows, where `exec`, `sh` and `printf` are not there) is typed a line of `cmd` instead: it prints the first
 //! mark, runs the command as the person's own line, prints the second mark and ends the shell, which keeps the code of the command. The
-//! command is then a line of `cmd`, as it is a line of `sh` on a Mac. A pane whose shell is PowerShell is refused with the reason, and
-//! the shells that read a line as `sh` does (a Git Bash) and every pane of another computer (`--machine`) are typed the script of `sh`.
+//! command is then a line of `cmd`, as it is a line of `sh` on a Mac. A pane whose shell is PowerShell is typed a line of PowerShell: a
+//! `Write-Output` for each mark, the command as the person's own line, and an `exit` with the code that says how the command went. The
+//! shell that a pane is typed for is the one that the server says the pane's own program is (`Panes::program`) where it can say, else the
+//! one that `pty::user_shell` names here. The shells that read a line as `sh` does (a Git Bash) and every pane of another computer
+//! (`--machine`) are typed the script of `sh`.
 //!
 //! What comes back is what the pane SHOWED, not the program's raw bytes: no colours, a line longer than the pane is wide (110 columns for a
 //! pane that no window has looked at) is broken at it, and a row has no spaces at its end. `Panes` is the four things that a run asks of
@@ -21,8 +24,11 @@
 
 use super::*;
 #[cfg(any(windows, test))]
-use crate::os_shell::{Dialect, dialect_of};
+use crate::os_shell::{Dialect, POWERSHELL_CODE, PowerShell, Typed, dialect_of};
 use std::sync::atomic::{AtomicU32, Ordering};
+
+/// What is said where `run` is given no command.
+const WANTS_A_COMMAND: &str = "run wants a command: cursio run [--timeout SECONDS] [--json] -- COMMAND [ARGUMENT...]";
 
 /// The most of what a command wrote that is given back: its last 64 KB. A command may write megabytes, and a caller that asked for the
 /// answer of one command is not given a flood.
@@ -70,6 +76,14 @@ impl Marks {
     #[cfg(any(windows, test))]
     fn carets(mark: &str) -> String {
         mark.replace('<', "^<").replace('>', "^>")
+    }
+
+    /// The mark as PowerShell is typed it: the sum of two quoted pieces, cut in the middle, so that `Write-Output` prints the mark whole and the echo of
+    /// the typed line, which keeps the pieces apart, never holds it.
+    #[cfg(any(windows, test))]
+    fn sum(mark: &str) -> String {
+        let middle = mark.len() / 2;
+        format!("('{}' + '{}')", &mark[..middle], &mark[middle..])
     }
 }
 
@@ -132,7 +146,7 @@ fn cmd_quoted(word: &str) -> String {
 /// What `agents::command_line` is for `sh`, for `cmd`: one word is the command line itself (`"cd src && make"`), several are a program and what it
 /// is given, each quoted as `cmd_quoted` says.
 #[cfg(any(windows, test))]
-fn cmd_command_line(words: &[String]) -> String {
+pub(super) fn cmd_command_line(words: &[String]) -> String {
     match words {
         [one] => one.clone(),
         several => several.iter().map(|word| cmd_quoted(word)).collect::<Vec<_>>().join(" "),
@@ -149,32 +163,92 @@ fn cmd_command_line(words: &[String]) -> String {
 #[cfg(any(windows, test))]
 pub(super) fn typed_for_cmd(line: &str, marks: &Marks) -> Result<String, String> {
     if line.trim().is_empty() {
-        return Err("run wants a command: cursio run [--timeout SECONDS] [--json] -- COMMAND [ARGUMENT...]".into());
+        return Err(WANTS_A_COMMAND.into());
     }
     if line.chars().any(|ch| ch.is_ascii_control()) {
-        return Err("a command with a line break, a tab or another control character cannot be typed into a pane of cmd: the console would read it as a key".into());
+        return Err(control_refused("cmd"));
     }
     Ok(format!("echo {}& {line} & echo(& echo {}& exit\r", Marks::carets(&marks.begin), Marks::carets(&marks.end)))
 }
 
-/// The command line of a run and what is typed into its pane, for the shell `shell` that the pane has: the line of `cmd` for `cmd`, the script of
-/// `sh` for the shells that read a line as `sh` does, and for PowerShell a fault that says why nothing is typed (its line is not spelt yet, and
-/// a line of `cmd` typed into it would run nothing and be waited for to the end of `--timeout`).
+/// What is said of a command that has a line break, a tab or another control character in it and is to be typed into a pane of the shell `shell`: the
+/// console would read the character as a key (Return runs what is typed so far, Tab completes a name).
 #[cfg(any(windows, test))]
-fn line_for_shell(shell: &Path, words: &[String], marks: &Marks) -> Result<(String, String), String> {
-    match dialect_of(shell) {
+pub(super) fn control_refused(shell: &str) -> String {
+    format!("a command with a line break, a tab or another control character cannot be typed into a pane of {shell}: the console would read it as a key")
+}
+
+/// A word of a command as PowerShell hands it to the program it starts: what `PowerShell.quote` makes of it (as it is where it is plain, else in `'`,
+/// and a word that begins with `-` always in `'`, for Windows PowerShell hands `-Dfoo.bar` over as two words). A word that the two PowerShells
+/// hand over in two ways has no spelling for both, and is refused: an empty one (Windows PowerShell leaves it out, PowerShell 7 hands it over empty),
+/// one with a `"` in it (PowerShell 7.3 writes it as `\"` and Windows PowerShell does not), and one with a space or a tab in it that ends in a `\` (the
+/// one reads that `\` as a part of the word and the other as an escape of the closing quote).
+#[cfg(any(windows, test))]
+pub(super) fn powershell_quoted(word: &str) -> Result<String, String> {
+    if word.is_empty() || word.contains('"') || (word.ends_with('\\') && word.contains(char::is_whitespace)) {
+        return Err(
+            "a command word that is empty, has a \" in it, or has a space in it and ends in a \\ is handed over in one way by Windows PowerShell and in \
+             another by PowerShell 7, so it is not typed into a pane of PowerShell: write the command as one word, a line of PowerShell, instead"
+                .into(),
+        );
+    }
+    PowerShell.quote(word).ok_or_else(|| control_refused("PowerShell"))
+}
+
+/// What `agents::command_line` is for `sh`, for PowerShell: one word is the command line itself (`"cd src; make"`), several are a program and what it
+/// is given, each quoted as `powershell_quoted` says, and a program that is quoted (a name with a space in it) is called with `&`, or it is a text.
+#[cfg(any(windows, test))]
+pub(super) fn powershell_command_line(words: &[String]) -> Result<String, String> {
+    if let [one] = words {
+        return Ok(one.clone());
+    }
+    let mut spelt = Vec::with_capacity(words.len());
+    for (at, word) in words.iter().enumerate() {
+        let quoted = powershell_quoted(word)?;
+        spelt.push(if at == 0 && quoted.starts_with('\'') { format!("& {quoted}") } else { quoted });
+    }
+    Ok(spelt.join(" "))
+}
+
+/// What is typed into a pane whose shell is PowerShell for the command line `line`: a line that prints the first mark, runs `line` as the person's own
+/// line, reads how it went (`POWERSHELL_CODE`), puts a row of its own after what it wrote (the newline that `extract` takes off before the second mark),
+/// prints the second mark and ends the shell with that code. Each mark is printed by a `Write-Output` of a sum of two quoted pieces (`Marks::sum`), so the
+/// echo of the typed line holds no whole mark. The second mark has no code after it, as for `cmd`: a run reports the code of the pane (`settled`). A line
+/// break, a tab or any other control character is refused, as for `cmd`.
+#[cfg(any(windows, test))]
+pub(super) fn typed_for_powershell(line: &str, marks: &Marks) -> Result<String, String> {
+    if line.trim().is_empty() {
+        return Err(WANTS_A_COMMAND.into());
+    }
+    if line.chars().any(|ch| ch.is_ascii_control()) {
+        return Err(control_refused("PowerShell"));
+    }
+    Ok(format!("Write-Output {}; {line}; {POWERSHELL_CODE}; Write-Output ''; Write-Output {}; exit $code\r", Marks::sum(&marks.begin), Marks::sum(&marks.end)))
+}
+
+/// The command line of a run and what is typed into its pane, for the dialect `dialect` that the shell of the pane reads: the line of `cmd`, the line of
+/// PowerShell, or the script of `sh` for the shells that read a line as `sh` does.
+#[cfg(any(windows, test))]
+fn line_for_dialect(dialect: Dialect, words: &[String], marks: &Marks) -> Result<(String, String), String> {
+    match dialect {
         Dialect::Cmd => {
             let command = cmd_command_line(words);
             let typed = typed_for_cmd(&command, marks)?;
             Ok((command, typed))
         }
-        Dialect::PowerShell => Err(
-            "cursio run types its line into the shell of the pane, and the shell of the panes here is PowerShell, which it does not spell for yet: \
-             set SHELL to cmd.exe (or to a Git Bash) for the panes that Cursio starts"
-                .into(),
-        ),
+        Dialect::PowerShell => {
+            let command = powershell_command_line(words)?;
+            let typed = typed_for_powershell(&command, marks)?;
+            Ok((command, typed))
+        }
         Dialect::Posix => Ok(posix_line(words, marks)),
     }
+}
+
+/// The same for the shell `shell` that the pane has.
+#[cfg(any(windows, test))]
+fn line_for_shell(shell: &Path, words: &[String], marks: &Marks) -> Result<(String, String), String> {
+    line_for_dialect(dialect_of(shell), words, marks)
 }
 
 /// The command line of a run and what is typed into its pane where the shell reads a line as `sh` does: the script of `sh`.
@@ -184,15 +258,59 @@ fn posix_line(words: &[String], marks: &Marks) -> (String, String) {
     (command, typed)
 }
 
+/// The shell that a pane of this computer is taken to be started with, where this is a Windows and the pane is of this computer (not of another's, `--machine`): the one
+/// that `pty::user_shell` names here. The server works that out in its own environment too, and `SHELL` may not be the same there, so it is what is typed first
+/// and not the last word (`started`).
+#[cfg(windows)]
+fn own_pane_shell() -> Option<PathBuf> {
+    machine().is_none().then(|| PathBuf::from(crate::pty::user_shell()))
+}
+
 /// The command line of a run and what is typed into its pane. Where the pane is of this computer and this one is a Windows, it is spelt for the
-/// shell that the pane starts (`pty::user_shell`: the same question that the server answers for it); on a Mac, on Linux and for another computer's
-/// pane (`--machine`: its shell is not this one's) it is the script of `sh`, as it always was.
+/// shell that the pane starts (`own_pane_shell`); on a Mac, on Linux and for another computer's pane (`--machine`: its shell is not this one's) it is
+/// the script of `sh`, as it always was.
 fn line_for_the_pane(words: &[String], marks: &Marks) -> Result<(String, String), String> {
     #[cfg(windows)]
-    if machine().is_none() {
-        return line_for_shell(Path::new(&crate::pty::user_shell()), words, marks);
+    if let Some(shell) = own_pane_shell() {
+        return line_for_shell(&shell, words, marks);
     }
     Ok(posix_line(words, marks))
+}
+
+/// The dialect of the program that the server says a pane runs: what its name says where it is PowerShell or `cmd`, a POSIX shell where it is the name of
+/// one (`bash`, `zsh`), and none for any other program, which says nothing of what the pane reads.
+#[cfg(any(windows, test))]
+fn dialect_told_by(program: &str) -> Option<Dialect> {
+    match dialect_of(Path::new(program)) {
+        Dialect::Posix => crate::procinfo::is_shell(program).then_some(Dialect::Posix),
+        other => Some(other),
+    }
+}
+
+/// Starts the pane of a run whose line (in `request`) was typed for the dialect `guessed`, and sets it right where the server says that the program of the pane
+/// reads another: the server and this command work out the shell of a pane each in its own environment, and a line of one shell typed into another runs nothing
+/// and is waited for to the end of `--timeout`. A program that the server does not name, or names and is no shell, leaves the pane as it was started. For
+/// another dialect the pane is closed (a shell takes a moment to be ready for its first line, and the server is asked at once) and started again, once, with
+/// the line spelt for it. The server judges that launch as it judges the first: the cap on helpers reads the line typed.
+#[cfg(any(windows, test))]
+fn started(panes: &mut impl Panes, request: Launch, words: &[String], marks: &Marks, guessed: Dialect) -> Result<u32, String> {
+    let pane = panes.launch(request.clone())?;
+    let Some(told) = panes.program(pane).as_deref().and_then(dialect_told_by).filter(|told| *told != guessed) else {
+        return Ok(pane);
+    };
+    panes.close(pane);
+    let (_, typed) = line_for_dialect(told, words, marks)?;
+    panes.launch(Launch { input: Some(typed), ..request })
+}
+
+/// Starts the pane of a run: on a Windows for the shell that the pane is taken to have, which the server is asked about (`started`); everywhere else as it is.
+fn launched(panes: &mut impl Panes, request: Launch, words: &[String], marks: &Marks) -> Result<u32, String> {
+    #[cfg(windows)]
+    if let Some(shell) = own_pane_shell() {
+        return started(panes, request, words, marks, dialect_of(&shell));
+    }
+    let _ = (words, marks);
+    panes.launch(request)
 }
 
 /// What a command wrote, as it is found in the text of the pane.
@@ -202,8 +320,8 @@ pub(super) struct Found {
     pub output: String,
     /// What came first is left out: it was more than `MOST_OUTPUT`, or the pane had let go of it.
     pub truncated: bool,
-    /// The code that the script printed after the second mark: none while that mark is not on the screen yet, and none for a pane of `cmd`, whose
-    /// second mark has no code after it (`typed_for_cmd`).
+    /// The code that the script printed after the second mark: none while that mark is not on the screen yet, and none for a pane of `cmd` or of
+    /// PowerShell, whose second mark has no code after it (`typed_for_cmd`, `typed_for_powershell`).
     pub code: Option<i32>,
 }
 
@@ -269,6 +387,12 @@ pub(super) trait Panes {
     fn text(&mut self, pane: u32, rows: usize) -> Result<String, String>;
     /// Closes the pane. What the server says to it does not matter: the run is over.
     fn close(&mut self, pane: u32);
+    /// The name of the program that the pane runs (`pwsh`, `cmd`, `bash`), where the server can say it: only on a Windows, and not of a pane that is gone. None
+    /// leaves the pane to be taken for what it was started as. Only a Windows asks (`started`), so this stands behind that `cfg` and not behind `allow(dead_code)`.
+    #[cfg(any(windows, test))]
+    fn program(&mut self, _pane: u32) -> Option<String> {
+        None
+    }
 }
 
 /// Waits for the pane `pane` and says what its command wrote. The pane is closed whatever comes of it, a run that was cut by `timeout` too:
@@ -331,13 +455,20 @@ impl Panes for Server<'_> {
     fn close(&mut self, pane: u32) {
         let _ = self.line.call(&Request::Close { pane });
     }
+
+    /// The pane's own program (`PaneInfo::pid`, the pid of the program the pane started) by its name among the programs that run.
+    #[cfg(windows)]
+    fn program(&mut self, pane: u32) -> Option<String> {
+        let told = panes_of(self.line).ok()?.into_iter().find(|info| info.id == pane)?;
+        crate::procinfo::program_list().into_iter().find(|(pid, _, _)| *pid == told.pid).map(|(_, _, name)| name)
+    }
 }
 
 /// `cursio run`.
 pub(super) fn run_command(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--same-folder", "--json"], &["--timeout", "--cwd"])?;
     if args.words.is_empty() {
-        return Err("run wants a command: cursio run [--timeout SECONDS] [--json] -- COMMAND [ARGUMENT...]".into());
+        return Err(WANTS_A_COMMAND.into());
     }
     let timeout = args.seconds(&["--timeout"])?;
     let marks = Marks::new(&nonce());
@@ -364,7 +495,7 @@ pub(super) fn run_command(rest: &[String]) -> Done {
         request.name = placed.named(request.name.take());
     }
     let mut server = Server { line: &mut line, caller };
-    let pane = match server.launch(request) {
+    let pane = match launched(&mut server, request, &args.words, &marks) {
         Ok(pane) => pane,
         Err(error) => {
             put_away_placed(std::slice::from_ref(&placed));
@@ -396,3 +527,13 @@ mod tests;
 #[cfg(test)]
 #[path = "run_verb_cmd_tests.rs"]
 mod cmd_tests;
+
+// What is typed into a pane of PowerShell, how the words of a command are quoted for it, and what the marks find there.
+#[cfg(test)]
+#[path = "run_verb_powershell_tests.rs"]
+mod powershell_tests;
+
+// Which shell a pane is typed for, where the server says what its program is.
+#[cfg(test)]
+#[path = "run_verb_shell_told_tests.rs"]
+mod shell_told_tests;

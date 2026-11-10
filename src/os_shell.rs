@@ -267,6 +267,12 @@ pub fn with_exit_for(shell: &Path, line: &str) -> String {
     }
 }
 
+/// What PowerShell is typed right after a command, so that the shell can end with the code that says how the command went: 0 where it went well, what
+/// a program left where one failed, and 1 where it failed and left no code (a name that is no program, a cmdlet that raised an error), for which
+/// `$LASTEXITCODE` alone is empty or is the code of a program that ran before. It reads `$?`, so nothing may be typed between it and the command.
+#[cfg(any(windows, test))]
+pub(crate) const POWERSHELL_CODE: &str = "$code = if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }";
+
 /// The shell that runs a line that a file or a person wrote when nothing asks for the person's own (a status line command of an agent
 /// that was there before Cursio's): `/bin/sh` on a Unix, as it was written out in place; on Windows what `default_shell` says.
 pub fn plain_shell() -> PathBuf {
