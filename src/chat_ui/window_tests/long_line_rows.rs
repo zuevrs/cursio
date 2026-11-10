@@ -162,8 +162,10 @@ fn a_selection_over_the_place_where_a_line_is_cut_copies_all_of_the_line(cx: &mu
         (list, answer, top, bottom) = geometry(cx);
     }
     // From the top of the list, in the last lines of the first row, to the right of the last line: the end of the line, which is the end of the
-    // last row.
-    let from = gpui_kit::point(px(answer.0 + 2.0), px(list.1 + 10.0));
+    // last row. The message that began the answer is out of sight above, so its card sticks over the top of the list and takes a press that lands on
+    // it (a press on it goes to the message): the drag begins just under the card.
+    let card_foot = cx.update_window(handle, |_, window, cx| frames_of(window, cx).get("chat-sticky-prompt").map(|card| card.1 + card.3)).unwrap();
+    let from = gpui_kit::point(px(answer.0 + 2.0), px(card_foot.map_or(list.1, |foot| foot.max(list.1)) + 10.0));
     let to = gpui_kit::point(px(answer.0 + answer.2 - 2.0), px(bottom.min(list.1 + list.3) - 6.0));
     let seen = format!("the list {list:?}, the answer {answer:?}, its rows from {top} to {bottom}");
     cx.update_window(handle, |_, window, cx| window.drag(from, to, cx)).unwrap();

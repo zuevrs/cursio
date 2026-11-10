@@ -544,16 +544,11 @@ impl ChatView {
             .px(px(S3))
             .pt(px(S2))
             .pb(px(S3))
-            // A press on the card takes the list to the message it shows (the way the rows of the strip do). It is the card's own: the Thread has the keyboard, as
-            // for any press in it, and no selection starts in the row that is under the card.
+            // A press on the card takes the list to the message it shows (the way the rows of the strip do). It is the card's own: no selection starts in the row that
+            // is under the card and no message there opens for editing, and the keyboard stays where it was (in the field it would be the field's own keys that come
+            // next, and the person who went on with the keys between messages would find them gone).
             .cursor_pointer()
-            .on_mouse_down(
-                gpui_kit::MouseButton::Left,
-                cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| {
-                    window.focus(&this.focus, cx);
-                    cx.stop_propagation();
-                }),
-            )
+            .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_: &ClickEvent, _, cx| {
                 go.update(cx, |this, cx| this.go_to_message(at, cx)).ok();
             })
