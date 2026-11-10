@@ -64,7 +64,7 @@ fn open_regular(path: &Path) -> Option<File> {
 }
 
 /// The last `TAIL_BYTES` of the file, and whether that is the whole of it (the first line is then whole too).
-fn tail_of(path: &Path) -> Option<(Vec<u8>, bool)> {
+pub(crate) fn tail_of(path: &Path) -> Option<(Vec<u8>, bool)> {
     let mut file = open_regular(path)?;
     let len = file.metadata().ok()?.len();
     let start = len.saturating_sub(TAIL_BYTES);

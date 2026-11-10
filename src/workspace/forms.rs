@@ -769,6 +769,8 @@ impl Workspace {
         // asked for it (`fork_carry`; A635, A636). It is read before the pane is let go of, and a pane that is still opening hands over what it held.
         let picks = self.picks_to_carry(id, cx);
         let to_thread = agents::form_of(input.trim()) == Form::Chat;
+        // A screen that goes to a Thread says what the person did on it since it began (the agent's own files, read before the pane is let go of), over what the Thread had.
+        let picks = if to_thread { self.picks_seen_on_screen(id, picks, session.as_deref(), cwd.as_deref(), cx) } else { picks };
         let new = self.replace_pane(id, input, cwd, session, window, cx)?;
         ChatView::carry_draft(self.machine.as_deref().unwrap_or(""), id, new);
         if let Some(picks) = picks {
@@ -1195,6 +1197,11 @@ mod switch_states_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_tests.rs"]
 mod switch_picks_tests;
+
+// What a person set on the agent's own screen is what the Thread shows when it comes back (`build212_switch_carries_the_picks`, A697).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_picks_found_tests.rs"]
+mod switch_picks_found_tests;
 
 #[cfg(test)]
 mod tests {

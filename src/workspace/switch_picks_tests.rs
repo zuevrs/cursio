@@ -24,7 +24,7 @@ fn choice(value: &str) -> Choose {
 }
 
 /// An option of the agent with the values that it takes, and the one it is at.
-fn option(id: &str, category: &str, current: &str, values: &[&str]) -> Setting {
+pub(super) fn option(id: &str, category: &str, current: &str, values: &[&str]) -> Setting {
     Setting { id: id.to_string(), name: id.to_string(), category: category.to_string(), current: current.to_string(), choices: values.iter().map(|value| choice(value)).collect(), note: String::new() }
 }
 
@@ -87,7 +87,7 @@ fn there_and_back(cx: &mut TestAppContext, label: &str, product: Product, messag
 }
 
 /// What the agent of the Thread in `pane` says when it is up. The window then has all the time it needs to look at the Thread (`settle`).
-fn comes_up(cx: &mut TestAppContext, workspace: &Entity<Workspace>, handle: gpui_kit::AnyWindowHandle, pane: PaneId, said: &[Event]) {
+pub(super) fn comes_up(cx: &mut TestAppContext, workspace: &Entity<Workspace>, handle: gpui_kit::AnyWindowHandle, pane: PaneId, said: &[Event]) {
     with(cx, handle, workspace, |ws, _, cx| ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(said, cx)));
     for _ in 0..3 {
         settle(cx, handle);
@@ -95,7 +95,7 @@ fn comes_up(cx: &mut TestAppContext, workspace: &Entity<Workspace>, handle: gpui
 }
 
 /// What the window asked of the Thread in `pane`; an ask of any other pane is a fault.
-fn asked_for(pane: PaneId, label: &str) -> Vec<(String, String)> {
+pub(super) fn asked_for(pane: PaneId, label: &str) -> Vec<(String, String)> {
     asked_in_test()
         .into_iter()
         .map(|(asked, id, value)| {
@@ -105,7 +105,7 @@ fn asked_for(pane: PaneId, label: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn pair(id: &str, value: &str) -> (String, String) {
+pub(super) fn pair(id: &str, value: &str) -> (String, String) {
     (id.to_string(), value.to_string())
 }
 

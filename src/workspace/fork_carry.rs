@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::chat::{self, Setting};
+use crate::vendors::session_picks::{self, Kind, Look as ScreenLook, choice_for};
 
 /// How long a fork's agent is waited for, in looks (one look each `LOOK`): a minute and a half, as the first message of a hand-off is
 /// (`handoff::UP_WITHIN`).
@@ -43,19 +44,36 @@ fn is_model(setting: &Setting) -> bool {
     setting.id == "model" || setting.category == "model"
 }
 
+/// The option of the fork that `setting` of the parent is: the one with its id, and for an option that a reading of the agent's own files made (it has no id: the Thread that comes
+/// back was not up yet to say them, `vendors::session_picks`) the fork's option of its kind.
+fn own_of<'a>(setting: &Setting, fork: &'a [Setting]) -> Option<&'a Setting> {
+    if !setting.id.is_empty() {
+        return fork.iter().find(|own| own.id == setting.id);
+    }
+    [Kind::Model, Kind::Effort, Kind::Mode].into_iter().find(|kind| kind.is(setting)).and_then(|kind| fork.iter().find(|own| kind.is(own)))
+}
+
 /// The next option of `parent` that the fork is to be asked for: the fork has it, its own value is another, the parent's value is one that the fork may
 /// take, and it was not asked for yet (`asked`). The model comes first. None when nothing is left, or when what is left cannot be asked for
-/// (the fork's agent does not offer the value, which a later answer may change).
+/// (the fork's agent does not offer the value, which a later answer may change). An option that a reading of the agent's files made (it has no id) holds the agent's own word, a
+/// model by its concrete id: the fork's choice that the word names is asked for (`session_picks::choice_for`); an option the pane held is matched by its exact value, as it always was.
 pub(super) fn to_repeat(parent: &[Setting], fork: &[Setting], asked: &[String]) -> Option<(String, String)> {
     let first = parent.iter().filter(|setting| is_model(setting));
     let rest = parent.iter().filter(|setting| !is_model(setting));
     first.chain(rest).find_map(|setting| {
-        if setting.current.is_empty() || asked.contains(&setting.id) {
+        if setting.current.is_empty() {
             return None;
         }
-        let own = fork.iter().find(|own| own.id == setting.id)?;
-        let takes = own.choices.iter().any(|choice| choice.value == setting.current);
-        (own.current != setting.current && takes).then(|| (setting.id.clone(), setting.current.clone()))
+        let own = own_of(setting, fork)?;
+        if asked.contains(&own.id) {
+            return None;
+        }
+        let takes = if setting.id.is_empty() {
+            choice_for(&setting.current, &own.choices, is_model(own))?
+        } else {
+            own.choices.iter().find(|choice| choice.value == setting.current)?
+        };
+        (own.current != takes.value).then(|| (own.id.clone(), takes.value.clone()))
     })
 }
 
@@ -126,6 +144,22 @@ impl Workspace {
         }
         let (agent, settings) = terminal.picks()?;
         in_front.as_deref().is_none_or(|key| key == agent).then(|| Picks { agent: agent.to_string(), settings: settings.to_vec() })
+    }
+
+    /// `held` (what `picks_to_carry` gave for the pane `id`) with what the person did on the agent's own screen laid over it, for a screen that goes to a Thread of `session` in `cwd`: the
+    /// model, the level and the mode that the agent's own files say were set after the screen began (`vendors::session_picks`). What the screen did not touch stays what the Thread had,
+    /// and a screen that began as a screen, with nothing held, gets what it did. Nothing for a screen on another computer (its files are not here to read), a Thread that has no session
+    /// yet, an agent whose card has no reader, and any reading that fails: `held` as it was.
+    pub(super) fn picks_seen_on_screen(&self, id: PaneId, held: Option<Picks>, session: Option<&str>, cwd: Option<&Path>, cx: &gpui_kit::App) -> Option<Picks> {
+        let Some(switch) = self.switch_of(id, cx).filter(|switch| switch.from == Form::Terminal) else { return held };
+        let (Some(session), Some(cwd), true) = (session, cwd.or(switch.cwd.as_deref()), self.machine.is_none()) else { return held };
+        let Some(since) = self.panes.get(&id).map(|pane| pane.terminal.read(cx).program_began()) else { return held };
+        let found = session_picks::read(&ScreenLook { product: switch.product, cwd, session, since });
+        if found.is_empty() {
+            return held;
+        }
+        let settings = found.over(held.as_ref().map(|picks| picks.settings.as_slice()).unwrap_or_default());
+        Some(Picks { agent: switch.product.key().to_string(), settings })
     }
 
     /// The pane `new` took the place of a pane whose picks were `picks`: the pane holds them (a screen has no options that the window reads, and a Thread that is still
@@ -264,6 +298,36 @@ mod tests {
         let (parent, fork) = parent_and_fork();
         let asked = vec!["model".to_string(), "effort".to_string(), "mode".to_string()];
         assert_eq!(to_repeat(&parent, &fork, &asked), None, "an agent that refused the model is not asked again, at every look, for ever");
+    }
+
+    /// An option as a reading of the agent's own files makes it: no id, its category, the agent's word.
+    fn made(category: &str, current: &str) -> Setting {
+        Setting { id: String::new(), name: String::new(), category: category.into(), current: current.into(), choices: Vec::new(), note: String::new() }
+    }
+
+    #[test]
+    fn an_option_that_a_reading_made_is_matched_to_the_forks_by_its_kind_and_its_word_to_one_of_its_choices() {
+        let fork = vec![setting("mode", "mode", "build", &["build", "plan"]), setting("model", "model", "sonnet", &["sonnet", "opus"]), setting("effort", "thought_level", "high", &["low", "high", "max"])];
+        let parent = vec![made("mode", "plan"), made("model", "claude-opus-4-5-20251101"), made("thought_level", "max")];
+        let mut asked = Vec::new();
+        let mut order = Vec::new();
+        while let Some((id, value)) = to_repeat(&parent, &fork, &asked) {
+            order.push((id.clone(), value));
+            asked.push(id);
+        }
+        let words = |id: &str, value: &str| (id.to_string(), value.to_string());
+        assert_eq!(order, [words("model", "opus"), words("mode", "plan"), words("effort", "max")], "the model first, the others as the parent lists them, each under the fork's own id");
+        let unknown = vec![made("model", "claude-fable-1"), made("mode", "plan")];
+        let only_model: Vec<Setting> = fork.iter().filter(|setting| setting.id == "model").cloned().collect();
+        assert_eq!(to_repeat(&unknown, &only_model, &[]), None, "a word that names no choice, and a kind that the fork has no option of, are not asked for");
+        assert_eq!(to_repeat(&[made("model", "claude-sonnet-4-5")], &fork, &[]), None, "the fork is at that choice already: nothing to ask");
+    }
+
+    #[test]
+    fn an_option_the_pane_held_is_matched_by_its_exact_value_as_it_always_was() {
+        let fork = vec![setting("model", "model", "sonnet", &["sonnet", "opus"])];
+        let held = vec![setting("model", "model", "claude-opus-4-5", &["claude-opus-4-5"])];
+        assert_eq!(to_repeat(&held, &fork, &[]), None, "a held model that the fork's list does not hold is not guessed at from a part of its name");
     }
 
     #[test]

@@ -124,6 +124,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4) did not check Grok on Windows: nothing is written.
     windows: super::windows::OnWindows::UNKNOWN,
+    session_picks: super::session_picks::NO_PICKS,
 };
 
 impl VendorHooks for GrokHooks {

@@ -139,6 +139,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4) did not check Gemini CLI on Windows: nothing is written.
     windows: super::windows::OnWindows::UNKNOWN,
+    session_picks: super::session_picks::NO_PICKS,
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

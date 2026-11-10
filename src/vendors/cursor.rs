@@ -163,6 +163,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4): native on Windows. No page that was kept names its folders, so none is written.
     windows: super::windows::OnWindows::NATIVE,
+    session_picks: super::session_picks::NO_PICKS,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only
