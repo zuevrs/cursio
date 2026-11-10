@@ -746,10 +746,13 @@ impl Workspace {
     /// A button of a card: the one that is the thing to do is the primary, except Stop, which ends the work and is not the
     /// next step of it: it is a quiet button (the faint box of the Board) with its word in the colour of what cannot be undone (`foot_kind`).
     /// A button that waits says so in its `reading` words and is dimmed.
-    fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn inbox_button(&self, ix: usize, act: Act, primary: bool, busy: bool, keyed: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stop = act == Act::Stop;
-        let button = widgets::button((act.slug(), ix), act.said(busy), foot_kind(act, primary), theme)
+        let kind = foot_kind(act, primary);
+        let button = widgets::button((act.slug(), ix), act.said(busy), kind, theme)
+        // A card with the keys on it is lit as a picked thing is, which is the colour of a Secondary button: that one goes a step further (`widgets::on_picked`).
+        .when(keyed && kind == widgets::Kind::Secondary, |button| widgets::on_picked(button, theme, cx))
         .when(stop, |button| button.text_color(theme.danger))
         .when(busy, |button| button.opacity(0.5))
         // The library's button is a stop of the Tab key; this gives it a name, for the step `keyboard` and `controls::stop_here`, the day a walk
@@ -763,10 +766,10 @@ impl Workspace {
     }
 
     /// The buttons a card offers: the quiet one, then the one to do.
-    fn inbox_buttons(&self, face: &Face, cx: &mut Context<Self>) -> Div {
+    fn inbox_buttons(&self, face: &Face, keyed: bool, cx: &mut Context<Self>) -> Div {
         let offer = face.glance.offer;
-        let quiet = offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), cx));
-        let main = offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), cx));
+        let quiet = offer.quiet.map(|act| self.inbox_button(face.ix, act, false, face.reading == Some(act), keyed, cx));
+        let main = offer.main.map(|act| self.inbox_button(face.ix, act, true, face.reading == Some(act), keyed, cx));
         // The foot of a card: its actions at the bottom right, the main one last, `GAP` apart (`anatomy::foot`).
         anatomy::foot(quiet.into_iter().chain(main)).flex_none()
     }
@@ -800,19 +803,19 @@ impl Workspace {
     /// offers: the quiet one, then the one to do. At rest only a card of the lane that calls for the person has a button, and it is the
     /// thing to do: `Answer` where the agent asks, the fix of a pull request that fails, and `Open` where a card needs a look and has
     /// nothing else to offer. A card that works or is done has none at rest: there is nothing for the person to do with it.
-    fn card_buttons(&self, face: &Face, pointed: bool, decides: bool, cx: &mut Context<Self>) -> Option<Div> {
+    fn card_buttons(&self, face: &Face, pointed: bool, decides: bool, keyed: bool, cx: &mut Context<Self>) -> Option<Div> {
         if decides {
             return None;
         }
         let offer = face.glance.offer;
         if pointed {
-            return offer.acts().next().map(|_| self.inbox_buttons(face, cx));
+            return offer.acts().next().map(|_| self.inbox_buttons(face, keyed, cx));
         }
         if face.column != Column::NeedsInput || face.kin == Kin::Kid {
             return None;
         }
         let act = offer.main.or(offer.quiet)?;
-        let button = self.inbox_button(face.ix, act, offer.main.is_some(), face.reading == Some(act), cx);
+        let button = self.inbox_button(face.ix, act, offer.main.is_some(), face.reading == Some(act), keyed, cx);
         Some(anatomy::foot([button]).flex_none())
     }
 
@@ -821,6 +824,8 @@ impl Workspace {
         let theme = self.theme;
         let Face { ix, id, column, .. } = face;
         let picked = overview.cursor == ix;
+        // The keys are on it: it is lit as a picked thing is, and a quiet button on it goes a step further than that.
+        let keyed = picked && overview.inbox.keyed.get();
         let kid = face.kin == Kin::Kid;
         let ink = FootInk::of_card(face.asks, face.failed, face.quiet).colour(&theme);
         // The picture beside the words keeps what the state says: only the WORDS of a quiet helper take the amber of text.
@@ -834,7 +839,7 @@ impl Workspace {
         let noted = face.glance.noted;
         // What the card says of its agent is the row's (`Face::row`): the sentence under the title comes from it, as the family bar's rows say theirs.
         let row = face.row();
-        let buttons = self.card_buttons(&face, pointed, decides, cx);
+        let buttons = self.card_buttons(&face, pointed, decides, keyed, cx);
         let (title_buttons, foot_buttons) = if kid { (buttons, None) } else { (None, buttons) };
         let counts = card_counts(face.counts, column, face.glance.delta);
         let title = div()
@@ -897,7 +902,7 @@ impl Workspace {
 
         // A card that asks with offers has its decision under the foot: the command in a well, and the offers as buttons.
         let more = decides.then(|| {
-            let ask = face.asked.as_ref().filter(|asked| asked.decides()).map(|asked| self.ask_block(ix, face.pane, asked, inner_w, cx));
+            let ask = face.asked.as_ref().filter(|asked| asked.decides()).map(|asked| self.ask_block(ix, face.pane, asked, inner_w, keyed, cx));
             // No line stands across it: the card's parts are told apart by the air between them, as in every card of the calm way.
             div().flex_none().flex().flex_col().child(div().h(px(ASK_TOP)).flex_none()).children(ask)
         });
@@ -915,7 +920,7 @@ impl Workspace {
             .tone(&theme, Tone::Raised)
             .edge(&theme, Tone::Raised)
             .hover_tone(&theme, Tone::Raised)
-            .when(picked && overview.inbox.keyed.get(), |card| card.selected_tone(&theme, Tone::Raised))
+            .when(keyed, |card| card.selected_tone(&theme, Tone::Raised))
             .child(title)
             .child(div().h(px(design::XS)).flex_none())
             .child(summary)

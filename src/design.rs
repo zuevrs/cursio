@@ -348,6 +348,13 @@ pub fn quiet(theme: &Theme) -> Fills {
     Fills { fill: selected(theme, Tone::Panel), hover: pressed(theme, Tone::Panel), pressed: lit(theme, Tone::Panel, 0.20), ink: theme.text }
 }
 
+/// The quiet button on a thing that is picked, such as a card of the Board with the keys on it: that thing is lit to `selected` of its tone, which is the very fill that `quiet`
+/// has, so a button on it would be the colour of what it stands on and read as a word. On it the button is a step further (the step that `pressed` of the tone is), and its
+/// pointed and pressed states go on from there.
+pub fn quiet_on_picked(theme: &Theme) -> Fills {
+    Fills { fill: lit(theme, Tone::Raised, PRESSED_STEP), hover: lit(theme, Tone::Raised, 0.20), pressed: lit(theme, Tone::Raised, 0.25), ink: theme.text }
+}
+
 /// The fill of the one thing to do when it is pointed at and when it is pressed, from its fill at rest and the colour of what
 /// is drawn on it. Where the words have a good deal to spare (a near-white fill with near-black words) the states go
 /// towards them; where they have not (a deep fill with white words is the lightest that has 4.5 to 1) they go away from them,
@@ -1086,6 +1093,23 @@ mod tests {
             assert!(contrast(primary.hover, primary.pressed) >= 1.05, "{name}: pressed");
             // And it stands out of the pane it is on.
             assert!(contrast(primary.fill, theme.raised) >= 3.0, "{name}: the primary on a pane");
+        }
+    }
+
+    #[test]
+    fn a_quiet_button_on_a_picked_thing_is_told_from_it_and_keeps_its_states_and_its_words_in_every_scheme() {
+        for (name, theme) in themes() {
+            let picked = selected(&theme, Tone::Raised);
+            // The plain quiet button is the very colour of a picked thing: on a card of the Board with the keys on it it was a word with no box.
+            assert_eq!(contrast(quiet(&theme).fill, picked), 1.0, "{name}: the plain quiet button on a picked thing");
+            let on = quiet_on_picked(&theme);
+            let apart = contrast(on.fill, picked);
+            assert!(apart >= 1.04, "{name}: the button on a picked thing is {apart:.3} of it");
+            assert!(contrast(on.fill, on.hover) >= 1.03 && contrast(on.hover, on.pressed) >= 1.03, "{name}: the states of the button on a picked thing");
+            for (what, fill) in [("at rest", on.fill), ("pointed at", on.hover), ("pressed", on.pressed)] {
+                let got = reads(on.ink, fill);
+                assert!(got >= 4.5, "{name}: the words of the button on a picked thing {what} are {got:.2}");
+            }
         }
     }
 

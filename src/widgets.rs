@@ -88,6 +88,13 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Ki
     }
 }
 
+/// A button of `button`, for a thing that is picked (a card of the Board with the keys on it): the Secondary one is filled with the very colour that such a thing is lit to and would
+/// be a word with no box on it, so this one has the fill that goes a step further (`design::quiet_on_picked`), and its states from there.
+pub fn on_picked(button: Button, theme: Theme, cx: &App) -> Button {
+    let fills = design::quiet_on_picked(&theme);
+    button.custom(ButtonCustomVariant::new(cx).color(fills.fill).foreground(fills.ink).hover(fills.hover).active(fills.pressed))
+}
+
 /// A word on a small chip, to pick one of a few: the one that is chosen is filled with a tone, the others are words. It is
 /// the library's button as well, a little smaller than the rest.
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bool, theme: Theme) -> Button {
