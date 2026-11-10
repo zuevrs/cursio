@@ -34,6 +34,8 @@ fn the_choice_is_in_the_panel_of_a_thread_agent_and_not_on_its_row_at_rest(cx: &
 fn the_chips_are_the_starred_models_and_a_press_picks_one_for_the_agent(cx: &mut TestAppContext) {
     let home = home_of("small-job-press");
     let (_guard, handle, view) = the_list(cx, &starred(), agents(&["Claude Code"]), &home);
+    // What agents listed is kept by the process, so a test that ran before this one in it may have left a list of Claude Code without Haiku, and the row then says `(not used now)`.
+    crate::small_jobs::forget("claude");
     let (picked, _listening) = listen(cx, &view);
     let boxes = open_panel(cx, handle, &view, "claude-code");
     for name in ["settings-small-job-claude-same", "settings-small-job-claude-sonnet", "settings-small-job-claude-haiku"] {
