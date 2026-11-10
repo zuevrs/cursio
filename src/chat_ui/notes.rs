@@ -28,9 +28,20 @@ pub(super) struct Look {
 /// What says whether some words stand on one line of the pane: the words, and whether `Details` stands at the end of that line.
 type Fits<'a> = &'a dyn Fn(&str, bool) -> bool;
 
-/// The look of a note's words when a line is `ONE_LINE` letters.
+/// The look of a note's words when a line is `ONE_LINE` letters (a cut's own mark, and the mark that closes a quotation after it, are not counted).
 pub(super) fn look_of(text: &str) -> Look {
-    look_in(text, &|line, _| line.chars().count() <= ONE_LINE + usize::from(line.ends_with('\u{2026}')))
+    look_in(text, &|line, _| {
+        let marks = if line.ends_with("\u{2026}\u{201d}") { 2 } else { usize::from(line.ends_with('\u{2026}')) };
+        line.chars().count() <= ONE_LINE + marks
+    })
+}
+
+/// The mark that closes a quotation that a cut of `words` left open: a closing `”` where the words have more `“` than `”`, and nothing where every
+/// quotation is shut or there is none. A note of what a helper said is the sentence and, in curly quotes, its words (`manager::wake_note`); cut
+/// in the middle of them, its line would end on a mark that opens a quotation nothing closes.
+fn closing(words: &str) -> &'static str {
+    let (opened, shut) = (words.matches('\u{201c}').count(), words.matches('\u{201d}').count());
+    if opened > shut { "\u{201d}" } else { "" }
 }
 
 /// The look of a note's words: its first line, in plain words, when that is one line long; else the first sentence of it, when that is;
@@ -76,24 +87,32 @@ fn unmarked(line: &str) -> String {
     out
 }
 
-/// The first sentence of a line, with its full stop, when it is one line long and something follows it, and what follows.
+/// The first sentence of a line, with its full stop, when it is one line long and something follows it, and what follows. A sentence that ends
+/// inside a quotation closes it (`closing`), and what stands behind `Details` is then the whole line, so that the two marks of a quotation are never
+/// one on the line and the other behind a button.
 fn first_sentence(line: &str, fits: Fits) -> Option<(String, String)> {
     let end = ['.', '!', '?'].into_iter().filter_map(|stop| line.find(&format!("{stop} "))).min()?;
     let (sentence, rest) = (&line[..=end], line[end + 1..].trim());
-    (fits(sentence, true) && !rest.is_empty()).then(|| (sentence.to_string(), rest.to_string()))
+    let shut = closing(sentence);
+    let shown = format!("{sentence}{shut}");
+    (fits(&shown, true) && !rest.is_empty()).then(|| {
+        let more = if shut.is_empty() { rest.to_string() } else { line.to_string() };
+        (shown, more)
+    })
 }
 
-/// As many whole words of a line as stand on one line, and the mark that there is more. A word that is longer than the line (an
-/// address) is cut where the line ends, for there is no space to cut it at.
+/// As many whole words of a line as stand on one line, and the mark that there is more, inside the quotation that the cut falls in (`closing`).
+/// A word that is longer than the line (an address) is cut where the line ends, for there is no space to cut it at.
 fn cut_at_a_word(line: &str, fits: Fits) -> String {
     use unicode_segmentation::UnicodeSegmentation;
     const MORE: char = '\u{2026}';
-    let fitting = |cut: &&str| !cut.is_empty() && fits(&format!("{cut}{MORE}"), true);
+    let ending = |cut: &str| format!("{cut}{MORE}{}", closing(cut));
+    let fitting = |cut: &&str| !cut.is_empty() && fits(&ending(cut), true);
     let ends = line.match_indices(' ').map(|(at, _)| at).chain(std::iter::once(line.len())).rev();
     let by_words = ends.map(|end| line[..end].trim_end_matches([' ', ',', ';', ':', '-', '.'])).find(fitting);
     // The cut by letters is the last edge of a whole cluster that fits, never inside a family of emoji or between a letter and its accent.
     let by_letters = || line.grapheme_indices(true).map(|(at, _)| &line[..at]).rev().find(fitting);
-    format!("{}{MORE}", by_words.or_else(by_letters).unwrap_or_default())
+    ending(by_words.or_else(by_letters).unwrap_or_default())
 }
 
 /// The words of a note as the library's Markdown has them: nothing in them is a mark, and a note shows none (a pair of backticks is the
@@ -214,12 +233,21 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
             .child(prose_view_inked(("chat-note", part_id(ix, at)), SharedString::from(markdown_of(said)), theme, Some(ink), view))
     };
     let toggle = look.more.is_some().then(|| details_toggle(ix, expanded, theme, view, cx));
+    // `Details` follows the words as one word follows another, and does not stand at the far edge of a wide pane: the cell of the words is as wide as
+    // they are (measured as the cut measured them, with twice the slack, which the cut had for the library's own font) and may shrink, so that the
+    // button is a gap after them. A note that has no button, or whose row the list has not measured yet, has a cell that takes the room, as it did.
+    let width = (toggle.is_some() && room > 0.0).then(|| measured(window, &look.line) + 2.0 * SLACK);
+    let cell = div().min_w_0();
+    let cell = match width {
+        Some(width) => cell.flex_initial().w(px(width)),
+        None => cell.flex_1(),
+    };
     let line = div()
         .w_full()
         .flex()
         .items_center()
         .gap(px(S2))
-        .child(div().flex_1().min_w_0().child(named(words(0, &look.line), move || format!("chat-note-{ix}"))))
+        .child(cell.child(named(words(0, &look.line), move || format!("chat-note-{ix}"))))
         .children(toggle);
     let more = look.more.as_deref().filter(|_| expanded).map(|more| named(words(1, more), move || format!("chat-note-{ix}-more")));
     // The line that ends the rows of an earlier session (`carry_summary::EARLIER_SESSION`) has a hairline across the column over its words:
