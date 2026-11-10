@@ -314,6 +314,13 @@ impl Workspace {
         })
     }
 
+    /// Whether a pane of this window other than `id` is the agent's own screen of `product`, in whatever folder: an agent that keeps what a menu picked in ONE file for the whole machine
+    /// (OpenCode's `model.json`, Cursor Agent's `cli-config.json`) has it written by any of its screens, so with two of them up the file may be the other's (`Look::alone`). A Thread of
+    /// the agent is no such screen (its adapter writes neither file), and a screen in another window of Cursio or in a shell outside it is not seen from here.
+    pub(super) fn another_screen_of(&self, id: PaneId, product: sessions::Product, cx: &gpui_kit::App) -> bool {
+        self.panes.keys().filter(|other| **other != id).any(|other| self.switch_of(*other, cx).is_some_and(|theirs| theirs.from == Form::Terminal && theirs.product == product))
+    }
+
     /// The line that begins the agent's own screen for a pane of this window (`Product::terminal_with_in`): where the pane runs on this computer the folder is given, so that a level
     /// that the person's own settings force there is left off the line (`fix294_claude_forced_level_respected`); a pane on another computer is given none, as its files are not read here.
     fn terminal_line_for(&self, product: sessions::Product, session: Option<&str>, picks: &[crate::chat::Setting], cwd: Option<&Path>) -> Option<String> {
@@ -1227,7 +1234,10 @@ mod switch_picks_footer_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_rows_tests.rs"]
 mod switch_rows_tests;
-
+// A file that every copy of an agent shares is no record of one screen (`build221`, question 1).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_picks_shared_tests.rs"]
+mod switch_picks_shared_tests;
 
 #[cfg(test)]
 mod tests {

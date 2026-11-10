@@ -25,7 +25,7 @@ fn read_for(name: &str, chat: CursorChat, config: Option<(&str, SystemTime)>) ->
     let folder = place(&format!("{name}-project"));
     let base = cursor_base(name, &folder, ID, &chat, config)?;
     let _bases = bases_for_test(Bases::one(&base));
-    let found = session_picks::read(&Look { product: Product::Cursor, cwd: &folder, session: ID, since: SystemTime::now() });
+    let found = session_picks::read(&Look { product: Product::Cursor, cwd: &folder, session: ID, since: SystemTime::now(), alone: true });
     let _ = std::fs::remove_dir_all(base.parent().unwrap());
     let _ = std::fs::remove_dir_all(&folder);
     Some(found)
@@ -148,7 +148,7 @@ fn a_row_or_a_config_that_is_not_the_agents_finds_nothing() {
 #[test]
 fn a_screen_with_no_folder_to_look_in_finds_nothing() {
     // No place is named, so no test reads the files of the person who runs it.
-    let found = session_picks::read(&Look { product: Product::Cursor, cwd: std::path::Path::new("/nowhere"), session: ID, since: SystemTime::now() });
+    let found = session_picks::read(&Look { product: Product::Cursor, cwd: std::path::Path::new("/nowhere"), session: ID, since: SystemTime::now(), alone: true });
     assert_eq!(found, Found::default());
 }
 

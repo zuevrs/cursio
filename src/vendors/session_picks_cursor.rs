@@ -59,7 +59,9 @@ impl Config {
 pub(super) fn read(look: &Look, since: u64) -> Found {
     let Some(base) = crate::sessions::cursor_live::screen_base() else { return Found::default() };
     let chat = crate::cursor_store::chat_folder(&base, look.cwd, look.session).and_then(|dir| chat_in(&dir, since));
-    found_in(chat, config_in(&base.join("cli-config.json")), since)
+    // `cli-config.json` is one file for every screen of the agent on the machine: with another screen up it is not known to be this one's (`Look::alone`).
+    let config = if look.alone { config_in(&base.join("cli-config.json")) } else { None };
+    found_in(chat, config, since)
 }
 
 /// What the chat and the config say together. The mode is the chat's, as its Thread words it. The model is the newer witness's: a pick in the menu is in the config only, a message sent

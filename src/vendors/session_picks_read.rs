@@ -210,7 +210,8 @@ fn folders() -> Option<(PathBuf, PathBuf)> {
 fn opencode(look: &Look, since: u64) -> Found {
     let Some((data, state)) = folders() else { return Found::default() };
     let said = newest_user_message(&data.join("opencode.db"), look.session).filter(|said| said.at >= since);
-    let stored = stored_picks(&state.join("model.json")).filter(|stored| stored.at >= since + STORED_GRACE);
+    // `model.json` is one file for every screen of the agent on the machine: with another screen up it is not known to be this one's (`Look::alone`).
+    let stored = stored_picks(&state.join("model.json")).filter(|stored| look.alone && stored.at >= since + STORED_GRACE);
     found_in_store(said, stored)
 }
 

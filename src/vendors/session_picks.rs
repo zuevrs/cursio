@@ -207,6 +207,10 @@ pub struct Look<'a> {
     pub session: &'a str,
     /// When the screen's program began: what the agent wrote before it is not what the person did there.
     pub since: SystemTime,
+    /// Whether this is the only screen of the agent that the window knows of. OpenCode keeps the model that was picked last in ONE `model.json`, and Cursor Agent keeps its picked model in
+    /// ONE `cli-config.json`, for the whole machine: any screen of the agent writes them, so with another one up they may as well be that one's. They are read for a screen that is alone
+    /// and left out for one that is not (the session's own record, which only this screen writes, still is), so that no Thread is given a model the person chose somewhere else.
+    pub alone: bool,
 }
 
 /// What the agent's own files say that the person did on its screen since it began, by the card's `Record`. Nothing where the card has no reader, the id is not a session id, or
