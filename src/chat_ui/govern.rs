@@ -238,6 +238,12 @@ fn is_plain_permission(ask: &Ask) -> bool {
     ask.what == AskKind::Permission && ask.shape.head.is_none()
 }
 
+/// Whether a call is the approval of a plan: `switch_mode`, which is Claude Code's `ExitPlanMode` and Codex's plan review (`acp::ask::plan_of` reads the
+/// plan of the same kind of call).
+pub(super) fn is_plan_approval(tool: &Tool) -> bool {
+    tool.kind == super::ask_card::PLAN_CALL
+}
+
 fn tool_matches_permission(tool: &Tool, ask: &Ask) -> bool {
     if !ask.title.is_empty() && tool.title == ask.title {
         return true;
@@ -323,14 +329,21 @@ impl PermissionPairs {
             return false;
         }
         match &ask.answer {
-            Some(answer) => !answer.ok,
+            // The call of a plan's approval has no row whichever way it went: its line says how (`ask_card::plan_verdict`), and the call would open to
+            // the plan as the lines it came in.
+            Some(answer) => !answer.ok || is_plan_approval(tool),
             None => tool.details.is_empty() && tool.whole.is_empty(),
         }
     }
 
     pub(super) fn permission_hidden(&self, items: &[Item], ask_ix: usize) -> bool {
         let Some(Item::Ask(ask)) = items.get(ask_ix) else { return false };
-        if ask.what != AskKind::Permission || !self.ask_to_tool.contains_key(&ask_ix) {
+        let Some(&tool_ix) = self.ask_to_tool.get(&ask_ix) else { return false };
+        if ask.what != AskKind::Permission {
+            return false;
+        }
+        // An allowed plan keeps its line, as a refused call does: it is what is left in the Thread of what the person chose.
+        if matches!(items.get(tool_ix), Some(Item::Tool(tool)) if is_plan_approval(tool)) {
             return false;
         }
         ask.answer.as_ref().is_some_and(|answer| answer.ok)
