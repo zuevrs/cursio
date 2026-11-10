@@ -613,6 +613,8 @@ impl Workspace {
                     Command::UnmakeManager | Command::BriefManager => front.is_some_and(|tab| self.session.is_manager(tab.focused)),
                     // Where the Thread in front has a turn behind it and nothing at work: a new session of it, with its summary.
                     Command::ContinueFromSummary => front.is_some_and(|tab| self.carry_on_offered(tab.focused, cx)),
+                    // Where two or more Threads stand stopped by a limit that has reset (`continue_all.rs`): one alone has its own banner and its Retry.
+                    Command::ContinueAllStopped => self.has_stopped_threads(cx),
                     // The lines of the Mac's menu bar are rows only where the window has no menu bar (`build177`, t4): a Mac's list is what it was.
                     Command::About
                     | Command::Minimize

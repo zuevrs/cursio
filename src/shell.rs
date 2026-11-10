@@ -1049,9 +1049,9 @@ impl Shell {
                 }
             }
             WorkspaceEvent::BoardAnswer { pane, option, label } => self.answer_from_board(source, *pane, *option, label, window, cx),
-            WorkspaceEvent::LimitReset { note, thread } => {
+            WorkspaceEvent::LimitReset { note, thread, all } => {
                 self.notifier.set_buttons(self.config.notifications.banner_buttons);
-                self.notifier.limit_reset(note.clone(), thread, cx);
+                self.notifier.limit_reset(note.clone(), thread, *all, cx);
             }
             // The palette's `Change keybinding...`: the Keyboard page, with the command's row waiting for the keys.
             WorkspaceEvent::ChangeKeybinding(id) => {

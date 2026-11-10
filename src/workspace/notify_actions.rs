@@ -24,6 +24,9 @@ pub(crate) enum Command {
     Answer { ask_id: String, said: String, allow: bool },
     /// `Continue` on the banner of a limit's reset: the word `continue` to the Thread of `pane`, if it still holds the conversation `thread`.
     Continue { machine: Option<String>, pane: u32, thread: String },
+    /// `Continue all` on the same banner: the word `continue` to every Thread that was stopped by the same limit as the one of `pane`, which held
+    /// the conversation `thread` when the banner was told, and still stands there (`workspace/continue_all.rs`).
+    ContinueAll { machine: Option<String>, pane: u32, thread: String },
 }
 
 impl Command {
@@ -39,6 +42,7 @@ impl Command {
                 allow: response.action == Action::Allow,
             }),
             Action::Continue => Some(Command::Continue { machine, pane, thread: response.thread.clone().filter(|thread| !thread.is_empty())? }),
+            Action::ContinueAll => Some(Command::ContinueAll { machine, pane, thread: response.thread.clone().filter(|thread| !thread.is_empty())? }),
         }
     }
 }
@@ -58,6 +62,8 @@ pub(crate) enum Declined {
     NotSent(&'static str),
     /// The Thread that a banner of a limit's reset was told for has gone on since, or holds another conversation now: `continue` is not said.
     Moved,
+    /// A `Continue all` is going on and has these Threads still to tell: a second press does not tell them twice.
+    Going,
 }
 
 impl Declined {
@@ -68,6 +74,7 @@ impl Declined {
             Declined::Answered => "Already answered",
             Declined::NotSent(why) => why,
             Declined::Moved => "That Thread has gone on since",
+            Declined::Going => "Already going on",
         }
     }
 }
@@ -215,7 +222,7 @@ mod tests {
 
     #[test]
     fn a_banner_that_is_no_pane_s_asks_nothing() {
-        for action in [Action::Open, Action::Allow, Action::Deny, Action::Continue] {
+        for action in [Action::Open, Action::Allow, Action::Deny, Action::Continue, Action::ContinueAll] {
             let full = |tag: &str| Response { ask_id: Some(":1#1".into()), said: Some("Run `ls`".into()), thread: Some("s-1".into()), ..pressed(tag, action) };
             assert_eq!(Command::of(&full("other:1")), None);
             assert_eq!(Command::of(&full("cursio:x:y")), None);
@@ -237,6 +244,21 @@ mod tests {
         assert_eq!(with(Some("")), None);
         // The words that the window says when a Thread has gone on are one line, and a plain one.
         assert_eq!(Declined::Moved.words(), "That Thread has gone on since");
+    }
+
+    #[test]
+    fn continue_all_is_for_the_conversation_the_banner_was_told_for_and_never_without_it() {
+        let with = |thread: Option<&str>| {
+            Command::of(&Response { tag: "cursio:devbox:12#5".to_string(), thread: thread.map(str::to_string), ..pressed("", Action::ContinueAll) })
+        };
+        assert_eq!(
+            with(Some("s-1")),
+            Some(Command::ContinueAll { machine: Some("devbox".to_string()), pane: 12, thread: "s-1".to_string() })
+        );
+        // The group is the one of that conversation's limit: a press that does not say which conversation it is for has no group.
+        assert_eq!(with(None), None);
+        assert_eq!(with(Some("")), None);
+        assert_eq!(Declined::Going.words(), "Already going on");
     }
 
     #[test]

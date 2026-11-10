@@ -1109,6 +1109,12 @@ impl ChatView {
         super::window_tests::said_so()
     }
 
+    /// The same, with the id of the conversation of the Thread that said each (none for a Thread that has no id yet).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn said_by_threads() -> Vec<(Option<String>, chat::Input)> {
+        super::window_tests::said_by_threads()
+    }
+
     #[cfg(all(test, feature = "offscreen"))]
     pub fn forget_told() {
         super::window_tests::forget_told()

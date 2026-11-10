@@ -1163,7 +1163,10 @@ impl ChatView {
     /// or a sign-in goes on: see `Terminal::send_chat`) the chat says so in a note, and whoever meant to say it keeps what it had.
     pub(super) fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
         #[cfg(all(test, feature = "offscreen"))]
-        window_tests::told(input);
+        {
+            window_tests::told(input);
+            window_tests::told_by(self.terminal.read(cx).chat().and_then(|log| log.session.clone()), input);
+        }
         // What the program cannot take as one command is not sent: it would be dropped there, and the words would be gone from the field.
         if chat::too_long_to_say(input) {
             self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
