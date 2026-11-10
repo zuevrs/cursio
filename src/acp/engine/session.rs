@@ -531,6 +531,7 @@ impl Engine {
             return;
         };
         self.learn_settings(&result, out);
+        self.forked_answer = Some(result.clone());
         self.forked = Some(made);
         // A side is not shown what was said in the session it was forked from: the agent has all of it, and the replay would be told to a card that
         // shows only what is asked on the side.
@@ -726,7 +727,9 @@ impl Engine {
             let shown = self.look.dim(&words);
             self.note(out, &shown);
             self.fork_fallback_note = Some(words);
-            return self.session_ready(json!({"sessionId": made}), out);
+            // With what the agent said when it made the fork: a bare session id would be taken for an agent that has no settings, and the model's chip would open nothing.
+            let answer = self.forked_answer.take().unwrap_or_else(|| json!({"sessionId": made}));
+            return self.session_ready(answer, out);
         }
         // A start that failed for want of the agent's own services is asked for again once, in silence (b888): before the ways below, which take a failure of a
         // start for the tool servers' or the door's and would give the person's tools up for what the machine did.
