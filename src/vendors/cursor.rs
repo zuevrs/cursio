@@ -168,6 +168,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         record: None,
         mode: Some(super::session_picks::ModeFlag { flag: "--mode", words: &[("plan", "plan"), ("ask", "ask")], any_word: false }),
     },
+    session_picks: super::session_picks::NO_PICKS,
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only

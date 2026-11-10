@@ -216,6 +216,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         record: Some(super::session_picks::Record::ClaudeLines),
         mode: Some(super::session_picks::ModeFlag { flag: "--permission-mode", words: &[("acceptEdits", "acceptEdits"), ("plan", "plan")], any_word: false }),
     },
+    session_picks: super::session_picks::NO_PICKS,
 };
 
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295
