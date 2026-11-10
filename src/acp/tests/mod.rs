@@ -798,3 +798,4 @@ mod omp_requires_effort;
 mod session_picks_load;
 mod session_rows;
 mod session_picks_load;
+mod session_rows;
