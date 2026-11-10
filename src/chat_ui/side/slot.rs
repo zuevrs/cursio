@@ -104,7 +104,12 @@ impl ChatView {
         let Some(made) = maker(cx, Start { line: plan.line.clone(), cwd: Some(plan.folder.clone()) }) else { return false };
         let (theme, mono, parent, room) = (self.theme, self.mono.clone(), self.terminal.clone(), self.side.room.clone());
         let card = cx.new(|cx| SideCard::new(made, &plan, parent, theme, mono, room, window, cx));
-        let closed = cx.subscribe(&card, |this, _, _: &Closed, cx| this.end_side(cx));
+        // The keyboard was in the card (its field, or its close button), and the card goes: the Thread's own field takes it back, or the next Return and the
+        // window's keys reach nothing until the person clicks (found by the random walks, `build229_switch_random_walks`).
+        let closed = cx.subscribe_in(&card, window, |this, _, _: &Closed, window, cx| {
+            this.end_side(cx);
+            window.focus(&this.focus, cx);
+        });
         self.side.open = Some(Open { card: card.clone(), _closed: closed });
         card.update(cx, |card, cx| card.take_keyboard(window, cx));
         cx.notify();
