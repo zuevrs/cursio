@@ -56,6 +56,7 @@ fn there_and_back(cx: &mut TestAppContext, label: &str, product: Product, messag
 }
 
 /// `there_and_back` where the agent's own session file gets `after` (lines as the agent writes them, with times later than the screen's start) while the screen is up.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn there_and_back_after(cx: &mut TestAppContext, label: &str, product: Product, messages: usize, picks: Vec<Setting>, comes_back_with: Vec<Setting>, in_front: Option<Product>, after: &[String]) -> Trip {
     let came_to = in_front.unwrap_or(product);
     let dir = folder(&format!("picks-{label}"));
