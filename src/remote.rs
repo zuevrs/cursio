@@ -484,13 +484,18 @@ impl Needs {
     }
 }
 
+/// What a computer that is reached says of its version: the same as the computer that the window is on, which is `this Mac` on a Mac and in a test of the window, and `this PC` on Windows.
+pub fn same_version_line() -> String {
+    format!("Same version as {}", crate::os_words::system_words("this Mac"))
+}
+
 /// The chip label, the one-sentence status line, and any expandable advice for a computer row in Settings.
 ///
 /// While a computer is not reached, a refused login or a host key problem says one plain sentence and puts the longer
 /// advice behind `Show how`.
 pub fn row_state(needs: Option<Needs>, reached: bool, asked: bool, host: &str) -> (&'static str, Option<String>, Option<String>) {
     if reached {
-        return ("Ready", Some("Same version as this Mac".to_string()), None);
+        return ("Ready", Some(same_version_line()), None);
     }
     if !asked {
         return ("Not asked yet", None, None);
@@ -641,7 +646,10 @@ fn way_advice(said: &str, host: &str) -> Option<String> {
              does not allow looks the same."
         )
     } else if has(&["no route to host"]) {
-        format!("{host} cannot be reached: this Mac has no route to it. Is the network (or the VPN) up, and is the address right?")
+        format!(
+            "{host} cannot be reached: {} has no route to it. Is the network (or the VPN) up, and is the address right?",
+            crate::os_words::system_words("this Mac")
+        )
     } else if has(&["network is unreachable"]) {
         format!("{host} cannot be reached: the network that leads to it is not there. Connect to it (Wi-Fi, a cable, the VPN) and try again.")
     } else if has(&["host is down"]) {
