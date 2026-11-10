@@ -4,6 +4,13 @@
 //! HOW THE LIST CAN BE TOLD TO HOLD THE FOLLOW OF THE END OFF FOR THE LENGTH OF ONE TURN (item 1 of `build3_new_page`: what was read,
 //! with the lines, and what it came to).
 //!
+//! * The lines cited in the next bullets are those of the versions the page was read in (kit 0.7.3, gpui-pre 0.3.9). On kit 0.8.1 and
+//!   gpui-pre 0.3.10 (build110) every fact below still holds, and the lines are: in the kit's `message_scroller.rs` the field `list_state`
+//!   (24, still private), `is_scrolled_up` (55), `is_following_tail` (62), `logical_scroll_top` (73, new), `scroll_to_item` (147) and
+//!   `scroll_to_end` (161); in the list's `list.rs` `stop_following` (139), `set_follow_mode` (605), `pause_following_tail` (637), `scroll_to`
+//!   (664) and, in `layout_items` (1036), the follow that comes back at 1234. 0.3.10 rebuilt the list's scroll anchor, so a number between
+//!   these may not name what the old one did. What is new is how the wheel reaches the list: the kit's scroll area owns it and clamps with
+//!   an extent that leaves out the list's padding (`window_tests/scroll_feel.rs` shows it).
 //! * `ChatView.list` is a `MessageScrollerState` that is the kit's (gpui-component-0.7.3, `src/message_scroller.rs`) when this was read, and
 //!   since `fix162_thread_scroll_jumps` is Cursio's copy of it (`scroller.rs`, which differs from the kit's in the range of its wheel mask
 //!   and nothing else: the copy could hand the list out, and nothing here asks it to). The line numbers below are the kit's. Its one field is the
