@@ -383,3 +383,4 @@ mod wake_note_row;
 mod thread_foot;
 mod scroll_feel;
 mod details_fold;
+mod read_pictures;

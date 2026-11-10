@@ -580,7 +580,12 @@ pub(super) fn tool_box((width, height): (u32, u32)) -> (f32, f32) {
 
 /// What stands where a picture of a tool's card cannot be drawn: one quiet line, named for a script.
 fn tool_unavailable(name: String, theme: Theme) -> AnyElement {
-    named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child("Picture unavailable"), move || name.clone()).into_any_element()
+    tool_said(name, "Picture unavailable", theme)
+}
+
+/// One quiet line where a picture of a tool's card is not drawn, with the words that say why (and none of where the file is).
+fn tool_said(name: String, words: &'static str, theme: Theme) -> AnyElement {
+    named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(words), move || name.clone()).into_any_element()
 }
 
 /// One picture of a tool's card as a thumbnail: a box of its proportions with the picture laid over it, and a press on it looks at the
@@ -588,8 +593,13 @@ fn tool_unavailable(name: String, theme: Theme) -> AnyElement {
 /// picture is a file that the engine kept on the computer the agent runs on: where that is not this one, or the file has been cleaned
 /// away, or it is no picture that the Thread draws, one quiet line stands in its place and the address is not said.
 fn tool_thumb(uri: &str, ix: usize, at: usize, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
+    let Prose::File(path) = prose_of(uri) else { return tool_unavailable(format!("chat-toolpic-{ix}-{at}-unavailable"), theme) };
+    tool_thumb_file(path, ix, at, theme, door)
+}
+
+/// `tool_thumb` of a file that the caller has already judged: the address of a card (`prose_of`) or the name in the title of a read (`read`).
+fn tool_thumb_file(path: PathBuf, ix: usize, at: usize, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
     let (name, gone) = (format!("chat-toolpic-{ix}-{at}"), format!("chat-toolpic-{ix}-{at}-unavailable"));
-    let Prose::File(path) = prose_of(uri) else { return tool_unavailable(gone, theme) };
     let Some(pixels) = file_pixels(&path) else { return tool_unavailable(gone, theme) };
     let (width, ratio) = tool_box(pixels);
     let (failed, held) = (Rc::new(Cell::new(false)), ThreadPicture::file(path.clone(), ""));
@@ -626,6 +636,10 @@ pub(super) fn tool_pictures(addresses: &[&str], ix: usize, theme: Theme, after_w
     let above = if after_words { S2 } else { 0.0 };
     div().w_full().flex().flex_wrap().items_start().gap(px(S2)).px(px(S3)).pt(px(above)).pb(px(S1)).children(thumbs)
 }
+
+// The pictures that the title of a read names (`build227`, L3).
+mod read;
+pub(super) use read::{names_in, read_pictures};
 
 #[cfg(test)]
 mod tests {
