@@ -795,6 +795,8 @@ pub struct Engine {
     fork_method: Option<&'static str>,
     /// The session that `session/fork` or `unstable_forkSession` made, from the time it was told until the chat is up in it (see `fork_made`).
     forked: Option<String>,
+    /// What the agent said with that session (its settings, models and modes), kept for a chat that is brought up in the fork when going back to it fails.
+    forked_answer: Option<Value>,
     /// A note about a fork fallback or load failure to emit once `Hello { ready: true }` has been sent.
     fork_fallback_note: Option<String>,
     /// Quiet notes about MCP servers that could not start and were left out, emitted once `Hello { ready: true }` has been sent.
@@ -978,6 +980,7 @@ impl Engine {
             steering: false,
             fork_method: None,
             forked: None,
+            forked_answer: None,
             fork_fallback_note: None,
             skipped_mcp_notes: tools::take_skipped_mcp_notes(),
             instructions: instructions::Watch::default(),
