@@ -35,7 +35,10 @@ fn dragged_over_the_answer_with_the_find(cx: &mut TestAppContext, find: bool) ->
         }
         let _ = frames_of(window, cx);
         let (_, line) = crate::probe::centre("chat-said-1").expect("the answer is drawn");
-        window.drag(gpui_kit::point(px(46.0), px(line)), gpui_kit::point(px(160.0), px(line)), cx);
+        // Mended to the new fact: the words of an answer begin `TEXT_IN` further in, at the text edge, so the drag begins as far
+        // into them as it did (6 points) and ends as far along (the same twelve letters).
+        let edge = user_box::TEXT_IN;
+        window.drag(gpui_kit::point(px(46.0 + edge), px(line)), gpui_kit::point(px(160.0 + edge), px(line)), cx);
     })
     .unwrap();
     (guard, handle, view)

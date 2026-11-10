@@ -144,7 +144,7 @@ pub(super) fn card(facts: &Facts, text: &str, ix: usize, theme: Theme, view: &We
         .w_full()
         .flex()
         .flex_col()
-        .px(px(S3))
+        .px(px(user_box::TEXT_IN))
         .py(px(S2))
         .rounded(px(design::R_CONTROL))
         .bg(user_box::ground(&theme))
@@ -156,7 +156,7 @@ pub(super) fn card(facts: &Facts, text: &str, ix: usize, theme: Theme, view: &We
             on.update(cx, |this, cx| this.toggle(&key(ix), ix, cx)).ok();
         });
     let shown = name.clone();
-    div().w_full().pl(px(user_box::INSET)).child(named(crate::controls::key_stop(card, &handle, name, &theme), move || shown.clone())).into_any_element()
+    div().w_full().child(named(crate::controls::key_stop(card, &handle, name, &theme), move || shown.clone())).into_any_element()
 }
 
 /// The button that shows the brief's file in the window's Files (`chat-carried-brief-N`).

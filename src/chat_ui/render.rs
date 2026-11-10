@@ -680,7 +680,9 @@ impl ChatView {
         // How tall the composer is, for the window to put a note over it (`field_room`).
         .on_children_prepainted(self.foot_listener(middle, lift))
         .flex_none()
-        .px(px(margin))
+        // The strip's gutter moves the whole column, the field and what stands under it with the rows: one left edge for the boxes of the Thread.
+        .pl(px(margin + gutter))
+        .pr(px(margin))
         .pb(px(S2));
 
         // What hangs under the field in the middle of the pane: the starters (not while a list of offers is open over the field), or the line

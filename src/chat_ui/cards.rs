@@ -1730,8 +1730,10 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
     let over = over && questions.is_none();
     let line = div().id(("msg-strip", ix)).track_focus(&focus);
     let line = if over {
+        // The row has the room of the text edge at its left (`user_box::TEXT_IN`), which an absolute child does not stand inside of: the line is put there by hand,
+        // where the line of the last answer stands in flow.
         line.absolute()
-            .left_0()
+            .left(px(super::user_box::TEXT_IN))
             .right_0()
             .bottom(px(-STRIP_HANG))
             .h(px(STRIP))

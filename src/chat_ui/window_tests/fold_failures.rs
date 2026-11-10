@@ -45,7 +45,8 @@ fn the_closed_line_of_a_turn_whose_last_command_failed_says_only_that_after_its_
     let mut told = a_closed_turn(false);
     told.extend(a_closed_turn(true));
     let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
-    for width in [860.0f32, 480.0] {
+    // Mended to the new fact: the words of every row begin `TEXT_IN` further in, so the narrow pane that has the room that 480 had is 492.
+    for width in [860.0f32, 480.0 + user_box::TEXT_IN] {
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(width), px(900.0)));
             window.bounds_changed(cx);

@@ -1194,6 +1194,8 @@ pub(super) fn said_part_row(
             .flex()
             .flex_col()
             .gap(px(S2))
+            // The words of an answer begin at the text edge, as `row` sets them (a long answer is the same answer in one row or in many).
+            .pl(px(super::user_box::TEXT_IN))
             .children(head)
             .child(body)
             .children(strip)
