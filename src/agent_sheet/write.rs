@@ -152,7 +152,7 @@ fn written_key(vendor: VendorId, path: &[&str]) -> Result<SettingKey, Refusal> {
     if file.format != FileFormat::Toml {
         return Err(Refusal::NotAKey);
     }
-    sheet.keys.iter().find(|key| key.kind.is_written() && key.paths.iter().any(|own| *own == path)).copied().ok_or(Refusal::NotAKey)
+    sheet.keys.iter().find(|key| key.kind.is_written() && key.paths.contains(&path)).copied().ok_or(Refusal::NotAKey)
 }
 
 /// The value a key takes for what it is told to be: only the card's own words for a choice, and the two sides of a switch.
@@ -212,7 +212,7 @@ fn change(place: &Place<'_>, path: &[&str], act: Act<'_>) -> Result<Done, Refusa
     if after == printed {
         return Ok(Done { was, changed: false });
     }
-    let new = format!("{mark}{}", breaks.from_lf(after));
+    let new = format!("{mark}{}", breaks.to_file(after));
     save(place, Some(&disk), new)?;
     Ok(Done { was, changed: true })
 }
@@ -281,7 +281,7 @@ impl Breaks {
         }
     }
 
-    fn from_lf(self, text: String) -> String {
+    fn to_file(self, text: String) -> String {
         match self {
             Breaks::Lf => text,
             Breaks::Crlf => text.replace('\n', "\r\n"),
@@ -386,20 +386,20 @@ fn words_of(table: &dyn TableLike, leaf: &str) -> String {
     let Some((key, item)) = table.get_key_value(leaf) else { return String::new() };
     let mut words = String::new();
     // The lines above the key, whole: what stands before the key on its own line (its indent) goes with the key.
-    if let Some(above) = key.leaf_decor().prefix().and_then(RawString::as_str) {
-        if let Some(end) = above.rfind('\n') {
-            words.push_str(&above[..=end]);
-        }
+    if let Some(above) = key.leaf_decor().prefix().and_then(RawString::as_str)
+        && let Some(end) = above.rfind('\n')
+    {
+        words.push_str(&above[..=end]);
     }
     let after = match item {
         Item::Value(value) => value.decor().suffix().and_then(RawString::as_str),
         _ => None,
     };
-    if let Some(after) = after {
-        if let Some(at) = after.find('#') {
-            words.push_str(after[at..].trim_end());
-            words.push('\n');
-        }
+    if let Some(after) = after
+        && let Some(at) = after.find('#')
+    {
+        words.push_str(after[at..].trim_end());
+        words.push('\n');
     }
     words
 }
