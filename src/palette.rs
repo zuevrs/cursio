@@ -482,6 +482,9 @@ pub enum Command {
     /// The Sessions panel is opened with its fold of the archived sessions open: where a person finds what they put away (`build201_tabs_calm` t4, A670). It is the same
     /// door as the last row of the group `Earlier` in the tab list, `Archived (N)`. It has no key of its own.
     ArchivedSessions,
+    /// A new Thread of the agent that New Thread takes, marked as a Manager, with the words that tell a Manager how to lead on its line for the person to read and
+    /// send (`BriefManager`'s words): nothing is sent, Enter is the person's. It is a row of the palette and has no key and no place in the `+` menu of its own.
+    NewManager,
 }
 
 impl Command {
@@ -582,6 +585,7 @@ impl Command {
         Command::HandOff,
         Command::NewChat,
         Command::NewChatWith,
+        Command::NewManager,
         Command::AddChatAgent,
         Command::TogglePromptBar,
         Command::DesignGallery,
@@ -771,6 +775,7 @@ impl Command {
             Command::HandOff => "Hand off this session...",
             Command::NewChat => "New Thread",
             Command::NewChatWith => "New Thread with...",
+            Command::NewManager => "New Manager",
             Command::AddChatAgent => "Add a Thread agent...",
             Command::TeachAgents => "Teach my agents about Cursio",
             Command::TogglePromptBar => "Enable prompt bar",
@@ -1046,6 +1051,7 @@ impl Command {
             | Command::MakeManager
             | Command::UnmakeManager
             | Command::BriefManager
+            | Command::NewManager
             | Command::OpenPlugins
             | Command::OpenCustomize
             | Command::CustomizeSkills
@@ -1284,6 +1290,7 @@ impl Command {
             Command::MakeManager => "manager lead orchestrator boss mark agent family children panes started feed team coordinate badge",
             Command::UnmakeManager => "manager lead unmark remove ordinary agent family children panes started feed badge",
             Command::BriefManager => "manager lead brief tell teach skill presets team teams how to start agents family type words",
+            Command::NewManager => "new manager lead leader orchestrator orchestrate orchestration team teams helpers agents start thread brief family coordinate",
             Command::OpenPlugins => "plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page",
             Command::OpenCustomize => "customize agents skills mcp servers rules commands hooks subagents plugins one place configure setup sheet claude codex cursor omp opencode",
             Command::CustomizeSkills => "customize skills skill agents teach folder library give take claude codex cursor omp opencode",
