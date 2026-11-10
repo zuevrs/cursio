@@ -103,7 +103,7 @@ fn the_picks_a_screen_holds_for_its_thread_are_saved_with_it_and_held_again_when
     let (root, session) = (dir.join("project"), session_of(Product::Claude));
     stand_in_wrote(&homes_in(&dir), &root, Product::Claude, &session, 1);
     let _homes = sessions::homes_for_test(homes_in(&dir));
-    let (_guard, handle, workspace) = thread_scene(cx, 120, Product::Claude, &session, &root);
+    let (guard, handle, workspace) = thread_scene(cx, 120, Product::Claude, &session, &root);
     with(cx, handle, &workspace, |ws, _, cx| ws.panes[&120].terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: picked() }], cx)));
     // Show Terminal: the line that starts the screen carries the picks, and a layout saved NOW (the card is up, the screen is not) names that line.
     let opening = with(cx, handle, &workspace, |ws, window, cx| {
@@ -128,6 +128,8 @@ fn the_picks_a_screen_holds_for_its_thread_are_saved_with_it_and_held_again_when
     let mut state = cx.update(|cx| serde_json::to_value(workspace.read(cx).state(cx)).expect("the layout is written as json"));
     state["server_id"] = serde_json::json!(4_000_000_023_u64);
     let state: State = serde_json::from_value(state).expect("a layout this build reads");
+    // The window that is restored is a window of its own and takes the window lock of its own: the first window's is given back before, or the test waits on itself for ever.
+    drop(guard);
     let (_guard2, _handle2, restored_window) = restored(cx, state);
     let terminal = first_terminal(&restored_window, cx);
     cx.update(|cx| {
