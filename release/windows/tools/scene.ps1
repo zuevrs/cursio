@@ -101,6 +101,8 @@ try {
     $agent = Join-Path $world 'stand_in_agent.ps1'
     if (Test-Path -LiteralPath $standInAcp) { Copy-Item -LiteralPath $standInAcp -Destination (Join-Path $world 'stand_in_acp.ps1') }
     $acp = Join-Path $world 'stand_in_acp.ps1'
+    # Three lines that end as a Windows file's do (a carriage return and a line feed), for a script to put on the clipboard (`clipboard file {{WORLD}}\crlf.txt`).
+    Write-Text (Join-Path $world 'crlf.txt') "one two three`r`nfour five`r`nsix"
     # A Thread of the stand-in agent that makes a tool call, as a pane's shell is told to start one: Cursio's own program by its name (the folder of the
     # program is on the app's PATH), `acp`, and after the `--` the agent as its program and words.
     $thread = 'cursio acp --name Stand-in -- powershell -NoProfile -ExecutionPolicy Bypass -File ' + $acp

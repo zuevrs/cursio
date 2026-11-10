@@ -29,3 +29,4 @@ It is the window drawn by the app's own renderer (Direct3D 11 and DirectWrite) i
 - `12_plus_menu`: a menu open, the one of the `+` and then the one of `...`.
 - `13_thread`: a Thread of the stand-in: a file put on the message, the message sent and answered, a tool row, the end of the turn, then Find (`ctrl-shift-f`), at the usual width, a narrow one and a wide one.
 - `14_rail`: the rail beside a Thread that asks for a permission: its card opens with the question, is hovered, clicked, typed in and picked, the question is allowed from its banner, and the rail is taken along its edge.
+- `15_thread_keys`: the keys of a Thread's field and of its turn: Shift+Enter, Ctrl+Left and Right, Ctrl+Backspace, a paste with carriage returns, Enter, the bar over a selection (Ctrl+C copies, Ctrl+Shift+L quotes), and Escape and Ctrl+C on a turn that goes on.
