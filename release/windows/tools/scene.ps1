@@ -6,8 +6,8 @@
 
   -Exe      a build of the `offscreen` shape (`cargo build --release --features offscreen`): the one that has the steps that write a picture.
   -Script   the scene: a script of the harness (`CURSIO_SCRIPT`, the steps are the header of `src/harness.rs`). Before it runs, `{{OUT}}` is the
-            folder that its pictures and texts go to, `{{AGENT}}` the stand-in agent (a copy of scenes\stand_in_agent.ps1 and the line that starts a
-            Thread of it is `{{THREAD}}`), `{{PROJECT}}` the sample project that its panes start in, `{{WORLD}}` the world. Lines that begin with
+            folder that its pictures and texts go to, `{{AGENT}}` the stand-in agent (a copy of scenes\stand_in_agent.ps1), `{{ACP}}` the one that
+            also makes a tool call (a copy of scenes\stand_in_acp.ps1), `{{THREAD}}` the line that starts a Thread of that one, `{{PROJECT}}` the sample project that its panes start in, `{{WORLD}}` the world. Lines that begin with
             `#@` are for this tool and the harness reads them as comments: `#@ config KEY = VALUE` is a line of the scene's settings file,
             `#@ size WIDTH HEIGHT` is the window's size in points, `#@ env NAME=VALUE` a variable of the app.
   -Tag      the name of the run: its results are in OutRoot\scene_TAG\.
@@ -61,6 +61,7 @@ $Exe = (Resolve-Path -LiteralPath $Exe).Path
 $Script = (Resolve-Path -LiteralPath $Script).Path
 # The stand-in agent is the file beside the scenes of the repository, wherever the scene that is run lives.
 $standIn = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'scenes') 'stand_in_agent.ps1'
+$standInAcp = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'scenes') 'stand_in_acp.ps1'
 
 # One app at a time: a second run of this tool does not start while the first is going on.
 $mutex = New-Object System.Threading.Mutex($false, 'Local\CursioSceneTool')
@@ -98,15 +99,17 @@ try {
     # The scene, with its tokens given and its directives for this tool taken out.
     if (Test-Path -LiteralPath $standIn) { Copy-Item -LiteralPath $standIn -Destination (Join-Path $world 'stand_in_agent.ps1') }
     $agent = Join-Path $world 'stand_in_agent.ps1'
-    # A Thread of the stand-in agent, as a pane's shell is told to start one: Cursio's own program by its name (the folder of the program is on the
-    # app's PATH), `acp`, and after the `--` the agent as its program and words.
-    $thread = 'cursio acp --name Stand-in -- powershell -NoProfile -ExecutionPolicy Bypass -File ' + $agent
+    if (Test-Path -LiteralPath $standInAcp) { Copy-Item -LiteralPath $standInAcp -Destination (Join-Path $world 'stand_in_acp.ps1') }
+    $acp = Join-Path $world 'stand_in_acp.ps1'
+    # A Thread of the stand-in agent that makes a tool call, as a pane's shell is told to start one: Cursio's own program by its name (the folder of the
+    # program is on the app's PATH), `acp`, and after the `--` the agent as its program and words.
+    $thread = 'cursio acp --name Stand-in -- powershell -NoProfile -ExecutionPolicy Bypass -File ' + $acp
     $settings = New-Object System.Collections.Generic.List[string]
     $variables = @{}
     $size = $null
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($line in (Get-Content -LiteralPath $Script -Encoding UTF8)) {
-        $line = $line.Replace('{{OUT}}', $out).Replace('{{AGENT}}', $agent).Replace('{{THREAD}}', $thread).Replace('{{PROJECT}}', $project).Replace('{{WORLD}}', $world)
+        $line = $line.Replace('{{OUT}}', $out).Replace('{{AGENT}}', $agent).Replace('{{ACP}}', $acp).Replace('{{THREAD}}', $thread).Replace('{{PROJECT}}', $project).Replace('{{WORLD}}', $world)
         if ($line -match '^#@\s+config\s+(.+)$') { $settings.Add($Matches[1].Trim()); continue }
         if ($line -match '^#@\s+size\s+(\d+)\s+(\d+)\s*$') { $size = "$($Matches[1]),$($Matches[2])"; continue }
         if ($line -match '^#@\s+env\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$') { $variables[$Matches[1]] = $Matches[2]; continue }

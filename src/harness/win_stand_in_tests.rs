@@ -1,0 +1,205 @@
+//! The stand-in agents of the scenes on Windows (`release/windows/scenes/stand_in_*.ps1`). A Thread is shown against a program that is no agent: it must answer what a
+//! Thread asks of an agent (`initialize`, `session/new`, `session/prompt` with a chunk of the answer, a tool call and the end of the turn, and `session/cancel`), and it must never
+//! be able to reach a model, a network or a file of the project. The first tests read the text of the scripts, so that they run on every system (a Mac reads what a Windows PC runs);
+//! the last one, which only a Windows build runs, starts the script as a Thread does and talks to it.
+
+const ACP: &str = include_str!("../../release/windows/scenes/stand_in_acp.ps1");
+const PLAIN: &str = include_str!("../../release/windows/scenes/stand_in_agent.ps1");
+const TOOL: &str = include_str!("../../release/windows/tools/scene.ps1");
+
+#[test]
+fn the_stand_in_that_makes_a_tool_call_names_every_method_a_thread_asks_of_an_agent_and_every_word_of_a_turn() {
+    for method in ["initialize", "session/new", "session/prompt", "session/cancel"] {
+        assert!(ACP.contains(&format!("'{method}' {{")), "stand_in_acp.ps1 does not answer {method}");
+    }
+    for word in ["protocolVersion", "agentInfo", "agentCapabilities", "authMethods", "sessionId", "stopReason", "agent_message_chunk", "tool_call", "tool_call_update", "toolCallId"] {
+        assert!(ACP.contains(word), "stand_in_acp.ps1 never says {word}");
+    }
+    for word in ["in_progress", "completed", "end_turn", "cancelled", "-32601"] {
+        assert!(ACP.contains(&format!("'{word}'")) || word == "-32601" && ACP.contains(word), "stand_in_acp.ps1 never says {word}");
+    }
+    // What a turn is, in the order that an agent says it: some of the answer, the call, what it came to, more of the answer, the end.
+    let said = ACP.find("Say $session \"You said").expect("it says the message back");
+    let call = ACP.find("sessionUpdate = 'tool_call';").expect("it makes a tool call");
+    let came_to = ACP.find("sessionUpdate = 'tool_call_update'").expect("it says what the call came to");
+    let more = ACP.rfind("Say $session").expect("it says more");
+    let end = ACP.rfind("Finish $got.id 'end_turn'").expect("it ends the turn");
+    assert!(said < call && call < came_to && came_to < more && more < end, "the turn is not in the order of an agent's: {said} {call} {came_to} {more} {end}");
+    // One message to a line: the JSON is compact, and each message is written and flushed whole.
+    assert!(ACP.contains("ConvertTo-Json -Depth 10 -Compress") && ACP.contains("[Console]::Out.Flush()"));
+    // The sixty lines of a long answer are one chunk of the answer, and a slow turn goes on until it is cancelled: both are what a scene wants to look at.
+    assert!(ACP.contains("1..60") && ACP.contains("-match 'slow'") && ACP.contains("-match 'long'"));
+}
+
+#[test]
+fn the_stand_ins_are_ascii_for_the_powershell_that_reads_them_and_reach_nothing() {
+    for (name, text) in [("stand_in_acp.ps1", ACP), ("stand_in_agent.ps1", PLAIN), ("scene.ps1", TOOL)] {
+        assert!(text.bytes().all(|byte| byte < 128), "{name} is read by Windows PowerShell 5.1 as the PC's own code page: it is ASCII");
+    }
+    // No network, no program, no file of the project, no way to run text: what is said is the one thing that a stand-in does.
+    let lower = ACP.to_ascii_lowercase();
+    for word in [
+        "invoke-webrequest",
+        "invoke-restmethod",
+        "invoke-expression",
+        "invoke-command",
+        "start-process",
+        "start-job",
+        "system.net",
+        "webclient",
+        "http:",
+        "https:",
+        "curl",
+        "wget",
+        "get-content",
+        "set-content",
+        "add-content",
+        "out-file",
+        "new-item",
+        "remove-item",
+        "copy-item",
+        "[system.io.file]",
+        "iex ",
+        "&(",
+        "& $",
+    ] {
+        assert!(!lower.contains(word), "stand_in_acp.ps1 has `{word}`: a stand-in reads no file, runs no program and reaches no network");
+    }
+}
+
+#[test]
+fn the_scene_tool_puts_a_copy_of_the_stand_in_in_every_world_and_starts_a_thread_of_it() {
+    assert!(TOOL.contains("'stand_in_acp.ps1'"), "scene.ps1 does not copy stand_in_acp.ps1 into the world");
+    assert!(TOOL.contains(".Replace('{{ACP}}', $acp)"), "scene.ps1 does not give a scene {{ACP}}");
+    assert!(TOOL.contains("-File ' + $acp"), "a Thread of a scene is not started on the stand-in that makes a tool call");
+    assert!(TOOL.contains(".Replace('{{THREAD}}', $thread)"));
+    assert!(TOOL.contains("'stand_in_agent.ps1'"), "the first stand-in is still there for the scenes that name it");
+    assert!(TOOL.contains("-NoProfile -ExecutionPolicy Bypass"), "the stand-in is started with no profile of the person's");
+}
+
+/// The stand-in as a Thread starts an agent: a program on pipes. Only a Windows PC has the PowerShell that it is written for.
+#[cfg(windows)]
+mod run {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Child, ChildStdin, Command, Stdio};
+    use std::sync::mpsc::{self, Receiver};
+    use std::time::{Duration, Instant};
+
+    fn script() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("release/windows/scenes/stand_in_acp.ps1")
+    }
+
+    fn start() -> (Child, ChildStdin, Receiver<serde_json::Value>) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let powershell = std::path::Path::new(&root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        let mut child = Command::new(powershell)
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(script())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("PowerShell starts");
+        let to = child.stdin.take().expect("its input is a pipe");
+        let from = child.stdout.take().expect("its output is a pipe");
+        let (send, heard) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(from).lines().map_while(Result::ok) {
+                let message: serde_json::Value = serde_json::from_str(&line).unwrap_or_else(|error| panic!("a line that is not JSON ({error}): {line:?}"));
+                if send.send(message).is_err() {
+                    return;
+                }
+            }
+        });
+        (child, to, heard)
+    }
+
+    fn say(to: &mut ChildStdin, message: serde_json::Value) {
+        writeln!(to, "{message}").expect("the stand-in is there");
+        to.flush().expect("and takes it");
+    }
+
+    /// The next message within the patience that a PowerShell that starts under an anti-virus needs.
+    fn next(heard: &Receiver<serde_json::Value>) -> serde_json::Value {
+        let patience = crate::testkit::slack_for(Duration::from_secs(40));
+        heard.recv_timeout(patience).unwrap_or_else(|_| panic!("the stand-in said nothing within {patience:?}"))
+    }
+
+    fn update_of(message: &serde_json::Value) -> (&str, &serde_json::Value) {
+        assert_eq!(message["method"], "session/update", "{message}");
+        let update = &message["params"]["update"];
+        (update["sessionUpdate"].as_str().unwrap_or_default(), update)
+    }
+
+    #[test]
+    fn the_stand_in_that_makes_a_tool_call_answers_a_thread_as_an_agent_does_and_ends_when_its_input_does() {
+        let (mut child, mut to, heard) = start();
+        let request = |id: u64, method: &str, params: serde_json::Value| serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+
+        say(&mut to, request(1, "initialize", serde_json::json!({"protocolVersion": 1, "clientCapabilities": {}})));
+        let started = next(&heard);
+        assert_eq!((started["id"].clone(), started["result"]["protocolVersion"].clone(), started["result"]["agentInfo"]["name"].clone()), (1.into(), 1.into(), "standin".into()), "{started}");
+        assert_eq!(started["result"]["authMethods"], serde_json::json!([]), "no sign-in is wanted: {started}");
+        say(&mut to, request(2, "session/new", serde_json::json!({"cwd": "C:\\", "mcpServers": []})));
+        let session = next(&heard);
+        assert_eq!((session["id"].clone(), session["result"]["sessionId"].clone()), (2.into(), "standin-1".into()), "{session}");
+
+        // A turn: the message said back (with letters that are not ASCII, which the pipe carries as UTF-8), a tool call begun and finished, more of the answer, and the end.
+        say(&mut to, request(3, "session/prompt", serde_json::json!({"sessionId": "standin-1", "prompt": [{"type": "text", "text": "hello \u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}"}]})));
+        let first = next(&heard);
+        let (kind, update) = update_of(&first);
+        assert_eq!((kind, update["content"]["text"].as_str()), ("agent_message_chunk", Some("You said: hello \u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}")), "{first}");
+        let call = next(&heard);
+        let (kind, update) = update_of(&call);
+        assert_eq!((kind, update["title"].as_str(), update["kind"].as_str(), update["status"].as_str()), ("tool_call", Some("Read README.md"), Some("read"), Some("in_progress")), "{call}");
+        let came_to = next(&heard);
+        let (kind, finished) = update_of(&came_to);
+        assert_eq!((kind, finished["toolCallId"].clone(), finished["status"].as_str()), ("tool_call_update", update["toolCallId"].clone(), Some("completed")), "{came_to}");
+        let more = next(&heard);
+        assert_eq!(update_of(&more).0, "agent_message_chunk", "{more}");
+        let end = next(&heard);
+        assert_eq!((end["id"].clone(), end["result"]["stopReason"].as_str()), (3.into(), Some("end_turn")), "{end}");
+
+        // A turn that is slow goes on until it is cancelled, and ends as cancelled.
+        say(&mut to, request(4, "session/prompt", serde_json::json!({"sessionId": "standin-1", "prompt": [{"type": "text", "text": "go slow"}]})));
+        let chunk = next(&heard);
+        assert_eq!(update_of(&chunk).0, "agent_message_chunk", "{chunk}");
+        say(&mut to, serde_json::json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "standin-1"}}));
+        let began = Instant::now();
+        let ended = loop {
+            let message = next(&heard);
+            if message.get("id").is_some() {
+                break message;
+            }
+            assert_eq!(update_of(&message).0, "agent_message_chunk", "{message}");
+            assert!(began.elapsed() < Duration::from_secs(15), "the turn went on after the cancel");
+        };
+        assert_eq!((ended["id"].clone(), ended["result"]["stopReason"].as_str()), (4.into(), Some("cancelled")), "{ended}");
+
+        // A long answer is sixty lines in one chunk.
+        say(&mut to, request(5, "session/prompt", serde_json::json!({"sessionId": "standin-1", "prompt": [{"type": "text", "text": "a long one"}]})));
+        let long = next(&heard);
+        assert_eq!(update_of(&long).1["content"]["text"].as_str().map(|text| text.lines().count()), Some(60), "{long}");
+        assert_eq!(next(&heard)["result"]["stopReason"], "end_turn");
+
+        // A request that it does not know is an error, so that a Thread that asks for more is told that it is not here.
+        say(&mut to, request(6, "session/list", serde_json::json!({})));
+        let refused = next(&heard);
+        assert_eq!((refused["id"].clone(), refused["error"]["code"].clone()), (6.into(), (-32601).into()), "{refused}");
+
+        // The end of its input is the end of it.
+        drop(to);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(20));
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("it can be asked") {
+                break status;
+            }
+            if Instant::now() > until {
+                let _ = child.kill();
+                panic!("the stand-in did not end when its input did");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(status.success(), "{status:?}");
+    }
+}
