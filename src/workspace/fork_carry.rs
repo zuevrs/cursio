@@ -148,13 +148,21 @@ impl Workspace {
 
     /// `held` (what `picks_to_carry` gave for the pane `id`) with what the person did on the agent's own screen laid over it, for a screen that goes to a Thread of `session` in `cwd`: the
     /// model, the level and the mode that the agent's own files say were set after the screen began (`vendors::session_picks`). What the screen did not touch stays what the Thread had,
-    /// and a screen that began as a screen, with nothing held, gets what it did. Nothing for a screen on another computer (its files are not here to read), a Thread that has no session
-    /// yet, an agent whose card has no reader, and any reading that fails: `held` as it was.
+    /// and a screen that began as a screen, with nothing held, gets what it did. The files are read only for a screen on this computer and a Thread that has a session. The MODE has
+    /// one more witness, the screen's own words (`session_picks::mode_on_screen`), read where no file says one: Cursor Agent makes its chat's store, and OpenCode its session in the
+    /// database, with the FIRST message, so a mode that was chosen with Shift+Tab or Tab before it is in no file at all (and such a screen has no session to name either), and the
+    /// foot line of the screen, or the prompt box, is all that says it. That is read from the pane's own grid, which is here wherever the agent runs. A mode that a file says wins. Nothing
+    /// for an agent whose card has no reader, and any reading that fails: `held` as it was.
     pub(super) fn picks_seen_on_screen(&self, id: PaneId, held: Option<Picks>, session: Option<&str>, cwd: Option<&Path>, cx: &gpui_kit::App) -> Option<Picks> {
         let Some(switch) = self.switch_of(id, cx).filter(|switch| switch.from == Form::Terminal) else { return held };
-        let (Some(session), Some(cwd), true) = (session, cwd.or(switch.cwd.as_deref()), self.machine.is_none()) else { return held };
-        let Some(since) = self.panes.get(&id).map(|pane| pane.terminal.read(cx).program_began()) else { return held };
-        let found = session_picks::read(&ScreenLook { product: switch.product, cwd, session, since });
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.read(cx)) else { return held };
+        let mut found = match (session, cwd.or(switch.cwd.as_deref()), self.machine.is_none()) {
+            (Some(session), Some(cwd), true) => session_picks::read(&ScreenLook { product: switch.product, cwd, session, since: terminal.program_began() }),
+            _ => session_picks::Found::default(),
+        };
+        if found.mode.is_none() {
+            found.mode = terminal.screen_and_cursor_at_rest().and_then(|(screen, _)| session_picks::mode_on_screen(switch.product, &screen));
+        }
         if found.is_empty() {
             return held;
         }

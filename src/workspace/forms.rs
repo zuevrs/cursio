@@ -1219,6 +1219,11 @@ mod switch_picks_files_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_cursor_tests.rs"]
 mod switch_picks_cursor_tests;
+// A mode chosen on the screen before the agent's first message is in no file: the screen's own words say it (Cursor Agent's foot line, OpenCode's prompt box). The agent that is asked what
+// it has is a shell script, so the file is for a Unix.
+#[cfg(all(test, feature = "offscreen", unix))]
+#[path = "switch_picks_footer_tests.rs"]
+mod switch_picks_footer_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_rows_tests.rs"]
 mod switch_rows_tests;

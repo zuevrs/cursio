@@ -42,7 +42,7 @@ const AGENTS: [Product; 6] = [Product::Claude, Product::Codex, Product::Omp, Pro
 
 /// The agent that is asked `session/list` for the folder and says it has no session in it, as the stand-in of `forms.rs` says for its empty folder.
 #[cfg(unix)]
-const NO_SESSIONS: &str = "#!/bin/sh\n\
+pub(super) const NO_SESSIONS: &str = "#!/bin/sh\n\
 while IFS= read -r line; do\n\
   case \"$line\" in\n\
     *'\"method\":\"initialize\"'*)\n\

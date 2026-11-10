@@ -4,7 +4,7 @@
 //! `sqlite3` program that the reader itself uses (a test that needs it says so and passes where there is none), its `meta.json` and the config that the screen's menu writes. No agent runs.
 
 use super::session_picks::{self, Found, Look, Pick};
-use super::session_picks_cursor::{Chat, Config, config_json_in, found_in, row_in, thread_mode, turn_in};
+use super::session_picks_cursor::{Chat, Config, config_json_in, found_in, mode_on_footer, mode_on_opencode_footer, row_in, thread_mode, turn_in};
 use super::session_picks_fixture::{CursorChat, cursor_base, place, seconds_ago, seconds_on};
 use crate::chat::{Choose, Setting};
 use crate::cursor_store::Bases;
@@ -172,4 +172,111 @@ fn an_option_that_is_named_by_its_id_is_laid_over_the_held_option_of_that_id_and
     assert_eq!(odd.iter().find(|setting| setting.id == "effort").map(|setting| setting.current.as_str()), Some("low"));
     assert_eq!(odd.last().map(|setting| (setting.id.as_str(), setting.current.as_str(), setting.category.as_str())), Some(("fast", "true", "")));
     assert!(!Found { named: pairs(&[("effort", "high")]), ..Found::default() }.is_empty());
+}
+
+// ---- the foot of the screen, for a mode that no file holds yet ---------------------------------------------------------------------------
+
+/// The screen of Cursor Agent as `Terminal::screen_text` gives it: every row of the pane with a newline after it, `rows` of them. The agent draws from the TOP of the pane while its chat is new, so
+/// what lies under the last row it drew is blank (`real_screens/cursor-agent-2026.11.05_110x34_empty.txt` is 14 rows of 34). `foot` is the line over the model, which the agent draws in Plan, Debug
+/// and Ask and not in its own mode.
+fn cursor_screen(foot: Option<&str>, rows: usize) -> String {
+    let mut lines = vec![
+        "",
+        "",
+        "  Cursor Agent",
+        "  v2026.11.05-86047df",
+        "  Tip: Try Cursor Grok 4.7 via /model, frontier intelligence at a fraction of the cost.",
+        "",
+        "",
+        "",
+        "",
+        "  → Plan, search, build anything",
+        "",
+    ];
+    lines.extend(foot);
+    lines.extend(["  Auto", "  /private/tmp/live/work-c103-cursor-110"]);
+    lines.resize(rows, "");
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+#[test]
+fn the_foot_line_of_cursors_screen_says_the_mode_that_no_file_holds_until_the_first_message() {
+    // A chat that has sent nothing has no store (the first message makes it), so Shift+Tab leaves no trace in any file: the screen's own foot line is the only word of the mode.
+    let on = |foot: Option<&str>| mode_on_footer(&cursor_screen(foot, 34));
+    assert_eq!(on(Some("  Plan (shift+tab to cycle)")), Some("plan"));
+    assert_eq!(on(Some("  Debug (shift+tab to cycle)")), Some("debug"));
+    assert_eq!(on(Some("  Ask (shift+tab to cycle)")), Some("search"));
+    // They are the words that the store's row says for a chat that has one, so the Thread names them as it does there: Debug is the agent mode with another prompt.
+    let thread = |word: &str| on(Some(&format!("  {word} (shift+tab to cycle)"))).and_then(thread_mode);
+    assert_eq!([thread("Plan"), thread("Debug"), thread("Ask")], [Some("plan"), Some("agent"), Some("ask")]);
+    // The agent's own mode has no such line, and a taller or a shorter pane shows the same screen.
+    assert_eq!(on(None), None);
+    assert_eq!(mode_on_footer(&cursor_screen(Some("  Plan (shift+tab to cycle)"), 60)), Some("plan"));
+    assert_eq!(mode_on_footer(&cursor_screen(Some("  Plan (shift+tab to cycle)"), 15)), Some("plan"));
+    assert_eq!(mode_on_footer(""), None);
+    // The same words in an answer of the Thread are text: only the last eight rows that were drawn are the foot, and the middle of a screen is not.
+    let answer = |at: usize| -> String { (1..=30).map(|row| if row == at { "  Plan (shift+tab to cycle)\n".to_string() } else { format!("  row {row} of what the agent answered\n") }).collect() };
+    assert_eq!(mode_on_footer(&answer(23)), Some("plan"), "the eighth row from the end is the farthest that counts");
+    assert_eq!(mode_on_footer(&answer(22)), None);
+    assert_eq!(mode_on_footer(&answer(12)), None, "the middle of the screen");
+    // A line has to BEGIN with a mode's whole word and hold the hint, and the last such line is the one that counts.
+    assert_eq!(on(Some("  Planning (shift+tab to cycle)")), None);
+    assert_eq!(on(Some("  The Plan (shift+tab to cycle)")), None);
+    assert_eq!(on(Some("  Plan the work")), None);
+    assert_eq!(on(Some("  ⏵⏵ accept edits on (shift+tab to cycle)")), None);
+    assert_eq!(mode_on_footer("  Ask (shift+tab to cycle)\n  Plan (shift+tab to cycle)\n  Auto\n"), Some("plan"));
+    // The card's reader decides which agent's screen is read this way: Cursor Agent's words are no other agent's.
+    let screen = cursor_screen(Some("  Plan (shift+tab to cycle)"), 34);
+    assert_eq!(session_picks::mode_on_screen(Product::Cursor, &screen), pick("plan"));
+    assert_eq!(session_picks::mode_on_screen(Product::Claude, &screen), None);
+    assert_eq!(session_picks::mode_on_screen(Product::OpenCode, &screen), None);
+}
+
+/// The home screen of OpenCode as `Terminal::screen_text` gives it (`real_screens/opencode-1.19.0_110x34_empty.txt`): the prompt box stands in the MIDDLE of the pane while the screen is new, its last
+/// line `Agent · model provider` over a bar of `▀` and the row of hints, and the folder and the version stand on the last row. `model_line` is the box's last line and `hints` the row under the bar.
+fn opencode_screen(model_line: &str, hints: &str, rows: usize) -> String {
+    let mut lines: Vec<String> = vec![String::new(); (rows - 8) / 2];
+    lines.extend([
+        "                  ┃".to_string(),
+        "                  ┃  Ask anything… \"Fix a TODO in the codebase\"".to_string(),
+        "                  ┃".to_string(),
+        format!("                  ┃  {model_line}"),
+        format!("                  ╹{}", "▀".repeat(40)),
+        format!("                                                                  {hints}"),
+    ]);
+    lines.resize(rows - 1, String::new());
+    lines.push("  /private/tmp/live/work-c103-opencode-110                                                            1.19.0".to_string());
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+const HINTS: &str = "tab agents  ctrl+p commands";
+
+#[test]
+fn the_prompt_box_of_opencodes_screen_says_the_agent_that_no_file_holds_until_the_first_message() {
+    // OpenCode keeps what Tab chose in its memory until the first message (its database has no session before that), so the box on the screen is the only word of the agent.
+    let on = |model_line: &str| mode_on_opencode_footer(&opencode_screen(model_line, HINTS, 34));
+    assert_eq!(on("Build · glm-5.3-flash router"), Some("build"));
+    assert_eq!(on("Plan · glm-5.3-flash router"), Some("plan"));
+    assert_eq!(on("Plan · glm-5.3-flash router · high"), Some("plan"), "a variant that was chosen follows the provider");
+    // The box is in the middle of the pane while the screen is new: a tall pane has it far above the last rows, and the hints under it are what tell it from any other line.
+    assert_eq!(mode_on_opencode_footer(&opencode_screen("Plan · glm-5.3-flash router", HINTS, 80)), Some("plan"));
+    // A person's own agents are never guessed, and neither is a box with no hints near it (a dialog over it, a pane too narrow to draw them).
+    assert_eq!(on("Review · glm-5.3-flash router"), None);
+    assert_eq!(on("Build the app · glm-5.3-flash router"), None, "the first words typed in the box are no agent");
+    assert_eq!(mode_on_opencode_footer(&opencode_screen("Plan · glm-5.3-flash router", "ctrl+p commands", 34)), None);
+    let box_and_hints = |blank_rows: usize| format!("  ┃  Plan · glm-5.3-flash router\n  ╹▀▀▀▀▀▀\n{}  {HINTS}\n", "\n".repeat(blank_rows));
+    assert_eq!(mode_on_opencode_footer(&box_and_hints(1)), Some("plan"), "the hints three rows under the model line are the farthest that count");
+    assert_eq!(mode_on_opencode_footer(&box_and_hints(2)), None);
+    // While a turn is at work the hints stand beside its progress, and the header of the turn (`▣  Build · ...`, the agent it ran with) is no box.
+    let working = "  ┃\n  ┃  Reply with the single word PONG and nothing else.\n  ┃\n\n     ▣  Build · glm-5.3-flash\n\n\n  ┃\n  ┃\n  ┃\n  ┃  Plan · glm-5.3-flash router\n  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n   ■■⬝⬝⬝⬝⬝⬝  esc interrupt                       tab agents  ctrl+p commands\n";
+    assert_eq!(mode_on_opencode_footer(working), Some("plan"));
+    // The words of an earlier message that look like the box have no hints under them, and the last box with hints is the one that counts.
+    assert_eq!(mode_on_opencode_footer("  ┃  Build · glm-5.3-flash router\n  ┃\n\n     ▣  Plan · glm-5.3-flash\n"), None);
+    assert_eq!(mode_on_opencode_footer(&format!("  ┃  Plan · hello\n  ┃\n\n{}", opencode_screen("Build · glm-5.3-flash router", HINTS, 34))), Some("build"));
+    assert_eq!(mode_on_opencode_footer(""), None);
+    // The card's reader decides which agent's screen is read this way.
+    let screen = opencode_screen("Plan · glm-5.3-flash router", HINTS, 34);
+    assert_eq!(session_picks::mode_on_screen(Product::OpenCode, &screen), pick("plan"));
+    assert_eq!(session_picks::mode_on_screen(Product::Cursor, &screen), None);
+    assert_eq!(session_picks::mode_on_screen(Product::Codex, &screen), None);
 }
