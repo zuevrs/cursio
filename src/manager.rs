@@ -342,6 +342,9 @@ pub fn steady(lines: Vec<Line>) -> Vec<Line> {
 /// agents has for it (`Needs you`, `Done`, `Failed`), in a sentence; what the agent said follows after a colon, and nothing follows when it
 /// said nothing, so that a pane that only stopped is `reviewer needs you` and not `reviewer needs you: Needs you`. None for an agent at
 /// work: there is nothing to tell. The report that the pane's own model reads of the same event is another line (`server::format_child_clause`).
+/// It is one line, whatever the agent said: the lines of its words run together (`in_one_line`), and a cut ends inside the quotation, as
+/// `“Wrote the schema…”`. Left in lines, the row of the Thread showed the first of them and the mark that closes the quotation stood at the end
+/// of the last, behind `Details`.
 pub fn wake_note(who: &str, state: AgentState, said: Option<&str>) -> Option<String> {
     Some(format!("{who}{}", wake_after_name(state, said)?))
 }
@@ -350,7 +353,8 @@ pub fn wake_note(who: &str, state: AgentState, said: Option<&str>) -> Option<Str
 /// schema”`, ` failed: exit 1`. It is what `wake_note` puts after the name, and what the row of a report (`chat::Item::Report`) draws after the name,
 /// which is a button of its own: the two read the same words. None for an agent at work.
 pub fn wake_after_name(state: AgentState, said: Option<&str>) -> Option<String> {
-    let said = said.map(str::trim).filter(|said| !said.is_empty());
+    let who = crate::graphemes::head(who, WAKE_WHO_MOST);
+    let said = said.map(|said| in_one_line(said, WAKE_SAID_MOST)).filter(|said| !said.is_empty());
     Some(match (state, said) {
         (AgentState::Waiting, Some(ask)) => format!(" needs you: {ask}"),
         (AgentState::Waiting, None) => " needs you".to_string(),
@@ -360,6 +364,30 @@ pub fn wake_after_name(state: AgentState, said: Option<&str>) -> Option<String> 
         (AgentState::Error, None) => " failed".to_string(),
         (AgentState::Working, _) => return None,
     })
+}
+
+/// The most letters of what an agent said that a wake note carries. The note is one line in the Thread: a pane that is narrower than this shows
+/// the first words of it and keeps the rest behind `Details`, and a message that is longer than this is cut here, at a word, inside its quotation.
+const WAKE_SAID_MOST: usize = 240;
+/// The most letters of a helper's name in a wake note, so that the note as a whole stays under what the Thread keeps of a note (300).
+const WAKE_WHO_MOST: usize = 40;
+
+/// What an agent said, as the words of one line: every run of white space in it (a line break, a blank line, the room of an indent) is one
+/// space, and what is longer than `most` letters is cut at the last whole word that fits and ends in `…`, so that the mark that closes a
+/// quotation round it comes after the cut and not after the whole message. A word that is longer than the room is cut where the room ends.
+fn in_one_line(said: &str, most: usize) -> String {
+    let words = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    if words.chars().count() <= most {
+        return words;
+    }
+    let head = crate::graphemes::head(&words, most.saturating_sub(1));
+    // A cut that falls on the space after a word keeps that word; one that falls inside a word drops the half.
+    let ends_a_word = words[head.len()..].starts_with(' ');
+    let kept = match head.rfind(' ') {
+        Some(at) if at > 0 && !ends_a_word => &head[..at],
+        _ => head,
+    };
+    format!("{}\u{2026}", kept.trim_end_matches([',', ';', ':', '-']))
 }
 
 /// What a wake of a child says in the child's own words, when it said any: the server puts `Needs input`, `Done` and `Failed` where
@@ -690,6 +718,39 @@ mod tests {
         assert!(wake_note("a", AgentState::Waiting, None).unwrap().ends_with(&word(AgentState::Waiting)));
         assert!(wake_note("a", AgentState::Done, None).unwrap().ends_with(&word(AgentState::Done)));
         assert!(wake_note("a", AgentState::Error, None).unwrap().ends_with(&word(AgentState::Error)));
+    }
+
+    #[test]
+    fn a_wake_note_is_one_line_and_the_quotation_closes_where_the_message_is_cut() {
+        let note = |said: &str| wake_note("omp", AgentState::Done, Some(said)).expect("a note");
+        // The lines of a message run together: it is the line that the Thread's row shows, and the mark that closes the quotation is in it.
+        assert_eq!(note("Who I am.\nI am omp, a coding agent."), "omp is done: \u{201c}Who I am. I am omp, a coding agent.\u{201d}");
+        assert_eq!(note("  one\n\n\ttwo \u{a0} three\r\n"), "omp is done: \u{201c}one two three\u{201d}", "a blank line, a tab, a no-break space and a return are one space each");
+        // A message that is longer than a note carries is cut at a word, with the mark of the cut inside the quotation.
+        let long = "Who I am. I am omp, a coding agent. ".repeat(30);
+        let cut = note(&long);
+        assert!(!cut.contains('\n') && cut.starts_with("omp is done: \u{201c}Who I am."), "{cut}");
+        let inside = cut.strip_suffix("\u{2026}\u{201d}").unwrap_or_else(|| panic!("the cut's mark, then the closing quote, end the note: {cut}"));
+        let last = inside.rsplit(' ').next().unwrap_or_default();
+        assert!(["Who", "I", "am.", "am", "omp", "a", "coding", "agent."].contains(&last), "the cut falls after a whole word, not inside one: {last:?}");
+        assert!(cut.chars().count() <= 300, "what the Thread keeps of a note ({}) holds it whole", cut.chars().count());
+        assert_eq!(cut.matches('\u{201c}').count(), cut.matches('\u{201d}').count(), "every quotation is closed: {cut}");
+        // A word that is longer than the room is cut where the room ends, and a cluster is never cut in two.
+        let word = format!("{}\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "x".repeat(400));
+        let cut = note(&word);
+        assert!(cut.ends_with("\u{2026}\u{201d}") && cut.chars().count() <= 300, "{} chars", cut.chars().count());
+        // A name that is longer than a name is cut too, and the note still closes its quotation inside the 300.
+        let named = wake_note(&"n".repeat(500), AgentState::Done, Some(&long)).expect("a note");
+        assert!(named.chars().count() <= 300 && named.ends_with("\u{2026}\u{201d}"), "{} chars", named.chars().count());
+        // The other two states carry no quotation and are one line as well.
+        assert_eq!(wake_note("reviewer", AgentState::Waiting, Some("Run the tests?\n- yes\n- no")).as_deref(), Some("reviewer needs you: Run the tests? - yes - no"));
+        assert_eq!(wake_note("fixer", AgentState::Error, Some("exit 1\n  at main.rs:4")).as_deref(), Some("fixer failed: exit 1 at main.rs:4"));
+        // What was said whole, and short, is not touched.
+        assert_eq!(note("Wrote the schema"), "omp is done: \u{201c}Wrote the schema\u{201d}");
+        let exact = "w".repeat(WAKE_SAID_MOST);
+        assert_eq!(note(&exact), format!("omp is done: \u{201c}{exact}\u{201d}"), "a message of exactly the most is whole");
+        let over = "w".repeat(WAKE_SAID_MOST + 1);
+        assert_eq!(note(&over).chars().filter(|&ch| ch == 'w').count(), WAKE_SAID_MOST - 1, "one more is cut, with room for the mark of the cut");
     }
 
     #[test]
