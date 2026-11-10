@@ -33,6 +33,18 @@ fn a_flag_or_a_family_at_the_cut_of_a_line_of_a_diff_is_kept_whole_or_left_out()
 }
 
 #[test]
+fn a_flag_or_a_family_at_the_cut_of_a_name_that_is_handed_to_an_agent_is_kept_whole_or_left_out() {
+    // `plain` keeps `most - 1` letters of a text that is longer than `most` and ends it with one mark (build110, t4: it cut by `char`s, and a family of
+    // emoji at the cut was torn into a man and a joiner).
+    hostile::each_cluster_at_the_cut(MOST_SENT_LINE - 1, ".txt", |what, name, kept| {
+        assert_eq!(plain(name, MOST_SENT_LINE), format!("{kept}\u{2026}"), "{what} at the cut");
+    });
+    assert_eq!(plain("abcdef", 6), "abcdef", "a text of exactly the most is not cut");
+    assert_eq!(plain("abcdefg", 6), "abcde\u{2026}");
+    assert_eq!(plain("a\tb\u{7}c", 10), "a    b\u{fffd}c", "a tab is four spaces and a bell is a mark");
+}
+
+#[test]
 fn a_hunk_that_starts_at_the_largest_number_does_not_begin_again_from_nothing() {
     let max = usize::MAX;
     let diff = parse(&format!("@@ -{max} +{max} @@\n context\n-gone\n+new\n context\n"));

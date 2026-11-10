@@ -9,7 +9,7 @@ use super::*;
 use crate::config::DiffView;
 use crate::config_edit::Setting;
 use gpui_kit::component::diff::{
-    Diff as KitDiff, DiffAnnotation, DiffEvent, DiffFile, DiffLinePosition, DiffLineRange, DiffMode, DiffSide, DiffState,
+    Diff as KitDiff, DiffAnnotation, DiffEvent, DiffFile, DiffLinePosition, DiffLineRange, DiffMode, DiffParseError, DiffParseOptions, DiffSide, DiffState,
 };
 use std::rc::Rc;
 
@@ -59,16 +59,12 @@ fn mode_of(view: DiffView) -> DiffMode {
     }
 }
 
-/// The head of a hunk with the counts it really has: the kit reads a patch strictly, and a change that Cursio cut short (a new
-/// file of more lines than are kept) has a head that says more than there is.
-fn restated(head: &str, lines: &[diff::Line]) -> String {
-    let counted = |of: fn(&diff::Line) -> Option<usize>| lines.iter().filter(|line| of(line).is_some()).count();
-    let (old_len, new_len) = (counted(|line| line.old), counted(|line| line.new));
-    let rest = head.strip_prefix("@@ -").unwrap_or("");
-    let (old, rest) = rest.split_once(' ').unwrap_or(("0", ""));
-    let (new, tail) = rest.strip_prefix('+').unwrap_or("0").split_once(" @@").unwrap_or(("0", ""));
-    let start = |text: &str| text.split(',').next().unwrap_or("0").to_string();
-    format!("@@ -{},{old_len} +{},{new_len} @@{tail}", start(old), start(new))
+/// How the kit reads the patch that `patch_of` writes. A hunk of ours can have fewer lines than its head says (a new file of more lines than
+/// `diff::MOST_NEW` is cut there, and the head says how many it has), and the kit, asked to (`truncated_hunks`, since 0.8.1), counts such a hunk from
+/// the lines that are there and keeps the head as git said it, which is how Cursio's own rows show it. What is given to it is not changed by
+/// that: a whole hunk is read as the strict reader reads it, and a line past the counts of a head is still an error.
+pub(super) fn read(patch: &str) -> Result<Vec<DiffFile>, DiffParseError> {
+    DiffFile::parse_with(patch, DiffParseOptions::new().truncated_hunks(true))
 }
 
 /// The change written back as a patch, for the kit to read: what git said of the file, from what was kept of it.
@@ -88,7 +84,7 @@ pub(super) fn patch_of(path: &str, mark: files::Mark, shown: &diff::Diff) -> Str
     };
     out.push_str(&format!("--- {from}\n+++ {to}\n"));
     for hunk in &shown.hunks {
-        out.push_str(&restated(&hunk.head, &hunk.lines));
+        out.push_str(&hunk.head);
         out.push('\n');
         for line in &hunk.lines {
             match line.side {
@@ -399,7 +395,7 @@ impl Workspace {
         let Some(peek) = self.files.card.peek.as_mut() else { return };
         let Looked::Shown(shown) = &peek.state else { return };
         let Some(kit) = peek.kit.as_mut() else { return };
-        match DiffFile::parse(&patch_of(&peek.path, peek.mark, shown)) {
+        match read(&patch_of(&peek.path, peek.mark, shown)) {
             Ok(files) => {
                 // The pieces of the change that was read before are not these ones: neither what was picked out nor where
                 // `n` and `p` stopped belongs to them, nor are the marks that were made for it.
@@ -681,6 +677,9 @@ fn picked_words(count: usize) -> String {
 }
 
 #[cfg(test)]
+mod cut_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Instant;
@@ -698,14 +697,16 @@ mod tests {
     fn a_change_is_written_back_as_a_patch_that_the_kit_reads_as_ours_does() {
         let shown = shown();
         let patch = patch_of("lib.txt", files::Mark::Modified, &shown);
-        let read = DiffFile::parse(&patch).expect("the kit reads it");
-        assert_eq!(read.len(), 1);
-        assert_eq!((read[0].additions(), read[0].deletions()), (shown.counts().0, shown.counts().1));
-        assert_eq!(read[0].path().to_string(), "lib.txt");
-        // A file that is new, one that is gone, and a new file that Cursio cut short (its head says more than it kept).
+        let strict = DiffFile::parse(&patch).expect("the kit reads it");
+        assert_eq!(strict.len(), 1);
+        assert_eq!((strict[0].additions(), strict[0].deletions()), (shown.counts().0, shown.counts().1));
+        assert_eq!(strict[0].path().to_string(), "lib.txt");
+        // A file that is new, one that is gone, and a new file that Cursio cut short (its head says more than it kept). Mended to the new fact
+        // (build110, t4): the head is written as git said it, so the strict reader refuses the cut one and `read`, which `kit_sync` uses, takes it.
         let all = diff::all_added("one\ntwo\nthree\nfour\n", 3);
         assert!(all.hunks[0].head.contains("+1,4"), "the head says how many there were");
-        let new = DiffFile::parse(&patch_of("new.txt", files::Mark::Untracked, &all)).expect("a new file");
+        assert!(DiffFile::parse(&patch_of("new.txt", files::Mark::Untracked, &all)).is_err(), "the strict reader wants the four lines of the head");
+        let new = read(&patch_of("new.txt", files::Mark::Untracked, &all)).expect("a new file");
         assert_eq!((new[0].additions(), new[0].deletions()), (3, 0));
         let gone = diff::parse("@@ -1,2 +0,0 @@\n-one\n-two\n");
         let gone = DiffFile::parse(&patch_of("old.txt", files::Mark::Deleted, &gone)).expect("a file that is gone");
