@@ -404,7 +404,8 @@ mod unix {
         // How many of the adapter's two readers have ended: its end is told after its last words, which are what they pass on.
         let readers_done = Arc::new(AtomicUsize::new(0));
         // What the adapter ended with, once it has and its end is told: the thread that waits for it says so.
-        let ended: Arc<Mutex<Option<(Option<i32>, Instant)>>> = Arc::new(Mutex::new(None));
+        type EndedAt = (Option<i32>, Instant);
+        let ended: Arc<Mutex<Option<EndedAt>>> = Arc::new(Mutex::new(None));
         {
             let (ended, link, readers_done) = (ended.clone(), link.clone(), readers_done.clone());
             std::thread::spawn(move || {

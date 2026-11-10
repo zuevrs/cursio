@@ -156,14 +156,16 @@ pub(super) fn run_thread(options: &Options, socket: Option<&Path>, lines: &[&str
     // The input is closed, as the engine's letting go of the agent closes it, and what is left is heard to the end.
     let cli::Agent { to, .. } = agent;
     drop(to);
-    while open {
-        match rx.recv_timeout(within) {
-            Ok(Ev::Gone(code)) => {
-                events.push(format!("gone {code:?}"));
-                break;
+    if open {
+        loop {
+            match rx.recv_timeout(within) {
+                Ok(Ev::Gone(code)) => {
+                    events.push(format!("gone {code:?}"));
+                    break;
+                }
+                Ok(event) => events.push(format!("{event:?}")),
+                Err(_) => panic!("the agent did not end in {within:?}: {events:?}"),
             }
-            Ok(event) => events.push(format!("{event:?}")),
-            Err(_) => panic!("the agent did not end in {within:?}: {events:?}"),
         }
     }
     Run { events, answered_after }

@@ -221,7 +221,7 @@ pub(super) fn plan(world: &World) -> Vec<Action> {
             wanted.push((time, pane.product, chosen));
         }
     }
-    wanted.sort_by(|a, b| b.0.cmp(&a.0));
+    wanted.sort_by_key(|(time, _, _)| std::cmp::Reverse(*time));
     for (_, product, pane) in wanted {
         let held_for_it = kept.iter().filter(|held| held.product == product).count();
         // Every one that is not let go of counts, and so does each one that this turn starts.
