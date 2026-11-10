@@ -1,5 +1,6 @@
 //! What Explorer is asked to do with a path on Windows (`build202_win_left_after_build199`, x3): the Windows shape of the one rule that every door passes (`open_arguments_as`).
-//! A file is shown selected in its folder and never handed to Explorer alone, which would run it; a folder is opened; and the ways that would open a file start nothing there yet.
+//! A file is shown selected in its folder and never handed to Explorer alone, which would run it; a folder is opened; and the ways that open a file start a program (build228 t7): what
+//! Windows would run when it opens it is shown in Notepad as text, and the rest is Explorer's, or the program that was named.
 //! The Mac's shape is `open_guard_tests`'s, and it is the one that a test of the window reads on every system.
 
 use super::*;
@@ -46,12 +47,33 @@ fn a_folder_is_opened_whatever_its_name_says() {
 }
 
 #[test]
-fn the_ways_that_would_open_a_file_start_nothing_on_windows_yet() {
+fn the_ways_that_open_a_file_show_what_runs_as_text_and_leave_the_rest_to_what_windows_has_for_it() {
+    // Mended to the new fact (build228 t7): the ways that open a file start a program on Windows, and none of them runs the file.
     let scratch = Scratch::new("explorer-opens");
-    let path = scratch.create().join("setup.exe");
-    std::fs::write(&path, "x\n").unwrap();
-    for how in [Open::Default, Open::Text, Open::With("Zed")] {
-        assert!(open_arguments_as(true, &path, how).is_empty(), "{how:?}: no program is asked to open a file, so a file is never run");
+    let dir = scratch.create();
+    let program = |path: &Path, how: Open| windows_door(path, how).0;
+    // A kind that Windows runs when it opens it: Notepad shows it, whichever way it was asked, and Explorer is never given it by itself.
+    for name in ["setup.exe", "go.bat", "run.ps1", "link.lnk", "SETUP.EXE", "a.vbs", "setup.exe."] {
+        let path = dir.join(name);
+        std::fs::write(&path, "x\n").unwrap();
+        for how in [Open::Default, Open::Text] {
+            assert_eq!(program(&path, how), WindowsProgram::Notepad, "{name} {how:?}: shown as text, not run");
+            assert_eq!(words(&path, how), vec![spelled(&path)], "{name} {how:?}");
+        }
+    }
+    // A document: Explorer opens it by what Windows has for its kind; as text it is Notepad's; with a program that was named, that program's.
+    let note = dir.join("notes.md");
+    std::fs::write(&note, "x\n").unwrap();
+    assert_eq!((program(&note, Open::Default), words(&note, Open::Default)), (WindowsProgram::Explorer, vec![spelled(&note)]));
+    assert_eq!((program(&note, Open::Text), words(&note, Open::Text)), (WindowsProgram::Notepad, vec![spelled(&note)]));
+    assert_eq!((program(&note, Open::With("zed")), words(&note, Open::With("zed"))), (WindowsProgram::Named("zed"), vec![spelled(&note)]));
+    // A folder is opened in Explorer, whatever its name says and whichever way it is asked: Notepad is never given one.
+    for name in ["src", "tool.exe"] {
+        let folder = dir.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        for how in [Open::Default, Open::Text] {
+            assert_eq!((program(&folder, how), words(&folder, how)), (WindowsProgram::Explorer, vec![spelled(&folder)]), "{name} {how:?}");
+        }
     }
 }
 
