@@ -1,0 +1,62 @@
+# Scene 17: the question that a close asks first: the only pane of a tab where a stand-in agent works, one pane of two where a stand-in waits for an answer, a pinned tab, and the restart of a shell that has a program in front of it (ping); each asked once, and the pinned tab then closed by the second press. The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+#@ size 1180 760
+#@ config theme = "dark"
+#@ fixture agents
+wait 1500
+wait_for dump 20000 project>
+type working\n
+wait_for describe 10000 pane 1: claude [seen: working]
+key ctrl-shift-w
+wait 800
+frame
+frame
+describe {{OUT}}\describe_working.txt
+controls {{OUT}}\controls_working.txt
+render {{OUT}}\close_working.png 202020
+key ctrl-shift-d
+wait 1500
+wait_for dump 10000 PS C:
+type asking\n
+wait_for describe 10000 pane 2: claude [seen: asking]
+key ctrl-shift-w
+wait 800
+frame
+frame
+describe {{OUT}}\describe_waiting.txt
+render {{OUT}}\close_waiting.png 202020
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+key alt-shift-p
+wait 600
+key alt-shift-w
+wait 800
+frame
+frame
+describe {{OUT}}\describe_pinned.txt
+render {{OUT}}\close_pinned.png 202020
+wait 800
+key alt-shift-w
+wait 1000
+frame
+frame
+describe {{OUT}}\describe_pinned_closed.txt
+render {{OUT}}\close_pinned_done.png 202020
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+type ping -t 127.0.0.1\n
+wait_for describe 10000 : ping
+ctlr pane-head-4
+wait 800
+frame
+frame
+ctl pane-menu-restart
+wait 800
+frame
+frame
+describe {{OUT}}\describe_restart.txt
+render {{OUT}}\restart_question.png 202020
+dump {{OUT}}\dump.txt
+scale {{OUT}}\scale.txt
+quit
