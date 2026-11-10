@@ -1,0 +1,69 @@
+# Scene 20: the first-run screen (welcome: the row of agents, none of them on this PC, its list of how to install them) and the news of a newer version (the card under the bar, the mark in the bar, the list that the mark opens, and Settings, About with the row that says a newer version is out). The record `update.json` names 9.9.9 and was answered today, so that nothing is asked of the network (a press of Check now is never made), and the first-run sheet is opened only in this world (`firstrun`). The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+#@ size 1180 760
+#@ config theme = "dark"
+#@ fixture update
+#@ env CURSIO_RELEASE_REPO=example/cursio
+wait 1500
+wait_for dump 20000 project>
+dump {{OUT}}\dump.txt
+frame
+frame
+controls {{OUT}}\controls_card.txt
+describe {{OUT}}\describe_card.txt
+render {{OUT}}\u01_update_card.png 202020
+ctlhover update-card-update
+wait 500
+render {{OUT}}\u02_update_card_hover.png 202020
+ctl update-card-later
+wait 800
+frame
+frame
+render {{OUT}}\u03_update_card_later.png 202020
+ctl update-mark
+wait 800
+frame
+frame
+controls {{OUT}}\controls_list.txt
+render {{OUT}}\u04_update_list.png 202020
+key escape
+wait 500
+firstrun
+wait 2500
+frame
+frame
+controls {{OUT}}\controls_welcome.txt
+describe {{OUT}}\describe_welcome.txt
+render {{OUT}}\w01_welcome.png 202020
+ctlhover welcome-next
+wait 500
+render {{OUT}}\w02_welcome_hover.png 202020
+ctl first-tab-install
+wait 800
+frame
+frame
+controls {{OUT}}\controls_install.txt
+render {{OUT}}\w03_welcome_install.png 202020
+ctl welcome-close
+wait 1000
+frame
+frame
+describe {{OUT}}\describe_closed.txt
+render {{OUT}}\w04_welcome_closed.png 202020
+key ctrl-,
+wait 1500
+ctl page-about
+wait 800
+frame
+frame
+controls {{OUT}}\controls_about.txt
+describe {{OUT}}\describe_about.txt
+render {{OUT}}\a01_about.png 202020
+ctlhover about-update
+wait 500
+render {{OUT}}\a02_about_update_hover.png 202020
+ctlscroll settings-body -400
+wait 400
+frame
+render {{OUT}}\a03_about_foot.png 202020
+scale {{OUT}}\scale.txt
+quit
