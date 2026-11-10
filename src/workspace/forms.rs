@@ -354,6 +354,11 @@ impl Workspace {
     /// it is: the key does nothing there, and says nothing.
     pub(super) fn switch_form_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        // A key that is held arrives as one press after another, and none of the repeats is a press of its own: the first one puts the agent in its other form, and a repeat that came
+        // while the card was in would have taken it back (and the one after it told that the form was still opening). It is told by its rhythm (`Confirm::key_repeats`).
+        if self.switching.key_repeats(Instant::now()) {
+            return;
+        }
         if let Some(to) = self.form_to_switch_to(id, cx) {
             self.switch_form_with(id, Some(to), false, window, cx);
         }
@@ -1261,6 +1266,10 @@ mod switch_picks_shared_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_at_work_tests.rs"]
 mod switch_at_work_tests;
+// A press of the switch while the form it made is still on its way, by the held key as by the icon (`build221`, question 3).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_twice_tests.rs"]
+mod switch_twice_tests;
 
 #[cfg(test)]
 mod tests {

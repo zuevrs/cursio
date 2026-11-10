@@ -18,15 +18,22 @@ pub(super) const KEPT_FOR: Duration = Duration::from_secs(6);
 /// the answer is a press that comes after a quiet moment.
 const SAME_GESTURE: Duration = Duration::from_millis(300);
 
+/// A press of a KEY (`Confirm::key_repeats`) that follows the one before it by less than this is a repeat of it, and a held key arrives as one press after another: the first repeat
+/// after the system's pause (about 0.4 s as it comes, longer where a person set it so) and the rest every few tens of milliseconds. A press that comes after a quiet moment is a press
+/// of its own. A pause set to more than this makes the first repeat a press of its own, as it would be for a hand; the repeats after it are repeats.
+const KEY_CHAIN: Duration = Duration::from_millis(700);
+
 /// What was asked, of what, and when; and when the last press came.
 pub(super) struct Confirm<K> {
     asked: Option<(K, Instant)>,
     last: Option<Instant>,
+    /// When the last press of the key that this question is pressed by came (`key_repeats`): the rhythm of a held key, which no question closes.
+    key_last: Option<Instant>,
 }
 
 impl<K> Default for Confirm<K> {
     fn default() -> Self {
-        Confirm { asked: None, last: None }
+        Confirm { asked: None, last: None, key_last: None }
     }
 }
 
@@ -53,6 +60,15 @@ impl<K: PartialEq> Confirm<K> {
                 false
             }
         }
+    }
+
+    /// A press of the key at `now`, told as the first of a gesture or a repeat of the one before it (`KEY_CHAIN`): a key that is bound to an action reaches the window as the action alone
+    /// (`SAME_GESTURE`), so a held key is told by its rhythm. True for a repeat: the press does nothing, as a double click's second click does nothing. The rhythm is the key's, and
+    /// neither `press` nor `forget` touches it.
+    pub(super) fn key_repeats(&mut self, now: Instant) -> bool {
+        let repeat = self.key_last.is_some_and(|last| now.saturating_duration_since(last) < KEY_CHAIN);
+        self.key_last = Some(now);
+        repeat
     }
 
     /// What is being asked, for what shows it (the button that says "yes").
@@ -82,6 +98,9 @@ impl<K: PartialEq> Confirm<K> {
             *at -= by;
         }
         if let Some(last) = &mut self.last {
+            *last -= by;
+        }
+        if let Some(last) = &mut self.key_last {
             *last -= by;
         }
     }
@@ -146,6 +165,27 @@ mod tests {
         // The key event says it is held where the platform tells it.
         assert!(!ask.press("tab", at(t, 10_000), false));
         assert!(!ask.press("tab", at(t, 11_000), true));
+    }
+
+    #[test]
+    fn a_key_that_is_held_is_one_press_and_the_press_after_a_quiet_moment_is_another() {
+        let t = Instant::now();
+        let mut ask: Confirm<u8> = Confirm::default();
+        assert!(!ask.key_repeats(at(t, 0)), "the first press is a press of its own");
+        // The system's pause, then a repeat every 90 ms for three seconds.
+        assert!(ask.key_repeats(at(t, 400)), "the first repeat, after the pause");
+        for step in 1..=30 {
+            assert!(ask.key_repeats(at(t, 400 + step * 90)), "repeat {step}");
+        }
+        // Let go. A press a second after the last repeat is a press of its own, and the next one close behind it is its repeat.
+        let last = 400 + 30 * 90;
+        assert!(!ask.key_repeats(at(t, last + 1_000)));
+        assert!(ask.key_repeats(at(t, last + 1_100)));
+        // The question that the key asks, and its being let go of, are the key's rhythm no more than the rhythm is theirs.
+        ask.press(1, at(t, last + 1_200), false);
+        ask.forget();
+        assert!(ask.key_repeats(at(t, last + 1_300)));
+        assert!(!ask.key_repeats(at(t, last + 3_000)), "and the quiet moment ends it");
     }
 
     #[test]
