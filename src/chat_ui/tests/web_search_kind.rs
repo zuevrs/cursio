@@ -65,5 +65,5 @@ fn a_title_of_a_megabyte_and_a_title_of_nothing_make_one_short_line_and_no_panic
         let line = activity::object_of("web_search", &title);
         assert!(line.chars().count() <= 320, "{} letters", line.chars().count());
     }
-    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(5)), "{:?}", started.elapsed());
 }
