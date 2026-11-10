@@ -609,6 +609,9 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // A message that this window saw come (`when`) is one that may begin a new day: an answer in its plain place, and what the user said. Its time
     // is not drawn over its top edge (`build126`, t5): the buttons under an answer and the corner of his box say it, once.
     let stamped = (matches!(item, Item::Said(_)) && matches!(slot.shown, Shown::Plain)) || matches!(item, Item::User { queued: false, .. });
+    // The words of every row begin at the text edge, `TEXT_IN` in from the column's edge, where the words of his box and of the field begin; his own box
+    // (and the card of a Thread that went on with another agent) is the one thing that stands at the column's edge, and is no row of words.
+    let text_in = if matches!(item, Item::User { .. }) { 0.0 } else { user_box::TEXT_IN };
     let outer = in_column(
         div()
             .relative()
@@ -617,7 +620,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             .flex()
             .flex_col()
             .gap(px(S2))
-            .when(inside, |this| this.pl(px(S4)))
+            .pl(px(text_in + if inside { S4 } else { 0.0 }))
             .children(head)
             .child(body)
             .children(strip)
@@ -926,8 +929,8 @@ pub(super) fn clock_words(at: SystemTime, offset: i64) -> String {
     let day = secs.rem_euclid(86_400);
     format!("{:02}:{:02}", day / 3600, day % 3600 / 60)
 }
-/// What the user said, in a quiet card of its own across the column, less the room that `user_box::INSET` leaves at the left (so that it stands
-/// at the right edge), his words left-aligned in it, with what went along above it. A message that waits for its turn has no card: it is
+/// What the user said, in a quiet card of its own across the column, from its left edge to its right one (the words of the rows stand `user_box::TEXT_IN`
+/// in from that edge, where his own words stand in the card), his words left-aligned in it, with what went along above it. A message that waits for its turn has no card: it is
 /// the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner of the card, at the
 /// bottom right, and the words leave them room at the end of their last line; what is asked about taking the message back is under the
 /// card. Words of more than three and a half lines are cut there and fade into the card's own tone; a press opens the card (`msg-fold-N`),
@@ -1002,7 +1005,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .id(("msg-user", ix))
             .relative()
             .w_full()
-            .px(px(S3))
+            .px(px(user_box::TEXT_IN))
             .py(px(S2))
             .rounded(px(design::R_CONTROL))
             .bg(ground)
@@ -1048,10 +1051,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             Some(stop) => crate::controls::key_stop(card, &stop, format!("msg-row-{ix}"), &theme),
             None => card,
         };
-        div()
-            .w_full()
-            .pl(px(user_box::INSET))
-            .child(named(named(card, move || format!("msg-row-{ix}")), move || format!("msg-box-{ix}")))
+        div().w_full().child(named(named(card, move || format!("msg-row-{ix}")), move || format!("msg-box-{ix}")))
     });
     // The files that are cards are above the words, at the same edge. What the window kept for the message (a mention, a picked element)
     // weighs what it did in the field: read once (`kept_weight`), and not at each frame, which builds this row again.
@@ -1064,8 +1064,8 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     // A picture that stands alone, with no words, has a box of its own: the row and the padding of a box, and nothing to press (a box of words is
     // pressed to be edited, and there are no words to edit).
     let alone = alone_row.map(|row| {
-        let pictures = div().id(("msg-pictures", ix)).w_full().px(px(S3)).py(px(S2)).rounded(px(design::R_CONTROL)).bg(ground).edged(user_box::edge(&theme)).child(row);
-        div().w_full().pl(px(user_box::INSET)).child(named(pictures, move || format!("msg-pictures-{ix}")))
+        let pictures = div().id(("msg-pictures", ix)).w_full().px(px(user_box::TEXT_IN)).py(px(S2)).rounded(px(design::R_CONTROL)).bg(ground).edged(user_box::edge(&theme)).child(row);
+        div().w_full().child(named(pictures, move || format!("msg-pictures-{ix}")))
     });
     div()
         .w_full()
@@ -1074,7 +1074,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .items_end()
         .gap(px(S2))
         .children(sender.as_ref().map(|sender| sender_head(ix, sender, theme, view, cx)))
-        .when(!stand.cards.is_empty(), |this| this.child(div().w_full().pl(px(user_box::INSET)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
+        .when(!stand.cards.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
         .children(card)
         .children(alone)
         .children(under)
@@ -1263,7 +1263,7 @@ pub(super) fn edit_row(ix: usize, item: &Item, editing: (Entity<TextareaState>, 
         .flex_col()
         .items_end()
         .gap(px(S2))
-        .child(div().w_full().pl(px(user_box::INSET)).child(named(card, move || format!("msg-edit-box-{ix}"))))
+        .child(div().w_full().child(named(card, move || format!("msg-edit-box-{ix}"))))
         .children(questions.map(|questions| div().w_full().child(questions)))
         .into_any_element()
 }

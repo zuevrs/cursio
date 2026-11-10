@@ -3,7 +3,7 @@
 //! takes from the last line of the words, and whether the corner is there for good. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
-use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S3, S4, STRIP, dim};
+use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S3, STRIP, dim};
 use crate::chat::Item;
 use crate::design::{self, Tone};
 use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
@@ -21,10 +21,11 @@ pub(super) const CUT_HEIGHT: f32 = PROSE_LINE_DRAWN * CUT_LINES;
 /// 22, the same share of a line). The box's own padding below it is the same tone, whole.
 pub(super) const FADE: f32 = PROSE_LINE_DRAWN + 2.0;
 
-/// The room that the box leaves at its left, so that it is as wide as the column but for this. It is the column's own margin (`S4`: each
-/// row of the list is set in by it) once on each side, 32 points, which is also the least that Cursor keeps (`max(32px, ...)`). The box
-/// stands at the right edge, so all of the room is at its left, and a pane that is narrow loses nothing more than this.
-pub(super) const INSET: f32 = 2.0 * S4;
+/// How far in from the column's edge the words of every row stand: the padding that the box of his message has at its sides, and the room that the
+/// field's card keeps round its text (`field::SIDE`), so that the words of an answer, of his message and of the field begin at ONE edge, the text edge.
+/// The boxes themselves (his message, the card of a Thread that went on with another agent, the field) stand at the column's own edge, left and right:
+/// his box was 32 points short of it at the left, which made the left edge of the Thread four edges (the head's, the rows', his box's and the field's).
+pub(super) const TEXT_IN: f32 = S3;
 
 /// How wide the corner of the box is, at the most: the time of day (`META` words, 40 points with the room round them) and three round
 /// buttons of `STRIP` with the 2 points between them (`chat_msgs::actions` gives his message three while the agent is idle: Copy, Quote,
@@ -32,12 +33,12 @@ pub(super) const INSET: f32 = 2.0 * S4;
 /// words do not wrap again when the agent begins its turn and the arrow goes.
 pub(super) const CORNER_ROOM: f32 = 40.0 + 3.0 * STRIP + 2.0 * 2.0;
 
-/// The most characters of the prose that a line of the box holds, in the widest column there is: `COLUMN` less the inset and the box's
-/// padding of `S3` on each side is 724 points, and the narrowest characters of the prose font (an `i`, a `t`, a space) are 0.4 of the size
-/// (5.2 points at 13, 5.6 at 14, 6 at 15), so no line holds more than 724 / 6 = 120.7: 121, a character more than it can hold, so that the
-/// count of lines that `user_fold` makes is never more than the lines that are drawn. It was 130 for the 14-point prose and 140 for the
-/// 13-point one. See `user_fold`.
-const LINE_CHARS: usize = ((COLUMN - INSET - 2.0 * S3) / (0.4 * PROSE)) as usize + 1;
+/// The most characters of the prose that a line of the box holds, in the widest column there is: `COLUMN` less the box's padding of `S3` on each
+/// side is 756 points (the box is as wide as the column: it had a 32-point inset at the left, and was 724), and the narrowest characters of the
+/// prose font (an `i`, a `t`, a space) are 0.4 of the size (5.2 points at 13, 5.6 at 14, 6 at 15), so no line holds more than 756 / 6 = 126: 127,
+/// a character more than it can hold, so that the count of lines that `user_fold` makes is never more than the lines that are drawn. It was 121 with
+/// the inset, 130 for the 14-point prose and 140 for the 13-point one. See `user_fold`.
+const LINE_CHARS: usize = ((COLUMN - 2.0 * S3) / (0.4 * PROSE)) as usize + 1;
 
 /// What the corner's room is spent in at the end of the words: an em space is as wide as the type is high, in any font that has it, and
 /// the library wraps a line between one such character and the next (it breaks a line before any character that is no letter and no
@@ -151,7 +152,7 @@ pub(super) fn corner_theme(theme: Theme) -> Theme {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{COLUMN, PROSE_LINE, S2};
+    use super::super::{COLUMN, PROSE_LINE, S2, S4};
     use super::*;
     use crate::chat::How;
     use crate::theme::SELECTED_STEP;
@@ -195,19 +196,24 @@ mod tests {
         // Mended to the new type (build15_thread_type_b): it was 77 (a line of 22), and 68.25 before that, the 13 points at 1.5. A line of 15
         // at 1.6 is 24, and three and a half of them are 84.
         assert!((CUT_HEIGHT - 84.0).abs() < 1e-4, "{CUT_HEIGHT}");
-        assert_eq!(LINE_CHARS, 121, "a line of the widest column holds at most 120.7 of the narrowest letters of the 15-point prose");
+        // Mended to the new fact: the box is as wide as the column now, with no inset at its left, so a line holds 126.
+        assert_eq!(LINE_CHARS, 127, "a line of the widest column holds at most 126 of the narrowest letters of the 15-point prose");
         assert_eq!(FADE, 26.0, "a line of the prose and two points (it was 24 over a line of 22)");
         const { assert!(FADE < CUT_HEIGHT && FADE > PROSE * PROSE_LINE, "the fade takes most of the last line and not the lines above it") };
     }
 
     #[test]
-    fn the_inset_is_the_margin_of_the_column_on_both_sides_and_what_is_left_holds_the_words() {
-        assert_eq!(INSET, 32.0);
-        assert_eq!(INSET, 2.0 * S4, "the column's own padding, once on each side");
-        // The narrowest pane that is looked at is 360 points; its column is 360 less the margin on each side, and the box is that less the inset.
-        let box_at_360 = 360.0 - 2.0 * S4 - INSET;
+    fn the_words_of_every_row_stand_where_the_words_of_his_box_and_of_the_field_stand_and_his_box_is_as_wide_as_the_column() {
+        // Mended to the new fact: his box had an inset of 32 points at its left (`INSET`) while the words of the rows stood at the
+        // column's edge, so the words of an answer and of his message began 44 points apart. The box stands at the column's edge now, and the words of every row
+        // begin where its own begin: the padding of the box, which is the room the field's card keeps round its text.
+        assert_eq!(TEXT_IN, 12.0);
+        assert_eq!(TEXT_IN, S3, "the padding of his box at its sides");
+        assert_eq!(TEXT_IN, super::super::field::SIDE, "the room that the field's card keeps round its text");
+        // The narrowest pane that is looked at is 360 points; its column is 360 less the margin on each side, and the box is all of it.
+        let box_at_360 = 360.0 - 2.0 * S4;
         assert!(box_at_360 > CORNER_ROOM + 2.0 * S2, "a box of {box_at_360} points holds its corner and some words");
-        assert!(COLUMN - INSET > box_at_360);
+        assert!(COLUMN > box_at_360);
     }
 
     #[test]

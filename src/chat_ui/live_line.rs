@@ -532,6 +532,8 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .flex()
         .items_center()
         .gap(px(S1))
+        // At the text edge, where the words of the rows over it begin.
+        .pl(px(super::user_box::TEXT_IN))
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .child(verb)
