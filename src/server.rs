@@ -2944,6 +2944,12 @@ impl Server {
                     // pane here, after the lines were told apart by that form, and a Thread that was typed as it was written never started.
                     #[cfg(windows)]
                     let text = crate::os_shell::with_bin_for(std::path::Path::new(&pty::user_shell()), &text);
+                    // What npm made of an agent is a `.cmd` shim with a `.ps1` beside it, and PowerShell takes the `.ps1`, which a computer that has not allowed scripts refuses to run:
+                    // a line of one agent whose file is such a shim goes through `cmd /c` there, which runs the shim (`os_shell::through_cmd_for`).
+                    #[cfg(windows)]
+                    let text = crate::os_shell::through_cmd_for(std::path::Path::new(&pty::user_shell()), &text, |name| {
+                        crate::agents::find(name, &crate::agents::search_dirs())
+                    });
                     pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
                     let shell_up = crate::switch_timeline::unix_ms();
                     server.type_start_line(&target, text);

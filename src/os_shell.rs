@@ -343,7 +343,6 @@ pub fn hook_line(agent: &str) -> String {
     let otherwise = if agent == "gemini" { " else { Write-Output '{}' }" } else { "" };
     format!(r#"powershell.exe -NoProfile -NonInteractive -Command "if ({bin}) {{ & ({bin}) hook {agent} }}{otherwise}""#)
 }
-
 /// How many bytes at the start of `rest`, which begins with a quote, are the words in it: up to and with the closing quote, and all of it where there is none.
 /// A `\` keeps the `"` after it inside a double quote.
 #[cfg(any(windows, test))]
@@ -397,6 +396,30 @@ pub fn with_bin_for(shell: &Path, line: &str) -> String {
         rest = &rest[taken..];
     }
     out
+}
+
+/// The line that starts an agent in a pane (`agent start`, the palette, `Open in Terminal`), typed into the shell of the pane. What npm makes of an agent
+/// is a `.cmd` shim with a `.ps1` beside it, and PowerShell takes the `.ps1` first, which a computer that has not allowed scripts (its default) refuses to run
+/// (`running scripts is disabled on this system`): `codex` typed there starts nothing. Its own `cmd` runs the shim, so for PowerShell a line of one plain
+/// program whose file is a `.cmd` or a `.bat` (`found` says where a bare name is: `agents::find` of the folders of the search) goes through `cmd /c`. `cmd`
+/// and a Git Bash read a bare name as it is, a program that is an `.exe` needs nothing, and a line that is more than one command, or names a way, or is
+/// a quote or a variable (`"$CURSIO_BIN" acp`, spelt by `with_bin_for`) is the person's and goes as it was.
+#[cfg(any(windows, test))]
+pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
+    if dialect_of(shell) != Dialect::PowerShell {
+        return line.to_string();
+    }
+    let body = line.trim_end_matches(['\r', '\n']);
+    let Some(program) = body.split_whitespace().next() else {
+        return line.to_string();
+    };
+    // A bare name: letters, digits, dashes and underscores. A folder, a quote, a variable, an extension or the call operator is the person's own way of naming a program.
+    let bare = program.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'));
+    let is_batch = |path: &Path| path.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| kind.eq_ignore_ascii_case("cmd") || kind.eq_ignore_ascii_case("bat"));
+    if bare && crate::agents::one_simple_command(body) && found(program).is_some_and(|path| is_batch(&path)) {
+        return format!("cmd /c {line}");
+    }
+    line.to_string()
 }
 
 /// How a line that is typed into a shell is spelt: a name quoted so that the shell reads it as one word, a folder entered, and two commands
@@ -561,6 +584,9 @@ pub(crate) fn typed_form() -> &'static dyn Typed {
 
 #[cfg(test)]
 mod bin_tests;
+
+#[cfg(test)]
+mod shim_tests;
 
 #[cfg(test)]
 mod tests {
