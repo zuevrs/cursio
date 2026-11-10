@@ -1,5 +1,5 @@
-//! What a person sets on the screen of an agent that keeps its session as a file is what the Thread that comes back is asked for (`vendors::session_picks`, item 3 of the
-//! switch that carries the picks). The files are made by the test as the agents write them (the lines that a `/model` or a change of level leaves, with the time they carry),
+//! What a person sets on the screen of an agent that keeps its session as a file is what the Thread that comes back is asked for (`vendors::session_picks`).
+//! The files are made by the test as the agents write them (the lines that a `/model` or a change of level leaves, with the time they carry),
 //! in a home of the test's own, and what the window would have asked of the Thread is read from `fork_carry::asked_in_test`. The lines themselves are read by
 //! `vendors::session_picks_lines_tests`; here is the way from them to the Thread. No agent runs.
 
