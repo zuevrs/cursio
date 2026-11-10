@@ -366,3 +366,4 @@ mod files_row;
 mod printed_call;
 mod web_search;
 mod plan_outcome;
+mod code_scroll;
