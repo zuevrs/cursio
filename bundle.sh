@@ -53,47 +53,11 @@ if [ "${CURSIO_LINUX:-1}" != "0" ]; then
     done
 fi
 rmdir "$app/Contents/Resources/remote" 2>/dev/null || true
-# macOS 26 draws an icon in the old form (the .icns above) as it is, when the
-# picture has its own plate; one without a plate it puts on a plate of its own.
-# The new form is made in Icon Composer: icon/make_icon.py writes the package
-# icon/AppIcon.icon, and actool, a tool of Xcode 26, compiles it to Assets.car,
-# which the system draws in the Mac's own look (light, dark, tinted, clear) and
-# finds by CFBundleIconName. DEVELOPER_DIR names the Xcode to take actool from,
-# else xcrun finds one. It compiles into a folder of its own and only Assets.car
-# is taken from it: actool also writes an AppIcon.icns, with four sizes, that
-# would be put over the one drawn by hand; and when it cannot read the package
-# (an Xcode older than 26) it says "warning" and still exits with 0 and no
-# Assets.car, so what is looked for is the file and the warning, not the status.
-# The old form stays in the bundle in every case: macOS 15 and older do not read
-# the new one (src/dock_icon.rs gives them the dark file in a dark look), and
-# with no Xcode, or one that cannot compile the package, it is all there is.
-icon_name=""
-if [ -d icon/AppIcon.icon ]; then
-    actool=""
-    if [ -n "${DEVELOPER_DIR:-}" ] && [ -x "$DEVELOPER_DIR/usr/bin/actool" ]; then
-        actool="$DEVELOPER_DIR/usr/bin/actool"
-    else
-        actool="$(xcrun --find actool 2>/dev/null || true)"
-    fi
-    if [ -z "$actool" ]; then
-        echo "note: no actool (Xcode) here; the old form of the icon is used"
-    else
-        compiled="$(mktemp -d)"
-        if "$actool" icon/AppIcon.icon --compile "$compiled" \
-            --output-format human-readable-text --notices --warnings --errors \
-            --output-partial-info-plist "$compiled/icon.plist" --app-icon AppIcon \
-            --include-all-app-icons --enable-on-demand-resources NO \
-            --development-region en --target-device mac \
-            --minimum-deployment-target 15.0 --platform macosx >"$compiled/said" 2>&1 \
-            && [ -f "$compiled/Assets.car" ] && ! grep -q 'warning:' "$compiled/said"; then
-            cp "$compiled/Assets.car" "$app/Contents/Resources/Assets.car"
-            icon_name='<key>CFBundleIconName</key><string>AppIcon</string>'
-        else
-            echo "note: icon/AppIcon.icon could not be compiled ($(grep -m1 -i -e 'warning:' -e 'error:' "$compiled/said" || echo 'no Assets.car')); the old form of the icon is used"
-        fi
-        rm -rf "$compiled"
-    fi
-fi
+# The new form of the icon, which macOS 26 draws in the Mac's own look: icon/put_icon.sh says how it is made, and what is taken when
+# there is no actool here. It sets icon_name, the line of Info.plist below that names the icon, and leaves it empty when the old form
+# of the icon (the .icns above) is all there is.
+. icon/put_icon.sh
+put_icon "$app"
 version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
