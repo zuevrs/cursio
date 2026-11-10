@@ -1,5 +1,6 @@
-//! The first run: which of the coding agents are on this Mac, and how each stands in a word (not found, found, needs sign-in,
-//! ready).
+//! The first run: which of the coding agents are on this Mac, and what each one said of itself (its version, and whether it is signed in).
+//! How each stands in a word (the first screen's dots) is the model of how each agent is (`agents_health`), read through
+//! `welcome::plan::Dot::of_row`; this file keeps no word of its own for it.
 //!
 //! Whether a program is here is a few `stat` calls. What it says of itself (`--version`, and where it has a way to say it,
 //! whether it is signed in) is asked in the background, with a time limit, once for every agent in a session: a program that
@@ -31,29 +32,6 @@ pub enum Probe {
     Silent,
 }
 
-/// How an agent stands, in one word.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Phase {
-    NotFound,
-    /// Its program is here; whether it is signed in is not known.
-    Found,
-    NeedsSignIn,
-    Ready,
-}
-
-/// How an agent stands from whether its program is here and what it said of itself.
-pub fn phase_of(here: bool, probe: &Probe) -> Phase {
-    if !here {
-        return Phase::NotFound;
-    }
-    match probe {
-        Probe::Answered { signed_in: Some(true), .. } => Phase::Ready,
-        Probe::Answered { signed_in: Some(false), .. } => Phase::NeedsSignIn,
-        // Not asked yet, not answered, or no way to say: found is all that is known.
-        _ => Phase::Found,
-    }
-}
-
 /// One agent, as the first run shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -67,12 +45,6 @@ pub struct Row {
     pub hooks: Standing,
     /// The file the hooks change, as it is shown.
     pub place: String,
-}
-
-impl Row {
-    pub fn phase(&self) -> Phase {
-        phase_of(self.here, &self.probe)
-    }
 }
 
 /// The rows now: where each program is (quick: a few `stat` calls) and how each one's hooks stand (a file read each). What the
@@ -386,26 +358,6 @@ mod tests {
     #[cfg(unix)]
     fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
         crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
-    }
-
-    fn answered(signed_in: Option<bool>) -> Probe {
-        Probe::Answered { version: Some("1.0".into()), signed_in }
-    }
-
-    #[test]
-    fn an_agent_stands_in_one_of_four_words_from_whether_it_is_here_and_what_it_said() {
-        let table = [
-            (false, Probe::Pending, Phase::NotFound),
-            (false, answered(Some(true)), Phase::NotFound),
-            (true, Probe::Pending, Phase::Found),
-            (true, Probe::Silent, Phase::Found),
-            (true, answered(None), Phase::Found),
-            (true, answered(Some(false)), Phase::NeedsSignIn),
-            (true, answered(Some(true)), Phase::Ready),
-        ];
-        for (here, probe, phase) in table {
-            assert_eq!(phase_of(here, &probe), phase, "here {here}, {probe:?}");
-        }
     }
 
     #[test]

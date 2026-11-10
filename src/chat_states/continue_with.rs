@@ -84,9 +84,10 @@ pub type NextSource = Rc<dyn Fn(&gpui_kit::App) -> Option<Next>>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::firstrun::Phase;
+    use crate::firstrun::{Probe, Row};
     use crate::limits::{Limits, Window};
     use crate::welcome::plan::Dot;
+    use crate::welcome::{Agent, Standing};
 
     const THREE: [VendorId; 3] = [VendorId::Claude, VendorId::Codex, VendorId::Gemini];
     const NOW: i64 = 1_790_000_000;
@@ -185,10 +186,13 @@ mod tests {
 
     #[test]
     fn a_state_of_the_catalogue_is_ready_exactly_where_the_first_screen_says_the_agent_is_ready() {
-        // `welcome::plan::Dot::of` is the first screen's own rule. The four states that the first run has a phase for must agree with it.
-        for (state, phase) in [(State::NotFound, Phase::NotFound), (State::Found, Phase::Found), (State::NeedsSignIn, Phase::NeedsSignIn), (State::Ready, Phase::Ready)] {
+        // MENDED to the new fact (build231, item 3): the first screen's dot is read from the model of how each agent is (`welcome::plan::Dot::of_row`) and the
+        // first run has no `Phase` of its own any more, so the four states are the four rows that the first run can find an agent as. The rule they must agree with is the same.
+        let answered = |signed_in| Probe::Answered { version: Some("1.0".into()), signed_in: Some(signed_in) };
+        for (state, here, probe) in [(State::NotFound, false, Probe::Pending), (State::Found, true, Probe::Pending), (State::NeedsSignIn, true, answered(false)), (State::Ready, true, answered(true))] {
+            let row = Row { agent: Agent::Claude, here, program: None, probe, hooks: Standing::Done, place: String::new() };
             let (installed, signed_in) = standing_of(&state);
-            assert_eq!(installed && signed_in, Dot::of(phase) == Dot::Ready, "{state:?}");
+            assert_eq!(installed && signed_in, Dot::of_row(&row) == Dot::Ready, "{state:?}");
             assert_eq!(installed, state.can_start(), "{state:?}: installed is what a chat can start from");
         }
         // A check that failed is here and is not an agent to hand a Thread to.

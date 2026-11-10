@@ -963,7 +963,7 @@ fn signed_out_beside_one_that_is_ready(count: usize) -> Vec<Row> {
 
 /// The names of the controls of the Sign in lines of these rows.
 fn sign_in_names(rows: &[Row]) -> Vec<String> {
-    let needing = rows.iter().filter(|row| Dot::of(row.phase()) == Dot::NeedsSignIn);
+    let needing = rows.iter().filter(|row| Dot::of_row(row) == Dot::NeedsSignIn);
     needing.map(|row| format!("sign-in-{}", probe::slug(row.agent.title(), String::new))).collect()
 }
 
