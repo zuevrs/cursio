@@ -162,10 +162,12 @@ fn a_thread_that_stopped_for_a_limit_is_told_of_once_at_the_reset_and_not_before
 fn a_stop_that_nothing_says_the_end_of_is_left_out_and_never_guessed(cx: &mut TestAppContext) {
     let opened = window_with_thread(cx, 92, ends_well());
     settle(cx, &opened);
-    // The words of a limit and no time, a clock time with no zone, an estimate, and a failure that is no limit: none is waited for.
+    // The words of a limit and no time, a clock time with no zone or in a zone that is none (one with its zone is read now, so it is waited for:
+    // `limit_resume::tests`), an estimate, and a failure that is no limit: none is waited for.
     for (at, why) in [
         ("it failed: usage limit reached", "no time said"),
-        ("it failed: 5-hour limit reached \u{b7} resets 3pm (Europe/Moscow)", "a clock time says no day and no zone"),
+        ("it failed: 5-hour limit reached \u{b7} resets 3pm", "a clock time with no zone says no place"),
+        ("it failed: 5-hour limit reached \u{b7} resets 3pm (Nowhere/Land)", "a zone that is none says no place"),
         ("it failed: usage limit reached. Try again in about 2 hours", "an estimate"),
         ("it failed: ECONNRESET. Try again in 2 hours", "no limit"),
     ] {
@@ -182,6 +184,18 @@ fn a_stop_that_nothing_says_the_end_of_is_left_out_and_never_guessed(cx: &mut Te
     // And one that is certain is waited for, after all of those.
     runs_into(cx, &opened, 92, LIMIT, STOPPED);
     assert_eq!(waiting(cx, &opened).len(), 1);
+    crate::notify::pretend_active(None);
+}
+
+#[gpui_kit::test]
+fn a_stop_that_says_a_clock_and_its_zone_is_waited_for_until_that_clock(cx: &mut TestAppContext) {
+    let opened = window_with_thread(cx, 102, ends_well());
+    settle(cx, &opened);
+    // STOPPED is 2026-09-21 14:13:30 UTC: the first 11pm in UTC after it is the same day's.
+    runs_into(cx, &opened, 102, "it failed: 5-hour limit reached \u{b7} resets 11pm (UTC)", STOPPED);
+    let kept = waiting(cx, &opened);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].resets_at, crate::zone::days_from_civil(2026, 9, 21) * crate::zone::DAY + 23 * 3600);
     crate::notify::pretend_active(None);
 }
 

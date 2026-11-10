@@ -282,9 +282,12 @@ fn a_stop_that_nothing_says_the_end_of_is_never_gone_on_either(cx: &mut TestAppC
     let _link = crate::terminal::pretend_link_up();
     let opened = window_with_thread(cx, 304, Some(CLAUDE), ends_well());
     settle(cx, &opened);
+    // A clock time says no day and no place unless it names its zone: with its zone it is read (`limit_resume::tests`) and the Thread is waited
+    // for, so what stays here is a clock with no zone and one with a zone that is none.
     for words in [
         "it failed: usage limit reached",
-        "it failed: 5-hour limit reached \u{b7} resets 3pm (Europe/Moscow)",
+        "it failed: 5-hour limit reached \u{b7} resets 3pm",
+        "it failed: 5-hour limit reached \u{b7} resets 3pm (Nowhere/Land)",
         "it failed: usage limit reached. Try again in about 2 hours",
         "it failed: ECONNRESET. Try again in 2 hours",
     ] {

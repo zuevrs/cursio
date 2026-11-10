@@ -73,6 +73,23 @@ mod tests {
     }
 
     #[test]
+    fn a_clock_that_names_its_zone_says_how_long_it_is_away_and_one_that_does_not_stays_the_bare_word() {
+        // NOW is 2027-01-15 08:00 UTC. `UTC` and `UTC+3` are zones that need no file on the disk.
+        assert_eq!(words("5-hour limit reached \u{b7} resets 10am (UTC)", NOW).as_deref(), Some("Limit \u{b7} back in 2h"));
+        assert_eq!(words("5-hour limit reached \u{b7} resets 6:20pm (UTC)", NOW).as_deref(), Some("Limit \u{b7} back in 10h 20m"));
+        assert_eq!(words("You've hit your limit \u{b7} resets tomorrow 9am (UTC+3)", NOW).as_deref(), Some("Limit \u{b7} back in 22h"));
+        assert_eq!(words("You've hit your Opus limit \u{b7} resets Jan 17, 8am (UTC)", NOW).as_deref(), Some("Limit \u{b7} back in 2d"));
+        // The same words with no zone, with a zone that is not one, or with no am or pm say that a limit was met and no more.
+        for said in [
+            "5-hour limit reached \u{b7} resets 10am",
+            "5-hour limit reached \u{b7} resets 10am (Nowhere/Land)",
+            "5-hour limit reached \u{b7} resets 10:00 (UTC)",
+        ] {
+            assert_eq!(words(said, NOW).as_deref(), Some("Limit"), "{said:?}");
+        }
+    }
+
+    #[test]
     fn what_is_not_worded_as_a_limit_has_no_words_of_one() {
         for said in ["Connection refused", "The service is busy", "Failed: cargo test: 2 failed", "", "It refused"] {
             assert_eq!(words(said, NOW), None, "{said:?}");
