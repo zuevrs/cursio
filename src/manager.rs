@@ -346,6 +346,7 @@ pub fn steady(lines: Vec<Line>) -> Vec<Line> {
 /// `“Wrote the schema…”`. Left in lines, the row of the Thread showed the first of them and the mark that closes the quotation stood at the end
 /// of the last, behind `Details`.
 pub fn wake_note(who: &str, state: AgentState, said: Option<&str>) -> Option<String> {
+    let who = crate::graphemes::head(who, WAKE_WHO_MOST);
     Some(format!("{who}{}", wake_after_name(state, said)?))
 }
 
@@ -353,7 +354,6 @@ pub fn wake_note(who: &str, state: AgentState, said: Option<&str>) -> Option<Str
 /// schema”`, ` failed: exit 1`. It is what `wake_note` puts after the name, and what the row of a report (`chat::Item::Report`) draws after the name,
 /// which is a button of its own: the two read the same words. None for an agent at work.
 pub fn wake_after_name(state: AgentState, said: Option<&str>) -> Option<String> {
-    let who = crate::graphemes::head(who, WAKE_WHO_MOST);
     let said = said.map(|said| in_one_line(said, WAKE_SAID_MOST)).filter(|said| !said.is_empty());
     Some(match (state, said) {
         (AgentState::Waiting, Some(ask)) => format!(" needs you: {ask}"),
