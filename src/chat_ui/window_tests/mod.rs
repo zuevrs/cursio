@@ -157,6 +157,7 @@ mod ask_hide;
 mod history_rail;
 mod prompt_cache;
 mod prompt_card;
+mod prompt_end;
 mod prompt_walk;
 mod strip_reach;
 mod picture_alone;
