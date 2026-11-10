@@ -2397,8 +2397,9 @@ impl Render for Workspace {
                     this.let_go_of_float(cx);
                 }),
             )
-            // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none.
-            .when(self.theme.glass && !one_row, |root| {
+            // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none, and nor has a row that is the top of the cards
+            // under their heads (`head_row.rs`: each card has its own, as wide as itself, in the layer below).
+            .when(self.theme.glass && !one_row && !self.row_joins_card(), |root| {
                 root.child(div().absolute().top_0().left(px(left)).right(px(edges.right)).h(px(bar_h)).bg(self.theme.bar))
             })
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
@@ -2407,7 +2408,11 @@ impl Render for Workspace {
             .children(self.hide_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(edges.list(), cx);
-        let mut layer: Vec<gpui_kit::AnyElement> = if one_row { Vec::new() } else { vec![self.render_bar(edges, window, cx).into_any_element()] };
+        // The row above each card whose head stands in the bar's row is laid first, under the bar: the bar's buttons stand on it.
+        let mut layer: Vec<gpui_kit::AnyElement> = self.render_row_fills(focused, cx);
+        if !one_row {
+            layer.push(self.render_bar(edges, window, cx).into_any_element());
+        }
         if let Some(rect) = cards.sessions {
             layer.push(self.render_sessions(rect, window, cx).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Left, rect, cx).into_any_element());

@@ -1226,7 +1226,6 @@ impl Workspace {
         let door_words = if self.is_switchable_thread(id, cx) { "Switch agent\u{2026}" } else { "Hand off to\u{2026}" };
         // While a menu of this pane is open (its hand-off door or its head's menu) its tips would stand over the menu.
         let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
-        let multiple = self.layout.panes.len() > 1;
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
         let zoom = self.zoom_state(id);
         // Picture in picture: the button stands where zoom's does (a pane with company), and is greyed with its reason where the pane cannot pop out.
@@ -1841,7 +1840,7 @@ impl Workspace {
         // What a program that paints the whole edge of its screen in one colour makes of the pane's card (`match_program_background`, `ground`):
         // the padding and the head take that colour, unless the words of the head could not be read on it, and then the head keeps the
         // pane's own (a white editor in a dark window has a dark head).
-        let ground = pane.view.read(cx).ground.worn(&theme.term).filter(|_| !shows_chat);
+        let ground = self.card_ground(id, cx);
         let head_keeps_card = ground.is_some_and(|colour| !crate::ground::head_reads_on(&theme, colour));
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
         let header = probe::named(
@@ -1862,21 +1861,19 @@ impl Workspace {
 
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
+        // The row above a card whose head stands in it is the card's top (`render_row_fills`, laid under the bar): the card meets the row square, with no line across it, so row and card
+        // are one surface. The point that the line took stays as padding, so that what the card holds stands where it stood.
+        let joined = in_row.is_some() && self.row_joins_card();
         let card = div()
             .flex()
             .flex_col()
-            .rounded(px(CARD_RADIUS))
+            .when(joined, |card| card.rounded_b(px(CARD_RADIUS)).pt(px(super::one_row::PANE_EDGE)))
+            .when(!joined, |card| card.rounded(px(CARD_RADIUS)))
             .bg(ground.unwrap_or(theme.card).opacity(clear))
             .border_1()
+            .when(joined, |card| card.border_t_0())
             // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
-            .border_color(
-                (if focused && multiple && focus_border::Look::of(&self.config).is_today() {
-                    theme.pane_focus
-                } else {
-                    theme.card_border
-                })
-                .opacity(clear),
-            )
+            .border_color(self.card_edge(focused).opacity(clear))
             .shadow(pane_fade::lift(&theme, fade.surface))
             .when_some(pane.flash, |this, flash| {
                 let glow = div()
