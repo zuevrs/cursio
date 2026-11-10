@@ -861,6 +861,25 @@ impl ChatView {
         true
     }
 
+    /// Control and C where it is also the copy, which is Windows: with nothing to copy it is the stop of the agent, as it is on the screen of a program in a pane and as
+    /// it is on a Mac, where the copy is Command and C and Control and C is only the stop. Nothing to copy is no bar, no words of his selected, nothing selected in the
+    /// conversation, and, when a field has the keyboard, nothing selected in it (the two fields that write in the Thread; any other keeps Copy whole, as `copy_by_key` has
+    /// it). The field takes Copy before the key reaches the stop of `render`, so without this the key would stop nothing. Whether it stopped.
+    #[cfg(windows)]
+    pub(super) fn stop_by_copy_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let at_work = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
+        if !at_work || self.bar_is_up() || self.his_selects() || gpui_kit::base::TextSelection::has_selection(window, cx) {
+            return false;
+        }
+        let in_a_field = window.context_stack().iter().any(|context| context.contains("Input"));
+        let nothing_selected = |field: &Entity<TextareaState>| gpui_kit::Focusable::focus_handle(field, cx).is_focused(window) && !field.read(cx).is_copyable();
+        if in_a_field && !(nothing_selected(&self.composer) || self.editing.as_ref().is_some_and(|edit| nothing_selected(&edit.field))) {
+            return false;
+        }
+        self.stop(cx);
+        true
+    }
+
     /// The bar that floats over the end of a selection of the conversation, with what it can do with it: quote it in the reply, copy it. It is
     /// one list of step 1 (`bar_frame`: `R_CONTROL` corners, the tight shadow and the one ring of what floats), each
     /// action its word and its key as small key caps, a hairline between them. It stays inside the pane that the words are in: the caps are

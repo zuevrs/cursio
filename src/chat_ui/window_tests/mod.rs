@@ -203,6 +203,8 @@ mod paste_chip;
 mod paste_screenshot_folder;
 mod retry_line;
 mod selection_bar_keys;
+#[cfg(windows)]
+mod ctrl_c_stops_on_windows;
 mod selection_bar_esc_field;
 mod selection_bar_look;
 mod form_calm_rest;
