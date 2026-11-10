@@ -133,6 +133,9 @@ pub(super) struct Talk {
     pub(super) wakes: Vec<String>,
     /// The programs that the agent left running that it asked to have signalled (`Out::Stop`): the test says if it could (`Ev::StopFailed`).
     pub(super) stops: Vec<crate::running::Do>,
+    /// What the engine asked of the program about what runs under the agent, in the order it asked (`Out::TurnBegins` is `look`, `Out::EndCommands` is
+    /// `end`): the test does neither.
+    pub(super) tree_acts: Vec<&'static str>,
     /// Whether the snapshot of the project that the engine waits for is waited for after each event, and its wake heard (`Ev::Kept`), as the
     /// loop of the program does: a test of a snapshot that is slow turns it off, and lets the snapshot go and hears it itself (`settle`).
     pub(super) settles: bool,
@@ -153,6 +156,7 @@ impl Talk {
             sleeps: 0,
             wakes: Vec::new(),
             stops: Vec::new(),
+            tree_acts: Vec::new(),
             settles: true,
         }
     }
@@ -177,6 +181,8 @@ impl Talk {
                 Out::Sleep => self.sleeps += 1,
                 Out::Wake { session } => self.wakes.push(session),
                 Out::Stop(stop) => self.stops.push(stop),
+                Out::TurnBegins => self.tree_acts.push("look"),
+                Out::EndCommands => self.tree_acts.push("end"),
             }
         }
     }
@@ -794,6 +800,7 @@ mod busy_turns;
 mod failed_turn_queue;
 mod gentle_end;
 mod tree_snapshot;
+mod stop_ends_commands;
 mod start_again;
 mod first_task_sender;
 mod proxy_env;

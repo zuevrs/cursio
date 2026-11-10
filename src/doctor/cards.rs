@@ -29,9 +29,9 @@ pub const SCHEMA: u32 = 1;
 const QUIRKS: [(VendorId, &[&str]); 9] = [
     (
         VendorId::Claude,
-        &["steer_into_turn_request", "one_off_session_meta", "stop_leaves_commands_note", "native_program", "says_subagents", "allowance_of", "failure_cause", "wants_plan_document", "idle_compaction_is_work"],
+        &["steer_into_turn_request", "one_off_session_meta", "stop_leaves_commands_note", "stop_ends_commands", "native_program", "says_subagents", "allowance_of", "failure_cause", "wants_plan_document", "idle_compaction_is_work"],
     ),
-    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "failure_in_answer"]),
+    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer"]),
     (
         VendorId::Omp,
         &[

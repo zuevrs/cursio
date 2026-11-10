@@ -542,7 +542,7 @@ impl Live {
                     Out::Chat(event) => self.chat.push(event),
                     Out::Exit(code) => self.exit = Some(code),
                     Out::Restart => restart = true,
-                    Out::Screen(_) | Out::Told(_) | Out::Login { .. } | Out::Sleep | Out::Wake { .. } | Out::Stop(_) => {}
+                    Out::Screen(_) | Out::Told(_) | Out::Login { .. } | Out::Sleep | Out::Wake { .. } | Out::Stop(_) | Out::TurnBegins | Out::EndCommands => {}
                 }
             }
             if !restart {
