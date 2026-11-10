@@ -26,6 +26,9 @@ mod workflows;
 mod readme;
 mod clean_pc;
 mod stub;
+// The reader of a program's resources is for the tests of Windows alone (the test program of another system is no PE file), so no other system builds it:
+// there it would be code that nothing calls, which `dead_rules` does not let an `allow(dead_code)` hide.
+#[cfg(windows)]
 mod pe;
 mod resources;
 // The script of resources that `build.rs` writes for each program of Windows is a file of release/windows that the build script includes: the tests include it

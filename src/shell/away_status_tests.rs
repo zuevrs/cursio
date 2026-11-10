@@ -175,7 +175,7 @@ fn the_same_turn_in_a_window_that_is_in_front_is_not_told_to_the_system(cx: &mut
 //
 // What the Dock icon does on a Mac, the taskbar button does on Windows: an ask, or a failure, while the window is away flashes it, once for each
 // bounce that the Dock would have had. The window calls GPUI (`Window::request_attention`) through the one field `Shell::flash`; these put a counter
-// there, so that no button of the laptop is touched. The notifier's own half, with the cooldown, is in `notify/flash_tests.rs`.
+// there, so that no button of the computer that runs the test is touched. The notifier's own half, with the cooldown, is in `notify/flash_tests.rs`.
 
 #[cfg(windows)]
 thread_local! {

@@ -1,9 +1,8 @@
 //! A reader of the resources of a program of Windows, from the bytes of its file (no call of Windows: the headers and the tree of resources, read by
 //! hand), for the tests that look at what `build.rs` put into the program they run in: its icon, its version block and its manifest, and the subsystem
-//! that it says it is of. The program is the test build of this package, which is linked as `cursio.exe` is. It reads bytes and calls nothing of Windows, so it is built on every system;
-//! what a Mac cannot use of it (a program that is a PE file) is used by tests of Windows only.
-
-#![allow(dead_code)]
+//! that it says it is of. The program is the test build of this package, which is linked as `cursio.exe` is. It reads bytes and calls nothing of Windows, but only
+//! the tests of Windows use it (the test program of another system is no PE file), so `win_image_tests.rs` declares it for Windows alone: anywhere else it would
+//! stand as code that nothing calls, and `dead_rules` lets no new `allow(dead_code)` in to hide that.
 
 use std::path::Path;
 
@@ -22,9 +21,8 @@ struct Entry {
     target: usize,
 }
 
-/// The subsystems that a program can say it is of (`IMAGE_SUBSYSTEM_*` in `winnt.h`): a program of the window subsystem gets no console from Windows, and one of the
-/// console subsystem gets one when it is started apart from a terminal.
-pub const WINDOWS_GUI: u16 = 2;
+/// The console subsystem (`IMAGE_SUBSYSTEM_WINDOWS_CUI` in `winnt.h`): Windows gives a program of it a console when it is started apart from a terminal, which a program
+/// of the window subsystem (2) never gets.
 pub const WINDOWS_CUI: u16 = 3;
 
 /// A program of Windows, as the file holds it.
@@ -68,7 +66,7 @@ impl Pe {
         pe
     }
 
-    /// The subsystem that the program says it is of: `WINDOWS_GUI` or `WINDOWS_CUI`.
+    /// The subsystem that the program says it is of: `WINDOWS_CUI` for the console, 2 for the window.
     pub fn subsystem(&self) -> u16 {
         self.subsystem
     }
@@ -146,21 +144,6 @@ pub fn pictures_of(group: &[u8]) -> Vec<Picture> {
             let side = if group[at] == 0 { 256 } else { u32::from(group[at]) };
             assert_eq!(group[at], group[at + 1], "a picture of an icon is square");
             Picture { side, bits: u16::from_le_bytes([group[at + 6], group[at + 7]]), number: u32::from(u16::from_le_bytes([group[at + 12], group[at + 13]])) }
-        })
-        .collect()
-}
-
-/// The pictures of an .ico file by their side: the bytes of each, as the file keeps them (a header of six bytes, then 16 for each, with where it is).
-pub fn pictures_in_ico(file: &[u8]) -> Vec<(u32, Vec<u8>)> {
-    assert_eq!(&file[..4], &[0, 0, 1, 0], "an .ico file begins with nought and one");
-    let count = u16::from_le_bytes([file[4], file[5]]) as usize;
-    (0..count)
-        .map(|ix| {
-            let at = 6 + 16 * ix;
-            let side = if file[at] == 0 { 256 } else { u32::from(file[at]) };
-            let length = u32::from_le_bytes([file[at + 8], file[at + 9], file[at + 10], file[at + 11]]) as usize;
-            let start = u32::from_le_bytes([file[at + 12], file[at + 13], file[at + 14], file[at + 15]]) as usize;
-            (side, file[start..start + length].to_vec())
         })
         .collect()
 }
