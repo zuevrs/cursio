@@ -12,8 +12,14 @@
 //! The Dock icon's bounce is not in the list: it has no setting. `notify` does it by itself, by the Mac's own call; on Windows the taskbar button flashes
 //! for the same asks (`Shell::flash_if_asked`), and that has no setting either.
 //!
-//! This file takes nothing from the window, so that what it says is tested wherever the program is built.
+//! Two of the nine do not show the line any more (`build208_win_words_and_dead_rows`, w1): the menu bar icon and the click on it. Both rows are hidden on
+//! Windows (`ABSENT`): the icon is not there, so a row for it, or for what a click on it does, would stand for nothing, and be found by a search for `menu bar`.
+//!
+//! This file takes nothing from the window but the names of the pages and the items of one, so that what it says is tested wherever the program is
+//! built. The rows that Windows does not have at all (`ABSENT`) are in it too: a row whose whole point is a Mac's own thing, which a Windows page does
+//! not draw and its search is not given.
 
+use super::{Item, Page};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The one line that stands where the control of such a setting would, the same for each of them.
@@ -26,7 +32,7 @@ pub(super) enum MacOnly {
     QuickEntryKey,
     /// `Show Cursio`: the key that brings the window to the front from any app (`hotkey.rs` registers it with the Mac's own call, and only there).
     SummonKey,
-    /// `Click on the menu bar icon`: the icon is the Mac's menu bar, and Windows has none.
+    /// `Click on the menu bar icon`: the icon is the Mac's menu bar, and Windows has none. Its row is not drawn on Windows at all (`ABSENT`).
     MenuBarClick,
     /// `Answer agents`: the key that opens the agent that waits most, from any app.
     AgentsKey,
@@ -36,7 +42,7 @@ pub(super) enum MacOnly {
     NextWaitingKey,
     /// The page `Dictation`: the words are heard by the Mac's own recogniser (`speech.rs`), and no other system has one here.
     Dictation,
-    /// `Menu bar icon`: the icon that the app puts in the Mac's menu bar, which Windows does not have.
+    /// `Menu bar icon`: the icon that the app puts in the Mac's menu bar, which Windows does not have. Its row is not drawn on Windows at all (`ABSENT`).
     MenuBarIcon,
 }
 
@@ -87,6 +93,42 @@ impl MacOnly {
     pub(super) const fn line(self, windows: bool) -> Option<&'static str> {
         if windows { Some(NOT_ON_WINDOWS) } else { None }
     }
+}
+
+/// The rows that a window of Windows does not draw at all, and that its search is not given (`build208_win_words_and_dead_rows`, w1): switches whose whole
+/// point is a Mac's own thing: the lock that the Mac's keyboard layer keeps on what is typed (two rows of the Terminal page), the icon of the Mac's menu bar
+/// and what a click on it does. A control for one of them changes nothing on Windows. The rows above keep their title and show the one line, which says
+/// what the setting is to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar`, `secure input`) is not found
+/// in a row that is not there. Each is `(the page, the title of the row)`, the title as the page says it.
+const ABSENT: [(Page, &str); 4] = [
+    (Page::Terminal, "Secure Keyboard Entry"),
+    (Page::Terminal, "Protect password prompts"),
+    (Page::Appearance, MacOnly::MenuBarIcon.title()),
+    (Page::Shortcuts, MacOnly::MenuBarClick.title()),
+];
+
+/// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through.
+pub(super) fn absent_on(windows: bool, page: Page, title: &str) -> bool {
+    windows && ABSENT.iter().any(|(there, named)| *there == page && *named == title)
+}
+
+/// The items of a page as a window has them: all of them anywhere but on Windows, and there without the rows of `ABSENT` (in a group of advanced settings
+/// too). The system is a parameter so that one test says both.
+pub(super) fn left_out(windows: bool, page: Page, items: Vec<Item>) -> Vec<Item> {
+    if !windows {
+        return items;
+    }
+    items
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Row(ref row) | Item::Pointer(ref row) if absent_on(true, page, row.title) => None,
+            Item::Advanced(mut group) => {
+                group.items = left_out(true, page, std::mem::take(&mut group.items));
+                Some(Item::Advanced(group))
+            }
+            other => Some(other),
+        })
+        .collect()
 }
 
 /// The switches of the Terminal and Notifications pages that only a Mac has and that the palette would make a command of (`switches::facts`): the
@@ -150,6 +192,26 @@ mod tests {
         for setting in MacOnly::ALL {
             assert_eq!(setting.line(true), Some("Not available on Windows"), "{setting:?} on Windows shows the line, not a control that does nothing");
             assert_eq!(setting.line(false), None, "{setting:?} on a Mac, and on Linux, shows its control as it was");
+        }
+    }
+
+    #[test]
+    fn the_rows_that_windows_has_not_are_these_and_each_is_hidden_by_its_page_and_title_alone() {
+        assert_eq!(
+            ABSENT.map(|(page, title)| (page.title(), title)),
+            [
+                ("Terminal", "Secure Keyboard Entry"),
+                ("Terminal", "Protect password prompts"),
+                ("Appearance", "Menu bar icon"),
+                ("Keyboard", "Click on the menu bar icon"),
+            ]
+        );
+        assert_eq!(ABSENT[2].1, MacOnly::MenuBarIcon.title(), "the menu bar icon is one of the nine too, and is named as they are");
+        assert_eq!(ABSENT[3].1, MacOnly::MenuBarClick.title(), "the click on the menu bar icon is one of the nine, and is named as they are");
+        for (page, title) in ABSENT {
+            assert!(absent_on(true, page, title), "{title} is hidden on Windows");
+            assert!(!absent_on(false, page, title), "{title} is drawn on a Mac and on Linux");
+            assert!(!absent_on(true, page, "Visual bell"), "a row that is not in the list is drawn");
         }
     }
 

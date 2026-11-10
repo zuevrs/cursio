@@ -1,0 +1,104 @@
+//! The rows that Windows does not have at all (`build208_win_words_and_dead_rows`, w1): Secure Keyboard Entry and Protect password prompts of the Terminal
+//! page, the Menu bar icon of the Appearance page and the click on it, of the Shortcuts page. They are a Mac's: a lock that the Mac's own keyboard layer
+//! keeps, the icon of its menu bar. Where the pages are drawn as Windows draws them they are not drawn and the search is not given them, so that no control
+//! stands there that does nothing and no search finds a row that is not there; where they are drawn as a Mac draws them, every one is there.
+
+use super::mac_only_rows::PretendWindows;
+use super::*;
+use crate::palette::Command;
+use crate::settings_search::{Entry, rank};
+use crate::settings_ui::mac_only;
+
+/// Each of them: the page that has it on a Mac, and its title.
+const THEM: [(Page, &str); 4] = [
+    (Page::Terminal, "Secure Keyboard Entry"),
+    (Page::Terminal, "Protect password prompts"),
+    (Page::Appearance, "Menu bar icon"),
+    (Page::Shortcuts, "Click on the menu bar icon"),
+];
+
+/// The titles of a page as it is drawn (`items`, flattened as the search reads a page) and as the search is given them (`searchable_of`).
+fn titles_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, page: Page) -> (Vec<&'static str>, Vec<&'static str>) {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let mut drawn = Vec::new();
+            searchable(&view.items(page, window, cx), None, &mut drawn);
+            let planned = view.searchable_of(page);
+            (drawn.into_iter().map(|row| row.0).collect(), planned.into_iter().map(|row| row.0).collect())
+        })
+    })
+    .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn on_windows_the_pages_have_no_row_for_what_only_a_mac_does_and_a_mac_has_every_one(cx: &mut TestAppContext) {
+    for (page, title) in THEM {
+        let (_guard, handle, view) = settings_window(cx, page, &Config::default());
+        let (drawn, planned) = titles_of(cx, handle, &view, page);
+        assert!(drawn.contains(&title), "{title}: a Mac's page draws the row: {drawn:?}");
+        assert!(planned.contains(&title), "{title}: and the search is given it: {planned:?}");
+        let _windows = PretendWindows::on();
+        let (drawn, planned) = titles_of(cx, handle, &view, page);
+        assert!(!drawn.contains(&title), "{title}: a Windows page draws no row for it: {drawn:?}");
+        assert!(!planned.contains(&title), "{title}: and the search is not given it: {planned:?}");
+    }
+}
+
+/// What the search is given of every page, as the system of the window has it: the page, then the title, what the row says, the words it is found by
+/// and the group of advanced settings that holds it.
+type Plan = Vec<(Page, (&'static str, String, &'static str, Option<&'static str>))>;
+
+fn plan_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Plan {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, _| Page::ALL.into_iter().flat_map(|page| view.searchable_of(page).into_iter().map(move |row| (page, row))).collect())
+    })
+    .expect("the window is open")
+}
+
+/// The rows that a search for `query` goes with, as `page: title` lines, in the order the search ranks them.
+fn found_by(plan: &Plan, query: &str) -> Vec<String> {
+    let entries: Vec<Entry> = plan.iter().map(|(page, row)| Entry { page: page.title(), label: row.0, detail: &row.1, keywords: row.2 }).collect();
+    rank(query, &entries).into_iter().map(|hit| format!("{}: {}", plan[hit.index].0.title(), plan[hit.index].1.0)).collect()
+}
+
+#[gpui_kit::test]
+fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_mac_and_nothing_on_windows(cx: &mut TestAppContext) {
+    // The window is held from the first line to the last: the flag that makes the pages Windows' is the one of every window test of the run.
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let plan = plan_of(cx, handle, &view);
+    let mac = found_by(&plan, "menu bar");
+    assert!(mac.contains(&"Appearance: Menu bar icon".to_string()), "a Mac finds the row by its name: {mac:?}");
+    assert!(mac.contains(&"Keyboard: Click on the menu bar icon".to_string()), "and the row of its click, on the page that is called Keyboard: {mac:?}");
+    assert!(found_by(&plan, "secure keyboard").contains(&"Terminal: Secure Keyboard Entry".to_string()));
+    assert!(found_by(&plan, "password prompts").contains(&"Terminal: Protect password prompts".to_string()));
+    let _windows = PretendWindows::on();
+    let plan = plan_of(cx, handle, &view);
+    assert_eq!(found_by(&plan, "menu bar"), Vec::<String>::new(), "a search for `menu bar` finds nothing on Windows");
+    for query in ["menu bar icon", "tray", "secure keyboard", "password prompts"] {
+        let found = found_by(&plan, query);
+        for (_, title) in THEM {
+            assert!(!found.iter().any(|line| line.ends_with(&format!(": {title}"))), "`{query}` finds `{title}` on Windows: {found:?}");
+        }
+    }
+}
+
+#[test]
+fn the_page_and_the_palette_say_one_thing_about_the_lock_of_the_keyboard() {
+    // The command table is where the flag is (`Command::only_on_a_mac`); the rows of the page that are hidden on Windows are held to it.
+    assert_eq!(
+        mac_only::absent_on(true, Page::Terminal, "Secure Keyboard Entry"),
+        Command::ToggleSecureKeyboardEntry.only_on_a_mac(),
+        "the row of the page and the command of the palette are both a Mac's, or neither"
+    );
+    assert_eq!(
+        mac_only::absent_on(true, Page::Terminal, "Protect password prompts"),
+        mac_only::switch_is_a_macs("auto-secure-input"),
+        "the row and the switch that the palette would make a command of are both a Mac's, or neither"
+    );
+    for (page, title) in THEM {
+        assert!(mac_only::absent_on(true, page, title), "{title} is hidden on Windows");
+        assert!(!mac_only::absent_on(false, page, title), "{title}: a Mac and Linux draw every row");
+    }
+    assert!(!mac_only::absent_on(true, Page::Terminal, "Visual bell"), "a row that is not in the list is drawn everywhere");
+    assert!(!mac_only::absent_on(true, Page::Appearance, "Click on the menu bar icon"), "the title is held to the page that has it");
+}
