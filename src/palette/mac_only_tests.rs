@@ -52,14 +52,19 @@ fn the_switch_rows_of_windows_leave_out_those_that_only_a_mac_has_and_a_mac_has_
     let windows = switches::facts_as(true, &config);
     assert_eq!(mac, switches::facts(&config), "the window of a test says a Mac's words");
     let left_out: Vec<&str> = mac.iter().filter(|fact| !windows.iter().any(|kept| kept.id == fact.id)).map(|fact| fact.id.as_str()).collect();
-    assert_eq!(left_out, ["auto-secure-input", "dock-badge"], "the Dock badge and the protection of password prompts are a Mac's alone");
-    assert_eq!(windows.len(), mac.len() - 2);
-    for fact in &windows {
+    // Mended to the NEW fact (build209, n5 and n6): the protection of password prompts is a Mac's alone, and the Dock badge is not. On Windows the number is laid over
+    // the button on the taskbar, so its switch is a command there too (it was the second of two that Windows left out).
+    assert_eq!(left_out, ["auto-secure-input"], "the protection of password prompts is a Mac's alone");
+    assert_eq!(windows.len(), mac.len() - 1);
+    for fact in windows.iter().filter(|fact| fact.id != "dock-badge") {
         for line in [fact.title.as_str(), fact.words.as_str()] {
             assert_eq!(names_a_mac(line), None, "{}: `{line}` names a Mac on Windows", fact.id);
         }
     }
+    // The one switch that does name a Dock there is the Dock badge's, under the name of its row on the Notifications page, which Windows keeps (the lint of the palette,
+    // `win_rules::mac_words_tests`, holds it to that with a reason).
     for fact in mac.iter().filter(|fact| fact.id == "dock-badge") {
         assert_eq!(names_a_mac(&fact.title), Some("dock"), "a Mac's row says what it is");
+        assert!(windows.contains(fact), "Windows has the same switch of the Dock badge, in the same words");
     }
 }

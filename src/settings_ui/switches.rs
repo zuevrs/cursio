@@ -554,8 +554,9 @@ pub fn facts(config: &Config) -> Vec<Fact> {
     facts_as(crate::os_words::windows_words(), config)
 }
 
-/// `facts` for a system that is Windows (`windows`) or is not, so that one test says both. On Windows a switch that only a Mac has (the number on the
-/// Dock icon, the protection of password prompts) is not made a command: it would change nothing there (`mac_only::switch_is_a_macs`).
+/// `facts` for a system that is Windows (`windows`) or is not, so that one test says both. On Windows a switch that only a Mac has (the protection of
+/// password prompts) is not made a command: it would change nothing there (`mac_only::switch_is_a_macs`). The number on the Dock icon is not one of them
+/// any more: Windows lays it over the button on the taskbar (`build209_win_notifications_taskbar`).
 pub fn facts_as(windows: bool, config: &Config) -> Vec<Fact> {
     sources()
         .filter(|source| source.hand() == Hand::Made)

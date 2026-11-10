@@ -49,24 +49,24 @@ const HELP_STAYS: &[(&str, &str)] = &[];
 
 /// Rows of the palette of Windows that name a Mac: the command as `Command` names it, a setup row as `setup TITLE` and a switch as `switch ID`; and why it stays.
 #[cfg(feature = "gui")]
-const PALETTE_STAYS: &[(&str, &str)] = &[];
+const PALETTE_STAYS: &[(&str, &str)] = &[(
+    "switch dock-badge",
+    "the switch of the row `Dock badge` of the Notifications page, which Windows keeps under that name (`SETTINGS_STAYS`): `build209_win_notifications_taskbar` lays the number over the taskbar button, so Enable and Disable are offered there as on a Mac",
+)];
 
 /// Rows of the Settings of Windows that name a Mac: `PAGE: TITLE`, the title as Windows says it; and why it stays.
 #[cfg(feature = "offscreen")]
 pub(crate) const SETTINGS_STAYS: &[(&str, &str)] = &[
+    // Mended to the NEW fact (build209, n5 and n6): these two rows are no longer two of the nine that say `Not available on Windows`. On Windows the number is laid over the
+    // button of the window on the taskbar, so each has its control there; the title stays the name of the setting (`dock_badge`, `dock_badge_counts`), and the words under it
+    // already say the icon of the app (`os_words`).
     (
         "Notifications: Dock badge",
-        "one of the nine rows that say `Not available on Windows` (`mac_only::MacOnly::DockBadge`): its title is the Mac's thing, and the one line under it says that it is not here",
+        "the row has its control on Windows (`build209_win_notifications_taskbar`: the number is laid over the button on the taskbar) and keeps the name of its setting, `dock_badge`; the words under it say the icon of the app",
     ),
-    ("Notifications: Dock badge counts", "the same, `mac_only::MacOnly::DockBadgeCounts`: a title that names the Dock, and the line that says it is not here"),
-    (
-        "Dictation: Recognize on this Mac",
-        "the whole Dictation page is a Mac's (`voice.rs` runs on a Mac only, and `cursio voice` is refused on Windows) and is drawn on Windows all the same: the pack names three other rows, so this one keeps the Mac's words until the page is left out",
-    ),
-    (
-        "Computers: Name this Mac",
-        "the list of tabs calls this computer `This Mac` on every system (`sidebar::THIS_MAC`, `controls::Host::ThisMac`), and this row names what the list shows",
-    ),
+    ("Notifications: Dock badge counts", "the same: what that number counts, with its control, under the name of its setting, `dock_badge_counts`"),
+    // Two rows that stood here are not here any more (mended to the NEW facts of `s6`, which is in the floor): `Computers: Name this Mac` is said `Name this PC` on Windows
+    // (`page_words::name_this_computer`, `this_computer`), and `Dictation: Recognize on this Mac` is not a row of the Windows page, which has its one line and no other row.
 ];
 
 #[test]

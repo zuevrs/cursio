@@ -134,11 +134,12 @@ pub(super) fn left_out(windows: bool, page: Page, items: Vec<Item>) -> Vec<Item>
         .collect()
 }
 
-/// The switches of the Terminal and Notifications pages that only a Mac has and that the palette would make a command of (`switches::facts`): the
-/// protection of password prompts (the lock that the Mac's keyboard layer keeps) and the number on the Dock icon. On Windows the palette makes no
-/// `Enable` or `Disable` for them. The third lock, `secure-keyboard-entry`, has a command of its own, which carries the flag of the command table
-/// (`palette::Command::only_on_a_mac`); a test holds the two to each other.
-const MAC_SWITCHES: [&str; 2] = ["auto-secure-input", "dock-badge"];
+/// The switches of the Terminal page that only a Mac has and that the palette would make a command of (`switches::facts`): the protection of password
+/// prompts (the lock that the Mac's keyboard layer keeps). On Windows the palette makes no `Enable` or `Disable` for it. The other lock,
+/// `secure-keyboard-entry`, has a command of its own, which carries the flag of the command table (`palette::Command::only_on_a_mac`); a test holds the
+/// two to each other. The switch of the Dock badge is not here: since `build209_win_notifications_taskbar` (n5, n6) the number is laid over the button of
+/// the window on the taskbar, so on Windows the switch changes what the window does, and the palette makes its command there as on a Mac.
+const MAC_SWITCHES: [&str; 1] = ["auto-secure-input"];
 
 /// Whether the switch called `id` is one that only a Mac has: the palette makes no command of it on Windows.
 pub(super) fn switch_is_a_macs(id: &str) -> bool {
@@ -245,10 +246,12 @@ mod tests {
     }
 
     #[test]
-    fn the_switches_that_only_a_mac_has_are_these_and_the_dock_badge_is_the_one_of_the_nine() {
-        assert_eq!(MAC_SWITCHES, ["auto-secure-input", "dock-badge"]);
-        assert!(switch_is_a_macs(MacOnly::DockBadge.word()), "the switch of the Dock badge is named as its line is");
-        for id in ["visual-bell", "secure-keyboard-entry", "notifications", ""] {
+    fn the_switch_that_only_a_mac_has_is_this_and_the_dock_badge_is_not_one_of_them() {
+        // Mended to the NEW fact (build209, n5 and n6): the Dock badge has its controls on Windows, where the number is laid over the button on the taskbar, so its
+        // switch is made a command there too and is no longer in the list (it was the second of two).
+        assert_eq!(MAC_SWITCHES, ["auto-secure-input"]);
+        assert!(switch_is_a_macs("auto-secure-input"), "the protection of password prompts is a Mac's alone");
+        for id in ["visual-bell", "secure-keyboard-entry", "notifications", "dock-badge", ""] {
             assert!(!switch_is_a_macs(id), "{id}: not in the list (the lock of the keyboard has a command of its own, which the table of the palette flags)");
         }
     }
