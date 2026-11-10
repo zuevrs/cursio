@@ -116,7 +116,12 @@ fn a_codex_thread_has_a_sheet_that_says_what_its_file_sets_and_the_servers_and_t
     }
     assert!(report.contains("servers [cursio:cursio, files:npx @modelcontextprotocol/server-filesystem]"), "the servers, each by what it starts:\n{report}");
     assert!(report.contains("rules [AGENTS.md (2 lines)]"), "the rule file of the project, and not the ones that are not there:\n{report}");
-    assert!(report.ends_with("foot: Read from the files. Cursio changes nothing here: edit a file, and the next Thread has it."), "{report}");
+    // MENDED to the new fact (Codex's settings are written from the window): the page of Codex writes its keys, so its foot says that a change is
+    // saved and that a Thread that runs keeps what it began with. The six that only read keep the old foot (`agent_sheet_never`).
+    assert!(
+        report.ends_with("foot: Changes here are saved in the file. A Thread that is running keeps what it began with; the next Thread has them."),
+        "{report}"
+    );
 
     // The page: the file with its two buttons, the keys, the servers (Cursio's own marked), the rules, and the foot.
     let drawn_names = names(cx, handle);
@@ -130,8 +135,10 @@ fn a_codex_thread_has_a_sheet_that_says_what_its_file_sets_and_the_servers_and_t
         "agent-open-folder",
         "agent-head-settings",
         "agent-row-approval",
-        "agent-value-approval",
-        "agent-value-network",
+        // The keys that Codex's page writes are controls, one for each (`agent_sheet_codex`); the one it only shows is a line of text.
+        "agent-sheet-codex-approval",
+        "agent-sheet-codex-network",
+        "agent-value-model",
         "agent-head-servers",
         "agent-server-cursio",
         "agent-server-files",
@@ -146,20 +153,22 @@ fn a_codex_thread_has_a_sheet_that_says_what_its_file_sets_and_the_servers_and_t
     }
 }
 
+// MENDED to the new fact (Codex's page writes): this was said of Codex, and Codex's page now offers a control for each key that it writes, set in the file or not
+// (`agent_sheet_codex`), so it is said of an agent that only reads: Claude Code.
 #[gpui_kit::test]
 fn a_key_that_the_file_does_not_set_is_not_a_row_and_is_named_in_one_quiet_line(cx: &mut TestAppContext) {
     let home = TestHome::new("sheet-unset");
-    home.write(".codex/config.toml", "model = \"gpt-5\"\n");
-    let (_guard, handle, _terminal, view) = thread_of(cx, "Codex", &home);
+    home.write(".claude/settings.json", "{\"model\": \"opus\"}");
+    let (_guard, handle, _terminal, view) = thread_of(cx, "Claude Code", &home);
     resize(cx, handle, 990.0, 700.0);
     open(cx, handle, &view);
     let report = said(cx, handle, &view);
-    assert!(report.contains("model=gpt-5") && report.contains("approval=Not set") && report.contains("sandbox=Not set"), "{report}");
+    assert!(report.contains("model=opus") && report.contains("mode=Not set") && report.contains("think=Not set"), "{report}");
     let drawn_names = names(cx, handle);
     assert!(drawn_names.iter().any(|name| name == "agent-row-model"), "{drawn_names:?}");
-    assert!(!drawn_names.iter().any(|name| name == "agent-row-approval" || name == "agent-row-sandbox"), "a key that is not set is no row: {drawn_names:?}");
+    assert!(!drawn_names.iter().any(|name| name == "agent-row-mode" || name == "agent-row-think"), "a key that is not set is no row: {drawn_names:?}");
     assert!(drawn_names.iter().any(|name| name == "agent-unset"), "and one line names them: {drawn_names:?}");
-    // Codex has no servers in this home: the part says so, and the rules part says what Codex would read.
+    // Claude Code has no servers in this home: the part says so, and the rules part says what it would read.
     assert!(drawn_names.iter().any(|name| name == "agent-no-servers") && drawn_names.iter().any(|name| name == "agent-no-rules"), "{drawn_names:?}");
 }
 
@@ -440,11 +449,14 @@ fn a_row_puts_its_words_under_its_label_in_a_wide_sheet_as_in_a_narrow_one(cx: &
     for width in [990.0_f32, 520.0] {
         resize(cx, handle, width, 700.0);
         open(cx, handle, &view);
-        let (row_x, row_y, row_w, row_h) = boxed(cx, handle, "agent-row-approval");
-        let (value_x, value_y, value_w, _) = boxed(cx, handle, "agent-value-approval");
-        assert!(value_x < row_x + 1.0, "{width}: the value is under its label, at the left: {value_x} in {row_x} {row_w}");
-        assert!(value_y > row_y + 12.0 && value_y < row_y + row_h, "{width}: below the label and inside its row: {value_y} in {row_y} {row_h}");
-        assert!(value_x + value_w <= row_x + row_w + 0.5, "{width}: and does not run out of the row");
+        // The row that only shows (the model), and the row that writes (the approval: its control stands where the words of a fact do).
+        for (row, words) in [("agent-row-model", "agent-value-model"), ("agent-row-approval", "agent-sheet-codex-approval")] {
+            let (row_x, row_y, row_w, row_h) = boxed(cx, handle, row);
+            let (value_x, value_y, value_w, _) = boxed(cx, handle, words);
+            assert!(value_x < row_x + 1.0, "{width}: {words} is under its label, at the left: {value_x} in {row_x} {row_w}");
+            assert!(value_y > row_y + 12.0 && value_y < row_y + row_h, "{width}: below the label and inside its row: {value_y} in {row_y} {row_h}");
+            assert!(value_x + value_w <= row_x + row_w + 0.5, "{width}: and does not run out of the row");
+        }
     }
 }
 

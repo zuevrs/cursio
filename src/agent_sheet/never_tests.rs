@@ -169,3 +169,24 @@ fn no_file_of_the_program_but_the_page_names_the_writer() {
     }
     assert!(found.is_empty(), "the one writer of an agent's file is called from a press on a control of the sheet's page, and from nowhere else (a read, a command, a script step, an agent's tool):\n{found}");
 }
+
+#[test]
+fn the_page_calls_the_writer_from_a_press_and_an_undo_and_from_no_other_place() {
+    let page = include_str!("../chat_ui/agent_sheet.rs");
+    let mut inside = String::new();
+    let (mut calls, mut in_tests) = (0, false);
+    for (number, line) in page.lines().enumerate() {
+        if line.starts_with("#[cfg(test)]") {
+            in_tests = true;
+        }
+        if let Some(name) = line.strip_prefix("    fn ").or_else(|| line.strip_prefix("    pub(in crate::chat_ui) fn ")) {
+            inside = name.split(['(', '<']).next().unwrap_or_default().to_string();
+        }
+        let code = line.split("//").next().unwrap_or_default();
+        if !in_tests && ["write::set(", "write::unset(", "write::put_back("].iter().any(|call| code.contains(call)) {
+            calls += 1;
+            assert!(inside == "press" || inside == "undo", "line {}: the writer is called from `{inside}`; a press and an undo are the only doors: {}", number + 1, line.trim());
+        }
+    }
+    assert_eq!(calls, 4, "a press asks for a default, a word and a switch, and an undo puts back");
+}

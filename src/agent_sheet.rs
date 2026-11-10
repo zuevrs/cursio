@@ -78,12 +78,28 @@ pub struct FileFact {
     pub state: FileState,
 }
 
+/// What the file holds at a key that the page writes, as far as the page can tell it back. Nothing of the file but one of the card's own
+/// words ever enters a `Facts`, so a value that may be a secret is never in one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// The file does not set the key: the agent is on its own default for it.
+    Unset,
+    /// One of the card's words for a choice, as the card spells it for the file.
+    Word(&'static str),
+    /// A switch that the file sets.
+    Flag(bool),
+    /// Something else: a word the card does not list, a number, a list or a table. Nothing of it is kept.
+    Other,
+}
+
 /// One key of the card, and what the file says of it.
 #[derive(Clone, Debug)]
 pub struct Setting {
     pub key: SettingKey,
     /// The words the sheet shows for the value, or none when the file does not set the key.
     pub shown: Option<String>,
+    /// The same for a key that the page writes: which of the card's words or which side of the switch the file holds.
+    pub held: Held,
 }
 
 #[derive(Clone, Debug)]
@@ -113,7 +129,8 @@ pub struct RuleFact {
     pub state: RuleState,
 }
 
-/// Everything the sheet says of one agent. It is read once when the sheet opens; the sheet never reads again while it is open.
+/// Everything the sheet says of one agent. It is read when the sheet opens, and read again only by a page that writes, after each write (`read_again`):
+/// what the sheet shows is then the file as it is, and never what the page last asked for.
 #[derive(Clone, Debug)]
 pub struct Facts {
     pub vendor: VendorId,
@@ -284,6 +301,16 @@ fn choice_words(words: &[Word], value: &Value) -> String {
     match as_text(value) {
         Some(text) => words.iter().find(|word| word.value == text).map_or_else(|| cut(&text), |word| word.shown.to_string()),
         None => SET_NOT_SHOWN.to_string(),
+    }
+}
+
+/// What the file holds at a key that the page writes (see `Held`); the same place as `shown_of` reads, the first of the key's paths that has a value.
+fn held_of(key: &SettingKey, root: &Value) -> Held {
+    let Some(value) = key.paths.iter().find_map(|path| walk(root, path).filter(|value| !value.is_null())) else { return Held::Unset };
+    match (key.kind, value) {
+        (KeyKind::Pick(pick), Value::String(text)) => pick.words.iter().find(|word| word.value == text).map_or(Held::Other, |word| Held::Word(word.value)),
+        (KeyKind::Toggle, Value::Bool(on)) => Held::Flag(*on),
+        _ => Held::Other,
     }
 }
 
@@ -494,7 +521,7 @@ impl Facts {
         if root.is_some() || on_defaults {
             let empty = Value::Object(Default::default());
             let tree = root.as_ref().unwrap_or(&empty);
-            facts.settings = sheet.keys.iter().map(|key| Setting { key: *key, shown: shown_of(key, tree) }).collect();
+            facts.settings = sheet.keys.iter().map(|key| Setting { key: *key, shown: shown_of(key, tree), held: held_of(key, tree) }).collect();
             for counted in sheet.counted {
                 match walk(tree, counted.path).map_or(0, entries_of) {
                     0 => {}
@@ -565,6 +592,27 @@ impl Facts {
     /// Whether Cursio can open the settings file: it is there and is a file. A file that is not valid is opened too, to be mended.
     pub fn can_open_file(&self) -> bool {
         self.file.as_ref().is_some_and(|file| file.path.is_file())
+    }
+
+    /// Whether this agent's card has keys that the page writes at all (`Pick`, `Toggle`): none of the other six has.
+    pub fn writes(&self) -> bool {
+        self.vendor.spec().settings_sheet.is_some_and(|sheet| sheet.keys.iter().any(|key| key.kind.is_written()))
+    }
+
+    /// Whether the page offers its controls now: the card has keys that are written, and the file reads (or is not there yet and its folder
+    /// is, where the first change makes it). A file that cannot be read is not offered, and nothing is made in a folder that is not there.
+    pub fn can_change(&self) -> bool {
+        self.writes()
+            && match self.file.as_ref().map(|file| &file.state) {
+                Some(FileState::Found { .. }) => true,
+                Some(FileState::Missing) => self.folder_exists,
+                _ => false,
+            }
+    }
+
+    /// What the files say now, for a page that has written one: the same read as when the sheet opened.
+    pub fn read_again(&self, project: &Path) -> Option<Facts> {
+        Facts::read(self.vendor, project)
     }
 }
 
