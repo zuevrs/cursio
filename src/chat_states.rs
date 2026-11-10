@@ -903,8 +903,17 @@ impl States {
         let state = terminal.chat().map_or(State::Plain, |log| match state_of(log, self.content, terminal.began_anew()) {
             // A pane that was started to go back to a session (`Terminal::resumes`) knows it before the program has said which: until the
             // program is up (or over) the Thread waits for it, as it does once the first thing the program says carries the session
-            // (`state_of`). So the room is the wait, and the field is not in the middle for the moments before that.
-            State::Plain if !log.ready && !log.over && !log.login && terminal.resumed_from().is_some() && !log.previewing() => State::Loading { waiting: None },
+            // (`state_of`). So the room is the wait, and the field is not in the middle for the moments before that. So does a Thread that
+            // is shown before its program has said a word and whose line says `--resume` (`waits_for_a_session_unheard`).
+            State::Plain
+                if !log.ready
+                    && !log.over
+                    && !log.login
+                    && (terminal.resumed_from().is_some() || terminal.waits_for_a_session_unheard())
+                    && !log.previewing() =>
+            {
+                State::Loading { waiting: None }
+            }
             // The agent loaded the session and told nothing, and its files are being looked into (`find_out`): which room this is, the plain one
             // or the one that says what the agent keeps, is not known until they answer, so the wait goes on. The field stays at the foot where it
             // stood in it, and the answer keeps it there (the plain room of a Thread that went back to a session has its field at the foot,
