@@ -164,6 +164,9 @@ impl Tool {
 #[derive(Default)]
 pub struct Transcript {
     pub(super) tools: HashMap<String, Tool>,
+    /// The calls that an agent began again under an id that it had given another call: for each such id, the id under which the call at work is kept
+    /// (`id#2`, `id#3`) and how many calls bore it. What the agent says of the id after that (its end, a question about it) is said of that call (`live_id`).
+    reused: HashMap<String, (String, usize)>,
     pub(super) left_out_tools: usize,
     /// How many messages of omp over its bound (`omp_rpc::MAX_RPC_LINE_BYTES`) this turn left out: the first is said, the rest are counted.
     pub(super) left_out_frames: usize,
@@ -1150,6 +1153,7 @@ impl Transcript {
                 // A new turn begins: drop ended tools from prior turns so a long session replay
                 // does not hit the per-turn MOST_TOOLS cap across the whole conversation.
                 self.tools.retain(|_, tool| !tool.ended);
+                self.reused.retain(|_, (live, _)| self.tools.contains_key(live));
                 self.recount();
                 // A line of the session that nobody typed is no message of the person: the wake report of a helper, and the stop that Claude Code
                 // wrote where the person stopped it (a message with a picture is a message, whatever its words say).
@@ -1322,9 +1326,12 @@ impl Transcript {
 
     /// A tool call, new or told of again: only what it says changes it.
     pub(super) fn tool_call(&mut self, update: &Value) -> Vec<Draw> {
-        let Some(id) = text(update, "toolCallId") else {
+        let Some(announced) = text(update, "toolCallId") else {
             return Vec::new();
         };
+        // A call that begins again under the id of one that is there is a call of its own, kept under an id of its own (`call_key`).
+        let key = self.call_key(announced, update);
+        let id = key.as_str();
         // A call (and the question that is asked about one: it comes this way too) is drawn after a plan that was sent as a document.
         self.document.close();
         let mut draws = Vec::new();
@@ -1561,7 +1568,29 @@ impl Transcript {
     }
 
     pub(super) fn tool_title(&self, id: &str) -> Option<&str> {
-        self.tools.get(id).map(|tool| tool.title.as_str())
+        self.tools.get(&self.live_id(id)).map(|tool| tool.title.as_str())
+    }
+
+    /// The id under which the call that the agent means by `id` is kept: `id` itself, or `id#2`, `id#3` where the agent began another call under it. A call that is
+    /// told of with the id that the agent gave it, after another began under the same one, is the one that is at work now.
+    pub(super) fn live_id(&self, id: &str) -> String {
+        self.reused.get(id).map_or_else(|| id.to_string(), |(live, _)| live.clone())
+    }
+
+    /// The key of the call that `update` is about, and a new one where it says that a call began again under an id that one has: the first call stays as it was, left
+    /// to end by the end of the turn if it has not ended (the agent no longer says anything of it by this id), and the row of the second is a row of its own.
+    fn call_key(&mut self, announced: &str, update: &Value) -> String {
+        let live = self.live_id(announced);
+        let Some(tool) = self.tools.get(&live) else {
+            return live;
+        };
+        if !begins_again(tool, update) {
+            return live;
+        }
+        let count = self.reused.get(announced).map_or(1, |(_, count)| *count) + 1;
+        let key = format!("{announced}#{count}");
+        self.reused.insert(announced.to_string(), (key.clone(), count));
+        key
     }
 
     fn sync_subagents(&mut self, parent_id: &str, agents: &[plan::Subagent], draws: &mut Vec<Draw>) {
@@ -1651,6 +1680,7 @@ impl Transcript {
         self.stepped();
         self.document = plan_document::Held::default();
         self.tools.clear();
+        self.reused.clear();
         self.recount();
         self.last_subagent = None;
     }
@@ -1719,6 +1749,38 @@ impl Transcript {
             }
         }
         ended
+    }
+}
+
+/// Whether `update` says that a call began again under the id of `tool`: it is told as the beginning of a call (`tool_call`; the updates of a call and the question
+/// that is asked about it say the same of the call at work), and it says another tool or an input that the first does not lead to. The same call told again is
+/// not another (the same words twice, the end told as a call, a title that was a bare word and an input that comes after it, an input that comes in pieces, each
+/// the beginning of the next): only what disagrees with the call that is there makes one.
+fn begins_again(tool: &Tool, update: &Value) -> bool {
+    if text(update, "sessionUpdate") != Some("tool_call") {
+        return false;
+    }
+    if let (Some(then), Some(now)) = (tool.name.as_deref(), child::name_of(update))
+        && !then.eq_ignore_ascii_case(&now)
+    {
+        return true;
+    }
+    match (tool.input.as_ref(), update.get("rawInput")) {
+        (Some(then), Some(now)) => !now.is_null() && !input_follows(then, now),
+        _ => false,
+    }
+}
+
+/// Whether `now` is the input of the call that `then` is the input of: each text of it is the beginning of the other (an input is told in pieces, and corrected
+/// at its end), and what one says and the other does not is said later.
+fn input_follows(then: &Value, now: &Value) -> bool {
+    match (then, now) {
+        (Value::String(a), Value::String(b)) => a.starts_with(b.as_str()) || b.starts_with(a.as_str()),
+        (Value::Array(a), Value::Array(b)) => a.iter().zip(b).all(|(a, b)| input_follows(a, b)),
+        (Value::Object(a), Value::Object(b)) => a.iter().all(|(key, a)| b.get(key).is_none_or(|b| input_follows(a, b))),
+        (Value::Null, _) | (_, Value::Null) => true,
+        (a, b) if std::mem::discriminant(a) != std::mem::discriminant(b) => true,
+        (a, b) => a == b,
     }
 }
 
