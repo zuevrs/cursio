@@ -34,10 +34,25 @@ impl Thoughts {
         if shown { Thoughts::On } else { Thoughts::Off }
     }
 
-    /// Whether the item at `at` is a thought that has no row.
+    /// Whether the item at `at` has no row and is nothing to the rows round it: a thought, where the Thread is set not to show them, and words
+    /// or a thought that are only blanks (`is_blank`), whatever it is set to.
     pub(super) fn leaves_out(self, items: &[Item], at: usize) -> bool {
-        self == Thoughts::Off && matches!(items.get(at), Some(Item::Thought(_)))
+        is_blank_at(items, at) || (self == Thoughts::Off && matches!(items.get(at), Some(Item::Thought(_))))
     }
+}
+
+/// Whether words or a thought are only blanks (a newline, spaces, a tab, a no-break space): nothing is drawn of them, which is also what
+/// `turn::said_nothing` says of a turn. A model that answers beside each call with a text block of two newlines (DeepSeek through omp or
+/// OpenCode, on every step) sends such an item between every two calls.
+pub(super) fn is_blank(text: &str) -> bool {
+    text.trim().is_empty()
+}
+
+/// Whether the item at `at` is words or a thought of blanks only. Such an item has no row, takes no room and cuts no run of work, but stays
+/// among the items, which the strip, the find, the checkpoints and the empty turn's line count by; the words of the same message that come
+/// after it are added to it, and it is a row at once (`ChatLog::apply`, `Event::Said` that is not fresh).
+pub(super) fn is_blank_at(items: &[Item], at: usize) -> bool {
+    matches!(items.get(at), Some(Item::Said(text) | Item::Thought(text)) if is_blank(text))
 }
 
 /// How the work of a turn is set in the rows (the choice `Calls in a Thread`, `Config::thread_calls`).
@@ -186,7 +201,8 @@ fn row_after_answer(items: &[Item], slots: &[Slot], at: usize) -> Option<usize> 
 /// row that comes after such an answer the room that the line needs above it (`STRIP_GAP`), so that the line lies over no row. What is before
 /// that answer looks no further than it, and has what it had.
 pub(super) fn mark_strips_over(items: &[Item], slots: &mut [Slot], from: usize) {
-    let first = items[..from.min(items.len())].iter().rposition(|item| matches!(item, Item::Said(_))).unwrap_or(0);
+    // A blank has no row and is no answer: the answer that its copy line is about is the one before it.
+    let first = items[..from.min(items.len())].iter().rposition(|item| matches!(item, Item::Said(text) if !is_blank(text))).unwrap_or(0);
     for at in first..items.len() {
         let after = row_after_answer(items, slots, at);
         slots[at].over = after.is_some();
@@ -339,7 +355,8 @@ fn what_follows(items: &[Item], history: usize) -> Vec<(bool, Over)> {
         after[at] = match item {
             Item::Footer { secs, .. } => (false, Over::After(footer_secs(*secs))),
             _ if ends_a_told_turn => (false, Over::Told),
-            Item::Said(_) => (true, after[at + 1].1),
+            // Words of blanks are nothing said: work that only a blank follows has no answer, and its run stays open.
+            Item::Said(text) if !is_blank(text) => (true, after[at + 1].1),
             Item::User { queued: false, .. } => (false, Over::No),
             _ => after[at + 1],
         };
@@ -419,7 +436,7 @@ pub(super) fn slots_when(
             while end < tail_len
                 && ((works_with(tail, end, &pairs) && (end > offset || !(nested[end] || left_out(from + end))))
                     || narration.get(end).copied().unwrap_or(false)
-                    || (end > offset && pairs.permission_hidden(tail, end)))
+                    || (end > offset && (pairs.permission_hidden(tail, end) || is_blank_at(tail, end))))
             {
                 if pairs.permission_hidden(tail, end) {
                     shown[end] = Shown::Hidden;
@@ -546,7 +563,7 @@ pub(super) fn slots_when(
         let mut end = at;
         while (works_with(items, end, &pairs) && (end > at || !(nested[end] || left_out(end))))
             || narration.get(end).copied().unwrap_or(false)
-            || (end > at && pairs.permission_hidden(items, end))
+            || (end > at && (pairs.permission_hidden(items, end) || is_blank_at(items, end)))
         {
             if pairs.permission_hidden(items, end) {
                 shown[end] = Shown::Hidden;
