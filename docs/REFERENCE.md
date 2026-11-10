@@ -35,7 +35,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio ps` | the panes, and how the agents in them are |
 | `cursio whoami` | which pane this is, its parent and children, and what is left of the caps |
 | `cursio spawn` | start a pane (prints its number) |
-| `cursio run` | run a command in a pane of its own, wait for it to end, and print what it wrote (what the pane showed, the last 64 KB) and end with its code; `--timeout SECONDS` ends it and closes its pane (exit 124), `--json` gives `exit`, `output`, `truncated` and `timed_out` on one line; judged as `spawn --run` is, so a command that asks for more power than its Manager has is refused (exit 5). Also the MCP tool `run` |
+| `cursio run` | run a command in a pane of its own, wait for it to end, and print what it wrote (what the pane showed, the last 64 KB) and end with its code; `--timeout SECONDS` ends it and closes its pane (exit 124), `--json` gives `exit`, `output`, `truncated` and `timed_out` on one line; judged as `spawn --run` is, so a command that asks for more power than its Manager has is refused (exit 5). On Windows the command is run as a line of the pane's own shell, a `cmd` line or a PowerShell line (a Git Bash reads it as `sh` does). Also the MCP tool `run` |
 | `cursio read` | what a pane shows (with `-n`, its last lines) |
 | `cursio send` | type text into a pane and press Return |
 | `cursio keys` | press keys: enter esc tab up down left right backspace space ctrl-c alt-x f1 |
