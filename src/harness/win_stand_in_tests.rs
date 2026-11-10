@@ -77,6 +77,26 @@ fn the_scene_tool_puts_a_copy_of_the_stand_in_in_every_world_and_starts_a_thread
     assert!(TOOL.contains("-NoProfile -ExecutionPolicy Bypass"), "the stand-in is started with no profile of the person's");
 }
 
+#[test]
+fn the_scene_of_a_thread_starts_it_puts_a_file_on_a_message_sends_it_finds_in_the_answer_and_looks_at_three_widths() {
+    let scene = include_str!("../../release/windows/scenes/13_thread.txt");
+    let page = include_str!("../../release/windows/SCENES.md");
+    let steps: Vec<&str> = scene.lines().filter(|line| !line.starts_with('#')).collect();
+    let has = |start: &str| steps.iter().any(|line| line.starts_with(start));
+    // The four steps that a Thread needs of the harness, in the order of a person's turn: it is started and ready, a file goes on the message, the message is typed and sent,
+    // the turn is waited for to its end, and the answer is found.
+    let at = |start: &str| steps.iter().position(|line| line.starts_with(start)).unwrap_or_else(|| panic!("13_thread.txt has no `{start}`"));
+    assert!(has("chatstart {{THREAD}}") && has("attach {{PROJECT}}") && has("chatfind ") && has("chat {{OUT}}"));
+    assert!(at("chatstart") < at("wait_for chat 30000 ready: yes") && at("wait_for chat 30000 ready: yes") < at("attach") && at("attach") < at("type ") && at("type ") < at("key enter"));
+    assert!(at("key enter") < at("wait_for chat 30000 footer fine: done") && at("wait_for chat 30000 footer fine: done") < at("key ctrl-shift-f") && at("key ctrl-shift-f") < at("chatfind "));
+    // Find is the chord that the keymap of Windows has for it, which is Control and Shift and F: Control and F alone is what a program in a pane is given.
+    assert!(!has("key ctrl-f"), "Find is `ctrl-shift-f` on Windows (src/keymap/windows.rs)");
+    // Three widths, the narrowest a window goes to, and a picture of each: the one of the first, the narrow one and the wide one.
+    assert!(at("resize 560 ") < at("resize 1500 ") && steps.iter().filter(|line| line.starts_with("render ")).count() >= 4);
+    assert!(scene.contains("#@ size 1180 760"));
+    assert!(page.contains("`13_thread`") && page.contains("{{ACP}}") && page.contains("stand_in_acp.ps1"), "the page of the scenes does not say what a Thread scene runs against");
+}
+
 /// The stand-in as a Thread starts an agent: a program on pipes. Only a Windows PC has the PowerShell that it is written for.
 #[cfg(windows)]
 mod run {

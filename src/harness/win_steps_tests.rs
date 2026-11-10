@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 const HARNESS: &str = include_str!("../harness.rs");
 
 const WORKS: &str = "works";
-const THREAD: &str = "a Thread does not come up on Windows yet: `cursio acp` finds no console to read keys from (`ttyio::Raw::on` is `None` there), so it writes no conversation for the window to draw";
 const RAIL: &str = "the rail draws a pill only for an agent that works in a pane, and none can run here (a real agent is never started)";
 const POINT: &str = "pointing at the screen is for the Mac: the frame is refused on Windows, so there is none to drive or to draw";
 const VOICE: &str = "Dictation is a Mac's alone: the step runs, and the window does nothing with the words";
@@ -21,13 +20,13 @@ const STEPS: [(&str, &str); 112] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
-    ("attach", THREAD),
+    ("attach", WORKS),
     ("banner", WORKS),
     ("bell", WORKS),
     ("bench", WORKS),
-    ("chat", THREAD),
-    ("chatfind", THREAD),
-    ("chatstart", THREAD),
+    ("chat", WORKS),
+    ("chatfind", WORKS),
+    ("chatstart", WORKS),
     ("cli", WORKS),
     ("click", WORKS),
     ("clipboard", WORKS),
@@ -324,7 +323,7 @@ fn a_picture_step_writes_through_the_one_picture_path_so_that_its_scale_is_in_it
 #[test]
 fn a_scene_is_a_script_that_uses_only_steps_that_work_on_windows_and_writes_a_picture_and_a_dump() {
     let scenes = files_of("release/windows/scenes", "txt");
-    assert!(scenes.len() >= 12, "the scenes of Windows are twelve or more, not {}", scenes.len());
+    assert!(scenes.len() >= 13, "the scenes of Windows are thirteen or more, not {}", scenes.len());
     for scene in scenes {
         let name = scene.file_name().unwrap_or_default().to_string_lossy().to_string();
         let text = std::fs::read_to_string(&scene).unwrap_or_else(|error| panic!("{name}: {error}"));
