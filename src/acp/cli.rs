@@ -299,20 +299,36 @@ fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'
 
 /// The name that the adapter of Claude Code reads for the program it runs as Claude Code (`@agentclientprotocol/claude-agent-acp` 0.99.0, `acp-agent.js`:
 /// `claudeCliPath`, and the `query` option `pathToClaudeCodeExecutable`). Where it is not set the adapter runs the native `claude` that its own SDK carries.
+/// The adapter starts what it is given by itself, with no shell, so it must be a program and not a script that runs one (`spawns_without_shell`).
 const CLAUDE_EXECUTABLE: &str = "CLAUDE_CODE_EXECUTABLE";
 
 /// What a Claude Code adapter is told besides what it inherits (fix215): to run the person's own `claude`, the one they start in a terminal, so that a Thread
 /// and the agent's own screen are one program (a session that one wrote is resumed by the other, and `claude --version` is what the Thread is). Only for the
 /// adapter that the card of Claude Code knows by its line (`acp_vendor`: the package, the program on the PATH, a path to it), never for another agent's;
 /// only where the person set no `CLAUDE_CODE_EXECUTABLE` (`own` says whether the name is in their environment: an empty one is theirs too); and only where the
-/// card's terminal program is found in `dirs` as `agent start` finds it (`agents::find`). Where none is found nothing is added and the adapter runs the
-/// one it carries, as it did.
+/// card's terminal program is found in `dirs` as `agent start` finds it (`agents::find`) and is a program that the adapter can start (`spawns_without_shell`:
+/// an npm install on Windows leaves `claude.cmd`, which Node refuses to start with no shell, and the Thread never began for it, fix325). Where none is found,
+/// or the one found is such a script, nothing is added and the adapter runs the one it carries, as it did.
 pub(super) fn own_program_env(command: &[String], omp_rpc: bool, own: &dyn Fn(&str) -> bool, dirs: &[PathBuf]) -> Option<(&'static str, PathBuf)> {
+    own_program_env_with(command, omp_rpc, own, |binary| crate::agents::find(binary, dirs))
+}
+
+/// `own_program_env` with what finds a program by its name given, so that a test can hand it what a Windows machine finds (`claude.cmd` in an npm folder):
+/// a Unix looks for the bare name only and can never meet that by looking.
+pub(super) fn own_program_env_with(command: &[String], omp_rpc: bool, own: &dyn Fn(&str) -> bool, find: impl Fn(&str) -> Option<PathBuf>) -> Option<(&'static str, PathBuf)> {
     let card = crate::vendors::acp_vendor(command, "", omp_rpc).filter(|card| card.id == crate::vendors::VendorId::Claude)?;
     if own(CLAUDE_EXECUTABLE) {
         return None;
     }
-    Some((CLAUDE_EXECUTABLE, crate::agents::find(card.tui_binary, dirs)?))
+    Some((CLAUDE_EXECUTABLE, find(card.tui_binary).filter(|program| spawns_without_shell(program))?))
+}
+
+/// Whether the adapter can start `path` itself: it hands the program to Node, which starts it with no shell, and on Windows Node refuses a script that way
+/// (`spawn EINVAL` for a `.cmd` or a `.bat`, since the fix of CVE-2024-27980; a `.ps1` is no program to the system at all). An npm install of Claude Code puts
+/// those shims on the PATH (`...\npm\claude.cmd`), where the installer of Claude Code itself puts `claude.exe` and a Unix has the program under its bare name.
+/// The ending is read whatever the case of its letters, and the same on every machine: a script that runs the program is never the file to give.
+pub(super) fn spawns_without_shell(path: &Path) -> bool {
+    !path.extension().is_some_and(|ending| ["cmd", "bat", "ps1"].into_iter().any(|script| ending.eq_ignore_ascii_case(script)))
 }
 
 /// Whether `exe`, the program that runs, may be given to a Codex adapter as its `codex` (`CODEX_PATH`): the relay is `<exe> app-server`,

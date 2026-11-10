@@ -1,8 +1,10 @@
-//! What the program of a Claude Code adapter is started with, by NAME (build154, B4; mended to a new fact by fix215, 2026-11-06). Tern gives its Claude row a
+//! What the program of a Claude Code adapter is started with, by NAME (build154, B4; mended to a new fact by fix215, 2026-11-06, and once more by fix325, 2026-11-10). Tern gives its Claude row a
 //! `CLAUDE_CODE_EXECUTABLE`, so that its Thread runs the `claude` that is on the Mac. The question here is what Cursio hands the same adapter, and the answer is
 //! pinned: the environment it came with, less the names of an outer session (b856) and the key of this pane, and ONE name added by Cursio's own choice since
 //! fix215 (his order A549 (3): a Thread and the agent's own screen run the same program, so that a session one wrote is resumed by the other):
-//! `CLAUDE_CODE_EXECUTABLE`, the person's own `claude`, where they set none and one is found as `agent start` finds it. It was the person's alone before: where
+//! `CLAUDE_CODE_EXECUTABLE`, the person's own `claude`, where they set none and one is found as `agent start` finds it and is a program that the adapter can
+//! start with no shell (fix325: not the `claude.cmd` that an npm install leaves on Windows, which Node refuses, `spawn EINVAL`; there the adapter's own `claude`
+//! runs, as where none is found). It was the person's alone before: where
 //! they set none, the adapter (`@agentclientprotocol/claude-agent-acp` 0.99.0, `acp-agent.js`: `claudeCliPath`, and the `query` option `pathToClaudeCodeExecutable`)
 //! runs the native `claude` that its own SDK carries, which is not the one the person starts in a terminal, and that is still what runs where no `claude` is
 //! found. Where the person set the name, theirs is left as it is, and the adapter hands its whole environment on to that program (`env: { ...process.env, ... }`),
@@ -184,6 +186,35 @@ fn a_claude_adapter_is_started_with_the_persons_own_claude_where_one_is_found_an
     let out = child.wait_with_output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && said.contains("1 passed; 0 failed"), "the second run:\n{said}");
+}
+
+/// fix325 (2026-11-10): where the `claude` that is found is a script that runs Claude Code and not the program itself, the adapter is told none. An npm install
+/// on Windows leaves `claude.cmd`; the adapter starts what it is given with no shell, and Node refuses a `.cmd` or a `.bat` that way (`spawn EINVAL`), so the first
+/// real Claude Code on a Windows machine never began a Thread (`no session: Internal error (spawn EINVAL)`), where the `claude.exe` of the installer of Claude Code
+/// is fine. With nothing given the adapter runs the `claude` that its own SDK carries, as it did before fix215.
+/// The endings are the pure part, the same on every machine; the decision is the one `own_program_env` makes, with what finds a program handed in as what a Windows
+/// finds for `claude` in an npm folder, because a Unix looks for the bare name only and can never meet `claude.cmd` by looking. No program is started, so this
+/// runs on every machine (the rest of this file starts `sh`).
+#[test]
+fn a_script_shim_that_is_found_for_claude_is_not_handed_to_its_adapter_as_the_program_to_run() {
+    let starts_itself = |name: &str| crate::acp::cli::spawns_without_shell(std::path::Path::new(name));
+    for script in ["claude.cmd", "CLAUDE.CMD", "claude.Cmd", "claude.bat", "claude.ps1"] {
+        assert!(!starts_itself(script), "{script}: Node refuses to start a script with no shell, and the adapter starts what it is given so");
+    }
+    for program in ["claude", "claude.exe", "claude.EXE", "claude.com"] {
+        assert!(starts_itself(program), "{program}: a program that Node starts itself is handed over as it always was");
+    }
+    // The decision: the line of the card as a Thread starts it, the person set none, and the lookup finds `claude` in an npm folder under each of the names.
+    let line: Vec<String> =
+        crate::vendors::VendorId::Claude.spec().default_acp_command.expect("Claude Code has a line for a Thread").split_whitespace().map(str::to_string).collect();
+    let npm = std::env::temp_dir().join("npm");
+    let told = |found: &str| crate::acp::cli::own_program_env_with(&line, false, &|_: &str| false, |binary| (binary == "claude").then(|| npm.join(found)));
+    for script in ["claude.cmd", "CLAUDE.CMD", "claude.bat", "claude.ps1"] {
+        assert_eq!(told(script), None, "{script} is what is found for `claude`: nothing is given, and the adapter runs the one it carries");
+    }
+    for program in ["claude", "claude.exe", "claude.EXE", "claude.com"] {
+        assert_eq!(told(program), Some(("CLAUDE_CODE_EXECUTABLE", npm.join(program))), "{program} is a program: it is given");
+    }
 }
 
 /// The decision alone (`cli::own_program_env`), with no program started: for the lines that name the adapter of Claude Code, and for the own line of every other
