@@ -1213,6 +1213,9 @@ mod switch_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_found_tests.rs"]
 mod switch_picks_found_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_picks_files_tests.rs"]
+mod switch_picks_files_tests;
 
 #[cfg(test)]
 mod tests {
