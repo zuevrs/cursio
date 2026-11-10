@@ -1,4 +1,4 @@
-// cursio-extension: 1
+// cursio-extension: 2
 //
 // Tells Cursio how OpenCode is: at work, waiting for you, done. `cursio hooks
 // install opencode` put this file here, and `cursio hooks uninstall opencode`
@@ -38,7 +38,10 @@ export const CursioPlugin = async ({ client, directory }) => {
   const say = (event, session, more = {}) => {
     try {
       const report = { v: 1, agent: "opencode", event, session_id: session ?? "", cwd, project: basename(cwd), ...more };
-      writeFileSync("/dev/tty", "\x1b]777;notify;warp://cli-agent;" + JSON.stringify(report) + "\x07");
+      const sequence = "\x1b]777;notify;warp://cli-agent;" + JSON.stringify(report) + "\x07";
+      // Windows has no /dev/tty: there the pane's pseudo-console reads what goes out through standard output.
+      if (process.platform === "win32") process.stdout.write(sequence);
+      else writeFileSync("/dev/tty", sequence);
     } catch {
       // No terminal to tell: nothing is lost by it.
     }
