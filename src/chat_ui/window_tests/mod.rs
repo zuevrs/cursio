@@ -155,6 +155,7 @@ mod undrawn;
 mod continue_where;
 mod ask_hide;
 mod history_rail;
+mod prompt_cache;
 mod strip_reach;
 mod picture_alone;
 mod folder_removed;
