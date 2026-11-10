@@ -118,6 +118,7 @@ mod remote_windows;
 #[cfg(test)]
 mod win_install;
 mod win_git;
+mod win_help;
 mod transfer;
 mod running;
 mod runs;
@@ -615,7 +616,15 @@ again brings them back. Settings: \u{2318}, in the window, or
 ";
 
 fn help() -> String {
-    format!("{HELP_HEAD}{}{}\n{}\n{HELP_TAIL}", worktree::USAGE, control::USAGE, control::NOTES)
+    if win_help::here() { help_as(true, &config::config_path_text()) } else { help_as(false, "") }
+}
+
+/// `help` for a system that is Windows (`windows`) or is not, so that one test says both. Where it is not, the text is what it always was; where it is, it is
+/// the same text with the verbs that Windows refuses left out, the phrases that name the Mac said as a PC says them, and the last paragraph naming the
+/// key and the file `settings` (`win_help`, w5 of `build208_win_words_and_dead_rows`).
+fn help_as(windows: bool, settings: &str) -> String {
+    let usage = format!("{HELP_HEAD}{}{}\n{}\n", worktree::USAGE, control::USAGE, control::NOTES);
+    if windows { win_help::text(&usage, HELP_TAIL, settings) } else { format!("{usage}{HELP_TAIL}") }
 }
 
 /// The words of a command line as text, or why one of them is not: a word that is not UTF-8 (a name that a shell's glob made from a
