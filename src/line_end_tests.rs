@@ -1,0 +1,77 @@
+//! The line ends of the source: LF, everywhere in `src/`.
+//!
+//! An editor on a PC may write CR LF at the end of a line, and git on a PC may turn LF into CR LF when it checks a file out. Either way the file is then
+//! a whole-file change for the next person who edits it on a Mac, and a file with both kinds (a line added by one tool to a file of another) cannot be
+//! read as a diff at all. The compiler does not mind (it reads CR LF as LF), so nothing else would ever say. `.gitattributes` makes git keep and give back
+//! LF for every `.rs` file; this walks `src/` and fails on the first file that has a CR LF in it, with how many lines and where.
+//!
+//! The table of pardons is empty and stays so: a file that must keep a CR LF in its text writes it as `\r\n`, which is no line end.
+
+use std::path::{Path, PathBuf};
+
+/// The files of `src/` that may have CR LF line ends, as (path from the root of the package, why). None: a row would only say that a file is not mended yet.
+const PARDONS: &[(&str, &str)] = &[];
+
+/// Every `.rs` file under `dir`, in the order of their names.
+fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut paths: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            sources(&path, found);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            found.push(path);
+        }
+    }
+}
+
+/// The lines of `bytes` that end with CR LF, as line numbers (from 1).
+fn crlf_lines(bytes: &[u8]) -> Vec<usize> {
+    bytes.split(|byte| *byte == b'\n').enumerate().filter(|(_, line)| line.ends_with(b"\r")).map(|(at, _)| at + 1).collect()
+}
+
+#[test]
+fn a_line_that_ends_in_cr_and_lf_is_found_with_its_number_and_a_bare_cr_or_a_lone_lf_is_not() {
+    assert_eq!(crlf_lines(b"a\r\nb\nc\r\n"), [1, 3]);
+    assert_eq!(crlf_lines(b"a\nb\n"), Vec::<usize>::new());
+    assert_eq!(crlf_lines(b""), Vec::<usize>::new());
+    assert_eq!(crlf_lines(b"a\r\n"), [1], "the last line's end is a line end too");
+    assert_eq!(crlf_lines(b"a\rb\n"), Vec::<usize>::new(), "a CR in the middle of a line is no line end");
+}
+
+#[test]
+fn no_file_of_the_source_has_a_line_that_ends_in_cr_and_lf() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    sources(&root.join("src"), &mut files);
+    assert!(files.len() > 1000, "the walk of src/ found {} files: it is not looking where the source is", files.len());
+    let mut faults = Vec::new();
+    let mut pardoned = vec![false; PARDONS.len()];
+    for path in &files {
+        let name = path.strip_prefix(&root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        let Ok(bytes) = std::fs::read(path) else { continue };
+        let lines = crlf_lines(&bytes);
+        if lines.is_empty() {
+            continue;
+        }
+        match PARDONS.iter().position(|(pardon, _)| *pardon == name) {
+            Some(row) => pardoned[row] = true,
+            None => {
+                let shown: Vec<String> = lines.iter().take(5).map(usize::to_string).collect();
+                let more = if lines.len() > shown.len() { ", ..." } else { "" };
+                faults.push(format!("{name}: {} of {} lines end in CR LF (line {}{more})", lines.len(), bytes.iter().filter(|byte| **byte == b'\n').count(), shown.join(", ")));
+            }
+        }
+    }
+    for (row, (name, why)) in PARDONS.iter().enumerate() {
+        if !pardoned[row] {
+            faults.push(format!("{name} is pardoned ({why}) and has no CR LF: take the row out"));
+        }
+    }
+    assert!(
+        faults.is_empty(),
+        "a source file is written with LF line ends (`.gitattributes` says so for git; `git config core.autocrlf input` keeps an editor's CR LF out of a commit):\n{}",
+        faults.join("\n")
+    );
+}
