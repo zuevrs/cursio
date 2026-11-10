@@ -123,7 +123,7 @@ impl EventEmitter<AskFieldEvent> for AskField {}
 
 impl AskField {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, ask_card::FIELD_LINES).submit_on_enter(true).placeholder("Type your answer\u{2026}"));
+        let input = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, ask_card::FIELD_LINES).submit_on_enter(true).placeholder("Type your answer\u{2026}"));
         let focus = gpui_kit::Focusable::focus_handle(&input, cx);
         let listening = cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| {
             // What the line that is not the field says is not heard.

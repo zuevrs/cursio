@@ -608,7 +608,7 @@ impl Workspace {
         // the sheet that takes its place, when that is for the same project).
         self.keep_draft(cx);
         let theme = self.theme;
-        let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 9).placeholder("What should the agent do?"));
+        let prompt = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 9).placeholder("What should the agent do?"));
         let name = cx.new(|cx| Field::new("Named from the prompt", theme, 13.0, window, cx));
         let stops = Stops::new(cx);
         let typing = vec![

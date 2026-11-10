@@ -1769,7 +1769,7 @@ impl TspView {
             let known = self.fields.borrow().get(&id).map(|editing| (editing.state.clone(), editing.told.clone()));
             let Some((state, told)) = known else {
                 let state = cx.new(|cx| {
-                    let state = TextareaState::new(window, cx).submit_on_enter(true).placeholder(hint);
+                    let state = TextareaState::new(window, cx).scroll_bounce(false).submit_on_enter(true).placeholder(hint);
                     if single { state.auto_grow(1, 1) } else { state.auto_grow(1, 8) }
                 });
                 state.update(cx, |input, cx| {

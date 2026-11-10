@@ -222,6 +222,7 @@ impl PromptBar {
         let mode = PromptMode::Shell;
         let editor = cx.new(|cx| {
             TextareaState::new(window, cx)
+                .scroll_bounce(false)
                 .auto_grow(1, 5)
                 .placeholder(mode.placeholder())
         });

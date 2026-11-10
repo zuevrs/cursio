@@ -74,7 +74,7 @@ impl SideCard {
     pub(super) fn new(made: Made, plan: &Plan, parent: Entity<Terminal>, theme: Theme, mono: SharedString, room: Rc<Cell<(f32, f32)>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let Made { terminal, mark } = made;
         let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono.clone(), true, window, cx));
-        let field = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder("Ask on the side"));
+        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder("Ask on the side"));
         let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
         let listening = vec![
             // What the side's program tells: the phase moves, a question of the agent's is answered with no, and the rows are drawn again. A
