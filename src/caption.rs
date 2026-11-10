@@ -16,9 +16,8 @@
 //! system does the move itself once the hit test has said `HTCAPTION`.
 //!
 //! A Mac and a Linux get no buttons and nothing under the content: `wrap` gives back what it was given. A Windows window has what the system draws behind it (`backdrop`) or
-//! nothing, and `wrap` lays under everything (full screen too) what goes with it: the look's solid ground where there is nothing, no fill at all where the system's Mica is to
-//! show, the look's tint where its blur is (`under`). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and
-//! where the buttons stand in `buttons_tests`.
+//! nothing, and `wrap` lays under everything (full screen too) what goes with it: the look's solid ground where there is nothing, no fill at all where the system draws a material
+//! (`under`). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and where the buttons stand in `buttons_tests`.
 
 mod rules;
 #[cfg(all(test, feature = "offscreen"))]
@@ -69,17 +68,14 @@ pub(crate) fn room(window: &Window) -> f32 {
     rules::room(windows_window(), window.is_fullscreen())
 }
 
-/// What the window is filled with before anything is drawn on it: the look's solid ground; nothing where the system's Mica is to show, which lies behind everything and is
-/// the ground there; and the look's tint where the system's blur is, which has no tint of its own to give (a Mac's glass has one built in, here the window lays it).
+/// What the window is filled with before anything is drawn on it: the look's solid ground; nothing where a material of the system is to show (Mica, or the blur with the look's
+/// tint, which the system lays over the blur itself: a fill that the window laid there would add its alpha to that of every card over it, and a card that is a part of itself
+/// would be solid).
 pub(crate) fn under(theme: &Theme) -> gpui_kit::Hsla {
     use crate::backdrop::Backdrop;
     match theme.backdrop {
         Backdrop::Solid => theme.ground,
-        Backdrop::Mica => gpui_kit::transparent_black(),
-        Backdrop::Acrylic => {
-            let [r, g, b, a] = theme.tint;
-            gpui_kit::Rgba { r, g, b, a }.into()
-        }
+        Backdrop::Mica | Backdrop::Acrylic => gpui_kit::transparent_black(),
     }
 }
 

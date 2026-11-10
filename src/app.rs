@@ -255,7 +255,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             macos::prepare_window(window, scheme.family, look.tint);
             #[cfg(windows)]
-            backdrop::wear(window, behind, scheme.family == Appearance::Dark);
+            backdrop::wear(window, behind, scheme.family == Appearance::Dark, look.tint);
             let shell =
                 cx.new(|cx| Shell::new(scheme, config, session, state, scripted, window, cx));
             // Whatever ends the window, what it keeps is written down first.

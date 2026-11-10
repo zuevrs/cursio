@@ -127,6 +127,12 @@ pub fn build_number() -> u32 {
     }
 }
 
+/// Whether this is a Windows that can blur what is behind a window, which is what the Glass look is worn on there: the plan gives the Glass style acrylic from this build on. False
+/// anywhere else (a Mac has its own glass, `theme::glass_supported`) and in a test.
+pub fn glass_here() -> bool {
+    build_number() >= ACRYLIC_FROM_BUILD
+}
+
 /// What a window of this style is asked for now: the plan, from this build and from what the system says (`access`); or what the environment forces, unless the system has
 /// asked for no see-through windows, which nothing overrides.
 pub fn chosen(style: InterfaceStyle) -> Asked {
@@ -147,9 +153,9 @@ mod worn {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::sync::Mutex;
 
-    /// What each window was last given, by its handle: the same word again is not said again, since asking DWM for the material that a window has already makes it draw
-    /// that material afresh, which is seen as a blink.
-    static WORN: Mutex<Vec<(isize, Asked, bool)>> = Mutex::new(Vec::new());
+    /// What each window was last given, by its handle (the material, the tone, the tint of the blur): the same word again is not said again, since asking DWM for the material
+    /// that a window has already makes it draw that material afresh, which is seen as a blink.
+    static WORN: Mutex<Vec<(isize, Asked, bool, [u8; 4])>> = Mutex::new(Vec::new());
 
     /// The window's own handle, as the system has it.
     fn handle_of(window: &Window) -> Option<isize> {
@@ -159,18 +165,20 @@ mod worn {
         }
     }
 
-    /// Gives the window the material and the tone (`dark`: Mica and the line round the window take it from this, and GPUI sets it from the SYSTEM's light or dark, which is
-    /// not the look the window is in), and says in the window's log what the system answered. GPUI is told first, so that its renderer clears to nothing where the material
-    /// should show; its own call for the material is then followed by the window's, which sets what GPUI's call does not (the old accent is dropped before a material of DWM
-    /// is asked for, and the material of DWM before the accent).
-    pub fn wear(window: &mut Window, asked: Asked, dark: bool) {
+    /// Gives the window the material, the tone and, for the blur, the tint (`dark`: Mica and the line round the window take their tone from it, and GPUI sets it from the
+    /// SYSTEM's light or dark, which is not the look the window is in; `tint`: red, green, blue and alpha as the theme has it, which is laid over the blur by the system and not
+    /// by the window), and says in the window's log what the system answered. GPUI is told first, so that its renderer clears to nothing where the material should show;
+    /// its own call for the material is then followed by the window's, which sets what GPUI's call does not (the old accent is dropped before a material of DWM is asked for,
+    /// and the material of DWM before the accent).
+    pub fn wear(window: &mut Window, asked: Asked, dark: bool, tint: [f32; 4]) {
         let Some(handle) = handle_of(window) else { return };
+        let tint = tint.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
         {
             let mut worn = WORN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             match worn.iter_mut().find(|(known, ..)| *known == handle) {
-                Some(slot) if (slot.1, slot.2) == (asked, dark) => return,
-                Some(slot) => *slot = (handle, asked, dark),
-                None => worn.push((handle, asked, dark)),
+                Some(slot) if (slot.1, slot.2, slot.3) == (asked, dark, tint) => return,
+                Some(slot) => *slot = (handle, asked, dark, tint),
+                None => worn.push((handle, asked, dark, tint)),
             }
         }
         if asked != Asked::Solid {
@@ -183,32 +191,34 @@ mod worn {
             Asked::MicaAlt => win32::BACKDROP_MICA_ALT,
             Asked::SystemAcrylic => win32::BACKDROP_ACRYLIC,
         };
-        // For looking only: `CURSIO_BACKDROP_TONE` is `system` to leave the tone as GPUI set it, `light` or `dark` to force one; `CURSIO_BACKDROP_EXTEND=1` lets the frame reach
-        // over the window.
+        // For looking only: `CURSIO_BACKDROP_TONE` is `system` to leave the tone as GPUI set it, `light` or `dark` to force one; `CURSIO_BACKDROP_TINT` is the tint of the blur as
+        // six or eight hex digits (red, green, blue, and the alpha).
         let tone = match std::env::var("CURSIO_BACKDROP_TONE").as_deref() {
             Ok("system") => None,
             Ok("light") => Some(false),
             Ok("dark") => Some(true),
             _ => Some(dark),
         };
-        if std::env::var("CURSIO_BACKDROP_EXTEND").is_ok_and(|word| word == "1") {
-            let extended = win32::extend_frame(handle);
-            crate::window_log::note(&format!("backdrop: the frame let over the window (answer {extended:#x})"));
-        }
+        let tint = std::env::var("CURSIO_BACKDROP_TINT").ok().and_then(|hex| u32::from_str_radix(hex.trim(), 16).ok().map(|number| (number, hex.trim().len()))).map_or(tint, |(number, digits)| {
+            let number = if digits <= 6 { number << 8 | 0xff } else { number };
+            [(number >> 24) as u8, (number >> 16) as u8, (number >> 8) as u8, number as u8]
+        });
+        let tinted = asked == Asked::Acrylic && win32::tint_acrylic(handle, tint);
         let dark_answer = tone.map_or(0, |tone| win32::set(handle, win32::DARK_MODE, u32::from(tone)));
         let type_answer = win32::set(handle, win32::SYSTEM_BACKDROP_TYPE, type_asked);
         let said = |read: Option<u32>| read.map_or_else(|| "not there".to_string(), |value| value.to_string());
         crate::window_log::note(&format!(
-            "backdrop: asked {} (type {type_asked}, answer {type_answer:#x}), dark {} (answer {dark_answer:#x}); the system has type {}, dark {}; Windows build {}",
+            "backdrop: asked {} (type {type_asked}, answer {type_answer:#x}), dark {} (answer {dark_answer:#x}), blur tint {} ({}); the system has type {}, dark {}; Windows build {}",
             asked.word(),
             u32::from(dark),
+            tint.map(|part| format!("{part:02x}")).concat(),
+            if tinted { "laid" } else { "not asked" },
             said(win32::get(handle, win32::SYSTEM_BACKDROP_TYPE)),
             said(win32::get(handle, win32::DARK_MODE)),
             win32::build_number(),
         ));
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
