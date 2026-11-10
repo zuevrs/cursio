@@ -70,11 +70,12 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-/// The files that take a connection on a unix socket: the session server, the window's answer to `cursio rail status`, the host of the
-/// browser that agents drive, and the relay of a Codex Thread that is steered. Each is shut in the same three ways: the socket is made by
+/// The files that take a connection on a unix socket: the holder of a warm adapter (`build226`: the one Thread that is to take the adapter connects to
+/// it, and the line it says first is checked before the adapter is given), the session server, the window's answer to `cursio rail status`, the host
+/// of the browser that agents drive, and the relay of a Codex Thread that is steered. Each is shut in the same three ways: the socket is made by
 /// `peer::bind_private` (file 0600 at once, a link at its name replaced and never followed), the folder it stands in is the user's alone,
 /// and the connection is asked who is on the other end (`peer::same_user`) before a byte of it is read.
-const SOCKET_DOORS: [&str; 4] = ["src/browser.rs", "src/codex_bridge.rs", "src/railstatus.rs", "src/server.rs"];
+const SOCKET_DOORS: [&str; 5] = ["src/acp/warm.rs", "src/browser.rs", "src/codex_bridge.rs", "src/railstatus.rs", "src/server.rs"];
 
 /// The file that takes connections on a TCP port, outside the forwarding of a person's own ports (`src/forward.rs`): the door that a Thread
 /// opens for the tools of Cursio, for an agent that takes tool servers over HTTP only (`build88`, h1 and h2). A TCP connection has no user to
