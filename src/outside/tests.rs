@@ -145,12 +145,16 @@ fn a_cursio_that_a_mac_computer_runs_through_its_link_is_a_launcher_by_the_name_
 }
 
 /// The names that the list of the processes of Windows gives (`procinfo::program_name`: no `.exe`, the letters as the file has them) are the names that the walk knows (build228 t2).
+/// `cmd`, `powershell` and `pwsh` are shells only where the system reads them (`procinfo::is_shell`: on a Unix a program of such a name is the person's own), so the walks name
+/// them on Windows and the shells every system knows elsewhere: the way up past shells is the same, and Windows' own names are asked where they mean something (mended in r239,
+/// after the gate on a Mac said the walk stopped at `powershell`).
 #[test]
 fn the_agent_above_a_hook_on_windows_is_found_past_its_shells_and_the_terminal_that_holds_it_is_named() {
     let proc = |ppid: u32, comm: &str| Some(Proc { ppid, tty: "??".into(), comm: comm.into() });
+    let (power, pwsh, shim) = if cfg!(windows) { ("powershell", "pwsh", "cmd") } else { ("sh", "sh", "sh") };
     // Claude Code runs the line of a hook through a Git Bash, whose `bash` starts another, and the line starts PowerShell, which starts Cursio.
     let claude = |pid: u32| match pid {
-        500 => proc(400, "powershell"),
+        500 => proc(400, power),
         400 => proc(300, "bash"),
         300 => proc(200, "bash"),
         200 => proc(100, "claude"),
@@ -160,11 +164,11 @@ fn the_agent_above_a_hook_on_windows_is_found_past_its_shells_and_the_terminal_t
     assert_eq!(find_agent(500, claude), Some((200, "??".to_string())));
     // What npm made of an agent is node, which a shim of `cmd` started; the hook's shells are `cmd` and PowerShell in either case.
     let codex = |pid: u32| match pid {
-        500 => proc(400, "cmd"),
-        400 => proc(350, "pwsh"),
+        500 => proc(400, shim),
+        400 => proc(350, pwsh),
         350 => proc(300, "cursio"),
         300 => proc(200, "node"),
-        200 => proc(100, "cmd"),
+        200 => proc(100, shim),
         _ => None,
     };
     assert_eq!(find_agent(500, codex), Some((300, "??".to_string())));
