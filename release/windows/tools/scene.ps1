@@ -10,7 +10,8 @@
             also makes a tool call (a copy of scenes\stand_in_acp.ps1), `{{THREAD}}` the line that starts a Thread of that one, `{{SHIM}}` the line that starts a
             Thread of it by a `.cmd` file that is found by its bare name on the PATH (as the programs of npm are), `{{PROJECT}}` the sample project that its panes start in, `{{WORLD}}` the world. Lines that begin with
             `#@` are for this tool and the harness reads them as comments: `#@ config KEY = VALUE` is a line of the scene's settings file,
-            `#@ size WIDTH HEIGHT` is the window's size in points, `#@ env NAME=VALUE` a variable of the app.
+            `#@ size WIDTH HEIGHT` is the window's size in points, `#@ env NAME=VALUE` a variable of the app, `#@ fixture NAME` what is put in the
+            world first (fixtures.ps1 lists them: tree, kinds, update).
   -Tag      the name of the run: its results are in OutRoot\scene_TAG\.
   -Scale    1.0 (the default) asks Windows to give the app a screen of 96 dpi, so that a point is a pixel in every picture; 0 leaves it to the display
             (the PC's own scale, 1.25 at 125 percent). What the app really had is in `scale.txt` and in the name of each picture (`name@1.25x.png`).
@@ -41,6 +42,9 @@ $ErrorActionPreference = 'Stop'
 $WorldsUnder = 'C:\cp\wintest_home'
 
 function Fail([string]$words) { [Console]::Error.WriteLine("scene: $words"); exit 2 }
+
+# What a scene may ask to have in its world before the app starts (`#@ fixture NAME`).
+. (Join-Path $PSScriptRoot 'fixtures.ps1')
 
 function Write-Text([string]$path, [string]$text) {
     [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding $false))
@@ -116,6 +120,7 @@ try {
     $shim = '"$CURSIO_BIN" acp --name Shim -- standin acp'
     $settings = New-Object System.Collections.Generic.List[string]
     $variables = @{}
+    $fixtures = New-Object System.Collections.Generic.List[string]
     $size = $null
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($line in (Get-Content -LiteralPath $Script -Encoding UTF8)) {
@@ -123,6 +128,7 @@ try {
         if ($line -match '^#@\s+config\s+(.+)$') { $settings.Add($Matches[1].Trim()); continue }
         if ($line -match '^#@\s+size\s+(\d+)\s+(\d+)\s*$') { $size = "$($Matches[1]),$($Matches[2])"; continue }
         if ($line -match '^#@\s+env\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$') { $variables[$Matches[1]] = $Matches[2]; continue }
+        if ($line -match '^#@\s+fixture\s+([a-z]+)\s*$') { $fixtures.Add($Matches[1]); continue }
         $lines.Add($line)
     }
     Write-Text (Join-Path $world 'script.txt') (($lines -join "`n") + "`n")
@@ -162,6 +168,7 @@ try {
             Write-Text (Join-Path $project 'src\new.rs') "pub fn new() {}`n"
         }
     }
+    foreach ($fixture in $fixtures) { Apply-Fixture $fixture $git $project $world $profileHome $cursioHome }
 
     # The environment of the app is made whole here and holds nothing of the person's: the system's own variables, the world's folders, and a PATH of
     # the system's folders, the program's own, and git's (no agent is on it but the stand-in's `.cmd` file, in a folder of the world).
