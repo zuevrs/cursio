@@ -664,14 +664,26 @@ fn read(look: &Look, cx: &App) -> AnyElement {
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left), HEAD));
     let lang = read_lang(tool);
-    let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
+    // A read of a picture opens to the picture too (`pictures::read_pictures`): the files that its title names by the name of a picture, at most four, drawn only while
+    // the row is open.
+    let named = pictures::names_in(&tool.title);
+    let parts = Parts { verb, object, chips, usual: (turn::opens(&tool.details) || !named.is_empty()).then_some(false), line: None };
     let whole = tool.whole.clone();
     frame(
         look,
         parts,
         |all_open| {
             let source: &[Detail] = if all_open && !whole.is_empty() { &whole } else { lines };
-            Some(lit(source, if all_open { usize::MAX } else { HEAD }, look, lang))
+            let words = || lit(source, if all_open { usize::MAX } else { HEAD }, look, lang);
+            if named.is_empty() {
+                return Some(words());
+            }
+            let (folder, here) = look
+                .view
+                .read_with(cx, |this, cx| (this.terminal.read(cx).chat().and_then(|log| log.folder()), this.agent_is_here()))
+                .unwrap_or((None, false));
+            let thumbs = pictures::read_pictures(&named, look.ix, look.theme, folder.as_deref(), here, !source.is_empty(), look.view);
+            Some(div().w_full().flex().flex_col().when(!source.is_empty(), |this| this.child(words())).child(thumbs).into_any_element())
         },
         all,
         cx,
