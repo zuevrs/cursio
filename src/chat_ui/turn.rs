@@ -145,6 +145,8 @@ pub(super) fn folded_narration_with(thoughts: Thoughts, items: &[Item], pairs: &
             // message of the user's: the turn before it, as the turn before the end of it, is over.
             Item::User { queued: false, .. } => (over, work_next) = (at < history, false),
             Item::Footer { .. } => (over, work_next) = (true, false),
+            // Words or a thought of blanks have no row: they are no work that follows and no words said while the agent worked.
+            Item::Said(text) | Item::Thought(text) if is_blank(text) => {}
             Item::Said(_) => folds[at] = over && work_next,
             Item::Thought(_) if thoughts == Thoughts::Off => {}
             _ if pairs.permission_hidden(items, at) => {}
@@ -229,7 +231,7 @@ pub(super) fn said_nothing(items: &[Item], history: usize, footer: usize) -> boo
         && turn.iter().all(|item| match item {
             // A message that waits for its turn is no row of this one, and the checkpoint and the undo of the turn before stand under its footer.
             Item::User { .. } | Item::Checkpoint { .. } | Item::Undone { .. } => true,
-            Item::Said(text) | Item::Thought(text) => text.trim().is_empty(),
+            Item::Said(text) | Item::Thought(text) => is_blank(text),
             Item::Tool(_) | Item::Plan(_) | Item::Ask(_) | Item::Note { .. } | Item::Report { .. } | Item::Footer { .. } => false,
         })
 }
