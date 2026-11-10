@@ -89,7 +89,7 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               end the panes of a tab group
        cursio agent list [--json]
                               the nine known agents, which are installed, version, Thread or Terminal, sign-in, and models; then the profiles of the config ([[profile]]: a name, an agent, a model, an effort, a mode, when to use it)
-       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait [--timeout SECONDS]] [--terminal] [--same-folder] [--json] [--profile NAME | [--] COMMAND...]
+       cursio agent start [--name N] [--cwd DIR] [--model MODEL] [--prompt TEXT] [--idem KEY] [--wait [--timeout SECONDS]] [--notify end|stuck|off] [--terminal] [--same-folder] [--json] [--profile NAME | [--] COMMAND...]
                               start an agent in a new pane, and give it work (a plain known agent opens a Thread, or runs in its own screen with --terminal; any other command line runs in its own screen; a profile starts its agent with its model, effort and mode; exit 5 when refused).
                               A helper that asks for more power than its Manager has is refused whole: exit 5, a line that begins
                               `refused:` and says what it asked for, no pane made; the Manager's person can start the wider
@@ -97,7 +97,9 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               words the Manager was started with where it is not. A helper that may write, started by a Manager in a git repository, gets a
                               Worktree of its own (a Task on the Board, on a branch cursio/NAME; the answer says where it is, and --json too);
                               --same-folder keeps it in the Folder. A helper that only reads, a Folder that is no git repository and
-                              another Computer's panes share the Folder; one that cannot get its Worktree is refused, not started
+                              another Computer's panes share the Folder; one that cannot get its Worktree is refused, not started.
+                              --notify says when the helper wakes its Manager: end (the default) at every end, stuck only when it asks or
+                              fails, off never; the person's window shows every end of it either way
        cursio agent prompt PANE [--wait] [--interrupt] [--timeout SECONDS] [--when idle|now] [--force] [--] TEXT...
                               give the agent in a pane work; a prompt for an agent at work waits in its queue until the turn ends,
                               and --interrupt stops that turn first and runs the text as the next one (--when and --force as for send)
@@ -163,7 +165,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 
 ## 4. Agent & Subagent Lifecycle (`agent`, `spawn`, `close`, `kill`)
 - `cursio agent list [--json]`: List the nine known coding agents (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`) and then the agents that are no card (the ones added in the config as `[[agents]]`, and any other agent Cursio knows that is installed: for these `command` is the line that starts them, and the version, the sign-in and the models are `unknown`, since their program is never run to ask), whether each is installed on `PATH`, its version, whether `agent start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them (`unknown` otherwise). The person's profiles (`[[profile]]` in the config) come after the agents: with `--json` an entry with `profile` true, a `name`, an `agent`, a `model`, an `effort` and a `mode` (`null` for the agent's own) and `when_to_use`; none, nothing is added. Call `agent list` before picking an agent or model when the user did not name one, and ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do.
-- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--terminal] [--same-folder] [--json] [--profile <name> | [--] <command...>]`: Spawn a new agent pane in `--cwd` (the project's Folder). `--profile` starts a profile of the config by its name (see `agent list`): its agent as a Thread, with its model, effort and mode (`--model` says another model); the mode counts as part of the power it asks for, so a profile whose mode gives more than the Manager has is refused whole (exit `5`), and one whose agent is not installed, or opens in a Terminal while the profile sets an effort or a mode, is refused in words with no pane made. A helper that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the helper in your Folder. `--same-folder` keeps the helper in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the helper transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the helper's ask.
+- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--notify <end|stuck|off>] [--terminal] [--same-folder] [--json] [--profile <name> | [--] <command...>]`: Spawn a new agent pane in `--cwd` (the project's Folder). `--profile` starts a profile of the config by its name (see `agent list`): its agent as a Thread, with its model, effort and mode (`--model` says another model); the mode counts as part of the power it asks for, so a profile whose mode gives more than the Manager has is refused whole (exit `5`), and one whose agent is not installed, or opens in a Terminal while the profile sets an effort or a mode, is refused in words with no pane made. A helper that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the helper in your Folder. `--same-folder` keeps the helper in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the helper transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the helper's ask. `--notify` says when that wake comes: `end` (the default) at every end, `stuck` only when the helper asks or fails, `off` never (the person's window shows every end of it either way); it needs a parent pane, and a server of an older build refuses it in words.
 - `cursio agent prompt <pane> [--wait] [--interrupt] [--timeout <secs>] [--] <text...>`: Send a prompt to an agent pane and optionally wait. A prompt sent without `--interrupt` to a helper at work waits in its queue until the turn ends (and stopping the helper drops it); `--interrupt` stops the current turn first and runs `<text...>` as the next turn.
 - `cursio agent stop <pane> [--json] [--timeout <secs>]`: Stop the running turn in `<pane>` without closing the pane or killing the agent (cancels a Thread's turn and drops any queued prompt, or sends Escape (`esc`) to a Terminal agent; if a subprocess in a Terminal pane ignores Escape, send `ctrl-c` with `cursio keys`).
 - `cursio agent explain [<pane>] [--json]`: Inspect the exact signals contributing to `<pane>`'s current agent state (last hook event & age, screen prompt/spinner match, active ACP turn/ask, child process tree PIDs, output silence duration; for a Thread also `thread_stage`: the stage of its start it is in (`hello`, `ready`, `composer_ready` ...) and how long ago it came).
@@ -1690,6 +1692,8 @@ pub fn whoami_value(panes: &[PaneInfo], pane_id: Option<u32>, config: &Config) -
         "folder": me.and_then(|p| p.cwd.as_deref()),
         "state": me.map(state_word),
         "parent": me.and_then(|p| p.parent),
+        // When this pane wakes the pane that started it, where that is not at every end (`agent start --notify`); null is the usual.
+        "notify": me.and_then(|p| p.wake_mode).map(crate::wire::WakeMode::word),
         "children": children,
         "live_children": live_children,
         "working_children": working_children,
@@ -1729,11 +1733,18 @@ pub fn whoami_text(value: &Value) -> String {
     let max_open = caps["max_open_children"].as_u64().unwrap_or_else(|| u64::from(crate::server::open_ceiling(max_children as u32)));
     let rem_depth = caps["remaining_depth"].as_u64().unwrap_or(0);
     let rem_children = caps["remaining_children"].as_u64().unwrap_or(0);
+    // A line only where this pane was started to wake its parent less than at every end: what it is told of the way it is heard.
+    let notify = match value["notify"].as_str() {
+        Some("stuck") => "notify:   stuck (your parent is woken only when you ask or fail)\n",
+        Some("off") => "notify:   off (your parent is never woken by you; the person still sees every end)\n",
+        _ => "",
+    };
     format!(
         "pane:     {pane} ({name})\n\
          agent:    {agent} ({state})\n\
          task:     {task}\n\
          parent:   {parent}\n\
+         {notify}\
          children: {children}\n\
          depth:    {depth} (max_depth {max_depth}, {rem_depth} remaining)\n\
          caps:     enabled={enabled}, max_children={max_children} ({rem_children} remaining; helpers at work count, finished ones do not, and at most {max_open} may stay open)\n"
@@ -3702,8 +3713,9 @@ fn agent_start(rest: &[String]) -> Done {
     let args = Args::read(
         rest,
         &["--wait", "--terminal", "--same-folder", "--json"],
-        &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model", "--profile"],
+        &["--name", "--cwd", "--prompt", "--timeout", "--idem", "--model", "--profile", "--notify"],
     )?;
+    let wake = wake_mode_given(args.option(&["--notify"]))?;
     let profile = args.option(&["--profile"]);
     if args.words.is_empty() && profile.is_none() {
         return Err("which agent? (cursio agent start claude)".into());
@@ -3743,6 +3755,14 @@ fn agent_start(rest: &[String]) -> Done {
     check_machine_power(caller, &[command.as_str()])?;
     let mut line = connect(true)?;
     let mut request = agent_start_launch(&args, &command, caller, machine());
+    if wake.is_some() {
+        if request.parent_pane.is_none() {
+            return Err(NO_MANAGER_FOR_NOTIFY.into());
+        }
+        if !line.serves(crate::wire::READS_WAKE_MODE) {
+            return Err(OLDER_SERVER_FOR_WAKE_MODE.into());
+        }
+    }
     // Where it works: a helper that may write, started by a Manager in a git repository, gets a Worktree of its own (`helper_worktree.rs`), made
     // after the caps and the power of the Manager have looked and before anything is started, so that a refused helper leaves none.
     let folder = request.cwd.clone().unwrap_or_default();
@@ -3769,6 +3789,12 @@ fn agent_start(rest: &[String]) -> Done {
         println!("{}", if json { json!({"pane": pane, "replayed": true}).to_string() } else { pane.to_string() });
         return Ok(0);
     }
+    // Before the first prompt: the helper cannot end a turn that it has not been given, so no wake of it comes before this word is kept.
+    if let Some(mode) = wake
+        && let Err(error) = tell_wake_mode(&mut line, pane, mode)
+    {
+        eprintln!("cursio: pane {pane} started, but `--notify {}` was not kept: {error}", mode.word());
+    }
     let shared = shared_folder_note_now(&mut line, caller, pane, &config);
     let first = if json { placed.json(pane, &folder).to_string() } else { pane.to_string() };
     if !json {
@@ -3787,6 +3813,34 @@ fn agent_start(rest: &[String]) -> Done {
         say_shared_folder_note(shared);
     }
     done
+}
+
+/// What `--notify` says: when the helper wakes the Manager that started it (`wire::WakeMode`). `end` is what every helper does and is left unsent, so it is none here.
+fn wake_mode_given(given: Option<&str>) -> Result<Option<crate::wire::WakeMode>, String> {
+    let Some(word) = given else { return Ok(None) };
+    match crate::wire::WakeMode::parse(word) {
+        Some(crate::wire::WakeMode::End) => Ok(None),
+        Some(mode) => Ok(Some(mode)),
+        None => Err(format!("--notify says `end`, `stuck` or `off`, not `{}`", crate::graphemes::head(word.trim(), 24))),
+    }
+}
+
+/// What `--notify` says to a start that no pane makes (a person's shell, or another Computer where the Manager is not): nobody would be woken by the helper, so the word
+/// would hold for nothing, and it is told before anything is started.
+const NO_MANAGER_FOR_NOTIFY: &str = "--notify is for a helper that an agent starts from its own pane: nothing is woken by one that no pane started";
+
+/// What `agent start --notify` says to a server that was started by a build before it: that server cannot read the word and would hang up (it said no `wake_mode` in its
+/// welcome). It is told before anything is started, so that no helper is left running with a word that did not hold.
+const OLDER_SERVER_FOR_WAKE_MODE: &str = "the session server was started by an older Cursio that does not know `--notify`. \
+     Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
+
+/// Tells the server when the helper in `pane` wakes the pane that started it.
+fn tell_wake_mode(line: &mut Line, pane: u32, mode: crate::wire::WakeMode) -> Result<(), String> {
+    match line.call(&Request::WakeMode { pane, mode }).map_err(io)? {
+        Reply::Ok => Ok(()),
+        Reply::Error { message, .. } => Err(message),
+        _ => Err("the server answered something else".into()),
+    }
 }
 
 /// The panes the server has before a start that carries a key (`--idem`), so that a start that the key made before can be told from a fresh one
@@ -4918,6 +4972,12 @@ mod restart_tests;
 #[cfg(test)]
 #[path = "control/notify_tests.rs"]
 mod notify_tests;
+
+/// What the command line says of `cursio agent start --notify`: the three words, what a start that cannot keep it is told before anything starts, and where
+/// the usage, the skill and the shell's completions say it.
+#[cfg(test)]
+#[path = "control/notify_start_tests.rs"]
+mod notify_start_tests;
 
 #[cfg(test)]
 mod text_folding_tests;

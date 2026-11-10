@@ -676,6 +676,7 @@ impl Workspace {
             floating: false,
             restarted_from: None,
             heard_secs: None,
+            wake_mode: None,
         };
         let Some((into, target, axis)) = self.beside_its_parent(&told, window) else { return };
         let Some(from) = self.tab_of_pane(pane) else { return };

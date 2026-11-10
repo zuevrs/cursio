@@ -176,6 +176,8 @@ pub enum News {
     /// and a click on it goes there; a banner of no pane is said as a plugin's message is. The words are the server's (plain, cut). Not kept
     /// for a window that is not listening.
     Banner { pane: Option<u32>, title: Option<String>, text: String },
+    /// A helper's way of waking its Manager changed, from this window or another (`Reply::Info::wake_mode`): what shows it is drawn again.
+    WakeMode(u32),
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -792,6 +794,9 @@ struct Shared {
     /// The whole minutes that a helper at work has shown nothing, from the limit of 15, as the server says (`Reply::Info::quiet`): the cards
     /// of the Board say it in place of the state's word. A pane that is not quiet is not in it.
     quiet_panes: Mutex<HashMap<u32, u64>>,
+    /// When a helper wakes the pane that started it, where that is not every end, as the server says (`PaneInfo::wake_mode`, `Reply::Info::wake_mode`): the rows
+    /// of the Sessions panel say it, and their menu changes it (`Session::set_wake_mode`). A pane that wakes at every end is not in it.
+    wake_panes: Mutex<HashMap<u32, crate::wire::WakeMode>>,
     /// The helpers whose Worktree changed a file that another helper's did too, with who and which (`Reply::Info::same_file`): the cards say
     /// `Same file as NAME` for them. A pane that clashes with none is not in it.
     same_file_panes: Mutex<HashMap<u32, crate::wire::SameFile>>,
@@ -1030,6 +1035,7 @@ impl Session {
             .unwrap_or(0)
             + 1;
         let managers: HashSet<u32> = open.panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
+        let wake_panes: HashMap<u32, crate::wire::WakeMode> = open.panes.iter().filter_map(|pane| pane.wake_mode.map(|mode| (pane.id, mode))).collect();
         let parent_panes: HashMap<u32, u32> = open
             .parent_panes
             .into_iter()
@@ -1061,6 +1067,7 @@ impl Session {
             reads: Mutex::new(open.reads.clone()),
             parent_panes: Mutex::new(parent_panes),
             quiet_panes: Mutex::new(HashMap::new()),
+            wake_panes: Mutex::new(wake_panes),
             same_file_panes: Mutex::new(HashMap::new()),
             closed_panes: Mutex::new(HashMap::new()),
             managers: Mutex::new(managers),
@@ -1359,6 +1366,7 @@ impl Session {
                 reads: Mutex::new(wire::reads()),
                 parent_panes: Mutex::new(parent_panes),
                 quiet_panes: Mutex::new(HashMap::new()),
+                wake_panes: Mutex::new(HashMap::new()),
                 same_file_panes: Mutex::new(HashMap::new()),
                 closed_panes: Mutex::new(HashMap::new()),
                 managers: Mutex::new(managers),
@@ -1385,6 +1393,26 @@ impl Session {
     /// The whole minutes that the helper in `pane` has shown nothing while it works, when the server says it has shown none for 15 or more.
     pub fn quiet_minutes(&self, pane: u32) -> Option<u64> {
         lock(&self.shared.quiet_panes).get(&pane).copied()
+    }
+
+    /// When the helper in `pane` wakes the pane that started it: every end, unless the server says another word of it.
+    pub fn wake_mode_of(&self, pane: u32) -> crate::wire::WakeMode {
+        lock(&self.shared.wake_panes).get(&pane).copied().unwrap_or_default()
+    }
+
+    /// Asks the server that the helper in `pane` wake the pane that started it as `mode` says: known here at once, as a manager's mark is, and told to the
+    /// server, which tells the other windows. Refused for a server that does not read it (it would hang up) and while the link is down (never sent late).
+    /// Whether it was asked.
+    pub fn set_wake_mode(&self, pane: u32, mode: crate::wire::WakeMode) -> bool {
+        if !self.serves(wire::READS_WAKE_MODE) || self.link_down() {
+            return false;
+        }
+        match mode {
+            crate::wire::WakeMode::End => lock(&self.shared.wake_panes).remove(&pane),
+            other => lock(&self.shared.wake_panes).insert(pane, other),
+        };
+        self.request(&Request::WakeMode { pane, mode });
+        true
     }
 
     /// Who the helper in `pane` shares a file with and the first path, when the server says its Worktree and another's changed one file.
@@ -1441,6 +1469,15 @@ impl Session {
         match same {
             Some(same) => lock(&self.shared.same_file_panes).insert(pane, same),
             None => lock(&self.shared.same_file_panes).remove(&pane),
+        };
+    }
+
+    /// Says that `pane` wakes the pane that started it as `mode` says, as the server's `Info` does.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_wake_for_test(&self, pane: u32, mode: crate::wire::WakeMode) {
+        match mode {
+            crate::wire::WakeMode::End => lock(&self.shared.wake_panes).remove(&pane),
+            other => lock(&self.shared.wake_panes).insert(pane, other),
         };
     }
 
@@ -2001,6 +2038,7 @@ fn about_pane(request: &Request) -> Option<u32> {
 /// place numbers its own panes, and what the old one said is no fact of those.
 fn forget_the_old_panes(shared: &Shared) {
     lock(&shared.quiet_panes).clear();
+    lock(&shared.wake_panes).clear();
     lock(&shared.same_file_panes).clear();
     lock(&shared.shell_pids).clear();
     lock(&shared.subagent_wakes).clear();
@@ -2179,6 +2217,8 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         .collect();
     feed_heads.sort_unstable();
     *lock(&shared.managers) = managers.iter().copied().collect();
+    // And how a helper wakes its Manager: what the server says now is what is true.
+    *lock(&shared.wake_panes) = panes.iter().filter_map(|pane| pane.wake_mode.map(|mode| (pane.id, mode))).collect();
     lock(&shared.feeds).clear();
     *lock(&shared.pulse) = Pulse::now();
     // A question that was out when the link broke is not answered on the new one.
@@ -2317,7 +2357,15 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                     sink.restore(cols, rows, &data);
                 }
             }
-            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password }) => {
+            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, wake_mode }) => {
+                let said_before = lock(&shared.wake_panes).get(&pane).copied().unwrap_or_default();
+                match wake_mode {
+                    Some(mode) => lock(&shared.wake_panes).insert(pane, mode),
+                    None => lock(&shared.wake_panes).remove(&pane),
+                };
+                if said_before != wake_mode.unwrap_or_default() {
+                    bring_news(shared, News::WakeMode(pane));
+                }
                 match same_file {
                     Some(same) => lock(&shared.same_file_panes).insert(pane, same),
                     None => lock(&shared.same_file_panes).remove(&pane),
@@ -2378,6 +2426,9 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 }
             }
             Outgoing::Reply(Reply::Appeared(info)) => {
+                if let Some(mode) = info.wake_mode {
+                    lock(&shared.wake_panes).insert(info.id, mode);
+                }
                 if let Some(parent) = info.parent.filter(|&p| p != info.id) {
                     lock(&shared.parent_panes).insert(info.id, parent);
                     if !lock(&shared.feeds).contains_key(&parent) {
@@ -2408,6 +2459,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 lock(&shared.parent_panes).retain(|&c, &mut p| c != pane && p != pane);
                 lock(&shared.subagent_wakes).retain(|w| w.child_pane != pane && w.parent_pane != pane);
                 lock(&shared.managers).remove(&pane);
+                lock(&shared.wake_panes).remove(&pane);
                 lock(&shared.feeds).remove(&pane);
                 lock(&shared.shell_pids).remove(&pane);
                 lock(&shared.closed_panes).remove(&pane);
@@ -3356,6 +3408,7 @@ mod tests {
             same_file: None,
             closed: Vec::new(),
             password: false,
+            wake_mode: None,
         }
     }
 
@@ -3451,6 +3504,7 @@ mod tests {
             same_file: None,
             closed: Vec::new(),
             password: false,
+            wake_mode: None,
         });
         until_told(&mut third_rx);
         third.feed(&printed(&format!("1;{HELLO}")));
@@ -3756,6 +3810,7 @@ sleep 30
             same_file: None,
             closed: Vec::new(),
             password: false,
+            wake_mode: None,
         };
         let (_first, mut first_rx) = looked_at(&session, 21);
         let (_second, mut second_rx) = looked_at(&session, 22);
@@ -3808,6 +3863,7 @@ sleep 30
             same_file: None,
             closed,
             password: false,
+            wake_mode: None,
         };
         let (_manager, mut manager_rx) = looked_at(&session, 31);
         assert!(session.closed_helpers(31).is_empty(), "nothing is known of a pane before it is looked at");
@@ -3850,7 +3906,7 @@ sleep 30
 
     /// The word of a Manager's pane, with the helpers of it that are over.
     fn manager_says(pane: u32, closed: Vec<crate::wire::Closed>) -> Reply {
-        Reply::Info { pane, process: "claude".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed, password: false }
+        Reply::Info { pane, process: "claude".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed, password: false, wake_mode: None }
     }
 
     #[test]
@@ -3924,6 +3980,64 @@ sleep 30
         server.say(&manager_says(31, vec![closed_row(8, 1_100)]));
         until_told(&mut manager_rx);
         assert_eq!(news_within(&mut news, 2), vec![News::Closed(31), News::Closed(31)]);
+    }
+
+    #[test]
+    fn the_window_knows_how_a_helper_wakes_its_manager_from_the_server_and_is_told_only_of_a_change() {
+        use crate::wire::WakeMode;
+        let server = fake(64);
+        let session = server.session(Duration::from_secs(2));
+        let mut news = session.news();
+        let (_helper, mut helper_rx) = looked_at(&session, 41);
+        let said = |wake_mode: Option<WakeMode>| match manager_says(41, Vec::new()) {
+            Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, .. } => {
+                Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, wake_mode }
+            }
+            other => other,
+        };
+        assert_eq!(session.wake_mode_of(41), WakeMode::End, "a pane that the server said nothing of wakes at every end");
+        server.say(&said(Some(WakeMode::Stuck)));
+        until_told(&mut helper_rx);
+        assert_eq!(session.wake_mode_of(41), WakeMode::Stuck);
+        // The same word said again is no news, and neither is a word of a pane that said none before; the word going is news.
+        server.say(&said(Some(WakeMode::Stuck)));
+        until_told(&mut helper_rx);
+        server.say(&said(None));
+        until_told(&mut helper_rx);
+        server.say(&said(None));
+        until_told(&mut helper_rx);
+        server.say(&Reply::Manager { pane: 9, on: true });
+        assert_eq!(news_within(&mut news, 3), vec![News::WakeMode(41), News::WakeMode(41), News::Manager { pane: 9, on: true }]);
+        assert_eq!(session.wake_mode_of(41), WakeMode::End);
+        // A pane that is closed takes its word with it.
+        server.say(&said(Some(WakeMode::Off)));
+        until_told(&mut helper_rx);
+        assert_eq!(session.wake_mode_of(41), WakeMode::Off);
+        server.say(&Reply::Gone { pane: 41 });
+        server.say(&Reply::Manager { pane: 9, on: false });
+        assert_eq!(news_within(&mut news, 3), vec![News::WakeMode(41), News::Gone(41), News::Manager { pane: 9, on: false }]);
+        assert_eq!(session.wake_mode_of(41), WakeMode::End);
+    }
+
+    #[test]
+    fn a_helper_is_told_to_wake_its_manager_another_way_only_by_a_server_that_reads_it() {
+        use crate::wire::WakeMode;
+        let server = fake(65);
+        let session = server.session(Duration::from_secs(2));
+        assert!(session.set_wake_mode(41, WakeMode::Stuck), "a server of this build reads it");
+        assert_eq!(session.wake_mode_of(41), WakeMode::Stuck, "it is known here at once, as the mark of a manager is");
+        let heard = server.heard_within(Duration::from_millis(500));
+        assert!(heard.iter().any(|one| matches!(one, Heard::Request(_, Request::WakeMode { pane: 41, mode: WakeMode::Stuck }))), "{heard:?}");
+        assert!(session.set_wake_mode(41, WakeMode::End));
+        assert_eq!(session.wake_mode_of(41), WakeMode::End, "the usual is no entry");
+        // A server of an older build hangs up on a request that it cannot read: it is not sent one, and nothing is kept that was not asked.
+        let old = fake(66);
+        old.park.store(false, Ordering::SeqCst);
+        let session = old.session(Duration::from_secs(2));
+        assert!(!session.set_wake_mode(41, WakeMode::Off));
+        assert_eq!(session.wake_mode_of(41), WakeMode::End);
+        let heard = old.heard_within(Duration::from_millis(300));
+        assert!(!heard.iter().any(|one| matches!(one, Heard::Request(_, Request::WakeMode { .. }))), "{heard:?}");
     }
 
     #[test]

@@ -733,6 +733,10 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         level: Option<String>,
     },
+    /// Says when the helper in `pane` wakes the pane that started it (`cursio agent start --notify`, and the row of the helper in a window): `end`, as it always
+    /// was, `stuck` or `off` (`WakeMode`). It lowers what a Manager is told and nothing else: the person's windows still see every end. Answered with `Ok`; `Error`
+    /// for a pane that is not there, and for one that no pane started (nobody is woken by it). Only a server that said `wake_mode` in `Welcome::reads` can read it.
+    WakeMode { pane: u32, mode: WakeMode },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -799,6 +803,7 @@ impl Request {
             Request::Float { .. } => Some(READS_FLOAT),
             Request::Restart { .. } => Some(READS_RESTART),
             Request::Notify { .. } => Some(READS_NOTIFY),
+            Request::WakeMode { .. } => Some(READS_WAKE_MODE),
             _ => None,
         }
     }
@@ -810,10 +815,64 @@ pub const READS_FLOAT: &str = "float";
 pub const READS_RESTART: &str = "restart";
 /// A server that says this reads `Request::Notify` (`cursio notify`).
 pub const READS_NOTIFY: &str = "notify";
+/// A server that says this reads `Request::WakeMode` (`cursio agent start --notify`).
+pub const READS_WAKE_MODE: &str = "wake_mode";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
-    vec![READS_FLOAT.to_string(), READS_RESTART.to_string(), READS_NOTIFY.to_string()]
+    vec![READS_FLOAT.to_string(), READS_RESTART.to_string(), READS_NOTIFY.to_string(), READS_WAKE_MODE.to_string()]
+}
+
+/// When a helper wakes the Manager that started it: what `cursio agent start --notify` says, and what the row of a helper in a window can change. A wake is the report
+/// that the Manager's agent is given (it is typed to it, or starts a turn of it); the person sees the helper's end in the Thread, the roster and the Board either way.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WakeMode {
+    /// At every end of a turn, and when it asks or fails: the way it always was.
+    #[default]
+    End,
+    /// Only when it asks or fails, and when it has been quiet for a quarter of an hour: an end that went well is not told.
+    Stuck,
+    /// Never: the Manager is told nothing of it.
+    Off,
+}
+
+impl WakeMode {
+    /// The word of the command line and the tool: `end`, `stuck`, `off`.
+    pub fn word(self) -> &'static str {
+        match self {
+            WakeMode::End => "end",
+            WakeMode::Stuck => "stuck",
+            WakeMode::Off => "off",
+        }
+    }
+
+    /// The mode a word names, in any case and with the room round it that a typed word has.
+    pub fn parse(word: &str) -> Option<WakeMode> {
+        [WakeMode::End, WakeMode::Stuck, WakeMode::Off].into_iter().find(|mode| mode.word().eq_ignore_ascii_case(word.trim()))
+    }
+
+    /// Whether a helper that has come to `state` wakes its Manager in this mode. A helper at work wakes nobody; a quarter of an hour of silence (`server_quiet`) is asked
+    /// for with `Working`, which only `off` refuses.
+    pub fn wakes(self, state: AgentState) -> bool {
+        match self {
+            WakeMode::End => true,
+            WakeMode::Stuck => state != AgentState::Done,
+            WakeMode::Off => false,
+        }
+    }
+
+    pub(crate) fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    pub(crate) fn from_u8(byte: u8) -> WakeMode {
+        match byte {
+            1 => WakeMode::Stuck,
+            2 => WakeMode::Off,
+            _ => WakeMode::End,
+        }
+    }
 }
 
 /// Exact diagnostic signals contributing to a pane's current agent state (`cursio agent explain`).
@@ -988,6 +1047,10 @@ pub struct PaneInfo {
     /// before ignores the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heard_secs: Option<u64>,
+    /// When this helper wakes the pane that started it, where that is not every end (`Request::WakeMode`): none is `end`. A server from before says none, and a
+    /// reader from before ignores the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_mode: Option<WakeMode>,
 }
 
 /// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
@@ -1018,6 +1081,7 @@ pub(crate) fn pane_info_for_test(id: u32) -> PaneInfo {
         floating: false,
         restarted_from: None,
         heard_secs: None,
+        wake_mode: None,
     }
 }
 
@@ -1149,6 +1213,10 @@ pub enum Reply {
         /// read as no password (`wire` pins both ways).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         password: bool,
+        /// When this pane, a helper, wakes the pane that started it, where that is not every end (`Request::WakeMode`): `stuck` or `off`. A field of its own and
+        /// not said for `end`, so that a window from before passes over it and a server from before never says it: each is read as `end`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wake_mode: Option<WakeMode>,
     },
     /// The Ask dialog that the program in a pane has open over the Tern Surface Protocol, or that it has none now.
     Ask { pane: u32, ask: Option<crate::tsp::Ask> },
@@ -1719,6 +1787,7 @@ mod tests {
             same_file: None,
             closed: Vec::new(),
             password: false,
+            wake_mode: None,
         };
         let bytes = control(&reply);
         let Outgoing::Reply(read) = read_raw(&mut &bytes[..]).unwrap().into_outgoing().unwrap() else {
@@ -1730,7 +1799,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&bytes).contains("chat"));
         assert!(String::from_utf8_lossy(&bytes).contains(r#""pid":4242"#) && String::from_utf8_lossy(&bytes).contains(r#""parent":2"#));
         // A pane that nobody began has no parent to say, and one that was told of no pid says none.
-        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new(), password: false });
+        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new(), password: false, wake_mode: None });
         assert!(!String::from_utf8_lossy(&bare).contains("pid") && !String::from_utf8_lossy(&bare).contains("parent"));
 
         // What a server of the build before this one sends: no key, and no word that it gives them, no pid and no parent.
@@ -1738,7 +1807,7 @@ mod tests {
         let read: Reply = serde_json::from_slice(old).unwrap();
         assert_eq!(
             read,
-            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new(), password: false }
+            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new(), password: false, wake_mode: None }
         );
         let old = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[]}}"#;
         let Reply::Welcome { chat_tokens, plugins, manager, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
@@ -1783,6 +1852,7 @@ mod tests {
             same_file: None,
             closed: Vec::new(),
             password: false,
+            wake_mode: None,
         });
         assert!(String::from_utf8_lossy(&said).contains(r#""chat":"00112233445566778899aabbccddeeff""#));
         let Outgoing::Reply(Reply::Info { chat, .. }) = read_raw(&mut &said[..]).unwrap().into_outgoing().unwrap() else { panic!("not an info") };
