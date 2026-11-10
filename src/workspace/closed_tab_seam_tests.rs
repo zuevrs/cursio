@@ -165,3 +165,38 @@ fn a_thread_that_never_went_on_hands_no_note_to_the_pane_that_takes_its_place(cx
     let (_, given) = switched_form(&scene, pane, cx);
     assert_eq!(given, None, "nothing is made up");
 }
+
+/// Thread, screen, Thread, screen, Thread (`build221`, question 6): the pane that takes each form's place is given the note, and every Thread that is told its session from its
+/// beginning has the note above the pointer ONCE, never twice, however many times the pane went to the screen and back. The screen is a program called `claude` at the session
+/// and each Thread is told what the session tells (a stand-in: nothing is started in a test).
+#[gpui_kit::test]
+fn the_note_of_a_switch_is_above_the_pointer_once_in_every_thread_of_four_presses(cx: &mut TestAppContext) {
+    let scene = thread(cx, true);
+    let mut pane = cx.update(|cx| scene.2.read(cx).tabs[0].focused);
+    for press in 1..=4 {
+        let (new, given) = switched_form(&scene, pane, cx);
+        assert_ne!(new, pane, "press {press}: the pane is replaced");
+        assert_eq!(given.as_deref(), Some(SEAM), "press {press}: the pane that takes the place is given the note");
+        // The switch is over: the press that follows is a switch of its own.
+        let terminal = cx.update(|cx| {
+            scene.2.update(cx, |ws, _| ws.panes.get_mut(&new).expect("the pane").switching = None);
+            scene.2.read(cx).panes[&new].terminal.clone()
+        });
+        if press % 2 == 0 {
+            cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&told_by_the_session(), cx)));
+            let items = cx.update(|cx| terminal.read(cx).chat().expect("a Thread").items.clone());
+            let notes = items.iter().filter(|item| matches!(item, Item::Note { text, bad: false } if text == SEAM)).count();
+            assert_eq!(notes, 1, "press {press}: the note stands once: {items:?}");
+            let at = items.iter().position(|item| matches!(item, Item::User { text, .. } if handoff::carried_from(text).is_some())).expect("the pointer is there");
+            assert!(at > 0 && matches!(&items[at - 1], Item::Note { text, bad: false } if text == SEAM), "press {press}: the note is above the pointer: {items:?}");
+        } else {
+            cx.update(|cx| {
+                terminal.update(cx, |terminal, _| {
+                    terminal.process = Some("claude".to_string());
+                    terminal.resumes("sess-9".to_string());
+                })
+            });
+        }
+        pane = new;
+    }
+}
