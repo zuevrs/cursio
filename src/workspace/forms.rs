@@ -1198,7 +1198,7 @@ mod switch_states_tests;
 #[path = "switch_picks_tests.rs"]
 mod switch_picks_tests;
 
-// What a person set on the agent's own screen is what the Thread shows when it comes back (`build212_switch_carries_the_picks`, A697).
+// What a person set on the agent's own screen is what the Thread shows when it comes back.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_found_tests.rs"]
 mod switch_picks_found_tests;

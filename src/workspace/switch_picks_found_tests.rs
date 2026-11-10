@@ -1,6 +1,6 @@
-//! What a person sets on the agent's own screen is what the Thread shows when it comes back (`build212_switch_carries_the_picks`, item 2; A697).
+//! What a person sets on the agent's own screen is what the Thread shows when it comes back.
 //!
-//! The owner set the model and the level in OpenCode's screen, pressed `Show Thread`, and the Thread had everything as it was before. The Thread that
+//! A person set the model and the level in OpenCode's screen, pressed `Show Thread`, and the Thread had everything as it was before. The Thread that
 //! takes a screen's place is a new one on the old session, and the window asked it for the picks that the pane's LAST Thread had (`build176`), over what
 //! the agent said of the session; a pane that began as a screen held none, so it showed only the agent's answer. The window now reads what the agent's own
 //! files say was set after the screen began (`vendors::session_picks`) and lays it over the held picks: what the screen changed is what the Thread is

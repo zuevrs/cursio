@@ -1,4 +1,4 @@
-//! The rows of a Thread that opens are the session as its agent tells it now (`build212_switch_carries_the_picks`, item 5): a turn made in the agent's own screen is in the Thread
+//! The rows of a Thread that opens are the session as its agent tells it now: a turn made in the agent's own screen is in the Thread
 //! that opens after it, a turn made in a Thread is in the one that opens after the screen, and the window keeps no copy of the rows of the Thread before to show in their place.
 //! A switch makes a new Thread on the old session, which is empty until its agent tells the session (`Event::Reset`, then the rows). The agent is a stand-in: what it would tell
 //! is told to the pane by the test, as `fork_carry` and `switch_picks_tests` do it. No agent runs.
