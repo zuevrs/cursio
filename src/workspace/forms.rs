@@ -36,6 +36,8 @@ impl Workspace {
             let next = workspace.clone();
             // What the chip over the field says of the branch of the folder this pane is in (the window asks GitHub and git for it).
             let branch = workspace.clone();
+            // The agents that can be asked to review a turn of this Thread (`chat_ui::reviewer`): the window knows who is ready.
+            let reviewers = workspace.clone();
             // What git says of that folder for the line over the field that offers the next step (a commit, a push, a pull request).
             let git = workspace.clone();
             let halfway = workspace.clone();
@@ -78,6 +80,9 @@ impl Workspace {
                 chat.set_computers_source(std::rc::Rc::new(move |cx: &gpui_kit::App| computers.upgrade().is_some_and(|workspace| workspace.read(cx).has_other_computer(cx))));
                 chat.set_zoom_source(std::rc::Rc::new(move |cx: &gpui_kit::App| zoom.upgrade().is_some_and(|workspace| workspace.read(cx).zoom_state(id) == Some(false))));
                 chat.set_side_source(self.side_maker());
+                chat.set_review_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
+                    reviewers.upgrade().map(|workspace| workspace.read(cx).review_choices_for(id, cx)).unwrap_or_default()
+                }));
                 chat.set_machine(self.machine.clone(), cx);
                 chat.set_this_mac(&self.this_mac_label(), cx);
                 chat.set_plugin_actions(super::plugins::composer_actions_of(&self.plugins), cx);
