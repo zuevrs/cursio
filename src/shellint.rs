@@ -252,7 +252,6 @@ mod tests {
         move |name| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
     }
 
-    #[cfg(unix)]
     fn env_of(plan: &Plan, name: &str) -> Option<String> {
         plan.env.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone())
     }
