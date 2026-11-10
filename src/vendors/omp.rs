@@ -532,7 +532,8 @@ pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now
         .flatten()
         .filter(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            own.iter().any(|own| name == *own || name.starts_with(&format!("{}-", own.strip_suffix("--").unwrap_or(own))))
+            // The letters of the name are told apart by their case on a Unix and not on Windows (`after_name`, build228 t5).
+            own.iter().any(|own| super::after_name(&name, own) == Some("") || super::after_name(&name, &format!("{}-", own.strip_suffix("--").unwrap_or(own))).is_some())
         })
         .map(|entry| entry.path())
         .collect();

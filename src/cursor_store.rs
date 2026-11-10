@@ -264,7 +264,9 @@ fn is_hash(name: &str) -> bool {
 }
 
 fn same_folder(a: &str, b: &str) -> bool {
-    a.trim_end_matches(crate::os_paths::separators()) == b.trim_end_matches(crate::os_paths::separators())
+    let (shown, said) = (a.trim_end_matches(crate::os_paths::separators()), b.trim_end_matches(crate::os_paths::separators()));
+    // On Windows the spelling of a place is not told apart (`C:\Work\App` and `c:/work/app`): the drive letter is as the terminal that Cursor Agent ran in gave it.
+    shown == said || (cfg!(windows) && crate::os_fs::same_place(Path::new(shown), Path::new(said)))
 }
 
 /// Brings the Thread's session `id` to the agent's own screen, in the folder `folder` that the screen will run in.

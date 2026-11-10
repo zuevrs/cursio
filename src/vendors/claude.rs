@@ -983,11 +983,12 @@ const FOLDER_NAME_KEEPS: usize = 200;
 /// a dash and a hash that Claude Code makes of the path, so for such a name the first letters are the other name to look for. How long the
 /// hash is is not said here, only that something follows the dash.
 fn is_folder_of(folder: &str, own: &str) -> bool {
-    if folder == own || folder.starts_with(&format!("{own}-")) {
+    // The letters of the name are told apart by their case on a Unix and not on Windows (`after_name`, build228 t5).
+    if super::after_name(folder, own).is_some_and(|rest| rest.is_empty() || rest.starts_with('-')) {
         return true;
     }
     let cut = own.get(..FOLDER_NAME_KEEPS).filter(|_| own.len() > FOLDER_NAME_KEEPS);
-    cut.and_then(|cut| folder.strip_prefix(cut)).and_then(|rest| rest.strip_prefix('-')).is_some_and(|hash| !hash.is_empty())
+    cut.and_then(|cut| super::after_name(folder, cut)).and_then(|rest| rest.strip_prefix('-')).is_some_and(|hash| !hash.is_empty())
 }
 
 /// Whether `session_id` exists under `home/projects/*/<session_id>.jsonl` (returns `true` if `projects/` is absent or empty).

@@ -61,6 +61,9 @@ mod codex_rewound_tests;
 // The folder of a Claude Code project whose path is over 200 letters: the first 200 of its name, a dash and a hash.
 #[cfg(test)]
 mod claude_long_path_tests;
+// The folder an agent made for a project, found by a name that Windows does not tell apart from another in the case of a letter (build228 t5).
+#[cfg(all(test, windows))]
+mod windows_folders_tests;
 // Cursor Agent's Thread store as the bridge sees it (`cursor_store`): whether a Thread has said anything, and the job of bringing a session over.
 pub mod cursor_live;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).
