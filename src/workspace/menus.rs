@@ -296,7 +296,7 @@ fn line_item(line: MenuLine, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, 
         let look = controls::MenuLook { icon, keys, note: (!note.is_empty()).then(|| note.into()), destructive };
         let row = controls::menu_line(label.clone(), look, enabled, theme)
             .id(SharedString::from(key.clone()))
-            .when(opens_list, |row| row.child(div().text_color(theme.text_dim).child("\u{203a}")))
+            .when(opens_list, |row| row.child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, controls::ICON_SMALL, theme.text_dim))))
             .when(checked, |row| row.child(div().flex_none().child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
             .when_some(why_not, |row, why| {
                 if why_title.is_empty() {
