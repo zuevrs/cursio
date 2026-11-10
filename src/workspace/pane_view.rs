@@ -1960,6 +1960,8 @@ impl Workspace {
             .px(px(side))
             .pb(px(foot))
             .when(lifted < 1.0, |this| this.opacity(lifted))
+            // The last picture of the Thread that was left, under the screen that is coming and the card (`switch_picture`).
+            .children(layer.under)
             .when(!shows_chat, |this| this.child(layer.live.wrap(id, pane.view.clone())))
             // The document of a program that speaks the Tern Surface Protocol, over its screen while it has one open.
             .when(!shows_chat && pane.tsp.read(cx).shows(cx), |this| this.child(pane.tsp.clone()))

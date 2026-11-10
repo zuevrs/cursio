@@ -81,6 +81,9 @@ pub(super) struct Switching {
     /// Whether the form that is opened is there at its first frame, so that there is nothing for a card to keep from being seen: a Thread is
     /// (`thread_at_once`). The pane still wears the name and the tile it had, and says what the form has to say of how it began.
     pub(super) cardless: bool,
+    /// The view of the Thread that the pane had before the press, kept as its last picture under the card while the agent's own screen is on its way
+    /// (`switch_picture`). Let go of when the screen has come in, when the start fails or is given up on, and with the switch.
+    pub(super) old: Option<Entity<crate::chat_ui::ChatView>>,
 }
 
 /// What moves while a form is opened: the notes of the programs of the pane (the shell is up, the line is typed, the adapter was
@@ -121,6 +124,7 @@ impl Switching {
             moved: since,
             offered: false,
             cardless: false,
+            old: None,
         }
     }
 
@@ -279,6 +283,8 @@ impl Live {
 pub(super) struct Layer {
     pub(super) live: Live,
     pub(super) card: Option<AnyElement>,
+    /// The Thread's last picture, under the body and the card, while the switch kept one (`switch_picture`).
+    pub(super) under: Option<AnyElement>,
 }
 
 impl Pane {
@@ -321,11 +327,17 @@ impl Workspace {
         let badge = self.badges(&[id], &self.agents(cx)).into_iter().next()?;
         let mut held = Switching::new(switch.from.other(), switch.product.name(), self.head_name(id, cx), badge.face, badge.tint, Instant::now());
         held.back = back;
+        // A Thread that drew is kept as the picture that the card stands over (`switch_picture`).
+        held.old = self.picture_to_keep(id, switch.from, cx);
         Some(held)
     }
 
     /// From now on the pane `id` is switched: it wears what `held` says, and is looked at until the other form has drawn.
     pub(super) fn begin_switching(&mut self, id: PaneId, held: Switching, cx: &mut Context<Self>) {
+        // The Thread that stays as a picture is made still before it is drawn again: no timer, no strip, and nothing from its pane (`ChatView::keep_still`).
+        if let Some(old) = held.old.as_ref() {
+            old.update(cx, |view, cx| view.keep_still(cx));
+        }
         let Some(pane) = self.panes.get_mut(&id) else {
             return;
         };
@@ -423,11 +435,16 @@ impl Workspace {
                 }
                 true
             }
-            Cover::Failed { .. } => true,
+            Cover::Failed { .. } => {
+                // The card of a start that failed stands over nothing: the picture is not wanted any more.
+                held.old = None;
+                true
+            }
             Cover::GaveUp { note } => {
                 // The pane is as it is: what it says of itself is all there is.
                 held.left = Some(now);
                 held.wearing = false;
+                held.old = None;
                 // What opened the form is kept with the pane, so that it can still be opened again: a program that never started leaves a shell with
                 // its error, which has no switch of its own to go back by (`switch_offer`).
                 pane.given_up = held.back.is_some().then(|| held.clone());
@@ -445,6 +462,11 @@ impl Workspace {
                 }
                 // What the form has to say of how it began is said as the card goes out, once.
                 let says = if first { held.then_says.take() } else { None };
+                // The picture goes out with the card, and is let go of once it has: where nothing moves, with the look that found the form drawn.
+                if held.old.is_some() && (!widgets::moves() || now.saturating_duration_since(at) >= GOES_OUT) {
+                    held.old = None;
+                    changed = true;
+                }
                 // The card is gone once it has gone out (where nothing moves it is gone with the look that found the form drawn), and the
                 // switch with it, but not before the pane has let go of the name and the tile: they are what it is shown by.
                 let over = !held.wearing
@@ -469,7 +491,7 @@ impl Workspace {
 
     /// The card that is drawn over a pane that is switched, and how its body is drawn under it.
     pub(super) fn switch_layer(&self, id: PaneId, cx: &mut Context<Self>) -> Layer {
-        let whole = Layer { live: Live::Whole, card: None };
+        let whole = Layer { live: Live::Whole, card: None, under: None };
         let Some(held) = self.panes.get(&id).and_then(|pane| pane.switching.as_ref()) else {
             return whole;
         };
@@ -501,7 +523,7 @@ impl Workspace {
                 let card = widgets::eased(widgets::moves(), room, ("switch-card-in", id), COMES_IN, |room, done| {
                     room.opacity(widgets::settle(done))
                 });
-                Layer { live: Live::Hidden, card: Some(card) }
+                Layer { live: Live::Hidden, card: Some(card), under: self.picture_under(id, held, false) }
             }
             Cover::Failed { why } => {
                 let button = widgets::button(("switch-cover-back", id), held.way_back_label(), widgets::Kind::Secondary, theme)
@@ -519,7 +541,7 @@ impl Workspace {
                     .child(tile())
                     .child(div().text_size(px(14.0)).text_color(theme.text).child(SharedString::from(why)))
                     .children(held.back.as_ref().map(|_| probe::named(div().pt(px(4.0)).child(button), || "switch-cover-back".to_string())));
-                Layer { live: Live::Hidden, card: Some(probe::named(room, || "switch-cover-failed".to_string()).into_any_element()) }
+                Layer { live: Live::Hidden, card: Some(probe::named(room, || "switch-cover-failed".to_string()).into_any_element()), under: None }
             }
             // The other form has drawn, or the wait was given up: the card goes out while the body comes in. Where nothing moves, it is gone.
             Cover::None | Cover::GaveUp { .. } if !widgets::moves() => whole,
@@ -528,7 +550,7 @@ impl Workspace {
                 let card = widgets::eased(true, room, ("switch-card-out", id), GOES_OUT, |room, done| {
                     room.opacity(1.0 - widgets::settle(done))
                 });
-                Layer { live: Live::Arriving, card: Some(card) }
+                Layer { live: Live::Arriving, card: Some(card), under: self.picture_under(id, held, true) }
             }
         }
     }

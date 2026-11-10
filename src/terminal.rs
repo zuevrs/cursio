@@ -2909,6 +2909,14 @@ pub(crate) fn restore_term_snapshot<T: alacritty_terminal::event::EventListener>
     }
 }
 
+impl Terminal {
+    /// What the server says of this pane is not heard from now on: the pane was replaced by another and this one is kept only to be looked at for a moment
+    /// (`ChatView::keep_still`), so that it is not told that its program ended. Letting go of it still detaches it, which is a word to a pane that is gone.
+    pub(crate) fn stop_listening(&self) {
+        self.session.unregister(self.id);
+    }
+}
+
 impl Drop for Terminal {
     fn drop(&mut self) {
         take_light_offset(self.id);

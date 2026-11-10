@@ -130,6 +130,7 @@ impl Render for ChatView {
                 Ok(frame) => {
                     // The names of the card are not where a frame that draws has put anything.
                     forget_named("chat-undrawn");
+                    self.drawn = true;
                     return frame;
                 }
                 Err(why) => self.undrawn = Some(Undrawn { why }),
