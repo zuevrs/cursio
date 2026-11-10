@@ -40,5 +40,12 @@
 //! for a word, a call or a string (`program_table_tests`, `words_test`, `look_rules`, `accent_rules`) take a file by its name, and one with
 //! `tests` in it is a test for all of them. This module is built for tests only, but they cannot know that, and its tables hold the very
 //! text they look for (`Command::new(` is in them many times), so under another name they would count it as a program that starts programs.
+//!
+//! `mac_words_tests.rs` is a lint of another kind: not a count of places in the program, but a reading of three screens as Windows says them (the help text, the palette,
+//! the rows of the Settings), each from the table it is made from and not from a picture. A row that names a Mac (Dock, menu bar, Finder, Spotlight, System Settings, macOS) is
+//! a mistake unless a table there gives its reason, and those tables only shrink too. The words of the keys (Option, Command) are `MAC_KEYS`' above and are not read there.
 
 mod tests;
+
+// What a Windows window says of a Mac on the screens that are made from a table: the help, the palette, the rows of the Settings (`build208_win_words_and_dead_rows`, w6).
+pub(crate) mod mac_words_tests;

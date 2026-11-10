@@ -4098,7 +4098,7 @@ impl SettingsView {
                 ("Line round the pane in front", pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
                 ("Palette colour for the line", pane_rows::BORDER_PALETTE.0.to_string(), pane_rows::BORDER_PALETTE.1, None),
                 ("Strength of the line", pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
-                ("Movement of the line", pane_rows::BORDER_ANIMATION.0.to_string(), pane_rows::BORDER_ANIMATION.1, None),
+                ("Movement of the line", pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
                 ("Focus follows mouse", pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
                 (
                     "Keep each pane\u{2019}s history on disk",
@@ -4170,7 +4170,7 @@ impl SettingsView {
                         "checkpoint limits files megabytes mib size too big large",
                         more,
                     ),
-                    (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::SEARCH_THREADS_ABOUT.to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
+                    (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
                     (catalogue_page::more::SHOW_THINKING, catalogue_page::more::SHOW_THINKING_ABOUT.to_string(), catalogue_page::more::SHOW_THINKING_WORDS, more),
                     (catalogue_page::more::CALLS, catalogue_page::more::CALLS_ABOUT.to_string(), catalogue_page::more::CALLS_WORDS, more),
                     (catalogue_page::more::NEW_PAGE, catalogue_page::more::NEW_PAGE_ABOUT.to_string(), catalogue_page::more::NEW_PAGE_WORDS, more),

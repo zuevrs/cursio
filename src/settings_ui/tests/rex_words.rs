@@ -71,6 +71,18 @@ fn the_border_animation_row_says_what_reduce_motion_does_to_it_and_the_search_fi
 }
 
 #[test]
+fn the_border_animation_row_names_the_switch_of_the_system_it_runs_on() {
+    // A Mac keeps it in System Settings; Windows says the same thing without that name (`build208_win_words_and_dead_rows`, w6).
+    assert_eq!(pane_rows::border_animation_about_as(false), pane_rows::BORDER_ANIMATION.0, "a Mac says it as it was written");
+    let windows = pane_rows::border_animation_about_as(true);
+    assert!(windows.ends_with("and so does the setting of the system for less motion"), "{windows}");
+    assert!(!windows.contains("System Settings") && !windows.contains("Reduce motion"), "{windows}");
+    for choice in ["Fade", "Glide", "None"] {
+        assert!(windows.contains(choice), "the three choices are said on Windows too: {windows}");
+    }
+}
+
+#[test]
 fn a_failed_set_up_says_what_could_not_be_done_and_for_which_agent() {
     use welcome::Agent as A;
     // The subject comes first: `words_test` refuses an error that opens with `Could not` (mended in r182 to the lint's way of saying it).

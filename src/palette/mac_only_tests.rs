@@ -6,16 +6,9 @@ use super::*;
 use crate::config::Config;
 use crate::settings_ui::switches;
 
-/// The words of a Mac in a line, if there are any: the places that only a Mac has (Dock, menu bar, Finder, Spotlight, System Settings, macOS) and the
-/// Mac itself. The keys that a Mac calls Option and Command are the words of the key map, which says them for the system (`keymap`), and are not read here.
-fn names_a_mac(line: &str) -> Option<&'static str> {
-    let lower = line.to_lowercase();
-    let words: Vec<&str> = lower.split(|ch: char| !ch.is_alphanumeric()).collect();
-    ["dock", "mac", "macs", "macos", "finder", "spotlight"]
-        .into_iter()
-        .find(|word| words.contains(word))
-        .or_else(|| ["menu bar", "system settings"].into_iter().find(|phrase| lower.contains(phrase)))
-}
+// The words of a Mac in a line, if there are any: the one reading of them that the lint of the screens uses (`win_rules::mac_words_tests`). The keys that a Mac calls Option and
+// Command are the words of the key map, which says them for the system (`keymap`), and are not read here.
+use crate::win_rules::mac_words_tests::names_the_mac as names_a_mac;
 
 #[test]
 fn no_row_of_the_palette_that_windows_lists_names_a_dock_a_menu_bar_or_the_mac() {

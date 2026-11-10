@@ -50,6 +50,21 @@ pub(super) const BORDER_ANIMATION: (&str, &str) = (
     "focus border highlight active pane edge outline line animate animation motion fade glide slide move none reduce motion system settings accessibility",
 );
 
+/// What the row `Movement of the line` says under its title, as the system that the window runs on says it: the last words are the system's own switch for less motion, which a
+/// Mac keeps in System Settings under Reduce motion and Windows does not call that. The row and the search's copy of it read it from here.
+pub(super) fn border_animation_about() -> &'static str {
+    border_animation_about_as(super::mac_only::windows_here())
+}
+
+/// `border_animation_about` for a system that is Windows (`windows`) or is not: the system is a parameter so that one test says both.
+pub(super) fn border_animation_about_as(windows: bool) -> &'static str {
+    if windows {
+        "How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does the setting of the system for less motion"
+    } else {
+        BORDER_ANIMATION.0
+    }
+}
+
 /// The row of focus that follows the pointer.
 pub(super) const FOCUS_MOUSE: (&str, &str) = (
     "A pane gets the keyboard when the pointer moves over it, without a click",
@@ -104,7 +119,7 @@ impl SettingsView {
             self.row("Line round the pane in front", BORDER_COLOUR.0, BORDER_COLOUR.1, colour),
             self.row("Palette colour for the line", BORDER_PALETTE.0, BORDER_PALETTE.1, palette),
             self.row("Strength of the line", BORDER_STRENGTH.0, BORDER_STRENGTH.1, strength),
-            self.row("Movement of the line", BORDER_ANIMATION.0, BORDER_ANIMATION.1, animation),
+            self.row("Movement of the line", border_animation_about(), BORDER_ANIMATION.1, animation),
             self.row("Focus follows mouse", FOCUS_MOUSE.0, FOCUS_MOUSE.1, follows),
         ]
     }
