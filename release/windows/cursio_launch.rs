@@ -187,6 +187,8 @@ mod tests {
     #[test]
     fn this_program_says_in_its_file_that_it_is_of_the_window_subsystem_so_windows_makes_no_console_for_it() {
         let exe = std::env::current_exe().expect("this program");
-        assert_eq!(pe::Pe::open(&exe).subsystem(), pe::WINDOWS_GUI, "{} is not of the window subsystem", exe.display());
+        // `IMAGE_SUBSYSTEM_WINDOWS_GUI` in `winnt.h`; the reader of the package keeps only the console one, which its own tests ask for.
+        const WINDOWS_GUI: u16 = 2;
+        assert_eq!(pe::Pe::open(&exe).subsystem(), WINDOWS_GUI, "{} is not of the window subsystem", exe.display());
     }
 }

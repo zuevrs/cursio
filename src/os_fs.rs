@@ -272,7 +272,6 @@ pub fn can_write_into(dir: &Path, enter: bool) -> bool {
 /// places that tell folders apart want a number to keep in a set, which is `file_identity`), so only the tests do; the first place that
 /// asks takes the `cfg(test)` off.
 #[cfg(test)]
-#[cfg(unix)]
 pub fn same_file(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
