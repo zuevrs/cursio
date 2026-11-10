@@ -756,8 +756,12 @@ impl Terminal {
                     // A program sets the title, and it reaches the tab strip, the pane's head, the palette and the window's title: cleaned
                     // as a name a person types for a tab is (one line, nothing unseen, not a megabyte), and no title at all when nothing is left.
                     // A Thread that went on with another agent keeps the title it has (`across`): the new agent names the session after the pointer.
-                    // The path of the shell itself, which a Windows console says until the shell says a title of its own, is no title: the pane goes by its folder.
-                    let title = crate::tabs::clean_title(&title).filter(|title| !crate::tabs::is_program_path(title));
+                    // The path of the shell itself, which a Windows console says until the shell says a title of its own, is no word that the program said. On Windows it is
+                    // kept as it came, for `heading` calls the pane by the name that people know its program by and `program_path` is what resting on that name shows
+                    // (`os_shell::profile`); on any other system nothing says such a title and, if one came, it is no title and the pane goes by its folder.
+                    let title = crate::tabs::clean_title(&title);
+                    #[cfg(not(windows))]
+                    let title = title.filter(|title| !crate::tabs::is_program_path(title));
                     if self.takes_title(title.as_deref()) {
                         self.title = title;
                         cx.emit(TerminalEvent::Title);
