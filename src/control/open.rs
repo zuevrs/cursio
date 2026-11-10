@@ -367,6 +367,79 @@ const CLOSE_RUN: &str = "(eval ";
 /// What it says after the line.
 const CLOSE_END: &str = r#"); code=$?; if [ "$code" -ne 0 ]; then printf '\n[ended with code %s: press Return to close this tab]\n' "$code"; read -r _; fi; exit "$code""#;
 
+/// How the program of `-e` ends the pane it runs in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ending {
+    /// `--wait`: the pane ends with the program, and with the code that the program ended with.
+    Wait,
+    /// `--close`: as `Wait`, and a program that failed says how and waits for Return before the pane ends.
+    Close,
+}
+
+/// What is typed into a tab whose shell reads a line as `sh` does, for `ending`: `typed_for` for `--wait`, `typed_to_close` for `--close`.
+fn typed_for_sh(line: &str, ending: Ending) -> String {
+    match ending {
+        Ending::Wait => typed_for(line, true),
+        Ending::Close => typed_to_close(line),
+    }
+}
+
+/// What is typed after the line of a `cmd` tab for `--close`: `cmd` has no `$?` and no `read`, and reads `%errorlevel%` where a line is read and not where it is
+/// run, so the code is written `%^errorlevel%` and `call` reads it when it runs (`call set` keeps it, for `call` itself leaves 0 in `errorlevel`, which is why
+/// `if errorlevel 1` stands first). A program that failed says how, waits for Return (`set /p`) and ends the shell with its code (`call exit`); one that went
+/// well ends it with its 0. No space stands before an `&` that follows the code, or it is part of the code.
+#[cfg(any(windows, test))]
+const CMD_CLOSE: &str = r#"& if errorlevel 1 (call set c=%^errorlevel%& echo.& call echo [ended with code %^c%: press Return to close this tab]& set /p "x="& call exit %^c%) & exit"#;
+
+/// What is typed after the line of a PowerShell tab for `--close`, once `POWERSHELL_CODE` has read how the line went: the same as `CLOSE_END` says for `sh`.
+#[cfg(any(windows, test))]
+const POWERSHELL_CLOSE: &str =
+    "if ($code -ne 0) { Write-Output ''; Write-Output ('[ended with code ' + $code + ': press Return to close this tab]'); [void](Read-Host) }; exit $code";
+
+/// What is typed into the new tab's shell for `-e --wait` or `--close` where that shell is `shell`: for `sh` and the shells that read as it does what it always
+/// was, and for `cmd` and for PowerShell a line of their own, which ends the pane with the code of the program as `exec` does for `sh` (`exit` with no code
+/// keeps the one the program left in `cmd`; PowerShell is given it by `POWERSHELL_CODE`). The words of the command are spelt for the shell, as `cursio run` spells
+/// them, and a control character in the line is refused, as there: the console would read it as a key.
+#[cfg(any(windows, test))]
+fn typed_to_end(shell: &Path, words: &[String], ending: Ending) -> Result<String, String> {
+    use super::run_verb::{cmd_command_line, control_refused, powershell_command_line};
+    use crate::os_shell::{Dialect, POWERSHELL_CODE, dialect_of};
+    match dialect_of(shell) {
+        Dialect::Posix => Ok(typed_for_sh(&command_line(words), ending)),
+        Dialect::Cmd => {
+            let line = cmd_command_line(words);
+            if line.chars().any(|ch| ch.is_ascii_control()) {
+                return Err(control_refused("cmd"));
+            }
+            Ok(match ending {
+                Ending::Wait => format!("{line} & exit\r"),
+                Ending::Close => format!("{line} {CMD_CLOSE}\r"),
+            })
+        }
+        Dialect::PowerShell => {
+            let line = powershell_command_line(words)?;
+            if line.chars().any(|ch| ch.is_ascii_control()) {
+                return Err(control_refused("PowerShell"));
+            }
+            Ok(match ending {
+                Ending::Wait => format!("{line}; {POWERSHELL_CODE}; exit $code\r"),
+                Ending::Close => format!("{line}; {POWERSHELL_CODE}; {POWERSHELL_CLOSE}\r"),
+            })
+        }
+    }
+}
+
+/// What is typed into the new tab for `-e --wait` or `--close`. Where the tab is of this computer and this one is a Windows, it is spelt for the shell that the
+/// tab starts (`pty::user_shell`); on a Mac, on Linux and for another computer's tab (`--machine`: its shell is not this one's) it is the script of `sh`, as it
+/// always was.
+fn typed_to_end_in_the_tab(words: &[String], ending: Ending) -> Result<String, String> {
+    #[cfg(windows)]
+    if machine().is_none() {
+        return typed_to_end(Path::new(&crate::pty::user_shell()), words, ending);
+    }
+    Ok(typed_for_sh(&command_line(words), ending))
+}
+
 /// The name of the tab: the program (after any `NAME=value` that comes first), and the plain words that follow it, up to three. `tidy_name`
 /// makes of it what a name may be.
 fn tab_name_for(line: &str) -> Option<String> {
@@ -419,13 +492,10 @@ pub(super) fn run_in_tab(rest: &[String]) -> Done {
     let caller = env_pane();
     check_machine_parent_caps(caller)?;
     let mut panes = tab_launches(vec![args.words.clone()], here(), caller, machine());
-    if wait {
+    if wait || close {
+        let typed = typed_to_end_in_the_tab(&args.words, if wait { Ending::Wait } else { Ending::Close })?;
         for pane in &mut panes {
-            pane.input = Some(typed_for(&words, true));
-        }
-    } else if close {
-        for pane in &mut panes {
-            pane.input = Some(typed_to_close(&words));
+            pane.input = Some(typed.clone());
         }
     }
     check_machine_power(caller, &panes.iter().filter_map(|pane| pane.input.as_deref()).collect::<Vec<_>>())?;
@@ -466,3 +536,7 @@ mod tests;
 // What `-e --close` types and what it does when the program ends well and when it does not (`build96_tabs_panes_keys_moves`, t11).
 #[cfg(test)]
 mod close_tests;
+
+// What `-e --wait` and `-e --close` type for a tab of `cmd` or of PowerShell, and what those lines do in the real shells (the Windows way of them).
+#[cfg(test)]
+mod end_tests;
