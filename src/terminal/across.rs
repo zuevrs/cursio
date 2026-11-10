@@ -20,6 +20,9 @@ pub(super) enum Title {
     Kept(String),
 }
 
+/// The rows above a Thread's session, each with the agent that said it, and the pointer that waits for the person's first words (`Terminal::held_above`).
+pub type HeldAbove = (Vec<(Item, String)>, Option<String>);
+
 /// What the window keeps of a Thread that went on with another agent.
 #[derive(Default)]
 pub(super) struct Across {
@@ -265,6 +268,21 @@ impl Terminal {
     pub(super) fn keep_above(&mut self, item: &Item, author: &str) {
         self.across.above.push((item.clone(), author.to_string()));
         self.across.switched = true;
+    }
+
+    /// The rows above the session and the pointer that waits for the person's first words, for the pane that takes this one's place where the other form begins
+    /// anew (`Workspace::switch_form_with`, `Back::New`): no file of the agent holds them and none of the window's is of a session yet, so they go with the pane.
+    pub fn held_above(&self) -> Option<HeldAbove> {
+        (!self.across.above.is_empty()).then(|| (self.across.above.clone(), self.across.pointer.clone()))
+    }
+
+    /// What `held_above` gave: the Thread (or the screen that goes back to one) has the rows above its session, and they are put where the log is there and empty
+    /// (a log that is made later takes them from `make_log`). They are filed with the session when it is told (`file_above`, at the `Hello`).
+    pub fn holds_above(&mut self, (rows, pointer): HeldAbove) {
+        self.across.above = rows;
+        self.across.pointer = pointer;
+        self.across.switched = true;
+        self.put_above_again();
     }
 
     /// The log is told from its beginning again (`Event::Reset`): the rows above the session are put in the log that is made new.
