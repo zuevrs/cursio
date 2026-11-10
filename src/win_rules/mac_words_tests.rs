@@ -24,12 +24,12 @@ pub(crate) fn mistakes(said: &[(String, String)], stays: &[(&str, &str)]) -> Vec
     let mut wrong = Vec::new();
     let mut named: Vec<&str> = Vec::new();
     for (place, line) in said {
-        if let Some(word) = names_the_mac(line) {
-            if !named.contains(&place.as_str()) {
-                named.push(place);
-                if !stays.iter().any(|(stays, _)| stays == place) {
-                    wrong.push(format!("    ({place:?}, \"why it stays\"), // `{line}` says {word}"));
-                }
+        if let Some(word) = names_the_mac(line)
+            && !named.contains(&place.as_str())
+        {
+            named.push(place);
+            if !stays.iter().any(|(stays, _)| stays == place) {
+                wrong.push(format!("    ({place:?}, \"why it stays\"), // `{line}` says {word}"));
             }
         }
     }
