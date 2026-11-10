@@ -168,7 +168,11 @@ pub const SPEC: VendorSpec = VendorSpec {
         record: None,
         mode: Some(super::session_picks::ModeFlag { flag: "--mode", words: &[("plan", "plan"), ("ask", "ask")], any_word: false }),
     },
-    session_picks: super::session_picks::NO_PICKS,
+    // `--mode <plan|ask>` is in its help (the agent's own mode is the default). Nothing readable was seen of what its screen keeps in the chat store: the pane's picks stand.
+    session_picks: super::session_picks::SessionPicks {
+        record: None,
+        mode: Some(super::session_picks::ModeFlag { flag: "--mode", words: &[("plan", "plan"), ("ask", "ask")], any_word: false }),
+    },
 };
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only
