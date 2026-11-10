@@ -441,7 +441,7 @@ impl Product {
     }
 
     /// `terminal` for a screen that a Thread is switched to (`build176_switch_keeps_the_picks`): the agent's program, then the flags that its card has for the model and for how
-    /// much it thinks (`vendors::terminal_picks`) with the values the person picked in the Thread, and then what `terminal` goes on with (`--resume ID`, or a subcommand: Codex's
+    /// much it thinks (`vendors::terminal_picks`) and for the mode (`vendors::session_picks`) with the values the person picked in the Thread, and then what `terminal` goes on with (`--resume ID`, or a subcommand: Codex's
     /// flags are the program's own and come before its `resume`). A pick that the card has no flag for, one that is the agent's own choice (`default`), and a value that is not
     /// one of the card's words never reach the line, and every word is quoted for the shell: an agent whose help names no flag is started as `terminal` says.
     pub fn terminal_with(self, session: Option<&str>, picks: &[crate::chat::Setting]) -> Option<String> {
@@ -455,7 +455,9 @@ impl Product {
         let line = self.terminal(session)?;
         let spec = self.spec();
         let level_forced = cwd.is_some_and(|cwd| crate::vendors::forced_effort::forced_effort_in(spec, cwd).is_some());
-        let words = spec.terminal_picks.words_in(spec.terminal_model_flag, picks, level_forced);
+        let mut words = spec.terminal_picks.words_in(spec.terminal_model_flag, picks, level_forced);
+        // The mode the Thread is in, where the card names a flag for it (`vendors::session_picks`).
+        words.extend(spec.session_picks.mode_words(picks));
         if words.is_empty() {
             return Some(line);
         }

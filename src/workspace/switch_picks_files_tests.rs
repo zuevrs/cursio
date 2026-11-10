@@ -102,3 +102,13 @@ fn a_turn_on_the_screen_of_codex_is_asked_of_the_thread_as_the_model_and_the_lev
     let trip = there_and_back_after(cx, "codex-turn", Product::Codex, 1, thread, answer, None, &screen);
     assert_eq!(trip.asked, [pair("model", "gpt-5.2-codex"), pair("effort", "high")]);
 }
+
+#[gpui_kit::test]
+fn the_screen_of_claude_code_begins_in_the_mode_of_its_thread_between_the_model_and_the_session(cx: &mut TestAppContext) {
+    let mut thread = claude_thread();
+    thread[0].current = "opus".into();
+    thread[2].current = "plan".into();
+    let trip = there_and_back_after(cx, "claude-line-mode", Product::Claude, 1, thread, claude_defaults(), None, &[]);
+    assert!(trip.screen.starts_with("claude --model opus "), "{}", trip.screen);
+    assert!(trip.screen.contains(" --permission-mode plan --resume claude-session-1"), "the mode stands after the model and the level and before the session: {}", trip.screen);
+}
