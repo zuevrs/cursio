@@ -1833,8 +1833,8 @@ mod tests {
     #[test]
     fn working_out_a_scheme_takes_next_to_no_time() {
         // The picker does this at every step: it must not be anything one would feel.
-        // It is held to the thread's own CPU time and not to the wall clock: the work takes about 0.2 ms, so a machine that gives the thread a tenth of a core
-        // (a load of 100 on ten) makes the mean of the wall clock more than 2 ms for the same work, and the mean of thousands of calls does not average that away.
+        // It is held to the thread's own CPU time and not to the wall clock: one working out takes about 0.17 ms and the bound is twelve times that, so a thread
+        // that a loaded machine gives less than a twelfth of a core reads more than 2 ms for the same work, and the mean of thousands of calls does not average that away.
         let (rounds, count) = (200, schemes::all().len() as u32);
         let began = thread_cpu_time();
         let mut colours = 0;
