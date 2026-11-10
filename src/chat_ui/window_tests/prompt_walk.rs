@@ -2,11 +2,12 @@
 //! message at a time to the first, `⌘↓` takes it down again, and the one after the last takes it to the end. The list goes there on a short glide and lands the
 //! message where `reveal` puts a row; the time is the window's motion clock, moved by the test, so the numbers are the same in every run.
 
-use super::follow_and_line::{drawn, pass};
+use super::follow_and_line::{Boxes, drawn, pass};
 use super::*;
 use crate::chat::{Event, How};
 use crate::chat_ui::Toward;
 use crate::chat_ui::history_rail::SLACK;
+use std::time::Duration;
 
 /// `count` turns, each a message and an answer of about two screens of a pane that is 560 points high.
 pub(super) fn long_turns(count: usize) -> Vec<Event> {
@@ -29,6 +30,13 @@ pub(super) fn walk(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
         pass(70);
         drawn(cx, handle, view);
     }
+}
+
+/// `ms` of both clocks, the window's and the executor's (the pill that is the way back to the end eases in and out on the second), and the frames after them.
+pub(super) fn moment(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, ms: u64) -> Boxes {
+    cx.executor().advance_clock(Duration::from_millis(ms));
+    pass(ms);
+    drawn(cx, handle, view)
 }
 
 /// The messages that stand at the place where a message that is gone to stands, as the last frame drew them (each is the item).
