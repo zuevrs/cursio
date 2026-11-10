@@ -76,6 +76,8 @@ pub struct MessageScrollerState {
     list_state: ListState,
     /// What the last line of frames of the log of a hand said (`scroll_log`); none while there is no log.
     logged: Option<scroll_log::Place>,
+    /// How many times the rows were changed (`reset`, `splice`): what a reader that keeps row numbers asks, to know that they may have moved.
+    generation: u64,
 }
 
 impl MessageScrollerState {
@@ -94,7 +96,12 @@ impl MessageScrollerState {
             });
         });
 
-        Self { list_state, logged: None }
+        Self { list_state, logged: None, generation: 0 }
+    }
+
+    /// How many times the rows were changed. A row number read at one generation is good at that generation only.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub fn item_count(&self) -> usize {
@@ -122,6 +129,7 @@ impl MessageScrollerState {
     pub fn reset(&mut self, item_count: usize, cx: &mut Context<Self>) {
         self.list_state.reset(item_count);
         self.list_state.set_follow_mode(FollowMode::Tail);
+        self.generation += 1;
         cx.notify();
     }
 
@@ -133,6 +141,7 @@ impl MessageScrollerState {
 
         let neighbor = old_range.start.checked_sub(1);
         self.list_state.splice(old_range, count);
+        self.generation += 1;
 
         // The row wrapper pads every row but the last, so a row whose "last" status may have flipped carries a height that was measured for the
         // other. The new last row and the survivor next to the splice are measured again.
