@@ -208,6 +208,8 @@ mod ctrl_c_stops_on_windows;
 mod selection_bar_esc_field;
 mod selection_bar_look;
 mod form_calm_rest;
+// The mode that the agent begins in is no chip of the bar (build224, A3).
+mod start_mode_calm;
 mod form_calm_strips;
 use composer_and_bar::*;
 use mentions_and_drafts::*;

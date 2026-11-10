@@ -410,7 +410,8 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
     // Names of the length that the agents give, and not the longest: the test's text is wider than a real one (0.6 of the size for every byte),
     // and a pane of 860 points, whose bar is at most 764, has room for all of the five settings and the ring.
     let items = vec![
-        setting("mode", "Mode", "mode", "auto", "Auto"),
+        // Mended for build224 (A3): the Thread is Claude's, whose own start is `auto` and is not told by the bar; the id is a mode that a person picked (`balanced`).
+        setting("mode", "Mode", "mode", "balanced", "Auto"),
         setting("model", "Model", "model", "opus", "Opus (extended)"),
         setting("effort", "Effort", "thought_level", "high", "High"),
         setting("sandbox", "Sandbox", "other", "ws", "ws"),
@@ -492,7 +493,8 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
 #[gpui_kit::test]
 fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_controls_in_the_order_of_the_bar(cx: &mut TestAppContext) {
     let items = vec![
-        setting("mode", "Mode", "mode", "auto", "Auto (balanced)"),
+        // Mended for build224 (A3): the Thread is Claude's, whose own start is `auto` and is not told by the bar; the id is a mode that a person picked (`balanced`).
+        setting("mode", "Mode", "mode", "balanced", "Auto (balanced)"),
         setting("model", "Model", "model", "opus", "Claude 4.5 Opus (extended)"),
         setting("effort", "Effort", "thought_level", "high", "High effort"),
         setting("sandbox", "Sandbox", "other", "ws", "workspace-write"),
@@ -516,7 +518,7 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
         let rows_of_control = |name: &str| -> Vec<&'static str> {
             match name {
                 "chat-attach" => vec!["chat-more-attach"],
-                "chat-setting-mode" => vec!["chat-more-mode", "chat-setting-mode-auto"],
+                "chat-setting-mode" => vec!["chat-more-mode", "chat-setting-mode-balanced"],
                 "chat-setting-sandbox" => vec!["chat-setting-sandbox-ws"],
                 "chat-setting-approval" => vec!["chat-setting-approval-ask"],
                 "chat-usage" => vec!["chat-usage-used", "chat-usage-window", "chat-usage-full", "chat-usage-compact"],
@@ -705,7 +707,8 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
 #[gpui_kit::test]
 fn a_bar_too_narrow_for_the_model_the_overflow_and_the_send_has_a_second_row_for_the_model_alone(cx: &mut TestAppContext) {
     let items = vec![
-        setting("mode", "Mode", "mode", "auto", "Auto (balanced)"),
+        // Mended for build224 (A3): the Thread is Claude's, whose own start is `auto` and is not told by the bar; the id is a mode that a person picked (`balanced`).
+        setting("mode", "Mode", "mode", "balanced", "Auto (balanced)"),
         setting("model", "Model", "model", "opus", "Claude 4.5 Opus (extended)"),
         setting("effort", "Effort", "thought_level", "high", "High effort"),
         setting("sandbox", "Sandbox", "other", "ws", "workspace-write"),
@@ -1228,7 +1231,8 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
 /// The five settings of the layout test, as a session lists them: words long enough that a narrow pane has to wrap the chips.
 pub(super) fn five_settings() -> Vec<chat::Setting> {
     vec![
-        setting("mode", "Mode", "mode", "auto", "Auto (balanced)"),
+        // Mended for build224 (A3): the Thread is Claude's, whose own start is `auto` and is not told by the bar; the id is a mode that a person picked (`balanced`).
+        setting("mode", "Mode", "mode", "balanced", "Auto (balanced)"),
         setting("model", "Model", "model", "opus", "Claude 4.5 Opus (extended)"),
         setting("effort", "Effort", "thought_level", "high", "High effort"),
         setting("sandbox", "Sandbox", "other", "ws", "workspace-write"),

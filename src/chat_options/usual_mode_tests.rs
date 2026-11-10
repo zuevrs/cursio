@@ -84,3 +84,23 @@ fn a_mode_that_a_person_chose_is_not_the_usual_and_goes_back_to_it_when_chosen_a
     items.iter_mut().find(|setting| setting.id == "mode").expect("a mode").current = "default".into();
     assert!(at(&items), "and Default is the usual again");
 }
+
+#[test]
+fn the_mode_that_the_card_says_a_start_begins_in_is_the_usual_one_of_that_agent_and_of_no_other() {
+    // Claude Code begins in `auto` since the adapter 0.101.0 (`PowerTable::bare`, build224), so the bar does not tell it as it does not tell `Default`. The same
+    // id from another agent, or from one that is not known, is a choice that a person made and is told (the table above keeps `("auto", "Auto", false)` as it was).
+    let auto = || mode("auto", "Auto");
+    for who in ["Claude", "Claude Code", "claude-code", "claude"] {
+        assert!(footer(who, &[auto()]).mode.expect("a mode").usual, "{who}: auto is where it begins");
+    }
+    for who in ["Codex", "omp", "Cursor", "OpenCode", "Gemini CLI", "dsh", "Pi", "Somebody Else", ""] {
+        assert!(!footer(who, &[auto()]).mode.expect("a mode").usual, "{who}: auto is a choice there");
+    }
+    // Only the id of the mode counts, and the other modes of Claude Code stay told.
+    for (value, name) in [("plan", "Plan"), ("acceptEdits", "Accept edits"), ("bypassPermissions", "Bypass permissions"), ("dontAsk", "Don't ask")] {
+        assert!(!footer("Claude", &[mode(value, name)]).mode.expect("a mode").usual, "{value}");
+    }
+    // The card and the bar say the same: the mode that the bar leaves out is the one that the power table reads a plain start at (`power_bare_tests`).
+    let bare = crate::vendors::VendorId::Claude.spec().power.bare.expect("Claude Code's card says what a plain start begins in");
+    assert_eq!(bare.mode, "auto");
+}
