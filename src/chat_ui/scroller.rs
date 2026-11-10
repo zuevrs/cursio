@@ -1,5 +1,6 @@
 //! The list of the Thread: the library's `MessageScroller` and its state (gpui-component 0.7.3, `src/message_scroller.rs`, Apache-2.0) as a
-//! copy of Cursio's own, with ONE difference: the wheel mask that covers the list measures the range of the list with the list's padding in it.
+//! copy of Cursio's own, with TWO differences: the wheel mask that covers the list measures the range of the list with the list's padding in it, and
+//! the foot of the list lets go of its rows while the way back to the latest is up, so that the way back has clear ground to stand on (`with_foot`).
 //!
 //! Why a copy. The Thread's list is padded (`S4` over the first row, `S5` under the last, `TODOS_ROOM` more over the first while the drawer of
 //! to-dos is open), and GPUI's `ListState` clamps its own scroll with the padding in the range (`list.rs`, `scroll`: `height + padding.top +
@@ -10,10 +11,12 @@
 //! `chat_ui/window_tests/scroll_scan.rs`, the proof `scroll_proof.rs`). `ListState` keeps its padding private and the library keeps the state's
 //! only field private, so no caller outside the library can give the mask a range of its own: this copy can. Everything but the handle of the
 //! mask is the library's line for line, so that no row, no pill and no scrollbar is drawn otherwise; when the library measures the mask's range
-//! with the padding in it (the test `the_kits_wheel_mask_does_not_know_the_padding_of_the_list_it_covers` turns red) this file is not needed.
+//! with the padding in it (the test `the_kits_wheel_mask_does_not_know_the_padding_of_the_list_it_covers` turns red) this file is not needed
+//! for the mask, and the foot is then the one thing that keeps it.
 //!
-//! What is not here is what the Thread never asked of the library: its scrollbar switch, the bottom fade, the styles of the viewport and of the
-//! pill. The terminal-sessions view (`tsp_view.rs`) still takes the library's own scroller.
+//! What is not here is what the Thread never asked of the library: its scrollbar switch, the library's bottom fade (a gradient of the kit's own
+//! colour; the Thread's is the foot below, in the colour of its own pane), the styles of the viewport and of the pill. The terminal-sessions
+//! view (`tsp_view.rs`) still takes the library's own scroller.
 
 use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::base::{ScrollableMask, ScrollbarHandle};
@@ -22,11 +25,13 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Bounds, Context, ElementId, Entity, FollowMode, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels, Point,
-    RenderOnce, Role, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, list, point, px, rems,
+    AnyElement, App, Axis, Bounds, Context, ElementId, Entity, FollowMode, Hsla, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels, Point,
+    RenderOnce, Role, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, linear_color_stop, linear_gradient, list, point, px, rems,
 };
+use std::cell::Cell;
 use std::ops::Range;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::Duration;
 
 use super::scroll_log;
@@ -36,6 +41,30 @@ const LIST_OVERDRAW: Pixels = px(400.);
 
 /// How long the way back to the latest takes to come and to go where nothing else is said (the library's number).
 const JUMP_BUTTON_TRANSITION: Duration = Duration::from_millis(200);
+
+/// How much of the foot of the list the way back to the latest keeps clear while it is up: the lift that the scroller gives it (one rem), the room that its
+/// renderer leaves under it (`S2`), its own height (`PILL` and the two points of its edge) and the same air over it again, so that it stands on bare ground
+/// with no word of the Thread under it or touching it.
+pub(super) const ZONE: f32 = 16.0 + super::S2 + super::PILL + 2.0 + super::S2;
+
+/// How high the soft edge is over that clear ground, where the pane is solid enough to be painted in its own colour: the rows go from whole to gone over
+/// this much, and not at a line.
+pub(super) const FADE: f32 = 24.0;
+
+/// How wide the strip at the right edge is that the foot leaves to the scrollbar.
+const SCROLLBAR: f32 = 12.0;
+
+/// How the foot of the list lets go of its rows while the way back to the latest is up (`MessageScroller::with_foot`).
+#[derive(Clone)]
+pub struct Foot {
+    /// The pane's own colour, solid, where the pane has one: the band is `ZONE` points of it at the foot and `FADE` points over them that go from clear
+    /// to it, drawn over the rows. None where the pane is see-through (the glass, and every plain look: nothing of the Thread's own can be painted in the
+    /// colour of such a pane), where whoever draws the rows cuts them `rise` points over the foot, as the rows are cut under what sticks at the top.
+    pub ground: Option<Hsla>,
+    /// How far over the foot the rows are cut where there is no ground to fade into: set in each frame, `ZONE` once the way back is wholly up and nothing
+    /// before it comes.
+    pub rise: Rc<Cell<f32>>,
+}
 
 /// The entity-owned scrolling state of a `MessageScroller`: GPUI's virtual-list bookkeeping and nothing else. The messages stay with the
 /// caller and are read by the row renderer.
@@ -252,6 +281,8 @@ pub struct MessageScroller {
     jump_button_transition: Duration,
     jump_button: bool,
     jump_button_label: SharedString,
+    /// How the foot lets go of the rows while the way back is up (`with_foot`); none: the rows reach the foot, as the library's list has them.
+    foot: Option<Foot>,
 }
 
 impl MessageScroller {
@@ -272,7 +303,16 @@ impl MessageScroller {
             jump_button_transition: JUMP_BUTTON_TRANSITION,
             jump_button: true,
             jump_button_label: "Jump to latest".into(),
+            foot: None,
         }
+    }
+
+    /// The foot of the list lets go of its rows while the way back to the latest is up (see `Foot`): a soft band of the pane's colour over them where
+    /// there is one, or the rows cut `ZONE` over the foot where there is none. It comes and goes with the way back, in the same time. The ground takes
+    /// no press (the rows under it are not drawn there) and leaves the wheel to the list.
+    pub fn with_foot(mut self, foot: Foot) -> Self {
+        self.foot = Some(foot);
+        self
     }
 
     pub fn jump_button(mut self, jump_button: bool) -> Self {
@@ -331,6 +371,11 @@ impl RenderOnce for MessageScroller {
         } else {
             0.
         };
+        // The foot comes and goes with the way back, over the same time. Where it has no colour to fade into, the rows are cut by what draws them, as far
+        // over the foot as this says (the cell is read when the rows are painted, which is after this).
+        if let Some(foot) = &self.foot {
+            foot.rise.set(if foot.ground.is_none() { ZONE * jump_button_visibility } else { 0.0 });
+        }
         // The log of a hand (`scroll_log`): where the list is, whether it is scrolled up, the room and the way back to the latest, told in the frames
         // in which one of them changed. One branch on a value that is read once where there is no log.
         let log = scroll_log::path();
@@ -387,6 +432,28 @@ impl RenderOnce for MessageScroller {
             // The mask keeps the vertical wheel from leaking into an ancestor scroller: it takes vertical-dominant wheel events while the list
             // can move, and chains to the ancestor only at the edges. Its range is the list's own, padding and all (see `Padded`).
             .child(ScrollableMask::new(Axis::Vertical, &padded).id(root_id.clone()))
+            // The foot, over the rows and under the way back: bare ground for the way back to stand on, and the rows going out over it where the pane has a colour to
+            // paint it in. The ground is nothing to press: the rows are not drawn there, so they take no press either (as the way back keeps the pointer from what
+            // lies under it); the wheel still goes on to the list.
+            .when_some(self.foot.as_ref().filter(|_| self.jump_button && jump_button_visibility > 0.), |this, foot| match foot.ground {
+                Some(ground) => this.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right(px(SCROLLBAR))
+                        .bottom_0()
+                        .h(px(ZONE + FADE))
+                        .opacity(jump_button_visibility)
+                        .flex()
+                        .flex_col()
+                        .child(crate::probe::named(
+                            div().w_full().h(px(FADE)).bg(linear_gradient(180., linear_color_stop(crate::design::fade(ground, 0.0), 0.0), linear_color_stop(ground, 1.0))),
+                            || "chat-fade".to_string(),
+                        ))
+                        .child(crate::probe::named(div().w_full().h(px(ZONE)).bg(ground).block_mouse_except_scroll(), || "chat-fade-ground".to_string())),
+                ),
+                None => this.child(div().absolute().left_0().right(px(SCROLLBAR)).bottom_0().h(px(ZONE)).block_mouse_except_scroll()),
+            })
             .when(self.jump_button && jump_button_visibility > 0., |this| {
                 let state = self.state.clone();
 

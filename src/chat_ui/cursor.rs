@@ -634,6 +634,58 @@ impl gpui_kit::Element for BelowStand {
     }
 }
 
+/// A row of the list that is painted only down to `rise` points over the foot of the list. Where the pane is see-through (`Theme::pane_is_see_through`)
+/// and the way back to the latest is up, the rows end above the clear ground that it stands on, as they begin under the foot of the stand at the top
+/// (`below_stand`): the ground cannot be painted there, so the rows are cut instead of faded. Only what is painted changes, a row is laid out where it was.
+pub(super) fn above_foot(row: AnyElement, rise: &std::rc::Rc<std::cell::Cell<f32>>) -> AnyElement {
+    AboveFoot { row, rise: rise.clone() }.into_any_element()
+}
+
+struct AboveFoot {
+    row: AnyElement,
+    rise: std::rc::Rc<std::cell::Cell<f32>>,
+}
+
+impl IntoElement for AboveFoot {
+    type Element = AboveFoot;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl gpui_kit::Element for AboveFoot {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui_kit::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, window: &mut Window, cx: &mut App) -> (gpui_kit::LayoutId, ()) {
+        (self.row.request_layout(window, cx), ())
+    }
+
+    fn prepaint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, _bounds: gpui_kit::Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        self.row.prepaint(window, cx);
+    }
+
+    fn paint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, _bounds: gpui_kit::Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        let shown = window.content_mask().bounds;
+        let rise = px(self.rise.get());
+        if rise > px(0.0) {
+            let cut = gpui_kit::Bounds::from_corners(point(shown.left(), shown.top()), point(shown.right(), (shown.bottom() - rise).max(shown.top())));
+            window.with_content_mask(Some(gpui_kit::ContentMask { bounds: cut }), |window| self.row.paint(window, cx));
+        } else {
+            self.row.paint(window, cx);
+        }
+    }
+}
+
 /// How many lines of the message the card shows, and how high a line of it is.
 pub(super) const STICKY_LINES: usize = 4;
 pub(super) const STICKY_LINE: f32 = 19.0;
