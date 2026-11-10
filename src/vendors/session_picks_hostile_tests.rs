@@ -194,7 +194,7 @@ fn dsh(dir: &Path) -> Rig {
     };
     let session_line = format!(r#"{{"type":"session","version":3,"id":"{SESSION}","createdAt":1790110894082,"cwd":"{cwd}","isSeeded":false,"delegationDepth":0}}"#);
     let good = vec![session_line.clone(), header("glm-5.3", "max")];
-    let wrong = vec![session_line, format!(r#"{{"type":"request/header","seq":11,"time":"soon","data":{{"header":{{"config":{{"provider":4,"model":["a"]}}}}}}}}"#)];
+    let wrong = vec![session_line, r#"{"type":"request/header","seq":11,"time":"soon","data":{"header":{"config":{"provider":4,"model":["a"]}}}}"#.to_string()];
     let read = Box::new(move || {
         let since = begun().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let look = Look { product: Product::Dsh, cwd: Path::new(cwd), session: SESSION, since: UNIX_EPOCH + Duration::from_secs(since), alone: true };
