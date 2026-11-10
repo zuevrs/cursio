@@ -130,8 +130,9 @@ pub struct ModeControl {
     pub rows: Vec<ModeRow>,
     /// What the agent calls the setting (`Mode`, `Approval Preset`): the name of its row in the menu of the model.
     pub name: String,
-    /// The mode that is on is the one the agent begins in (`is_usual_mode`), so the bar at rest says nothing of it and the menu of the model
-    /// has it (`build16_form_calm`: the bar tells what differs from the usual, not everything).
+    /// The mode that is on is the one the agent begins in (`is_usual_mode`, or the mode that its card says a start that names none begins in,
+    /// `begins_in`), so the bar at rest says nothing of it and the menu of the model has it (`build16_form_calm`: the bar tells what differs
+    /// from the usual, not everything).
     pub usual: bool,
 }
 
@@ -266,6 +267,16 @@ const ORDINARY_MODES: [&str; 3] = ["default", "agent", "build"];
 pub(crate) fn is_usual_mode(setting: &chat::Setting) -> bool {
     let plain = |words: &str| is_usual(words) || ORDINARY_MODES.contains(&words.trim().to_lowercase().as_str());
     plain(&setting.current) || plain(setting.current_name())
+}
+
+/// Whether the mode that is on is the one that this agent's card says a session begins in when nobody names a mode (`PowerTable::bare`: Claude Code's
+/// `auto` since the adapter 0.101.0 and Claude Code 2.1.283, where it began in `Default` before). It is the agent's own start, so the bar does not tell
+/// it as it does not tell `Default`; a mode that a person picks is another id and is told, and the one they pick back is this one, so the chip comes
+/// and goes with it (build224). A Thread that the adapter began in `default` (the model has no Auto, or the person's settings turn it off) is `Default`,
+/// which `is_usual_mode` takes already. It reads the CARD and not what the Thread said first, so a Thread that began in another mode (a profile's
+/// `--mode acceptEdits`, a session that was left in `bypassPermissions` and is resumed) keeps its chip: a mode that was chosen is seen.
+fn begins_in(who: &str, setting: &chat::Setting) -> bool {
+    crate::vendors::by_name(who).and_then(|vendor| vendor.spec().power.bare).is_some_and(|bare| setting.current == bare.mode)
 }
 
 /// Which of two values is on and which is off, where an option is a plain on/off: two values that say it by their value or their name
@@ -676,7 +687,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             bar: mode_bar_words(setting),
             rows,
             name: Some(setting.name.trim()).filter(|name| !name.is_empty()).unwrap_or("Mode").to_string(),
-            usual: is_usual_mode(setting),
+            usual: is_usual_mode(setting) || begins_in(who, setting),
         }
     });
 

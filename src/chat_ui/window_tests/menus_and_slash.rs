@@ -352,7 +352,8 @@ pub(super) fn rested(cx: &mut TestAppContext) {
 /// A bar of 360 points that has the sandbox, the approval, the ring and the voice behind its three dots.
 pub(super) fn crowded_bar() -> Vec<Event> {
     let items = vec![
-        setting("mode", "Mode", "mode", "auto", "Auto (balanced)"),
+        // Mended for build224 (A3): the Thread is Claude's, whose own start is `auto` and is not told by the bar; the id is a mode that a person picked (`balanced`).
+        setting("mode", "Mode", "mode", "balanced", "Auto (balanced)"),
         setting("model", "Model", "model", "opus", "Claude 4.5 Opus (extended)"),
         setting("effort", "Effort", "thought_level", "high", "High effort"),
         setting("sandbox", "Sandbox", "other", "ws", "workspace-write"),

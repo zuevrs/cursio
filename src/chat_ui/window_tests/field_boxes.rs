@@ -161,7 +161,8 @@ fn two_lines_make_the_stacked_card_and_clearing_them_makes_the_row_again(cx: &mu
 fn a_chip_that_differs_and_the_ring_stand_beside_the_model_chip_at_the_right_of_the_row_and_the_stop_takes_the_place_of_the_send(cx: &mut TestAppContext) {
     // The mode of the agent is not the usual one and the context is 80 per cent full: the chip of the mode and the ring stand beside the model's chip, at the
     // right of the text, in the row (they are what `calm::plan` says the bar has when it differs; nothing is behind a `...`).
-    let more = vec![setting("mode", "Mode", "mode", "auto", "Auto")];
+    // Mended for build224 (A3): this Thread is Claude's, whose own start is `auto`, and the bar does not tell the mode that an agent begins in; the id is one a person picked.
+    let more = vec![setting("mode", "Mode", "mode", "balanced", "Auto")];
     for (width, working) in [(860.0f32, false), (700.0, false), (700.0, true)] {
         let mut told = a_thread_with(SHORT, more.clone(), working);
         told.push(Event::Usage { used: 80_000, size: 100_000, cost: None });
