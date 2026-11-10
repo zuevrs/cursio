@@ -109,11 +109,11 @@ try {
     Write-Text (Join-Path $bin 'standin.cmd') ("@powershell -NoProfile -ExecutionPolicy Bypass -File `"%~dp0..\stand_in_acp.ps1`" %*`r`n")
     # Three lines that end as a Windows file's do (a carriage return and a line feed), for a script to put on the clipboard (`clipboard file {{WORLD}}\crlf.txt`).
     Write-Text (Join-Path $world 'crlf.txt') "one two three`r`nfour five`r`nsix"
-    # A Thread of the stand-in agent that makes a tool call, as a pane's shell is told to start one: Cursio's own program by its name (the folder of the
-    # program is on the app's PATH), `acp`, and after the `--` the agent as its program and words.
-    $thread = 'cursio acp --name Stand-in -- powershell -NoProfile -ExecutionPolicy Bypass -File ' + $acp
+    # A Thread of the stand-in agent that makes a tool call, as the app itself writes the line that starts one: Cursio's own program as the pane's environment names it
+    # (`CURSIO_BIN`, spelt for the shell of the pane when the line is typed), `acp`, and after the `--` the agent as its program and words.
+    $thread = '"$CURSIO_BIN" acp --name Stand-in -- powershell -NoProfile -ExecutionPolicy Bypass -File ' + $acp
     # The same, by the `.cmd` file: its bare name, and `acp` after it as an agent's own program is asked to speak the protocol.
-    $shim = 'cursio acp --name Shim -- standin acp'
+    $shim = '"$CURSIO_BIN" acp --name Shim -- standin acp'
     $settings = New-Object System.Collections.Generic.List[string]
     $variables = @{}
     $size = $null

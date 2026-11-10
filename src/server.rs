@@ -2940,6 +2940,10 @@ impl Server {
                     // Every start of Claude Code in a terminal ends here, whoever built its line: it is given the person's own mode, so that its
                     // one-time question about auto mode is not answered by the prompt that is typed next.
                     let text = crate::vendors::auto_nudge::guarded(text, folder.as_deref());
+                    // The code writes Cursio's own program as a POSIX shell reads it (`"$CURSIO_BIN" acp ...`), which a Windows shell does not: it is spelt for the shell of the
+                    // pane here, after the lines were told apart by that form, and a Thread that was typed as it was written never started.
+                    #[cfg(windows)]
+                    let text = crate::os_shell::with_bin_for(std::path::Path::new(&pty::user_shell()), &text);
                     pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
                     let shell_up = crate::switch_timeline::unix_ms();
                     server.type_start_line(&target, text);
