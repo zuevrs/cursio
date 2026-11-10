@@ -1,0 +1,6 @@
+# Source files end their lines with LF wherever they are written and checked out: a clone on Windows, where git may turn LF into CRLF on checkout,
+# builds, lints and diffs the same text as one on a Mac (`line_end_tests` fails on a CR LF in `src/`).
+*.rs text eol=lf
+
+# The recorded screens of real agents are the bytes that a terminal was given, with the line ends the program wrote: git never converts them.
+*.raw binary

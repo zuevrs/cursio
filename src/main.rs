@@ -1102,6 +1102,9 @@ mod win_image_tests;
 mod tree_hygiene_tests;
 
 #[cfg(test)]
+mod line_end_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
