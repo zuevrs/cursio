@@ -204,7 +204,7 @@ fn a_change_too_long_for_a_row_is_cut_at_its_end_as_one_that_was_never_asked_abo
     talk.update(completed("e1"));
     window(&mut talk, &mut log);
     let tool = row(&log, "e1");
-    // Mended to the balanced cut (`build215_thread_content_polish`, 1.2): the lines taken away and the lines put in each keep their first lines and each
+    // Mended to the balanced cut: the lines taken away and the lines put in each keep their first lines and each
     // stretch says how many it leaves out (`Detail::Cut`), so a rewrite is not shown as lines taken away alone. The cut was at the end once, and said `More`.
     let left: usize = tool.details.iter().map(|detail| if let Detail::Cut { added, removed, .. } = detail { added + removed } else { 0 }).sum();
     let kept = tool.details.iter().filter(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_))).count();

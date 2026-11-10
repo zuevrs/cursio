@@ -1,4 +1,4 @@
-//! A plan that a person approved or refused, as the Thread draws it (`build215_thread_content_polish`, 3.1): ONE line in the order of the work, where
+//! A plan that a person approved or refused, as the Thread draws it: ONE line in the order of the work, where
 //! the card was, and no row for the call of the approval; before, an allowed plan left a row `Approve Plan` in the fold that closed with the turn.
 
 use super::*;

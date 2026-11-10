@@ -1,4 +1,4 @@
-//! The copy sign of a table (`build215_thread_content_polish`, 4.2). A table in an answer could not be copied as a table: a selection of its cells gave their words
+//! The copy sign of a table. A table in an answer could not be copied as a table: a selection of its cells gave their words
 //! and the whole answer's copy gave the whole answer. One quiet sign stands under each table, at the right, and puts the table on the clipboard as Markdown. No
 //! agent runs: the Thread is told by hand.
 

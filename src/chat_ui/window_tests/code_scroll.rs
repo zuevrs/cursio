@@ -1,4 +1,4 @@
-//! A line of code that is longer than the pane (`build215_thread_content_polish`, 4.1): the block stays the width of the pane and the line goes on past its
+//! A line of code that is longer than the pane: the block stays the width of the pane and the line goes on past its
 //! edge, and a wheel or a swipe along it moves the lines, as it moves a table. The lines of a block were drawn in a box that gave its child the width of the
 //! pane, so a long line was cut at the edge with nothing to move. No agent runs.
 

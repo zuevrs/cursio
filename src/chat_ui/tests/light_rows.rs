@@ -1,5 +1,5 @@
 //! When the rows of the tools open: the logic of the light line (`turn::opens`). A call that failed is a row like the rest (Cursor's way,
-//! `fix7_thread_look`: no red `exit N`, no `Failed`, no red line under it; the quiet `exit N` at the end of a command's row is `build215`'s,
+//! `fix7_thread_look`: no red `exit N`, no `Failed`, no red line under it; the quiet `exit N` at the end of a command's row is pinned in
 //! `tests/command_exit.rs`), so what it printed is one press away.
 //! The drawing of it is in `window_tests/light_rows.rs`.
 

@@ -1,4 +1,4 @@
-//! A picture that is on the web (`build215_thread_content_polish`, 5.2). The Thread fetches nothing, and a picture at an `http` address that stood alone in a
+//! A picture that is on the web. The Thread fetches nothing, and a picture at an `http` address that stood alone in a
 //! paragraph drew an empty gap that said nothing of what had been there. It is now one line: what its writer called it, and where it is, in the quiet ink. No
 //! agent runs: the Thread is told by hand.
 
