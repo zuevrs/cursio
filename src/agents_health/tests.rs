@@ -1,0 +1,373 @@
+//! The six facts of each agent: judged from what was found (a table over every card), and found in a home that a test made. No agent is run:
+//! the program that a test stages leaves a mark when it is run, and the test looks for the mark.
+
+use super::found::{self, Where};
+use super::*;
+use crate::testkit::scratch::Scratch;
+use crate::update_check::agents::AgentLook;
+use crate::vendors::{self, VendorId};
+use crate::welcome::Standing as Hooks;
+use std::path::Path;
+
+fn cards() -> Vec<&'static VendorSpec> {
+    vendors::all().iter().map(|id| id.spec()).collect()
+}
+
+/// What a computer that has everything of this card in place is found to have.
+fn fine(card: &VendorSpec) -> Found {
+    let pin = adapters::known().into_iter().find(|adapter| adapter.name == card.key).and_then(|adapter| adapter.pin);
+    Found {
+        here: true,
+        version: Some("1.2.3".into()),
+        signed_in: Some(true),
+        hooks: Some(if card.hooks.is_some() { Hooks::Done } else { Hooks::Itself }),
+        adapter: Some(AdapterFound { disk: OnDisk::Installed { version: pin.or(Some("1.0.0".into())), trial: false }, cached: None }),
+        sessions: Some(Sessions::Counted { n: 3, more: false }),
+        update: Some(Newest { installed: "1.2.3".into(), newest: "1.2.3".into() }),
+        folder: Some(PathBuf::from("/agent")),
+    }
+}
+
+fn newer() -> Option<Newest> {
+    Some(Newest { installed: "2.1.2".into(), newest: "2.1.310".into() })
+}
+
+fn fact_of(card: &VendorSpec, found: Found, kind: Kind) -> Fact {
+    judge(card, &found, false).fact(kind).clone()
+}
+
+#[test]
+fn a_computer_with_everything_in_place_has_nothing_to_say_of_any_card() {
+    let all = cards();
+    assert!(all.len() >= 9, "one card for each agent");
+    for card in all {
+        let health = judge(card, &fine(card), false);
+        assert_eq!(health.vendor, card.id);
+        let kinds: Vec<Kind> = health.facts.iter().map(|fact| fact.kind).collect();
+        assert_eq!(kinds, Kind::ALL.to_vec(), "{}: six facts, in the order that `fact` indexes by", card.key);
+        assert_eq!(health.worst(), None, "{}: {:?}", card.key, health.facts);
+        for kind in [Kind::Installed, Kind::SignedIn, Kind::Hooks, Kind::Adapter, Kind::Update] {
+            assert_eq!(health.fact(kind).grade, Grade::Ok, "{} {kind:?}", card.key);
+        }
+        let reads_sessions = card.sessions.is_some() || card.asked_sessions.is_some();
+        assert_eq!(health.fact(Kind::Sessions).grade, if reads_sessions { Grade::Ok } else { Grade::Unknown }, "{}", card.key);
+        assert!(health.facts.iter().all(|fact| fact.fix.is_none()), "{}: nothing is wrong, so nothing is offered", card.key);
+    }
+}
+
+#[test]
+fn an_agent_that_is_not_installed_is_missing_and_what_depends_on_its_program_is_not_told() {
+    for card in cards() {
+        let health = judge(card, &Found { here: false, ..fine(card) }, false);
+        assert_eq!(health.fact(Kind::Installed).grade, Grade::Missing("Not installed".into()), "{}", card.key);
+        assert_eq!(health.fact(Kind::Installed).fix, None, "{}: the row's own Install step is the way, not a fix", card.key);
+        for kind in [Kind::SignedIn, Kind::Hooks, Kind::Update] {
+            assert_eq!(health.fact(kind).grade, Grade::Unknown, "{} {kind:?} is moot with no program", card.key);
+        }
+        assert_eq!(health.worst().map(|fact| fact.kind), Some(Kind::Installed), "{}", card.key);
+    }
+}
+
+#[test]
+fn what_is_not_installed_says_on_windows_what_the_cards_slice_says() {
+    for card in cards() {
+        let missing = Found { here: false, ..fine(card) };
+        let elsewhere = judge(card, &missing, false).fact(Kind::Installed).note.clone();
+        assert_eq!(elsewhere, "Not found where Cursio looks for programs", "{}", card.key);
+        let on_windows = judge(card, &missing, true).fact(Kind::Installed).note.clone();
+        let wanted = match (card.windows.words(), card.windows.needs) {
+            (Some(words), _) => words.to_string(),
+            (None, Some(needs)) => format!("Needs {needs}"),
+            (None, None) => elsewhere.clone(),
+        };
+        assert_eq!(on_windows, wanted, "{}", card.key);
+        assert_eq!(judge(card, &fine(card), true).worst(), None, "{}: an agent that is there is there on Windows too", card.key);
+    }
+}
+
+#[test]
+fn signed_out_is_missing_with_the_cards_sign_in_and_nothing_found_is_unknown_and_not_a_fault() {
+    for card in cards() {
+        let out = fact_of(card, Found { signed_in: Some(false), ..fine(card) }, Kind::SignedIn);
+        assert_eq!(out.grade, Grade::Missing("Signed out".into()), "{}", card.key);
+        assert_eq!(out.fix, (!card.sign_in.is_empty()).then_some(Fix::SignIn), "{}", card.key);
+        let silent = judge(card, &Found { signed_in: None, ..fine(card) }, false);
+        assert_eq!(silent.fact(Kind::SignedIn).grade, Grade::Unknown, "{}: a file that is not there does not say signed out", card.key);
+        assert_eq!(silent.worst(), None, "{}", card.key);
+    }
+}
+
+#[test]
+fn hooks_say_how_far_they_are_in_the_words_of_their_kind_and_offer_to_put_them_in() {
+    let (claude, pi, omp) = (VendorId::Claude.spec(), VendorId::Pi.spec(), VendorId::Omp.spec());
+    let said = |card: &VendorSpec, standing: Hooks| fact_of(card, Found { hooks: Some(standing), ..fine(card) }, Kind::Hooks);
+    let open = said(claude, Hooks::Open);
+    assert_eq!(open.grade, Grade::Missing("Hooks are not installed".into()));
+    assert_eq!(open.fix, Some(Fix::InstallHooks));
+    assert_eq!(said(pi, Hooks::Open).grade, Grade::Missing("The extension is not installed".into()), "pi and OpenCode have an extension");
+    let part = said(claude, Hooks::Some(3, 5));
+    assert_eq!((part.grade, part.note.as_str(), part.fix), (Grade::Attention("Hooks are partly installed".into()), "3 of 5", Some(Fix::InstallHooks)));
+    assert_eq!(said(claude, Hooks::Untrusted).grade, Grade::Attention("Hooks are installed and not trusted yet".into()));
+    assert_eq!(said(pi, Hooks::Old).grade, Grade::Attention("An older Cursio's extension is installed".into()));
+    let trouble = said(claude, Hooks::Trouble("settings.json is not valid JSON".into()));
+    assert_eq!(trouble.grade, Grade::Attention("Its settings file cannot be read".into()));
+    assert_eq!(trouble.fix, Some(Fix::OpenFolder(PathBuf::from("/agent"))), "the one thing to do is look at the folder");
+    assert_eq!(said(claude, Hooks::Done).grade, Grade::Ok);
+    assert_eq!(said(omp, Hooks::Itself).grade, Grade::Ok, "omp tells Cursio by itself");
+    assert_eq!(said(claude, Hooks::Absent).grade, Grade::Unknown);
+    assert_eq!(fact_of(claude, Found { hooks: None, ..fine(claude) }, Kind::Hooks).grade, Grade::Unknown, "not looked at is not told");
+}
+
+#[test]
+fn an_adapter_is_needed_by_the_cards_that_start_through_a_package_and_is_judged_against_the_pin() {
+    for card in cards() {
+        let wanted = adapters::known().into_iter().any(|adapter| adapter.name == card.key);
+        let fact = fact_of(card, fine(card), Kind::Adapter);
+        assert_eq!(fact.grade, Grade::Ok, "{}", card.key);
+        assert_eq!(fact.note.starts_with("Not needed"), !wanted, "{}: {}", card.key, fact.note);
+    }
+    let claude = VendorId::Claude.spec();
+    let pin = adapters::known().into_iter().find(|adapter| adapter.name == "claude").and_then(|adapter| adapter.pin).expect("the card of Claude Code pins its adapter");
+    let judged = |disk: OnDisk, cached: Option<&str>| {
+        fact_of(claude, Found { adapter: Some(AdapterFound { disk, cached: cached.map(str::to_string) }), ..fine(claude) }, Kind::Adapter).grade
+    };
+    assert_eq!(judged(OnDisk::Installed { version: Some("0.0.1".into()), trial: false }, None), Grade::Attention(format!("The adapter is 0.0.1, this Cursio uses {pin}")));
+    assert_eq!(judged(OnDisk::Installed { version: Some(pin.clone()), trial: false }, None), Grade::Ok);
+    assert_eq!(judged(OnDisk::DidNotStart, None), Grade::Attention("The adapter that was installed did not start".into()));
+    assert_eq!(judged(OnDisk::Nothing, Some("0.3.0")), Grade::Ok, "npx finds it in its own cache");
+    assert_eq!(judged(OnDisk::Nothing, None), Grade::Ok, "every agent stands so until its first Thread: that is no fault");
+    assert_eq!(fact_of(claude, Found { adapter: None, ..fine(claude) }, Kind::Adapter).grade, Grade::Unknown);
+}
+
+#[test]
+fn sessions_are_counted_from_files_asked_for_or_not_read_and_a_folder_that_cannot_be_listed_says_why() {
+    let claude = VendorId::Claude.spec();
+    let counted = |n: usize, more: bool| fact_of(claude, Found { sessions: Some(Sessions::Counted { n, more }), ..fine(claude) }, Kind::Sessions).note;
+    assert_eq!(counted(124, false), "124 session files");
+    assert_eq!(counted(5000, true), "5000+ session files");
+    assert_eq!(counted(1, false), "1 session file");
+    assert_eq!(counted(0, false), "None yet");
+    let denied = fact_of(
+        claude,
+        Found { sessions: Some(Sessions::Unreadable { why: "permission was denied".into(), folder: PathBuf::from("/s") }), ..fine(claude) },
+        Kind::Sessions,
+    );
+    assert_eq!(denied.grade, Grade::Attention("Its sessions cannot be read: permission was denied".into()));
+    assert_eq!(denied.fix, Some(Fix::OpenFolder(PathBuf::from("/s"))));
+    let cursor = VendorId::Cursor.spec();
+    assert_eq!(fact_of(cursor, fine(cursor), Kind::Sessions).note, "It lists them when Cursio asks", "Cursor Agent says what it has when it is asked");
+    let grok = VendorId::Grok.spec();
+    assert_eq!(fact_of(grok, fine(grok), Kind::Sessions).grade, Grade::Unknown, "no way that Cursio reads");
+    assert_eq!(fact_of(claude, Found { sessions: None, ..fine(claude) }, Kind::Sessions).grade, Grade::Unknown);
+}
+
+#[test]
+fn a_newer_version_is_attention_with_the_cards_update_line_only_where_the_card_has_one() {
+    for card in cards() {
+        let fact = fact_of(card, Found { update: newer(), ..fine(card) }, Kind::Update);
+        assert_eq!(fact.grade, Grade::Attention("2.1.310 is out".into()), "{}", card.key);
+        assert_eq!(fact.note, "2.1.310 is out, you have 2.1.2", "{}", card.key);
+        assert_eq!(fact.fix, card.update_line.map(|_| Fix::ShowUpdateLine), "{}", card.key);
+        assert_eq!(fact_of(card, Found { update: None, ..fine(card) }, Kind::Update).grade, Grade::Unknown, "{}: not asked is not told", card.key);
+    }
+    let claude = VendorId::Claude.spec();
+    let current = Found { update: Some(Newest { installed: "2.1.310".into(), newest: "2.1.310".into() }), ..fine(claude) };
+    assert_eq!(fact_of(claude, current, Kind::Update).grade, Grade::Ok, "the same version is not newer");
+}
+
+#[test]
+fn the_worst_fact_is_the_first_that_is_missing_and_else_the_first_that_needs_attention() {
+    let card = VendorId::Claude.spec();
+    let mut found = Found { signed_in: Some(false), hooks: Some(Hooks::Some(1, 2)), update: newer(), ..fine(card) };
+    assert_eq!(judge(card, &found, false).worst().map(|fact| fact.kind), Some(Kind::SignedIn), "missing comes before attention");
+    found.signed_in = Some(true);
+    assert_eq!(judge(card, &found, false).worst().map(|fact| fact.kind), Some(Kind::Hooks), "then the first of the facts that need attention");
+    found.hooks = Some(Hooks::Done);
+    assert_eq!(judge(card, &found, false).worst().map(|fact| fact.kind), Some(Kind::Update));
+    found.update = None;
+    assert_eq!(judge(card, &found, false).worst(), None, "unknown is not a fault: a row with nothing wrong has no line");
+}
+
+#[test]
+fn a_fix_says_in_the_cards_own_words_what_to_do_by_hand() {
+    let claude = VendorId::Claude.spec();
+    assert_eq!(Fix::SignIn.says(claude), "sign in with `claude auth login`");
+    assert_eq!(Fix::InstallHooks.says(claude), "run `cursio hooks install claude`");
+    assert_eq!(Fix::ShowUpdateLine.says(claude), "run `claude update`");
+    assert_eq!(Fix::OpenFolder(PathBuf::from("/s")).says(claude), "look at its folder");
+    let keys: Vec<&str> = [Fix::SignIn, Fix::InstallHooks, Fix::ShowUpdateLine, Fix::OpenFolder(PathBuf::new())].iter().map(Fix::key).collect();
+    assert_eq!(keys, ["sign_in", "install_hooks", "show_update_line", "open_folder"]);
+}
+
+#[cfg(unix)]
+mod on_disk {
+    use super::*;
+    use crate::testkit::stage;
+
+    /// A home with Claude Code in it as the native install lies on a Mac: a link to a file that is named for its version. The file is a script
+    /// that leaves a mark when it is run, and nothing here ever runs it.
+    fn claude_home(scratch: &Scratch) -> (PathBuf, PathBuf) {
+        let home = scratch.create().to_path_buf();
+        let versions = home.join("share/claude/versions");
+        std::fs::create_dir_all(&versions).unwrap();
+        let mark = home.join("it-ran");
+        let program = stage::executable(&versions.join("2.1.310"), format!("#!/bin/sh\ntouch '{}'\n", mark.display()));
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        std::os::unix::fs::symlink(&program, home.join("bin/claude")).unwrap();
+        (home, mark)
+    }
+
+    /// The sign-in file, three files of sessions, the hooks put in by the card's own installer, and the adapter of the card's pin.
+    fn put_everything_in(home: &Path) {
+        let claude = VendorId::Claude.spec();
+        std::fs::create_dir_all(home.join(".claude/projects/app")).unwrap();
+        std::fs::write(home.join(".claude/.credentials.json"), b"{\"token\":1}").unwrap();
+        for name in ["a", "b", "c"] {
+            std::fs::write(home.join(format!(".claude/projects/app/{name}.jsonl")), b"{}\n").unwrap();
+        }
+        let (_, trouble) = claude.hooks.expect("Claude Code has hooks").install_or_remove_in(&home.join(".claude"), "install", false, true);
+        assert_eq!(trouble, None);
+        let wanted = adapters::known().into_iter().find(|adapter| adapter.name == "claude").expect("Claude Code has an adapter");
+        let version = wanted.pin.clone().unwrap_or_else(|| "1.0.0".to_string());
+        let folder = home.join("adapters").join(format!("claude-{version}"));
+        let package = wanted.package.split('/').fold(folder.join("node_modules"), |path, part| path.join(part));
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("package.json"), format!("{{\"name\":\"{}\",\"version\":\"{version}\",\"bin\":\"index.js\"}}", wanted.package)).unwrap();
+        std::fs::write(package.join("index.js"), b"// the adapter\n").unwrap();
+        std::fs::write(home.join("adapters/claude.current"), format!("claude-{version}\n")).unwrap();
+    }
+
+    #[test]
+    fn a_home_with_everything_in_place_is_found_as_it_is_and_has_nothing_to_say_and_nothing_is_run() {
+        let scratch = Scratch::new("health-read");
+        let (home, mark) = claude_home(&scratch);
+        put_everything_in(&home);
+        let card = VendorId::Claude.spec();
+        let found = found::read(card, &Where::under(&home));
+        assert!(found.here);
+        assert_eq!(found.version.as_deref(), Some("2.1.310"), "the name of the file that the link leads to");
+        assert_eq!(found.signed_in, Some(true));
+        assert_eq!(found.hooks, Some(Hooks::Done));
+        assert_eq!(found.sessions, Some(Sessions::Counted { n: 3, more: false }));
+        assert!(matches!(found.adapter, Some(AdapterFound { disk: OnDisk::Installed { .. }, .. })), "{:?}", found.adapter);
+        assert_eq!(found.update, None);
+        let health = judge(card, &found, false);
+        assert_eq!(health.worst(), None, "{:?}", health.facts);
+        assert_eq!(health.fact(Kind::Installed).note, "2.1.310");
+        assert!(!mark.exists(), "the agent is never run");
+    }
+
+    #[test]
+    fn the_same_home_without_its_hooks_has_them_missing_with_the_one_thing_to_do_about_it() {
+        let scratch = Scratch::new("health-read-open");
+        let (home, mark) = claude_home(&scratch);
+        put_everything_in(&home);
+        std::fs::remove_file(home.join(".claude/settings.json")).unwrap();
+        let card = VendorId::Claude.spec();
+        let health = judge(card, &found::read(card, &Where::under(&home)), false);
+        let worst = health.worst().expect("something is missing");
+        assert_eq!((worst.kind, worst.fix.clone()), (Kind::Hooks, Some(Fix::InstallHooks)));
+        assert_eq!(worst.grade, Grade::Missing("Hooks are not installed".into()));
+        assert!(!mark.exists(), "the agent is never run");
+    }
+
+    #[test]
+    fn a_home_with_no_program_has_the_agent_not_installed_and_what_the_last_check_kept_is_told_for_one_that_is() {
+        let scratch = Scratch::new("health-read-none");
+        let home = scratch.create().to_path_buf();
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        let card = VendorId::Claude.spec();
+        let found = found::read(card, &Where::under(&home));
+        assert!(!found.here && found.version.is_none() && found.signed_in.is_none());
+        assert_eq!(judge(card, &found, false).worst().map(|fact| fact.kind), Some(Kind::Installed));
+        // A look that the check kept is told for an agent that is there, and only for the card whose key it names.
+        let again = Scratch::new("health-read-looks");
+        let (home, _) = claude_home(&again);
+        let mut place = Where::under(&home);
+        place.looks = vec![AgentLook { key: "claude".into(), installed: "2.1.2".into(), newest: "2.1.310".into() }, AgentLook { key: "codex".into(), installed: String::new(), newest: "1.0.0".into() }];
+        assert_eq!(found::read(card, &place).update, newer());
+        assert_eq!(found::read(VendorId::Codex.spec(), &place).update, None, "a look with no version that ran says nothing");
+    }
+
+    #[test]
+    fn the_version_is_what_the_place_of_the_program_says_and_a_bare_place_says_nothing() {
+        let scratch = Scratch::new("health-version");
+        let home = scratch.create().to_path_buf();
+        // Homebrew's cask: a folder named for the version above the program.
+        let cask = home.join("Caskroom/codex/0.162.0");
+        std::fs::create_dir_all(&cask).unwrap();
+        let program = stage::executable(&cask.join("codex-aarch64-apple-darwin"), "#!/bin/sh\n");
+        assert_eq!(found::version_at(&program).as_deref(), Some("0.162.0"));
+        // npm: the package file above the program, and a link to it is followed.
+        let package = home.join("lib/node_modules/@openai/codex");
+        std::fs::create_dir_all(package.join("bin")).unwrap();
+        std::fs::write(package.join("package.json"), b"{\"name\":\"@openai/codex\",\"version\":\"0.164.1\"}").unwrap();
+        let script = stage::executable(&package.join("bin/codex.js"), "#!/bin/sh\n");
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        std::os::unix::fs::symlink(&script, home.join("bin/codex")).unwrap();
+        assert_eq!(found::version_at(&home.join("bin/codex")).as_deref(), Some("0.164.1"));
+        // A program in a bare folder says nothing, and a package file that is not JSON says nothing either.
+        std::fs::create_dir_all(home.join("tools")).unwrap();
+        assert_eq!(found::version_at(&stage::executable(&home.join("tools/dsh"), "#!/bin/sh\n")), None);
+        std::fs::create_dir_all(home.join("broken/pkg")).unwrap();
+        std::fs::write(home.join("broken/pkg/package.json"), b"not json").unwrap();
+        assert_eq!(found::version_at(&stage::executable(&home.join("broken/pkg/tool"), "#!/bin/sh\n")), None);
+    }
+}
+
+#[test]
+fn sessions_are_counted_by_their_files_a_helpers_folder_is_left_out_and_a_folder_that_is_not_there_has_none() {
+    let scratch = Scratch::new("health-count");
+    let dir = scratch.create().to_path_buf();
+    for path in ["a/1.jsonl", "a/2.jsonl", "b/3.jsonl", "b/3/subagents/agent-x.jsonl", "b/notes.txt", "2026/11/09/rollout-1.jsonl.zst"] {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, b"{}\n").unwrap();
+    }
+    assert_eq!(found::count_sessions(&dir), Sessions::Counted { n: 4, more: false }, "three files and the compressed one, not the helper's and not the notes");
+    assert_eq!(found::count_sessions(&dir.join("not-there")), Sessions::Counted { n: 0, more: false });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_of_sessions_that_cannot_be_listed_says_why_in_the_words_of_the_system() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("health-denied");
+    let locked = scratch.create().join("sessions");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let counted = found::count_sessions(&locked);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if std::fs::read_dir(&locked).is_ok() && matches!(counted, Sessions::Counted { .. }) {
+        return; // a user that no permission stops (root) cannot make the folder unreadable
+    }
+    assert_eq!(counted, Sessions::Unreadable { why: "permission was denied".into(), folder: locked });
+}
+
+#[test]
+fn the_highest_version_in_npms_cache_is_what_a_thread_that_starts_through_npx_finds() {
+    let scratch = Scratch::new("health-npx");
+    let cache = scratch.create().to_path_buf();
+    for (hash, version) in [("aaa", "0.30.0"), ("bbb", "0.31.2"), ("ccc", "0.9.9")] {
+        let package = cache.join("_npx").join(hash).join("node_modules/@agentclientprotocol/claude-agent-acp");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("package.json"), format!("{{\"version\":\"{version}\"}}")).unwrap();
+    }
+    assert_eq!(found::in_npm_cache(&cache, "@agentclientprotocol/claude-agent-acp").as_deref(), Some("0.31.2"), "0.9.9 is lower than 0.30.0, as a version and not as a word");
+    assert_eq!(found::in_npm_cache(&cache, "@openai/codex"), None);
+    assert_eq!(found::in_npm_cache(&cache.join("nothing"), "@openai/codex"), None);
+}
+
+#[test]
+fn the_look_that_the_check_kept_is_read_as_it_is_and_a_file_that_is_not_ours_is_not_moved_aside() {
+    let scratch = Scratch::new("health-looks");
+    let dir = scratch.create().to_path_buf();
+    let file = dir.join("update.json");
+    std::fs::write(&file, r#"{"agents":[{"key":"claude","installed":"2.1.2","newest":"2.1.310"}],"answered":7}"#).unwrap();
+    let looks = found::kept_looks(&file);
+    assert_eq!((looks.len(), looks[0].key.as_str(), looks[0].newest.as_str()), (1, "claude", "2.1.310"));
+    std::fs::write(&file, b"this is not json").unwrap();
+    assert!(found::kept_looks(&file).is_empty());
+    assert!(file.exists() && !dir.join("update.json.bad").exists(), "a look that changes nothing: the file stays where it is");
+    assert!(found::kept_looks(&dir.join("absent.json")).is_empty());
+}

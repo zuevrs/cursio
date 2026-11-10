@@ -1,0 +1,355 @@
+//! How each agent stands on this computer, as data: the model behind the quiet second line of a row of the Agents page, behind the dots of
+//! the first screen and behind `cursio doctor --agents` (`build231_agents_page_health`, the owner's A703).
+//!
+//! For every card of `vendors::all()` there are six facts, each `Ok`, `Attention(why)`, `Missing(why)` or `Unknown`: whether the program is
+//! installed, whether it is signed in, whether Cursio's hooks (or its extension) are in it, whether the adapter that its Thread speaks through
+//! is on this computer, how many sessions of it Cursio can read, and whether the check of updates says that a newer version is out. A fact
+//! carries at most ONE `Fix`, and only one of the four things that the window already knows how to do (sign in at a terminal, put the hooks
+//! in, type the card's update line, open a folder).
+//!
+//! `Unknown` is the card (or the computer) not saying, never a guess: a file that is not there does not say "signed out", because a secret
+//! may be in the Keychain. The agent is NEVER run here, and nothing is asked of the network: what the program is is read from where it
+//! lies (the folder names of its path, the package file beside it), and what the feed says is what the last check of updates kept.
+//!
+//! `judge` is a pure function of the card and of what was found (`Found`), so that a table tests it for every card; `read` finds out, by
+//! looking at files only (`found.rs`), and takes the places to look in as a value so that a test gives its own.
+
+use crate::adapters::{self, OnDisk};
+use crate::vendors::{VendorId, VendorSpec};
+use crate::welcome;
+use std::path::PathBuf;
+
+mod found;
+pub use found::{Where, read, read_all};
+#[cfg(test)]
+mod tests;
+
+/// The six things that are told of an agent, in the order they are told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Installed,
+    SignedIn,
+    Hooks,
+    Adapter,
+    Sessions,
+    Update,
+}
+
+impl Kind {
+    /// The six kinds in the order of a `Health`'s facts: what the tests walk to say that every card answers all six, in that order.
+    #[cfg(test)]
+    pub const ALL: [Kind; 6] = [Kind::Installed, Kind::SignedIn, Kind::Hooks, Kind::Adapter, Kind::Sessions, Kind::Update];
+
+    /// The name of the line in the details and in the table.
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Installed => "Installed",
+            Kind::SignedIn => "Signed in",
+            Kind::Hooks => "Hooks",
+            Kind::Adapter => "Adapter",
+            Kind::Sessions => "Sessions",
+            Kind::Update => "Update",
+        }
+    }
+
+    /// The word of the JSON of the doctor.
+    pub fn key(self) -> &'static str {
+        match self {
+            Kind::Installed => "installed",
+            Kind::SignedIn => "signed_in",
+            Kind::Hooks => "hooks",
+            Kind::Adapter => "adapter",
+            Kind::Sessions => "sessions",
+            Kind::Update => "update",
+        }
+    }
+}
+
+/// How one fact stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Grade {
+    Ok,
+    /// Something is off, and it does not stop the agent.
+    Attention(String),
+    /// Something that the agent needs is not there.
+    Missing(String),
+    /// The card or the computer does not say.
+    Unknown,
+}
+
+impl Grade {
+    /// What is wrong, in the words of the quiet line: none for `Ok` and `Unknown`.
+    pub fn why(&self) -> Option<&str> {
+        match self {
+            Grade::Attention(why) | Grade::Missing(why) => Some(why),
+            Grade::Ok | Grade::Unknown => None,
+        }
+    }
+
+    pub fn word(&self) -> &'static str {
+        match self {
+            Grade::Ok => "ok",
+            Grade::Attention(_) => "attention",
+            Grade::Missing(_) => "missing",
+            Grade::Unknown => "unknown",
+        }
+    }
+}
+
+/// What a fact offers to do about itself: one of the four things that the window already knows how to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fix {
+    /// The card's own sign-in, at a terminal.
+    SignIn,
+    /// What Set up does: Cursio's hooks (or its extension) put into the agent's own folder.
+    InstallHooks,
+    /// The card's line that updates the agent, typed into a terminal for the person to send.
+    ShowUpdateLine,
+    /// A folder of the agent's, shown in the file manager.
+    OpenFolder(PathBuf),
+}
+
+impl Fix {
+    /// The word of the JSON of the doctor.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Fix::SignIn => "sign_in",
+            Fix::InstallHooks => "install_hooks",
+            Fix::ShowUpdateLine => "show_update_line",
+            Fix::OpenFolder(_) => "open_folder",
+        }
+    }
+
+    /// What to do by hand, in words that name the card's own lines (`claude auth login`, `cursio hooks install claude`): what the doctor
+    /// prints for a person who has no window to press a button in.
+    pub fn says(&self, card: &VendorSpec) -> String {
+        match self {
+            Fix::SignIn => format!("sign in with `{}`", card.sign_in),
+            Fix::InstallHooks => format!("run `cursio hooks install {}`", card.key),
+            Fix::ShowUpdateLine => format!("run `{}`", card.update_line.unwrap_or_default()),
+            Fix::OpenFolder(_) => "look at its folder".to_string(),
+        }
+    }
+}
+
+/// One fact of one agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fact {
+    pub kind: Kind,
+    pub grade: Grade,
+    /// What was found, in a few words, for the details: `2.1.310`, `3 of 5`, `It lists them when Cursio asks`.
+    pub note: String,
+    pub fix: Option<Fix>,
+}
+
+impl Fact {
+    fn new(kind: Kind, grade: Grade, note: impl Into<String>) -> Fact {
+        Fact { kind, grade, note: note.into(), fix: None }
+    }
+
+    fn with(self, fix: Option<Fix>) -> Fact {
+        Fact { fix, ..self }
+    }
+
+    fn attention(kind: Kind, why: impl Into<String>, note: impl Into<String>) -> Fact {
+        Fact::new(kind, Grade::Attention(why.into()), note)
+    }
+
+    fn missing(kind: Kind, why: impl Into<String>, note: impl Into<String>) -> Fact {
+        Fact::new(kind, Grade::Missing(why.into()), note)
+    }
+
+    /// The words of the line in the details: what is wrong where something is, else what was found.
+    pub fn line(&self) -> &str {
+        self.grade.why().unwrap_or(&self.note)
+    }
+}
+
+/// How one agent stands: its six facts, in the order of `Kind` (the order of the page's details and of the doctor's table).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Health {
+    pub vendor: VendorId,
+    pub facts: [Fact; 6],
+}
+
+impl Health {
+    pub fn fact(&self, kind: Kind) -> &Fact {
+        &self.facts[kind as usize]
+    }
+
+    /// The fact to say first: the first one that is missing, else the first that needs attention. None where every fact is `Ok` or
+    /// `Unknown`: an agent that nothing is wrong with has no second line.
+    pub fn worst(&self) -> Option<&Fact> {
+        self.facts
+            .iter()
+            .find(|fact| matches!(fact.grade, Grade::Missing(_)))
+            .or_else(|| self.facts.iter().find(|fact| matches!(fact.grade, Grade::Attention(_))))
+    }
+}
+
+/// The newest version that the last check of updates kept for an agent, and the version that ran when it looked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Newest {
+    pub installed: String,
+    pub newest: String,
+}
+
+/// What of an adapter was found on this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdapterFound {
+    /// What Cursio's own folder of adapters holds.
+    pub disk: OnDisk,
+    /// The version that npm's cache of `npx` holds of the package, where there is one: a Thread that starts through `npx` finds it there.
+    pub cached: Option<String>,
+}
+
+/// How many sessions of an agent Cursio can read from its files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sessions {
+    /// So many files of sessions; `more` says that the count stopped at its limit.
+    Counted { n: usize, more: bool },
+    /// The folder is there and cannot be listed: why, in the words of `io_words::why`.
+    Unreadable { why: String, folder: PathBuf },
+}
+
+/// What was found of one agent on one computer. A fact that was not looked at is `None` and is judged `Unknown`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    /// Whether its program is on this computer.
+    pub here: bool,
+    /// The version that its own place says (never what the program prints: it is not run).
+    pub version: Option<String>,
+    /// `Some(true)` where a file or a variable of its card says so, or the agent said so when it was asked; `Some(false)` where it said it
+    /// is signed out; None where nothing says.
+    pub signed_in: Option<bool>,
+    /// How its hooks stand, as the first run says it.
+    pub hooks: Option<welcome::Standing>,
+    pub adapter: Option<AdapterFound>,
+    pub sessions: Option<Sessions>,
+    pub update: Option<Newest>,
+    /// The agent's own folder, where a fix opens it.
+    pub folder: Option<PathBuf>,
+}
+
+/// The six facts of `card` from what was found. `windows` is whether this is a Windows computer: the card's slice for it (`vendors::windows`)
+/// says what is not installed there.
+pub fn judge(card: &VendorSpec, found: &Found, windows: bool) -> Health {
+    Health {
+        vendor: card.id,
+        facts: [installed(card, found, windows), signed_in(card, found), hooks(card, found), adapter(card, found), sessions(card, found), update(card, found)],
+    }
+}
+
+/// A fact that is moot because the program is not here.
+fn not_here(kind: Kind) -> Fact {
+    Fact::new(kind, Grade::Unknown, "It is not installed")
+}
+
+fn installed(card: &VendorSpec, found: &Found, windows: bool) -> Fact {
+    if found.here {
+        return Fact::new(Kind::Installed, Grade::Ok, found.version.clone().unwrap_or_else(|| "Found".to_string()));
+    }
+    let note = match (windows, card.windows.words(), card.windows.needs) {
+        (true, Some(words), _) => words.to_string(),
+        (true, None, Some(needs)) => format!("Needs {needs}"),
+        _ => "Not found where Cursio looks for programs".to_string(),
+    };
+    Fact::missing(Kind::Installed, "Not installed", note)
+}
+
+fn signed_in(card: &VendorSpec, found: &Found) -> Fact {
+    if !found.here {
+        return not_here(Kind::SignedIn);
+    }
+    match found.signed_in {
+        Some(true) => Fact::new(Kind::SignedIn, Grade::Ok, "A sign-in was found"),
+        Some(false) => Fact::missing(Kind::SignedIn, "Signed out", "It said so when it was asked").with((!card.sign_in.is_empty()).then_some(Fix::SignIn)),
+        None => {
+            let check = card.first_screen.signed_in;
+            let nothing = check.files.is_empty() && check.vars.is_empty() && check.command.is_none();
+            let note = if nothing { "Its card names nothing that says it" } else { "No sign-in was found, which does not say it is signed out" };
+            Fact::new(Kind::SignedIn, Grade::Unknown, note)
+        }
+    }
+}
+
+/// Whether what Cursio puts into this agent is an extension that it loads (pi, OpenCode) and not hooks.
+fn is_extension(card: &VendorSpec) -> bool {
+    crate::plugins::Which::from_word(card.key).is_some()
+}
+
+fn hooks(card: &VendorSpec, found: &Found) -> Fact {
+    use welcome::Standing as Is;
+    if !found.here {
+        return not_here(Kind::Hooks);
+    }
+    let Some(standing) = &found.hooks else { return Fact::new(Kind::Hooks, Grade::Unknown, "Not looked at") };
+    // What Cursio puts in, as the line says it: hooks, or the extension of pi and OpenCode.
+    let (subject, thing, is) = if is_extension(card) { ("The extension", "extension", "is") } else { ("Hooks", "hooks", "are") };
+    let in_place = Some(Fix::InstallHooks);
+    match standing {
+        Is::Done => Fact::new(Kind::Hooks, Grade::Ok, format!("Cursio's {thing} {is} in place")),
+        Is::Itself => Fact::new(Kind::Hooks, Grade::Ok, "It tells Cursio how it is by itself"),
+        Is::Absent => Fact::new(Kind::Hooks, Grade::Unknown, "Its folder is not on this computer"),
+        Is::Open => Fact::missing(Kind::Hooks, format!("{subject} {is} not installed"), "Cursio is not told when it works or waits").with(in_place),
+        Is::Some(have, all) => Fact::attention(Kind::Hooks, format!("{subject} {is} partly installed"), format!("{have} of {all}")).with(in_place),
+        Is::Untrusted => Fact::attention(Kind::Hooks, format!("{subject} {is} installed and not trusted yet"), "It has not been told to trust all of them").with(in_place),
+        Is::Old => Fact::attention(Kind::Hooks, "An older Cursio's extension is installed", "Set up puts the newer one in").with(in_place),
+        Is::Trouble(problem) => Fact::attention(Kind::Hooks, "Its settings file cannot be read", problem.clone()).with(found.folder.clone().map(Fix::OpenFolder)),
+    }
+}
+
+fn adapter(card: &VendorSpec, found: &Found) -> Fact {
+    let Some(wanted) = adapters::known().into_iter().find(|adapter| adapter.name == card.key) else {
+        return Fact::new(Kind::Adapter, Grade::Ok, "Not needed: it starts its own program");
+    };
+    let Some(on) = &found.adapter else { return Fact::new(Kind::Adapter, Grade::Unknown, "Not looked at") };
+    match (&on.disk, &on.cached) {
+        (OnDisk::Installed { version, trial }, _) => match (&wanted.pin, version) {
+            (Some(pin), Some(have)) if have != pin => {
+                Fact::attention(Kind::Adapter, format!("The adapter is {have}, this Cursio uses {pin}"), "It moves to the pinned one at a start that looks for it")
+            }
+            (_, Some(have)) if *trial => Fact::new(Kind::Adapter, Grade::Ok, format!("Version {have}, a newer one is on trial")),
+            (_, Some(have)) => Fact::new(Kind::Adapter, Grade::Ok, format!("Version {have}")),
+            (_, None) => Fact::new(Kind::Adapter, Grade::Ok, "Installed"),
+        },
+        (OnDisk::DidNotStart, _) => Fact::attention(Kind::Adapter, "The adapter that was installed did not start", "A start does not put it in again"),
+        (OnDisk::Nothing, Some(cached)) => Fact::new(Kind::Adapter, Grade::Ok, format!("Not put on this computer yet: npm has {cached} in its cache")),
+        // Not fetched yet is how every agent stands until its first Thread (the first screen's Continue puts it in, and so does the first Thread): no fault.
+        (OnDisk::Nothing, None) => Fact::new(Kind::Adapter, Grade::Ok, "Not fetched yet: the first Thread gets it from npm"),
+    }
+}
+
+fn sessions(card: &VendorSpec, found: &Found) -> Fact {
+    match (card.sessions.is_some(), card.asked_sessions.is_some(), &found.sessions) {
+        (true, _, Some(Sessions::Counted { n, more })) => {
+            let plus = if *more { "+" } else { "" };
+            let note = match n {
+                0 => "None yet".to_string(),
+                1 => "1 session file".to_string(),
+                n => format!("{n}{plus} session files"),
+            };
+            Fact::new(Kind::Sessions, Grade::Ok, note)
+        }
+        (true, _, Some(Sessions::Unreadable { why, folder })) => {
+            Fact::attention(Kind::Sessions, format!("Its sessions cannot be read: {why}"), "Its folder of sessions is there and cannot be listed").with(Some(Fix::OpenFolder(folder.clone())))
+        }
+        (true, _, None) => Fact::new(Kind::Sessions, Grade::Unknown, "Not looked at"),
+        (false, true, _) => Fact::new(Kind::Sessions, Grade::Ok, "It lists them when Cursio asks"),
+        (false, false, _) => Fact::new(Kind::Sessions, Grade::Unknown, "Cursio does not read its sessions"),
+    }
+}
+
+fn update(card: &VendorSpec, found: &Found) -> Fact {
+    if !found.here {
+        return not_here(Kind::Update);
+    }
+    match &found.update {
+        Some(Newest { installed, newest }) if crate::update_version::is_newer(installed, newest) => {
+            Fact::attention(Kind::Update, format!("{newest} is out"), format!("{newest} is out, you have {installed}")).with(card.update_line.map(|_| Fix::ShowUpdateLine))
+        }
+        Some(Newest { installed, .. }) => Fact::new(Kind::Update, Grade::Ok, format!("{installed} is the newest")),
+        None if card.update_feed.is_told() => Fact::new(Kind::Update, Grade::Unknown, "Not looked at yet, or the check is off"),
+        None => Fact::new(Kind::Update, Grade::Unknown, "Its card names no place to ask"),
+    }
+}

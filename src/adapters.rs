@@ -308,6 +308,27 @@ fn chosen(home: &Path, adapter: &Adapter) -> Option<(String, bool)> {
     read_folder(home, adapter.name, "current").filter(whole).map(|current| (current, false))
 }
 
+/// What of an adapter is on this computer, for what tells a person how an agent stands (`agents_health`): it only reads, and starts nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OnDisk {
+    /// A whole install: the version its package says (the name of its folder says it where the package does not), and whether it is a newer
+    /// one that has not answered `initialize` yet.
+    Installed { version: Option<String>, trial: bool },
+    /// The install that was made ended before it answered, and a start does not put it in again (`skip`).
+    DidNotStart,
+    /// None: the first Thread of the agent puts it in place.
+    Nothing,
+}
+
+/// What of `adapter` is under `home` (`home()` is the one of this computer).
+pub fn on_disk(home: &Path, adapter: &Adapter) -> OnDisk {
+    if let Some((folder, trial)) = chosen(home, adapter) {
+        let named = folder.strip_prefix(adapter.name).and_then(|rest| rest.strip_prefix('-')).map(str::to_string);
+        return OnDisk::Installed { version: version_of(&home.join(&folder), &adapter.package).or(named), trial };
+    }
+    if read_folder(home, adapter.name, "skip").is_some() { OnDisk::DidNotStart } else { OnDisk::Nothing }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The start.
 
