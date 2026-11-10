@@ -814,8 +814,15 @@ impl Workspace {
         let to_thread = agents::form_of(input.trim()) == Form::Chat;
         // A screen that goes to a Thread says what the person did on it since it began (the agent's own files, read before the pane is let go of), over what the Thread had.
         let picks = if to_thread { self.picks_seen_on_screen(id, picks, session.as_deref(), cwd.as_deref(), cx) } else { picks };
+        // A pane that a restart made again from an old one (`Terminal::revive`) has the words that its Thread left under the OLD pane's key, and the pane that takes its place has no such mark.
+        let revive = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).revive).filter(|old| *old != id);
         let new = self.replace_pane(id, input, cwd, session, window, cx)?;
-        ChatView::carry_draft(self.machine.as_deref().unwrap_or(""), id, new);
+        let machine = self.machine.as_deref().unwrap_or("");
+        // Those words go to the new pane first, and what the pane itself had is put over them.
+        if let Some(old) = revive {
+            ChatView::carry_draft(machine, old, new);
+        }
+        ChatView::carry_draft(machine, id, new);
         if let Some(picks) = picks {
             self.keep_picks(new, picks, to_thread, window, cx);
         }
@@ -1289,6 +1296,10 @@ mod switch_twice_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_ways_to_fail_tests.rs"]
 mod switch_ways_to_fail_tests;
+// A window that is closed or a server that starts again in the middle of a switch (`build221`, question 5).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_quit_tests.rs"]
+mod switch_quit_tests;
 
 #[cfg(test)]
 mod tests {

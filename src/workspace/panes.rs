@@ -302,7 +302,14 @@ impl Workspace {
                         return None;
                     }
                     shown.insert(pane);
-                    self.attach_pane(info, window, cx)
+                    let made = self.attach_pane(info, window, cx);
+                    // The screen of an agent began when the layout says, and not when this window found it, and it holds what its Thread had picked (`carry_on::restore_held`).
+                    if let Some(saved) = tab.agents.get(&pane).filter(|_| self.machine.is_none())
+                        && let Some(attached) = self.panes.get(&made)
+                    {
+                        attached.terminal.update(cx, |terminal, _| carry_on::restore_held(terminal, saved));
+                    }
+                    made
                 } else {
                     let saved_agent = tab.agents.get(&pane).cloned();
                     let (input, fallback_note, keep_pending) = match saved_agent {
@@ -334,10 +341,15 @@ impl Workspace {
                         .filter(|dir| self.machine.is_none() && !dir.is_dir())
                         .map(Self::folder_gone_words);
                     let made = self.spawn_pane(cwd.map(PathBuf::from), input, window, cx);
+                    let held_agent = tab.agents.get(&pane).filter(|_| self.machine.is_none());
                     // What the pane that ended had on its screen is shown in the one that takes its place.
                     if let Some(taking_over) = self.panes.get(&made) {
                         taking_over.terminal.update(cx, |terminal, cx| {
                             terminal.revive = Some(pane);
+                            // The screen that is begun again at its session began, as far as the person's picks go, when the one it takes the place of did.
+                            if let Some(saved) = held_agent {
+                                carry_on::restore_held(terminal, saved);
+                            }
                             if let Some(ref note) = gone_note {
                                 terminal.note_quiet_line(note, cx);
                             }
