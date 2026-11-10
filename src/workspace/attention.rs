@@ -601,6 +601,7 @@ impl Workspace {
         self.keep_awake(cx);
         self.tune_history(cx);
         self.let_idle_threads_sleep(window, cx);
+        self.look_after_warm_adapters(window, cx);
         self.look_for_unknown_agents(cx);
         if self.look_at_silent_agents(cx) {
             cx.notify();

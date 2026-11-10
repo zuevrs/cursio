@@ -933,6 +933,16 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn idle_compaction_is_work(&self) -> bool {
         false
     }
+
+    /// How long this agent's adapter takes to answer `initialize` after it is started, where that was measured with the real adapter and is long
+    /// enough to be worth paying before a person asks for it (`build226`; `workspace/warm.rs` holds one adapter of the agent while its own screen is
+    /// quiet, and the next Thread takes it). Claude Code's adapter answered in 0.53 s and OpenCode in 2.5 s (measured on 2026-11-10). `None` is the
+    /// default and means never warm: an agent that answers at once (omp, about 0.1 s) or whose time was not written down is never started ahead, and Codex
+    /// is never held either whatever its time (its adapter is started with a socket of its own for each start, `codex_bridge`), so a new number comes only
+    /// with a measurement.
+    fn warm_initialize(&self) -> Option<std::time::Duration> {
+        None
+    }
 }
 
 pub struct NoQuirks;

@@ -137,6 +137,8 @@
 //! close               what the red button does
 //! active no           pretend the window is in front (`yes`), away (`no`),
 //!                     or leave it to the system (`auto`)
+//! warm yes            let the window hold an adapter ahead of a switch to a Thread (`yes`), as a person's window does, or not (`no`, what a
+//!                     scripted run does unless it says): a script that measures a switch says it first, and gives the screen two quiet seconds
 //! notified /tmp/n.txt    what was said to the system, and what waits for a look
 //! reveal              click the last notification
 //! banner allow        press a button of the last banner that was told with buttons (an ask's, or a limit's reset): `allow`, `deny`,
@@ -1400,6 +1402,14 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     // The window would have said so itself.
                     let _ = window.update(cx, |_, window, cx| {
                         let _ = shell.update(cx, |shell, cx| shell.activation_changed(window, cx));
+                    });
+                }
+                "warm" => {
+                    let yes = rest.trim() == "yes";
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, _| workspace.ask_for_warm_adapters(yes));
+                        }
                     });
                 }
                 "notified" => {

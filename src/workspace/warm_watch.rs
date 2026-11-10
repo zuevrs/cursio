@@ -1,0 +1,482 @@
+//! The window's side of the warm adapter (`build226`): the facts that `warm::plan` is given, the holders that it has started and lets go of, and the word
+//! that makes the line of a Thread take one.
+//!
+//! A holder is `cursio acp --warm ... -- AGENT`, started in the person's login shell as a pane's program is, so that the files of their shell have set its
+//! environment (`acp::warm`). It watches the window that started it and ends the adapter and itself when that window is gone. It is a child of this window
+//! and not of the session server that the panes are children of: the window is what knows that a screen has been quiet and that a Thread is about to be asked
+//! for, and a request of the server's own, which the wire between them has no word for, is not needed for a process that nothing else reads.
+//!
+//! Time is the window's own clock (`widgets::clock_elapsed`), as in `asleep_watch`, and the look is made by the timer that looks for quiet agents
+//! (`look_for_quiet`, at most once a second), so a test that moves the clock never waits for the seconds of the rule.
+
+use super::warm::{self, Action, Front, Held, Pane as Shown, Shows, State, Why, World};
+use super::*;
+use crate::acp::warm as hold;
+use crate::sessions::Product;
+use std::process::Child;
+
+/// How long a holder that a Thread was told to take may keep its socket before it is taken to be one that nobody took (the Thread's `cursio acp` takes it within a
+/// second or two of its line being typed; a line that never ran, or a shell that was slow, leaves it standing).
+const LENT_FOR: Duration = Duration::from_secs(30);
+
+/// What the window keeps of its warm adapters.
+#[derive(Default)]
+pub(super) struct Warm {
+    /// The holders that wait to be taken, and the ones that are being started.
+    slots: Vec<Slot>,
+    /// The holders a Thread was told to take: they are the Thread's now, and are looked at only to read how they ended and to let go of one that nobody took.
+    lent: Vec<Lent>,
+    /// The agents whose last holder did not work, until when (`Why::cools`, `acp::warm::code::cools`).
+    cooling: Vec<(Product, Duration)>,
+    /// When the window left the front, while it is away.
+    away: Option<Duration>,
+    /// A script (`warm yes`) or a test asked for warm adapters in a run that has none unless it asks.
+    asked: bool,
+}
+
+/// One holder that waits.
+struct Slot {
+    product: Product,
+    folder: PathBuf,
+    /// The line that a Thread of this agent in this folder would be typed with, with no session in it (`thread_line`): a line is the same if it comes to this.
+    line: String,
+    began: Duration,
+    /// When its socket was first seen: the adapter has answered `initialize`.
+    ready: Option<Duration>,
+    /// What the adapter, the agent's program and its sign-in were when it was started (`stamp_of`).
+    stamp: u64,
+    socket: PathBuf,
+    /// None for a slot that a test made: nothing runs.
+    child: Option<Child>,
+}
+
+/// A holder that a Thread was told to take.
+struct Lent {
+    product: Product,
+    socket: PathBuf,
+    at: Duration,
+    child: Option<Child>,
+}
+
+impl Slot {
+    /// Ends the holder: asked to end, which ends the adapter and the program with it, and waited for off this thread.
+    fn let_go(mut self) {
+        if let Some(child) = self.child.take() {
+            end_child(child);
+        }
+        let _ = std::fs::remove_file(&self.socket);
+    }
+
+    fn alive(&mut self) -> bool {
+        match self.child.as_mut() {
+            Some(child) => child.try_wait().is_ok_and(|status| status.is_none()),
+            None => true,
+        }
+    }
+}
+
+/// Asks a holder to end (it ends the adapter's group as it goes) and waits for it off the thread of the window, ending it outright if it has not gone in a
+/// few seconds.
+fn end_child(mut child: Child) {
+    let _ = crate::os_process::terminate_child(&mut child);
+    std::thread::spawn(move || {
+        let until = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < until {
+            if child.try_wait().is_ok_and(|status| status.is_some()) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    });
+}
+
+/// Waits for a holder that a Thread has, off the thread of the window, so that it is no zombie when it ends.
+fn reap(mut child: Child) {
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+}
+
+// ---- the words of a line
+
+/// The words of a line, where each is plain: letters, digits and the few marks that a path or a flag has, or a double-quoted run of anything but what a shell
+/// would read (`$`, a backtick, a backslash). None for a line with any other word: it is not told word by word here, and no adapter is held for it.
+pub(super) fn plain_words(line: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut started = false;
+    for c in line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                started = true;
+            }
+            c if quoted && matches!(c, '$' | '`' | '\\') => return None,
+            c if quoted => word.push(c),
+            c if c.is_whitespace() => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            c if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':' | '@' | '=' | '+' | ',' | '%') => {
+                word.push(c);
+                started = true;
+            }
+            _ => return None,
+        }
+    }
+    if quoted {
+        return None;
+    }
+    if started {
+        words.push(word);
+    }
+    Some(words)
+}
+
+/// The line that starts a Thread, as the holder of the same Thread would say it: with Cursio's tools as the settings give them, and no session in it
+/// (`--resume` and `--fork` name the session that a Thread goes back to, which a holder never asks for and a Thread that takes one asks for itself). None for
+/// a line that does not start a Thread.
+pub(super) fn thread_line(line: &str, tools: crate::config::ChatTools) -> Option<String> {
+    let line = line.trim();
+    agents::acp_command_of(line)?;
+    agents::fresh_chat_command(&agents::with_chat_tools(line, tools))
+}
+
+/// What a holder is started with after `cursio`: `acp --warm --cwd FOLDER` and the words of `line` after its own `acp`. The program word of the line is the
+/// window's own (`"$CURSIO_BIN"`, which only a shell can read) and is not looked at; None where what follows is not told word by word (`plain_words`).
+pub(super) fn holder_args(line: &str, folder: &Path) -> Option<Vec<String>> {
+    let after = &line[line.find(" acp ")? + " acp ".len()..];
+    let mut args = vec!["acp".to_string(), "--warm".to_string(), "--cwd".to_string(), folder.to_string_lossy().into_owned()];
+    args.extend(plain_words(after)?);
+    Some(args)
+}
+
+/// The line that a Thread types, with the word that makes its `cursio acp` take the adapter held at `socket`: put among Cursio's own words, before the `--`.
+/// A socket whose name has a quote in it is left out (the line is as it was).
+pub(super) fn with_warm_take(line: &str, socket: &Path) -> String {
+    let name = socket.to_string_lossy();
+    let Some(at) = line.find(" -- ").filter(|_| !name.contains('\'')) else { return line.to_string() };
+    format!("{} --warm-take '{}'{}", &line[..at], name, &line[at..])
+}
+
+/// What the agent's own command is (what follows the `--`), as words.
+fn agent_words(line: &str) -> Vec<String> {
+    agents::acp_command_of(line).map(|command| command.split_whitespace().map(str::to_string).collect()).unwrap_or_default()
+}
+
+// ---- what a holder was started from
+
+fn touch(hasher: &mut impl std::hash::Hasher, path: &Path) {
+    use std::hash::Hash;
+    path.hash(hasher);
+    // Only the size and the time: a file that a person signs in with is never opened for this.
+    let seen = std::fs::metadata(path).ok().map(|meta| (meta.len(), meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map(|since| since.as_nanos())));
+    seen.hash(hasher);
+}
+
+/// What the adapter of `product`, the agent's own program, its sign-in and the tools that a Thread is given are, as one number: a holder whose number is no
+/// longer the one it was started with is let go of (`Why::Changed`). Only the existence, the size and the time of a file are read, and whether a variable is
+/// set: nothing of a session, and nothing a sign-in keeps.
+pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    tools.hash(&mut hasher);
+    match crate::adapters::start_of(agent) {
+        crate::adapters::Start::Direct { in_use, argv, .. } => {
+            in_use.folder.hash(&mut hasher);
+            for word in &argv {
+                touch(&mut hasher, Path::new(word));
+            }
+        }
+        crate::adapters::Start::AsGiven { .. } => {
+            if let Some(program) = agent.first() {
+                touch(&mut hasher, &crate::agents::on_path(program));
+            }
+        }
+    }
+    let card = product.spec();
+    for binary in card.binaries {
+        touch(&mut hasher, &crate::agents::on_path(binary));
+    }
+    let signed_in = card.first_screen.signed_in;
+    if let Some(home) = crate::procinfo::home() {
+        for file in signed_in.files {
+            touch(&mut hasher, &home.join(file));
+        }
+    }
+    for name in signed_in.vars {
+        std::env::var_os(name).is_some_and(|value| !value.is_empty()).hash(&mut hasher);
+    }
+    crate::accounts::active_env_in(&crate::accounts::accounts_dir(), product, 0).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Starts the program that holds the adapter: the person's login shell runs `cursio` with `args` in `folder`. A test starts nothing (`Ok(None)`): a slot that it
+/// seeds has no process, and no test starts a program of its own making.
+#[cfg(not(test))]
+fn spawn_holder(args: &[String], folder: &Path) -> Result<Option<Child>, ()> {
+    let program = std::env::current_exe().map_err(|_| ())?;
+    let mut command = hold::login_command(&program, args, folder).ok_or(())?;
+    crate::catalogue::spawn_until(&mut command, Instant::now() + Duration::from_millis(500)).map(Some).map_err(|_| ())
+}
+
+#[cfg(test)]
+fn spawn_holder(_args: &[String], _folder: &Path) -> Result<Option<Child>, ()> {
+    Ok(None)
+}
+
+/// Whether an agent's adapter may be held at all, asked of what is installed (`acp::warm::never_warm`); a test is told yes, for it has no install to ask.
+#[cfg(not(test))]
+fn may_hold(agent: &[String]) -> bool {
+    hold::never_warm(agent, false).is_none()
+}
+
+#[cfg(test)]
+fn may_hold(_agent: &[String]) -> bool {
+    true
+}
+
+impl Warm {
+    /// Whether this window keeps a held adapter at all, as the holders and the lent ones say: the look has nothing to do where neither is there and the setting is off.
+    fn is_quiet(&self) -> bool {
+        self.slots.is_empty() && self.lent.is_empty()
+    }
+
+    /// Cools `product`: it is not tried again until `COOL_FOR` has gone by.
+    fn cool(&mut self, product: Product, now: Duration) {
+        self.cooling.retain(|(cooled, _)| *cooled != product);
+        self.cooling.push((product, now + warm::COOL_FOR));
+    }
+}
+
+impl Workspace {
+    /// Whether warm adapters are held at all: the setting (`warm_adapters`, on unless it says no), on this computer and a system that has the sockets, and not in
+    /// a run that a script or a test drives unless it asked for them (`warm yes`): a scripted window measures what a start costs, and a test must never start the
+    /// program that runs it.
+    pub(super) fn warm_on(&self) -> bool {
+        let driven = cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some();
+        cfg!(unix) && self.machine.is_none() && self.config.warm_adapters() && (self.warm.asked || !driven)
+    }
+
+    /// A scripted run says (`warm yes`) that it wants warm adapters, which it has none of unless it asks.
+    pub(crate) fn ask_for_warm_adapters(&mut self, yes: bool) {
+        self.warm.asked = yes;
+    }
+
+    /// What the window shows of each pane that is an agent that has two forms: the product, the folder, whether it is the screen or the Thread, and how long the
+    /// screen has been quiet.
+    fn warm_panes(&self, cx: &gpui_kit::App) -> Vec<(Shown, Option<String>)> {
+        let focused = self.tabs.get(self.active).map(|tab| tab.focused);
+        let mut shown = Vec::new();
+        for (id, pane) in &self.panes {
+            // A pane that is mid-switch is not where an adapter is wanted: its other form is on its way.
+            if pane.switching.is_some() {
+                continue;
+            }
+            let Some(switch) = self.switch_of(*id, cx) else { continue };
+            let Some(folder) = switch.cwd.clone() else { continue };
+            let shows = match switch.from {
+                Form::Terminal => Shows::Screen { quiet: pane.terminal.read(cx).silent_for() },
+                Form::Chat => Shows::Thread,
+            };
+            // The line the pane remembers of its Thread, which is what a switch back to one would be typed from (`chat_command_for`).
+            let recorded = pane.terminal.read(cx).chat_command().map(str::to_string);
+            shown.push((Shown { product: switch.product, folder, shows, focused: focused == Some(*id) }, recorded));
+        }
+        shown
+    }
+
+    /// One look, made by the timer that looks for quiet agents: lets go of what the rule says, starts what it says.
+    pub(super) fn look_after_warm_adapters(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let now = widgets::clock_elapsed();
+        let on = self.warm_on();
+        if !on && self.warm.is_quiet() {
+            return;
+        }
+        let here = notify::window_active(window) && self.in_front;
+        self.warm.away = if here { None } else { Some(self.warm.away.unwrap_or(now)) };
+        self.look_at_lent(now);
+        self.warm.cooling.retain(|(_, until)| *until > now);
+        let seen = if on { self.warm_panes(cx) } else { Vec::new() };
+        let panes: Vec<Shown> = seen.iter().map(|(pane, _)| pane.clone()).collect();
+        // What each holder would be started against now, as it stands.
+        let stamps: Vec<(Product, PathBuf, u64)> = self
+            .warm
+            .slots
+            .iter()
+            .map(|slot| {
+                let tools = self.settings_in(Some(&slot.folder)).chat_tools;
+                (slot.product, slot.folder.clone(), stamp_of(slot.product, &agent_words(&slot.line), tools.word()))
+            })
+            .collect();
+        let held: Vec<Held> = self
+            .warm
+            .slots
+            .iter_mut()
+            .map(|slot| {
+                if slot.ready.is_none() && slot.socket.exists() {
+                    slot.ready = Some(now);
+                }
+                Held {
+                    product: slot.product,
+                    folder: slot.folder.clone(),
+                    began: slot.began,
+                    state: match slot.ready {
+                        Some(since) => State::Ready { since },
+                        None => State::Starting,
+                    },
+                    stamp: slot.stamp,
+                    alive: slot.alive(),
+                }
+            })
+            .collect();
+        let card = |product: Product| product.spec().acp_quirks.warm_initialize();
+        let stamp_now = |product: Product, folder: &Path| stamps.iter().find(|(p, f, _)| *p == product && f == folder).map_or(0, |(_, _, stamp)| *stamp);
+        let front = match self.warm.away {
+            Some(since) => Front::Away { since },
+            None => Front::Here,
+        };
+        let world = World { now, on, front, panes: &panes, held: &held, card: &card, stamp_now: &stamp_now, cool_until: &self.warm.cooling };
+        for action in warm::plan(&world) {
+            match action {
+                Action::Drop { product, why } => self.drop_warm(product, why, now),
+                Action::Start { product, folder } => {
+                    // The screen that the rule chose is one of those of this agent in this folder: the one with the keyboard, else the first that remembers a line.
+                    let recorded = seen
+                        .iter()
+                        .filter(|(pane, _)| pane.product == product && pane.folder == folder && matches!(pane.shows, Shows::Screen { .. }))
+                        .max_by_key(|(pane, recorded)| (pane.focused, recorded.is_some()))
+                        .and_then(|(_, recorded)| recorded.clone());
+                    self.start_warm(product, folder, recorded, now)
+                }
+            }
+        }
+    }
+
+    /// Lets go of the holder of `product` (at most one is held for each), and keeps the agent from being tried again for a while where it did not work.
+    fn drop_warm(&mut self, product: Product, why: Why, now: Duration) {
+        if let Some(at) = self.warm.slots.iter().position(|slot| slot.product == product) {
+            self.warm.slots.remove(at).let_go();
+        }
+        if why.cools() {
+            self.warm.cool(product, now);
+        }
+    }
+
+    /// Reads how the holders that Threads took ended, and lets go of one that was told to a Thread and was never taken. A holder that did not work cools its
+    /// agent. A holder that is taken and goes on is the Thread's: it is left to a thread that waits for it.
+    pub(super) fn look_at_lent(&mut self, now: Duration) {
+        let mut cool = Vec::new();
+        self.warm.lent.retain_mut(|lent| {
+            let ended = lent.child.as_mut().and_then(|child| child.try_wait().ok().flatten());
+            if let Some(status) = ended {
+                if status.code().is_some_and(hold::code::cools) {
+                    cool.push(lent.product);
+                }
+                let _ = std::fs::remove_file(&lent.socket);
+                return false;
+            }
+            if now.saturating_sub(lent.at) >= LENT_FOR {
+                // Its socket goes when it is taken; one that stands after `LENT_FOR` was not taken, and the holder is let go of. One that was taken has been the Thread's
+                // for as long, and its end is nothing the window reads any more.
+                if let Some(child) = lent.child.take() {
+                    if lent.socket.exists() {
+                        end_child(child);
+                        let _ = std::fs::remove_file(&lent.socket);
+                    } else {
+                        reap(child);
+                    }
+                }
+                return false;
+            }
+            true
+        });
+        for product in cool {
+            self.warm.cool(product, now);
+        }
+    }
+
+    /// Starts the holder for `product` in `folder`: the line a Thread of the agent would type, with `--warm` among Cursio's words, run by the person's login shell.
+    fn start_warm(&mut self, product: Product, folder: PathBuf, recorded: Option<String>, now: Duration) {
+        let tools = self.settings_in(Some(&folder)).chat_tools;
+        let Some(line) = self.chat_command_for(product, recorded.as_deref(), None).and_then(|line| thread_line(&line, tools)) else {
+            self.warm.cool(product, now);
+            return;
+        };
+        let agent = agent_words(&line);
+        // A line that is not told word by word, or an adapter that is never held (one that would be fetched, or is not installed), is left cold for a while: asking
+        // again at once would ask the same.
+        let Some(args) = holder_args(&line, &folder).filter(|_| may_hold(&agent)) else {
+            self.warm.cool(product, now);
+            return;
+        };
+        let stamp = stamp_of(product, &agent, tools.word());
+        let Ok(child) = spawn_holder(&args, &folder) else {
+            self.warm.cool(product, now);
+            return;
+        };
+        let pid = child.as_ref().map_or(0, Child::id);
+        let socket = hold::socket_for(product.spec().key, pid);
+        self.warm.slots.push(Slot { product, folder, line, began: now, ready: None, stamp, socket, child });
+    }
+
+    /// The line that starts a Thread, for a pane that is made for it by a switch: where a holder of the same agent in the same folder is ready and the line is the one
+    /// it was started for (the same but for the session), the line says to take it. The holder is the Thread's from then on. Any other line is as it was.
+    pub(super) fn warm_take(&mut self, input: String, cwd: Option<&Path>) -> String {
+        if !self.warm_on() {
+            return input;
+        }
+        let Some(cwd) = cwd else { return input };
+        let tools = self.settings_in(Some(cwd)).chat_tools;
+        let Some(wanted) = thread_line(&input, tools) else { return input };
+        let Some(at) = self.warm.slots.iter().position(|slot| slot.ready.is_some() && slot.folder == cwd && slot.line == wanted) else { return input };
+        let said = with_warm_take(&input, &self.warm.slots[at].socket);
+        if said == input {
+            return input;
+        }
+        let mut slot = self.warm.slots.remove(at);
+        self.warm.lent.push(Lent { product: slot.product, socket: slot.socket.clone(), at: widgets::clock_elapsed(), child: slot.child.take() });
+        said
+    }
+}
+
+#[cfg(test)]
+impl Warm {
+    /// A holder as a test sees one: no process, and a socket that a test makes (or does not) to say it answered.
+    pub(super) fn seed(&mut self, product: Product, folder: &Path, line: &str, socket: &Path, began: Duration, ready: Option<Duration>) {
+        self.slots.push(Slot {
+            product,
+            folder: folder.to_path_buf(),
+            line: line.to_string(),
+            began,
+            ready,
+            stamp: stamp_of(product, &agent_words(line), crate::config::Config::default().chat_tools().word()),
+            socket: socket.to_path_buf(),
+            child: None,
+        });
+    }
+
+    /// A holder that a Thread was told to take, as a test makes one: `child` is what runs for it, or nothing.
+    pub(super) fn lend(&mut self, product: Product, socket: &Path, at: Duration, child: Option<Child>) {
+        self.lent.push(Lent { product, socket: socket.to_path_buf(), at, child });
+    }
+
+    /// Takes the cooling of every agent away.
+    pub(super) fn uncool(&mut self) {
+        self.cooling.clear();
+    }
+
+    /// What is held and what a Thread was told to take, as `(product, ready)` and `product`.
+    pub(super) fn held_and_lent(&self) -> (Vec<(Product, bool)>, Vec<Product>) {
+        (self.slots.iter().map(|slot| (slot.product, slot.ready.is_some())).collect(), self.lent.iter().map(|lent| lent.product).collect())
+    }
+
+    pub(super) fn is_cool(&self, product: Product) -> bool {
+        self.cooling.iter().any(|(cooled, _)| *cooled == product)
+    }
+}

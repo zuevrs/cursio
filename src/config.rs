@@ -3225,6 +3225,10 @@ pub struct Config {
     /// said or did anything, which it does unless this says `false` (`retry_failed_turns()` is the answer; the file's own word is kept so that
     /// a default is not written out).
     pub retry_failed_turns: Option<bool>,
+    /// Whether the window starts the adapter of an agent that is slow to answer `initialize` (Claude Code, OpenCode) while that agent's own screen is quiet, so that
+    /// the next switch to its Thread does not wait for it (`warm_adapters()` is the answer: on unless this says `false`; the file's own word is kept so that a default
+    /// is not written out). It has no row in the window: a person who does not want a process held says so here.
+    pub warm_adapters: Option<bool>,
     /// How long a Thread is quiet before its agent is let go of (`off`, `10m` or `30m`, which it is when this is not said): `thread_sleep()` is the
     /// answer; the file's own word is kept so that a default is not written out.
     pub thread_sleep: Option<ThreadSleep>,
@@ -3567,6 +3571,7 @@ impl Default for Config {
             model_stars: std::collections::BTreeMap::new(),
             small_job_model: std::collections::BTreeMap::new(),
             retry_failed_turns: None,
+            warm_adapters: None,
             thread_sleep: None,
             switch_carries: None,
             diff_view: DiffView::default(),
@@ -3810,6 +3815,13 @@ impl Config {
     /// unless the file says it is not. A login, a limit and a turn in which the agent did something are never sent again, whatever this says.
     pub fn retry_failed_turns(&self) -> bool {
         self.retry_failed_turns.unwrap_or(true)
+    }
+
+    /// Whether the window may hold one started adapter of an agent that is slow to answer `initialize`, ready for the next switch to its Thread
+    /// (`workspace/warm.rs`): it may unless the file says it may not. What a held adapter costs is what the agent's own process costs, so a person who
+    /// would rather not pay it turns this off, and every Thread starts its adapter when it is asked for.
+    pub fn warm_adapters(&self) -> bool {
+        self.warm_adapters.unwrap_or(true)
     }
 
     /// How long a Thread must be quiet before its agent is let go of: half an hour unless the file says otherwise.
@@ -4729,6 +4741,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # a limit, a refusal and a turn in which the agent did something are never sent again. false sends nothing
 # again; a thread that is open takes it up at its next failure. (The settings, Agents, More, switch it on or off.)
 # retry_failed_turns = true
+# Whether the window starts the adapter of an agent that is slow to answer (Claude Code, OpenCode) while that agent's own
+# screen is quiet, and holds it for a few minutes, so that switching to its thread does not wait for the start: one for each
+# agent and two in all, asked nothing but its greeting, let go of at once when the agent's program or sign-in changes or the
+# window is left. false holds none, and every thread starts its adapter when it is opened. (There is no switch for it in the settings.)
+# warm_adapters = true
 # How long a thread must be quiet before its agent is let go of to save memory: "30m" (the
 # default), "10m", or "off". The thread keeps its rows and its session, and its next message
 # brings the agent back; an agent that cannot go back to its session is never let go of.

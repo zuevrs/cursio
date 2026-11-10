@@ -1667,6 +1667,13 @@ impl Terminal {
         self.activity.silent_for(Instant::now(), self.born)
     }
 
+    /// A test makes a pane that nothing was printed in older than it is, so that its screen has been quiet for as long as a rule asks (the time is a real one, and no
+    /// window test waits for it).
+    #[cfg(test)]
+    pub(crate) fn age(&mut self, by: Duration) {
+        self.born = self.born.checked_sub(by).unwrap_or(self.born);
+    }
+
     fn apply_process(&mut self, process: String, cwd: Option<String>, cx: &mut Context<Self>) {
         // An agent that moves its own process has said where its session is filed, and nothing of where the pane is (`across::folder_while_agent`).
         let cwd = self.folder_while_agent(&process, cwd.map(PathBuf::from));

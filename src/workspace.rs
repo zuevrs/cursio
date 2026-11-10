@@ -290,6 +290,13 @@ mod asleep;
 mod asleep_watch;
 #[cfg(all(test, feature = "offscreen"))]
 mod asleep_watch_tests;
+// A warm adapter for the next switch to a Thread (`build226`): the rule as data, and the window's side of it.
+mod warm;
+#[cfg(test)]
+mod warm_tests;
+mod warm_watch;
+#[cfg(all(test, feature = "offscreen"))]
+mod warm_watch_tests;
 // `Continue from a summary`: a new session of the same agent in the pane's place, with a summary in its field (`build55_carry_on_summary`).
 mod carry_summary;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1799,6 +1806,8 @@ pub struct Workspace {
     muted: tab_mute::Muted,
     /// How long each Thread has been quiet, for the one that may let its agent go (`asleep_watch.rs`).
     idle: asleep_watch::Idle,
+    /// The adapters that are started ahead for the next switch to a Thread, and the ones that Threads took (`warm_watch.rs`).
+    warm: warm_watch::Warm,
     awake: awake::Awake,
     /// The tabs that were chosen with Cmd-click and Shift-click, to be closed together (`tab_select.rs`); never saved.
     chosen: tab_select::Chosen,

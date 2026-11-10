@@ -380,6 +380,13 @@ pub fn command(args: &[String]) -> i32 {
     }
     // The tools that were asked for are this program, started by the agent: they are known now, and not before.
     options.mcp_servers = servers_here(options.tools);
+    // `--warm`: this program only holds the agent's adapter, ready for a Thread to take; `--warm-take`: this Thread may take one. Both are read once the tools are known,
+    // for the environment that a holder gives the adapter has the tools in it, as a Thread's does.
+    match take_parsed_warm() {
+        Some(WarmWord::Hold) => return super::warm::hold(options),
+        Some(WarmWord::Take(socket)) => super::warm::offer(socket),
+        None => {}
+    }
     // Whether the turns keep checkpoints is the config's to say, and is asked at each turn. A side keeps none: it only reads, and a snapshot of
     // the folder for each question would be the one thing it leaves behind.
     if options.side.is_none() {
@@ -575,14 +582,22 @@ pub(super) fn start_agent_in(start: &Start, tx: &mpsc::Sender<Ev>, backlog: &Arc
     start_agent_logged(start, tx, backlog, super::traffic::Traffic::asked_for())
 }
 
-/// `start_agent_in`, with the record that the lines of the agent's three pipes are written to (`traffic`: none unless the person asked for one).
-pub(super) fn start_agent_logged(
-    start: &Start,
-    tx: &mpsc::Sender<Ev>,
-    backlog: &Arc<Backlog>,
-    traffic: Option<&'static super::traffic::Traffic>,
-) -> std::io::Result<Agent> {
-    use super::traffic::Way;
+/// What a start comes to before anything is run: the program with its arguments, its folder and its environment, and what the making of them learned
+/// (`agent_command`).
+pub(super) struct Built {
+    /// What a spawn would run: the same for a Thread that starts the agent and for the holder of a warm adapter (`warm`), which is why it is made in one place.
+    pub(super) cmd: Command,
+    /// Where the adapter's own programs are, when it is started from its folder as `node FILE`.
+    pub(super) bin_dir: Option<PathBuf>,
+    /// The folder of the account whose profile was put in the environment (`account_env_in`).
+    pub(super) account: Option<PathBuf>,
+    /// The socket that Codex's steering is told by, for an adapter of Codex.
+    pub(super) steer_sock: Option<PathBuf>,
+}
+
+/// How the agent of `start` is run, and nothing is run: what `start_agent_logged` spawns, and what the holder of a warm adapter spawns as well, so that the two
+/// are the same program in the same folder with the same environment where Cursio decides it. What the process inherits from the one that starts it is not made here.
+pub(super) fn agent_command(start: &Start) -> Built {
     let Start { command, cwd, omp_rpc, accounts, own, direct } = *start;
     // What runs. The agent is still known by the line that was given (the account it takes, what the bridge is told of it), not by the
     // `node` that stands in its place.
@@ -642,9 +657,6 @@ pub(super) fn start_agent_logged(
         }
         sock
     });
-    // A fork in another thread while a stand-in script was being written can hold the script's write count open for a moment, and
-    // `execve` then says ETXTBSY (only in the multi-threaded test binary, in practice). The crate's one bounded retry of such
-    // errors waits it out; it is far under what a person notices, and the same in a test and in a window.
     if let Some(joined) = bin_dir.as_deref().and_then(crate::adapters::path_with) {
         // What the adapter's own programs are looked for in, as `npx` makes it for the package it runs.
         cmd.env("PATH", joined);
@@ -653,16 +665,44 @@ pub(super) fn start_agent_logged(
     for (name, value) in crate::adapters::direct_env(bin_dir.is_some(), &crate::adapters::home(), own) {
         cmd.env(name, value);
     }
-    let mut child = match crate::catalogue::spawn_until(&mut cmd, std::time::Instant::now() + std::time::Duration::from_millis(500)) {
-        Ok(child) => child,
-        // `node` or the file went away since the look: the line that was given runs, as it did before.
-        Err(_) if bin_dir.is_some() => return start_agent_logged(&Start { direct: false, ..*start }, tx, backlog, traffic),
-        Err(error) => return Err(error),
+    Built { cmd, bin_dir, account, steer_sock }
+}
+
+/// `start_agent_in`, with the record that the lines of the agent's three pipes are written to (`traffic`: none unless the person asked for one).
+pub(super) fn start_agent_logged(
+    start: &Start,
+    tx: &mpsc::Sender<Ev>,
+    backlog: &Arc<Backlog>,
+    traffic: Option<&'static super::traffic::Traffic>,
+) -> std::io::Result<Agent> {
+    use super::traffic::Way;
+    let Start { command, omp_rpc, .. } = *start;
+    let mut built = agent_command(start);
+    // An adapter that was started ahead and asked `initialize` (`warm`) is taken in place of a spawn when it is the one this start would have made: the same line to
+    // say first and the same program, folder and environment. Anything else is a start as it always was.
+    let taken = if start.direct { super::warm::claim(&built, start) } else { None };
+    type Pipes = (i32, Box<dyn Write + Send>, Box<dyn std::io::Read + Send>, Box<dyn std::io::Read + Send>, Box<dyn FnOnce() -> Option<i32> + Send>);
+    let (taken_skip, (pid, stdin, from_agent, errors, wait)): (Option<(String, Box<dyn FnOnce(bool) + Send>)>, Pipes) = match taken {
+        Some(taken) => (Some((taken.skip, taken.answer)), (taken.pid, taken.stdin, taken.from_agent, taken.errors, taken.wait)),
+        None => {
+            // A fork in another thread while a stand-in script was being written can hold the script's write count open for a moment, and
+            // `execve` then says ETXTBSY (only in the multi-threaded test binary, in practice). The crate's one bounded retry of such
+            // errors waits it out; it is far under what a person notices, and the same in a test and in a window.
+            let mut child = match crate::catalogue::spawn_until(&mut built.cmd, std::time::Instant::now() + std::time::Duration::from_millis(500)) {
+                Ok(child) => child,
+                // `node` or the file went away since the look: the line that was given runs, as it did before.
+                Err(_) if built.bin_dir.is_some() => return start_agent_logged(&Start { direct: false, ..*start }, tx, backlog, traffic),
+                Err(error) => return Err(error),
+            };
+            let pid = child.id() as i32;
+            let stdin = child.stdin.take().expect("piped");
+            let from_agent = child.stdout.take().expect("piped");
+            let errors = child.stderr.take().expect("piped");
+            let wait: Box<dyn FnOnce() -> Option<i32> + Send> = Box::new(move || child.wait().ok().and_then(|status| status.code()));
+            (None, (pid, Box::new(stdin), Box::new(from_agent), Box::new(errors), wait))
+        }
     };
-    let pid = child.id() as i32;
-    let stdin = child.stdin.take().expect("piped");
-    let from_agent = child.stdout.take().expect("piped");
-    let errors = child.stderr.take().expect("piped");
+    let Built { account, steer_sock, .. } = built;
     let retired = Arc::new(AtomicBool::new(false));
     let bridge = omp_rpc.then(|| Arc::new(std::sync::Mutex::new(super::omp_rpc::OmpRpcBridge::for_command(command))));
 
@@ -676,6 +716,7 @@ pub(super) fn start_agent_logged(
         bridge.clone(),
         steer_sock.clone(),
     );
+    let mut skip = taken_skip;
     std::thread::spawn(move || {
         let mut stdin = stdin;
         for line in written {
@@ -699,6 +740,16 @@ pub(super) fn start_agent_logged(
             for out_line in out_lines {
                 if let Some(traffic) = traffic {
                     traffic.line(Way::To, &out_line);
+                }
+                // The first line of a Thread that took a warm adapter is one the adapter has been asked already, and has answered: nothing is written, and what it
+                // answered is given now, after the engine has said the line (the engine is waiting for it from this moment on, and not before). A first line that is
+                // any other is written as it is, and what the adapter said of the first is not given: the adapter answers the line it was written.
+                if let Some((first, answer)) = skip.take() {
+                    let same = first == out_line;
+                    answer(same);
+                    if same {
+                        continue;
+                    }
                 }
                 wrote = stdin.write_all(format!("{out_line}\n").as_bytes()).and_then(|()| stdin.flush());
                 if wrote.is_err() {
@@ -790,7 +841,7 @@ pub(super) fn start_agent_logged(
     std::thread::spawn(move || {
         // It is waited for itself and not for its pipes: a child of it that inherited them holds them open after it is gone,
         // and what it says then has no end.
-        let code = child.wait().ok().and_then(|status| status.code());
+        let code = wait();
         // What it said last is in the pipes still, and its error output comes before that it ended: the readers are given a
         // moment to pass it on, and are not waited for after it.
         let until = Instant::now() + LAST_WORDS;
@@ -1191,6 +1242,8 @@ fn run(mut options: Options) -> i32 {
     // agent's own, and nothing of a conversation is written on it.
     let key = if interactive || omp_rpc { chat::token_here() } else { None };
     options.chat = key.is_some();
+    // The line that a Thread of this program says first is known now: a warm adapter that was asked the same may be taken for it (`warm::claim`).
+    super::warm::arm(&options);
     // What was last said in the session that is gone back to is read from the agent's file and told to the window while the agent starts
     // (`preview`), before anything that waits: the adapter's install, the agent's own start.
     let preview = super::preview::begin(&options, key.as_ref());

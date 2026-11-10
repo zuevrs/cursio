@@ -1,44 +1,70 @@
 use super::*;
 
+/// What a Thread says in `initialize` that it can do for an agent: little, besides asking the user. It depends on the agent's card (`card`), on whether a person is
+/// at a terminal (`interactive`) and on whether the Thread runs commands for the agent (`terminals`), and on nothing else, so that a start made ahead of any Thread
+/// (`acp::warm`) says the very same words as the Thread that takes it would (`first_request`).
+fn capabilities_for(card: Option<&'static crate::vendors::VendorSpec>, interactive: bool, terminals: bool) -> Value {
+    let mut capabilities = json!({
+        "fs": {"readTextFile": false, "writeTextFile": false},
+        "terminal": terminals,
+        "session": {
+            "configOptions": {"boolean": {}},
+            "notices": {},
+            "compaction": {},
+        },
+        "_meta": {
+            "parameterizedModelPicker": true,
+        },
+    });
+    // Said to every agent but one whose card keeps it back: Claude Code's adapter shows a helper in a form that is not read here when it is
+    // told that the client takes subagents (`VendorAcpQuirks::says_subagents`).
+    if card.is_none_or(|card| card.acp_quirks.says_subagents()) {
+        capabilities["subagents"] = json!({});
+        capabilities["_meta"]["subagents"] = json!(true);
+    }
+    // The plan as a document: an agent that is told so sends its plan in one typed update (`plan_update`), which the Thread draws
+    // (`transcript::plan_document`). Said only to an agent whose card asks for it (`wants_plan_document`, b747): another that is told `plan` may
+    // send what nothing here has read.
+    if card.is_some_and(|card| card.acp_quirks.wants_plan_document()) {
+        capabilities["plan"] = json!({});
+    }
+    if interactive {
+        // The agent may ask the user for words, and for choices, and to open a link (which the user is asked first).
+        capabilities["elicitation"] = json!({"form": {}, "url": {}});
+        // And name a way to sign in that is gone through at this terminal: `Out::Login` runs it there, and it is what a
+        // person is for. An agent that is told so may offer one (pi's does whatever it is told; OpenCode checks `_meta["terminal-auth"]`).
+        capabilities["auth"] = json!({"terminal": true});
+        capabilities["_meta"]["terminal-auth"] = json!(true);
+    }
+    capabilities
+}
+
+/// The params of `initialize`: who this is, what it can do (`capabilities_for`) and the version of the protocol.
+fn initialize_params(card: Option<&'static crate::vendors::VendorSpec>, interactive: bool, terminals: bool) -> Value {
+    json!({
+        "protocolVersion": PROTOCOL,
+        "clientCapabilities": capabilities_for(card, interactive, terminals),
+        "clientInfo": {
+            "name": "cursio",
+            "title": "Cursio",
+            "version": env!("CARGO_PKG_VERSION"),
+        },
+    })
+}
+
+/// The first line that a Thread of this program says to its agent: `initialize`, with the number of a request that begins the count (`next_id`). A Thread that
+/// is started with these words says exactly it, which is how an adapter that was started and asked ahead (`acp::warm`) can be handed to a Thread whose own first
+/// line would have been the same: the holder says it, and the Thread that takes the adapter does not say it again. A test starts a real engine and compares
+/// (`first_request_is_the_line_a_started_engine_says`), so a change to what `initialize` carries that is made in one place only fails there.
+pub(crate) fn first_request(command: &[String], name: Option<&str>, omp_rpc: bool, interactive: bool, client_terminal: bool) -> String {
+    let who = name.map(str::to_string).or_else(|| command.first().map(|program| base_name(program))).unwrap_or_default();
+    let card = crate::vendors::acp_vendor(command, &who, omp_rpc);
+    let terminals = client_terminal || card.is_some_and(|card| card.client_terminal);
+    request(1, "initialize", initialize_params(card, interactive, terminals))
+}
+
 impl Engine {
     // ---- getting started
-
-    /// What this can do for an agent: little, besides asking the user.
-    fn capabilities(&self) -> Value {
-        let mut capabilities = json!({
-            "fs": {"readTextFile": false, "writeTextFile": false},
-            "terminal": self.serves_terminals(),
-            "session": {
-                "configOptions": {"boolean": {}},
-                "notices": {},
-                "compaction": {},
-            },
-            "_meta": {
-                "parameterizedModelPicker": true,
-            },
-        });
-        // Said to every agent but one whose card keeps it back: Claude Code's adapter shows a helper in a form that is not read here when it is
-        // told that the client takes subagents (`VendorAcpQuirks::says_subagents`).
-        if self.vendor().is_none_or(|card| card.acp_quirks.says_subagents()) {
-            capabilities["subagents"] = json!({});
-            capabilities["_meta"]["subagents"] = json!(true);
-        }
-        // The plan as a document: an agent that is told so sends its plan in one typed update (`plan_update`), which the Thread draws
-        // (`transcript::plan_document`). Said only to an agent whose card asks for it (`wants_plan_document`, b747): another that is told `plan` may
-        // send what nothing here has read.
-        if self.vendor().is_some_and(|card| card.acp_quirks.wants_plan_document()) {
-            capabilities["plan"] = json!({});
-        }
-        if self.opts.interactive {
-            // The agent may ask the user for words, and for choices, and to open a link (which the user is asked first).
-            capabilities["elicitation"] = json!({"form": {}, "url": {}});
-            // And name a way to sign in that is gone through at this terminal: `Out::Login` runs it there, and it is what a
-            // person is for. An agent that is told so may offer one (pi's does whatever it is told; OpenCode checks `_meta["terminal-auth"]`).
-            capabilities["auth"] = json!({"terminal": true});
-            capabilities["_meta"]["terminal-auth"] = json!(true);
-        }
-        capabilities
-    }
 
     pub(super) fn start(&mut self, out: &mut Vec<Out>) {
         let hello = chat::Event::Hello {
@@ -61,19 +87,7 @@ impl Engine {
         self.enter(Phase::Init(id));
         // A connection that is new has not been said not to read yet.
         self.not_read_said = false;
-        out.push(Out::Agent(request(
-            id,
-            "initialize",
-            json!({
-                "protocolVersion": PROTOCOL,
-                "clientCapabilities": self.capabilities(),
-                "clientInfo": {
-                    "name": "cursio",
-                    "title": "Cursio",
-                    "version": env!("CARGO_PKG_VERSION"),
-                },
-            }),
-        )));
+        out.push(Out::Agent(request(id, "initialize", initialize_params(self.vendor(), self.opts.interactive, self.serves_terminals()))));
     }
 
     /// What a failure before the agent was up is worded with: what the agent printed first, when it printed something. A stack trace

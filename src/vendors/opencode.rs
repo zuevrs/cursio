@@ -256,6 +256,11 @@ const SHEET: SettingsSheet = SettingsSheet {
 };
 
 impl VendorAcpQuirks for OpenCodeQuirks {
+    /// Measured with the real agent on 2026-11-10 (version 1.19.0): `opencode acp` answers `initialize` 2.5 s after it is started.
+    fn warm_initialize(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_millis(2500))
+    }
+
     fn extract_task_subagent(&self, update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
         subagent_from_task(update, raw)
     }

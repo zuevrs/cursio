@@ -96,6 +96,8 @@ pub struct Facts {
     pub command: CommandFacts,
     /// The window's own log (`window_log`): where it is, and how much it holds.
     pub window_log: WindowLogFacts,
+    /// The adapters that a window holds ahead of a switch to a Thread (`acp::warm`): the agent's card key and the process number of each holder.
+    pub warm: Vec<(String, u32)>,
     /// What only Windows has to say (the places that Cursio reads and writes, the shell of a pane, whether a pseudo-console can be made, what does not
     /// work there yet). None on a Mac and on Linux, where the lines are the ones they always were.
     pub windows: Option<windows::Facts>,
@@ -142,6 +144,16 @@ pub struct ScheduleFacts {
     pub problems: Vec<String>,
 }
 
+/// The adapters that are held ahead of a switch to a Thread, counted: none is the usual state (a window starts one only while an agent's own screen has been quiet
+/// for a moment, and lets it go in three minutes), and none is wrong.
+fn warm_line(held: &[(String, u32)]) -> Line {
+    if held.is_empty() {
+        return line(Mark::Off, "warm adapters", "0 (one is started for an agent that is slow to answer, only while a pane of that agent has been quiet)", None);
+    }
+    let each: Vec<String> = held.iter().map(|(agent, pid)| format!("{agent} {pid}")).collect();
+    line(Mark::Ok, "warm adapters", format!("{} ({})", held.len(), each.join(", ")), None)
+}
+
 fn plural(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
@@ -166,6 +178,7 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             Some("cursio --kill-server"),
         ),
     });
+    lines.push(warm_line(&facts.warm));
     lines.push(match &facts.config {
         ConfigFacts::Missing => line(
             Mark::Off,
@@ -675,6 +688,7 @@ pub fn gather(try_machines: bool) -> Facts {
             let at = crate::window_log::path();
             WindowLogFacts { bytes: std::fs::metadata(&at).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()), path: tilde(&at) }
         },
+        warm: crate::acp::warm::held_now(),
         command: {
             // The PATH this shell has is the person's own, as `doctor` runs in it: no second shell is started to ask.
             let gathered = command_link::Gathered::of_this_app().with_own_path();
@@ -812,6 +826,7 @@ mod tests {
             prompts: Vec::new(),
             shell: ShellFacts { on: true, name: "zsh".into() },
             window_log: WindowLogFacts { path: "~/.cursio/window.log".into(), bytes: Some(12_300) },
+            warm: Vec::new(),
             windows: None,
             command: CommandFacts {
                 state: command_link::State::Linked { at: "/Users/me/.local/bin/cursio".into() },
@@ -822,6 +837,17 @@ mod tests {
                 panes: None,
             },
         }
+    }
+
+    #[test]
+    fn warm_adapters_are_counted_and_none_is_nothing_wrong() {
+        let mut facts = facts();
+        let warm = |facts: &Facts| lines(facts).into_iter().find(|line| line.what == "warm adapters").expect("the doctor always counts them");
+        let (counted, (_, fine)) = (warm(&facts), says(&facts));
+        assert!(fine && counted.mark == Mark::Off && counted.says.starts_with("0 ("), "{counted:?}");
+        facts.warm = vec![("claude".into(), 4321), ("opencode".into(), 4322)];
+        let (counted, (_, fine)) = (warm(&facts), says(&facts));
+        assert!(fine && counted.mark == Mark::Ok && counted.says == "2 (claude 4321, opencode 4322)", "{counted:?}");
     }
 
     #[test]
