@@ -1,6 +1,6 @@
 //! What the Thread knows of the time of its messages, as data: how a day is worded (the line between two days; the time of a message is said by its
-//! buttons, `cards::clock_words`, and no longer by a label over it), and which messages are stamped at all (only one that was seen to come, never one
-//! that was told again).
+//! buttons, `rows::clock_words`, and no longer by a label over it: the clock alone for a moment of today, and its day before the clock for an earlier one,
+//! fix320), and which messages are stamped at all (only one that was seen to come, never one that was told again).
 
 use super::*;
 use crate::chat::Item;
@@ -98,6 +98,55 @@ fn what_is_said_between_days_is_today_yesterday_or_the_date_and_a_time_before_19
     assert_eq!(day_words(at(OCT_28 - 400 * 86_400), now, &utc), "Sep 23, 2025");
     // A clock that was never set says 1969: no panic, and a date that is still a date.
     assert_eq!(day_words(at(-1), now, &utc), "Dec 31, 1969");
+}
+
+#[test]
+fn a_time_of_an_earlier_day_says_its_day_before_the_clock_and_one_of_today_or_not_yet_says_the_clock_alone() {
+    let now = at(utc_at(2026, 11, 10, 9, 22));
+    let said = |year, month, day, hour, minute| at(utc_at(year, month, day, hour, minute));
+    // Today, from its first minute to its last (a moment later in the day than now is not yet, and is still the clock): as it always was.
+    assert_eq!(clock_words(said(2026, 11, 10, 9, 22), now, &utc), "09:22");
+    assert_eq!(clock_words(said(2026, 11, 10, 0, 0), now, &utc), "00:00");
+    assert_eq!(clock_words(said(2026, 11, 10, 23, 59), now, &utc), "23:59");
+    // An earlier day of this year: the short month and the day, a comma, the clock.
+    assert_eq!(clock_words(said(2026, 11, 9, 23, 59), now, &utc), "Nov 9, 23:59", "yesterday, to its last minute");
+    assert_eq!(clock_words(said(2026, 11, 8, 14, 53), now, &utc), "Nov 8, 14:53");
+    assert_eq!(clock_words(said(2026, 1, 1, 0, 0), now, &utc), "Jan 1, 00:00", "the first minute of the year is of this year");
+    // Another year: the year follows the day, and a comma the year.
+    assert_eq!(clock_words(said(2025, 11, 8, 14, 53), now, &utc), "Nov 8, 2025, 14:53");
+    assert_eq!(clock_words(said(2025, 12, 31, 23, 59), now, &utc), "Dec 31, 2025, 23:59", "the last minute of last year");
+    // The 1st of January against the 31st of December: yesterday is of another year, and what is said on the 1st is today's.
+    let new_year = said(2027, 1, 1, 0, 5);
+    assert_eq!(clock_words(said(2026, 12, 31, 23, 50), new_year, &utc), "Dec 31, 2026, 23:50");
+    assert_eq!(clock_words(said(2027, 1, 1, 0, 1), new_year, &utc), "00:01");
+    // A moment ahead of now, of a day or a year that is to come (a clock that is behind): the clock alone, never a date that has not been.
+    assert_eq!(clock_words(said(2026, 11, 11, 8, 0), now, &utc), "08:00");
+    assert_eq!(clock_words(said(2027, 3, 4, 8, 0), now, &utc), "08:00");
+    // A clock that was never set says 1969: no panic, and a day that is still a day.
+    assert_eq!(clock_words(at(-1), now, &utc), "Dec 31, 1969, 23:59");
+}
+
+#[test]
+fn the_day_of_a_time_is_the_one_on_the_wall_of_the_person_at_that_moment_and_today_is_the_one_on_it_at_now() {
+    let now = at(utc_at(2026, 11, 10, 9, 22));
+    let (east, west) = (|_: SystemTime| 3 * 3600, |_: SystemTime| -5 * 3600);
+    // 22:30 at Greenwich on the 9th is half past one on the wall of the 10th three hours east of it: today there, and yesterday at Greenwich.
+    let late = at(utc_at(2026, 11, 9, 22, 30));
+    assert_eq!(clock_words(late, now, &utc), "Nov 9, 22:30");
+    assert_eq!(clock_words(late, now, &east), "01:30");
+    assert_eq!(clock_words(late, now, &west), "Nov 9, 17:30");
+    // 03:00 at Greenwich on the 10th is still 22:00 of the 9th five hours west of it: yesterday there, and today at Greenwich.
+    let early = at(utc_at(2026, 11, 10, 3, 0));
+    assert_eq!(clock_words(early, now, &utc), "03:00");
+    assert_eq!(clock_words(early, now, &west), "Nov 9, 22:00");
+    // Summer time begins at 01:00 UTC on the 28th of March: one hour ahead of UTC until then and two after it. Now is asked for its own offset and not the
+    // moment's: 22:30 UTC on the 28th is half past midnight of the 29th, and with the moment's offset it would still be the 28th and say nothing.
+    let switch = at(utc_at(2027, 3, 28, 1, 0));
+    let zone = move |moment: SystemTime| if moment < switch { 3600 } else { 2 * 3600 };
+    let now = at(utc_at(2027, 3, 28, 22, 30));
+    assert_eq!(clock_words(at(utc_at(2027, 3, 28, 0, 30)), now, &zone), "Mar 28, 01:30");
+    assert_eq!(clock_words(at(utc_at(2027, 3, 28, 21, 30)), now, &zone), "Mar 28, 23:30", "an hour before now, and on the wall the day before it");
+    assert_eq!(clock_words(now, now, &zone), "00:30", "and now is today to itself");
 }
 
 #[test]

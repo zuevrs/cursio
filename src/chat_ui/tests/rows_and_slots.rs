@@ -1021,10 +1021,12 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(worked_words(3_600), "Worked for 1h");
         assert_eq!(worked_words(3_725), "Worked for 1h 2m");
         let at = UNIX_EPOCH + Duration::from_secs(14 * 3600 + 53 * 60 + 12);
-        assert_eq!(clock_words(at, 0), "14:53");
-        assert_eq!(clock_words(at, 3600), "15:53");
-        assert_eq!(clock_words(at, -15 * 3600), "23:53", "the day before, on the clock");
-        assert_eq!(clock_words(UNIX_EPOCH, 0), "00:00");
+        // Mended to the new fact (fix320): `clock_words` is also told what moment it is now, and a moment of today is still the clock alone, so
+        // each of these is said at the very moment it is said of; the days of an earlier moment are pinned in `when/tests.rs`.
+        assert_eq!(clock_words(at, at, &|_| 0), "14:53");
+        assert_eq!(clock_words(at, at, &|_| 3600), "15:53");
+        assert_eq!(clock_words(at, at, &|_| -15 * 3600), "23:53", "the day before, on the clock");
+        assert_eq!(clock_words(UNIX_EPOCH, UNIX_EPOCH, &|_| 0), "00:00");
     }
 
     #[test]

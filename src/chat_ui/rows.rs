@@ -757,7 +757,7 @@ pub(super) fn rises(item: &Item) -> bool {
 }
 
 /// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
-/// copy what the agent said in the turn and the time of day it was said. Those two show when the pointer is on the line, and always
+/// copy what the agent said in the turn and the time it was said (`clock_words`: the day too, when it is not today's). Those two show when the pointer is on the line, and always
 /// on the last answer, where they are most wanted. A turn that ended well and is not to be tried again has neither: the buttons under its
 /// last answer have the copy and the time (`message_strip`), and a second pair here would only say it twice. What is left of it is the
 /// card of what it changed, or a row with no height when it changed nothing. A script knows the row as `chat-footer-N`.
@@ -785,7 +785,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .get(&ix)
                 .copied()
                 .or_else(|| log.and_then(|log| log.told_time(ix)))
-                .map(|at| clock_words(at, crate::sessions::utc_offset(at)));
+                .map(|at| clock_words(at, when::wall(), &crate::sessions::utc_offset));
             let edits = log.map(|log| turn_edits(&log.items, ix, &super::govern::folder_of(&log.cwd))).unwrap_or_default();
             let finished = log.map_or(0, |log| cursor::finished_children(&log.items, ix));
             // The end of a turn is the agent's that said it: its account is the one a failure of the turn is about.
@@ -923,11 +923,18 @@ pub(super) fn worked_words(secs: u64) -> String {
     format!("Worked for {}", crate::elapsed::took_secs(secs.max(1)))
 }
 
-/// The time of day at a moment for someone whose clock is `offset` seconds ahead of UTC: `14:53`.
-pub(super) fn clock_words(at: SystemTime, offset: i64) -> String {
-    let secs = at.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64) + offset;
-    let day = secs.rem_euclid(86_400);
-    format!("{:02}:{:02}", day / 3600, day % 3600 / 60)
+/// What the buttons of a message say of the moment `at` it was said, by the 24-hour clock of the person: the time of day, `14:53`, when that moment is of
+/// today, and when it is of an earlier day the day before it, `Nov 8, 14:53` (and the year after the day when it is not this year's, `Nov 8, 2025, 14:53`:
+/// the words of `when::date_words`, which the line between two days says its date in), so that an answer of last week and one of today do not look alike.
+/// A moment that is not yet (a clock that is behind) has its clock alone. `now` is the wall clock of the window (`when::wall`, never read here, so that
+/// a test says what day it is) and `offset_of` says how far ahead of UTC the clock stands at a moment, asked at `at` for its clock and its day and at
+/// `now` for today, so that the day is the person's own and a night in which the clock was set back is two days.
+pub(super) fn clock_words(at: SystemTime, now: SystemTime, offset_of: &dyn Fn(SystemTime) -> i64) -> String {
+    let local = when::local_secs(at, offset_of);
+    let into_day = local.rem_euclid(crate::zone::DAY);
+    let clock = format!("{:02}:{:02}", into_day / 3600, into_day % 3600 / 60);
+    let (day, today) = (local.div_euclid(crate::zone::DAY), when::day_of(now, offset_of));
+    if day < today { format!("{}, {clock}", when::date_words(day, today)) } else { clock }
 }
 /// What the user said, in a quiet card of its own across the column, from its left edge to its right one (the words of the rows stand `user_box::TEXT_IN`
 /// in from that edge, where his own words stand in the card), his words left-aligned in it, with what went along above it. A message that waits for its turn has no card: it is

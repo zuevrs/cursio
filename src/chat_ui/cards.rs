@@ -1636,7 +1636,7 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         // A thing that was told again from the session's own history shows the time that the session's file gave it, and none where it gave none.
         let stamp = stamped
             .and_then(|at| this.stamps.get(&at).copied().or_else(|| log.told_time(at)))
-            .map(|at| clock_words(at, crate::sessions::utc_offset(at)));
+            .map(|at| clock_words(at, when::wall(), &crate::sessions::utc_offset));
         let asking = this.revert_ask.as_ref().filter(|ask| ask.ix == ix).map(|ask| ask.preview.clone());
         let then = match this.revert_ask.as_ref().filter(|ask| ask.ix == ix) {
             Some(ask) => ask.then,
