@@ -31,6 +31,7 @@ mod words;
 // How tall a card with rows is: its rows' own height up to the room (`fix113` p6), measured by the paint and worked out as data.
 pub(in crate::chat_ui) mod fit;
 
+pub(crate) use line::fresh_line;
 pub(crate) use offer::{Plan, Thread, Why, offer};
 pub(crate) use phase::{Phase, STARTS_WITHIN, Seen, refusal, step};
 #[cfg(test)]

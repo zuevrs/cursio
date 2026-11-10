@@ -45,20 +45,26 @@ fn bad(told: &[chat::Event]) -> Vec<String> {
 }
 
 #[test]
-fn a_side_is_named_on_the_command_line_by_its_setting_and_its_value_and_wants_a_fork_to_read_only() {
+fn a_side_is_named_on_the_command_line_by_its_setting_and_its_value_and_is_a_fork_or_a_new_session() {
     let options = parse_args(&words("--fork 0f5c-12ab_9 --side mode=plan -- agent"), false, false, 80).unwrap();
     assert_eq!(options.side, Some(("mode".to_string(), "plan".to_string())));
     let options = parse_args(&words("--fork s1 --side mode=read-only -- agent"), false, false, 80).unwrap();
     assert_eq!(options.side, Some(("mode".to_string(), "read-only".to_string())));
     assert_eq!(parse_args(&words("--fork s1 -- agent"), false, false, 80).unwrap().side, None);
+    // The new fact of `build235_review_with_another_agent`: a side with no `--fork` is a session of its own that only reads (a review by another agent), where it was
+    // an error. What it is asked is still never on the line, and a session that is gone back to is no side.
+    let options = parse_args(&words("--side mode=plan -- agent"), false, false, 80).unwrap();
+    assert_eq!((options.side, options.fork), (Some(("mode".to_string(), "plan".to_string())), None));
     for bad in [
+        "--side mode=plan --prompt hi -- agent",
+        "--side mode=plan --once -- agent",
+        "--side mode=plan --list -- agent",
         "--fork s1 --side -- agent",
         "--fork s1 --side mode -- agent",
         "--fork s1 --side =plan -- agent",
         "--fork s1 --side mode= -- agent",
         "--fork s1 --side mode=a;b -- agent",
         "--fork s1 --side mode=$(x) -- agent",
-        "--side mode=plan -- agent",
         "--fork s1 --side mode=plan --prompt hi -- agent",
         "--fork s1 --side mode=plan --prompt hi --once -- agent",
         "--fork s1 --side mode=plan --list -- agent",

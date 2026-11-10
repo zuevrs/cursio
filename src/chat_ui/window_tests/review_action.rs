@@ -19,16 +19,16 @@ fn two_turns() -> Vec<Event> {
     ]
 }
 
-fn agents() -> crate::chat_ui::reviewer::Source {
+pub(super) fn agents() -> crate::chat_ui::reviewer::Source {
     std::rc::Rc::new(|_: &App| {
         vec![
-            Candidate { id: "claude-code".into(), name: "Claude Code".into(), same: true, refused: None },
-            Candidate { id: "codex".into(), name: "Codex".into(), same: false, refused: None },
+            Candidate { id: "claude-code".into(), name: "Claude Code".into(), same: true, refused: None, line: None },
+            Candidate { id: "codex".into(), name: "Codex".into(), same: false, refused: None, line: None },
         ]
     })
 }
 
-fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     cx.update_window(handle, |_, window, cx| {
         let found = frames_of(window, cx);
         let (x, y, w, h) = found.get(name).copied().unwrap_or_else(|| panic!("{name} is not drawn: {:?}", found.keys().collect::<Vec<_>>()));

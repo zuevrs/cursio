@@ -39,3 +39,19 @@ fn the_agent_that_the_thread_names_in_other_words_is_still_the_same_agent() {
     assert_eq!(list.iter().filter(|each| each.same).count(), 1);
     assert!(list.last().is_some_and(|last| last.same && last.id == "claude-code"), "{list:?}");
 }
+
+#[test]
+fn each_agent_carries_the_line_that_holds_it_to_reading_and_one_with_no_way_is_a_row_that_cannot_be_chosen() {
+    let entries = catalogue::builtin();
+    let list = choices_of(&entries, &[Agent::Claude, Agent::Codex, Agent::Pi], "Claude Code", &|_| true);
+    let by = |id: &str| list.iter().find(|each| each.id == id).unwrap_or_else(|| panic!("{id} is a row: {list:?}")).clone();
+    // The mode is the guard (Claude Code) and the refusal of every ask is the guard (Codex): both are started, each in its own card's way, and neither as a fork.
+    let (claude, codex) = (by("claude-code"), by("codex"));
+    assert!(claude.line.as_deref().is_some_and(|line| line.contains(" --side mode=plan -- ") && !line.contains("--fork")), "{claude:?}");
+    assert!(codex.line.as_deref().is_some_and(|line| line.contains(" --side mode=read-only -- ") && !line.contains("--fork")), "{codex:?}");
+    assert!(claude.refused.is_none() && codex.refused.is_none());
+    // pi's card names no way that only reads: its row is there but cannot be chosen, the tip says why, and there is no line that could start it.
+    let pi = by(&entries.iter().find(|entry| entry.name == "pi").expect("the catalogue has pi").id);
+    assert_eq!(pi.line, None);
+    assert_eq!(pi.refused.as_deref(), Some("pi has no way that only reads, so it is not asked to review"));
+}

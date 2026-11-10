@@ -66,9 +66,10 @@ pub struct Options {
     pub checkpoints: Option<fn(&Path) -> Option<crate::checkpoint::Limits>>,
     /// Drive `omp --mode rpc` over JSON-lines stdio instead of ACP JSON-RPC (`--omp-rpc`, or when `omp --mode rpc` is given).
     pub omp_rpc: bool,
-    /// A SIDE (`--side ID=VALUE`, see `chat_ui/side`): the chat goes on in a fork of a session (`--fork`) and only reads. As soon as the fork is up the
-    /// setting `ID` is changed to `VALUE` (the mode of the agent in which it changes nothing), and nothing that is said is sent to the agent until it
-    /// has taken that; if it does not, or has no such value, the chat ends and says so. The session that the fork makes is not gone back to, so none of
+    /// A SIDE (`--side ID=VALUE`, see `chat_ui/side`): the chat goes on in a fork of a session (`--fork`), or in a session of its own that is new (a review by
+    /// another agent, `chat_ui/reviewer`: no session of the Thread's is forked, the brief carries what it needs), and only reads. As soon as the session is up
+    /// the setting `ID` is changed to `VALUE` (the mode of the agent in which it changes nothing), and nothing that is said is sent to the agent until it
+    /// has taken that; if it does not, or has no such value, the chat ends and says so. The session that a fork makes is not gone back to, so none of
     /// what was said in the Thread it was forked from is told again, and a fork that makes no session is no reason to begin another one.
     pub side: Option<(String, String)>,
     /// Tell the agent that this program runs commands for it (`--client-terminal`: ACP `clientCapabilities.terminal`, which `engine::client_terminal`
@@ -189,12 +190,13 @@ usage: cursio acp [options] -- AGENT [ARGS…]
                       way; what the mode lets it do is part of what a Manager's
                       helper asks for. A profile (`agent start --profile`) is
                       these three
-  --side ID=VALUE     with --fork: a side, a question asked beside a thread. The
-                      fork only reads: the setting ID (`mode`) is changed to
-                      VALUE (the agent's mode that changes nothing) before
-                      anything is said to it, and the chat ends if the agent does
-                      not take that. What was said in the first session is not
-                      shown again
+  --side ID=VALUE     a side, a question asked beside a thread: with --fork it is
+                      a fork of that session, without it a session of its own (a
+                      review by another agent). It only reads: the setting ID
+                      (`mode`) is changed to VALUE (the agent's mode that changes
+                      nothing) before anything is said to it, and the chat ends
+                      if the agent does not take that. What was said in the first
+                      session is not shown again
   --tools LEVEL       give the agent of this chat Cursio's own tools (the panes,
                       other agents, the browser), through the session itself:
                       Cursio is named as a tool server in the request that begins
@@ -390,8 +392,10 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     if options.once && options.prompt.is_none() {
         return Err("--once is for --prompt: it answers that, and ends".to_string());
     }
-    if options.side.is_some() && (options.fork.is_none() || options.prompt.is_some() || options.once || options.list) {
-        return Err("--side is a fork that is asked later: it wants --fork, and takes no --prompt, --once or --list".to_string());
+    // A side is a fork or a new session that is asked later: what it is asked is said to it by the window, never on the line, and a session that is gone back to
+    // (`--resume`) is one that was not made to only read.
+    if options.side.is_some() && (options.resume.is_some() || options.prompt.is_some() || options.once || options.list) {
+        return Err("--side is a session that is asked later, a fork (--fork) or a new one: it takes no --resume, --prompt, --once or --list".to_string());
     }
     // The two are Cursio's own words, and the power reading of a line (`vendors::power`) finds the agent that they are for after the `--`: with no `--`
     // the agent begins at the first word that is none of Cursio's, and no reading could tell which agent a mode is of.
