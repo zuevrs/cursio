@@ -24,6 +24,18 @@ fn any_of_the_three_switches_of_windows_is_less_transparency_and_none_of_them_is
 }
 
 #[test]
+fn the_words_of_a_file_say_the_same_as_the_words_of_a_variable() {
+    let less = Display { increase_contrast: false, reduce_transparency: true };
+    for words in ["reduce-transparency", "reduce-transparency\r\n", "reduce-transparency\n", " reduce-transparency ", "other,reduce-transparency", "other\r\nreduce-transparency\r\n"] {
+        assert_eq!(display_of_words(words), less, "{words:?}");
+    }
+    for words in ["", "\r\n", " ", "transparency-off", "reduce-transparencies"] {
+        assert_eq!(display_of_words(words), Display::default(), "{words:?}");
+    }
+    assert_eq!(display_of_words("increase-contrast\r\nreduce-transparency\r\n"), Display { increase_contrast: true, reduce_transparency: true });
+}
+
+#[test]
 fn a_change_of_what_the_system_says_is_told_once_and_the_same_again_is_nothing() {
     // What the tests say is nothing, and a test puts it back.
     assert_eq!(read(), Display::default());

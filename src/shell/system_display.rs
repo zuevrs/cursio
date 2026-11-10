@@ -15,6 +15,7 @@ impl Shell {
         if !cfg!(windows) || cfg!(test) {
             return;
         }
+        crate::window_log::note(&format!("display: the switches of Windows that take the see-through from a window are looked at every {} ms", LOOK_EVERY.as_millis()));
         self.display_watch = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOK_EVERY).await;
@@ -36,6 +37,7 @@ impl Shell {
         if !access::tell(said) {
             return false;
         }
+        crate::window_log::note(&format!("display: the system says reduce transparency {}, increase contrast {}; the window is dressed again", said.reduce_transparency, said.increase_contrast));
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
                 workspace.update(cx, |workspace, cx| workspace.dress_again(window, cx));
