@@ -1074,13 +1074,14 @@ pub(crate) fn has_exited_unreaped(pid: crate::os_process::Pid) -> bool {
     }
 }
 
-/// On Windows a program that has ended keeps its number only while it is held, and the one question `std` answers (`Child::try_wait`) reaps it;
-/// asking by number needs `OpenProcess` and `GetExitCodeProcess` (M4). Until then it cannot tell, which is what a program that has not ended is
-/// told as: the caller waits out its time and ends the child itself.
+/// Whether `pid` has exited, without reaping it. On Windows a program that has ended keeps its number for as long as someone holds it, and `Child` holds
+/// it until the program is waited for, so the number can be asked (`os_process::seen`: opened for the least that can be asked, then its exit code) and says
+/// that the program is not running. Every caller of this waits for the answer in a loop: when it was always `false` the loop ran out its time for a
+/// program that had answered long since, and the list of agents said `unknown` of the version of each. A number that cannot be asked after is told as
+/// one that has not ended: the caller waits out its time and ends the child itself.
 #[cfg(windows)]
 pub(crate) fn has_exited_unreaped(pid: crate::os_process::Pid) -> bool {
-    let _ = pid;
-    false
+    crate::os_process::seen(pid) == Some(false)
 }
 
 /// The handshake itself: runs the program with no terminal, in a group of its own, says `initialize` and (where the agent says that
@@ -1765,6 +1766,10 @@ mod versions_tests;
 #[cfg(test)]
 #[path = "catalogue_talk_tests.rs"]
 mod talk_tests;
+
+#[cfg(all(test, windows))]
+#[path = "catalogue_probe_tests.rs"]
+mod probe_tests;
 
 #[cfg(test)]
 #[path = "catalogue_launcher_tests.rs"]
