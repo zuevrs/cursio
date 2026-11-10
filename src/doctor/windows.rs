@@ -86,6 +86,11 @@ pub(crate) const NOT_YET: &[NotYet] = &[
         says: "not on Windows yet: a hook cannot ask which program started it, so it cannot walk up to the agent above it",
     },
     NotYet {
+        what: "what runs under an agent",
+        verb: None,
+        says: "not on Windows yet: the programs that a Thread's agent started are not listed, so a Stop does not end the command that it was running",
+    },
+    NotYet {
         what: "pictures in memory",
         verb: None,
         says: "not on Windows yet: a picture that a program sends by shared memory is refused, and the program is left to send it directly",

@@ -793,6 +793,7 @@ mod omp_chip_once;
 mod busy_turns;
 mod failed_turn_queue;
 mod gentle_end;
+mod tree_snapshot;
 mod start_again;
 mod first_task_sender;
 mod proxy_env;
