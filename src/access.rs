@@ -75,10 +75,10 @@ pub fn read() -> Display {
     Display::default()
 }
 
-/// What the words `reduce-transparency` and `increase-contrast` (in any order, apart by commas or spaces) say of the system; any other word says
-/// nothing.
+/// What the words `reduce-transparency` and `increase-contrast` (in any order, apart by commas or white space, so that a file of them may end with a line break) say of the system;
+/// any other word says nothing.
 pub fn display_of_words(words: &str) -> Display {
-    let said = |word: &str| words.split([',', ' ']).any(|said| said == word);
+    let said = |word: &str| words.split(|c: char| c == ',' || c.is_whitespace()).any(|said| said == word);
     Display { increase_contrast: said("increase-contrast"), reduce_transparency: said("reduce-transparency") }
 }
 
