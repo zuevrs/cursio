@@ -279,7 +279,8 @@ impl Product {
 
         // Strip leading adapter or agent binary prefix.
         let mut idx = 0;
-        if slice.first() == Some(&"npx") {
+        // On Windows what npm makes is `npx.cmd`, and a line that was copied from `where npx` names it so (build228 t6): it is npx all the same.
+        if slice.first().is_some_and(|first| crate::vendors::without_program_extension(first).eq_ignore_ascii_case("npx")) {
             idx += 1;
             if slice.get(idx) == Some(&"-y") || slice.get(idx) == Some(&"--yes") {
                 idx += 1;

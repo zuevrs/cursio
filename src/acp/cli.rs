@@ -289,8 +289,9 @@ fn lines_in(tx: mpsc::Sender<Ev>) {
 /// is). OpenCode is told that a client speaks to it over ACP, and that it has no question tool: ACP cannot answer one, and the
 /// agent would wait for ever. What the owner has set himself is left as he set it: `set` says whether he has.
 fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
-    let table: &[(&str, &str)] = match Path::new(program).file_name().and_then(|name| name.to_str()) {
-        Some("opencode") => &[("OPENCODE_CLIENT", "acp"), ("OPENCODE_ENABLE_QUESTION_TOOL", "false")],
+    // The name is the program's with the ending of a program taken off (`opencode.cmd` is what npm makes on Windows, and `opencode.exe` its own build).
+    let table: &[(&str, &str)] = match Path::new(program).file_name().and_then(|name| name.to_str()).map(crate::vendors::without_program_extension) {
+        Some(name) if name.eq_ignore_ascii_case("opencode") => &[("OPENCODE_CLIENT", "acp"), ("OPENCODE_ENABLE_QUESTION_TOOL", "false")],
         _ => &[],
     };
     table.iter().filter(|(name, _)| !set(name)).copied().collect()
@@ -1564,6 +1565,37 @@ mod tests {
         // Any other program is given nothing, and a name that only has opencode in it is another program.
         for program in ["omp", "claude", "codex", "opencode-acp", "my-opencode", "/opt/opencode/bin/run", ""] {
             assert!(agent_env(program, nothing_set).is_empty(), "{program}");
+        }
+    }
+
+    /// A program that Windows names by the ending of its file is the program of the bare name to the adapters and to the environment of an agent (`build228` t6): npm makes
+    /// `npx.cmd`, `codex-acp.cmd` and `opencode.cmd`, and a line copied from `where npx` has the ending. Every system reads the names alike, as `vendors::by_binary` does.
+    #[test]
+    fn a_program_that_windows_names_by_its_file_is_the_program_of_the_bare_name_to_the_adapters_and_to_the_environment_of_an_agent() {
+        // The places that name a program with a `\` are places only where the system reads one (a Unix has no such place: the whole of it is a name).
+        let placed = |names: &[&'static str], windows: &[&'static str]| -> Vec<&'static str> { names.iter().chain(if cfg!(windows) { windows } else { &[] }).copied().collect() };
+        let line = |npx: &str| vec![npx.to_string(), "-y".to_string(), "@agentclientprotocol/claude-agent-acp@0.99.0".to_string(), "--flag".to_string()];
+        for npx in placed(&["npx", "npx.cmd", "NPX.CMD", "npx.exe", "/usr/local/bin/npx"], &[r"C:\Program Files\nodejs\npx.cmd", r"C:\Users\me\AppData\Roaming\npm\npx.cmd"]) {
+            let (adapter, rest) = crate::adapters::adapter_for(&line(npx)).unwrap_or_else(|| panic!("{npx} runs the adapter of Claude Code"));
+            assert_eq!(adapter.package, "@agentclientprotocol/claude-agent-acp", "{npx}");
+            assert_eq!(rest, ["--flag"], "{npx}");
+        }
+        // Not npx: another program of npm, a name that only has it in it, a script that no program starts, and no program.
+        for other in ["npm.cmd", "npxx", "my-npx.cmd", "npx.sh", "npx.cmd.txt", "node", ""] {
+            assert!(crate::adapters::adapter_for(&line(other)).is_none(), "{other} is not npx");
+        }
+        // A Thread that goes to its screen and back keeps the flags that are the person's, whichever way npx was named: nothing of the adapter's own line goes with them.
+        let carried = crate::sessions::Product::Claude.preserve_native_args(&["npx.cmd", "-y", "@agentclientprotocol/claude-agent-acp@0.99.0", "--model", "opus"]);
+        assert_eq!(carried, ["--model", "opus"]);
+        // The adapter of Codex by the name of its own program, and OpenCode by its own: with the ending that npm gives them.
+        for program in placed(&["codex-acp", "codex-acp.cmd", "CODEX-ACP.EXE", "/opt/npm/bin/codex-acp"], &[r"C:\Users\me\AppData\Roaming\npm\codex-acp.cmd"]) {
+            assert!(crate::codex_bridge::is_codex_adapter(&[program.to_string()]), "{program}");
+        }
+        for program in placed(&["opencode", "opencode.cmd", "OPENCODE.EXE", "/Users/me/.opencode/bin/opencode"], &[r"C:\Users\me\AppData\Roaming\npm\opencode.cmd"]) {
+            assert_eq!(agent_env(program, |_| false).len(), 2, "{program}");
+        }
+        for program in ["opencode-acp.cmd", "my-opencode.exe", "codex-acp-x.cmd", "codex-acp.sh"] {
+            assert!(agent_env(program, |_| false).is_empty() && !crate::codex_bridge::is_codex_adapter(&[program.to_string()]), "{program} is another program");
         }
     }
 

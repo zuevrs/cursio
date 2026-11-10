@@ -1440,8 +1440,9 @@ pub fn by_key(word: &str) -> Option<VendorId> {
 
 /// A program's file name without the extension that makes a file a program on Windows (`.exe`, `.cmd`, `.bat`, `.ps1`, in any case), so that
 /// `claude.exe` and `codex.CMD` are called `claude` and `codex`. Only for comparing a name with the names that agents go by, and only these
-/// four: `claude.py` is no program of an agent's, and a name that is no more than an extension has nothing left to compare.
-fn without_program_extension(name: &str) -> &str {
+/// four: `claude.py` is no program of an agent's, and a name that is no more than an extension has nothing left to compare. The adapters and the
+/// environment of an agent take their programs by the same rule (`npx.cmd`, `codex-acp.cmd`, `opencode.cmd`: what npm makes on Windows, build228 t6).
+pub(crate) fn without_program_extension(name: &str) -> &str {
     for extension in [".exe", ".cmd", ".bat", ".ps1"] {
         let Some(stem) = name.len().checked_sub(extension.len()).filter(|&at| at > 0 && name.is_char_boundary(at)) else {
             continue;

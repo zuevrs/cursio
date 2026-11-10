@@ -468,9 +468,10 @@ pub const STEER_SOCK_ENV: &str = "CURSIO_CODEX_STEER_SOCK";
 
 /// Whether `command` launches the Codex ACP adapter (`@agentclientprotocol/codex-acp` or `codex-acp`).
 pub fn is_codex_adapter(command: &[String]) -> bool {
+    // The program is named with the ending of a program taken off, as npm makes it on Windows (`codex-acp.cmd`, build228 t6).
     command
         .iter()
-        .any(|word| word.contains("@agentclientprotocol/codex-acp") || crate::os_paths::last_part(word) == "codex-acp")
+        .any(|word| word.contains("@agentclientprotocol/codex-acp") || crate::vendors::without_program_extension(crate::os_paths::last_part(word)).eq_ignore_ascii_case("codex-acp"))
 }
 
 /// A fresh Unix socket path for steering one `cursio app-server` relay. It is in a folder of this user's alone (`cursio-steer-UID` in the
@@ -792,9 +793,7 @@ fn holds(link: &Link, thread: &str, until: Instant) -> Result<bool, String> {
 /// `cursio codex-bridge`; anything else (another agent, a new session) is run as it was given.
 pub fn wrap(command: &[String], resume: Option<&str>) -> Vec<String> {
     let Some(id) = resume else { return command.to_vec() };
-    let adapter = command
-        .iter()
-        .any(|word| word.contains("@agentclientprotocol/codex-acp") || crate::os_paths::last_part(word) == "codex-acp");
+    let adapter = is_codex_adapter(command);
     let Ok(this) = std::env::current_exe() else { return command.to_vec() };
     if !adapter || command.get(1).map(String::as_str) == Some("codex-bridge") {
         return command.to_vec();

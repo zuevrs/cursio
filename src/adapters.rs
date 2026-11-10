@@ -159,7 +159,8 @@ pub fn preparing_line(who: &str, secs: u32) -> String {
 /// `npx -y PACKAGE ARGS...` taken apart: the package, and what follows it. Any other flag of npx, or any other program, is not this.
 fn launcher(command: &[String]) -> Option<(String, Vec<String>)> {
     let program = Path::new(command.first()?).file_name()?.to_str()?;
-    if program != "npx" {
+    // On Windows npm makes `npx.cmd` (and `npx.exe` is what another install has): the name is `npx` with the ending of a program taken off, as `vendors::by_binary` reads it.
+    if !vendors::without_program_extension(program).eq_ignore_ascii_case("npx") {
         return None;
     }
     let mut words = command[1..].iter();
