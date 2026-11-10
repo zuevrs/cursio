@@ -24,7 +24,7 @@ use super::layout::Layout;
 use super::table::{Row, row_of};
 use crate::config::KeysConfig;
 use crate::config::key_modes::Until;
-use gpui_kit::KeyBinding;
+use gpui_kit::{App, KeyBinding};
 
 /// What the id of an entry of `[keys]` that turns a mode on begins with: `key-mode:panes`.
 pub const ENTER_PREFIX: &str = "key-mode:";
@@ -316,7 +316,7 @@ pub fn entries(keys: &KeysConfig) -> impl Iterator<Item = (&str, Entry, &[String
 
 /// The bindings of those entries: one for each chord of each entry, to `EnterKeyMode` or `KeyModeLeave` in the window's context. A word that is not
 /// one chord makes none: an entry of this kind takes chords only, and `problems` says so.
-pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
+pub fn bindings(keys: &KeysConfig, cx: &App) -> Vec<KeyBinding> {
     let mut all = Vec::new();
     for (_, entry, words) in entries(keys) {
         for chord in words.iter().filter_map(|word| Chord::parse(word)) {
@@ -324,7 +324,7 @@ pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
                 Entry::Enter(name) => Box::new(crate::actions::EnterKeyMode(name.clone())),
                 Entry::Leave => Box::new(crate::actions::KeyModeLeave),
             };
-            all.extend(super::bindings::bind(&chord.unparse(), action, CONTEXT));
+            all.extend(super::bindings::bind(&chord.unparse(), action, CONTEXT, cx));
         }
     }
     all

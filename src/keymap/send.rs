@@ -16,7 +16,7 @@
 use super::chord::Chord;
 use crate::actions::SendKey;
 use crate::config::KeysConfig;
-use gpui_kit::KeyBinding;
+use gpui_kit::{App, KeyBinding};
 
 /// What the id of such an entry begins with: the editor's own word for it, since it leaves these entries when every command's keys are put back.
 pub const PREFIX: &str = crate::config_edit::SEND_PREFIX;
@@ -41,11 +41,11 @@ pub fn entries(keys: &KeysConfig) -> impl Iterator<Item = (&str, &Vec<String>)> 
 
 /// The bindings of those entries: one for each chord of each entry, to `SendKey` in the Terminal context. A word that is not one chord (a key after
 /// the prefix, a double tap) makes none: an entry that types a key takes chords only, and `edit::problems` says so.
-pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
+pub fn bindings(keys: &KeysConfig, cx: &App) -> Vec<KeyBinding> {
     let mut all = Vec::new();
     for (key, words) in entries(keys) {
         for chord in words.iter().filter_map(|word| Chord::parse(word)) {
-            all.extend(super::bindings::bind(&chord.unparse(), Box::new(SendKey(key.to_string())), CONTEXT));
+            all.extend(super::bindings::bind(&chord.unparse(), Box::new(SendKey(key.to_string())), CONTEXT, cx));
         }
     }
     all

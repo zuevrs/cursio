@@ -12,7 +12,7 @@
 
 use super::picture_menu::{Of, ThreadPicture};
 use super::*;
-use gpui_kit::{Bounds, Corners, CursorStyle, RenderImage, ScrollWheelEvent};
+use gpui_kit::{Bounds, Corners, CursorStyle, RenderImage, ScrollEvent};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -343,7 +343,7 @@ impl PictureViewer {
         cx.stop_propagation();
     }
 
-    fn on_wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    fn on_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(px(LINE));
         let up = f32::from(delta.y);
         if up != 0.0 {
@@ -565,7 +565,7 @@ impl Render for PictureViewer {
                     .w_full()
                     .overflow_hidden()
                     .cursor(if dragging { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
-                    .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| this.on_wheel(event, cx)))
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.on_wheel(event, cx)))
                     .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| this.on_press(event, cx)))
                     .on_mouse_move(cx.listener(|this, event: &gpui_kit::MouseMoveEvent, _, cx| this.on_move(event, cx)))
                     .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, cx| this.on_release(cx)))

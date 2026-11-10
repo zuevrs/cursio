@@ -18,7 +18,7 @@
 //! points. A frame line says where the list is (the item at its top and how far into it, as GPUI keeps the place), and the three things that
 //! the Thread draws from it.
 
-use gpui_kit::{Pixels, Point, ScrollDelta, ScrollWheelEvent, TouchPhase};
+use gpui_kit::{Pixels, Point, ScrollDelta, ScrollEvent, TouchPhase};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -75,7 +75,7 @@ fn append(path: &Path, line: &str) {
 }
 
 /// A wheel event that fell on the list is told to the log, where there is one.
-pub(super) fn wheel(path: Option<&Path>, event: &ScrollWheelEvent) {
+pub(super) fn wheel(path: Option<&Path>, event: &ScrollEvent) {
     if let Some(path) = path {
         append(path, &wheel_line(now_ms(), event.delta, event.touch_phase, event.position));
     }
@@ -125,7 +125,7 @@ mod tests {
         let place = Place { item: 1, offset: 2.0, up: false, room: 0.0, pill: false };
         assert!(!frame(None, &mut last, place), "no path, no line");
         assert_eq!(last, None, "and nothing is kept");
-        wheel(None, &ScrollWheelEvent::default());
+        wheel(None, &ScrollEvent::default());
         let unset = scratch("unset");
         assert!(!unset.exists(), "no file is made for no log");
     }
