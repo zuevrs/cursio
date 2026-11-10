@@ -148,8 +148,9 @@ impl AgentSheet {
             })
             .collect();
         let says = if says.is_empty() { String::new() } else { format!(" | says [{}]", says.join("; ")) };
+        let keys = self.keys_line().map(|words| format!(" | keys line: {words}")).unwrap_or_default();
         format!(
-            "agent sheet {}: file {file} | settings [{}] | servers [{}] | rules [{}]{says} | foot: {}",
+            "agent sheet {}: file {file} | settings [{}] | servers [{}] | rules [{}]{says}{keys} | foot: {}",
             facts.title,
             settings.join(", "),
             servers.join(", "),
@@ -383,6 +384,30 @@ impl AgentSheet {
         named(anatomy::sub(self.theme.text_dim).w_full().flex_none().child(words.into()), move || name.to_string()).into_any_element()
     }
 
+    /// A quiet line of the page with the door to the file at its end: what the page has no control for is set there. The button does what the
+    /// foot's door does (the file opens in the editor for text and the sheet goes, to be read again when it is opened again), and it is put by while
+    /// there is no file to open.
+    fn file_line(&self, words: impl Into<SharedString>, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let can_open = self.facts.can_open_file();
+        let door = self.facts.file.as_ref().map(|file| {
+            let path = file.path.clone();
+            let name = format!("agent-sheet-{}-file", self.facts.vendor.spec().key);
+            named(
+                widgets::button(("agent-sheet-keys-file", 0usize), "Open file", widgets::Kind::Quiet, theme).disabled(!can_open).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    crate::files::open(&path, crate::files::Open::Text);
+                    cx.emit(SheetEvent::Close);
+                })),
+                move || name,
+            )
+        });
+        named(
+            div().w_full().flex_none().flex().flex_wrap().items_center().gap_x(px(anatomy::GAP)).child(anatomy::sub(theme.text_dim).child(words.into())).children(door),
+            || "agent-unset".to_string(),
+        )
+        .into_any_element()
+    }
+
     /// Rows of a list in the card, `ROW_GAP` apart.
     fn list(rows: Vec<AnyElement>) -> AnyElement {
         div().w_full().flex_none().flex().flex_col().gap(px(anatomy::ROW_GAP)).children(rows).into_any_element()
@@ -414,7 +439,9 @@ impl AgentSheet {
             }
             let names: Vec<&str> = left.iter().map(|setting| setting.key.label).collect();
             let title = self.facts.title;
-            if !left.is_empty() {
+            if let Some(words) = self.keys_line() {
+                lines.push(self.file_line(words, cx));
+            } else if !left.is_empty() {
                 let words = if shown == 0 {
                     format!("None of these is in the file: {}. {title} uses its own default for each.", names.join(", "))
                 } else {
@@ -516,6 +543,16 @@ impl AgentSheet {
         let words = div().flex().flex_col().child(value).child(anatomy::sub(theme.text_dim).child(key.about));
         named(div().id(("agent-row", at)).w_full().flex_none().child(anatomy::fact(anatomy::label(&theme, key.label), words)), move || format!("agent-row-{}", key.id))
             .into_any_element()
+    }
+
+    /// What the line under the rows of a page that writes says (`file_line`): the keys that no control writes are set in the file, so it names the ones
+    /// that are not there yet, or, when all are, says that the rest is the file's. None for a page that does not write.
+    fn keys_line(&self) -> Option<String> {
+        if !self.facts.can_change() {
+            return None;
+        }
+        let names: Vec<&str> = self.facts.settings.iter().filter(|setting| !setting.key.kind.is_written() && setting.shown.is_none()).map(|setting| setting.key.label).collect();
+        Some(if names.is_empty() { "Other keys are set in the file.".to_string() } else { format!("Not in the file: {}. {} uses its own default for each.", names.join(", "), self.facts.title) })
     }
 
     /// What a row says under its control, each sentence with whether it is a refusal (drawn in red): what was done to the key last, and what the

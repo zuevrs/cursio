@@ -445,6 +445,9 @@ const SHEET: SettingsSheet = SettingsSheet {
             }),
         },
         SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["model"]], kind: KeyKind::Text },
+        // The last two are shown when the file sets them and named in the page's one line when it does not: no word of theirs is written from here.
+        SettingKey { id: "summary", label: "Reasoning summary", about: "How much of its thinking a new Thread says", paths: &[&["model_reasoning_summary"]], kind: KeyKind::Text },
+        SettingKey { id: "verbosity", label: "Verbosity", about: "How long the answers of a new Thread are", paths: &[&["model_verbosity"]], kind: KeyKind::Text },
     ],
     counted: &[],
     rules: &[

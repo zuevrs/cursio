@@ -148,9 +148,15 @@ fn a_codex_thread_has_a_sheet_that_says_what_its_file_sets_and_the_servers_and_t
     ] {
         assert!(drawn_names.iter().any(|drawn| drawn == name), "{name} is drawn: {drawn_names:?}");
     }
-    for name in ["agent-no-rules", "agent-no-servers", "agent-unreadable", "agent-unset"] {
+    for name in ["agent-no-rules", "agent-no-servers", "agent-unreadable"] {
         assert!(!drawn_names.iter().any(|drawn| drawn == name), "{name} has nothing to say here: {drawn_names:?}");
     }
+    // MENDED to the new fact (Codex's page writes): the page that writes has ONE line under its rows that names the keys it has no control for and the
+    // file does not have, with a button to the file (`agent_sheet_codex_keys`); `agent-unset` was the line of an agent that only reads, and was not here.
+    for name in ["agent-unset", "agent-sheet-codex-file"] {
+        assert!(drawn_names.iter().any(|drawn| drawn == name), "{name} is the line to the file: {drawn_names:?}");
+    }
+    assert!(report.contains("keys line: Not in the file: Reasoning summary, Verbosity. Codex uses its own default for each. | foot:"), "{report}");
 }
 
 // MENDED to the new fact (Codex's page writes): this was said of Codex, and Codex's page now offers a control for each key that it writes, set in the file or not
