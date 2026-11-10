@@ -90,9 +90,10 @@ fn failures() -> Vec<Event> {
     ]
 }
 
-// Cursor's way (fix7_thread_look): a failure is not drawn red.
+// Cursor's way (fix7_thread_look): a failure is not drawn red. Mended to the new fact (build215): the row of a command that ended with a code has
+// the quiet word `exit 101` at its end (window_tests/command_exit.rs), so what is pinned here is that no word of a failure is drawn in a box of its own.
 #[gpui_kit::test]
-fn a_call_that_failed_has_no_word_at_the_end_of_its_row_and_no_line_under_it_and_a_read_or_an_edit_says_it_was_attempted(cx: &mut TestAppContext) {
+fn a_call_that_failed_has_no_red_word_at_the_end_of_its_row_and_no_line_under_it_and_a_read_or_an_edit_says_it_was_attempted(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, failures());
     for width in [860.0f32, 600.0] {
         cx.update_window(handle, |_, window, cx| {
@@ -117,7 +118,7 @@ fn a_call_that_failed_has_no_word_at_the_end_of_its_row_and_no_line_under_it_and
             }
             let verb = |ix: usize| boxes[&format!("chat-verb-{ix}")].2;
             // `Read attempted` and `Edit attempted` are words of their own; a read, an edit or a command that went well says its own verb, and a
-            // command that failed says its verb too (nothing is said of the failure of a command).
+            // command that failed says its verb too (its code is the chip at the end of the row, not a word of the verb).
             assert!(verb(2) > verb(1) * 2.0, "the read that failed says more than `Read` {when}: {} against {}", verb(2), verb(1));
             assert!(verb(4) > verb(3) * 2.0, "the edit that failed says more than `Edited` {when}: {} against {}", verb(4), verb(3));
             for ix in [6, 7] {

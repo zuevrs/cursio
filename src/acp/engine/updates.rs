@@ -754,6 +754,7 @@ impl Engine {
             Detail::Skip(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} unchanged lines"))),
             Detail::More(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} more lines"))),
             Detail::Left(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} lines left out"))),
+            Detail::Cut { .. } => format!("    {}", self.look.dim(&format!("\u{2026} {}", detail.cut_words().unwrap_or_default()))),
             Detail::Exit(code) => format!("    {}", self.look.red(&format!("exit {code}"))),
         }
     }

@@ -62,9 +62,11 @@ fn pressed(window: &mut Window, cx: &mut App, name: &str) -> std::collections::B
     boxes_drawn()
 }
 
-// Cursor's way (fix7_thread_look): a failure is not drawn red. A call that failed is one light line like the rest.
+// Cursor's way (fix7_thread_look): a failure is not drawn red. A call that failed is one light line like the rest. Mended to the new fact
+// (build215): the row of a command that ended with a code ends in the quiet `exit 101` (window_tests/command_exit.rs), so what is pinned here is that
+// no red word and no line under the row says a failure.
 #[gpui_kit::test]
-fn every_tool_row_at_rest_is_one_light_line_and_one_that_failed_has_no_word_at_its_end_and_no_line_under_it(cx: &mut TestAppContext) {
+fn every_tool_row_at_rest_is_one_light_line_and_one_that_failed_has_no_red_word_at_its_end_and_no_line_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, light_run());
     for width in [860.0f32, 480.0] {
         cx.update_window(handle, |_, window, cx| {
@@ -73,7 +75,7 @@ fn every_tool_row_at_rest_is_one_light_line_and_one_that_failed_has_no_word_at_i
             let body = boxes.keys().filter(|name| name.starts_with("chat-tool-body-")).collect::<Vec<_>>();
             assert!(body.is_empty(), "no box of what a command printed or an edit changed is drawn at rest {when}: {body:?}");
             // The row of a command that went well, of the two that failed (one with its code, one with a line and no code) and of an edit
-            // are as high as one line of the list is, and none of them tells how it ended.
+            // are as high as one line of the list is, and none of them has a box of a failure: the code of the first is the chip of its row.
             for ix in [2, 3, 4, 5] {
                 let row = boxes[&format!("chat-tool-{ix}")];
                 assert!(row.3 <= 30.0, "the row {ix} is one line {when}: {row:?}");
@@ -97,7 +99,7 @@ fn a_press_opens_what_a_row_printed_or_changed_and_a_call_that_failed_opens_as_t
         let body = opened.get("chat-tool-body-2").copied().unwrap_or_else(|| panic!("the output opens on a press: {opened:?}"));
         assert!(body.3 >= 4.0 * 16.0, "all four lines are in it: {body:?}");
         assert!((opened["chat-tool-2"].3 - rest["chat-tool-2"].3).abs() <= 0.5, "the line of the row is the line that it was");
-        // A command that failed: it opens to all that it printed, with no word at the end of its row, and shuts again to the line it was.
+        // A command that failed: it opens to all that it printed, with no red word at the end of its row, and shuts again to the line it was.
         let opened = pressed(window, cx, "chat-tool-3");
         assert!(opened.contains_key("chat-tool-body-3") && !opened.contains_key("chat-tool-fail-3"), "the row opens to all that it printed: {opened:?}");
         assert!(!opened.contains_key("chat-tool-exit-3"), "and there is no code in red at the end of the row that is open");
