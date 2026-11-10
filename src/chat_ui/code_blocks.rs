@@ -1250,7 +1250,9 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                     .with_size(Size::Small)
                     .value(SharedString::from(table.markdown.clone()))
                     .tooltip("Copy the table");
-                let holder = named(div().flex_none().child(sign), move || format!("chat-table-copy-{ix}-{at}"));
+                // Named among the copies (`chat-copy-`): the list forgets those at each frame, so a table that has scrolled away leaves no sign behind, and the
+                // layout lint of the scripts lets a control of a row stand below the window.
+                let holder = named(div().flex_none().child(sign), move || format!("chat-copy-table-{ix}-{at}"));
                 div().w_full().flex().justify_end().child(holder)
             });
         reveal::given_to(view, id, motion.as_ref())
