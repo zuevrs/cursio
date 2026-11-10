@@ -53,6 +53,8 @@ mod schedules_view;
 mod popover_kit;
 pub mod prompt_bar;
 mod switch_cover;
+// The Thread's last picture under the card of a switch to the agent's own screen (build226); its tests are declared in `forms.rs` beside the other tests of the switch.
+mod switch_picture;
 mod switch_timeline;
 mod managers;
 pub(crate) mod plugins;

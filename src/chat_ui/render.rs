@@ -174,7 +174,7 @@ impl ChatView {
             let tries = term.chat().and_then(|log| log.retrying);
             self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())
         };
-        if laid.frames && !widgets::step_mode() {
+        if laid.frames && !widgets::step_mode() && !self.still {
             window.request_animation_frame();
         }
         let room = self.room_for_rows(room.max(laid.room), window);
@@ -532,7 +532,8 @@ impl ChatView {
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
         // under it, sticks to the top of the list.
-        let finding = self.find_bar(cx);
+        // A Thread that is kept as a picture has no strip of the find that was open (`still`).
+        let finding = if self.still { None } else { self.find_bar(cx) };
         let todos = self.todos_drawer(cx);
         let sticky = self.sticky_card(cx);
         let history_rail = history_rail::draw(self, has_todos, cx);

@@ -340,7 +340,25 @@ pub fn moves() -> bool {
         let mode = parse_motion_mode(std::env::var("CURSIO_MOTION").ok().as_deref());
         shows_motion(scripted, mode != MotionMode::Off)
     });
-    shown && !ASKED_FOR_LESS.load(Ordering::Relaxed)
+    shown && !ASKED_FOR_LESS.load(Ordering::Relaxed) && !HELD_STILL.with(std::cell::Cell::get)
+}
+
+std::thread_local! {
+    /// Whether what is being laid out and painted now is a picture that is kept still (`still`): `moves()` says no for it. A window is one thread.
+    static HELD_STILL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` as the layout or the painting of a picture that is kept still, such as the Thread that stands under the card of a switch (`workspace::switch_picture`): in it
+/// `moves()` is false, so what would turn, pulse or glide stands as it ends and none of it asks for another frame. What was begun before stays as it is.
+pub fn still<R>(f: impl FnOnce() -> R) -> R {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            HELD_STILL.with(|still| still.set(self.0));
+        }
+    }
+    let _back = Back(HELD_STILL.with(|still| still.replace(true)));
+    f()
 }
 
 /// Whether the run is stepping the motion clock by hand (`CURSIO_MOTION=step`).

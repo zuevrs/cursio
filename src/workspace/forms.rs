@@ -1307,6 +1307,10 @@ mod switch_picks_footer_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_rows_tests.rs"]
 mod switch_rows_tests;
+// The Thread's last picture under the card of a switch to the agent's own screen (`build226`, `switch_picture.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_picture_tests.rs"]
+mod switch_picture_tests;
 // A file that every copy of an agent shares is no record of one screen (`build221`, question 1).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_shared_tests.rs"]

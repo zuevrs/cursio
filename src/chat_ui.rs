@@ -154,6 +154,8 @@ mod render;
 use render::*;
 // A Thread whose drawing broke: the card that stands in its place, with Reload and Open in Terminal (`build156_when_things_go_away`, D4).
 mod undrawable;
+// A Thread kept as its last picture under the card of a switch to the agent's own screen (`workspace::switch_picture`, build226).
+mod still;
 mod view_draft;
 mod view_edit;
 mod view_find;
@@ -1145,6 +1147,10 @@ pub struct ChatView {
     /// Why the Thread could not be drawn, while it cannot: a panic of the frame or of a row was caught (`undrawable`), and the card with Reload
     /// and Open in Terminal stands where the list and the field were until Reload draws it again. None while it draws.
     undrawn: Option<undrawable::Undrawn>,
+    /// Whether the view has drawn a whole frame at least once (`undrawable`): a Thread that never did has no picture to keep when its pane is switched.
+    drawn: bool,
+    /// Whether the view is kept only to be looked at (`still`): the last frame of a Thread whose pane was switched, under the card of the form that opens.
+    still: bool,
     /// How wide the list last drew a note, in points (0 until it has drawn one): what the cut of a note's line is measured against (`notes`).
     note_room: std::rc::Rc<std::cell::Cell<f32>>,
     /// Whether the thoughts of the agent have rows (the switch `Show thinking` of the settings: `view_thoughts`).
@@ -1554,7 +1560,8 @@ impl ChatView {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let alive = this.update(cx, |this, cx| {
-                    if this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) {
+                    // A Thread that is kept as a picture counts nothing (`still`).
+                    if !this.still && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) {
                         cx.notify();
                     }
                 });
@@ -1679,6 +1686,8 @@ impl ChatView {
             stops_pressed: 0,
             retry_said: None,
             undrawn: None,
+            drawn: false,
+            still: false,
             note_room: Default::default(),
             thought_rows,
             calls,
