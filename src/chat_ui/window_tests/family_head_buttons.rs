@@ -1,6 +1,7 @@
-//! The head of the roster over a Manager's field (`build214` t1 and t2): while its list is shut it names the question that was asked last, and two helpers that are done
-//! give it `Close done`. A real window of GPUI's test context; the window is told the roster by hand and no agent runs. The press of the word is what the Thread tells the
-//! window (`ChatEvent::FamilyCloseDone`): what the window does with it is tested where the window is (`workspace/overview/family_close_done_tests.rs`).
+//! The head of the roster over a Manager's field (`build214` t1 to t4): while its list is shut it names the question that was asked last, once every helper has
+//! ended it says how they ended and has `Review`, and two helpers that are done give it `Close done`. A real window of GPUI's test context; the window is told the roster
+//! by hand and no agent runs. The press of each word is what the Thread tells the window (`ChatEvent::FamilyCloseDone`, `FamilyReview`): what the window does with it is
+//! tested where the window is (`workspace/overview/family_close_done_tests.rs`).
 
 use super::composer_and_bar::frames_of;
 use super::foot_height::frames_with_card;
@@ -39,6 +40,7 @@ fn listen_for_the_head(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Rc<
     let listening = cx.update(|cx| {
         cx.subscribe(view, move |_, event: &ChatEvent, _| match event {
             ChatEvent::FamilyCloseDone(panes) => log.borrow_mut().push(format!("close done {panes:?}")),
+            ChatEvent::FamilyReview => log.borrow_mut().push("review".to_string()),
             ChatEvent::FamilyOpen(pane) => log.borrow_mut().push(format!("open {pane}")),
             _ => {}
         })
@@ -80,6 +82,60 @@ fn two_helpers_that_are_done_give_the_head_close_done_and_a_press_names_them_and
 }
 
 #[gpui_kit::test]
+fn once_every_helper_has_ended_the_head_says_how_and_has_review_and_close_done_for_those_that_are_done(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    let (heard, _listening) = listen_for_the_head(cx, &view);
+    cx.update_window(handle, |_, window, cx| {
+        size_to(window, cx, 900.0);
+        tell(&view, vec![kin(4, "builder", Look::Done, None), kin(5, "scout", Look::Done, None), kin(6, "reviewer", Look::Done, None)], cx);
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
+        assert_eq!(words_of_the_head(&view, cx), "All 3 done");
+        assert!(boxes.contains_key("chat-family-review") && boxes.contains_key("chat-family-close-done"), "Review and Close done: {:?}", boxes.keys().collect::<Vec<_>>());
+        let (review, close) = (boxes["chat-family-review"], boxes["chat-family-close-done"]);
+        assert!(review.0 + review.2 <= close.0 + 0.5, "Review stands before Close done: {review:?} then {close:?}");
+    })
+    .unwrap();
+    press(cx, handle, "chat-family-review");
+    assert_eq!(*heard.borrow(), ["review"]);
+    cx.update_window(handle, |_, window, cx| {
+        // One of them failed: the head says so, Review stays and Close done closes the two that are done and not the one that failed.
+        tell(&view, vec![kin(4, "builder", Look::Done, None), kin(5, "scout", Look::Error, Some("Build failed")), kin(6, "reviewer", Look::Done, None)], cx);
+        frames_of(window, cx);
+        assert_eq!(words_of_the_head(&view, cx), "2 done, 1 failed");
+    })
+    .unwrap();
+    press(cx, handle, "chat-family-close-done");
+    assert_eq!(heard.borrow().last().map(String::as_str), Some("close done [4, 6]"));
+    cx.update_window(handle, |_, window, cx| {
+        // One that still works: the head counts how many were started, as it always did, and there is nothing to review yet.
+        tell(&view, two_done_and_one_at_work(), cx);
+        let boxes = frames_of(window, cx);
+        assert_eq!(words_of_the_head(&view, cx), "3 agents started \u{b7} 1 working, 2 done");
+        assert!(!boxes.contains_key("chat-family-review"), "a helper is still at work: nothing to review yet");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_pane_too_narrow_for_the_words_keeps_the_heads_words_and_draws_none_of_the_buttons(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        size_to(window, cx, 260.0);
+        tell(&view, vec![kin(4, "builder", Look::Done, None), kin(5, "scout", Look::Done, None)], cx);
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-agents");
+        assert!(boxes.contains_key("chat-family-words"), "the head's words are there");
+        assert!(!boxes.contains_key("chat-family-review") && !boxes.contains_key("chat-family-close-done"), "no room for a button: {:?}", boxes.keys().collect::<Vec<_>>());
+        // A pane in between has Review, which comes first, and not yet Close done.
+        size_to(window, cx, 340.0);
+        let boxes = frames_of(window, cx);
+        if boxes.contains_key("chat-family-review") {
+            assert!(!boxes.contains_key("chat-family-close-done"), "Close done needs more room than Review does");
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn a_shut_list_names_who_asked_last_and_what_and_the_open_list_says_the_counts(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
@@ -97,6 +153,26 @@ fn a_shut_list_names_who_asked_last_and_what_and_the_open_list_says_the_counts(c
         click_on(window, cx, "chat-family-pill");
         frames_of(window, cx);
         assert_eq!(words_of_the_head(&view, cx), "3 agents started \u{b7} 1 working, 1 needs you, 1 failed");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_buttons_of_the_head_are_drawn_in_dark_and_in_light_inside_the_head(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        size_to(window, cx, 900.0);
+        tell(&view, vec![kin(4, "builder", Look::Done, None), kin(5, "scout", Look::Done, None)], cx);
+        frames_with_card(window, cx, &view, "chat-foot-chip-agents");
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx));
+            let boxes = frames_of(window, cx);
+            let pill = boxes["chat-family-pill"];
+            for name in ["chat-family-review", "chat-family-close-done"] {
+                let word = *boxes.get(name).unwrap_or_else(|| panic!("{appearance:?}: {name} is drawn"));
+                assert!(word.1 >= pill.1 - 0.5 && word.1 + word.3 <= pill.1 + pill.3 + 0.5, "{appearance:?}: {name} is inside the head: {word:?} in {pill:?}");
+            }
+        }
     })
     .unwrap();
 }

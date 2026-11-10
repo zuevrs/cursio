@@ -244,6 +244,6 @@ mod cost;
 #[path = "family_decide_tests.rs"]
 mod decide;
 
-/// `Close done` in the head of that bar (`build214`): the helpers that are done are closed as a person closes each.
+/// `Close done` and `Review` in the head of that bar (`build214`): the helpers that are done are closed as a person closes each, and the Board opens on the family.
 #[path = "family_close_done_tests.rs"]
 mod close_done;

@@ -518,6 +518,22 @@ impl Workspace {
         }
     }
 
+    /// `Review` in the head of a Thread's roster, once every helper it started has ended: the Board opens with the card of the tab that holds this Thread under the keys. That
+    /// card heads the family and the Board keeps a family whole in one tray (`trays::lay_out`), so its helpers stand with it, each as its card says what it did. Nothing is
+    /// drawn that the Board does not draw: a Board that is open is only taken to this family.
+    pub(super) fn review_family(&mut self, chat: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, chat)) else {
+            return;
+        };
+        if self.overview.is_none() {
+            self.open_overview(window, cx);
+        }
+        if let Some(overview) = self.overview.as_mut() {
+            overview.cursor = ix;
+        }
+        cx.notify();
+    }
+
     /// The overview, open.
     pub(super) fn open_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.is_empty() {
