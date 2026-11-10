@@ -24,6 +24,9 @@ pub enum Action {
     Fork,
     /// Say a message that waits for its turn now: the agent is asked to stop, and this goes first.
     SendNow,
+    /// Ask another agent to read this turn (`chat_ui::reviewer`): the button is the window's to add under the last answer of a turn that is over and changed
+    /// something, since what it offers is the window's to know (which agents are ready), so `actions` never lists it.
+    Review,
 }
 
 impl Action {
@@ -34,6 +37,7 @@ impl Action {
             Action::Revert => "revert",
             Action::Fork => "fork",
             Action::SendNow => "send-now",
+            Action::Review => "review",
         }
     }
 
@@ -45,6 +49,7 @@ impl Action {
             Action::Revert => "Go back to here",
             Action::Fork => "Fork from here",
             Action::SendNow => "Send now",
+            Action::Review => "Review with\u{2026}",
         }
     }
 
@@ -55,6 +60,7 @@ impl Action {
             Action::Revert => None,
             Action::Fork => Some("Branch a new Thread seeded up to this turn"),
             Action::SendNow => Some("Ask the agent to stop, and say this first. The others stay queued"),
+            Action::Review => Some("Another agent reads this turn, and only reads"),
         }
     }
 }

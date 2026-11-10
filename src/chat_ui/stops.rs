@@ -50,7 +50,11 @@ impl ChatView {
         let Some((actions, can_edit)) = self.terminal.read(cx).chat().and_then(|log| {
             let item = log.items.get(ix)?;
             let now = chat_msgs::Now::of(log);
-            let actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), now);
+            let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), now);
+            // The same `Review with…` that the strip under the answer has (`cards::strip_facts`).
+            if cards::turn_end(&log.items, log.history, !now.busy, ix).is_some_and(|end| self.review_is_offered(log, end)) {
+                actions.push(Action::Review);
+            }
             let can_edit = matches!(item, Item::User { .. }) && edit_box::editable(item, &now);
             (!actions.is_empty() || can_edit || diagram.is_some()).then_some((actions, can_edit))
         }) else {
@@ -111,7 +115,7 @@ impl ChatView {
                             this.close_msg_menu(window, cx);
                         })
                         .ok();
-                        cards::do_action(&on, action, ix, window, cx);
+                        cards::do_action(&on, action, ix, at, window, cx);
                     }),
                 );
             }

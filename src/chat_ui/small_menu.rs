@@ -39,6 +39,41 @@ impl ChatView {
         if lines.is_empty() {
             return;
         }
+        self.open_popup(
+            id,
+            at,
+            move |mut menu, view, theme| {
+                menu = menu.min_w(px(196.0));
+                for line in lines {
+                    let (label, name, run, on) = (line.label, line.name, line.run, view.clone());
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            named(crate::controls::menu_line(label, crate::controls::MenuLook::default(), true, theme), move || format!("{id}-{name}"))
+                        })
+                        .on_click(move |_, window, cx| {
+                            on.update(cx, |this, cx| this.close_small_menu(window, cx)).ok();
+                            run(window, cx);
+                        }),
+                    );
+                }
+                menu
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Opens the menu `id` at `at` whose items the caller makes: `fill` is given the library's empty menu, a handle on this Thread (a pick puts the menu
+    /// away with `close_small_menu` before it does its work) and the Thread's colours. The menu is the one small menu of the Thread, as `open_small_menu`'s is:
+    /// it takes the place of a message's menu or of another small menu, and the keyboard comes back to where it was when it goes.
+    pub(super) fn open_popup(
+        &mut self,
+        id: &'static str,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        fill: impl FnOnce(PopupMenu, WeakEntity<ChatView>, Theme) -> PopupMenu + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_msg_menu(window, cx);
         // The keyboard comes back to where it was before the first menu, also when this one is opened over another of its kind.
         let back_to = match self.small_menu.take() {
@@ -46,22 +81,7 @@ impl ChatView {
             None => window.focused(cx),
         };
         let (theme, view) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(196.0));
-            for line in lines {
-                let (label, name, run, on) = (line.label, line.name, line.run, view.clone());
-                menu = menu.item(
-                    PopupMenuItem::element(move |_, _| {
-                        named(crate::controls::menu_line(label, crate::controls::MenuLook::default(), true, theme), move || format!("{id}-{name}"))
-                    })
-                    .on_click(move |_, window, cx| {
-                        on.update(cx, |this, cx| this.close_small_menu(window, cx)).ok();
-                        run(window, cx);
-                    }),
-                );
-            }
-            menu
-        });
+        let popup = PopupMenu::build(window, cx, move |menu, _, _| fill(menu, view, theme));
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &gpui_kit::DismissEvent, window, cx| {
             this.close_small_menu(window, cx);
         });

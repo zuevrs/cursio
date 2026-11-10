@@ -1666,13 +1666,18 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
     view.read_with(cx, |this, cx| {
         let log = this.terminal.read(cx).chat()?;
         let actual = log.items.get(ix).unwrap_or(item);
-        let actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
+        let mut actions = chat_msgs::actions(actual, chat_msgs::in_flight(log, ix), chat_msgs::Now::of(log));
         let copied = this.copied.is_some_and(|(at, since)| at == ix && widgets::now().saturating_duration_since(since) < COPIED);
         let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
         let confirm = this.revert_confirm.as_ref().and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
         // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.
         let idle = !chat_msgs::Now::of(log).busy;
         let end_of_turn = turn_end(&log.items, log.history, idle, ix);
+        // `Review with…` is the window's to add (what it offers is the agents that are ready): under the last answer of a turn that is over and changed a file or
+        // said code, where the window gave this Thread a way to list them.
+        if end_of_turn.is_some_and(|end| this.review_is_offered(log, end)) {
+            actions.push(Action::Review);
+        }
         let stamped = if by_user { Some(ix) } else { end_of_turn };
         // A thing that was told again from the session's own history shows the time that the session's file gave it, and none where it gave none.
         // The last row of a turn that was told again is no footer, so the file gave no time to its end: the answer has its own (never the moment that
@@ -1710,16 +1715,18 @@ pub(super) fn action_icon(action: Action, copied: bool) -> &'static str {
         Action::Revert => assets::UNDO,
         Action::Fork => assets::GIT_BRANCH,
         Action::SendNow => assets::PLAY,
+        Action::Review => assets::EYE,
     }
 }
 
-/// What the button of an action does when it is pressed, for the message at `ix`.
-pub(super) fn do_action(view: &WeakEntity<ChatView>, action: Action, ix: usize, window: &mut Window, cx: &mut App) {
+/// What the button of an action does when it is pressed, for the message at `ix`; `at` is where the press was (the list of `Review with…` opens there).
+pub(super) fn do_action(view: &WeakEntity<ChatView>, action: Action, ix: usize, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut App) {
     view.update(cx, |this, cx| match action {
         Action::Copy => this.copy_message(ix, cx),
         Action::Revert => this.begin_revert(ix, window, cx),
         Action::Fork => this.fork_message(ix, cx),
         Action::SendNow => this.send_now_message(ix, cx),
+        Action::Review => this.open_review_menu(ix, at, window, cx),
     })
     .ok();
 }
@@ -1751,7 +1758,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
             let button = round_button(("msg-action", ix * 8 + n), action_icon(action, copied), theme, STRIP)
                 .stop(format!("msg-{name}-{ix}"))
                 .tooltip(widgets::tip(label, about, None, theme))
-                .on_click(move |_: &ClickEvent, window, cx| do_action(&on, action, ix, window, cx));
+                .on_click(move |event: &ClickEvent, window, cx| do_action(&on, action, ix, event.position(), window, cx));
             let button = named(button, move || format!("msg-{name}-{ix}"));
             // The copy under an answer is the one copy that there is for it now, and has the name of the one at the end of the turn.
             let button = if action == Action::Copy { named(button, move || format!("chat-copy-{ix}")) } else { button };
@@ -1838,9 +1845,9 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
     let buttons = facts.actions.iter().copied().enumerate().map(|(n, action)| {
         let (name, label, about) = (action.name(), action.label(), action.about());
         let on = view.clone();
-        let mut button = corner_button(("msg-action", ix * 8 + n), action_icon(action, facts.copied), theme, cx).key_context(crate::controls::stop_context(format!("msg-{name}-{ix}"))).on_click(move |_: &ClickEvent, window, cx| {
+        let mut button = corner_button(("msg-action", ix * 8 + n), action_icon(action, facts.copied), theme, cx).key_context(crate::controls::stop_context(format!("msg-{name}-{ix}"))).on_click(move |event: &ClickEvent, window, cx| {
             cx.stop_propagation();
-            do_action(&on, action, ix, window, cx);
+            do_action(&on, action, ix, event.position(), window, cx);
         });
         button.interactivity().tooltip(widgets::tip(label, about, None, theme));
         let button = named(button, move || format!("msg-{name}-{ix}"));
