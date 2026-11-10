@@ -19,12 +19,6 @@ leave key swap_ctrl_cmd
 leave key menubar_click
 leave key next_waiting
 leave key rail_everywhere
-leave key dock_badge
-leave key dock_badge_counts
-leave key working_badge
-leave key needs_badge
-leave key error_badge
-leave key done_badge
 leave key download_updates
 leave key rail.key
 leave table hotkey
@@ -52,7 +46,12 @@ as (the left Option\n# is Alt) => (the left Alt key\n# is Alt)
 as The look installs nothing (the next key is\n# the download). => The look installs nothing and downloads\n# nothing.
 as once). `key` is a\n# shortcut that brings the card of the agent that wants you most from\n# anywhere, ready for the number keys (empty for none). Agents that you start\n# somewhere else (iTerm, the terminal of Cursor or VS Code) are on the rail too, => once). Agents that you start somewhere else (iTerm, the terminal of Cursor\n# or VS Code) are on the rail too,
 as nothing is typed or clicked. "screen": the two, and the\n# screen as well: pictures of windows, the mouse, the keyboard (macOS asks to\n# allow it the first time). An agent has => nothing is typed or clicked. An agent has
-as banner is a banner of the system (it needs enabled above), badge is the number\n# on the Dock icon (it needs dock_badge below; the number adds up what the badge cells say) and sound is a\n# short tone, while the window is away. What is written here is what Cursio does without the grid. Of the\n# badge cells, error_badge and done_badge are not said until you say them: they are what dock_badge_counts\n# below makes them (off with "waiting", on with "waiting_and_done"), and a line here wins over that key. => banner is a banner of the system (it needs enabled above) and sound is a\n# short tone, while the window is away. What is written here is what Cursio does without the grid.
+
+# The number on the Dock icon is on Windows too: it is laid over the button of the window on the taskbar (`os_taskbar`), so the badge keys stay in the file and only the place is
+# said as Windows says it (`os_words`: the icon of the app). The sentence that the menu bar icon carries the number over a full-screen app is a Mac's (`[hotkey]`), and goes.
+as badge is the number\n# on the Dock icon => badge is the number\n# on the icon of the app
+as The number on the Dock icon: how many agents ask for you => The number on the icon of the app: how many agents ask for you
+as the number away. With over_fullscreen, the menu bar icon carries the number instead of the Dock. => the number away.
 
 # What names a place or a thing that is a Mac's.
 as it is SF Mono where this Mac has it and Menlo where it has not => it is Cascadia Mono where this computer has it and Consolas where it has not
@@ -61,8 +60,9 @@ as ~/.config/cursio/plugins/<id>/plugin.toml => %APPDATA%\\cursio\\plugins\\<id>
 as this\n# Mac in it => this\n# computer in it
 as at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel stands beside the list, not => at the right edge; the Files and Changes panel stands beside the list, not
 
-# The words, last: a Mac is a computer, macOS is Windows, and Option and Cmd are the keys that Windows has in their place. `This Mac`, with its capital, is the one name that stays:
-# it is what the list of tabs calls this computer on every system (`sidebar::THIS_MAC`), and the two lines of `this_mac_name` say what the list says.
+# The words, last: a Mac is a computer, macOS is Windows, and Option and Cmd are the keys that Windows has in their place. `This Mac`, with its capital, is the name that the list
+# of tabs gives this computer where its owner gave it none, and a PC says it `This PC` (`this_computer::in_a_list`): the two lines of `this_mac_name` say what the list says.
+as This Mac => This PC
 as this Mac => this computer
 as the Mac => the computer
 as macOS => Windows

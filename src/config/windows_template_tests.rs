@@ -10,16 +10,7 @@ const WORDS: [&str; 9] = ["Mac", "Option", "Cmd", "menu bar", "macOS", "Dock", "
 
 /// What stays in the file of Windows although a line of it carries one of the nine, and why: the line as it is, and the reason. The table only shrinks: a line that is in
 /// it and no longer in the file is a failure too, so that nothing is left in it that has no use.
-const STAYS: &[(&str, &str)] = &[
-    (
-        r#"# What this computer is called in the list of tabs and on the Computers page of the settings, in place of This Mac. Only"#,
-        "the list of tabs calls this computer `This Mac` on every system (`sidebar::THIS_MAC`, `controls::Host::ThisMac`): the line says what the list says, and it goes when the list does",
-    ),
-    (
-        r#"# computer in it shows no heading. It is one line, cut at 40 letters. Empty is This Mac. An example is Studio."#,
-        "the same name: `Empty is This Mac` is what the list of tabs shows when `this_mac_name` is empty",
-    ),
-];
+const STAYS: &[(&str, &str)] = &[];
 
 fn is_token_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -125,12 +116,16 @@ fn the_file_of_windows_is_the_same_kind_of_file_and_is_read_the_same_way() {
     let (read, mac_read) = (Config::parse(&file).expect("the file of Windows is a config"), Config::parse(TEMPLATE).expect("and the Mac's"));
     assert_eq!(read, mac_read, "both are comments only, so both read as the defaults");
     // The keys that only a Mac has are not in it, and the others are: the first key and the last of the file are the Mac's.
-    for gone in ["# glass = ", "# interface_style = ", "# secure_keyboard_entry = ", "# dock_badge = ", "# swap_ctrl_cmd = ", "# [hotkey]", "# [menubar]", "# [region]", "# [quick_entry]", "# [voice]"] {
+    for gone in ["# glass = ", "# interface_style = ", "# secure_keyboard_entry = ", "# swap_ctrl_cmd = ", "# [hotkey]", "# [menubar]", "# [region]", "# [quick_entry]", "# [voice]"] {
         assert!(TEMPLATE.contains(gone) && !file.contains(gone), "{gone}");
     }
-    for kept in ["# theme = \"auto\"", "# scrollback = 10000", "# option_as_meta = true", "# [window]", "# bell = false"] {
+    // Mended to the NEW fact (build209, n5 and n6): the number on the Dock icon is laid over the taskbar button on Windows, so `dock_badge`, what it counts and the badge cells of
+    // the grid are in the file of Windows (they were left out of it, and `# dock_badge = ` was in the list above).
+    for kept in ["# theme = \"auto\"", "# scrollback = 10000", "# option_as_meta = true", "# [window]", "# bell = false", "# dock_badge = true", "# dock_badge_counts = ", "# needs_badge = true", "# done_badge = false"] {
         assert!(TEMPLATE.contains(kept) && file.contains(kept), "{kept}");
     }
+    assert!(file.contains("badge is the number\n# on the icon of the app") && file.contains("# The number on the icon of the app: how many agents ask for you"), "the place of the number is said as Windows says it");
+    assert!(file.contains("in place of This PC.") && file.contains("Empty is This PC."), "the name of this computer in the list of tabs is the one a PC shows (`this_computer`)");
 }
 
 /// A key of the window as the table of Windows has it, in the words the file uses: `ctrl-shift-c` is `Ctrl-Shift-C`.
