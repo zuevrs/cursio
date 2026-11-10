@@ -1685,8 +1685,11 @@ mod tests {
 
     #[test]
     fn an_editor_of_a_terminal_is_typed_the_file_quoted_and_not_a_file_whose_name_holds_a_control_character() {
-        assert_eq!(editor_line("nvim", Path::new("/p/src/a.rs")).as_deref(), Some("nvim /p/src/a.rs\r"));
-        assert_eq!(editor_line("emacs -nw", Path::new("/p/my notes.md")).as_deref(), Some("emacs -nw '/p/my notes.md'\r"));
+        // The name is spelled as the shell of the tab spells it (`view::shell_quote`): the single quotes of a Unix shell are what is told here; on Windows the shell is the
+        // computer's own (`cmd` and PowerShell quote another way, and the one that runs the test is not the one that the person has), so the line is read with its own spelling.
+        let spelled = |posix: &str, name: &str| if cfg!(unix) { posix.to_string() } else { crate::view::shell_quote(name).expect("a name with no control character has a spelling") };
+        assert_eq!(editor_line("nvim", Path::new("/p/src/a.rs")), Some(format!("nvim {}\r", spelled("/p/src/a.rs", "/p/src/a.rs"))));
+        assert_eq!(editor_line("emacs -nw", Path::new("/p/my notes.md")), Some(format!("emacs -nw {}\r", spelled("'/p/my notes.md'", "/p/my notes.md"))));
         for name in ["/p/a\nb", "/p/a\rb", "/p/\u{1b}[2J", "/p/a\u{3}", "/p/a\u{7f}"] {
             assert_eq!(editor_line("vim", Path::new(name)), None, "{name:?}");
         }
