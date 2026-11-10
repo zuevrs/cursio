@@ -220,7 +220,7 @@ pub fn version_of(resource: &[u8]) -> Version {
             let named = blocks(language.children)
                 .into_iter()
                 .map(|one| {
-                    let text: Vec<u16> = one.value.chunks_exact(2).map(|two| u16::from_le_bytes([two[0], two[1]])).take_while(|unit| *unit != 0).collect();
+                    let text: Vec<u16> = one.value.as_chunks::<2>().0.iter().map(|two| u16::from_le_bytes(*two)).take_while(|unit| *unit != 0).collect();
                     (one.key, String::from_utf16_lossy(&text))
                 })
                 .collect();
