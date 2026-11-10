@@ -155,6 +155,26 @@ impl Workspace {
         family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx))
     }
 
+    /// `Close done` in the head of the roster over the field of the Thread in pane `chat`: the helpers it started that are done now are closed as a person closes each, by
+    /// the same door (`request_close_pane` for a pane in a tab, `close_pane_by_id` for one that is in none), so that what the server keeps of a helper that ended (a helper that
+    /// was done when it was closed is done: `Lineage::end`) puts it in the Board's Closed block, with Bring back. `asked` is what the Thread had drawn when the button was pressed:
+    /// a pane that is not done any more, or is not this Thread's, is left alone. Says how many were closed and where to find them.
+    pub(in crate::workspace) fn close_done_helpers(&mut self, chat: PaneId, asked: &[u32], window: &mut Window, cx: &mut Context<Self>) {
+        let done: Vec<PaneId> = self.chat_family(chat, cx).done_panes().into_iter().filter(|pane| asked.contains(pane)).collect();
+        for pane in &done {
+            if self.tabs.iter().any(|tab| self.float.holds(tab, *pane)) {
+                self.request_close_pane(*pane, false, window, cx);
+            } else {
+                self.close_pane_by_id(*pane, window, cx);
+            }
+        }
+        // A pane that a locked project or a pinned tab asked a second press for is still there, and is not told as closed.
+        let closed = done.iter().filter(|pane| !self.panes.contains_key(pane)).count();
+        if closed > 0 {
+            self.say_here(family::closed_words(closed), false, cx);
+        }
+    }
+
     /// What the ask of the pane offers to press, as the card of its tab on the Board has it (`card_ask_of`: the same queue of asks, and for a
     /// Terminal agent the dialog that is on its screen, read as a list). None when the ask offers nothing to press (it needs words) and when
     /// nothing in the queue asks of the pane.

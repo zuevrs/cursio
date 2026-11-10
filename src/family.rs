@@ -405,6 +405,11 @@ impl Bar {
         if count.panes() == 0 { chat_words(looks.len()) } else { format!("{} \u{b7} {}", chat_words(looks.len()), count.words()) }
     }
 
+    /// The panes that are done (`Look::Done`: finished and said so, not failed and not stopped), in the order the roster has them: what `Close done` closes.
+    pub fn done_panes(&self) -> Vec<u32> {
+        self.kids.iter().filter(|kin| kin.look == Look::Done).map(|kin| kin.pane).collect()
+    }
+
     /// How many of the panes ask the person something.
     pub fn asking(&self) -> usize {
         self.kids.iter().filter(|kin| kin.look == Look::Waiting).count()
@@ -429,6 +434,12 @@ impl Bar {
         let more = if others > 0 { format!(" (+{others})") } else { String::new() };
         format!("{} \u{b7} {} asks: {question}{more}", chat_words(self.kids.len()), kin.name)
     }
+}
+
+/// What the window says after `Close done` closed `count` helpers: how many, and where to find them (the Board keeps each, with Bring back).
+pub fn closed_words(count: usize) -> String {
+    let who = if count == 1 { "1 agent".to_string() } else { format!("{count} agents") };
+    format!("Closed {who}. Bring them back on the Board.")
 }
 
 /// How many letters of a question the folded head says before it cuts it with an ellipsis: the head is one line of a card of 300 points and more, and
