@@ -17,7 +17,8 @@
 //! rclick 400 300      a right click at window coordinates (points)
 //! drag 100 200 300 200   a drag with the left button; add `alt` to hold ⌥ (it takes a rectangle), or `shift`
 //! hold 100 200 300 200   the same drag, not let go: it is held there (`key escape` lets go, `click` drops it)
-//! dclick 100 200 [triple]   a double click, or a triple one
+//! dclick 100 200 [triple] [drag 300 220]   a double click, or a triple one; with `drag` the last press is taken to the second point before
+//!                     it is let go (a selection that goes on by words, or by paragraphs)
 //! scroll 400 300 -5   wheel at a point; positive is up; add `alt`, `shift`, `ctrl` or `cmd` to hold that key
 //! scrollpx 400 300 7  a trackpad's own points at a point (not notches); the same keys, and `begin` or `end` for the phase of the hand
 //! swipepx 6 300 40    a trackpad's points ACROSS at a point (positive: the fingers go right); a swipe is `begin`, some steps and `end`, with `alt` held for all
@@ -867,10 +868,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let at = numbers(rest);
                     if at.len() >= 2 {
                         let p = point(px(at[0]), px(at[1]));
-                        mouse_press_release(&window, cx, p, 1, Modifiers::none()).await;
-                        mouse_press_release(&window, cx, p, 2, Modifiers::none()).await;
-                        if rest.split_whitespace().any(|word| word == "triple") {
-                            mouse_press_release(&window, cx, p, 3, Modifiers::none()).await;
+                        let last = if rest.split_whitespace().any(|word| word == "triple") { 3 } else { 2 };
+                        // `drag X2 Y2`: the last press is taken to that point before it is let go, as a hand does that goes on selecting
+                        // after a double or a triple click (the kit extends the selection by words, or by paragraphs).
+                        let to = (at.len() >= 4 && rest.split_whitespace().any(|word| word == "drag")).then(|| point(px(at[2]), px(at[3])));
+                        for count in 1..=last {
+                            match to {
+                                Some(to) if count == last => mouse_drag_counted(&window, cx, p, to, count).await,
+                                _ => mouse_press_release(&window, cx, p, count, Modifiers::none()).await,
+                            }
                         }
                     }
                 }
@@ -3202,6 +3208,40 @@ async fn mouse_press_release(
     modifiers: Modifiers,
 ) {
     mouse_click(window, cx, position, MouseButton::Left, click_count, modifiers).await;
+}
+
+/// The left button goes down at `from` as the `click_count`th press of a run, is taken to `to` in eight moves and goes up there.
+async fn mouse_drag_counted(
+    window: &AnyWindowHandle,
+    cx: &mut gpui_kit::AsyncApp,
+    from: Point<gpui_kit::Pixels>,
+    to: Point<gpui_kit::Pixels>,
+    click_count: usize,
+) {
+    let modifiers = Modifiers::none();
+    let _ = window.update(cx, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: from, modifiers, click_count, first_mouse: false }),
+            cx,
+        );
+    });
+    for step in 1..=8 {
+        let t = step as f32 / 8.0;
+        let position = point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+        let _ = window.update(cx, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers }),
+                cx,
+            );
+        });
+        cx.background_executor().timer(Duration::from_millis(16)).await;
+    }
+    let _ = window.update(cx, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: to, modifiers, click_count }),
+            cx,
+        );
+    });
 }
 
 /// A press and a release of one button of the mouse.
