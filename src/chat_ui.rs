@@ -231,6 +231,8 @@ mod narrow;
 // A call that a model printed as words and did not make (`<｜DSML｜function_calls> ...`), read as what it is: a quiet block that opens to the text, and
 // never paragraphs of angle brackets (`build215_thread_content_polish`).
 mod printed_call;
+// A line of code that goes on past the edge of its block, and the soft edge that says so.
+mod code_fade;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a

@@ -1526,15 +1526,11 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     }
     let text = plan.palette.text;
     let foot = more.is_some() || fewer.is_some();
-    // The scroller is a flex row: a box that is not one gives its child the width of the pane, so a line that is longer was cut at the edge and nothing
-    // could be moved (`build215_thread_content_polish`, 4.1). The lines are one box that is as wide as the longest of them (`flex_none`) and at least as wide as
-    // the pane (`min_w_full`), and the wheel and the swipe move it.
-    let lines = div()
-        .id(("code-lines", id))
-        .w_full()
-        .flex()
-        .overflow_x_scroll()
-        .child(named(
+    // The lines are one box that is as wide as the longest of them (`flex_none`) and at least as wide as the pane (`min_w_full`); `SideScroll` is the scroller
+    // that the wheel and the swipe move it in, with the soft edges over it where it goes on (`build215_thread_content_polish`, 4.1).
+    let lines = code_fade::SideScroll::new(
+        id,
+        named(
             div()
                 .min_w_full()
                 .flex_none()
@@ -1546,8 +1542,11 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
                 .whitespace_nowrap()
                 .children(code_lines(&plan)),
             move || format!("chat-block-lines-{id}"),
-        ))
-        .into_any_element();
+        )
+        .into_any_element(),
+        plan.palette.ground,
+    )
+    .into_any_element();
     let foot = foot.then(|| {
         div()
             .w_full()
