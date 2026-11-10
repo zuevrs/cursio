@@ -1,0 +1,41 @@
+# Scene 16: a pager in a pane. The pager that is up takes what is typed (it is not the shell that is deaf), `q` gives the prompt back, and an Enter that is already queued when Git for Windows' `less` leaves comes out as an `m` on the next line.
+#@ size 1100 720
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+type 1..50 | ForEach-Object { git -c user.name=S -c user.email=s@example.invalid commit -q --allow-empty -m "commit $_" }; echo ("made" + 50)\n
+wait_for dump 100000 made50
+wait 1000
+type git log --oneline\n
+wait 2500
+dump {{OUT}}\pager_is_up.txt
+type echo typed into the pager\n
+wait 1500
+dump {{OUT}}\pager_takes_the_keys.txt
+render {{OUT}}\pager_help.png
+type q
+wait 1500
+type q
+wait 1500
+type echo after the pager\n
+wait 1500
+dump {{OUT}}\shell_hears_after_q.txt
+type git log --oneline\n
+wait 2500
+type q
+wait 150
+type \n
+wait 1500
+type echo enter after q\n
+wait 1500
+dump {{OUT}}\enter_150_ms_after_q.txt
+type git log --oneline\n
+wait 2500
+type q\n
+wait 1500
+type echo enter with q\n
+wait 1500
+dump {{OUT}}\enter_with_q.txt
+render {{OUT}}\enter_with_q.png
+dump {{OUT}}\dump.txt
+quit
