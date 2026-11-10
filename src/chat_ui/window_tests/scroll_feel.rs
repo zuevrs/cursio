@@ -191,9 +191,9 @@ fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatV
 /// Mended to the new fact (build197, k3). build110 pinned here that a trackpad swipe past the end of a Thread stretches it, by 1 to 36 points while the
 /// finger holds it, and that the edge comes back when the finger lets go: that is what the kit's own list does on a Mac in 0.8.1 (`ScrollBounce`), and
 /// it was the Thread's list then. The Thread's list is Cursio's copy of the scroller since `fix162_thread_scroll_jumps` (`scroller.rs`), which has no
-/// bounce, so the same swipe moves nothing, as it did with kit 0.7.3, and so does a line wheel. A swipe the other way is the control: it moves the rows by
-/// what it is, so the zeros are a Thread that does not stretch and not a swipe that never reached the list. The lists of the kit that are not the Thread's
-/// (the Changes diff, the terminal-sessions view) are not pinned here and do stretch.
+/// bounce, so the same swipe moves nothing, as it did with kit 0.7.3, and so does a line wheel. The control is the test after this one: a swipe the other way
+/// from the end moves the rows by what it is, so the zeros are a Thread that does not stretch and not a swipe that never reached the list. A list that is
+/// still the kit's own (the terminal-sessions view, `tsp_view.rs`) is not pinned here.
 #[gpui_kit::test]
 fn a_trackpad_swipe_past_the_end_of_a_thread_does_not_stretch_it_and_neither_does_a_turn_of_a_mouse_wheel(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
@@ -219,12 +219,6 @@ fn a_trackpad_swipe_past_the_end_of_a_thread_does_not_stretch_it_and_neither_doe
     notches(cx, handle, spot, -5.0);
     let flat = pulled(cx, handle, &view, rest);
     assert!(flat.abs() < 0.5, "a line wheel stops at the end: {flat}");
-    // The control: a swipe towards the beginning, which the Thread can follow, moves the rows by what the hand moved.
-    packet(cx, handle, spot, 60.0, TouchPhase::Moved);
-    settled(cx, handle, &view);
-    let away = pulled(cx, handle, &view, rest);
-    assert!((away - 60.0).abs() < 1.5, "a swipe up moves the rows by what it is, 60 points: {away}");
-    assert!(is_scrolled_up(cx, &view), "the Thread went up");
 }
 
 /// What a person does first at the end of a Thread that follows its end: touches the trackpad to go up a little, then comes back with the wheel. The
