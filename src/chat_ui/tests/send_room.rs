@@ -205,6 +205,37 @@ fn a_move_whose_message_is_pushed_out_of_sight_while_the_turn_works_lets_go_and_
     assert_eq!(again.why(), Some(Why::OutOfSight));
 }
 
+/// `fix324`: the time of the move is counted from the frame in which the row of the message was DRAWN. A frame is told of the rows of the frame before it, so the first frame
+/// that knows the row may come a whole move after the one that drew it (a script steps its clock by hand with `tick`, a window can stall): the move began at that late frame,
+/// the message stood at the foot with the clock gone by, and `chat_rest_gui.sh` found the question at the foot one run in two on the kit 0.8.1. It is the way `Folding::drawn`
+/// counts the fold of the work.
+#[test]
+fn a_frame_that_comes_late_finds_the_move_of_a_message_drawn_at_its_start_over() {
+    let at = Instant::now();
+    let seen = |ms: u64, owner: Option<(f32, f32)>| Frame {
+        owner,
+        following: true,
+        moves: true,
+        now: at + Duration::from_millis(ms),
+        ..frame(Some(BOTTOM - 100.0), true, 6)
+    };
+    let foot = Some((BOTTOM - 140.0, BOTTOM - 100.0));
+    let mut page = Page::default();
+    page.begin_gliding(5, "the message", S4);
+    // The frame that lays the row out: it is not measured yet. The next frame is told of it, and comes 600 ms after, past the whole move.
+    assert!(page.frame(&seen(0, None)).is_some() && page.gliding());
+    assert!(page.frame(&seen(600, foot)).is_some());
+    assert!(!page.gliding(), "the row was drawn at 0 and the move takes 200 ms: it is over in the frame that comes at 600");
+    assert_eq!(page.take_settle(), Some((5, S4)), "the list is put to stand on the message in that frame");
+    // A frame that comes at the usual time finds the move at its start, as it did: 16 ms of 200 are gone and the message is nearly where it was.
+    let mut usual = Page::default();
+    usual.begin_gliding(5, "the message", S4);
+    assert!(usual.frame(&seen(0, None)).is_some());
+    let room = usual.frame(&seen(16, foot)).expect("the move is on its way");
+    assert!(usual.gliding() && room > 0.0, "16 ms into the move: room {room}");
+    assert_eq!(usual.take_settle(), None);
+}
+
 #[test]
 fn a_click_that_selects_words_ends_a_page_and_a_follow() {
     let mut held = holding();

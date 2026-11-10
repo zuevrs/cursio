@@ -198,8 +198,12 @@ struct Held {
 /// is the last row, rises to its line in one move with nothing under it that moves by itself; then the list is put to stand on the message (`take_settle`) and
 /// the page holds as it does where there is no move. Where motion is not wanted (reduced motion, a script, a picture) the list is put there at once.
 struct Glide {
-    /// The clock of the first frame in which the message was drawn, and how far under the top of the box it stood then: where the move begins.
+    /// The clock of the first frame in which the message was drawn, and how far under the top of the box it stood then: where the move begins. A frame is told
+    /// of the rows of the frame before it, so this is the clock of the frame BEFORE the first one that knows the row (`drawn`), not of that one: a frame that
+    /// comes late (a script's `tick`, a stall) is a frame in which the move is already gone on (fix324; `Folding::drawn` counts the fold of the work the same way).
     began: Option<(Instant, f32)>,
+    /// The clock of the frame before this one, which is the frame that drew the rows that this one is told of.
+    drawn: Option<Instant>,
     /// The room that the last frame had: what a frame in which the rows are not drawn gives again, so that the room never falls back in the middle of the move.
     last: f32,
     /// How many items there were in the first frame of the move: a row that comes after them (the answer begins) ends it (`Page::glide_frame`).
@@ -453,7 +457,7 @@ impl Page {
     pub(super) fn begin_gliding(&mut self, owner: usize, text: &str, margin: f32) {
         self.begin(owner, text, margin);
         if let Some(held) = self.held.as_mut() {
-            held.glide = Some(Glide { began: None, last: 0.0, items: None });
+            held.glide = Some(Glide { began: None, drawn: None, last: 0.0, items: None });
         }
     }
 
@@ -522,6 +526,8 @@ impl Page {
         // (a turn that is over before the move is must be folded up and kept as one that ended after it).
         held.worked |= frame.working;
         let glide = held.glide.as_mut()?;
+        // The rows that this frame is told of were drawn in the frame before it, at ITS clock (the first frame is its own): the move is counted from there.
+        let drawn = glide.drawn.replace(frame.now).unwrap_or(frame.now);
         if !frame.following {
             self.let_go(Why::Scrolled);
             return None;
@@ -553,7 +559,7 @@ impl Page {
             (held.room, held.items, held.last) = (glide.last, frame.items, frame.last);
             return Some(glide.last);
         };
-        let (began, from) = *glide.began.get_or_insert((frame.now, top - frame.top));
+        let (began, from) = *glide.began.get_or_insert((drawn, top - frame.top));
         let done = frame.now.saturating_duration_since(began).as_secs_f32() / widgets::Tempo::LEAVE.time.as_secs_f32();
         // A row that came after the message (the answer begins) ends the move at once: the list lays the last row out over a move of its own (`glide`), which the
         // room cannot follow, so the message is put at its line in this frame, as it is where motion is not wanted.
