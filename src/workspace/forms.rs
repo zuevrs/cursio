@@ -1215,16 +1215,12 @@ mod switch_picks_found_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_files_tests.rs"]
 mod switch_picks_files_tests;
-// The same for Claude Code's and Codex's screens that sent nothing: no file yet, so the rows of the screen say it.
-#[cfg(all(test, feature = "offscreen"))]
-#[path = "switch_picks_footer_tests.rs"]
-mod switch_picks_footer_tests;
 // The same for Cursor Agent (the chat's store and the config its menu writes).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_cursor_tests.rs"]
 mod switch_picks_cursor_tests;
-// A mode chosen on the screen before the agent's first message is in no file: the screen's own words say it (Cursor Agent's foot line, OpenCode's prompt box). The agent that is asked what
-// it has is a shell script, so the file is for a Unix.
+// A mode or a level chosen on the screen before the agent's first message is in no file: the screen's own words say it (Cursor Agent's foot line, OpenCode's prompt box, the rows of Claude Code's and
+// Codex's new screens). The agent that is asked what it has is a shell script, so the file, which holds the tests of all four, is for a Unix.
 #[cfg(all(test, feature = "offscreen", unix))]
 #[path = "switch_picks_footer_tests.rs"]
 mod switch_picks_footer_tests;
