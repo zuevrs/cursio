@@ -3979,7 +3979,14 @@ mod tests {
     #[test]
     fn a_drop_types_the_paths_quoted_one_after_the_other_and_nothing_when_a_name_holds_a_control_character() {
         let drop = |names: &[&str]| quoted_paths(&names.iter().map(PathBuf::from).collect::<Vec<_>>());
-        assert_eq!(drop(&["/tmp/a.txt", "/tmp/My Files/b.txt"]).as_deref(), Some("/tmp/a.txt '/tmp/My Files/b.txt'"));
+        // A Unix types to a POSIX shell, whose words are written out here; Windows types to the shell of the pane (PowerShell, `cmd`, or the one `SHELL` names), each with its own quotes
+        // (`os_shell` holds them), so there the drop is what each name is as that shell says it, one after the other.
+        let (plain, spaced) = (shell_quote("/tmp/a.txt").unwrap_or_default(), shell_quote("/tmp/My Files/b.txt").unwrap_or_default());
+        if cfg!(unix) {
+            assert_eq!((plain.as_str(), spaced.as_str()), ("/tmp/a.txt", "'/tmp/My Files/b.txt'"));
+        }
+        let both = format!("{plain} {spaced}");
+        assert_eq!(drop(&["/tmp/a.txt", "/tmp/My Files/b.txt"]).as_deref(), Some(both.as_str()));
         assert_eq!(drop(&[]).as_deref(), Some(""));
         assert_eq!(drop(&["/tmp/a.txt", "/tmp/b\u{3}c"]), None, "one name that is not typed keeps the whole drop from being typed");
         assert_eq!(drop(&["/tmp/a\nb"]), None);
@@ -3987,19 +3994,35 @@ mod tests {
 
     #[test]
     fn paths_are_quoted_only_when_needed() {
-        assert_eq!(shell_quote("/usr/local/bin").as_deref(), Some("/usr/local/bin"));
-        assert_eq!(shell_quote("/Users/me/My Files/a.txt").as_deref(), Some("'/Users/me/My Files/a.txt'"));
+        // Windows types to the shell of the pane (PowerShell, `cmd`, or the one `SHELL` names): each says a quote its own way and has its own idea of a plain
+        // path (`os_shell` holds the spelling of each; `cmd` puts a path with a `/` in quotes), so what is the same for every one of them is that the name is
+        // there whole, bare or in one pair of quotes, and that a name with a blank in it is in a pair.
+        let in_quotes = |said: &str, name: &str| said.strip_prefix(['\'', '"']).and_then(|rest| rest.strip_suffix(['\'', '"'])) == Some(name);
+        let plain = shell_quote("/usr/local/bin").expect("a plain path");
+        let spaced = shell_quote("/Users/me/My Files/a.txt").expect("a path with a blank");
+        if cfg!(unix) {
+            assert_eq!(plain, "/usr/local/bin");
+            assert_eq!(spaced, "'/Users/me/My Files/a.txt'");
+        } else {
+            assert!(plain == "/usr/local/bin" || in_quotes(&plain, "/usr/local/bin"), "{plain}");
+            assert!(in_quotes(&spaced, "/Users/me/My Files/a.txt"), "{spaced}");
+        }
         let quoted = shell_quote("it's").expect("a name with a quote in it is quoted");
         if cfg!(unix) {
             assert_eq!(quoted, "'it'\\''s'");
         } else {
-            // Windows types to the shell of the pane, which says a quote its own way (`os_shell` holds the spelling of each); what is the same for every
-            // one of them is that the name is one word in quotes.
             assert!(quoted.starts_with(['\'', '"']) && quoted.ends_with(['\'', '"']) && quoted.contains("it") && quoted.contains('s'), "{quoted}");
         }
-        assert_eq!(shell_quote("").as_deref(), Some("''"));
-        // Letters that are not ASCII are only a name.
-        assert_eq!(shell_quote("caf\u{e9} \u{1f600}").as_deref(), Some("'caf\u{e9} \u{1f600}'"));
+        let empty = shell_quote("").expect("an empty name");
+        let accented = shell_quote("caf\u{e9} \u{1f600}").expect("letters that are not ASCII");
+        if cfg!(unix) {
+            assert_eq!(empty, "''");
+            // Letters that are not ASCII are only a name.
+            assert_eq!(accented, "'caf\u{e9} \u{1f600}'");
+        } else {
+            assert!(in_quotes(&empty, ""), "{empty}");
+            assert!(in_quotes(&accented, "caf\u{e9} \u{1f600}"), "{accented}");
+        }
     }
 
     #[test]
