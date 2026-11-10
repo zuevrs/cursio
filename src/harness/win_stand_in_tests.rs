@@ -29,6 +29,15 @@ fn the_stand_in_that_makes_a_tool_call_names_every_method_a_thread_asks_of_an_ag
     assert!(ACP.contains("ConvertTo-Json -Depth 10 -Compress") && ACP.contains("[Console]::Out.Flush()"));
     // The sixty lines of a long answer are one chunk of the answer, and a slow turn goes on until it is cancelled: both are what a scene wants to look at.
     assert!(ACP.contains("1..60") && ACP.contains("-match 'slow'") && ACP.contains("-match 'long'"));
+    // A message that says `ask` is answered by the question of an agent that wants leave (the rail and the Thread have something to ask the person), with the two ways that an
+    // agent offers to answer it, and the turn goes on with the one that was chosen: the words of the request and of what a client answers it with.
+    for word in ["session/request_permission", "toolCall", "options", "optionId", "allow_once", "reject_once", "outcome", "selected"] {
+        assert!(ACP.contains(word), "stand_in_acp.ps1 never says {word}");
+    }
+    assert!(ACP.contains("-match '\\bask\\b'"), "the question is asked of a message that has the word ask in it, and not of every word that has the letters in it");
+    let asks = ACP.find("method = 'session/request_permission'").expect("it asks");
+    let goes_on = ACP.find("You chose: ").expect("it says what was chosen");
+    assert!(asks < goes_on, "the question is asked before the answer to it is told");
 }
 
 #[test]
@@ -95,6 +104,32 @@ fn the_scene_of_a_thread_starts_it_puts_a_file_on_a_message_sends_it_finds_in_th
     assert!(at("resize 560 ") < at("resize 1500 ") && steps.iter().filter(|line| line.starts_with("render ")).count() >= 4);
     assert!(scene.contains("#@ size 1180 760"));
     assert!(page.contains("`13_thread`") && page.contains("{{ACP}}") && page.contains("stand_in_acp.ps1"), "the page of the scenes does not say what a Thread scene runs against");
+}
+
+#[test]
+fn the_scene_of_the_rail_asks_in_a_thread_and_uses_each_of_the_eight_steps_of_the_rail_after_the_question_is_there_to_be_shown() {
+    let scene = include_str!("../../release/windows/scenes/14_rail.txt");
+    let page = include_str!("../../release/windows/SCENES.md");
+    let steps: Vec<&str> = scene.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()).collect();
+    let at = |start: &str| steps.iter().position(|line| line.starts_with(start)).unwrap_or_else(|| panic!("14_rail.txt has no `{start}`"));
+    // The Thread is started on the stand-in and is ready, the message that has the word `ask` in it is sent, and the question is waited for: the rail has nothing to show before it.
+    assert!(at("chatstart {{THREAD}}") < at("wait_for chat 30000 ready: yes") && at("wait_for chat 30000 ready: yes") < at("type please ask me") && at("type please ask me") < at("key enter"));
+    assert!(at("key enter") < at("wait_for chat 30000 ask 1 permission") && at("wait_for chat 30000 ask 1 permission") < at("raildo inbox"));
+    // Each of the eight steps of the rail is in the scene, and each is after the card was opened, which is what they are used on.
+    for step in ["railclick", "raildo", "railhover", "railkey", "railpick", "railpointer", "railshot", "railtype"] {
+        assert!(steps.iter().any(|line| line.split(' ').next() == Some(step)), "14_rail.txt does not use `{step}`");
+    }
+    for step in ["railhover card", "railclick card", "railtype ", "railkey card", "railpick 1", "railpointer ", "railshot card"] {
+        assert!(at("raildo inbox") < at(step), "`{step}` comes before the card is open");
+    }
+    // A reply that is not one of the offers is refused, and said so in the report of the rail; the answer that is one is the banner's `allow`, and the turn is waited for to its end.
+    assert!(at("railkey card enter") < at("rail {{OUT}}\\rail_refused.txt") && at("rail {{OUT}}\\rail_refused.txt") < at("railpick 1"));
+    assert!(at("banner allow") < at("wait_for chat 30000 footer fine: done") && at("wait_for chat 30000 footer fine: done") < at("rail {{OUT}}\\rail_answered.txt"));
+    // The rail is taken along its edge last: the pointer is pretended to be down on it, the rail is grabbed, and the pointer goes up the edge and lets go.
+    assert!(at("rail {{OUT}}\\rail_answered.txt") < at("railpointer 1400 438 down") && at("railpointer 1400 438 down") < at("raildo grab") && at("raildo grab") < at("railpointer 1400 200 down"));
+    assert!(at("railpointer 1400 200 down") < at("railpointer 1400 200 up") && at("railpointer 1400 200 up") < at("railpointer off") && at("railpointer off") < at("rail {{OUT}}\\rail_dragged.txt"));
+    assert!(scene.contains("#@ size 1180 760"));
+    assert!(page.contains("`14_rail`"), "the page of the scenes does not list the scene of the rail");
 }
 
 /// The stand-in as a Thread starts an agent: a program on pipes. Only a Windows PC has the PowerShell that it is written for.
@@ -201,6 +236,39 @@ mod run {
         let long = next(&heard);
         assert_eq!(update_of(&long).1["content"]["text"].as_str().map(|text| text.lines().count()), Some(60), "{long}");
         assert_eq!(next(&heard)["result"]["stopReason"], "end_turn");
+
+        // A question is asked of the person, and the turn goes on with the way that was chosen, or with none when the question was dropped.
+        for (id, outcome, said) in [(7, serde_json::json!({"outcome": "selected", "optionId": "allow-once"}), "You chose: allow-once."), (8, serde_json::json!({"outcome": "cancelled"}), "Nothing was chosen.")] {
+            say(&mut to, request(id, "session/prompt", serde_json::json!({"sessionId": "standin-1", "prompt": [{"type": "text", "text": "please ask me"}]})));
+            let first = next(&heard);
+            assert_eq!(update_of(&first).1["content"]["text"].as_str(), Some("I have to ask first."), "{first}");
+            let question = next(&heard);
+            assert_eq!((question["id"].clone(), question["method"].as_str()), (9001.into(), Some("session/request_permission")), "{question}");
+            let ways: Vec<(&str, &str)> = question["params"]["options"].as_array().expect("it offers ways to answer").iter().map(|way| (way["optionId"].as_str().unwrap_or_default(), way["kind"].as_str().unwrap_or_default())).collect();
+            assert_eq!(ways, [("allow-once", "allow_once"), ("reject-once", "reject_once")], "{question}");
+            assert_eq!(question["params"]["toolCall"]["title"], "Run a command", "{question}");
+            say(&mut to, serde_json::json!({"jsonrpc": "2.0", "id": 9001, "result": {"outcome": outcome}}));
+            let told = next(&heard);
+            assert!(update_of(&told).1["content"]["text"].as_str().is_some_and(|text| text.contains(said)), "{told}");
+            let end = next(&heard);
+            assert_eq!((end["id"].clone(), end["result"]["stopReason"].as_str()), (id.into(), Some("end_turn")), "{end}");
+        }
+        // A question that the turn is cancelled in is not answered: the turn ends as cancelled.
+        say(&mut to, request(9, "session/prompt", serde_json::json!({"sessionId": "standin-1", "prompt": [{"type": "text", "text": "ask again"}]})));
+        assert_eq!(update_of(&next(&heard)).0, "agent_message_chunk");
+        assert_eq!(next(&heard)["method"], "session/request_permission");
+        say(&mut to, serde_json::json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "standin-1"}}));
+        let cancelled = next(&heard);
+        assert_eq!((cancelled["id"].clone(), cancelled["result"]["stopReason"].as_str()), (9.into(), Some("cancelled")), "{cancelled}");
+        // The word ask in the middle of a word is no question.
+        say(&mut to, request(10, "session/prompt", serde_json::json!({"sessionId": "standin-1", "prompt": [{"type": "text", "text": "a task for you"}]})));
+        let plain = next(&heard);
+        assert_eq!(update_of(&plain).1["content"]["text"].as_str(), Some("You said: a task for you"), "{plain}");
+        for _ in 0..3 {
+            next(&heard);
+        }
+        let end = next(&heard);
+        assert_eq!((end["id"].clone(), end["result"]["stopReason"].as_str()), (10.into(), Some("end_turn")), "{end}");
 
         // A request that it does not know is an error, so that a Thread that asks for more is told that it is not here.
         say(&mut to, request(6, "session/list", serde_json::json!({})));

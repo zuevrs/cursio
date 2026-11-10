@@ -1,0 +1,47 @@
+# Scene 14: the rail beside a Thread that asks: the stand-in asks for a permission before it goes on and the rail opens its card with the question; the card is hovered, clicked and typed in, and refuses a reply that is not one of the offers; the circle is picked (the card shuts); the question is allowed from its banner and the Thread goes on; the rail is then taken along its edge.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+chatstart {{THREAD}}
+wait_for chat 30000 ready: yes
+type please ask me
+key enter
+wait_for chat 30000 ask 1 permission
+raildo inbox
+wait 1500
+rail {{OUT}}\rail_asked.txt
+railshot pill {{OUT}}\pill_asked.png
+railshot card {{OUT}}\card_asked.png
+railhover card 334 36
+wait 600
+railshot card {{OUT}}\card_hover_close.png
+railclick card 150 130
+railtype hello rail
+wait 600
+railshot card {{OUT}}\card_typed.png
+railkey card enter
+wait 800
+rail {{OUT}}\rail_refused.txt
+railpick 1
+wait 1000
+rail {{OUT}}\rail_picked.txt
+raildo inbox
+wait 1200
+banner allow
+wait_for chat 30000 footer fine: done
+wait 1000
+chat {{OUT}}\chat_answered.txt
+rail {{OUT}}\rail_answered.txt
+railpointer 1400 438 down
+raildo grab
+railpointer 1400 200 down
+wait 800
+railpointer 1400 200 up
+railpointer off
+wait 800
+rail {{OUT}}\rail_dragged.txt
+railshot pill {{OUT}}\pill_dragged.png
+dump {{OUT}}\dump.txt
+render {{OUT}}\window.png
+quit

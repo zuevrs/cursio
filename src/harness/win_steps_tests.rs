@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 const HARNESS: &str = include_str!("../harness.rs");
 
 const WORKS: &str = "works";
-const RAIL: &str = "the rail draws a pill only for an agent that works in a pane, and none can run here (a real agent is never started)";
 const POINT: &str = "pointing at the screen is for the Mac: the frame is refused on Windows, so there is none to drive or to draw";
 const VOICE: &str = "Dictation is a Mac's alone: the step runs, and the window does nothing with the words";
 const FLAG: &str = "a scripted run only sets the flag, as on a Mac, and the drop-down window and the Spaces that it is for are a Mac's: nothing on Windows moves";
@@ -75,15 +74,15 @@ const STEPS: [(&str, &str); 112] = [
     ("quickshot", WORKS),
     ("quit", WORKS),
     ("rail", WORKS),
-    ("railclick", RAIL),
-    ("raildo", RAIL),
-    ("railhover", RAIL),
-    ("railkey", RAIL),
+    ("railclick", WORKS),
+    ("raildo", WORKS),
+    ("railhover", WORKS),
+    ("railkey", WORKS),
     ("railmove", WORKS),
-    ("railpick", RAIL),
-    ("railpointer", RAIL),
-    ("railshot", RAIL),
-    ("railtype", RAIL),
+    ("railpick", WORKS),
+    ("railpointer", WORKS),
+    ("railshot", WORKS),
+    ("railtype", WORKS),
     ("rclick", WORKS),
     ("render", WORKS),
     ("resize", WORKS),
@@ -323,7 +322,7 @@ fn a_picture_step_writes_through_the_one_picture_path_so_that_its_scale_is_in_it
 #[test]
 fn a_scene_is_a_script_that_uses_only_steps_that_work_on_windows_and_writes_a_picture_and_a_dump() {
     let scenes = files_of("release/windows/scenes", "txt");
-    assert!(scenes.len() >= 13, "the scenes of Windows are thirteen or more, not {}", scenes.len());
+    assert!(scenes.len() >= 14, "the scenes of Windows are fourteen or more, not {}", scenes.len());
     for scene in scenes {
         let name = scene.file_name().unwrap_or_default().to_string_lossy().to_string();
         let text = std::fs::read_to_string(&scene).unwrap_or_else(|error| panic!("{name}: {error}"));
