@@ -799,3 +799,4 @@ mod session_picks_load;
 mod session_rows;
 mod big_diff;
 mod web_search;
+mod compaction_failed;

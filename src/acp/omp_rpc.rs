@@ -1105,6 +1105,10 @@ pub enum RpcStdoutFrame {
 /// Maximum byte length of a single JSON line accepted by `parse_command` or `parse_stdout_frame` (2 MiB).
 pub const MAX_RPC_LINE_BYTES: usize = 2 * 1024 * 1024;
 
+/// What the notice of a compaction that failed begins with (`Compaction failed: <why>`), which the engine knows again: the frame that ends the compaction
+/// after it need not say it a second time.
+pub const COMPACTION_FAILED: &str = "Compaction failed";
+
 /// What a Thread says of a message of omp that was longer than `MAX_RPC_LINE_BYTES` and was left out (the engine says it once for a turn,
 /// `Engine::frame_left_out`). The bound in it is written from the constant, so the line and the bound cannot say two things.
 pub fn left_out_words() -> String {
@@ -1209,7 +1213,8 @@ pub fn parse_stdout_frame(line: &str) -> Option<RpcStdoutFrame> {
 
 pub(crate) use super::dialect::{is_aborted_details, is_bare_tool_title, is_never_ran_details, is_omp_uri};
 
-/// Maps an `omp` tool name to an ACP `ToolKind` string (`read`, `edit`, `delete`, `move`, `search`, `execute`, `think`, `fetch`, `other`).
+/// Maps an `omp` tool name to an ACP `ToolKind` string (`read`, `edit`, `delete`, `move`, `search`, `execute`, `think`, `fetch`, `other`), and a search of
+/// the web to Cursio's own kind of that (`activity::WEB_SEARCH`: it is no page fetched).
 pub fn tool_kind(tool_name: &str) -> &'static str {
     match tool_name {
         "read" | "lsp" => "read",
@@ -1219,7 +1224,8 @@ pub fn tool_kind(tool_name: &str) -> &'static str {
         "grep" | "find" | "ast_grep" => "search",
         "bash" | "python" | "ssh" => "execute",
         "think" | "todo" | "todo_write" => "think",
-        "fetch" | "web_search" | "render_mermaid" => "fetch",
+        "fetch" | "render_mermaid" => "fetch",
+        "web_search" => crate::activity::WEB_SEARCH,
         "task" | "subagent" => "subagent",
         _ => "other",
     }
@@ -1762,7 +1768,7 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 vec![
                     session_update_notice(
                         session_id,
-                        json!({"sessionUpdate": "notice", "level": "error", "message": format!("Compaction failed: {err}")}),
+                        json!({"sessionUpdate": "notice", "level": "error", "message": format!("{COMPACTION_FAILED}: {err}")}),
                     ),
                     session_update_notice(session_id, json!({"sessionUpdate": "compaction_update", "status": "failed"})),
                 ]
