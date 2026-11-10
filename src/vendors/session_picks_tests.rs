@@ -180,6 +180,19 @@ fn a_pick_made_on_the_screen_with_no_message_after_it_is_read_from_the_stored_fi
 }
 
 #[test]
+fn a_stored_file_written_in_the_first_seconds_of_the_screen_is_the_agent_starting_up_and_not_a_pick() {
+    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+    let messages = [(SESSION, seconds_ago(7200), user("build", SONNET, Some("high")))];
+    let stored = r#"{"recent":[{"providerID":"openai","modelID":"gpt-5.2"}],"favorite":[],"variant":{"openai/gpt-5.2":"max"}}"#;
+    let Some((home, _pin)) = opencode_home("stored-grace", &messages, Some(stored)) else { return };
+    // The file was written a moment ago. OpenCode writes `model.json` itself as it starts up, so for a screen that began 2 s ago it is not a pick of the person's (`STORED_GRACE`, 5 s).
+    assert_eq!(read(Record::OpenCodeStore, &look(seconds_ago(2))), Found::default(), "within the grace the file is the screen starting up");
+    // For a screen that began a minute ago the same file was written well after it began: it is a pick.
+    assert_eq!(read(Record::OpenCodeStore, &look(seconds_ago(60))).model, Some(Pick::Is(GPT.into())), "after the grace the file is what the person picked");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn the_folders_that_xdg_moves_are_the_ones_that_are_read() {
     let moved = place("xdg");
     let person = place("xdg-person");
