@@ -1,7 +1,8 @@
-//! The rows that Windows does not have at all (`build208_win_words_and_dead_rows`, w1): Secure Keyboard Entry and Protect password prompts of the Terminal
-//! page, the Menu bar icon of the Appearance page and the click on it, of the Shortcuts page. They are a Mac's: a lock that the Mac's own keyboard layer
-//! keeps, the icon of its menu bar. Where the pages are drawn as Windows draws them they are not drawn and the search is not given them, so that no control
-//! stands there that does nothing and no search finds a row that is not there; where they are drawn as a Mac draws them, every one is there.
+//! The rows that Windows does not have at all (`build208_win_words_and_dead_rows`, w1 and w2): Secure Keyboard Entry and Protect password prompts of the
+//! Terminal page, the Menu bar icon of the Appearance page and the click on it, of the Keyboard page, and Open Cursio at login. They are a Mac's: a lock that
+//! the Mac's own keyboard layer keeps, the icon of its menu bar, the login item that its System Settings lists. Where the pages are drawn as Windows draws
+//! them they are not drawn and the search is not given them, so that no control stands there that does nothing and no search finds a row that is not there;
+//! where they are drawn as a Mac draws them, every one is there.
 
 use super::mac_only_rows::PretendWindows;
 use super::*;
@@ -10,11 +11,12 @@ use crate::settings_search::{Entry, rank};
 use crate::settings_ui::mac_only;
 
 /// Each of them: the page that has it on a Mac, and its title.
-const THEM: [(Page, &str); 4] = [
+const THEM: [(Page, &str); 5] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
     (Page::Appearance, "Menu bar icon"),
     (Page::Shortcuts, "Click on the menu bar icon"),
+    (Page::Appearance, "Open Cursio at login"),
 ];
 
 /// The titles of a page as it is drawn (`items`, flattened as the search reads a page) and as the search is given them (`searchable_of`).
@@ -71,10 +73,11 @@ fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_m
     assert!(mac.contains(&"Keyboard: Click on the menu bar icon".to_string()), "and the row of its click, on the page that is called Keyboard: {mac:?}");
     assert!(found_by(&plan, "secure keyboard").contains(&"Terminal: Secure Keyboard Entry".to_string()));
     assert!(found_by(&plan, "password prompts").contains(&"Terminal: Protect password prompts".to_string()));
+    assert!(found_by(&plan, "login item").contains(&"Appearance: Open Cursio at login".to_string()));
     let _windows = PretendWindows::on();
     let plan = plan_of(cx, handle, &view);
     assert_eq!(found_by(&plan, "menu bar"), Vec::<String>::new(), "a search for `menu bar` finds nothing on Windows");
-    for query in ["menu bar icon", "tray", "secure keyboard", "password prompts"] {
+    for query in ["menu bar icon", "tray", "secure keyboard", "password prompts", "login item", "open at login", "system settings", "macos"] {
         let found = found_by(&plan, query);
         for (_, title) in THEM {
             assert!(!found.iter().any(|line| line.ends_with(&format!(": {title}"))), "`{query}` finds `{title}` on Windows: {found:?}");

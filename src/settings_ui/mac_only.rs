@@ -97,14 +97,17 @@ impl MacOnly {
 
 /// The rows that a window of Windows does not draw at all, and that its search is not given (`build208_win_words_and_dead_rows`, w1): switches whose whole
 /// point is a Mac's own thing: the lock that the Mac's keyboard layer keeps on what is typed (two rows of the Terminal page), the icon of the Mac's menu bar
-/// and what a click on it does. A control for one of them changes nothing on Windows. The rows above keep their title and show the one line, which says
-/// what the setting is to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar`, `secure input`) is not found
-/// in a row that is not there. Each is `(the page, the title of the row)`, the title as the page says it.
-const ABSENT: [(Page, &str); 4] = [
+/// and what a click on it does; and the login item (`Open Cursio at login`), which the Mac keeps in its System Settings and which Windows has no call for
+/// (the row stood greyed with `Available when Cursio is in Applications`, a Mac's folder). A control for one of them changes nothing on Windows. The rows
+/// above keep their title and show the one line, which says what the setting is to a person who looks for it; these are hidden, so that what a person
+/// looks for on Windows (`menu bar`, `login item`, `secure input`) is not found in a row that is not there. Each is `(the page, the title of the row)`,
+/// the title as the page says it.
+const ABSENT: [(Page, &str); 5] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
     (Page::Appearance, MacOnly::MenuBarIcon.title()),
     (Page::Shortcuts, MacOnly::MenuBarClick.title()),
+    (Page::Appearance, "Open Cursio at login"),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through.
@@ -204,6 +207,7 @@ mod tests {
                 ("Terminal", "Protect password prompts"),
                 ("Appearance", "Menu bar icon"),
                 ("Keyboard", "Click on the menu bar icon"),
+                ("Appearance", "Open Cursio at login"),
             ]
         );
         assert_eq!(ABSENT[2].1, MacOnly::MenuBarIcon.title(), "the menu bar icon is one of the nine too, and is named as they are");
