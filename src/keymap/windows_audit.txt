@@ -9,6 +9,8 @@ select-all | Terminal: cmd-a | Terminal: ctrl-shift-a
 clear-screen | Terminal: cmd-k | Terminal: ctrl-shift-k
 previous-prompt | Terminal: cmd-up | Terminal: ctrl-up
 next-prompt | Terminal: cmd-down | Terminal: ctrl-down
+thread-prev-prompt | Chat: cmd-up | Chat: ctrl-up
+thread-next-prompt | Chat: cmd-down | Chat: ctrl-down
 select-last-output | Terminal: cmd-shift-up | Terminal: ctrl-alt-up
 copy-last-output | Terminal: cmd-shift-c | Terminal: ctrl-shift-u
 select-block-output | Terminal: cmd-shift-down | Terminal: ctrl-alt-down

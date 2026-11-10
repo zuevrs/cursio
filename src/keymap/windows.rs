@@ -76,6 +76,10 @@ pub static ENTRIES: &[Entry] = &[
     // Control and the arrow, and Control and Alt with the arrow, which a shell does not read.
     keys("previous-prompt", &[at(TERMINAL, &["ctrl-up"])]),
     keys("next-prompt", &[at(TERMINAL, &["ctrl-down"])]),
+    // The same two between the person's own messages in a Thread. On Windows the field of the Thread has no Control and an arrow of its own (its start and its end are
+    // Control and Home and End), so these two work there from the field as well.
+    keys("thread-prev-prompt", &[at("Chat", &["ctrl-up"])]),
+    keys("thread-next-prompt", &[at("Chat", &["ctrl-down"])]),
     keys("select-last-output", &[at(TERMINAL, &["ctrl-alt-up"])]),
     keys("copy-last-output", &[at(TERMINAL, &["ctrl-shift-u"])]),
     keys("select-block-output", &[at(TERMINAL, &["ctrl-alt-down"])]),

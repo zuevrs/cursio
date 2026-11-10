@@ -592,6 +592,10 @@ impl Workspace {
                     Command::UnzoomPane => front.is_some_and(|tab| tab.zoomed.is_some()),
                     Command::BreakPaneOut => front.is_some_and(|tab| self.float.panes(tab).len() > 1),
                     Command::UndoLastTurn => self.turn_to_undo(cx).is_some(),
+                    // Only over a Thread that has a message of the person in it, which is what the two commands walk between.
+                    Command::ThreadPreviousPrompt | Command::ThreadNextPrompt => {
+                        front.and_then(|tab| self.panes.get(&tab.focused)).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()).is_some_and(|chat| chat.read(cx).has_prompts(cx))
+                    }
                     // Only where the agent in the pane has a hand-off door (a session and another agent to take it).
                     Command::HandOff => front.is_some_and(|tab| self.has_door(tab.focused, cx)),
                     Command::DesignGallery => crate::design::gallery::available(),

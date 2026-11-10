@@ -147,6 +147,9 @@ actions!(
         KeyModeLeave,
         // The list of the recent paths (`build186`, l2). It has no default key: it is the key a person gives it on the Keyboard page.
         InsertRecentPath,
+        // The keys between the person's own messages in a Thread, with the keyboard on the Thread and not in its field (`chat_ui/prompt_walk.rs`).
+        ThreadPreviousPrompt,
+        ThreadNextPrompt,
     ]
 );
 

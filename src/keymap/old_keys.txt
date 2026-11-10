@@ -8,6 +8,8 @@ cmd-a	cursio::SelectAllText	Terminal
 cmd-k	cursio::ClearScreen	Terminal
 cmd-up	cursio::PreviousPrompt	Terminal
 cmd-down	cursio::NextPrompt	Terminal
+cmd-up	cursio::ThreadPreviousPrompt	Chat
+cmd-down	cursio::ThreadNextPrompt	Chat
 cmd-shift-up	cursio::SelectLastOutput	Terminal
 cmd-shift-c	cursio::CopyLastOutput	Terminal
 cmd-shift-down	cursio::SelectBlockOutput	Terminal

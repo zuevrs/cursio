@@ -173,6 +173,9 @@ mod view_pointer;
 mod history_rail;
 // The person's messages of a Thread as an index of items and rows, which the keys between them and the line that names the message being answered read.
 mod prompt_index;
+// The keys between them (`⌘↑` and `⌘↓`), where they go and how the list gets there.
+mod prompt_walk;
+pub(crate) use prompt_walk::Toward;
 pub(crate) mod reading_place;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
@@ -1139,6 +1142,8 @@ pub struct ChatView {
     rail: Entity<history_rail::HistoryRail>,
     /// The index of the person's messages, made again only when the list or the log changed (see `prompt_index`).
     prompt_cache: prompt_index::Cache,
+    /// The walk from one message of the person to the next: the one a key went to last, and the glide of the list to it (see `prompt_walk`).
+    walk: prompt_walk::Walk,
     /// Whether this window asked the agent to stop the turn that runs (`stop`): the button at the right end of the bar is `Stopping` (its
     /// square quieter) and does not ask again until the turn is over. Another window's or the key's stop is told by the agent (`stopping`).
     stop_asked: bool,
@@ -1687,6 +1692,7 @@ impl ChatView {
             dropped_queue_seq: 0,
             rail,
             prompt_cache: Default::default(),
+            walk: Default::default(),
             stop_asked: false,
             stops_pressed: 0,
             retry_said: None,

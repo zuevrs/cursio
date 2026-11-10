@@ -164,6 +164,9 @@ impl ChatView {
         if self.rest.page.take_hand_over() {
             self.list.update(cx, |list, cx| list.scroll_to_end(cx));
         }
+        // A glide of the list to a message that a key between messages went to (`prompt_walk`): the list is taken the part of the way that the time says,
+        // before the rows are laid out, and put at the message to the last bit when the time is up.
+        self.glide_walk(window, cx);
         // The line after the last row that says what the agent does now, and the room that it keeps under the row where the rest keeps none (see
         // `live_line`). A frame is asked for while it comes, changes its words or moves the room, unless the clock is stepped by hand.
         let laid = {
@@ -722,6 +725,9 @@ impl ChatView {
                 .key_context(selection::key_context(if self.ask.permit { "Chat Permit" } else { "Chat" }, self.bar_is_up()))
                 // Quote's key, which is bound in the context of a bar that is up and nowhere else (`app.rs`): the bar's button, from the keyboard.
                 .on_action(cx.listener(|this, _: &selection::QuoteSelection, window, cx| this.quote_by_key(window, cx)))
+                // The keys between the person's messages, bound in this context only: the field's own `⌘↑` and `⌘↓` are in a deeper one and win when it has the keyboard.
+                .on_action(cx.listener(|this, _: &crate::actions::ThreadPreviousPrompt, _, cx| this.walk_prompts(Toward::Previous, cx)))
+                .on_action(cx.listener(|this, _: &crate::actions::ThreadNextPrompt, _, cx| this.walk_prompts(Toward::Next, cx)))
                 // Copy, while a bar is up, is the words that it holds. A field with the keyboard takes the key and does nothing with it when
                 // it has no selection of its own, so the window's copy would never be asked: it is asked here, before the field is.
                 .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, window, cx| {

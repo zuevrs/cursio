@@ -79,8 +79,11 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // are looked at, put beside Quote's line where the table binds it: 227 + 1 = 228, and the last line is the one that it always was, one place later.
     // Mended again to the new fact in `build133` t5: two lines more, `ctrl-cmd-t` for Switch Thread and Terminal in the Workspace and its quiet line in
     // the Palette, put beside Pop out pane's: 228 + 2 = 230, and the last line is still the one that it always was, two places later.
+    // Mended again to the new fact in the walk between the person's messages: two lines more, `cmd-up` and `cmd-down` for Go to your previous and your next
+    // message in the context of the Thread, put beside the Terminal's two prompt lines where the table binds them: 230 + 2 = 232, and the last line is still the one
+    // that it always was, two places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 230);
+    assert_eq!(lines.len(), 232);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[229], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[231], "escape\tcursio::OfferClose\tOffering > Input");
 }

@@ -753,6 +753,13 @@ impl HistoryRail {
 
     /// The Thread goes to the item `item`, a message of the person.
     fn go(&mut self, item: usize, cx: &mut Context<Self>) {
+        self.went_to(item, cx);
+        self.chat.update(cx, |chat, cx| chat.reveal(item, cx)).ok();
+    }
+
+    /// The Thread is taken to the message `item` by something that is not the strip's own press (the keys between messages): the strip marks it as it marks
+    /// one that was pressed.
+    pub(super) fn went_to(&mut self, item: usize, cx: &mut Context<Self>) {
         // A message of his that is pressed is the one that the strip marks, also where the press moves nothing: it was in sight and the Thread
         // is at its end, so the list has nowhere to go and the tick that is read would stay where it was. Where motion is wanted, and the row is
         // in sight, it flashes once, so that the press is seen to have gone somewhere.
@@ -762,7 +769,6 @@ impl HistoryRail {
             self.picked = Some(Picked { at, was: self.reading.you });
         }
         self.flash = (widgets::moves() && self.in_sight(item)).then(|| Flash { item, since: widgets::now() });
-        self.chat.update(cx, |chat, cx| chat.reveal(item, cx)).ok();
         cx.notify();
     }
 

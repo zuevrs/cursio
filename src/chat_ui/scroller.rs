@@ -196,6 +196,12 @@ impl MessageScrollerState {
         cx.notify();
     }
 
+    /// The list is taken `distance` points on, later in the conversation when it is more than nothing, earlier when it is less (which also ends the follow of
+    /// the end, as a hand's wheel does). It asks for no frame: the one that is being drawn, or the one that asked for it, takes the list from here.
+    pub fn scroll_by(&self, distance: f32) {
+        self.list_state.scroll_by(px(distance));
+    }
+
     /// The list follows its end again, and is at the latest row.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.list_state.set_follow_mode(FollowMode::Tail);
