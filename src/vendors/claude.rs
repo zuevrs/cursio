@@ -903,8 +903,26 @@ impl VendorSessionStore for ClaudeSessions {
 
 /// The name Claude Code gives the folder that keeps what it remembers of a
 /// project: its path, with everything that is not a letter or a digit a dash.
+/// A path whose name is longer than `FOLDER_NAME_KEEPS` letters has the folder
+/// of its first `FOLDER_NAME_KEEPS`, a dash and a hash of the path instead
+/// (`is_folder_of`).
 pub fn project_folder(root: &Path) -> String {
     root.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+}
+
+/// How many letters of a path's name Claude Code keeps in the name of the folder of its sessions.
+const FOLDER_NAME_KEEPS: usize = 200;
+
+/// Whether `folder` is where Claude Code keeps the sessions of the project whose name (`project_folder`) is `own`, or of a folder in it: the
+/// name, or the name and a dash and more. A name that is over `FOLDER_NAME_KEEPS` letters is not kept whole: its folder is the first of them,
+/// a dash and a hash that Claude Code makes of the path, so for such a name the first letters are the other name to look for. How long the
+/// hash is is not said here, only that something follows the dash.
+fn is_folder_of(folder: &str, own: &str) -> bool {
+    if folder == own || folder.starts_with(&format!("{own}-")) {
+        return true;
+    }
+    let cut = own.get(..FOLDER_NAME_KEEPS).filter(|_| own.len() > FOLDER_NAME_KEEPS);
+    cut.and_then(|cut| folder.strip_prefix(cut)).and_then(|rest| rest.strip_prefix('-')).is_some_and(|hash| !hash.is_empty())
 }
 
 /// Whether `session_id` exists under `home/projects/*/<session_id>.jsonl` (returns `true` if `projects/` is absent or empty).
@@ -988,7 +1006,7 @@ pub(crate) fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach
         .flatten()
         .filter(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
-            own.iter().any(|own| name == *own || name.starts_with(&format!("{own}-")))
+            own.iter().any(|own| is_folder_of(&name, own))
         })
         .map(|entry| entry.path())
         .collect();
