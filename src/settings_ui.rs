@@ -3373,9 +3373,9 @@ impl SettingsView {
 
     // ---- the pages ------------------------------------------------------------
 
-    /// What is on a page.
+    /// What is on a page: on Windows, without the rows that only a Mac has (`mac_only::ABSENT`), which the search is not given either (`searchable_of`).
     fn items(&self, page: Page, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        match page {
+        let items = match page {
             Page::Appearance => self.appearance_items(cx),
             Page::Terminal => self.terminal_items(window, cx),
             Page::Projects => self.project_items(window, cx),
@@ -3390,7 +3390,8 @@ impl SettingsView {
             Page::Plugins => self.plugins_items(window, cx),
             Page::Rail => self.rail_items(cx),
             Page::About => self.about_items(cx),
-        }
+        };
+        mac_only::left_out(mac_only::windows_here(), page, items)
     }
 
     // ---- where projects are looked for ----------------------------------------
@@ -3730,8 +3731,17 @@ impl SettingsView {
         items
     }
 
-    /// The searchable entries of a page (`(title, detail, words, group)`) without building any widget tree or control.
+    /// The searchable entries of a page (`(title, detail, words, group)`) without building any widget tree or control. On Windows the rows that only a Mac
+    /// has are not in it (`mac_only::ABSENT`): their words go with them, so that a search finds nothing of them, as the page draws none.
     pub(super) fn searchable_of(&self, page: Page) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let windows = mac_only::windows_here();
+        let mut rows = self.searchable_plan(page);
+        rows.retain(|(title, ..)| !mac_only::absent_on(windows, page, title));
+        rows
+    }
+
+    /// Every row of a page as a Mac has it: the plan that `searchable_of` takes the rows of Windows from.
+    fn searchable_plan(&self, page: Page) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let shortcut_detail =
             |which: Shortcut, does: &'static str| self.shortcut_detail(which, does).map(|(text, _)| text.to_string()).unwrap_or_default();
         match page {

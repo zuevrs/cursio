@@ -1,8 +1,9 @@
 //! The settings that only a Mac can keep, on Windows (`build177_win_keys_fonts_and_look`, t6): where the pages are drawn as Windows draws them, the
 //! keys that work from any app (Quick Entry's, and p4-2 of `build199_win_one_row_native`: Show Cursio, Answer agents, Point at the
-//! screen, Next agent that waits) and the click on the menu bar icon have one quiet line, `Not available on Windows`, where their control stood, and no
-//! control; where the pages are drawn as a Mac draws them, they have their controls and not the line. The Dock icon's bounce has no setting to show
-//! either way.
+//! screen, Next agent that waits) and dictation have one quiet line, `Not available on Windows`, where their control stood, and no control; where the
+//! pages are drawn as a Mac draws them, they have their controls and not the line. The click on the menu bar icon and the row of the icon itself have no
+//! row at all on Windows: both are hidden there (w1 of `build208_win_words_and_dead_rows`, `hidden_rows.rs`), and `each_page_draws` holds them to that.
+//! The Dock icon's bounce has no setting to show either way.
 //!
 //! The Dock badge (with what it counts) was the other two of eight until `build209_win_notifications_taskbar` (n5): on Windows the number is laid over
 //! the button of the window on the taskbar, so its two rows work there, and a test of their own says they have their controls where the pages are
@@ -17,10 +18,10 @@ use crate::settings_ui::mac_only::{self, MacOnly};
 
 /// Has the pages drawn as Windows draws them, and puts them back as the system of the test has them whatever a test did before it failed: the
 /// window tests of one run share the one flag, and a test holds the window (`settings_window`) while it is set.
-struct PretendWindows;
+pub(super) struct PretendWindows;
 
 impl PretendWindows {
-    fn on() -> PretendWindows {
+    pub(super) fn on() -> PretendWindows {
         mac_only::pretend_windows(true);
         PretendWindows
     }
@@ -59,12 +60,16 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
             assert_eq!(boxes.has(name), !windows, "{}: {name} is drawn only where it does something (windows: {windows}); drawn: {shown:?}", setting.title());
         }
         let line = format!("not-on-windows-{}", setting.word());
-        assert_eq!(boxes.has(&line), windows, "{}: {line} is drawn only on Windows; drawn: {shown:?}", setting.title());
-        if windows {
+        // The menu bar icon and the click on it are not drawn on Windows, with or without a line (`mac_only::ABSENT`, w1 of `build208_win_words_and_dead_rows`).
+        let hidden = windows && mac_only::absent_on(true, page, setting.title());
+        assert_eq!(boxes.has(&line), windows && !hidden, "{}: {line} is drawn only on Windows, and not for a row that is hidden there; drawn: {shown:?}", setting.title());
+        let title = format!("settings-row-{}", setting.title().to_lowercase().replace(' ', "-"));
+        if hidden {
+            assert!(!boxes.has(&title), "{}: a Windows page has no row for it; drawn: {shown:?}", setting.title());
+        } else if windows {
             // The line stands in the row of the setting, which still has its title. `settings-row-NAME` is the title's own box and not the row's (a row with
             // words under its title is taller, and its control starts at the row's top), so the line is looked for on the title's line: its middle is within the
             // title's height.
-            let title = format!("settings-row-{}", setting.title().to_lowercase().replace(' ', "-"));
             if boxes.has(&title) {
                 let (title, line) = (boxes.at(&title), boxes.at(&line));
                 let middle = (line.y + line.bottom()) / 2.0;
@@ -75,7 +80,7 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
 }
 
 #[gpui_kit::test]
-fn on_windows_the_keys_from_any_app_the_menu_bar_and_dictation_have_the_one_line_and_no_control(cx: &mut TestAppContext) {
+fn on_windows_the_keys_from_any_app_and_dictation_have_the_one_line_and_no_control_and_the_menu_bar_icon_and_its_click_have_no_row(cx: &mut TestAppContext) {
     each_page_draws(cx, true);
 }
 
