@@ -1,0 +1,80 @@
+# Scene 19: the find bar and the selection bar of a Terminal whose lines are longer than the window: four long lines are printed (a sentence said eight times, another said seven times, a run of 400 letters x, a path of one long word) so that they wrap; the find bar finds a word in them (the count, the next one, the previous one, a word that is not there), the selection bar stands over a drag across the wrapped lines, over a word and over a whole line (a triple click), and both bars are open at once. The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+#@ size 1180 760
+#@ config theme = "dark"
+wait 1500
+wait_for dump 20000 project>
+type "the quick brown fox jumps over the lazy dog " * 8\n
+wait 600
+type "pack my box with five dozen liquor jugs and a fox " * 7\n
+wait 600
+type 'x' * 400\n
+wait 600
+type "C:\very\long\path\" + ("segment_" * 30) + "end.txt"\n
+wait 800
+dump {{OUT}}\dump.txt
+render {{OUT}}\l01_long_lines.png 202020
+key ctrl-shift-f
+wait 600
+type fox
+wait 800
+frame
+frame
+render {{OUT}}\l02_find.png 202020
+key enter
+wait 500
+frame
+render {{OUT}}\l03_find_next.png 202020
+key shift-enter
+key shift-enter
+wait 500
+frame
+render {{OUT}}\l04_find_previous.png 202020
+type qq
+wait 800
+frame
+frame
+render {{OUT}}\l05_find_none.png 202020
+key escape
+wait 500
+frame
+frame
+render {{OUT}}\l06_find_closed.png 202020
+drag 60 130 520 190
+wait 600
+frame
+frame
+controls {{OUT}}\controls_selection.txt
+selection {{OUT}}\selection_drag.txt
+render {{OUT}}\s01_selection_drag.png 202020
+ctlhover pane-sel-copy
+wait 500
+render {{OUT}}\s02_selection_copy_hover.png 202020
+ctlhover pane-sel-send
+wait 500
+render {{OUT}}\s03_selection_send_hover.png 202020
+dclick 300 123
+wait 600
+frame
+frame
+controls {{OUT}}\controls_word.txt
+selection {{OUT}}\selection_word.txt
+render {{OUT}}\s04_selection_word.png 202020
+dclick 300 123 triple
+wait 600
+frame
+frame
+controls {{OUT}}\controls_line.txt
+selection {{OUT}}\selection_line.txt
+render {{OUT}}\s05_selection_line.png 202020
+key ctrl-shift-f
+wait 600
+type fox
+wait 800
+frame
+frame
+controls {{OUT}}\controls_both.txt
+render {{OUT}}\b01_both_bars.png 202020
+key escape
+wait 500
+scale {{OUT}}\scale.txt
+quit
