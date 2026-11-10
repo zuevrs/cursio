@@ -643,9 +643,13 @@ pub fn hunk_is_agents_own(cwd: &std::path::Path, fallback: Option<&str>, hunk: &
     })
 }
 
-/// Splits a slice of `Detail` lines into individual diff hunks separated by `Detail::File` or `Detail::Skip`.
+/// Splits a slice of `Detail` lines into individual diff hunks separated by `Detail::File` or `Detail::Skip`. A hunk that has lines left out of it
+/// (`Detail::More`, `Detail::Cut`) is not one: reverting the part that is told of it would put back a part that is not the whole, so it is not
+/// emitted, and what stands after the words that say so is not read as a hunk either, up to the next file or the next gap that is not a change.
 pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Vec<ToolHunk> {
     let mut out = Vec::new();
+    // Whether the lines that come now are the rest of a hunk that was cut: they are read for none until the next file or gap.
+    let mut cut = false;
     let mut current_path = fallback_path.map(|s| s.trim_matches(|c: char| matches!(c, '`' | '\'' | '"')).to_string());
     let mut skipped_before = None;
     let mut lines = Vec::new();
@@ -681,27 +685,31 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
             Detail::File(path) => {
                 flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed);
                 current_path = Some(path.trim_matches(|c: char| matches!(c, '`' | '\'' | '"')).to_string());
+                cut = false;
             }
             Detail::Skip(n) => {
                 flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed);
                 skipped_before = Some(*n);
+                cut = false;
             }
-            Detail::Added(_) => {
+            Detail::Added(_) if !cut => {
                 added += 1;
                 lines.push(detail.clone());
             }
-            Detail::Removed(_) => {
+            Detail::Removed(_) if !cut => {
                 removed += 1;
                 lines.push(detail.clone());
             }
-            Detail::Same(_) => {
+            Detail::Same(_) if !cut => {
                 lines.push(detail.clone());
             }
-            Detail::More(_) | Detail::Left(_) => {
+            Detail::Added(_) | Detail::Removed(_) | Detail::Same(_) => {}
+            Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => {
                 lines.clear();
                 added = 0;
                 removed = 0;
                 skipped_before = None;
+                cut |= matches!(detail, Detail::Cut { .. });
             }
             Detail::Output(_) | Detail::Exit(_) => {}
         }
@@ -1278,5 +1286,38 @@ mod tests {
         assert!(hunks_from_details(Some("a.rs"), &[Detail::Added("x".into()), Detail::More(5)]).is_empty());
         let dup = ToolHunk { index: 0, path: Some("a.rs".into()), skipped_before: Some(2), added: 1, removed: 0, lines: vec![Detail::Added("dup();".into())] };
         assert!(patch_content_with_hunk("dup();\nother();\ndup();\n", "a.rs", &dup, true).is_err());
+    }
+
+    // A hunk that has lines left out in the middle of it (`Detail::Cut`) is not emitted either, nor what stands after the words that say so up to the next file
+    // or gap: reverting the part that is told would put back a part that is not the whole. The hunks that are whole, before it and after it, are.
+    #[test]
+    fn a_hunk_with_a_cut_in_it_is_not_emitted_and_the_whole_ones_around_it_are() {
+        let (rem, add) = (|text: &str| Detail::Removed(text.into()), |text: &str| Detail::Added(text.into()));
+        let details = vec![
+            Detail::File("a.rs".into()),
+            rem("one"),
+            add("uno"),
+            Detail::Skip(40),
+            rem("old"),
+            Detail::Cut { added: 0, removed: 90, files: 0 },
+            add("new"),
+            Detail::Cut { added: 90, removed: 0, files: 0 },
+            Detail::Skip(3),
+            rem("last"),
+            add("final"),
+            Detail::File("b.rs".into()),
+            rem("x"),
+            Detail::Cut { added: 0, removed: 5, files: 0 },
+            add("y"),
+            Detail::File("c.rs".into()),
+            rem("p"),
+            add("q"),
+        ];
+        let hunks = hunks_from_details(None, &details);
+        let told: Vec<(Option<&str>, usize, usize, Option<usize>)> = hunks.iter().map(|hunk| (hunk.path.as_deref(), hunk.added, hunk.removed, hunk.skipped_before)).collect();
+        assert_eq!(told, [(Some("a.rs"), 1, 1, None), (Some("a.rs"), 1, 1, Some(3)), (Some("c.rs"), 1, 1, None)], "{told:?}");
+        // A change that is one hunk, cut in its first stretch, gives none at all.
+        let rewrite = vec![Detail::File("r.rs".into()), rem("a"), Detail::Cut { added: 0, removed: 2_999, files: 0 }, add("b"), Detail::Cut { added: 2_999, removed: 0, files: 0 }];
+        assert!(hunks_from_details(None, &rewrite).is_empty());
     }
 }

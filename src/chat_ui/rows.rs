@@ -1660,22 +1660,24 @@ pub(super) fn reveal_whole(body: impl IntoElement + 'static, place: (&'static st
     })
 }
 
-/// How many lines were added and how many taken away, when what is shown of a change is all of it (a change of which
-/// some is not in sight has no count to give).
+/// How many lines were added and how many taken away, when what is shown of a change tells all of it (a change of which some is not in sight
+/// and is not counted, `Detail::More`, has no count to give; what a cut change leaves out is counted in the words that say so, `Detail::Cut`,
+/// so a rewrite of 3,000 lines is `+3,000 −3,000` and not what its first lines are).
 pub(super) fn change_counts(lines: &[Detail]) -> Option<(usize, usize)> {
     let edits = lines.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
     (edits && !lines.iter().any(|detail| matches!(detail, Detail::More(_)))).then(|| {
         lines.iter().fold((0usize, 0usize), |(added, removed), detail| match detail {
             Detail::Added(_) => (added + 1, removed),
             Detail::Removed(_) => (added, removed + 1),
+            Detail::Cut { added: more, removed: fewer, .. } => (added + more, removed + fewer),
             _ => (added, removed),
         })
     })
 }
 
-/// What a card shows of what a tool did: all of it but the code that a command ended with (see `Detail::Exit`). A row says nothing of how
-/// a call ended (Cursor's way: a failure is not drawn red and is not told in a word at the end of the row), and what the call printed is
-/// what its card says of why.
+/// What a card shows of what a tool did: all of it but the code that a command ended with (see `Detail::Exit`), which the row of the command
+/// says at its end as the quiet word `exit 101` (`rich::exit_words`, never red: Cursor's way is that a failure is not drawn red), and what the
+/// call printed is what its card says of why.
 pub(super) fn lines_of(details: &[Detail]) -> &[Detail] {
     match details.split_last() {
         Some((Detail::Exit(_), lines)) => lines,
@@ -1755,7 +1757,7 @@ pub(super) fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.ok, 0.16)), theme.ok),
                 Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.danger, 0.16)), theme.danger),
                 Detail::Same(text) => (" ", text.clone(), dim, None, dim),
-                Detail::Skip(_) | Detail::More(_) | Detail::Left(_) => ("\u{2026}", gap_words(line).unwrap_or_default(), dim, None, dim),
+                Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", gap_words(line).unwrap_or_default(), dim, None, dim),
                 // The code that a command ended with is a line of what it printed, in the colour of the rest of it (Cursor's way: no red).
                 Detail::Exit(code) => (" ", format!("exit {code}"), dim, None, dim),
             };
@@ -1793,13 +1795,15 @@ pub(super) fn opens_to_more(shown: &[Detail], whole: &[Detail], cut: usize) -> b
 }
 
 /// What a row that stands for lines that are not shown says: `12 unchanged lines` for the lines that are the same on both sides between two
-/// changes, `12 more lines` for the end that a card cuts and `5 lines left out` for the lines of a print between its first lines and its last.
-/// None for any other row. The number is written as every count is, with its thousands told apart (`diff::thousands`).
+/// changes, `12 more lines` for the end that a card cuts, `5 lines left out` for the lines of a print between its first lines and its last and
+/// `2,981 lines not shown` for the lines of a change that a stretch of lines is cut short of. None for any other row. The number is written as
+/// every count is, with its thousands told apart (`diff::thousands`).
 pub(super) fn gap_words(line: &Detail) -> Option<String> {
     match line {
         Detail::Skip(count) => Some(format!("{} unchanged lines", crate::diff::thousands(*count))),
         Detail::More(count) => Some(format!("{} more lines", crate::diff::thousands(*count))),
         Detail::Left(count) => Some(format!("{} lines left out", crate::diff::thousands(*count))),
+        Detail::Cut { .. } => line.cut_words(),
         _ => None,
     }
 }

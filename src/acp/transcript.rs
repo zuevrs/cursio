@@ -1,5 +1,6 @@
 use super::*;
 
+mod change_cut;
 mod plan_document;
 pub(super) use plan_document::is_typed_plan;
 
@@ -51,6 +52,10 @@ pub enum Detail {
     Left(usize),
     /// A command ended with this code, which is not 0 (zero is not told). It is the last of the details, after what it printed.
     Exit(i32),
+    /// Lines of a change that are left out where a stretch of lines is longer than the card keeps of it: how many of them were put in and how many
+    /// were taken away (`change_cut`). Where `More` says only how many entries were left out at the end, this keeps the size of the change true
+    /// and puts the words that say it where the lines were, so that both sides of a rewrite are in what is kept.
+    Cut { added: usize, removed: usize, files: usize },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -847,19 +852,14 @@ fn changes(details: &[Detail]) -> bool {
     details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)))
 }
 
-/// Few enough lines to be read at a glance. A change to a file is let have more, as it is what is looked for, and is cut
-/// at its end; what was printed is cut in its middle, which is said (`Detail::Left`), and has its first lines and its last.
-pub(super) fn cap(mut details: Vec<Detail>) -> Vec<Detail> {
+/// Few enough lines to be read at a glance. A change to a file is let have more, as it is what is looked for, and is cut stretch by stretch, so
+/// that a rewrite keeps the first lines of what it took away and of what it put in, and says what is left out of each (`change_cut`,
+/// `Detail::Cut`); what was printed is cut in its middle, which is said (`Detail::Left`), and has its first lines and its last.
+pub(super) fn cap(details: Vec<Detail>) -> Vec<Detail> {
     if !changes(&details) {
         return ends(details, HEAD, TAIL);
     }
-    let most = MOST_DETAIL * 5;
-    if details.len() > most {
-        let more = details.len() - most;
-        details.truncate(most);
-        details.push(Detail::More(more));
-    }
-    details
+    change_cut::cut_change(details)
 }
 
 /// What `cap` leaves out of the lines: only what was printed, and only when it is more than it keeps.
@@ -905,6 +905,10 @@ pub(super) fn glance(details: &[Detail]) -> Vec<Detail> {
         .filter(|detail| match detail {
             Detail::More(count) => {
                 hidden += count;
+                false
+            }
+            Detail::Cut { added, removed, .. } => {
+                hidden += added + removed;
                 false
             }
             Detail::Same(_) | Detail::Skip(_) | Detail::Exit(_) => false,

@@ -95,3 +95,5 @@ mod strip_ticks;
 mod strip_card;
 mod forced_level_plan;
 mod ran_level_plan;
+mod command_exit;
+mod files_row;

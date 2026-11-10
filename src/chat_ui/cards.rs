@@ -1248,9 +1248,9 @@ thread_local! {
 
 /// The files that the turn which the footer at `footer` ends changed, in the order they were first changed: a file that was changed
 /// more than once is one, with the lines of all the changes. What a change shows of itself is what the agent told (a long change is cut,
-/// see `Detail::More`), so the counts are of the lines that were told. A file that is the agent's own (the plan that its Plan mode writes into
-/// its home folder, `vendors::own_files`) is not the person's work: it is not here, and `cwd`, the folder of the Thread, is what a relative path
-/// is told under.
+/// see `Detail::Cut`, which counts the lines it leaves out), so the counts are of the lines that were told. A file that is the agent's own
+/// (the plan that its Plan mode writes into its home folder, `vendors::own_files`) is not the person's work: it is not here, and `cwd`, the
+/// folder of the Thread, is what a relative path is told under.
 pub(super) fn turn_edits(items: &[Item], footer: usize, cwd: &str) -> Vec<Edited> {
     let end = footer.min(items.len());
     let start = items[..end].iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
@@ -1275,11 +1275,13 @@ pub(super) fn turn_edits(items: &[Item], footer: usize, cwd: &str) -> Vec<Edited
                     at = Some(found);
                     files[found].lines.push(detail.clone());
                 }
-                Detail::Added(_) | Detail::Removed(_) | Detail::Same(_) | Detail::Skip(_) | Detail::More(_) => {
+                Detail::Added(_) | Detail::Removed(_) | Detail::Same(_) | Detail::Skip(_) | Detail::More(_) | Detail::Cut { .. } => {
                     if let Some(file) = at.and_then(|at| files.get_mut(at)) {
                         match detail {
                             Detail::Added(_) => file.added += 1,
                             Detail::Removed(_) => file.removed += 1,
+                            // The words of a cut that left whole files out are of no file that is named: the lines of those are not put on this one.
+                            Detail::Cut { added, removed, files: 0 } => (file.added, file.removed) = (file.added + added, file.removed + removed),
                             _ => {}
                         }
                         file.lines.push(detail.clone());
@@ -1320,6 +1322,12 @@ pub(super) fn turn_counts<'a>(items: &'a [Item], footer: usize, cwd: &str) -> Ve
                 Detail::Removed(_) => {
                     if let Some(at) = at {
                         files[at].2 += 1;
+                    }
+                }
+                Detail::Cut { added, removed, files: 0 } => {
+                    if let Some(at) = at {
+                        files[at].1 += added;
+                        files[at].2 += removed;
                     }
                 }
                 _ => {}

@@ -732,18 +732,23 @@ fn edit_paths(tool: &Tool) -> Vec<String> {
     paths
 }
 
-/// How many lines an edit added and took away, when what is shown of the change is all of it (a change of which some is not in
-/// sight has no size to give).
+/// How many lines an edit added and took away, when what is shown of the change tells all of it (a change of which some is not in sight, and is
+/// not counted, has no size to give; the lines that a cut change leaves out are counted in the words that say so, `Detail::Cut`).
 fn edit_size(tool: &Tool) -> Option<(u32, u32)> {
     let sized = tool.details.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
     if !sized || tool.details.iter().any(|detail| matches!(detail, Detail::More(_))) {
         return None;
     }
     let (mut added, mut removed) = (0u32, 0u32);
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     for detail in &tool.details {
         match detail {
-            Detail::Added(_) => added += 1,
-            Detail::Removed(_) => removed += 1,
+            Detail::Added(_) => added = added.saturating_add(1),
+            Detail::Removed(_) => removed = removed.saturating_add(1),
+            Detail::Cut { added: more, removed: fewer, .. } => {
+                added = added.saturating_add(count(*more));
+                removed = removed.saturating_add(count(*fewer));
+            }
             _ => {}
         }
     }

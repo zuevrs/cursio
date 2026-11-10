@@ -296,7 +296,10 @@ fn a_terminal_shows_what_changed_and_how_much_more_there_is_and_a_change_is_let_
     let changed: Vec<Detail> = (0..30).map(|n| Detail::Added(format!("line {n}"))).collect();
     assert_eq!(cap(changed).len(), 30);
     let many: Vec<Detail> = (0..60).map(|n| Detail::Added(format!("line {n}"))).collect();
-    assert_eq!(cap(many).last(), Some(&Detail::More(60 - MOST_DETAIL * 5)));
+    // Mended to the new fact (`change_cut`, build215): what a long change leaves out is told where the lines were left out, as the words that count
+    // them (`Detail::Cut`), and they stand among the entries that the card keeps: 39 lines and the words that say 21 more, not 40 lines and `More`.
+    let cut = cap(many);
+    assert_eq!((cut.len(), cut.last()), (MOST_DETAIL * 5, Some(&Detail::Cut { added: 60 - (MOST_DETAIL * 5 - 1), removed: 0, files: 0 })));
 }
 
 fn printed_lines(count: usize) -> Vec<Detail> {

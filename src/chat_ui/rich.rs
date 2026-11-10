@@ -119,8 +119,9 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
 
 /// The picture of the row: the picture of its kind, quiet (the faint text, as a mark is), a square when it was stopped. It is the same
 /// at work and when it failed: the sign that a tool is at work is its verb (`verb_el`), and a call that failed is drawn as the others
-/// are (Cursor's way, `fix7_thread_look`): no red word at the end of its row and no red line under it. What went wrong is one press away,
-/// in the card that the row opens to, and a read or an edit that failed says `attempted` in its verb (`attempted_words`).
+/// are (Cursor's way, `fix7_thread_look`): no red word at the end of its row and no red line under it (a command's code is the quiet
+/// `exit 101`, see `exit_words`). What went wrong is one press away, in the card that the row opens to, and a read or an edit that
+/// failed says `attempted` in its verb (`attempted_words`).
 fn mark(look: &Look) -> AnyElement {
     let faint = look.theme.text_faint;
     match look.state {
@@ -413,6 +414,17 @@ pub(super) fn time_words(state: ToolState, took: Option<Duration>) -> Option<Str
     }
 }
 
+/// What the row of a command says of how it ended: `exit 101` when it ended with a code that is not zero, and nothing for one that went well,
+/// one that was stopped (its picture is the stop, and the code that a signal gives, 143 or 137, would say it twice) and one that is at work. The
+/// code is the last entry of what the call printed (`Detail::Exit`, which the engine puts after the cut and only for a code that is not zero):
+/// before this a row that failed and one that went well looked alike until one was pressed, and a Thread of forty rows was read by opening them.
+pub(super) fn exit_words(details: &[Detail], state: ToolState) -> Option<String> {
+    match (state, details.last()) {
+        (ToolState::Done | ToolState::Failed, Some(Detail::Exit(code))) if *code != 0 => Some(format!("exit {code}")),
+        _ => None,
+    }
+}
+
 /// The verb of a row (`Reading`, `Ran`). The one sign that a tool is at work is that its verb shimmers; where motion is not wanted the
 /// verb is in the colour of the text and not the dim one. It is the quiet one when the tool failed too (a read or an edit says `attempted`).
 pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -> AnyElement {
@@ -573,9 +585,10 @@ fn counted(tool: &Tool, lines: &[Detail]) -> (usize, usize) {
 
 // ---- a command ----------------------------------------------------------------------------------------------------------------
 
-/// A command: its words as code, how long it took. It is one line at rest, with none of what it printed under it, also when it did not go
-/// well (Cursor's way: nothing is red and nothing is said of it); it opens to what it printed, the code that it ended with among it, in a
-/// box of at most 200 that is scrolled, and to all of it.
+/// A command: its words as code, how it ended and how long it took. It is one line at rest, with none of what it printed under it, also when
+/// it did not go well (Cursor's way: nothing is red); a code that is not zero is the quiet word `exit 101` at the end of the line (`exit_words`,
+/// `build215`: the one word of `fix7_thread_look`'s failure that is given back, in the ink of the time and never red); it opens to what it
+/// printed, the code that it ended with among it, in a box of at most 200 that is scrolled, and to all of it.
 fn command(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let (verb, said) = tools::words(tool, look.state);
@@ -585,7 +598,8 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
     let (details, whole) = (plain(lines), plain(&tool.whole));
-    let parts = Parts { verb, object, chips: Vec::new(), usual: turn::opens(&tool.details).then_some(false), line: tail_under(look) };
+    let chips = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
+    let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: tail_under(look) };
     let ix = look.ix;
     frame(
         look,
@@ -662,8 +676,18 @@ fn read(look: &Look, cx: &App) -> AnyElement {
 
 // ---- a change -----------------------------------------------------------------------------------------------------------------
 
+/// What the row of a change says it changed when the call changed more than one file: `3 files`. A file that the call names twice is one, and
+/// the files that a cut change left out whole (`Detail::Cut`) are counted: the number is of what was changed and not of what the card keeps.
+pub(super) fn files_words(lines: &[Detail]) -> Option<String> {
+    let named: HashSet<&str> = lines.iter().filter_map(|detail| if let Detail::File(path) = detail { Some(path.as_str()) } else { None }).collect();
+    let left_out: usize = lines.iter().map(|detail| if let Detail::Cut { files, .. } = detail { *files } else { 0 }).sum();
+    let files = named.len() + left_out;
+    (files > 1).then(|| format!("{} files", crate::diff::thousands(files)))
+}
+
 /// A change of a file: the file, how many lines it added and took away; it opens to the diff, with the lines that did not change
-/// folded. It is shut until it is pressed: a turn that changed ten files is ten lines, not ten diffs.
+/// folded. It is shut until it is pressed: a turn that changed ten files is ten lines, not ten diffs. A call that changed several files is
+/// one row that says how many (`files_words`) and opens to a diff for each.
 fn change(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let (verb, said) = tools::words(tool, look.state);
@@ -674,8 +698,12 @@ fn change(look: &Look, cx: &App) -> AnyElement {
         _ => None,
     });
     // The file is the path where the title names one or the call is known to touch one; a title that says neither (`Starting first omp
-    // agent`) is words, in one run, and has no file to show and no hunk head to put one in.
-    let shown = object_of(&said, path.as_deref());
+    // agent`) is words, in one run, and has no file to show and no hunk head to put one in. A call that changed several files is `3 files`:
+    // the row says what the call did, and not the first of the files; the card that it opens to has a diff for each, headed with its name.
+    let shown = match files_words(lines) {
+        Some(words) => Object::Words(words),
+        None => object_of(&said, path.as_deref()),
+    };
     let shown_path = match &shown {
         Object::Path { path, .. } => Some(path.clone()),
         Object::Words(_) => None,

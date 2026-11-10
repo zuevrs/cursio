@@ -361,3 +361,5 @@ mod forced_level_menu;
 mod ran_level_menu;
 mod report_row;
 mod family_head_buttons;
+mod command_exit;
+mod files_row;

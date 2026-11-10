@@ -73,7 +73,8 @@ use crate::testkit::mutate::thread_cpu_time;
         assert!(thought_has_words("# Heading\n"));
     }
 
-    // Cursor's way (fix7_thread_look): a failure is not drawn red, and the code is no word at the end of the row, so there is no `exit_of`.
+    // Cursor's way (fix7_thread_look): a failure is not drawn red, and the code is no line of the card: the row says it at its end in the quiet
+    // word `exit 2` (`rich::exit_words`, tests/command_exit.rs), so that it is not said twice.
     #[test]
     fn the_code_a_command_ended_with_is_the_last_thing_a_tool_told_and_no_line_of_its_card() {
         let printed = vec![Detail::Output("boom".into()), Detail::Left(3), Detail::Output("end".into())];
