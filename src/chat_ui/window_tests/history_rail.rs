@@ -286,11 +286,12 @@ fn lengths_of(from: usize, to: usize) -> Vec<f32> {
 
 /// A turn of the wheel over a point of the window: `up` points towards the start of what is under it (a trackpad's finger going down).
 fn wheel_at(window: &mut Window, cx: &mut App, x: f32, y: f32, up: f32) {
-    let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+    let wheel = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
         position: gpui_kit::point(px(x), px(y)),
         delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(up))),
         modifiers: gpui_kit::Modifiers::none(),
         touch_phase: gpui_kit::TouchPhase::Moved,
+        source: gpui_kit::ScrollSource::Pointer,
     });
     window.dispatch_event(wheel, cx);
 }

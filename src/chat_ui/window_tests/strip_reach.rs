@@ -180,11 +180,12 @@ fn pressing_every_tick_shows_the_message_and_keeps_the_pressed_tick_marked_and_e
     press_named(cx, handle, "history-tick-2");
     assert_eq!(boxes(cx, handle).get("history-rail-active"), boxes(cx, handle).get("history-tick-2"));
     cx.update_window(handle, |_, window, cx| {
-        let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        let wheel = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
             position: gpui_kit::point(px(400.0), px(300.0)),
             delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(1200.0))),
             modifiers: gpui_kit::Modifiers::none(),
             touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
         });
         window.dispatch_event(wheel, cx);
     })

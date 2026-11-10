@@ -10,7 +10,7 @@ const OLD_KEYS: &str = include_str!("../keymap/old_keys.txt");
 
 /// A binding as a line of the old list: the chord, the action (with the number or the key it takes), the context.
 fn said(binding: &KeyBinding) -> String {
-    let chord = binding.keystrokes().iter().map(|stroke| crate::testkit::chords::with_cmd(&stroke.inner().unparse())).collect::<Vec<_>>().join(" ");
+    let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse(crate::testkit::keys::MAC)).collect::<Vec<_>>().join(" ");
     let action = binding.action();
     let name = action.name();
     let action = if let Some(select) = action.as_any().downcast_ref::<SelectTab>() {

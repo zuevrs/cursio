@@ -1137,7 +1137,7 @@ mod tests {
     use super::*;
 
     fn key(text: &str) -> Keystroke {
-        Keystroke::parse(text).unwrap()
+        crate::testkit::keys::parse(text).unwrap()
     }
 
     /// Where `text` (a keystroke, as `Keystroke::parse` has it: `shift-a->A` is a capital A) goes, on a card with `reach` rows.

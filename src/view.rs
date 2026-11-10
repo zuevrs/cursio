@@ -42,7 +42,7 @@ use gpui_kit::{
     AppContext as _, App, Bounds, BoxShadow, ClipboardItem, Context, DismissEvent, Entity, EventEmitter, ExternalPaths,
     FocusHandle, Focusable as _, FontWeight, Hitbox, Hsla, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point,
-    Render, ScrollDelta, ScrollWheelEvent, SharedString, Size, StatefulInteractiveElement as _, Styled, Subscription, Task,
+    Render, ScrollDelta, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, Styled, Subscription, Task,
     UTF16Selection, Window, div, point, px, size,
 };
 use std::cell::Cell;
@@ -1652,7 +1652,7 @@ impl TerminalView {
                 }])
                 // The pane behind is not for the mouse while it is over the list.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+                .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                     cx.stop_propagation();
                     let up = f32::from(event.delta.pixel_delta(px(16.0)).y) > 0.0;
                     if let Some(choices) = this.offer.as_mut() {
@@ -2179,7 +2179,7 @@ impl TerminalView {
 
     /// An event of the wheel for a pane that moves by the pixel: a trackpad's points move it as they are, and the steps of a wheel that
     /// has notches are whole rows, owed and paid over the frames that follow (`advance_smooth`).
-    fn scroll_by_the_pixel(&mut self, event: &ScrollWheelEvent, cell_h: f32, cx: &mut Context<Self>) {
+    fn scroll_by_the_pixel(&mut self, event: &ScrollEvent, cell_h: f32, cx: &mut Context<Self>) {
         let now = widgets::now();
         match event.delta {
             ScrollDelta::Lines(_) => {
@@ -2239,7 +2239,7 @@ impl TerminalView {
         }
     }
 
-    fn scroll_wheel(&mut self, event: &ScrollWheelEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn scroll_wheel(&mut self, event: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let cell_h = f32::from(self.geometry.cell.height).max(1.0);
         let mode = self.mode(cx);
         // A program that asked for the mouse is told of the wheel and decides for itself what it does: Option goes to it as the
@@ -3658,7 +3658,7 @@ impl Render for TerminalView {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
-            .on_scroll_wheel(cx.listener(Self::scroll_wheel))
+            .on_scroll(cx.listener(Self::scroll_wheel))
             .on_drop(cx.listener(Self::drop_paths))
             .child(TerminalElement::new(cx.entity(), self.focus.clone()));
         // What stands on rows of the pane: inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`), the strip of ticks

@@ -7,14 +7,15 @@
 use super::chord::Chord;
 use super::table::{Row, F6_STAYS_IN, ROWS, TAB_STAYS_IN};
 use crate::config::KeysConfig;
-use gpui_kit::{Action, DummyKeyboardMapper, KeyBinding, KeyBindingContextPredicate, NoAction};
+use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use std::rc::Rc;
 
 /// One binding of `chord` (as GPUI writes keys) to `action` in `context` (`""` for none). Nothing when the chord is not one GPUI reads or the
-/// context is not a context expression.
-pub fn bind(chord: &str, action: Box<dyn Action>, context: &str) -> Option<KeyBinding> {
+/// context is not a context expression. A chord comes from the table or from a person's file, so it is never a static string: GPUI reads it
+/// with the app's own host (`KeyBinding::load`), and it is no `use_key_equivalents` binding, as before.
+pub fn bind(chord: &str, action: Box<dyn Action>, context: &str, cx: &App) -> Option<KeyBinding> {
     let predicate = if context.is_empty() { None } else { Some(Rc::new(KeyBindingContextPredicate::parse(context).ok()?)) };
-    KeyBinding::load(chord, action, predicate, false, None, &DummyKeyboardMapper).ok()
+    KeyBinding::load(chord, action, predicate, false, None, cx).ok()
 }
 
 /// The chords of a row that the file gave it, when it gave it any: each as GPUI writes it, the ones that are not a single chord (a chain after
@@ -32,35 +33,35 @@ pub fn chords_in(row: &Row, context: &str, keys: &KeysConfig) -> Vec<String> {
 }
 
 /// Every binding of the table, in the order they go into the keymap.
-pub fn bindings(keys: &KeysConfig) -> Vec<KeyBinding> {
-    assemble(keys, chords_in)
+pub fn bindings(keys: &KeysConfig, cx: &App) -> Vec<KeyBinding> {
+    assemble(keys, chords_in, cx)
 }
 
 /// The same steps over another way to say which chords a row has in a context: Windows has its own (`windows.rs`).
-pub fn assemble(keys: &KeysConfig, chords_in: impl Fn(&Row, &str, &KeysConfig) -> Vec<String>) -> Vec<KeyBinding> {
+pub fn assemble(keys: &KeysConfig, chords_in: impl Fn(&Row, &str, &KeysConfig) -> Vec<String>, cx: &App) -> Vec<KeyBinding> {
     let mut all = Vec::new();
     for row in ROWS {
         for place in row.binds {
             for chord in chords_in(row, place.context, keys) {
-                all.extend(bind(&chord, (row.make)(), place.context));
+                all.extend(bind(&chord, (row.make)(), place.context, cx));
             }
         }
     }
     // With the palette open the keys belong to it: shortcuts that would change the window behind it do nothing, and tab moves in its list.
     for row in ROWS.iter().filter(|row| row.quiet && row.contexts().any(|context| context == "Workspace")) {
         for chord in chords_in(row, "Workspace", keys) {
-            all.extend(bind(&chord, Box::new(NoAction), "Palette"));
+            all.extend(bind(&chord, Box::new(NoAction), "Palette", cx));
         }
     }
     for chord in ["tab", "shift-tab"] {
         for context in TAB_STAYS_IN {
-            all.extend(bind(chord, Box::new(NoAction), context));
+            all.extend(bind(chord, Box::new(NoAction), context, cx));
         }
     }
     // A program in a terminal owns F6: the plain keys of the areas are let through to it, and the keys of the areas there carry Option.
     for chord in ["f6", "shift-f6"] {
         for context in F6_STAYS_IN {
-            all.extend(bind(chord, Box::new(NoAction), context));
+            all.extend(bind(chord, Box::new(NoAction), context, cx));
         }
     }
     // The entries that type a key come last, so that a chord that a person gave one is not taken by a command's default of an older context.

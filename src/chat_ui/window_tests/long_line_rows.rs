@@ -121,11 +121,12 @@ fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 /// A turn of the wheel over a point of the window: `up` points towards the start of what is under it.
 fn wheel_at(window: &mut Window, cx: &mut App, at: (f32, f32), up: f32) {
     window.dispatch_event(
-        gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
             position: gpui_kit::point(px(at.0), px(at.1)),
             delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(up))),
             modifiers: gpui_kit::Modifiers::none(),
             touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
         }),
         cx,
     );

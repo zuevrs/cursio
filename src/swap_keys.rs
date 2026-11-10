@@ -13,7 +13,7 @@
 //! there), are left as the system delivers them, so that the key labelled Ctrl copies in a field as it does in every other
 //! program of a PC keyboard.
 
-use gpui_kit::{App, DummyKeyboardMapper, KeyBinding, Keystroke, Modifiers};
+use gpui_kit::{App, KeyBinding, Keystroke, Modifiers};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What the file said when Cursio started.
@@ -42,17 +42,18 @@ pub fn keystroke(stroke: &Keystroke) -> Keystroke {
 
 /// One binding with Control and Command exchanged in each of its keystrokes, its action, its context and its input as they
 /// were. Nothing when the keystroke cannot be read back, which keeps the binding as it was.
-fn swapped(binding: &KeyBinding) -> Option<KeyBinding> {
+fn swapped(binding: &KeyBinding, cx: &App) -> Option<KeyBinding> {
+    let os = cx.platform_info().os;
     let strokes: Vec<String> = binding
         .keystrokes()
         .iter()
         .map(|stroke| {
             let mut stroke = stroke.clone();
             stroke.set_modifiers(modifiers(*stroke.modifiers()));
-            stroke.unparse()
+            stroke.unparse(os)
         })
         .collect();
-    KeyBinding::load(&strokes.join(" "), binding.action().boxed_clone(), binding.predicate(), false, binding.action_input(), &DummyKeyboardMapper).ok()
+    KeyBinding::load(&strokes.join(" "), binding.action().boxed_clone(), binding.predicate(), false, binding.action_input(), cx).ok()
 }
 
 /// Exchanges Control and Command in the bindings of the keymap that came after the first `kept` of them (the library's, which
@@ -61,7 +62,7 @@ fn swapped(binding: &KeyBinding) -> Option<KeyBinding> {
 pub fn swap_bindings(cx: &mut App, kept: usize) {
     let all: Vec<KeyBinding> = cx.key_bindings().borrow().bindings().cloned().collect();
     let rebuilt: Vec<KeyBinding> =
-        all.iter().enumerate().map(|(at, binding)| if at < kept { None } else { swapped(binding) }.unwrap_or_else(|| binding.clone())).collect();
+        all.iter().enumerate().map(|(at, binding)| if at < kept { None } else { swapped(binding, cx) }.unwrap_or_else(|| binding.clone())).collect();
     cx.clear_key_bindings();
     cx.bind_keys(rebuilt);
 }
@@ -73,7 +74,7 @@ mod tests {
     use alacritty_terminal::term::TermMode;
 
     fn parse(source: &str) -> Keystroke {
-        Keystroke::parse(source).unwrap()
+        crate::testkit::keys::parse(source).unwrap()
     }
 
     /// What a pane is sent for the keystroke, with the swap taken back or not.

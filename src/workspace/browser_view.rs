@@ -12,7 +12,7 @@ use crate::config::BrowserPanel;
 use crate::controls::{FieldState, Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
 use futures::StreamExt as _;
-use gpui_kit::{ImageSource, MouseUpEvent, ObjectFit, RenderImage, ScrollDelta, ScrollWheelEvent, StyledImage as _, img};
+use gpui_kit::{ImageSource, MouseUpEvent, ObjectFit, RenderImage, ScrollDelta, ScrollEvent, StyledImage as _, img};
 use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
 use std::time::SystemTime;
@@ -1957,7 +1957,7 @@ impl Workspace {
         self.browser_send(Cmd::InputMouse { kind: "moved".into(), x, y, button: name.into(), buttons: self.browser.held, clicks: 0, modifiers });
     }
 
-    fn browser_wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    fn browser_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         let Some((x, y)) = self.browser_point(event.position, false) else { return };
         // The window says how far the content is to move; the page is told how far to scroll, which is the other way.
         let (dx, dy) = match event.delta {
@@ -2860,7 +2860,7 @@ impl Workspace {
                 }))
                 // A rectangle that is dragged out of the page is let go of where the pointer came out of it.
                 .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| this.browser_area_release(event, cx)))
-                .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| this.browser_wheel(event, cx)))
+                .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.browser_wheel(event, cx)))
                 .child(
                     canvas(move |bounds, _, cx| {
                         let now = (

@@ -39,11 +39,12 @@ pub(in crate::workspace) fn settled(cx: &mut TestAppContext, handle: AnyWindowHa
 /// A wheel at this point of the window, as a trackpad makes it, and a frame after it.
 pub(in crate::workspace) fn wheel_at(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
     cx.update_window(handle, |_, window, cx| {
-        let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        let wheel = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
             position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)),
             delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-240.0))),
             modifiers: gpui_kit::Modifiers::none(),
             touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
         });
         window.dispatch_event(wheel, cx);
         window.render_frame(cx);

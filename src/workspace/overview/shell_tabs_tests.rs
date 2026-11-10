@@ -214,7 +214,7 @@ fn the_keys_of_a_board_opened_over_a_shell_go_to_cards_and_never_to_a_tab_that_h
     let opened = mixed(cx);
     let cursor = |cx: &mut TestAppContext| opened.2.update(cx, |ws, _| ws.overview.as_ref().map(|overview| overview.cursor));
     let press = |cx: &mut TestAppContext, key: &str| {
-        let event = gpui_kit::KeyDownEvent { keystroke: gpui_kit::Keystroke::parse(key).expect("a key"), is_held: false, prefer_character_input: false };
+        let event = gpui_kit::KeyDownEvent { keystroke: crate::testkit::keys::parse(key).expect("a key"), is_held: false, prefer_character_input: false };
         opened.1.update(cx, |_, window, cx| opened.2.update(cx, |ws, cx| ws.overview_key(&event, window, cx))).expect("the window is open");
     };
     // The Board is opened over the shell in tab 2, which is where the keys begin: on no card.

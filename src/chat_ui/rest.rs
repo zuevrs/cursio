@@ -857,11 +857,12 @@ mod tests {
             let list = drawn("chat-transcript");
             let room = list.1 + list.3 - bottom_of(&view, last, cx);
             // A touch of the trackpad: much less than the room that is under the end.
-            let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+            let wheel = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
                 position: gpui_kit::point(px(430.0), px(300.0)),
                 delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(80.0))),
                 modifiers: gpui_kit::Modifiers::none(),
                 touch_phase: gpui_kit::TouchPhase::Moved,
+                source: gpui_kit::ScrollSource::Pointer,
             });
             window.dispatch_event(wheel, cx);
             run(&view, start, (1025, 1100, 25), false, window, cx);

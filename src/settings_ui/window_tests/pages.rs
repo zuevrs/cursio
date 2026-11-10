@@ -458,7 +458,7 @@ fn cmd_k_clears_screen_in_terminal_and_toggles_palette_in_thread_while_cmd_p_tog
     cx.update(crate::app::bind_keys);
 
     use crate::actions::{ClearScreen, TogglePalette};
-    use gpui_kit::{AppContext as _, FocusHandle, Focusable, InteractiveElement as _, IntoElement, Keystroke, ParentElement as _, Render, div};
+    use gpui_kit::{AppContext as _, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _, Render, div};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -505,7 +505,7 @@ fn cmd_k_clears_screen_in_terminal_and_toggles_palette_in_thread_while_cmd_p_tog
             let focus = probe.read(cx).focus.clone();
             window.focus(&focus, cx);
             window.render_frame(cx);
-            window.dispatch_keystroke(Keystroke::parse(key_str).expect("valid keystroke"), cx);
+            window.dispatch_keystroke(crate::testkit::keys::parse(key_str).expect("valid keystroke"), cx);
         })
         .expect("window open");
         heard_out.borrow().clone()

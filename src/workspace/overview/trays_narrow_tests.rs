@@ -64,7 +64,7 @@ fn seen_sideways(cx: &mut TestAppContext, (_, handle, workspace): &Opened) -> f3
 
 /// A key of the overview, as the keyboard says it.
 fn press(cx: &mut TestAppContext, (_, handle, workspace): &Opened, key: &str) {
-    let event = gpui_kit::KeyDownEvent { keystroke: gpui_kit::Keystroke::parse(key).expect("a key"), is_held: false, prefer_character_input: false };
+    let event = gpui_kit::KeyDownEvent { keystroke: crate::testkit::keys::parse(key).expect("a key"), is_held: false, prefer_character_input: false };
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.overview_key(&event, window, cx))).expect("the window is open");
 }
 

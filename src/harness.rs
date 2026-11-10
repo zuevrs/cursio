@@ -226,13 +226,20 @@ use crate::workspace::Workspace;
 use gpui_kit::{
     AnyWindowHandle, App, Capslock, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
-    Point, ScrollDelta, ScrollWheelEvent, TouchPhase, WeakEntity, point, px,
+    Point, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, WeakEntity, point, px,
 };
 use std::time::Duration;
 
 /// Where a command of a script writes when the script names no file: a file of this name in `os_paths::script_dir`.
 fn script_file(name: &str) -> String {
     crate::os_paths::script_dir().join(name).display().to_string()
+}
+
+/// The keystroke that the words of a script name (`cmd-shift-p`, `escape`). The words come from a file, so they are never a static string:
+/// they are read with this host's own spelling of the keys (`Keystroke::parse_with_os`), as the kit's keymap loader reads a binding.
+fn keystroke_of_words(words: &str, cx: &gpui_kit::AsyncApp) -> Result<Keystroke, gpui_kit::InvalidKeystrokeError> {
+    let os = cx.update(|cx| cx.platform_info().os);
+    Keystroke::parse_with_os(words, os)
 }
 
 /// The workspace of the machine in front, if it is connected.
@@ -344,6 +351,10 @@ impl gpui_kit::Platform for ScriptedPlatform {
 
     fn text_system(&self) -> std::sync::Arc<dyn gpui_kit::PlatformTextSystem> {
         self.inner.text_system()
+    }
+
+    fn platform_info(&self) -> gpui_kit::PlatformInfo {
+        self.inner.platform_info()
     }
 
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>) {
@@ -803,7 +814,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         eprintln!("cursio: answer_paths: no dialog for paths is waiting");
                     }
                 }
-                "key" => match Keystroke::parse(rest.trim()) {
+                "key" => match keystroke_of_words(rest.trim(), cx) {
                     Ok(keystroke) => {
                         let _ = window.update(cx, |_, window, cx| {
                             window.dispatch_event(
@@ -819,7 +830,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     Err(_) => eprintln!("cursio: bad keystroke {rest:?}"),
                 },
                 // A key pressed and let go: Enter or Space on a focused button is a click when the key comes up, as it is for a hand.
-                "press" => match Keystroke::parse(rest.trim()) {
+                "press" => match keystroke_of_words(rest.trim(), cx) {
                     Ok(keystroke) => {
                         let _ = window.update(cx, |_, window, cx| {
                             window.dispatch_event(
@@ -932,11 +943,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         let held = held_keys(rest);
                         let _ = window.update(cx, |_, window, cx| {
                             window.dispatch_event(
-                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                PlatformInput::Scroll(ScrollEvent {
                                     position,
                                     delta: ScrollDelta::Lines(Point { x: 0.0, y: lines }),
                                     modifiers: held,
                                     touch_phase: TouchPhase::Moved,
+                                    source: ScrollSource::Pointer,
                                 }),
                                 cx,
                             );
@@ -951,11 +963,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         let (held, phase) = (held_keys(rest), touch_phase_of(rest));
                         let _ = window.update(cx, |_, window, cx| {
                             window.dispatch_event(
-                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                PlatformInput::Scroll(ScrollEvent {
                                     position,
                                     delta: ScrollDelta::Pixels(Point { x: px(0.0), y: px(at[2]) }),
                                     modifiers: held,
                                     touch_phase: phase,
+                                    source: ScrollSource::Pointer,
                                 }),
                                 cx,
                             );
@@ -992,11 +1005,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     for _ in 0..count {
                         let _ = window.update(cx, |_, window, cx| {
                             window.dispatch_event(
-                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                PlatformInput::Scroll(ScrollEvent {
                                     position,
                                     delta: ScrollDelta::Pixels(Point { x: px(0.0), y: px(dy) }),
                                     modifiers: Modifiers::none(),
                                     touch_phase: TouchPhase::Moved,
+                                    source: ScrollSource::Pointer,
                                 }),
                                 cx,
                             );
@@ -1125,11 +1139,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         Some((x, y)) => {
                             let _ = window.update(cx, |_, window, cx| {
                                 window.dispatch_event(
-                                    PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                    PlatformInput::Scroll(ScrollEvent {
                                         position: point(px(x), px(y)),
                                         delta: ScrollDelta::Lines(Point { x: 0.0, y: lines }),
                                         modifiers: Modifiers::none(),
                                         touch_phase: TouchPhase::Moved,
+                                        source: ScrollSource::Pointer,
                                     }),
                                     cx,
                                 );
@@ -1167,11 +1182,12 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         last = lacking;
                         let _ = window.update(cx, |_, window, cx| {
                             window.dispatch_event(
-                                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                PlatformInput::Scroll(ScrollEvent {
                                     position: point(px(hx + hw / 2.0), px(hy + hh / 2.0)),
                                     delta: ScrollDelta::Lines(Point { x: 0.0, y: lacking / 26.0 }),
                                     modifiers: Modifiers::none(),
                                     touch_phase: TouchPhase::Moved,
+                                    source: ScrollSource::Pointer,
                                 }),
                                 cx,
                             );
@@ -1491,7 +1507,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         if at.len() >= 2 {
                             mouse_press_release(&target, cx, point(px(at[0]), px(at[1])), 1, Modifiers::none()).await;
                         }
-                    } else if let Ok(keystroke) = Keystroke::parse(rest.trim()) {
+                    } else if let Ok(keystroke) = keystroke_of_words(rest.trim(), cx) {
                         let _ = target.update(cx, |_, window, cx| {
                             window.dispatch_event(
                                 PlatformInput::KeyDown(KeyDownEvent {
@@ -1799,7 +1815,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                     mouse_press_release(&target, cx, point(px(at[0]), px(at[1])), 1, Modifiers::none())
                                         .await;
                                 }
-                                "key" => match Keystroke::parse(words.join(" ").trim()) {
+                                "key" => match keystroke_of_words(words.join(" ").trim(), cx) {
                                     Ok(keystroke) => {
                                         let _ = target.update(cx, |_, window, cx| {
                                             window.dispatch_event(
@@ -1887,7 +1903,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                                         });
                                     }
                                 }
-                                "key" => match Keystroke::parse(tail.trim()) {
+                                "key" => match keystroke_of_words(tail.trim(), cx) {
                                     Ok(keystroke) => {
                                         let _ = target.update(cx, |_, window, cx| {
                                             window.dispatch_event(
@@ -2848,11 +2864,12 @@ async fn run_bench(
                     }
                     let _ = window.update(cx, |_, window, cx| {
                         window.dispatch_event(
-                            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                            PlatformInput::Scroll(ScrollEvent {
                                 position,
                                 delta: ScrollDelta::Lines(Point { x: 0.0, y: lines }),
                                 modifiers: Modifiers::none(),
                                 touch_phase: TouchPhase::Moved,
+                                source: ScrollSource::Pointer,
                             }),
                             cx,
                         );
@@ -2888,11 +2905,12 @@ async fn run_bench(
                     let dir = if (step / 12).is_multiple_of(2) { delta } else { -delta };
                     let _ = window.update(cx, |_, window, cx| {
                         window.dispatch_event(
-                            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                            PlatformInput::Scroll(ScrollEvent {
                                 position,
                                 delta: ScrollDelta::Lines(Point { x: 0.0, y: dir }),
                                 modifiers: Modifiers::none(),
                                 touch_phase: TouchPhase::Moved,
+                                source: ScrollSource::Pointer,
                             }),
                             cx,
                         );

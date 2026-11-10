@@ -36,7 +36,7 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 /// A key as a person presses it, through the window's own dispatch: the bindings of the library first, then the listeners.
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| {
-        window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);
+        window.dispatch_keystroke(crate::testkit::keys::parse(keys).expect("a keystroke"), cx);
     })
     .expect("the window is open");
     drawn(cx, handle);

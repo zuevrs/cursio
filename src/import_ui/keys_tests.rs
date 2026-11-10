@@ -12,7 +12,7 @@ use std::path::PathBuf;
 /// One press of `keys` as a person's is dispatched, and whether the keyboard is then inside the place that `held` holds Tab in.
 fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str, held: &FocusHandle) -> bool {
     cx.update_window(handle, |_, window, cx| {
-        window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);
+        window.dispatch_keystroke(crate::testkit::keys::parse(keys).expect("a keystroke"), cx);
         window.render_frame(cx);
         window.render_frame(cx);
         gpui_kit::base::active_focus_trap(window, cx).as_ref() == Some(held)

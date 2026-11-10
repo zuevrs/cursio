@@ -56,11 +56,12 @@ pub(super) fn frame(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
 fn wheel(cx: &mut TestAppContext, handle: AnyWindowHandle, boxes: &Boxes, by: f32) {
     let list = boxes["chat-transcript"];
     cx.update_window(handle, |_, window, cx| {
-        let event = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        let event = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
             position: gpui_kit::point(px(list.0 + 8.0), px(list.1 + 40.0)),
             delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(by))),
             modifiers: gpui_kit::Modifiers::none(),
             touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
         });
         window.dispatch_event(event, cx);
     })

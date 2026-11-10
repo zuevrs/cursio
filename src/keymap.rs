@@ -42,7 +42,7 @@ pub(crate) mod win_layout_fixtures_tests;
 mod win_layout_tests;
 #[cfg(test)]
 mod hints_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod table_tests;
 #[cfg(test)]
 mod edit_tests;

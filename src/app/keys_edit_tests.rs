@@ -12,7 +12,7 @@ use crate::keymap::table::row_of;
 use gpui_kit::{Keystroke, TestAppContext};
 
 fn press(text: &str) -> Keystroke {
-    Keystroke::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))
+    crate::testkit::keys::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))
 }
 
 fn given(rows: &[(&str, &[&str])]) -> KeysConfig {

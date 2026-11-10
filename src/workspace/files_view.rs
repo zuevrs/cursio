@@ -658,7 +658,7 @@ impl Workspace {
                     .text_color(theme.text_faint)
                     .child(gpui_kit::StyledText::new(SharedString::from(folders.to_string())).with_highlights(in_folders)),
             )
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match files_list::Click::of(event.modifiers()) {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match files_list::Click::of(event.modifiers(), cx) {
                 files_list::Click::Pick => this.file_chosen(&clicked, cx),
                 files_list::Click::Range => this.file_ranged(&clicked, cx),
                 files_list::Click::Read => {

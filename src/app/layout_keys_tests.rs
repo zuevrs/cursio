@@ -80,7 +80,7 @@ pub(super) fn commands(cx: &mut TestAppContext, library: usize) -> Vec<(Chord, B
             .filter(|binding| !binding.action().as_any().is::<gpui_kit::NoAction>() && !binding.action().as_any().is::<gpui_kit::Unbind>())
             .filter_map(|binding| {
                 let [stroke] = binding.keystrokes() else { return None };
-                let chord = Chord::parse(&stroke.inner().unparse())?;
+                let chord = Chord::parse(&stroke.inner().unparse(crate::testkit::keys::MAC))?;
                 Some((chord, binding.action().boxed_clone(), binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default()))
             })
             .collect()
@@ -91,7 +91,7 @@ pub(super) fn commands(cx: &mut TestAppContext, library: usize) -> Vec<(Chord, B
 pub(super) fn some_press_runs(cx: &mut TestAppContext, layout: &Layout, chord: &Chord, action: &dyn Action, context: &str) -> bool {
     // A key with a name (an arrow, Tab, Return, F10) is the same key on every layout, and arrives as it is.
     if !chord.is_char_key() {
-        let press = Keystroke::parse(&chord.unparse()).expect("a chord that GPUI reads");
+        let press = crate::testkit::keys::parse(&chord.unparse()).expect("a chord that GPUI reads");
         return runs(cx, &press, context).is_some_and(|found| found.partial_eq(action));
     }
     let mut tries = vec![chord.mods];
@@ -316,9 +316,9 @@ fn real_window_hears(cx: &mut TestAppContext, who: &str, presses: [(&str, &str);
             other => panic!("{other} is not a modifier"),
         });
         let arrived = keystroke_of(&layout, at, mods);
-        cx.simulate_keystrokes(handle, &arrived.unparse());
+        cx.simulate_keystrokes(handle, &arrived.unparse(crate::testkit::keys::MAC));
         let mut now = told.borrow_mut();
-        heard.push(now.pop().unwrap_or_else(|| format!("nothing for {}", arrived.unparse())));
+        heard.push(now.pop().unwrap_or_else(|| format!("nothing for {}", arrived.unparse(crate::testkit::keys::MAC))));
         now.clear();
     }
     heard

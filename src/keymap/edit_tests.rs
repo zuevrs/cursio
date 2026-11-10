@@ -20,7 +20,7 @@ fn words(list: &[Token]) -> Vec<String> {
 }
 
 fn press(text: &str) -> Keystroke {
-    Keystroke::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))
+    crate::testkit::keys::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))
 }
 
 fn alone(key: &str) -> Keystroke {
