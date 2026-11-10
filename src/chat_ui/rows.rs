@@ -1741,10 +1741,19 @@ pub(super) fn details_most(lines: &[Detail], most: usize, theme: Theme, mono: &S
 
 /// `details_most`, where what a tool printed is the text of a file of a known language: its lines are in the colours of that language.
 pub(super) fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString, lang: Option<highlight::Lang>) -> Div {
+    details_ink(lines, most, theme, mono, lang, None)
+}
+
+/// `details_lit`, where the lines that a command said in colour are drawn in it: `ink` is the row of the card and the table of lines (`ChatLog::inks`). A line of what it printed that
+/// says the same words as a line of the table is drawn with the runs of that line, in the colours of `ink::highlights`; the others are as they were. Each such line is named
+/// `chat-ink-ROW-N` (N counts the lines that are shown), which is how a test or a script knows that the colours are drawn.
+pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString, lang: Option<highlight::Lang>, ink: Option<(usize, &[Inked])>) -> Div {
     let dim = dim(theme);
     let well = well_ground(theme);
     let shown = lines.iter().take(most);
     let mut reading = lang.map(|lang| Reading::new(lang, theme));
+    let (row, coloured): (usize, HashMap<&str, &Inked>) = ink.map_or_else(|| (0, HashMap::new()), |(row, table)| (row, table.iter().map(|line| (line.text.as_str(), line)).collect()));
+    let mut at = 0usize;
     // A well: the sunken tone, no frame. The lines that were added and taken away are the well with a little of green and of red in
     // it (solid, not a tint laid over it).
     div()
@@ -1759,6 +1768,8 @@ pub(super) fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
         .text_size(px(CODE))
         .line_height(relative(1.45))
         .children(shown.map(|line| {
+            let place = at;
+            at += 1;
             if let Detail::File(path) = line {
                 // The head of a change: which file it is of, the room of a line under it and no rule.
                 return div()
@@ -1787,6 +1798,10 @@ pub(super) fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 (Detail::Output(_), Some(reading)) => {
                     color = reading.palette.text;
                     reading.line(&text)
+                }
+                (Detail::Output(words), None) if coloured.contains_key(words.as_str()) => {
+                    let runs = super::ink::highlights(coloured[words.as_str()], &theme, well);
+                    named(div().child(StyledText::new(SharedString::from(text)).with_highlights(runs)), move || format!("chat-ink-{row}-{place}")).into_any_element()
                 }
                 _ => SharedString::from(text).into_any_element(),
             };

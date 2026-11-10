@@ -562,13 +562,24 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
 /// The lines of a card, as the code view sets them, bounded. A line that is a picture the tool sent (`pictures::picture_line`) is not
 /// a line of text: the picture is drawn under the others, in the same well, and the address is not read out.
 fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>) -> AnyElement {
+    lit_ink(lines, most, look, lang, &[])
+}
+
+/// `lit`, where the lines that the call printed in colour (`ink`: `ChatLog::inks` for the call) are drawn in them.
+fn lit_ink(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>, ink: &[Inked]) -> AnyElement {
+    let ink = (!ink.is_empty()).then_some((look.ix, ink));
     if !pictures::carries(lines) {
-        return details_lit(lines, most.min(MOST_CARD), look.theme, look.mono, lang).into_any_element();
+        return details_ink(lines, most.min(MOST_CARD), look.theme, look.mono, lang, ink).into_any_element();
     }
     let (addresses, words) = pictures::split_pictures(lines);
-    details_lit(&words, most.min(MOST_CARD), look.theme, look.mono, lang)
+    details_ink(&words, most.min(MOST_CARD), look.theme, look.mono, lang, ink)
         .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty(), look.view))
         .into_any_element()
+}
+
+/// The lines that the call printed in colour, as the log of the window was told them (`Event::Ink`): none for a call that printed none.
+fn inks_of(look: &Look, cx: &App) -> Vec<Inked> {
+    look.view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| log.inks.get(&look.tool.id).cloned())).ok().flatten().unwrap_or_default()
 }
 
 /// What a tool printed without the escapes of the terminal.
@@ -607,7 +618,9 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         parts,
         |all_open| {
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
-            Some(scrolled(lit(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None), ix, all_open, look.view, cx))
+            // What the command printed in colour, read only for a card that is open.
+            let ink = inks_of(look, cx);
+            Some(scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink), ix, all_open, look.view, cx))
         },
         all,
         cx,

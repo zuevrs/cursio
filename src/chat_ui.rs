@@ -24,6 +24,7 @@ use crate::chat_offer::{self, Kind as OfferKind, Offer};
 use crate::chat_options;
 use crate::chat_states::{self, States, Way};
 use crate::chat_tools;
+use crate::escapes::Inked;
 use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::highlight;
@@ -238,6 +239,8 @@ mod folds;
 mod math;
 // A line of code that goes on past the edge of its block, and the soft edge that says so.
 mod code_fade;
+// A command's output in the colours that it printed.
+mod ink;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a

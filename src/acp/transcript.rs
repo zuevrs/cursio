@@ -1,4 +1,5 @@
 use super::*;
+use crate::escapes::Inked;
 
 mod change_cut;
 mod plan_document;
@@ -33,6 +34,9 @@ pub enum Draw {
     /// What a call that starts a child agent was sent to do, whole (`child::assignment_of`), for the card that rests on its row: told after the
     /// call that began the child, once the agent has said the input, and again only when the words change.
     Assigned { id: String, text: String },
+    /// The lines that a call printed in colour, told after the lines of its `Ended` (and of its `Output`) that they are lines of: the words of each and where its colours stand
+    /// in them (`escapes::Inked`). The words of the call are plain, as they were; a window draws the colours over the words that say the same.
+    Ink { id: String, lines: Vec<Inked> },
 }
 
 /// A line of what a tool did.
@@ -89,6 +93,8 @@ pub struct Tool {
     told: Option<Facts>,
     /// What a window was last told of what the call was sent to do (`Draw::Assigned`), so that it is told again only when the words change.
     assigned: Option<String>,
+    /// The lines that the agent said in colour so far, as `wire::parse` found them in its words (`wire::INK`): what the card of the call is drawn in when it ends.
+    inks: Vec<Inked>,
     pub(super) content: Vec<Value>,
     pub(super) input: Option<Value>,
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
@@ -114,6 +120,41 @@ pub struct Tool {
 type Facts = (String, String, Option<String>, Option<String>, Option<String>);
 
 impl Tool {
+    /// Takes in the table of colours that an update came with (`wire::INK`): each line of it that the call has not got yet, up to `MOST_INKS` lines for the call.
+    fn take_inks(&mut self, table: &Value) {
+        if self.inks.len() >= MOST_INKS {
+            return;
+        }
+        let Ok(lines) = serde_json::from_value::<Vec<Inked>>(table.clone()) else {
+            return;
+        };
+        for line in lines {
+            if self.inks.len() >= MOST_INKS {
+                break;
+            }
+            if !self.inks.iter().any(|kept| kept.text == line.text && kept.runs == line.runs) {
+                self.inks.push(line);
+            }
+        }
+    }
+
+    /// The lines in colour that are lines of what the call is shown with: its details, and the whole of what it printed where that is told. A line that is said in colour and is
+    /// not among them (a line of the command, a title) is not told.
+    fn inked_in(&self, details: &[Detail], whole: Option<&[Detail]>) -> Vec<Inked> {
+        if self.inks.is_empty() {
+            return Vec::new();
+        }
+        let shown: std::collections::HashSet<&str> = details
+            .iter()
+            .chain(whole.into_iter().flatten())
+            .filter_map(|detail| match detail {
+                Detail::Output(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        self.inks.iter().filter(|line| shown.contains(line.text.as_str())).cloned().collect()
+    }
+
     /// The file that the call is on, in the places that its title is read from (its input, its output, its `locations`): none for a call that
     /// names no file or one that is not a path (an address, omp's own).
     pub(super) fn named_file(&self) -> Option<String> {
@@ -213,6 +254,8 @@ pub(super) const MOST_STEPS: usize = 1000;
 pub(super) const MOST_STEP: usize = 2000;
 /// How many tool calls one turn may hold in memory; a runaway agent that starts more is noted once and the rest are left out.
 pub(super) const MOST_TOOLS: usize = 2000;
+/// How many lines in colour a call keeps: the most that an update tells (`escapes::MOST_INKED`).
+const MOST_INKS: usize = crate::escapes::MOST_INKED;
 /// How many notes of the agent's own making (its notices, its compactions, the links it opens) one turn tells as rows, of each of the two kinds, the
 /// quiet and the red. A runaway agent that writes a notice for each of a million rounds of a loop would give the Thread a row for each, and the
 /// window a list to draw and a server a history to keep; a real turn has a handful. The red ones are counted apart, so that a flood of quiet notes never
@@ -1348,6 +1391,10 @@ impl Transcript {
         }
         let kindless = self.kindless;
         let tool = self.tools.entry(id.to_string()).or_default();
+        // The lines that the agent said in colour, as `wire::parse` found them: what the card of the call is drawn in when it ends.
+        if let Some(table) = update.get(super::wire::INK) {
+            tool.take_inks(table);
+        }
         if let Some(title) = text(update, "title").or_else(|| text(update, "name"))
             && !tool.retitled
             && (new
@@ -1523,9 +1570,14 @@ impl Transcript {
                 lines.extend(exit);
                 lines
             });
+            // What it printed in colour, for the lines that the card shows or opens to (`Draw::Ink`): told after them.
+            let inked = tool.inked_in(&details, whole.as_deref());
             draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: parent_ok, details, printed });
             if let Some(lines) = whole {
                 draws.push(Draw::Output { id: id.to_string(), lines });
+            }
+            if !inked.is_empty() {
+                draws.push(Draw::Ink { id: id.to_string(), lines: inked });
             }
         }
         if is_root_subagent {
