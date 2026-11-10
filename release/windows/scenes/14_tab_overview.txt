@@ -1,0 +1,53 @@
+# Scene 14: the tab overview (Show All Tabs, which opens the Board) with five tabs: four of them run a stand-in agent (two at work, one at a question, one done) and one is a plain shell; the overview, a card under the pointer, the cursor moved by the arrows and a card picked by Enter. The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+#@ size 1180 760
+#@ config theme = "dark"
+#@ fixture agents
+wait 1500
+wait_for dump 20000 project>
+type working\n
+wait_for describe 10000 pane 1: claude [seen: working]
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+type asking\n
+wait_for describe 10000 pane 2: claude [seen: asking]
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+type quiet\n
+wait_for describe 10000 pane 3: claude
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+type working\n
+wait_for describe 10000 pane 4: claude [seen: working]
+key ctrl-shift-t
+wait 1500
+wait_for dump 20000 project>
+wait 800
+dump {{OUT}}\dump.txt
+describe {{OUT}}\describe_tabs.txt
+tabnames {{OUT}}\tabnames.txt
+render {{OUT}}\tabs_before.png 202020
+key ctrl-shift-\
+wait 1500
+frame
+frame
+describe {{OUT}}\describe_board.txt
+controls {{OUT}}\controls_board.txt
+render {{OUT}}\board.png 202020
+ctlhover overview-card-1
+wait 500
+render {{OUT}}\board_card_hover.png 202020
+key right
+wait 400
+render {{OUT}}\board_cursor_right.png 202020
+key down
+wait 400
+render {{OUT}}\board_cursor_down.png 202020
+key enter
+wait 1000
+describe {{OUT}}\describe_after.txt
+render {{OUT}}\tabs_after.png 202020
+scale {{OUT}}\scale.txt
+quit
