@@ -243,3 +243,7 @@ mod cost;
 /// What the bar over a Manager's field does with the ask of a helper that is a Thread (`b180`): its offers as buttons, the press the Board's own.
 #[path = "family_decide_tests.rs"]
 mod decide;
+
+/// `Close done` in the head of that bar (`build214`): the helpers that are done are closed as a person closes each.
+#[path = "family_close_done_tests.rs"]
+mod close_done;

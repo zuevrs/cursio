@@ -331,7 +331,14 @@ impl ChatView {
             (Some(_), true) => crate::probe::forget_exact("chat-family-stop-all"),
             (Some(_), false) => crate::probe::forget_exact("chat-family-stop-confirm"),
         }
-        let head = head_of(&bar, open, theme, &view, stop_all);
+        // `Close done` for two helpers that are done: drawn only where the head has room for its word, and its name goes where it is not drawn (a script's `ctl`
+        // clicks the middle of the last drawn box).
+        let done = bar.done_panes();
+        let close_done = (done.len() >= 2 && (wide == 0.0 || wide >= CLOSE_DONE_AT)).then(|| close_done_button(done, theme, &view));
+        if close_done.is_none() {
+            crate::probe::forget_exact("chat-family-close-done");
+        }
+        let head = head_of(&bar, open, theme, &view, stop_all.into_iter().chain(close_done).collect());
         // A card of the anatomy of the calm way: the corner of a card that stands alone, the ground of the field it stands over, and the 7 per
         // cent ring of that ground (`anatomy::frame` is of a tone of the ladder, and the field's ground is no rung of it). The head and the
         // list are of one tone and no line stands between them: the head's own room says where one ends.
@@ -354,7 +361,7 @@ impl ChatView {
 
 /// The head: a branch, how many panes the chat started and how they stand, and the chevron that opens or shuts the list. With no pane
 /// started and a start refused, it is the refusal.
-fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, stop_all: Option<AnyElement>) -> AnyElement {
+fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, buttons: Vec<AnyElement>) -> AnyElement {
     let toggle = view.clone();
     let dim = dim(theme);
     let refused_only = bar.kids.is_empty();
@@ -399,7 +406,7 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, sto
             || "chat-family-words".to_string(),
         ))
         .child(div().flex_1())
-        .children(stop_all)
+        .children(buttons)
         .children(bar.cost.words().filter(|_| !refused_only).map(|words| cost_chip(&bar.cost, words, dim, theme)))
         .when(!refused_only, |this| this.child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint)));
     named(head, || "chat-family-pill".to_string()).into_any_element()
@@ -408,6 +415,30 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, sto
 /// The list's width, in points, from which the head has room for `Stop all` beside the words that say how many panes were started and how they stand: in
 /// a narrower pane the head keeps its words, and each row has its own Stop.
 const STOP_ALL_AT: f32 = 300.0;
+
+/// The width of the list, in points, from which the head has room for `Close done` as well as its words (a button's word, and the head's words cut short for it): a
+/// narrower card has each row's own buttons, and the Board.
+const CLOSE_DONE_AT: f32 = 380.0;
+
+/// `Close done` in the head of the card, for two helpers or more that are done: one press closes all of them, by the door of each one's own close, and the Board
+/// keeps each with Bring back (so it asks nothing: what it does can be taken back). A quiet word of the head's ink, as `Stop all` is one of the colour of what it
+/// does; pointed at, it says how many and that they are kept. A press on it is not a press on the head, which would shut the list.
+fn close_done_button(done: Vec<u32>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let press = view.clone();
+    let tip = if done.len() == 1 { "Close 1 done. It stays on the Board, with Bring back.".to_string() } else { format!("Close {} done. They stay on the Board, with Bring back.", done.len()) };
+    let word = widgets::button("chat-family-close-done", "Close done", widgets::Kind::Quiet, theme)
+        .px(px(anatomy::GAP))
+        .text_size(px(anatomy::SUB))
+        .text_color(dim(theme))
+        .tab_stop(false)
+        .my(px(-(anatomy::ROW - anatomy::HEAD_LINE) / 2.0))
+        .tooltip(tip)
+        .on_click(move |_: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            press.update(cx, |_, cx| cx.emit(ChatEvent::FamilyCloseDone(done.clone()))).ok();
+        });
+    named(word, || "chat-family-close-done".to_string()).into_any_element()
+}
 
 /// `Stop all` in the head of the card, and `Confirm` in its place after the first press (Cursor's tray says it so): one word for all the panes that are live,
 /// in the colour of what it does. It is a word of a row's height, as every word of the card is, and the head is no taller for it: the room of the head over and

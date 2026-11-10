@@ -844,6 +844,9 @@ pub enum ChatEvent {
     /// (the Skills pill, this Thread's agent) and `Customize ...` in the head of the agent's sheet (no pill, that agent). The window opens it
     /// (`Shell::open_customize`).
     Customize(Option<crate::vendors::customize::Kind>, Option<crate::vendors::VendorId>),
+    /// `Close done` in the head of the roster (`family_bar`): the panes of it that were done when it was pressed, to be closed as a person closes each. The window
+    /// asks again which of them are done still, and says how many it closed (`Workspace::close_done_helpers`).
+    FamilyCloseDone(Vec<u32>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

@@ -140,6 +140,8 @@ impl Workspace {
                     this.reveal(*pane, window, cx);
                 }
                 ChatEvent::FamilyStop(pane) => this.interrupt_pane(*pane, cx),
+                // `Close done` in the head of the roster: the helpers that are done close as each would by hand.
+                ChatEvent::FamilyCloseDone(panes) => this.close_done_helpers(id, panes, window, cx),
                 ChatEvent::FamilyAnswer(pane, words) => this.reply_to(*pane, words, cx),
                 // An offer of that pane's ask, pressed: the Board's press, so that it is the same one wherever it is made.
                 ChatEvent::FamilyChoose(pane, press) => this.family_choose(*pane, press, window, cx),
