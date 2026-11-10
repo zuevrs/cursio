@@ -18,6 +18,7 @@ use std::sync::Mutex;
 pub(super) mod account_row;
 pub(super) mod card;
 pub(super) mod find;
+pub(super) mod health;
 pub(super) mod more;
 pub(super) mod profiles_card;
 pub(super) mod rows;
@@ -77,6 +78,12 @@ pub(super) struct CataloguePage {
     pub(in crate::settings_ui) find: find::Find,
     /// `Profiles`, the card of named ways to start an agent: the form of a new one.
     pub(in crate::settings_ui) profiles: profiles_card::Profiles,
+    /// What the look at the computer found of each agent (`agents_health::read_all`), by card: read out of the way of the window when the page is opened and
+    /// again when a step ends, and empty until the first look is back. The line under a row is judged from it (`health`).
+    health: HashMap<crate::vendors::VendorId, crate::agents_health::Found>,
+    _health: Option<Task<()>>,
+    /// The row whose six facts are shown: `Details` of its health line.
+    health_open: Option<String>,
 }
 
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
@@ -131,6 +138,9 @@ impl CataloguePage {
             accounts: account_row::Accounts::new(theme, window, cx),
             find: find::Find::new(theme, window, cx),
             profiles: profiles_card::Profiles::new(theme, window, cx),
+            health: HashMap::new(),
+            _health: None,
+            health_open: None,
         };
         page.refresh(config);
         page
@@ -180,8 +190,10 @@ impl SettingsView {
         self.catalogue.install = None;
         self.catalogue.copied = None;
         self.catalogue.shut_blocks();
+        self.catalogue.health_open = None;
         self.catalogue_ask_shell(cx);
         self.catalogue_ask_bad(cx);
+        self.catalogue_ask_health(cx);
         self.heard_ask(cx);
         let signing: Vec<String> = SIGNING.lock().map(|mut signing| std::mem::take(&mut *signing)).unwrap_or_default();
         for id in signing {
@@ -605,6 +617,28 @@ impl SettingsView {
         }));
     }
 
+    /// A test's page, told what the look at the computer found of these agents (by card).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn catalogue_told_health(&mut self, found: Vec<(crate::vendors::VendorId, crate::agents_health::Found)>) {
+        self.catalogue.health = found.into_iter().collect();
+    }
+
+    /// Asks the computer what it has of each agent, out of the way of the window: files and folders only, no agent is run and nothing asks the network
+    /// (`agents_health::read_all`). The newest versions are not read here: the page has them from the About page's record, which its head draws. A test starts
+    /// nothing: it tells the page what the look would have found (`catalogue_told_health`).
+    pub(super) fn catalogue_ask_health(&mut self, cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        self.catalogue._health = Some(cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { crate::agents_health::read_all(&crate::agents_health::Where::here(false)) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.catalogue.health = found.into_iter().collect();
+                cx.notify();
+            });
+        }));
+    }
+
     pub(super) fn catalogue_describe(&self, cx: &App) -> String {
         if self.page != Page::Agents {
             return String::new();
@@ -657,6 +691,7 @@ impl SettingsView {
             out.push_str(&format!("  catalogue open: {id}\n"));
         }
         out.push_str(&self.agents_stands());
+        out.push_str(&self.health_describe());
         out.push_str(&self.accounts_describe(cx));
         if page.sure.is_some() {
             out.push_str("  catalogue remove: waiting for the second press\n");

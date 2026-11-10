@@ -50,8 +50,6 @@ pub struct Where {
     pub vars: Option<Vec<String>>,
     /// What the last check of updates found of each agent that has a feed (empty where the check is off).
     pub looks: Vec<AgentLook>,
-    /// Whether this is a Windows computer.
-    pub windows: bool,
 }
 
 impl Where {
@@ -68,7 +66,6 @@ impl Where {
             home,
             vars: None,
             looks: if updates { kept_looks(&crate::update_check::Record::path()) } else { Vec::new() },
-            windows: cfg!(windows),
         }
     }
 
@@ -84,7 +81,6 @@ impl Where {
             npm_cache: Some(home.join(".npm")),
             vars: Some(Vec::new()),
             looks: Vec::new(),
-            windows: false,
         }
     }
 

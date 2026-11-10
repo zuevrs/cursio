@@ -279,6 +279,7 @@ impl SettingsView {
         // A version that the agent's card knows not to work: one dim line under the row, in the room that the name has, for the person to read and
         // act on (`known_bad`, A3). The headline says it too (`row_stand`: `Needs an update`), and the row's one button is the card's line to type.
         let bad = self.catalogue.bad.get(&id).copied();
+        let health = self.health_line(entry, state, self.row_head(entry, line, stand), cx);
         div()
             .flex_none()
             .flex()
@@ -293,6 +294,7 @@ impl SettingsView {
                     },
                 )))
             })
+            .when_some(health, |row, said| row.child(said))
             .when(open, |row| row.child(self.agent_panel(entry, state, line, window, cx)))
             .when(!open && self.catalogue.install.as_deref() == Some(id.as_str()), |row| {
                 row.child(div().pl(px(controls::MD + MARK + controls::MD)).pr(px(controls::MD)).pb(px(controls::MD)).child(self.catalogue_install_card(entry, cx)))
