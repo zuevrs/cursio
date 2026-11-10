@@ -63,6 +63,15 @@ fn what_the_row_says_is_in_sentence_case_with_the_names_that_keep_a_capital() {
     }
 }
 
+#[test]
+fn the_index_never_leaves_this_mac_on_a_mac_and_never_leaves_this_computer_on_windows_and_nothing_else_is_said_another_way() {
+    // (`build208_win_words_and_dead_rows`, w6)
+    assert_eq!(more::search_threads_about_as(false), more::SEARCH_THREADS_ABOUT, "a Mac says it as it was written");
+    let windows = more::search_threads_about_as(true);
+    assert!(windows.contains("never leaves this computer") && !windows.contains("Mac"), "{windows}");
+    assert_eq!(windows.replace("this computer", "this Mac"), more::SEARCH_THREADS_ABOUT);
+}
+
 #[gpui_kit::test]
 fn the_switch_is_on_until_the_file_says_zero_and_a_press_picks_the_other_end(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
