@@ -1,6 +1,14 @@
 //! The terminal of a program that has a screen of its own to run: keys as they
 //! are pressed, a line to edit, and a list to choose from. What `cursio acp`
 //! shows its conversation on; it knows nothing of what is said in it.
+//!
+//! On a Unix the terminal is a descriptor that is changed with `termios`. On Windows it is the console, changed with `SetConsoleMode` (`console`): its
+//! keys are asked for as VT input, so that what a program reads of them is the bytes that a Unix terminal sends and the one `Decoder` below reads both.
+
+#[cfg(any(windows, test))]
+mod console;
+#[cfg(windows)]
+pub use console::{Heard, Keys};
 
 #[cfg(unix)]
 use std::sync::OnceLock;
@@ -56,9 +64,12 @@ pub fn restore_now() {
     }
 }
 
-/// Nothing on a Windows console is changed yet (`Raw::on` never says yes there), so there is nothing to put back.
+/// Puts the console back as it was when its keys were made raw last, if they were: what a program that was run at the console may have changed is undone
+/// (a sign-in that was run there), and the keys are made raw again by `Raw::on`.
 #[cfg(windows)]
-pub fn restore_now() {}
+pub fn restore_now() {
+    console::restore_now();
+}
 
 /// The terminal's keys, raw: no echo, no line at a time, and Control-C is a
 /// key like another. Put back as it was when this goes.
@@ -68,10 +79,11 @@ pub struct Raw {
     saved: libc::termios,
 }
 
-/// The mode of a Windows console is set with `SetConsoleMode` (M4); until then there is no `Raw` to hold, and `Raw::on` never makes one.
+/// The console's keys, raw as on a Unix terminal: no echo, no line at a time, Control-C a key like another, and VT input, so that a key that has a VT form
+/// is read as its letters. The screen is asked to take escapes. Put back as it was when this goes.
 #[cfg(windows)]
 pub struct Raw {
-    _not_there_yet: (),
+    saved: console::Saved,
 }
 
 #[cfg(unix)]
@@ -118,10 +130,16 @@ impl Drop for Raw {
 
 #[cfg(windows)]
 impl Raw {
-    /// `None`, which is what the call says for a descriptor that is not a terminal: a Windows console is not made raw until M4.
+    /// `None` when the descriptor is not a console (a pipe, a file), or the console would not change.
     pub fn on(fd: i32) -> Option<Raw> {
-        let _ = fd;
-        None
+        console::make_raw(fd).map(|saved| Raw { saved })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Raw {
+    fn drop(&mut self) {
+        console::put_back(&self.saved);
     }
 }
 
@@ -147,19 +165,16 @@ pub fn is_tty(fd: i32) -> bool {
     unsafe { libc::isatty(fd) != 0 }
 }
 
-/// The width of a Windows console is asked of `GetConsoleScreenBufferInfo` (M4); until then it is the 80 that the call gives where it cannot tell.
+/// How wide the console is, in columns: its window (`GetConsoleScreenBufferInfo`), and the 80 that a Unix gives where it cannot tell.
 #[cfg(windows)]
 pub fn columns(fd: i32) -> usize {
-    let _ = fd;
-    80
+    console::columns(fd)
 }
 
-/// Whether a descriptor is a Windows console is asked of `GetConsoleMode` (M4); until then it is not told of one, which is what the call says
-/// of a descriptor that is not a terminal.
+/// Whether a descriptor is a Windows console, which `GetConsoleMode` says: it fails for a pipe, a file and nothing.
 #[cfg(windows)]
 pub fn is_tty(fd: i32) -> bool {
-    let _ = fd;
-    false
+    console::is_console(fd)
 }
 
 /// Asks the terminal to say where text was pasted from where it was typed.
@@ -248,7 +263,6 @@ impl Decoder {
     }
 
     /// Nothing more came, so a lone Escape was the Escape key.
-    #[cfg(any(not(windows), test))]
     pub fn quiet(&mut self) -> Vec<Key> {
         if self.pending == b"\x1b" {
             self.pending.clear();
@@ -263,7 +277,6 @@ impl Decoder {
     }
 
     /// Whether a key is half there.
-    #[cfg(any(not(windows), test))]
     pub fn waiting(&self) -> bool {
         !self.pending.is_empty() && self.paste.is_none()
     }
@@ -1185,16 +1198,21 @@ mod tests {
     }
 }
 
-/// Only a Windows build runs this; it compiles away on the other systems.
+/// Only a Windows build runs this; it compiles away on the other systems. What the console does when it is made raw, and when keys are read from it, is tried
+/// in a pseudo-console of its own (`os_conpty::console_keys_tests`): this test does not change the console of the person who runs the tests.
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
+    use std::io::IsTerminal as _;
 
     #[test]
-    fn a_console_is_no_terminal_for_this_program_until_the_port_reads_it() {
-        assert!(Raw::on(0).is_none());
-        assert!(!is_tty(0) && !is_tty(1));
-        assert_eq!(columns(1), 80);
-        restore_now();
+    fn a_descriptor_is_a_console_when_the_standard_library_says_it_is_a_terminal_and_one_that_is_not_there_is_none() {
+        assert_eq!(is_tty(0), std::io::stdin().is_terminal());
+        assert_eq!(is_tty(1), std::io::stdout().is_terminal());
+        assert_eq!(is_tty(2), std::io::stderr().is_terminal());
+        assert!(!is_tty(3) && !is_tty(-1), "only the three standard descriptors have a console");
+        assert!(Raw::on(3).is_none());
+        assert!(columns(1) >= 1);
+        assert_eq!(columns(3), 80, "the width of what is not a console is the 80 that a Unix says where it cannot tell");
     }
 }

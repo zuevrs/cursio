@@ -29,6 +29,11 @@
 //! for about a second and holds no other: the window's side only hands bytes to the queue of that thread, a new size and the end of a pane do not wait
 //! for it, and the end of the pane lets it go. A Ctrl-C written behind a paste that nobody read is read after it, and ends the program.
 //!
+//! What the console does not keep is an operating system command: the keys it reads are letters it knows, and a command is thrown away whole. A Thread is
+//! answered by the window with such a command (`ESC ] 7701 ; json BEL`), so on Windows the server writes it as a key for each letter in the win32 input mode, which the
+//! console keeps (`frames`; `console_keys_tests` writes frames to a program that reads keys and compares what it read). What goes the other way, the frames that a
+//! Thread says on its screen (`ESC ] 7700 ; ...`), come out of the console whole (`passthrough_tests`).
+//!
 //! A console that is resized (`ResizePseudoConsole`, which `pty::set_size` calls) paints its screen again from the first row, every row cleared to its end:
 //! the rows it had, and empty ones below if it is taller, for it keeps no history. A grid that showed the last lines of its history in the new rows would have
 //! them painted over, so a grid is resized by `os_pty::resize_grid`, which leaves the lines that scrolled off where they are. The console takes its size when it
@@ -59,6 +64,8 @@ use std::time::{Duration, Instant};
 mod win;
 #[cfg(windows)]
 pub use win::{probe, probe_job, spawn, Process, WinPtyHandle};
+#[cfg(any(windows, test))]
+pub(crate) mod frames;
 
 #[cfg(test)]
 mod tests;
@@ -72,6 +79,8 @@ mod passthrough_tests;
 mod title_tests;
 #[cfg(all(test, windows))]
 mod keys_tests;
+#[cfg(all(test, windows))]
+mod console_keys_tests;
 #[cfg(all(test, windows))]
 mod procinfo_tests;
 #[cfg(all(test, windows))]
