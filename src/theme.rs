@@ -19,6 +19,9 @@ mod extended_palette_tests;
 mod glass_surfaces_tests;
 #[cfg(test)]
 mod glass_contrast_tests;
+// The one ground of the window, in Classic and in the Glass (`fix314`).
+#[cfg(test)]
+mod window_ground_tests;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -629,6 +632,14 @@ impl Theme {
         theme.glass_fills.rim = firm(text, &surfaces, if dark { 0.30 } else { 0.40 }, RIM_LEAST);
         theme.glass_fills.top = if dark { Hsla { a: crate::glass_style::TOP_DARK, ..text } } else { Hsla { a: crate::glass_style::TOP_LIGHT, ..white() } };
         theme
+    }
+
+    /// What the window is laid on, under everything it draws: the sidebar's own tone. The list, the bar and the gaps between the cards paint nothing of their own, so this IS
+    /// the one ground the cards lie on, and the rim round a card is the colour of the list, not what the system's glass would show there. On the Glass it is the sidebar's fill, at
+    /// the alpha of the glass (the desktop shows through it); in Classic it is the same tone, solid, because Classic is solid: the system puts a tinted glass behind the window
+    /// in both looks, and what nothing covered showed it, a grey as light as the desktop round a card that is darker.
+    pub fn window_ground(&self) -> Hsla {
+        if self.glass { self.glass_fills.side } else { Hsla { a: 1.0, ..self.sidebar } }
     }
 
     /// Every surface that words, marks and lines are drawn on in the Glass, each as the solid colour it comes to over `desktop`: the pane, the

@@ -1,7 +1,11 @@
 //! The sidebar of the Glass is the window's ground (`fix308`; his words of 2026-11-09 about its border: it is not as in Rex, where the list is the window's own background and a
 //! card is one hairline on it). The Glass used to paint the list as a panel of its own, with a hairline of its own, while nothing painted the rim round the cards or the gaps
 //! between them: the system's raw glass showed there, lighter than every panel laid over it, so what stood between the list and the first card was three lines (the list's
-//! hairline, a band of the raw glass, the card's hairline). Now the sidebar's fill is laid once under the whole window and the list paints nothing, as in Classic.
+//! hairline, a band of the raw glass, the card's hairline). Now the sidebar's fill is laid once under the whole window and the list paints nothing.
+//!
+//! Classic had the same fault in another dress (`fix314`; his words of 2026-11-09 22:42: on Glass it looks right, on Classic what he had marked is ugly): the list painted
+//! nothing and neither did the rim, so the system's raw glass showed in both, a grey as light as the desktop behind it, round a card that is a good deal darker. Classic is solid
+//! (the card of the settings says so, and the Reduce transparency fallback goes to it), so its window is now laid on the sidebar's tone, solid, and the glass is not seen in it.
 //!
 //! The test platform draws no picture, so a point of the picture is read from what the window painted (`Window::painted_quads`), laid one over another the way the screen
 //! does it, over nothing: a point that nothing was painted on is clear, and that is where the system's glass shows through.
@@ -119,7 +123,7 @@ fn picture(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) -> Pictur
 }
 
 #[gpui_kit::test]
-fn the_rim_round_the_cards_of_a_window_in_glass_is_the_colour_of_the_list_and_in_classic_it_is_clear(cx: &mut TestAppContext) {
+fn the_rim_round_the_cards_of_a_window_is_the_colour_of_the_list_in_glass_and_in_classic(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx);
     let width = 1440.0;
     // Glass: the rim between the list and the first card (the middle of the 12 points that the panes keep beside the list), the rim under the card and the one at the
@@ -142,12 +146,22 @@ fn the_rim_round_the_cards_of_a_window_in_glass_is_the_colour_of_the_list_and_in
         let rim = seen.colour_at(x, y);
         assert!(within_a_level(rim, inside), "Glass: the rim {what} ({x:.0}, {y:.0}) is {rim:?} and the list is {inside:?}: the raw glass shows between them");
     }
-    // Classic: the list is the window's ground and so is the rim, and both are where the system's glass shows through. Nothing moved.
+    // Classic: the list is the window's ground and so is the rim, and both are the sidebar's tone, solid (`fix314`): they were where the system's glass shows through, a
+    // grey as light as the desktop, round a card that is darker. The same three places of the rim as in Glass, and the same one colour in them and in the list.
     wear(cx, handle, &workspace, InterfaceStyle::Classic);
     size_to(cx, handle, width);
-    assert!(!cx.update(|cx| workspace.read(cx).theme).glass, "the window is in Classic");
+    let theme = cx.update(|cx| workspace.read(cx).theme);
+    assert!(!theme.glass, "the window is in Classic");
+    let ground = colour(gpui_kit::Hsla { a: 1.0, ..theme.sidebar });
     let seen = picture(cx, handle);
-    for (what, x, y) in [("inside the list", 100.0, middle), ("between the list and the first card", list_right + INSET / 2.0, middle)] {
-        assert_eq!(seen.colour_at(x, y), [0.0; 4], "Classic: {what} ({x:.0}, {y:.0}) is clear");
+    let inside = seen.colour_at(100.0, middle);
+    assert!(within_a_level(inside, ground), "Classic: inside the list is the sidebar's own tone {ground:?}, solid, and it is {inside:?}: the glass shows there");
+    for (what, x, y) in [
+        ("between the list and the first card", list_right + INSET / 2.0, middle),
+        ("under the card", list_right + 200.0, HEIGHT - INSET / 2.0),
+        ("at the window's right edge", width - INSET / 2.0, middle),
+    ] {
+        let rim = seen.colour_at(x, y);
+        assert!(within_a_level(rim, inside), "Classic: the rim {what} ({x:.0}, {y:.0}) is {rim:?} and the list is {inside:?}: a second band shows between them");
     }
 }
