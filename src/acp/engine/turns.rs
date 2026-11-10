@@ -444,8 +444,9 @@ impl Engine {
             return;
         }
         let Phase::Turn(_) = self.phase else {
-            // No turn to stop: what the Thread says is at work may be the goal of the agent, which a Stop pauses (`goal.rs`).
-            if drop_waiting && self.phase == Phase::Idle {
+            // No turn to stop: what the Thread says is at work may be a compaction that the agent does by itself, which a Stop asks it to give up
+            // (`compaction.rs`), or the goal of the agent, which a Stop pauses (`goal.rs`).
+            if drop_waiting && self.phase == Phase::Idle && !self.stop_compaction(out) {
                 self.stop_goal(out);
             }
             return;

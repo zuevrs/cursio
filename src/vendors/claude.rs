@@ -610,6 +610,14 @@ impl VendorAcpQuirks for ClaudeQuirks {
     fn wants_plan_document(&self) -> bool {
         true
     }
+
+    /// The adapter (0.101.0, its PR #1522) sends `/compact` of an idle session itself, through the same path as a prompt of ours (`idle-compaction.js`: it
+    /// calls its own `prompt`), so the compaction is a turn of its own that `session/cancel` interrupts, and a client that says `session.compaction` is told
+    /// its beginning and its end (`context-compaction.js`: `compaction_update`, `in_progress` and then `completed`, `failed` or `cancelled`). The Thread shows
+    /// it as work from the first to the last of those and its Stop gives it up.
+    fn idle_compaction_is_work(&self) -> bool {
+        true
+    }
 }
 
 impl VendorHooks for ClaudeHooks {
