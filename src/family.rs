@@ -409,7 +409,31 @@ impl Bar {
     pub fn asking(&self) -> usize {
         self.kids.iter().filter(|kin| kin.look == Look::Waiting).count()
     }
+
+    /// The pane that asked last, of those that ask in words the person can read: the one that has stood as asking for the least time (`Kin::held`), and of
+    /// two that are alike, or that are not told how long, the one later in the roster. A pane that asks and has no words for it is not here: there is
+    /// nothing to say of it but that it needs the person, which the counts say.
+    pub fn newest_question(&self) -> Option<&Kin> {
+        let words = |kin: &&Kin| kin.look == Look::Waiting && kin.said.as_deref().is_some_and(|said| !said.trim().is_empty());
+        self.kids.iter().filter(words).enumerate().min_by_key(|(at, kin)| (kin.held.unwrap_or(u64::MAX), std::cmp::Reverse(*at))).map(|(_, kin)| kin)
+    }
+
+    /// The head of the roster while the list under it is shut: where a pane asks, who asks and what (`3 agents started · reviewer asks: Run the tests?`, and
+    /// `(+1)` for each other that asks), so that a person reads it without opening the list; as `head` says it where none does. The question is its first line,
+    /// cut at `QUESTION_CUT` letters (a cut never goes inside a cluster of letters).
+    pub fn folded_head(&self) -> String {
+        let Some(kin) = self.newest_question() else { return self.head() };
+        let said = kin.said.as_deref().unwrap_or_default().lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+        let question = if said.chars().count() > QUESTION_CUT { format!("{}\u{2026}", crate::graphemes::head(said, QUESTION_CUT - 1).trim_end()) } else { said.to_string() };
+        let others = self.asking() - 1;
+        let more = if others > 0 { format!(" (+{others})") } else { String::new() };
+        format!("{} \u{b7} {} asks: {question}{more}", chat_words(self.kids.len()), kin.name)
+    }
 }
+
+/// How many letters of a question the folded head says before it cuts it with an ellipsis: the head is one line of a card of 300 points and more, and
+/// what is cut here the layout would cut anyway, but a wide pane would otherwise read a paragraph in a line made for a count.
+pub const QUESTION_CUT: usize = 64;
 
 /// What the window gives a chat, so that the chat can ask at each drawing who it started: the chat knows no panes.
 pub type Source = std::rc::Rc<dyn Fn(&gpui_kit::App) -> Bar>;
@@ -648,6 +672,8 @@ mod cost_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod how_tests;
+#[cfg(test)]
+mod question_tests;
 
 #[cfg(test)]
 mod tests {

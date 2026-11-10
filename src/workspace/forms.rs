@@ -45,11 +45,14 @@ impl Workspace {
             let computers = workspace.clone();
             // Whether this pane has a zoom to offer: the card of a Thread that has no room says `Zoom pane` only then (`chat_ui::give_up`).
             let zoom = workspace.clone();
+            // Whether a pane is in the window still: the name of the lead over a prompt that it sent opens the pane only while it is.
+            let panes = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     family.upgrade().map(|workspace| workspace.read(cx).chat_family(id, cx)).unwrap_or_default()
                 }));
+                chat.set_pane_source(std::rc::Rc::new(move |cx: &gpui_kit::App, pane: u32| panes.upgrade().is_some_and(|workspace| workspace.read(cx).pane_can_be_shown(pane))));
                 chat.set_feed_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     feed.upgrade().map(|workspace| workspace.read(cx).manager_feed(id, cx)).unwrap_or_default()
                 }));

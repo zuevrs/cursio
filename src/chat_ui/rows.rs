@@ -217,6 +217,7 @@ pub(super) fn signature(item: &Item) -> u64 {
         Item::Note { text, bad } => (7u8, text, bad).hash(&mut hasher),
         Item::Checkpoint { turn, files, .. } => (8u8, turn, files).hash(&mut hasher),
         Item::Undone { turn, again, words, around, .. } => (9u8, turn, again, words, around.is_some()).hash(&mut hasher),
+        Item::Report { pane, name, state, said } => (10u8, pane, name, *state as u8, said).hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -423,33 +424,57 @@ pub(super) fn head_row(ix: usize, who: &str, theme: Theme) -> AnyElement {
 /// name, made as the head of an agent's turn is, so that the Thread of a helper says whose prompt it is reading and a person's own message has none. The
 /// sender is named as its pane is (`lead`), or `pane 2` where the pane has no name; the head says no more than the mark does (it does not say that the sender
 /// is a Manager, which the mark does not say). It stands at the right, over the card, as the card itself does. A script knows it as `chat-sender-4-lead`.
-pub(super) fn sender_head(ix: usize, sender: &crate::control::Sender<'_>, theme: Theme) -> AnyElement {
+/// While the sender's pane is still in the window the head is a button that opens it (`Open lead`, `ChatEvent::FamilyOpen`, the door that every other name
+/// of a helper or a lead is); a pane that is gone leaves the words alone, as a head has always been.
+pub(super) fn sender_head(ix: usize, sender: &crate::control::Sender<'_>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let who = sender.name.map_or_else(|| format!("pane {}", sender.pane), str::to_string);
     let known = crate::probe::slug(&who, || "agent".to_string());
-    head_of(&who, theme, true, move || format!("chat-sender-{ix}-{known}"))
+    let probe = format!("chat-sender-{ix}-{known}");
+    let pane = sender.pane;
+    if !view.read_with(cx, |this, cx| this.pane_is_there(pane, cx)).unwrap_or(false) {
+        return named(head_div(&who, theme, true), move || probe).into_any_element();
+    }
+    let handle = view.read_with(cx, |this, cx| this.stop_handle(&probe, cx)).unwrap_or_else(|_| cx.focus_handle());
+    let asked = view.clone();
+    let button = head_div(&who, theme, true)
+        .id(("chat-sender", ix))
+        .cursor_pointer()
+        // The name keeps its quiet ink; what shows that it can be pressed is the line under it while the pointer is on the head.
+        .hover(|style| style.underline())
+        .tooltip(widgets::tip_of(format!("Open {who}"), None, theme))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            asked.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
+        });
+    let shown = probe.clone();
+    named(crate::controls::key_stop(button, &handle, probe, &theme), move || shown.clone()).into_any_element()
+}
+
+/// The face that a name has: the agent's own mark where the name says which agent it is, its initials where it does not.
+pub(super) fn face_of(who: &str) -> widgets::Face {
+    match crate::mark::auto_logo(who) {
+        Some(logo) => widgets::Face::Logo(logo),
+        None => widgets::Face::Initials(crate::rail::monogram(who)),
+    }
 }
 
 /// A face and a name on one line, the head of whoever speaks over the rows under it: at the left over an agent's turn, at the right (`right`) over the
 /// card of a prompt that another agent sent.
 fn head_of(who: &str, theme: Theme, right: bool, probe_name: impl FnOnce() -> String) -> AnyElement {
+    named(head_div(who, theme, right), probe_name).into_any_element()
+}
+
+/// The line of a head, before it is given a name for a script or a press: the face, and the name beside it.
+fn head_div(who: &str, theme: Theme, right: bool) -> Div {
     let name = if who.is_empty() { "Agent" } else { who };
-    let face = match crate::mark::auto_logo(who) {
-        Some(logo) => widgets::Face::Logo(logo),
-        None => widgets::Face::Initials(crate::rail::monogram(who)),
-    };
-    named(
-        div()
-            .w_full()
-            .h(px(20.0))
-            .flex()
-            .items_center()
-            .when(right, |this| this.justify_end())
-            .gap(px(S2))
-            .child(widgets::disc(16.0, crate::mark::auto_rgb(who), face, None, theme))
-            .child(div().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string()))),
-        probe_name,
-    )
-    .into_any_element()
+    div()
+        .w_full()
+        .h(px(20.0))
+        .flex()
+        .items_center()
+        .when(right, |this| this.justify_end())
+        .gap(px(S2))
+        .child(widgets::disc(16.0, crate::mark::auto_rgb(who), face_of(who), None, theme))
+        .child(div().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string())))
 }
 
 /// One thing of the conversation, as a row of the list: in the column, with the room above it that its place asks for and, where it
@@ -531,6 +556,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             Item::Ask(ask) => ask_dock::row(ask, ix, theme, view, cx),
             Item::Footer { how, words, secs } => footer_row(ix, *how, words, super::list_slots::footer_secs(*secs), slot.fold, theme, mono, view, cx),
             Item::Note { text, bad } => notes::row(ix, text, *bad, theme, view, window, cx),
+            Item::Report { pane, name, state, said } => notes::report_row(ix, *pane, name, *state, said, theme, view, window, cx),
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
                 // line with another one would say it twice, so this one has no height (the item is still there for the line to use).
@@ -1047,7 +1073,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .flex_col()
         .items_end()
         .gap(px(S2))
-        .children(sender.as_ref().map(|sender| sender_head(ix, sender, theme)))
+        .children(sender.as_ref().map(|sender| sender_head(ix, sender, theme, view, cx)))
         .when(!stand.cards.is_empty(), |this| this.child(div().w_full().pl(px(user_box::INSET)).flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
         .children(card)
         .children(alone)

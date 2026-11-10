@@ -126,6 +126,7 @@ fn tag(item: &Item) -> String {
         Item::Plan(_) => "Plan".to_string(),
         Item::Ask(_) => "Ask".to_string(),
         Item::Footer { .. } => "Footer".to_string(),
+        Item::Report { name, .. } => format!("Report({})", short(name)),
         Item::Checkpoint { .. } | Item::Undone { .. } => "Checkpoint".to_string(),
     }
 }

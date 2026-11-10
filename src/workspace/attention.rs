@@ -692,6 +692,12 @@ impl Workspace {
         }
     }
 
+    /// Whether `reveal` has a pane to bring in front: it is in a tab of this window (or in a float of it), or parked and dealt back by the asking. What a name
+    /// that opens a pane asks before it is a button (`ChatView::pane_is_there`).
+    pub(super) fn pane_can_be_shown(&self, id: PaneId) -> bool {
+        self.tabs.iter().any(|tab| self.float.holds(tab, id)) || self.is_parked(id)
+    }
+
     /// Brings a pane in front of the user, as when its notification is
     /// clicked.
     pub fn reveal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {

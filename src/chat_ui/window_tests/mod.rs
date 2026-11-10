@@ -359,3 +359,5 @@ mod list_lane;
 mod chip_lists_narrow;
 mod forced_level_menu;
 mod ran_level_menu;
+mod report_row;
+mod family_head_buttons;

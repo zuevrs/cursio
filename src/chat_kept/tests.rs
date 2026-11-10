@@ -95,6 +95,15 @@ fn a_user_row_keeps_its_files_and_every_hostile_text_survives_the_file() {
 }
 
 #[test]
+fn a_helpers_report_is_kept_as_the_quiet_line_it_was_before_it_had_a_row_and_a_failure_is_not_kept_as_before() {
+    use crate::wire::AgentState;
+    let report = |state, said: &str| Item::Report { pane: 4, name: "builder".to_string(), state, said: said.to_string() };
+    let Some(Mirror::Note { text }) = Mirror::of(&report(AgentState::Done, "Settings page written")) else { panic!("a report of an end that went well is a kept note") };
+    assert_eq!(Some(text), crate::manager::wake_note("builder", AgentState::Done, Some("Settings page written")));
+    assert!(Mirror::of(&report(AgentState::Error, "Build failed")).is_none(), "the red note of a failure was never kept, and neither is its row");
+}
+
+#[test]
 fn what_belongs_to_the_session_that_made_it_is_not_kept() {
     let scratch = Scratch::new("kept-kinds");
     let folder = scratch.create();
