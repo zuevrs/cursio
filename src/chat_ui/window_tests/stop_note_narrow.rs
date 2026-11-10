@@ -89,3 +89,37 @@ fn a_wide_pane_shows_the_whole_note_under_a_stop_with_no_details(cx: &mut TestAp
         assert!(one_line, "{who}");
     }
 }
+
+/// The note that says the end found a command and ended it (`chat::COMMAND_ENDED`, build230) in the same panes. Its first sentence is `Stopped.` and
+/// the news is the second, so a pane that has room for the first and not for the whole shows the first and keeps the news behind `Details`: the line is
+/// never cut at a word, the note is one line high, and nothing of it is lost. Where the pane has room for all of it, all of it is the line. What each
+/// width shows is printed, for the report.
+#[gpui_kit::test]
+fn the_note_that_says_the_command_was_ended_is_a_short_first_sentence_in_a_narrow_pane_and_the_whole_note_in_a_wide_one(cx: &mut TestAppContext) {
+    let words = crate::chat::COMMAND_ENDED;
+    let mut wrong = Vec::new();
+    for width in [410.0, 300.0, 1000.0] {
+        let (line, more, one_line) = shown_at(cx, words, width);
+        println!("{width}: line {line:?}, behind Details {more:?}");
+        if !line.starts_with("Stopped.") {
+            wrong.push(format!("{width}: the line does not begin with the first sentence: {line:?}"));
+        }
+        if line.ends_with('\u{2026}') {
+            wrong.push(format!("{width}: the line is cut at a word: {line:?}"));
+        }
+        if !one_line {
+            wrong.push(format!("{width}: the note is more than one line high"));
+        }
+        match more {
+            Some(rest) if words.starts_with(&line) && words.ends_with(rest.trim_start()) => {}
+            Some(rest) => wrong.push(format!("{width}: {line:?} and {rest:?} are not the words of {words:?}")),
+            None if line == words => {}
+            None => wrong.push(format!("{width}: {line:?} is not the whole note, and nothing is behind `Details`")),
+        }
+    }
+    let (wide, behind, _) = shown_at(cx, words, 1000.0);
+    if wide != words || behind.is_some() {
+        wrong.push(format!("1000: a wide pane shows the whole note: {wide:?} {behind:?}"));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

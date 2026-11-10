@@ -711,6 +711,11 @@ pub const CANCELLING: &str = "cancelling\u{2026}";
 /// (`chat_states::stopped_line_words`), where any other stop shows `Stopped`.
 pub const STOPPED_MAY_RUN: &str = "Stopped, may still be running";
 
+/// The note under a Stop whose end found a command that the turn had started and ended it (`build230`, `engine/command_end.rs`; for the cards that
+/// say `stop_ends_commands`). The first sentence is short, as the first sentence of the note it replaces is (`chat_ui/window_tests/stop_note_narrow.rs`):
+/// a narrow pane shows it alone and keeps the rest behind `Details`. Where the end found nothing the card's own note stands instead.
+pub const COMMAND_ENDED: &str = "Stopped. The command it started was ended.";
+
 /// The words of one quiet state: the footer shows `word`, its tooltip is `reason` and the card that a press opens has `reason`, then
 /// `what_to_do`, then `details` under a line of their own. Plain words, no code: a person reads them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

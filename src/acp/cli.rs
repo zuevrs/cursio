@@ -1393,14 +1393,20 @@ fn run(mut options: Options) -> i32 {
                     under_agent = agent.as_ref().and_then(|agent| super::engine::tree::snapshot(agent.pid).ok());
                 }
                 // The wait after a Stop is over: the shells that the turn started and what they started are ended, from a thread of their own, for the
-                // end waits for them to go (and 3 s more for one that does not).
-                Out::EndCommands => {
-                    if let Some(before) = under_agent.take() {
+                // end waits for them to go (and 3 s more for one that does not). The engine is told how many were asked to end, for the note under the
+                // Stop; with no record there is nothing to end and it is told at once that none was.
+                Out::EndCommands => match under_agent.take() {
+                    Some(before) => {
+                        let tx = tx.clone();
                         std::thread::spawn(move || {
-                            super::engine::tree::end_new_since(&before, super::engine::tree::END_TIMES);
+                            let found = super::engine::tree::end_new_since(&before, super::engine::tree::END_TIMES);
+                            let _ = tx.send(Ev::CommandsEnded { found });
                         });
                     }
-                }
+                    None => {
+                        let _ = tx.send(Ev::CommandsEnded { found: 0 });
+                    }
+                },
                 Out::Told(told) => {
                     let _ = told_tx.send(told);
                 }

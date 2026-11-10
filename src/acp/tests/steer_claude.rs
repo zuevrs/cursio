@@ -703,6 +703,10 @@ fn a_stop_after_a_steer_is_the_agents_cancel_and_the_thread_says_in_one_line_tha
     // goes on (`cancel` interrupts the turn's query, and a task that was moved to the background is not the turn's; seen with the real adapter,
     // C52). Until `fix143` (b426) the Thread said nothing of it; Claude Code's card now says what Codex's does, in one dim line under the Stop,
     // because the command's row ended with the adapter's words for a command that was moved.
+    //
+    // Since `build230` the note is said when the end of the commands the turn started (`engine/command_end.rs`) has looked, a second and a half after the
+    // Stop, and not at the Stop: a command that the end ended is told as ended (`stop_ends_commands.rs`), and these words are what is left when it found
+    // none, as here.
     let mut talk = at_work(says_it_steers());
     let mut adapter = Adapter::new();
     adapter.serve(&mut talk);
@@ -714,11 +718,15 @@ fn a_stop_after_a_steer_is_the_agents_cancel_and_the_thread_says_in_one_line_tha
     talk.heard();
     talk.says(chat::Input::Cancel);
     adapter.serve(&mut talk);
-    assert_eq!(adapter.cancelled, 1, "the Stop is the agent's own cancel, and the command is not ended by Cursio");
-    let words = "The command goes on. It was moved to the background. Ask Claude Code to end it, or close this Thread.";
-    assert_eq!(notes_of(&talk.heard()), [(words.to_string(), false)]);
+    assert_eq!(adapter.cancelled, 1, "the Stop is the agent's own cancel, and the command is ended later, by the end, not by the cancel");
+    assert!(notes_of(&talk.heard()).is_empty(), "the note waits for what the end finds");
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "cancelled"}}));
-    assert!(notes_of(&talk.heard()).is_empty(), "the note is said once, when the Stop came");
+    assert!(notes_of(&talk.heard()).is_empty(), "and the end of the turn does not say it either");
+    talk.later(Duration::from_millis(1600));
+    talk.ev(Ev::Tick);
+    talk.ev(Ev::CommandsEnded { found: 0 });
+    let words = "The command goes on. It was moved to the background. Ask Claude Code to end it, or close this Thread.";
+    assert_eq!(notes_of(&talk.heard()), [(words.to_string(), false)], "the end found nothing, so the card's words are said, once");
 }
 
 #[test]
