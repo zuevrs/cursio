@@ -139,7 +139,9 @@ impl Ask {
         } else {
             Vec::new()
         };
-        let known = text(&call, "toolCallId").and_then(|id| transcript.tools.get_mut(id));
+        // The call that the question is about is the one at work under its id (`Transcript::live_id`).
+        let live = text(&call, "toolCallId").map(|id| transcript.live_id(id));
+        let known = live.as_deref().and_then(|id| transcript.tools.get_mut(id));
         let (title, kind, details, pictures, path, plan) = match known {
             Some(tool) => {
                 let mut details = Vec::new();
@@ -184,7 +186,7 @@ impl Ask {
                     .collect()
             })
             .unwrap_or_default();
-        let call = text(&call, "toolCallId").unwrap_or_default().to_string();
+        let call = live.unwrap_or_default();
         (Ask { call, title, kind, details, offers, pictures, path, plan }, draws)
     }
 
