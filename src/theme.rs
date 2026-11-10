@@ -1477,7 +1477,8 @@ mod keycap_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use crate::testkit::mutate::thread_cpu_time;
+    use std::time::Duration;
 
     fn derived() -> impl Iterator<Item = &'static Scheme> {
         schemes::all().iter().filter(|scheme| matches!(scheme.chrome, Chrome::Derived { .. }))
@@ -1832,15 +1833,17 @@ mod tests {
     #[test]
     fn working_out_a_scheme_takes_next_to_no_time() {
         // The picker does this at every step: it must not be anything one would feel.
+        // It is held to the thread's own CPU time and not to the wall clock: the work takes about 0.2 ms, so a machine that gives the thread a tenth of a core
+        // (a load of 100 on ten) makes the mean of the wall clock more than 2 ms for the same work, and the mean of thousands of calls does not average that away.
         let (rounds, count) = (200, schemes::all().len() as u32);
-        let began = Instant::now();
+        let began = thread_cpu_time();
         let mut colours = 0;
         for _ in 0..rounds {
             for scheme in schemes::all() {
                 colours += Theme::from_scheme(scheme).glassy().term.ansi.len();
             }
         }
-        let each = began.elapsed() / (rounds * count);
+        let each = thread_cpu_time().saturating_sub(began) / (rounds * count);
         eprintln!("one scheme worked out, with the glass: {each:?} ({colours} colours)");
         assert!(each < Duration::from_millis(2), "{each:?}");
     }

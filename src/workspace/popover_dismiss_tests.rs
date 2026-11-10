@@ -239,7 +239,10 @@ fn panel_with_the_branch_chip(cx: &mut TestAppContext, root: &Path) -> Scene {
                 more: 0,
             },
             branch_changes: None,
-            at: std::time::Instant::now(),
+            // A read is believed for six seconds of the wall clock (`ship_follow`) and then git is asked again; this folder is no repository, so the
+            // answer puts the empty state in place of the whole body of the panel, the chip and the picker with it. A test under load takes longer
+            // than that between its window and its last press, so the read is dated ahead and is fresh for as long as the test runs.
+            at: std::time::Instant::now() + Duration::from_secs(3600),
             of: Vec::new(),
             settled: Vec::new(),
         });

@@ -795,7 +795,10 @@ mod tests {
             root: root.to_path_buf(),
             status: Status { branch: Branch { name: Some("main".into()), oid: Some("0123456789abcdef".into()), upstream: None, ahead: 0, behind: 0 }, files, more: 0 },
             branch_changes: None,
-            at: Instant::now(),
+            // A read is believed for six seconds of the wall clock (`ship_follow`) and then git is asked again, and a folder that is not there answers
+            // with an error that takes the list and the picker out of the panel. A test under load takes longer than that between one frame and the
+            // next, so the read is dated ahead and is fresh for as long as the test runs.
+            at: Instant::now() + std::time::Duration::from_secs(3600),
             of: list,
             settled: Vec::new(),
         });
