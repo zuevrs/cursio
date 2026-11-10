@@ -231,7 +231,7 @@ fn read(file: &Path) -> Result<Option<Disk>, Refusal> {
     let meta = match std::fs::metadata(file) {
         Ok(meta) => meta,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(Refusal::Failed(io_words::why_at(file, &error))),
+        Err(error) => return Err(Refusal::Failed(io_words::why(&error))),
     };
     if !meta.is_file() {
         return Err(Refusal::NotAFile);
@@ -243,14 +243,14 @@ fn read(file: &Path) -> Result<Option<Disk>, Refusal> {
     if meta.permissions().readonly() {
         return Err(Refusal::Failed(io_words::why(&Error::from(ErrorKind::PermissionDenied))));
     }
-    let bytes = std::fs::read(file).map_err(|error| Refusal::Failed(io_words::why_at(file, &error)))?;
+    let bytes = std::fs::read(file).map_err(|error| Refusal::Failed(io_words::why(&error)))?;
     let text = String::from_utf8(bytes).map_err(|_| Refusal::NotText)?;
     Ok(Some(Disk { text, mode: meta.permissions().mode() & 0o7777 }))
 }
 
 /// The folder where the file is made: it is there, or nothing is made.
 fn folder_is_there(file: &Path) -> Result<(), Refusal> {
-    let target = atomic_file::resolved(file).map_err(|error| Refusal::Failed(io_words::why_at(file, &error)))?;
+    let target = atomic_file::resolved(file).map_err(|error| Refusal::Failed(io_words::why(&error)))?;
     let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
     if folder.is_dir() { Ok(()) } else { Err(Refusal::NoFolder) }
 }
@@ -299,7 +299,7 @@ fn save(place: &Place<'_>, disk: Option<&Disk>, new: String) -> Result<(), Refus
         keep_the_days_copy(place, disk.text.as_bytes())?;
     }
     let mode = disk.map_or(PRIVATE, |disk| Mode::Exact(disk.mode));
-    atomic_file::write(place.file, new.as_bytes(), mode).map_err(|error| Refusal::Failed(io_words::why_at(place.file, &error)))
+    atomic_file::write(place.file, new.as_bytes(), mode).map_err(|error| Refusal::Failed(io_words::why(&error)))
 }
 
 /// The name of the day's backup: the file's own name with the day before its extension, so an editor still knows what it is.
