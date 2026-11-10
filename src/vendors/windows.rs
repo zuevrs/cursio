@@ -36,11 +36,14 @@ pub struct OnWindows {
     pub places: &'static [&'static str],
     /// What the agent asks of the computer beside itself, in a few words (`Node.js 22.19 or newer`); none where nothing was read.
     pub needs: Option<&'static str>,
+    /// The word that heads the ONE line of the card that gets the agent on Windows (`npm`, which a PowerShell, a `cmd` and a Git Bash all run),
+    /// where the card's other lines are for a Unix shell (`curl ... | bash`); none says that every line of the card is for Windows too.
+    pub install_with: Option<&'static str>,
 }
 
 impl OnWindows {
     /// What a card says when no page was read for it.
-    pub const UNKNOWN: OnWindows = OnWindows { way: Way::Unknown, program_dirs: &[], places: &[], needs: None };
+    pub const UNKNOWN: OnWindows = OnWindows { way: Way::Unknown, program_dirs: &[], places: &[], needs: None, install_with: None };
 
     /// A native agent with nothing known of its places yet.
     pub const NATIVE: OnWindows = OnWindows { way: Way::Native, ..OnWindows::UNKNOWN };
@@ -63,11 +66,20 @@ pub fn words_here(spec: &VendorSpec) -> Option<&'static str> {
     if cfg!(windows) { spec.windows.words() } else { None }
 }
 
-/// The lines that get an agent, as they are shown on a computer that is Windows or is not: the card's own, except that an agent with no native
-/// way on Windows has none there (`Way::NeedsWsl`), so the first screen, the Thread's band and the Agents page send a person to the agent's
-/// homepage and not to a line that does not give what it says. Every other card, and every other system, is as the card has it.
+/// The lines that get an agent, as they are shown on a computer that is Windows or is not: the card's own, except that on Windows an agent with
+/// no native way there has none (`Way::NeedsWsl`), so the first screen, the Thread's band and the Agents page send a person to the agent's
+/// homepage and not to a line that does not give what it says, and an agent whose card names the line that is for Windows (`install_with`)
+/// has that line only, in place of one for a Unix shell that PowerShell cannot run. Every other card, and every other system, is as the card has it.
 pub fn install_for(spec: &VendorSpec, windows: bool) -> &'static [InstallWay] {
-    if windows && spec.windows.way == Way::NeedsWsl { &[] } else { spec.install }
+    let lines: &'static [InstallWay] = spec.install;
+    if !windows {
+        return lines;
+    }
+    match (spec.windows.way, spec.windows.install_with) {
+        (Way::NeedsWsl, _) => &[],
+        (_, Some(label)) => lines.iter().position(|way| way.label == label).map_or(&[], |at| &lines[at..=at]),
+        (_, None) => lines,
+    }
 }
 
 /// `install_for` for the computer this program runs on.

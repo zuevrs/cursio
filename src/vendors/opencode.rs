@@ -171,8 +171,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help`: `-m, --model` (line 46). It names no flag for how much the model thinks.
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
-    // The plan's table (section 4): the OpenCode CLI runs through WSL2 on Windows and has no native way, so the card says so and offers no install line there.
-    windows: super::windows::OnWindows::NEEDS_WSL,
+    // Native on Windows: the npm registry of 2026-11-10 lists `opencode-windows-x64`, `opencode-windows-arm64` and a baseline build for `opencode-ai` (the saved page that
+    // said WSL2 only, which the plan's table had from it, was old). Its first line is for a Unix shell (`curl ... | bash`), so Windows is given the npm one, which a PowerShell,
+    // a `cmd` and a Git Bash all run. No folder of its own under the profile was read, so none is written (`.config/opencode` is the card's home, as on every system).
+    windows: super::windows::OnWindows { install_with: Some("npm"), ..super::windows::OnWindows::NATIVE },
     // The newest user message of the session in its database and `model.json` of its state folder say the model, the variant and the agent in force.
     // Its modes are the names of its agents and `--agent` takes a name (its own help): the first of them is the one it begins with.
     session_picks: super::session_picks::SessionPicks {

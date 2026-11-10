@@ -43,27 +43,24 @@ fn the_page(cx: &mut TestAppContext, name: &str, agents: &[(&str, State)]) -> (W
 fn the_install_card_types_each_line_of_the_agents_card_into_a_new_tab_with_the_words_install_in_a_terminal_and_never_runs_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = the_page(cx, "first-hour-install", &[("Claude Code", State::NotFound), ("Codex", State::NotFound), ("Grok", State::NotFound)]);
     let (tabs, _listening) = tabs_asked(cx, &view);
-    // The card is shut until the row's Install opens it; Grok's card has no line, so its row has no Install. On Windows neither has Codex's: its
-    // card says that it has no native way there (`vendors::windows`, `build180` t1), so no line that installs it is offered.
-    let codex_has_a_line = !cfg!(windows);
+    // The card is shut until the row's Install opens it; Grok's card has no line, so its row has no Install. Codex's card has one, on Windows too (it has a
+    // native build there: `vendors::windows`, `build228` t1b).
     let boxes = drawn(cx, handle);
     for id in ["claude-code", "codex"] {
-        assert_eq!(boxes.has(&format!("catalogue-install-{id}")), id != "codex" || codex_has_a_line, "{id}: the row has Install where its card has a line for this system");
+        assert!(boxes.has(&format!("catalogue-install-{id}")), "{id}: the row has Install where its card has a line");
         assert!(!boxes.has(&format!("agent-install-terminal-{id}")), "{id}: nothing is typed before the card is open");
     }
     assert!(!boxes.has("catalogue-install-grok"), "Grok has no line to install it by: no button");
 
-    // Codex has ONE line (not on Windows, above): its button is named after the agent, and it types the card's line and nothing else.
-    if codex_has_a_line {
-        click(cx, handle, "catalogue-install-codex");
-        let boxes = drawn(cx, handle);
-        assert!(boxes.has("agent-install-terminal-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-        assert!(!boxes.has("catalogue-run-codex-1"), "the old name of the button is gone");
-        let seen = said(cx, &view);
-        assert!(seen.contains("  catalogue install: codex: npm install -g @openai/codex\n"), "{seen}");
-        click(cx, handle, "agent-install-terminal-codex");
-        assert_eq!(*tabs.borrow(), [("npm install -g @openai/codex".to_string(), false)], "typed in a new tab, and not run");
-    }
+    // Codex has ONE line: its button is named after the agent, and it types the card's line and nothing else.
+    click(cx, handle, "catalogue-install-codex");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("agent-install-terminal-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("catalogue-run-codex-1"), "the old name of the button is gone");
+    let seen = said(cx, &view);
+    assert!(seen.contains("  catalogue install: codex: npm install -g @openai/codex\n"), "{seen}");
+    click(cx, handle, "agent-install-terminal-codex");
+    assert_eq!(*tabs.borrow(), [("npm install -g @openai/codex".to_string(), false)], "typed in a new tab, and not run");
 
     // Claude Code has two lines, as its card has: the first one's button is named after the agent, the second one's has a 2 after it, and each
     // types its own line, the card's first line first.
