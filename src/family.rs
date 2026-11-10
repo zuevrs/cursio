@@ -401,8 +401,27 @@ impl Bar {
             return self.refused.clone().unwrap_or_default();
         }
         let looks: Vec<Look> = self.kids.iter().map(|kin| kin.look).collect();
+        if let Some(words) = self.over_words() {
+            return words;
+        }
         let count = counted(&looks);
         if count.panes() == 0 { chat_words(looks.len()) } else { format!("{} \u{b7} {}", chat_words(looks.len()), count.words()) }
+    }
+
+    /// What the head says once every pane it lists has ended, for two panes or more: `All 3 done`, `All 2 failed` or `2 done, 1 failed`, in place of the
+    /// count of how many were started, since nothing is left to wait for and what the person does next is to look at what they did (the head's `Review`).
+    /// None while any pane works, asks, or stands as nothing (`Look::Idle`), and for one pane, whose row says it all.
+    pub fn over_words(&self) -> Option<String> {
+        let count = counted(&self.kids.iter().map(|kin| kin.look).collect::<Vec<_>>());
+        let ended = count.done + count.failed;
+        if self.kids.len() < 2 || ended != self.kids.len() {
+            return None;
+        }
+        Some(match (count.done, count.failed) {
+            (_, 0) => format!("All {ended} done"),
+            (0, _) => format!("All {ended} failed"),
+            (done, failed) => format!("{done} done, {failed} failed"),
+        })
     }
 
     /// The panes that are done (`Look::Done`: finished and said so, not failed and not stopped), in the order the roster has them: what `Close done` closes.

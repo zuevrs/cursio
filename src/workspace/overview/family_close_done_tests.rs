@@ -1,7 +1,8 @@
-//! What the window does with `Close done` in the head of the bar over a Manager's field (`build214` t2): the helpers that are done are closed as a person closes
-//! each (and the Board's Closed block keeps them with Bring back: what the server records of a helper that is done when it is closed is `End::Done`, pinned in
-//! `lineage/tests.rs`), the ones that ask or failed stay, and the window says how many it closed and where they are. Real windows of GPUI's test platform, plain
-//! panes that say how they stand (no program starts, no server is asked); only the Manager is a Thread, since the bar is its.
+//! What the window does with `Close done` and `Review` in the head of the bar over a Manager's field (`build214` t2 and t4): the helpers that are done
+//! are closed as a person closes each (and the Board's Closed block keeps them with Bring back: what the server records of a helper that is done when
+//! it is closed is `End::Done`, pinned in `lineage/tests.rs`), the ones that ask or failed stay, and the window says how many it closed and where they are.
+//! `Review` opens the Board with the Manager's own card under the keys. Real windows of GPUI's test platform, plain panes that say how they stand (no
+//! program starts, no server is asked); only the Manager is a Thread, since the bar is its.
 
 use super::super::answer_tests::told;
 use super::super::trays::names_tests::{attach_seen_tab, pane_info, quiet_workspace, status_of};
@@ -91,4 +92,23 @@ fn a_pane_that_was_in_the_list_and_is_not_done_any_more_is_not_closed(cx: &mut T
     cx.run_until_parked();
     assert_eq!(panes_of(cx, &opened), [1420, 1422], "the one that works again stays, and a pane number that is none of this Thread's is nobody's to close");
     assert_eq!(note_of(cx, &opened, manager).as_deref(), Some("Closed 1 agent. Bring them back on the Board."));
+}
+
+#[gpui_kit::test]
+fn review_opens_the_board_with_the_managers_own_card_under_the_keys_and_does_not_shut_one_that_is_open(cx: &mut TestAppContext) {
+    use AgentState::*;
+    let manager = 1440;
+    let opened = window_with(cx, manager, &[Done, Done, Done]);
+    assert!(cx.update(|cx| opened.2.read(cx).overview.is_none()));
+    popover_kit::click(cx, opened.1, "chat-family-", "chat-family-review");
+    cx.run_until_parked();
+    let (is_open, cursor) = cx.update(|cx| {
+        let ws = opened.2.read(cx);
+        (ws.overview.is_some(), ws.overview.as_ref().map(|overview| overview.cursor))
+    });
+    assert!(is_open, "the Board is open");
+    assert_eq!(cursor, Some(0), "the keys are on the card of the tab that holds the Manager's Thread, the head of the family");
+    // The same call again moves nothing and shuts nothing.
+    cx.update_window(opened.1, |_, window, cx| opened.2.update(cx, |ws, cx| ws.review_family(manager, window, cx))).unwrap();
+    assert!(cx.update(|cx| opened.2.read(cx).overview.is_some()), "a Board that is open stays open");
 }

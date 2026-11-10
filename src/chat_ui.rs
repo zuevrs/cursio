@@ -847,6 +847,8 @@ pub enum ChatEvent {
     /// `Close done` in the head of the roster (`family_bar`): the panes of it that were done when it was pressed, to be closed as a person closes each. The window
     /// asks again which of them are done still, and says how many it closed (`Workspace::close_done_helpers`).
     FamilyCloseDone(Vec<u32>),
+    /// `Review` in the head of the roster once every helper has ended: the Board opens with this Thread's family in front (`Workspace::open_overview`).
+    FamilyReview,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

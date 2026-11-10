@@ -331,14 +331,18 @@ impl ChatView {
             (Some(_), true) => crate::probe::forget_exact("chat-family-stop-all"),
             (Some(_), false) => crate::probe::forget_exact("chat-family-stop-confirm"),
         }
-        // `Close done` for two helpers that are done: drawn only where the head has room for its word, and its name goes where it is not drawn (a script's `ctl`
-        // clicks the middle of the last drawn box).
+        // `Review` once every helper has ended and `Close done` for two that are done: each is drawn only where the head has room for its word, and the name of
+        // one that is not drawn goes (a script's `ctl` clicks the middle of the last drawn box).
         let done = bar.done_panes();
+        let review = (bar.over_words().is_some() && (wide == 0.0 || wide >= REVIEW_AT)).then(|| review_button(theme, &view));
         let close_done = (done.len() >= 2 && (wide == 0.0 || wide >= CLOSE_DONE_AT)).then(|| close_done_button(done, theme, &view));
+        if review.is_none() {
+            crate::probe::forget_exact("chat-family-review");
+        }
         if close_done.is_none() {
             crate::probe::forget_exact("chat-family-close-done");
         }
-        let head = head_of(&bar, open, theme, &view, stop_all.into_iter().chain(close_done).collect());
+        let head = head_of(&bar, open, theme, &view, stop_all.into_iter().chain(review).chain(close_done).collect());
         // A card of the anatomy of the calm way: the corner of a card that stands alone, the ground of the field it stands over, and the 7 per
         // cent ring of that ground (`anatomy::frame` is of a tone of the ladder, and the field's ground is no rung of it). The head and the
         // list are of one tone and no line stands between them: the head's own room says where one ends.
@@ -416,8 +420,9 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
 /// a narrower pane the head keeps its words, and each row has its own Stop.
 const STOP_ALL_AT: f32 = 300.0;
 
-/// The width of the list, in points, from which the head has room for `Close done` as well as its words (a button's word, and the head's words cut short for it): a
-/// narrower card has each row's own buttons, and the Board.
+/// The width of the list, in points, from which the head has room for `Review` as well as its words, and the one from which it has room for `Close done` too
+/// (two words of a button each, and the head's words cut short for them): a narrower card has each row's own buttons, and the Board.
+const REVIEW_AT: f32 = STOP_ALL_AT;
 const CLOSE_DONE_AT: f32 = 380.0;
 
 /// `Close done` in the head of the card, for two helpers or more that are done: one press closes all of them, by the door of each one's own close, and the Board
@@ -438,6 +443,24 @@ fn close_done_button(done: Vec<u32>, theme: Theme, view: &WeakEntity<ChatView>) 
             press.update(cx, |_, cx| cx.emit(ChatEvent::FamilyCloseDone(done.clone()))).ok();
         });
     named(word, || "chat-family-close-done".to_string()).into_any_element()
+}
+
+/// `Review` in the head of the card once every helper has ended (`Bar::over_words`): the Board opens over the window with the family's own card in front, where each
+/// helper's work can be looked at and shipped (nothing new is drawn: it is the door the bar's button of the window has). Same recipe as the other words of the head.
+fn review_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let press = view.clone();
+    let word = widgets::button("chat-family-review", "Review", widgets::Kind::Quiet, theme)
+        .px(px(anatomy::GAP))
+        .text_size(px(anatomy::SUB))
+        .text_color(theme.text)
+        .tab_stop(false)
+        .my(px(-(anatomy::ROW - anatomy::HEAD_LINE) / 2.0))
+        .tooltip("Review the work. Opens the Board with these agents in front.")
+        .on_click(move |_: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            press.update(cx, |_, cx| cx.emit(ChatEvent::FamilyReview)).ok();
+        });
+    named(word, || "chat-family-review".to_string()).into_any_element()
 }
 
 /// `Stop all` in the head of the card, and `Confirm` in its place after the first press (Cursor's tray says it so): one word for all the panes that are live,
