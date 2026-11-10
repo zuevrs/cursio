@@ -2545,7 +2545,7 @@ async fn take_picture(window: &AnyWindowHandle, cx: &mut gpui_kit::AsyncApp, pat
 
 /// Minimum wall-clock duration for a `render` step's capture and PNG encode when motion is off.
 ///
-/// `gpui-kit`'s `Scrollbar::prepaint` (`scrollbar.rs:1300-1342`) holds a scrollbar thumb for `idle = 2 s` on the real
+/// `gpui-kit`'s `Scrollbar::prepaint` (gpui-base 0.8.1 `scrollbar.rs:1290-1372`, `DEFAULT_IDLE` at 38) holds a scrollbar thumb for `idle = 2 s` on the real
 /// wall clock (`Instant::now()`). A scene that waits `1500 ms`, takes its dark picture, runs `theme light`, and takes
 /// its light picture sleeps `1900 ms` in fixed timers before the light picture; pacing the first picture's capture and
 /// PNG write to at least `160 ms` guarantees the light picture is drawn after `>= 2060 ms` even when a flat dark PNG
