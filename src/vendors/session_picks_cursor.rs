@@ -64,7 +64,8 @@ pub(super) fn found_in(chat: Option<Chat>, config: Option<Config>, since: u64) -
     let mode = chat.as_ref().filter(|chat| chat.at >= since + STORED_GRACE).and_then(|chat| chat.mode.as_deref()).and_then(thread_mode).map(|mode| Pick::Is(mode.to_string()));
     let mut found = Found { mode, ..Found::default() };
     let config = config.filter(|config| config.at >= since + STORED_GRACE);
-    let sent = chat.as_ref().and_then(|chat| Some((chat.turn_at.filter(|at| *at >= since)?, chat.model.clone()?)));
+    // A turn in the first seconds is the screen opening the chat again, not a message that the person sent.
+    let sent = chat.as_ref().and_then(|chat| Some((chat.turn_at.filter(|at| *at >= since + STORED_GRACE)?, chat.model.clone()?)));
     let picked = config.as_ref().and_then(|config| Some((config.at, config.model.clone()?)));
     let model = match (sent, picked) {
         (Some((sent_at, sent)), Some((picked_at, picked))) => if picked_at >= sent_at { picked } else { sent },
@@ -135,7 +136,7 @@ pub(super) fn row_in(answer: &[u8]) -> Option<(Option<String>, Option<String>)> 
 /// The bytes that a hex text stands for: none where it is not whole.
 fn unhex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim().as_bytes();
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     let digit = |byte: u8| (byte as char).to_digit(16).map(|digit| digit as u8);

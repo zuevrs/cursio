@@ -115,6 +115,8 @@ fn the_newer_of_the_chat_and_the_config_says_the_model_and_its_parameters_are_th
     // A config that is not newer than the screen's first seconds is no pick, and the message stands alone.
     let startup = found_in(Some(chat(3000)), Some(config(502)), 500);
     assert_eq!((startup.model, startup.named), (pick("gpt-5.2"), Vec::new()));
+    // A turn in the screen's first seconds is the screen opening the chat again, and the model of it is nobody's pick.
+    assert_eq!(found_in(Some(chat(502)), None, 500).model, None);
 }
 
 #[test]
