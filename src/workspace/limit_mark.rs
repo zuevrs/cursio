@@ -53,6 +53,26 @@ mod tests {
     }
 
     #[test]
+    fn the_refusals_that_claude_words_this_way_are_a_limit_with_no_clock_of_their_own() {
+        // Said with no reset: `Limit` and never a `back in` that nothing told.
+        for said in [
+            "You've hit your Opus limit",
+            "You\u{2019}ve hit your Fable limit",
+            "You've hit your spend limit",
+            "You've reached your Opus limit",
+            "You're out of extra usage",
+            "Your org is out of usage",
+            "Your seat type does not include this model",
+            "Your usage allocation for this month is used up",
+        ] {
+            assert_eq!(words(said, NOW).as_deref(), Some("Limit"), "{said:?}");
+        }
+        // What only looks like them is no limit.
+        assert_eq!(words("You've hit your stride", NOW), None);
+        assert_eq!(words("approaching your usage limit", NOW), None);
+    }
+
+    #[test]
     fn what_is_not_worded_as_a_limit_has_no_words_of_one() {
         for said in ["Connection refused", "The service is busy", "Failed: cargo test: 2 failed", "", "It refused"] {
             assert_eq!(words(said, NOW), None, "{said:?}");
