@@ -150,6 +150,7 @@ pub fn is_rate_limit_error(text: &str) -> bool {
         || lower.contains("plan limit")
         || lower.contains("limit reached")
         || lower.contains("hit your limit")
+        || says_limit_hit(&lower)
         || lower.contains("out of credits")
         || lower.contains("credit balance is too low")
         || lower.contains("exhausted")
@@ -166,6 +167,7 @@ fn is_quota_warning(lower: &str) -> bool {
         || lower.contains("too many requests")
         || lower.contains("limit reached")
         || lower.contains("hit your limit")
+        || says_limit_hit(lower)
         || lower.contains("out of credits")
         || has_status_429(lower);
     if hard_error {
@@ -174,6 +176,36 @@ fn is_quota_warning(lower: &str) -> bool {
     (lower.contains("approaching") && (lower.contains("limit") || lower.contains("quota")))
         || (lower.contains("warning") && (lower.contains("limit") || lower.contains("quota") || lower.contains("credit")))
         || lower.contains("low credits")
+}
+
+/// Whether the words say that the plan's own allowance is used up, as Claude words it: `You've hit your Opus limit`, `You've reached your
+/// spend limit`, `You're out of extra usage`, `Your org is out of usage`, a `seat type` or a `usage allocation` that does not allow the call.
+/// `hit your` and `reached your` count only with `limit` in the same sentence (`you've hit your stride` is no limit), and the apostrophe of
+/// `you've` is not looked at, so the straight and the curly one are the same. The warning words (`approaching your limit`) are not here, and
+/// this is in the hard-error list of `is_quota_warning` too, so that a `warning` beside these words does not turn them back into a warning.
+fn says_limit_hit(lower: &str) -> bool {
+    ["out of extra usage", "out of usage", "seat type", "usage allocation"].iter().any(|words| lower.contains(words))
+        || sentences(lower).any(|said| (said.contains("hit your") || said.contains("reached your")) && said.contains("limit"))
+}
+
+/// The sentences of a text: it is cut after a full stop, `!` or `?` that a space or the end follows, and at a line break. A dot inside a word or a
+/// number (`Opus 4.1`) does not end one.
+fn sentences(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let bytes = rest.as_bytes();
+        let end = (0..bytes.len()).find(|&at| match bytes[at] {
+            b'\n' => true,
+            b'.' | b'!' | b'?' => bytes.get(at + 1).is_none_or(u8::is_ascii_whitespace),
+            _ => false,
+        });
+        let (sentence, after) = rest.split_at(end.map_or(rest.len(), |at| at + 1));
+        rest = after;
+        Some(sentence)
+    })
 }
 
 fn has_status_429(lower: &str) -> bool {
@@ -1720,6 +1752,48 @@ mod tests {
         ] {
             assert!(!is_rate_limit_error(msg), "unexpected rate limit for: {msg}");
         }
+    }
+
+    #[test]
+    fn the_refusals_that_claude_words_this_way_are_limits_and_a_warning_word_does_not_turn_them_back() {
+        let now = 1_760_000_000;
+        // `hit your` or `reached your` with `limit` in the same sentence, a straight and a curly apostrophe, and the
+        // words of an account that has no usage left.
+        for msg in [
+            "You've hit your Opus limit \u{b7} resets 6:20pm (Asia/Calcutta)",
+            "You\u{2019}ve hit your Opus limit",
+            "You've hit your Fable limit",
+            "You've hit your spend limit",
+            "You've reached your Fable limit. Resets tomorrow 9am (Europe/Moscow)",
+            "You\u{2019}ve reached your spend limit",
+            // A dot inside a model's name does not end the sentence that holds `limit`.
+            "You've hit your Opus 4.1 limit",
+            "You're out of extra usage \u{b7} resets Nov 14, 5am (Asia/Calcutta)",
+            "You\u{2019}re out of usage for now",
+            "Your org is out of usage",
+            "Your seat type does not include this model",
+            "Your usage allocation for this month is used up",
+            // A warning word beside the same refusals does not make a warning of them.
+            "Warning: you've hit your Opus limit",
+            "Warning: your org is out of extra usage",
+        ] {
+            assert!(is_rate_limit_error(msg), "expected a limit: {msg}");
+            assert!(matches!(QuotaStatus::from_error_message(msg, now), Some(QuotaStatus::Exhausted { .. })), "expected Exhausted: {msg}");
+        }
+        for msg in [
+            "You've hit your stride",
+            "You've reached your destination",
+            // `limit` is in another sentence than `hit your`.
+            "You've hit your stride. The limit is far away.",
+            "approaching your usage limit",
+            "You're approaching your limit",
+            "Warning: approaching your Opus limit (90%)",
+        ] {
+            assert!(!is_rate_limit_error(msg), "unexpected limit: {msg}");
+        }
+        // The warnings stay warnings: they come from the same list of words, only the other way round.
+        assert_eq!(QuotaStatus::from_error_message("approaching your usage limit", now), Some(QuotaStatus::Warning));
+        assert_eq!(QuotaStatus::from_error_message("You've hit your stride", now), None);
     }
 
     #[test]
