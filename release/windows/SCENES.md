@@ -28,3 +28,4 @@ It is the window drawn by the app's own renderer (Direct3D 11 and DirectWrite) i
 - `11_glass`: the `glass` setting on.
 - `12_plus_menu`: a menu open, the one of the `+` and then the one of `...`.
 - `13_thread`: a Thread of the stand-in: a file put on the message, the message sent and answered, a tool row, the end of the turn, then Find (`ctrl-shift-f`), at the usual width, a narrow one and a wide one.
+- `14_rail`: the rail beside a Thread that asks for a permission: its card opens with the question, is hovered, clicked, typed in and picked, the question is allowed from its banner, and the rail is taken along its edge.
