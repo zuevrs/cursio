@@ -268,6 +268,12 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
 /// Since fix127 (r5) a JSON word that sets that key to a value that raises is read as the `--permission-mode` of the same value is (`power::says`);
 /// a `--settings` that names a FILE is not opened (the reading is of the words of the line and touches no disk), a JSON word that does not parse or
 /// does not hold the key asks nothing, and so does a value that does not raise, as before.
+/// Since build224 (the adapter 0.101.0 and Claude Code 2.1.283) a session that no mode was asked for begins in `auto`, so a start that names NO MODE is
+/// not a start at the floor: `bare` reads it at `Edits`, the level of the row `auto` of `mode_power`. The words that name a mode read it by themselves:
+/// `--permission-mode`, `--dangerously-skip-permissions`, `--settings` with `permissions.defaultMode`, and for a Thread `cursio acp --mode` or
+/// `--side mode=...` (`power::spell`); `default`, `plan`, `manual` and `dontAsk` are rows at `Safe` for that, and every other word of this table names
+/// no mode and leaves the start where `bare` puts it. The person's own `settings.json` may name another mode (`defaultMode`): nothing is opened here,
+/// so a start that names none is read at `Edits`, and the person who wants it read lower names the mode on the line.
 const POWER: super::power::PowerTable = super::power::PowerTable {
     floor: super::power::Level::Safe,
     words: &[
@@ -294,6 +300,12 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             value: Some("plan"),
             level: super::power::Level::Safe,
             why: "not raised: the agent words that mode \"Planning mode, no actual tool execution\" (chat_options.rs fixture `claude_code`)",
+        },
+        super::power::PowerWord {
+            flags: &["--permission-mode"],
+            value: Some("default"),
+            level: super::power::Level::Safe,
+            why: "not raised: the agent words that mode \"Standard behavior, prompts for dangerous operations\" (chat_options.rs fixture `claude_code`); it NAMES the mode, so the start is not read as one in the mode that Claude Code begins in when it is told none (`bare` below, build224)",
         },
         super::power::PowerWord {
             flags: &["--permission-mode"],
@@ -332,6 +344,30 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "the same key with the mode that `--permission-mode auto` above is (fix130, g1): a value that raises is read the same by either way in, so the JSON of `--settings` is no way round the start word",
         },
         super::power::PowerWord {
+            flags: &["--settings"],
+            value: Some("permissions.defaultMode=default"),
+            level: super::power::Level::Safe,
+            why: "not raised: the same key with the mode that `--permission-mode default` above is; it names the mode of the start, so the start is not read as one in the mode that Claude Code begins in when it is told none (build224)",
+        },
+        super::power::PowerWord {
+            flags: &["--settings"],
+            value: Some("permissions.defaultMode=manual"),
+            level: super::power::Level::Safe,
+            why: "not raised: the adapter reads `manual` in `permissions.defaultMode` as its alias of `default` (`permissions/modes.js` of 0.102.0, read on 2026-11-10), as `--permission-mode manual` above is; it names the mode of the start (build224)",
+        },
+        super::power::PowerWord {
+            flags: &["--settings"],
+            value: Some("permissions.defaultMode=plan"),
+            level: super::power::Level::Safe,
+            why: "not raised: the same key with the mode that `--permission-mode plan` above is; it names the mode of the start, so the start is not read as one in the mode that Claude Code begins in when it is told none (build224)",
+        },
+        super::power::PowerWord {
+            flags: &["--settings"],
+            value: Some("permissions.defaultMode=dontAsk"),
+            level: super::power::Level::Safe,
+            why: "not raised: the same key with the mode that `--permission-mode dontAsk` above is; it names the mode of the start, so the start is not read as one in the mode that Claude Code begins in when it is told none (build224)",
+        },
+        super::power::PowerWord {
             flags: &["--allow-dangerously-skip-permissions"],
             value: None,
             level: super::power::Level::Safe,
@@ -357,7 +393,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         },
     ],
     // What each mode of a Claude Code Thread means (build76). The ids and the words are the adapter's own (`chat_options.rs` fixture `claude_code`,
-    // and since fix130 the frame of claude-agent-acp 0.99.0 that the canary read on 2026-10-29, `src/vendors/fixtures/claude.json`);
+    // and since fix130 the frame of the adapter that the canary read, today claude-agent-acp 0.102.0 on 2026-11-10, `src/vendors/fixtures/claude.json`);
     // `--permission-mode` above has the same four that raise, so the two never disagree (`power_mode_tests`). `manual`, which `claude --help` lists
     // and which is the word for `default` (the adapter 0.99.0 names `default` Manual), is no row: a mode that is not named is unknown, and the start
     // words decide.
@@ -386,7 +422,8 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             level: super::power::Level::Edits,
             why: "the adapter 0.99.0 words it \"Claude handles permission decisions\" (the canary's frame of 2026-10-29; the fixture `claude` of `src/vendors/fixtures/` keeps its id and name only): a classifier decides each call, so the person is asked for nothing that it lets through, and it CAN refuse (`claude --help` lists `auto-mode`, \"Inspect or reset auto mode classifier configuration\", line 273 of that help, and Claude Code's hooks page has `PermissionDenied`, \"When auto mode denies a tool call\", line 45 of that page): not `Full`, which is `bypassPermissions` that refuses nothing, and not `Safe`, which would hold a helper under what the mode allows; `Edits` as `acceptEdits` is, and `--permission-mode auto` above says the same (fix130, g1)",
         },
-        // Kept for an older adapter, on purpose (fix130, g1): claude-agent-acp 0.99.0 (read on 2026-10-29) offers `auto` where the adapters of
+        // Kept for an older adapter, on purpose (fix130, g1; the card is pinned to 0.102.0 now, which offers `auto` and no `dontAsk`, as 0.99.0 did, and
+        // starts in `auto` where the adapters before 0.101.0 started in `default`): claude-agent-acp 0.99.0 (read on 2026-10-29) offers `auto` where the adapters of
         // `chat_options.rs` fixture `claude_code` offered `dontAsk`, and Claude Code itself still has the mode (its hooks page lists it). One adapter's
         // list is not a reason to forget the other's; the canary's `known_legacy_modes.json` says the same, so that it is a note there and no drift.
         super::power::ModePower {
@@ -402,6 +439,19 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "the agent words it \"Bypass all permission checks\" (chat_options.rs fixture `claude_code`), and `--permission-mode bypassPermissions` above is Full on the same words",
         },
     ],
+    // Since the adapter 0.101.0 and Claude Code 2.1.283 a session that no mode was asked for begins in `auto` (build224; `resolveInitialPermissionMode` in
+    // `session-mode.js` of 0.102.0, read on 2026-11-10: a mode that is asked for wins, a resumed session goes on in the mode of its transcript, then comes
+    // `permissions.defaultMode` of the person's settings, and with none of them the session begins in `auto` where the account and the model offer it and in
+    // `default` where they do not). The level is the row `auto` of `mode_power`: a start that names no mode is read at the most it may begin in
+    // (`bare_is_the_level_of_its_mode_row` holds the two together).
+    bare: Some(super::power::Bare {
+        mode: "auto",
+        level: super::power::Level::Edits,
+        mode_flags: &["--permission-mode", "--dangerously-skip-permissions", "--settings"],
+        way_out: "a start that names no mode begins in auto, which changes files without asking: name the mode (`--permission-mode plan`, `--permission-mode manual`, \
+                  or a profile whose mode is default or plan)",
+        why: "claude-agent-acp 0.101.0 (Claude Code 2.1.283): a session that no mode was asked for starts in `auto`, and the row `auto` of `mode_power` is `Edits`: a classifier decides each call, so files change without the person being asked",
+    }),
 };
 
 /// What the settings sheet says of Claude Code (`agent_sheet`). `model` and `env` were seen on a real `~/.claude/settings.json`;

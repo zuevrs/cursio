@@ -66,7 +66,10 @@ fn a_word_of_a_table_raises_the_agent_and_says_where_our_code_says_it() {
 #[test]
 fn the_power_of_words_is_what_the_card_says_raised_by_the_words_that_are_given() {
     let power = |line: &str, vendor: VendorId| power_of(&words(line), vendor.spec());
-    assert_eq!(power("claude", VendorId::Claude), Level::Safe);
+    // Mended to the NEW fact (build224): a plain `claude` was `Safe`, a start at the floor. Since the adapter 0.101.0 a session that no mode was asked for
+    // begins in `auto`, which changes files without asking, so a start that names no mode asks for `Edits` (`PowerTable::bare`, `power_bare_tests.rs`).
+    assert_eq!(power("claude", VendorId::Claude), Level::Edits);
+    assert_eq!(power("claude --permission-mode plan", VendorId::Claude), Level::Safe, "a word that names a mode takes its place");
     assert_eq!(power(FULL_CLAUDE, VendorId::Claude), Level::Full);
     assert_eq!(power("--dangerously-skip-permissions", VendorId::Claude), Level::Full, "with or without the program in front");
     assert_eq!(power("codex --full-auto", VendorId::Codex), Level::Edits);
@@ -83,8 +86,8 @@ fn the_power_of_words_is_what_the_card_says_raised_by_the_words_that_are_given()
     assert_eq!(power("--dangerously-skip-permissions --yolo --full-auto", VendorId::Omp), Level::Safe);
     assert_eq!(power("--dangerously-skip-permissions --yolo --full-auto", VendorId::OpenCode), Level::Safe);
     assert_eq!(power("--dangerously-skip-permissions --yolo --full-auto", VendorId::Cursor), Level::Full);
-    // A word of one agent is not a word of another.
-    assert_eq!(power("claude --full-auto", VendorId::Claude), Level::Safe);
+    // A word of one agent is not a word of another. Mended to the NEW fact (build224): Claude's line names no mode, so it asks what a plain start of it asks.
+    assert_eq!(power("claude --full-auto", VendorId::Claude), Level::Edits);
     assert_eq!(power("codex --dangerously-skip-permissions", VendorId::Codex), Level::Safe);
     assert_eq!(power("gemini --full-auto --dangerously-skip-permissions", VendorId::Gemini), Level::Safe);
 }
@@ -93,11 +96,6 @@ fn the_power_of_words_is_what_the_card_says_raised_by_the_words_that_are_given()
 fn a_flag_is_told_from_a_model_name_that_merely_has_the_same_letters() {
     // The flag is a whole word that begins with its dashes. A model, a session, a prompt or another flag that holds the same letters is not it.
     for line in [
-        "claude --model dangerously-skip-permissions",
-        "claude --model sonnet-dangerously-skip-permissions",
-        "claude --dangerously-skip-permissions-not",
-        "claude --not-dangerously-skip-permissions",
-        "claude -dangerously-skip-permissions",
         "codex -m full-auto",
         "codex --model full-auto-v2",
         "codex --model=full-auto",
@@ -115,9 +113,22 @@ fn a_flag_is_told_from_a_model_name_that_merely_has_the_same_letters() {
     ] {
         assert_eq!(asks(line), Level::Safe, "{line}");
     }
+    // Mended to the NEW fact (build224): the lines of Claude Code that were in the list above asked for nothing, and that was a start at the floor. They
+    // name no mode, so they ask what a plain `claude` asks (`Edits`, `PowerTable::bare`), and still not `Full`: the flag is not read out of a model name, a
+    // longer word or a prompt that quotes it. With a word that names a mode beside them they ask nothing, so the `Edits` is the silence of the start and no flag.
     // A prompt that quotes the flag is one word, and so is a line that is quoted whole inside another word.
-    assert_eq!(asks(r#"claude "do not run --dangerously-skip-permissions""#), Level::Safe);
-    assert_eq!(asks("claude 'what does --dangerously-skip-permissions do?'"), Level::Safe);
+    for line in [
+        "claude --model dangerously-skip-permissions",
+        "claude --model sonnet-dangerously-skip-permissions",
+        "claude --dangerously-skip-permissions-not",
+        "claude --not-dangerously-skip-permissions",
+        "claude -dangerously-skip-permissions",
+        r#"claude "do not run --dangerously-skip-permissions""#,
+        "claude 'what does --dangerously-skip-permissions do?'",
+    ] {
+        assert_eq!(asks(line), Level::Edits, "{line}");
+        assert_eq!(asks(&format!("{line} --permission-mode plan")), Level::Safe, "{line}");
+    }
     assert_eq!(asks(r#"echo "claude --dangerously-skip-permissions""#), Level::Unknown, "a word of an echo is not a start");
 }
 
@@ -192,10 +203,12 @@ fn a_line_that_asks_for_nothing_known_is_unknown_or_safe_and_never_above() {
     assert_eq!(asks("omp --dangerously-skip-permissions"), Level::Safe, "a flag that the card of omp does not name");
     assert_eq!(asks("cursor-agent --force"), Level::Full);
     assert_eq!(asks("grok --dangerously-skip-permissions"), Level::Unknown, "a card that says nothing");
-    assert_eq!(asks("claude"), Level::Safe);
+    // Mended to the NEW fact (build224): a plain `claude` asked for nothing here (`Safe`); it begins in `auto` now and asks for `Edits` (`PowerTable::bare`).
+    assert_eq!(asks("claude"), Level::Edits);
+    assert_eq!(asks("claude --permission-mode plan"), Level::Safe);
     assert_eq!(asks("codex resume abc"), Level::Safe);
     assert_eq!(asks("# claude --dangerously-skip-permissions"), Level::Unknown, "a comment starts nothing");
-    for line in ["claude", "codex exec 'fix it'", "gemini", "pi", "omp --mode rpc"] {
+    for line in ["codex exec 'fix it'", "gemini", "pi", "omp --mode rpc"] {
         assert!(!asks(line).above(Level::Safe), "{line}");
     }
 }
@@ -213,9 +226,12 @@ fn cursios_own_approve_all_is_full_for_every_agent_and_only_where_cursio_reads_i
     ] {
         assert_eq!(asks(line), Level::Full, "{line:?}");
     }
+    for line in ["cursio acp --approve ask -- gemini --experimental-acp", "cursio acp --approve read -- gemini --experimental-acp"] {
+        assert!(!asks(line).above(Level::Safe), "{line:?}");
+    }
+    // Mended to the NEW fact (build224): these lines ended in a plain `claude` and asked for nothing. A plain `claude` begins in `auto` now and asks for `Edits`
+    // (`PowerTable::bare`); what they must still not ask for is `Full`, which Cursio's `--approve all` would be.
     for line in [
-        "cursio acp --approve ask -- gemini --experimental-acp",
-        "cursio acp --approve read -- gemini --experimental-acp",
         "cursio acp --approve all --approve ask -- claude",
         "\"$CURSIO_BIN\" acp --name 'Claude Code' -- npx -y @agentclientprotocol/claude-agent-acp",
         // after the `--` the words are the agent's: a flag of that name there is not Cursio's.
@@ -224,7 +240,7 @@ fn cursios_own_approve_all_is_full_for_every_agent_and_only_where_cursio_reads_i
         "cursio agent start x --approve all -- claude",
         "cursio acp --approve nonsense -- claude",
     ] {
-        assert!(!asks(line).above(Level::Safe), "{line:?}");
+        assert_eq!(asks(line), Level::Edits, "{line:?}");
     }
 }
 
@@ -235,13 +251,17 @@ fn a_thread_started_by_a_plain_name_asks_for_nothing() {
     for name in ["Claude Code", "Codex", "Gemini CLI", "Cursor Agent", "OpenCode", "omp", "pi", "dsh"] {
         let Some(command) = crate::agents::chat_command_of(name) else { continue };
         let line = format!("\"$CURSIO_BIN\" acp --name '{name}' -- {command}");
-        assert!(!asks(&line).above(Level::Safe), "{line}");
+        // Mended to the NEW fact (build224): the Thread of Claude Code that no mode was asked for begins in `auto` (`PowerTable::bare`), so its plain start
+        // asks for `Edits`; the plain start of every other agent still asks for nothing.
+        let wanted = if name == "Claude Code" { Level::Edits } else { Level::Safe };
+        assert!(!asks(&line).above(wanted), "{line}");
         read += 1;
     }
     assert!(read >= 3, "the names that start a Thread are the ones this test reads: {read}");
     // The name that Cursio is given is its own word and not an agent's program: `--name codex` before the `--` is no Codex, so the
-    // `--full-auto` after the `--` is a flag that Claude does not have, and a folder called `claude` is no Claude either.
-    assert_eq!(asks("cursio acp --name codex -- claude --full-auto"), Level::Safe);
+    // `--full-auto` after the `--` is a flag that Claude does not have, and a folder called `claude` is no Claude either. (Mended to the NEW fact,
+    // build224: the line names no mode, so it asks what a plain start of Claude asks, `Edits`, and no word of Codex's raises it.)
+    assert_eq!(asks("cursio acp --name codex -- claude --full-auto"), Level::Edits);
     assert_eq!(asks("cursio acp --name Codex -- claude --dangerously-skip-permissions"), Level::Full);
     assert_eq!(asks("cursio acp --name x --cwd /work/claude -- codex --full-auto"), Level::Edits);
     assert_eq!(asks("cursio acp --cwd /work/claude --full-auto -- codex"), Level::Safe);
@@ -251,9 +271,12 @@ fn a_thread_started_by_a_plain_name_asks_for_nothing() {
 fn a_manager_is_read_from_the_words_its_process_was_started_with() {
     let level = |argv: &[&str]| level_of(&argv.iter().map(|word| word.to_string()).collect::<Vec<_>>());
     // A Terminal Manager: what its card says it is at least, raised by what it was given. `node` in front is how a script of the agent runs.
-    assert_eq!(level(&["claude"]), Some(Level::Safe));
+    // Mended to the NEW fact (build224): a Manager that was started with no mode began in `auto`, so it is `Edits` and not `Safe` (`PowerTable::bare`);
+    // the one that was started in `plan` is the Manager at the floor.
+    assert_eq!(level(&["claude"]), Some(Level::Edits));
+    assert_eq!(level(&["claude", "--permission-mode", "plan"]), Some(Level::Safe));
     assert_eq!(level(&["node", "/usr/local/bin/claude", "--dangerously-skip-permissions"]), Some(Level::Full));
-    assert_eq!(level(&["/bin/sh", "/tmp/x/bin/claude", "--model", "opus"]), Some(Level::Safe));
+    assert_eq!(level(&["/bin/sh", "/tmp/x/bin/claude", "--model", "opus"]), Some(Level::Edits));
     assert_eq!(level(&["codex", "--full-auto"]), Some(Level::Edits));
     assert_eq!(level(&["codex", "-s", "danger-full-access"]), Some(Level::Full));
     assert_eq!(level(&["gemini", "--yolo"]), Some(Level::Full));
@@ -266,10 +289,11 @@ fn a_manager_is_read_from_the_words_its_process_was_started_with() {
     assert_eq!(level(&["grok"]), Some(Level::Unknown));
     assert_eq!(level(&["dsh"]), Some(Level::Unknown));
     // A prompt that quotes the flag is one word of the argv, as the shell gave it.
-    assert_eq!(level(&["claude", "--print", "tell me what --dangerously-skip-permissions does"]), Some(Level::Safe));
+    // (Mended to the NEW fact, build224: a Manager that names no mode is `Edits`; the flag that its prompt quotes raises nothing, as it did.)
+    assert_eq!(level(&["claude", "--print", "tell me what --dangerously-skip-permissions does"]), Some(Level::Edits));
     // A Thread Manager: the adapter behind the `--` is the agent, and `--approve all` is Cursio's own word for every agent.
     let thread = ["/Users/me/cursio", "acp", "--name", "Claude Code", "--", "npx", "-y", "@agentclientprotocol/claude-agent-acp"];
-    assert_eq!(level(&thread), Some(Level::Safe));
+    assert_eq!(level(&thread), Some(Level::Edits), "a Thread that was told no mode begins in auto (build224)");
     let full = ["/Users/me/cursio", "acp", "--approve", "all", "--", "omp", "--mode", "rpc"];
     assert_eq!(level(&full), Some(Level::Full));
     // No agent of a card in the words: it cannot be read.
@@ -299,7 +323,9 @@ fn refused(asked_line: &str, manager: Option<&[&str]>) -> Result<(), String> {
 
 #[test]
 fn a_helper_is_refused_what_its_manager_does_not_have() {
-    let safe: &[&str] = &["claude"];
+    // Mended to the NEW fact (build224): the Manager at the floor was a plain `claude`; that one begins in `auto` now and is `Edits`, so the Safe Manager is the
+    // one that was started in `plan`.
+    let safe: &[&str] = &["claude", "--permission-mode", "plan"];
     let edits: &[&str] = &["codex", "--full-auto"];
     let full: &[&str] = &["claude", "--dangerously-skip-permissions"];
     let full_line = FULL_CLAUDE;
@@ -318,9 +344,13 @@ fn a_helper_is_refused_what_its_manager_does_not_have() {
     // A pi is Full by what it is.
     assert_eq!(refused(full_line, Some(&["pi"])), Ok(()));
     // A helper that asks for nothing is never refused, whatever the Manager is.
-    for line in ["claude", "codex", "pi", "omp --mode rpc", "ls", ""] {
+    for line in ["claude --permission-mode plan", "codex", "pi", "omp --mode rpc", "ls", ""] {
         assert_eq!(refused(line, Some(safe)), Ok(()), "{line}");
     }
+    // Mended to the NEW fact (build224): a plain `claude` was in that list. It asks to change files now (it begins in `auto`), so a Manager that asks is
+    // refused it, and a Manager that began in `auto` itself is not (`server_power_bare_tests.rs` has the words of the way out).
+    assert_eq!(refused("claude", Some(safe)), Err(refusal("to change files without asking")));
+    assert_eq!(refused("claude", Some(&["claude"])), Ok(()));
     // Cursio's own word is Full for any agent.
     assert_eq!(refused("cursio acp --approve all -- gemini --experimental-acp", Some(safe)), Err(refusal("for full access")));
     assert_eq!(refused("cursio acp --approve all -- gemini --experimental-acp", Some(full)), Ok(()));
@@ -335,12 +365,15 @@ fn unknown_on_either_side_is_not_refused_and_a_manager_that_cannot_be_read_is_sa
     // Mended to the NEW fact (b191): `cursor-agent --force` was in this list, for a card that said nothing; it is a word of Cursor Agent's own
     // help now (Full), so it is refused below. `omp --dangerously-skip-permissions` and `opencode --yolo` stay: flags that their cards do not
     // name. Grok and dsh are the cards that still say nothing.
+    // Mended to the NEW fact (build224): the Manager at the floor in these two loops was a plain `claude`, which begins in `auto` now and is `Edits`; the
+    // Manager that is held to Safe is the one that was started in `plan`.
+    let safe: &[&str] = &["claude", "--permission-mode", "plan"];
     for line in ["omp --dangerously-skip-permissions", "aider --yes-always", "opencode --yolo", "grok --yolo", "dsh --dangerously-skip-permissions"] {
-        assert_eq!(refused(line, Some(&["claude"])), Ok(()), "{line}");
+        assert_eq!(refused(line, Some(safe)), Ok(()), "{line}");
     }
     for (line, what) in [("cursor-agent --force", "for full access"), ("omp --auto-approve", "for full access"), ("opencode --auto", "for full access"), ("omp --plan-yolo", "to change files without asking")] {
         let said = format!("refused: a helper does not get more power than its Manager: it asked {what} and {MANAGER} has less; ask the user to start it");
-        assert_eq!(refused(line, Some(&["claude"])), Err(said), "{line}");
+        assert_eq!(refused(line, Some(safe)), Err(said), "{line}");
     }
     // The Manager's side: an agent whose card says nothing is not known to have less, so it is not refused anything.
     // Mended to the NEW fact (b191): omp, Cursor Agent and OpenCode were in this list, and a plain start of them is not unknown any more but

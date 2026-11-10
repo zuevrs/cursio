@@ -185,8 +185,9 @@ fn a_manager_s_helper_is_placed_in_a_worktree_only_after_the_caps_and_the_power_
         looks.borrow_mut().push(line.to_string());
         Ok(())
     });
-    // A helper that only reads is not looked at by anyone and gets no Worktree.
-    let placed = placer.place("claude", &Called::default()).unwrap();
+    // A helper that only reads is not looked at by anyone and gets no Worktree. (Mended to the NEW fact, build224: a plain `claude` was that helper; it begins in
+    // `auto` now and is a writer, so the one that reads is the one that names `plan`.)
+    let placed = placer.place("claude --permission-mode plan", &Called::default()).unwrap();
     assert_eq!(placed, Placed::Shares(Why::ReadsOnly));
     assert!(looks.borrow().is_empty(), "nothing was asked for a start that moves nothing");
     // One that may write is asked first, and then it is made.
@@ -230,7 +231,8 @@ fn a_command_that_starts_several_helpers_judges_every_one_before_it_makes_any() 
     assert!(matches!(first, Decided::Worktree(_)), "{first:?}");
     let second = placer.judge("claude --dangerously-skip-permissions wide").unwrap_err();
     assert!(second.starts_with("refused: "), "{second}");
-    let reads = placer.judge("claude").unwrap();
+    // (Mended to the NEW fact, build224: the helper that only reads names `plan`; a plain `claude` begins in `auto` and gets a Worktree of its own.)
+    let reads = placer.judge("claude --permission-mode plan").unwrap();
     assert!(matches!(reads, Decided::Shares(Why::ReadsOnly)), "{reads:?}");
     // Judging touches nothing: not a branch, not the folder that Worktrees go to.
     assert_eq!(branches(&top), before);

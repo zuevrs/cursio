@@ -95,7 +95,7 @@ impl Server {
         let Some(parent) = parent else {
             return Ok(());
         };
-        let asked = power::asked_by_all(lines);
+        let asked = power::asked_by_all(lines.iter().copied());
         if !asked.above(Level::Safe) {
             return Ok(());
         }
@@ -113,7 +113,8 @@ impl Server {
         let words = manager.as_ref().and_then(|pane| pane.agent_words());
         // What the Manager may do NOW is the mode its Thread is in, where its card knows that mode, and the words it was started with where not.
         let mode = manager.as_ref().and_then(|pane| lock(&pane.inner).mode.clone());
-        let refused = power::verdict_in(asked, &name, words.as_deref(), mode.as_deref());
+        let refused = power::verdict_in(asked, &name, words.as_deref(), mode.as_deref())
+            .map_err(|message| power::with_way_out(message, lines.iter().copied(), asked));
         // The windows are told as well as the agent that asked: the row of the Manager says why its helper did not start.
         if let Err(message) = &refused {
             self.tell_everyone(&Reply::Refused { parent, message: message.clone() });

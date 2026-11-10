@@ -188,7 +188,10 @@ fn the_levels_of_the_rows_are_the_same_facts_as_the_words_of_the_same_card() {
     assert_eq!(mode_level(claude, "bypassPermissions"), power("claude --permission-mode bypassPermissions", VendorId::Claude));
     assert_eq!(mode_level(claude, "acceptEdits"), power("claude --permission-mode acceptEdits", VendorId::Claude));
     assert_eq!(mode_level(claude, "plan"), power("claude --permission-mode plan", VendorId::Claude));
-    assert_eq!(mode_level(claude, "default"), power("claude", VendorId::Claude));
+    // Mended to the NEW fact (build224): a plain `claude` is not the mode `default` any more. A start that names no mode begins in `auto` (the adapter 0.101.0), so the
+    // plain start says what the row `auto` says, and `default` is said by the word that names it.
+    assert_eq!(mode_level(claude, "default"), power("claude --permission-mode default", VendorId::Claude));
+    assert_eq!(mode_level(claude, "auto"), power("claude", VendorId::Claude));
     // Mended to the NEW fact (fix130, g1): `auto` was no row and its start word was `Safe`; both say `Edits` now, the one fact in two places.
     assert_eq!(mode_level(claude, "auto"), power("claude --permission-mode auto", VendorId::Claude));
     assert_eq!(mode_level(claude, "dontAsk"), power("claude --permission-mode dontAsk", VendorId::Claude));

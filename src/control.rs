@@ -1529,6 +1529,7 @@ pub(crate) fn check_helper_power(parent: Option<u32>, lines: &[&str]) -> Result<
     let panes = connect_to(None, false).and_then(|mut line| panes_of(&mut line)).unwrap_or_default();
     // This command is a child of the pane's shell like the agent is, so it leaves itself out when it looks for the agent's words.
     power_verdict_among(&panes, &config, parent, asked, |info| power::agent_words_below(info.pid, Some(std::process::id())))
+        .map_err(|message| power::with_way_out(message, lines.iter().copied(), asked))
 }
 
 /// The verdict of `check_helper_power` among the panes of the local server, with the reading of a pane's words given, so that a test says what

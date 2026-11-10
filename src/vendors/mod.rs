@@ -95,6 +95,10 @@ mod draft_frame_tests;
 // What a Thread may do NOW as the window that holds it reads it, from the line its pane was started with and the mode it says (build137, t3).
 #[cfg(test)]
 mod power_thread_tests;
+// A start of Claude Code that names no mode begins in `auto` since the adapter 0.101.0 (build224, A2): the reading as arithmetic (the door is
+// `server_power_bare_tests.rs`).
+#[cfg(test)]
+mod power_bare_tests;
 // The screens that the agents really draw (fix203, t1): one table of the captures, and the lint of it. The tests that read the screens come after it.
 #[cfg(test)]
 pub(crate) mod real_screens_tests;

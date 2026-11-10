@@ -122,6 +122,7 @@ pub const SPEC: VendorSpec = VendorSpec {
                 why: "the agent words it \"Read-only planning mode\" (chat_options.rs fixture `dsh`)",
             },
         ],
+        bare: None,
     },
     // No feed: nobody has looked at where dsh tells its newest version.
     update_feed: super::update_feed::Feed::None,

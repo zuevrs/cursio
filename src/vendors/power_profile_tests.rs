@@ -44,7 +44,9 @@ fn a_thread_started_in_a_mode_asks_for_what_the_card_says_that_mode_allows() {
 #[test]
 fn a_mode_that_the_card_does_not_name_asks_for_nothing_and_is_never_guessed_at() {
     let plain = asked_by(&line(None, CLAUDE));
-    assert_eq!(plain, Level::Safe);
+    // Mended to the NEW fact (build224): a Thread that was told no mode begins in `auto` (the adapter 0.101.0), so its plain start asks for `Edits` and not `Safe`
+    // (`PowerTable::bare`). A mode that no row names names no mode: the near spelling below is read as the plain start is, and no more as one at the floor.
+    assert_eq!(plain, Level::Edits);
     // Codex's id in Claude's card, and the other way round: a mode is read in the card of the agent that has it.
     assert_eq!(asked_by(&line(Some("full-access"), CLAUDE)), plain);
     assert_eq!(asked_by(&line(Some("bypassPermissions"), CODEX)), asked_by(&line(None, CODEX)));
@@ -71,6 +73,8 @@ fn the_mode_and_the_words_of_a_line_join_and_each_start_of_a_line_has_its_own_mo
     assert_eq!(asked_by(&format!("cursio acp --approve all --mode plan -- {CLAUDE}")), Level::Full);
     // Two starts in one line: the mode belongs to the start that says it.
     assert_eq!(asked_by(&format!("cursio acp --mode bypassPermissions -- {CLAUDE} && cursio acp -- {CLAUDE}")), Level::Full);
-    assert_eq!(asked_by(&format!("cursio acp -- {CLAUDE} && cursio acp --mode plan -- {CLAUDE}")), Level::Safe);
+    // Mended to the NEW fact (build224): the first start of this line names no mode, so it begins in `auto` and asks for `Edits`; the second is the one at `plan`.
+    assert_eq!(asked_by(&format!("cursio acp -- {CLAUDE} && cursio acp --mode plan -- {CLAUDE}")), Level::Edits);
+    assert_eq!(asked_by(&format!("cursio acp --mode default -- {CLAUDE} && cursio acp --mode plan -- {CLAUDE}")), Level::Safe);
     assert_eq!(asked_by_all([line(Some("plan"), CLAUDE).as_str(), line(Some("acceptEdits"), CLAUDE).as_str()]), Level::Edits);
 }

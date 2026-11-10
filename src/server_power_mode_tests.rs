@@ -19,7 +19,9 @@ const HELPER: u32 = 3031;
 const SHELL: u32 = 3032;
 const OTHER: u32 = 3033;
 
-const SAFE: &[&str] = &["claude"];
+// Mended to the NEW fact (build224): the Manager that was started at the floor was a plain `claude`. That one begins in `auto` now (the adapter 0.101.0) and is `Edits`
+// (`PowerTable::bare`), so the Manager that was started so as to ask is the one that was started in `plan`.
+const SAFE: &[&str] = &["claude", "--permission-mode", "plan"];
 const FULL: &[&str] = &["claude", "--dangerously-skip-permissions"];
 const DSH: &[&str] = &["dsh"];
 const GROK: &[&str] = &["grok"];
@@ -118,7 +120,10 @@ fn a_manager_started_wide_and_switched_to_plan_is_refused_a_full_helper_and_may_
     assert_eq!(mode_of(&server, MANAGER).as_deref(), Some("plan"));
     assert!(refused(&server, FULL_LINE));
     assert!(refused(&server, EDITS_LINE));
-    assert!(!refused(&server, "claude"), "a helper that asks for nothing goes");
+    // Mended to the NEW fact (build224): a plain `claude` is not a helper that asks for nothing any more. It begins in `auto`, so it asks to change files and is refused
+    // under a Manager that is in plan; the helper that names the mode `plan` is the one that asks for nothing.
+    assert!(!refused(&server, "claude --permission-mode plan"), "a helper that asks for nothing goes");
+    assert!(refused(&server, "claude"), "a helper that names no mode begins in auto and is refused under plan");
     // And back: the next helper may have it all again.
     say(&server, MANAGER, &settings(Some("bypassPermissions")));
     assert!(!refused(&server, FULL_LINE));
@@ -152,7 +157,8 @@ fn a_manager_in_auto_may_start_a_helper_that_edits_and_not_one_that_bypasses() {
         assert_eq!(mode_of(&server, MANAGER).as_deref(), Some("auto"));
         assert!(!refused(&server, EDITS_LINE), "a helper that edits goes, under {started:?}");
         assert!(!refused(&server, "claude --permission-mode auto"), "a helper in auto itself goes, under {started:?}");
-        assert!(!refused(&server, "claude"), "a helper that asks for nothing goes, under {started:?}");
+        // (Said as "asks for nothing" before build224; a plain `claude` asks for what `auto` allows, which is exactly the Manager's mode, so it goes all the same.)
+        assert!(!refused(&server, "claude"), "a helper that names no mode begins in auto itself and goes, under {started:?}");
         assert!(refused(&server, FULL_LINE), "a helper with the bypass flag does not, under {started:?}");
         assert!(refused(&server, "claude --permission-mode bypassPermissions"), "nor one with the bypass mode, under {started:?}");
         // The words of the refusal say the mode, in the agent's own word.
@@ -227,7 +233,8 @@ fn a_start_that_asks_for_nothing_reads_nothing_even_when_a_mode_is_heard() {
     let (server, _kept) = seat(Some(FULL));
     say(&server, MANAGER, &settings(Some("plan")));
     let before = reads();
-    assert!(!refused(&server, "claude"));
+    // (Mended to the NEW fact, build224: the start that asks for nothing is the one that names `plan`; a plain `claude` asks for `Edits`.)
+    assert!(!refused(&server, "claude --permission-mode plan"));
     assert!(!refused(&server, "htop"));
     assert_eq!(reads(), before, "the process tree is read only for a start that asks for more than a plain one");
     assert!(refused(&server, FULL_LINE));
@@ -424,7 +431,10 @@ fn a_start_with_machine_is_judged_by_the_mode_that_the_list_of_panes_gives_its_m
     // the pane of THIS computer that the command runs in.
     let tab = ["claude", FULL_LINE];
     assert_eq!(line_says(&listed(Some("plan")), &tab, FULL), Err(refusal_in("plan")));
-    assert_eq!(line_says(&listed(Some("plan")), &["claude", "htop"], FULL), Ok(()), "a start that asks for nothing goes, in any mode");
+    // Mended to the NEW fact (build224): `claude` that names no mode begins in `auto` and asks for edits, which a Manager in plan does not have; the start that names
+    // `plan` is the one that asks for nothing and goes, in any mode.
+    assert_eq!(line_says(&listed(Some("plan")), &["claude --permission-mode plan", "htop"], FULL), Ok(()), "a start that asks for nothing goes, in any mode");
+    assert!(line_says(&listed(Some("plan")), &["claude", "htop"], FULL).is_err(), "a start that names no mode begins in auto");
     assert_eq!(line_says(&listed(None), &tab, FULL), Ok(()));
     assert_eq!(line_says(&listed(Some("bypassPermissions")), &tab, SAFE), Ok(()));
     // A Manager of a card that says nothing is not refused, and its read-only mode is the one thing that its card knows.

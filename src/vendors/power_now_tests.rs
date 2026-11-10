@@ -95,10 +95,13 @@ fn a_mode_that_says_nothing_or_that_no_row_names_leaves_the_words_to_decide() {
         // `auto` was in this table until fix130, g1, and is a row now: see `a_manager_in_auto_...` below).
         ("claude --dangerously-skip-permissions", "manual", Level::Full),
         ("claude --dangerously-skip-permissions", "Auto", Level::Full),
-        ("claude", "yolo", Level::Safe),
-        ("claude", "", Level::Safe),
-        ("claude", "Plan", Level::Safe),
-        ("claude", "plan ", Level::Safe),
+        // Mended to the NEW fact (build224): a plain `claude` was `Safe` here, read by the words; it names no mode, so it begins in `auto` and the words say
+        // `Edits` (`PowerTable::bare`). The mode that no row names is still not guessed at: the words decide.
+        ("claude", "yolo", Level::Edits),
+        ("claude", "", Level::Edits),
+        ("claude", "Plan", Level::Edits),
+        ("claude", "plan ", Level::Edits),
+        ("claude --permission-mode plan", "yolo", Level::Safe),
         ("codex --full-auto", "plan", Level::Edits),
         ("gemini", "auto_edit", Level::Safe),
     ] {
@@ -106,7 +109,9 @@ fn a_mode_that_says_nothing_or_that_no_row_names_leaves_the_words_to_decide() {
     }
     // No mode heard at all is the words, as it always was.
     for (line, wanted) in [
-        ("claude", Level::Safe),
+        // (Mended to the NEW fact, build224: a plain `claude` began in `auto`, so its words say `Edits`.)
+        ("claude", Level::Edits),
+        ("claude --permission-mode plan", Level::Safe),
         ("claude --dangerously-skip-permissions", Level::Full),
         ("codex --full-auto", Level::Edits),
         ("pi", Level::Full),
@@ -126,7 +131,8 @@ fn cursio_approving_everything_keeps_a_manager_full_whatever_mode_it_is_in() {
     // Any other way of approving is the mode's, and the words'.
     assert_eq!(read(&thread("ask"), Some("plan")), Some((Level::Safe, Some("plan"))));
     assert_eq!(read(&thread("read"), Some("bypassPermissions")), Some((Level::Full, Some("bypassPermissions"))));
-    assert_eq!(read(&thread("ask"), None), Some((Level::Safe, None)));
+    // Mended to the NEW fact (build224): a Thread that was told no mode begins in `auto`, so with no mode heard it is `Edits` by its words and no more `Safe`.
+    assert_eq!(read(&thread("ask"), None), Some((Level::Edits, None)));
     assert_eq!(read(&thread("all"), None), Some((Level::Full, None)));
 }
 

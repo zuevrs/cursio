@@ -386,6 +386,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "\"Unrestricted access to the internet and any file on your computer\" (chat_options.rs fixture `codex_new`): the sandbox that `-s danger-full-access` above is",
         },
     ],
+    bare: None,
 };
 
 /// What the settings sheet says of Codex (`agent_sheet`). `model` and `model_reasoning_effort` were seen on a real `~/.codex/config.toml`;

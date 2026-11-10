@@ -182,6 +182,9 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
             "floor": level_word(spec.power.floor),
             "words": spec.power.words.iter().map(|word| json!({"flags": word.flags, "value": word.value, "level": level_word(word.level)})).collect::<Vec<_>>(),
             "modes": spec.power.mode_power.iter().map(|mode| json!({"id": mode.id, "name": mode.name, "level": level_word(mode.level)})).collect::<Vec<_>>(),
+            // What a start that names no mode begins in (null for an agent whose plain start asks for nothing): the canary compares it with the
+            // mode that the real agent's `session/new` says it began in.
+            "bare": spec.power.bare.map(|bare| json!({"mode": bare.mode, "level": level_word(bare.level)})),
         },
         "hooks": {"kind": hooks_kind(spec)},
     })

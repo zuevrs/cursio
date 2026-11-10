@@ -276,6 +276,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "the agent words it \"Q&A mode - no edits or command execution\" (chat_options.rs fixture `cursor_select`)",
         },
     ],
+    bare: None,
 };
 
 /// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode` and `permissions` are the keys of its own

@@ -304,6 +304,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "omp words it \"Read-only planning mode that drafts a plan to a markdown file before any code changes\" (omp's own acp-agent.ts, and chat_options.rs fixture `omp_reasoning`)",
         },
     ],
+    bare: None,
 };
 
 impl VendorSessionStore for OmpSessions {

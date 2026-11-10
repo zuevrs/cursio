@@ -10,6 +10,9 @@
 //!
 //! What a line ASKS FOR is what its words say and nothing else: a plain start asks for nothing, whatever the agent does by itself when it is
 //! started plain (Codex edits in its workspace, pi has no approval step). A cap that refused those would refuse every plain start of them.
+//! The one exception is an agent whose card says what a start that names NO mode begins in (`PowerTable::bare`): Claude Code began in its
+//! `default` mode, which asks, until the adapter 0.101.0 and Claude Code 2.1.283, and begins in `auto`, which changes files without asking,
+//! since. A plain start of it asks for that, and a word that names a mode (`--permission-mode`, `--settings`, `cursio acp --mode`) takes its place.
 
 use super::{VendorId, VendorSpec, by_binary};
 use crate::acp::Approve;
@@ -174,6 +177,9 @@ pub struct PowerTable {
     /// what the agent may do NOW and the start words do not (`reading_of`); a mode that no row names is unknown and is never guessed. None for
     /// an agent whose frames carry no mode that says anything of power.
     pub mode_power: &'static [ModePower],
+    /// What a start that names NO mode begins in, for an agent that chooses its own mode when it is told none (`Bare`). None for every agent whose
+    /// plain start asks for nothing, which is every agent but Claude Code since the adapter 0.101.0.
+    pub bare: Option<Bare>,
 }
 
 impl PowerTable {
@@ -183,8 +189,36 @@ impl PowerTable {
     }
 }
 
+/// What a start with NO word of a mode begins in, for an agent that picks the mode itself when it is told none (build224). Claude Code began in its
+/// `default` mode, which asks before it changes a file, and since the adapter 0.101.0 and Claude Code 2.1.283 it begins in `auto` unless its settings
+/// or the words name another: a plain start of it changes files without asking. A cap that read it as a start at the floor let a helper begin in auto
+/// under a Manager that must ask. The words of a line cannot say which mode the person's settings name (nothing is opened here), so a start that
+/// names none is read at the level of the mode the agent begins in, and a start that names one is read by that word alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bare {
+    /// The id of the mode that a start that names none begins in, as the agent's Thread says its modes (`ModePower::id`): the Thread's bar does not
+    /// tell that mode as news (`chat_options::footer`), for it is where the session began.
+    pub mode: &'static str,
+    /// What the agent may do in that mode: the level of its row in `mode_power`, which a test holds to.
+    pub level: Level,
+    /// The flags whose words name the mode of a start (`--permission-mode`, `--dangerously-skip-permissions`, `--settings` with the key of the mode):
+    /// a start that gives a row of the card with one of these begins in the mode that row says, and `level` is not its reading.
+    pub mode_flags: &'static [&'static str],
+    /// What a refusal caused by this reading tells to do instead, in plain words (`with_way_out`).
+    pub way_out: &'static str,
+    /// Where our code, or the agent's own source as it was read on a day that is named, says it.
+    pub why: &'static str,
+}
+
+impl Bare {
+    /// Whether this word of the card names the mode of a start.
+    pub fn is_named_by(&self, word: &PowerWord) -> bool {
+        word.flags.iter().any(|flag| self.mode_flags.contains(flag))
+    }
+}
+
 /// The card of an agent of which our code says nothing, so that every start of it is `Unknown` and is never refused.
-pub const NO_POWER: PowerTable = PowerTable { floor: Level::Unknown, words: &[], mode_power: &[] };
+pub const NO_POWER: PowerTable = PowerTable { floor: Level::Unknown, words: &[], mode_power: &[], bare: None };
 
 /// The row of a card for the mode that a Thread says it is in; none for a mode that no row names. The id is compared whole and with its case
 /// (it is a word of the agent, and a near one is not it), and it is only compared, never read.
@@ -201,12 +235,19 @@ pub fn mode_level(card: &VendorSpec, id: &str) -> Level {
 }
 
 /// What the words after an agent's program ask for: the highest word of its card that is given, `Safe` when none is, `Unknown` for a card
-/// that says nothing.
-fn asked_of(rest: &[String], table: &PowerTable) -> Level {
+/// that says nothing. A card that has a `bare` start reads a start that names no mode at that mode's level: `named` says that a mode was named
+/// outside the words (by `cursio acp --mode`), and the second answer says that it was the silence of the start that raised the first (what a
+/// refusal tells the way out of, `with_way_out`).
+fn asked_in(rest: &[String], table: &PowerTable, named: bool) -> (Level, bool) {
     if !table.is_known() {
-        return Level::Unknown;
+        return (Level::Unknown, false);
     }
-    table.words.iter().filter(|word| word.is_given(rest)).map(|word| word.level).fold(Level::Safe, Level::join)
+    let given: Vec<&PowerWord> = table.words.iter().filter(|word| word.is_given(rest)).collect();
+    let by_words = given.iter().map(|word| word.level).fold(Level::Safe, Level::join);
+    match table.bare {
+        Some(bare) if !named && !given.iter().any(|word| bare.is_named_by(word)) => (by_words.join(bare.level), bare.level.above(by_words)),
+        _ => (by_words, false),
+    }
 }
 
 /// What a Manager may do NOW (build76), and the row of its mode when that is what decided it.
@@ -219,9 +260,12 @@ pub struct Reading {
 }
 
 /// The level of an agent started with `words` (its own words, with or without its program in front): what its card says it is at least,
-/// raised by any of the card's words that is given. `Unknown` for a card that says nothing.
+/// raised by any of the card's words that is given, or by the mode it begins in where the words name none (`PowerTable::bare`). `Unknown` for a
+/// card that says nothing. The server reads a start through `spell`, which also says whether the silence of the start raised the level; this is the
+/// level alone, for the tests that read one card's words.
+#[cfg(test)]
 pub fn power_of(words: &[String], card: &VendorSpec) -> Level {
-    card.power.floor.join(asked_of(words, &card.power))
+    card.power.floor.join(asked_in(words, &card.power, false).0)
 }
 
 // ---- reading a line -----------------------------------------------------------------------------------------------------------------------
@@ -242,6 +286,8 @@ struct Found {
     asked: Level,
     level: Level,
     vendor: VendorId,
+    /// Whether `asked` is above what the words say because the start names no mode (`PowerTable::bare`): a refusal then tells the way out.
+    bare: bool,
 }
 
 /// What one command says: the agents of the cards it names (a `cursio acp` line names the adapter that runs behind its `--`), and whether
@@ -289,7 +335,9 @@ fn approves_all(after_acp: &[String]) -> bool {
 }
 
 /// The mode that `cursio acp` is asked to put its agent in (`--mode plan`, which a profile start carries: `profiles.rs`): the id after the last
-/// `--mode` before the `--` that begins the agent, as `cursio acp` itself reads it. None where there is none.
+/// `--mode` before the `--` that begins the agent, as `cursio acp` itself reads it. None where there is none. The setting that holds a SIDE of a
+/// Thread to reading (`--side mode=plan`, `chat_ui/side/line.rs`) names the mode in the same way, so that the line of a side is a start in plan mode
+/// and not one in the mode that the agent begins in.
 fn mode_asked(after_acp: &[String]) -> Option<&str> {
     let mut mode = None;
     let mut words = after_acp.iter();
@@ -297,6 +345,11 @@ fn mode_asked(after_acp: &[String]) -> Option<&str> {
         match word.as_str() {
             "--" => break,
             "--mode" => mode = words.next().map(String::as_str),
+            "--side" => {
+                if let Some(id) = words.next().and_then(|setting| setting.strip_prefix("mode=")) {
+                    mode = Some(id);
+                }
+            }
             _ => {}
         }
     }
@@ -330,7 +383,13 @@ fn spell(words: &[String]) -> Spelling {
             let rest = &words[at + 1..];
             let rest = &rest[..rest.len().min(WORDS)];
             let card = vendor.spec();
-            spelling.found.push(Found { asked: asked_of(rest, &card.power), level: power_of(rest, card), vendor });
+            // A `cursio acp` that was told a mode (`--mode`, `--side mode=...`) names it for the first agent that follows: that agent does not begin in
+            // the mode it begins in when it is told none. Only a mode that the card has a row for does: `cursio acp` asks the agent for the id word for
+            // word, an id that the agent does not offer is not started in, and the session then begins where it begins when it is told none.
+            let named = mode_for
+                .is_some_and(|(first, mode)| first == spelling.found.len() && mode_row(card, mode).is_some_and(|row| row.level != Level::Unknown));
+            let (asked, bare) = asked_in(rest, &card.power, named);
+            spelling.found.push(Found { asked, level: card.power.floor.join(asked), vendor, bare });
         }
     }
     // A start in a mode asks for what the card says that mode lets the agent do, as its words do; a mode that the card does not name, or names with no
@@ -460,7 +519,8 @@ fn commands_of(line: &str, depth: usize, into: &mut Vec<Vec<String>>) {
 }
 
 /// What the words of a start line ask for, as the highest level among the agents it names and Cursio's `--approve all`. A line that names
-/// no agent of a card, or only agents whose cards say nothing, asks for nothing that is known: `Unknown`. A plain start of a known agent is `Safe`.
+/// no agent of a card, or only agents whose cards say nothing, asks for nothing that is known: `Unknown`. A plain start of a known agent is `Safe`,
+/// except where the card says what a start that names no mode begins in (`PowerTable::bare`, Claude Code's `Edits`, build224).
 pub fn asked_by(line: &str) -> Level {
     let mut commands = Vec::new();
     commands_of(line, 0, &mut commands);
@@ -583,7 +643,35 @@ pub fn verdict_in(asked: Level, name: &str, manager_argv: Option<&[String]>, mod
             Some(row) => format!("{name} is in {} mode, which has less", row.name),
             None => format!("{name} has less"),
         };
-        return Err(format!("refused: a helper does not get more power than its Manager: it asked {} and {has}; ask the user to start it", asked.asked_words()));
+        return Err(format!("refused: a helper does not get more power than its Manager: it asked {} and {has}; {ASK}", asked.asked_words()));
     }
     Ok(())
+}
+
+/// The last words of every refusal: the person is the way out.
+const ASK: &str = "ask the user to start it";
+
+/// `refusal`, a refusal of `verdict_in`, with the way out that a card names put before its last words, where the level that the helper asked for is what its
+/// start says by naming NO mode (`PowerTable::bare`): "a start that names no mode begins in auto: name one ..., or ask the user to start it". A helper that
+/// asked in words (a mode it named, a flag that raises) has told what it asked and is refused as it always was, and so is the start of an agent whose plain
+/// start asks for nothing. `lines` are the lines that the helper was started with and `asked` what `asked_by_all` made of them.
+pub fn with_way_out<'a>(refusal: String, lines: impl IntoIterator<Item = &'a str>, asked: Level) -> String {
+    let Some(way) = way_out_of(lines, asked) else {
+        return refusal;
+    };
+    match refusal.strip_suffix(ASK) {
+        Some(front) => format!("{front}{way}, or {ASK}"),
+        None => refusal,
+    }
+}
+
+/// The way out of the card whose plain start asked for `asked`: the first start among `lines` that is a plain start of an agent with a `bare` row and is
+/// the one that asked for that much. None where no start of the lines is such.
+fn way_out_of<'a>(lines: impl IntoIterator<Item = &'a str>, asked: Level) -> Option<&'static str> {
+    let mut commands = Vec::new();
+    for line in lines {
+        commands_of(line, 0, &mut commands);
+    }
+    let found = commands.iter().flat_map(|words| spell(words).found).find(|found| found.bare && found.asked == asked)?;
+    found.vendor.spec().power.bare.map(|bare| bare.way_out)
 }

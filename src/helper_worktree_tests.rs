@@ -147,7 +147,11 @@ fn an_agent_in_a_pane_or_behind_cursios_tools_is_a_manager_and_anyone_else_is_a_
 fn a_start_line_may_write_where_its_card_and_its_words_say_so() {
     let level = power::level_by;
     for (line, wanted) in [
-        ("claude", Level::Safe),
+        // Mended to the NEW fact (build224): a plain `claude` was `Safe` here. It names no mode, so it begins in `auto` (the adapter 0.101.0), which changes files
+        // without asking, and its card says `Edits` (`PowerTable::bare`): such a helper is a writer and gets a Worktree of its own. The one that names a mode that
+        // only asks is the reader it was.
+        ("claude", Level::Edits),
+        ("claude --permission-mode plan", Level::Safe),
         ("claude --dangerously-skip-permissions", Level::Full),
         ("codex --full-auto", Level::Edits),
         ("codex --sandbox workspace-write", Level::Edits),
@@ -164,15 +168,26 @@ fn a_start_line_may_write_where_its_card_and_its_words_say_so() {
         ("cursio acp --approve all -- gemini --experimental-acp", Level::Full),
         ("sh -c 'codex --full-auto'", Level::Edits),
         ("cd src && claude --dangerously-skip-permissions", Level::Full),
-        ("FOO=1 claude", Level::Safe),
+        ("FOO=1 claude", Level::Edits),
     ] {
         assert_eq!(level(line), wanted, "{line:?}");
     }
-    // The Thread's own start line (what a plain `agent start claude` types) asks for nothing and is no writer; a Thread of pi is one.
+    // The Thread's own start line (what a plain `agent start claude` types) names no mode, so it begins in `auto` and is a writer since build224 (it asked for nothing
+    // and was no writer before); a Thread that names a mode that only asks is no writer; a Thread of pi is one.
     let thread = "\"$CURSIO_BIN\" acp --name \"Claude Code (chat)\" -- npx -y @agentclientprotocol/claude-agent-acp";
-    assert_eq!(level(thread), Level::Safe);
-    assert!(!may_write(level(thread)));
-    for (line, writes) in [("claude", false), ("grok", false), ("codex --full-auto", true), ("pi", true), ("claude --dangerously-skip-permissions", true)] {
+    assert_eq!(level(thread), Level::Edits);
+    assert!(may_write(level(thread)));
+    let planning = "\"$CURSIO_BIN\" acp --name \"Claude Code (chat)\" --mode plan -- npx -y @agentclientprotocol/claude-agent-acp";
+    assert_eq!(level(planning), Level::Safe);
+    assert!(!may_write(level(planning)));
+    for (line, writes) in [
+        ("claude", true),
+        ("claude --permission-mode plan", false),
+        ("grok", false),
+        ("codex --full-auto", true),
+        ("pi", true),
+        ("claude --dangerously-skip-permissions", true),
+    ] {
         assert_eq!(may_write(level(line)), writes, "{line:?}");
     }
     // The ask of a line carries it.

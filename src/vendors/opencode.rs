@@ -211,6 +211,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "the agent words it \"Plan mode with edit tools disabled\" (chat_options.rs fixture `opencode`)",
         },
     ],
+    bare: None,
 };
 
 /// How a Stop is typed into OpenCode's own screen: TWO Escapes, 0.4 s apart, each a write of its own. The first Escape only arms it (its

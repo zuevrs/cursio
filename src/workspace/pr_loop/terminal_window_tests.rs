@@ -252,8 +252,15 @@ fn what_the_agent_may_do_is_read_from_its_start_line_and_a_change_stops_it_which
 
     terminal_agent::set_test_words(PANE, Some(&["claude", "--dangerously-skip-permissions"]));
     assert_eq!(stands(cx, &scene, kept.as_ref(), None).0, Agent::Changed, "from asking for everything to asking for nothing");
+    // Mended to the NEW fact (build224): the start line of this scene, a plain `claude`, begins in `auto` since the adapter 0.101.0 and is `Edits`, the very level of
+    // `--permission-mode acceptEdits`, so the step up that stood here is no step. A step up to `Edits` is read from a start in plan; one from the plain start is only to `Full`.
     terminal_agent::set_test_words(PANE, Some(&["claude", "--permission-mode", "acceptEdits"]));
-    assert_eq!(stands(cx, &scene, kept.as_ref(), None).0, Agent::Changed, "a step up is a change too");
+    assert_eq!(stands(cx, &scene, kept.as_ref(), None).0, Agent::Idle, "a plain start and one in accept-edits are the same power");
+    terminal_agent::set_test_words(PANE, Some(&["claude", "--permission-mode", "plan"]));
+    let planning = power_now(cx, &scene);
+    assert_eq!(stands(cx, &scene, kept.as_ref(), None).0, Agent::Changed, "a step down to plan is a change");
+    terminal_agent::set_test_words(PANE, Some(&["claude", "--permission-mode", "acceptEdits"]));
+    assert_eq!(stands(cx, &scene, planning.as_ref(), None).0, Agent::Changed, "a step up is a change too");
     // Less is a change as well: what was fixed at the switch was Full.
     terminal_agent::set_test_words(PANE, Some(&["claude", "--dangerously-skip-permissions"]));
     let full = power_now(cx, &scene);
