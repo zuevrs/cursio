@@ -11,4 +11,5 @@ mod keys_tests;
 mod leaf_help_tests;
 mod os_error_tests;
 mod server_words_tests;
+mod windows_help_tests;
 pub(crate) mod shapes_tests;
