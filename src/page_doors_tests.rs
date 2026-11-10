@@ -46,7 +46,7 @@ const OPEN_DOORS: [(&str, usize, &str); 15] = [
     (
         "src/chat_ui/rich.rs",
         2,
-        "the page of a fetch (`tools::page` takes only http and https) and a place that a search of the web found (`chat_tools::is_web_address` keeps only an address that begins with https:// or http://)",
+        "the page of a fetch (`tools::page` takes only http and https) and a place that a search of the web found (`tools::web_hits` keeps only an address that `chat_tools::is_web_address` takes: https:// or http://, no white space or control character, at most 2048 bytes)",
     ),
     ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),
     ("src/links.rs", 1, "the one place that calls the library's `open_url`, after the file of this Mac is shown instead"),
