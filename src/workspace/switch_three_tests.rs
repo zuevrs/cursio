@@ -4,7 +4,8 @@
 //! reading counts only what was written after THAT screen began (`Terminal::program_began`), so a model picked on the Thread after the first return must not be beaten by an older
 //! one that the first screen left in the file. The agent's files are made by the test with the times that two screens and the pause between them would give them: the first
 //! screen began an hour ago (`Terminal::began_at`) and its person picked a model half an hour ago, the second screen begins now. Each Thread that comes up says what its agent
-//! would say of a session, its own defaults, which is the worst it can say. What the window would have asked of each is read from `fork_carry::asked_in_test`. No agent runs.
+//! would say of a session, its own defaults, which is the worst it can say, and the one turn of the session, which each Thread has once (the window keeps no copy of the rows of the
+//! Thread before: `switch_rows_tests`). What the window would have asked of each is read from `fork_carry::asked_in_test`. No agent runs.
 //!
 //! The agents here keep their picks in lines of the session file, each line with its time (Claude Code, Codex, omp); the readers of the agents that keep them in a file of the whole
 //! machine, or in a store, are pinned one by one against `since` in their own tests (`session_picks_tests`, `session_picks_cursor_tests`, `session_picks_dsh_tests`).
@@ -13,7 +14,7 @@ use super::fork_carry::asked_in_test;
 use super::switch_picks_tests::{asked_for, comes_up, option, pair};
 use super::switch_unwritten_tests::{folder, homes_in, let_card_in, scene, screen_is_up, session_of, stand_in_wrote, with};
 use super::*;
-use crate::chat::Event;
+use crate::chat::{Event, Item};
 use crate::sessions::{self, Product};
 use crate::vendors::dsh::iso_of;
 use gpui_kit::TestAppContext;
@@ -53,6 +54,33 @@ fn omp_line(at: u64, model: &str, _level: &str) -> String {
 
 fn secs_ago(by: u64) -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() - by
+}
+
+/// The one turn of the session, as the agent of each Thread that comes up tells it.
+fn the_turn() -> [Event; 2] {
+    [
+        Event::User { text: "what was asked".to_string(), queued: false, files: Vec::new() },
+        Event::Said { text: "what was answered".to_string(), fresh: true },
+    ]
+}
+
+/// The words of the rows of the Thread in `pane` that the person and the agent said, in order: the window keeps no copy of the rows of the Thread before, so each Thread has the
+/// session's turn once, however many times the pane went to the screen and back.
+fn turn_in(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
+    with(cx, handle, workspace, |ws, _, cx| {
+        let log = ws.panes[&pane].terminal.read(cx).chat();
+        log.map(|log| {
+            log.items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::User { text, .. } => Some(format!("user: {text}")),
+                    Item::Said(text) => Some(format!("said: {text}")),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+    })
 }
 
 /// The press of the switch of `pane`: the pane that takes its place.
@@ -102,12 +130,15 @@ fn three_switches(cx: &mut TestAppContext, label: &str, agent: &Agent) {
     // Switch 2, back to a Thread: what the person picked on the screen is asked of it, over what the Thread had.
     asked_in_test();
     let two = press(cx, handle, &workspace, one);
-    comes_up(cx, &workspace, handle, two, &[Event::Reset, Event::Settings { items: options(agents_own, agent.default_level) }, hello()]);
+    let mut told = vec![Event::Reset, Event::Settings { items: options(agents_own, agent.default_level) }, hello()];
+    told.extend(the_turn());
+    comes_up(cx, &workspace, handle, two, &told);
     assert_eq!(
         asked_for(two, label),
         [pair(agent.model, screens_pick), pair(agent.level, agent.picked_level)],
         "{label}: the Thread that comes back is asked for the model that was picked on the screen, and for the level it had"
     );
+    assert_eq!(turn_in(cx, handle, &workspace, two), ["user: what was asked", "said: what was answered"], "{label}: the session's turn is in the Thread once");
     with(cx, handle, &workspace, |ws, _, _| ws.panes.get_mut(&two).expect("the pane").switching = None);
 
     // The person picks another model on this Thread, and the agent says it is at it.
@@ -126,12 +157,15 @@ fn three_switches(cx: &mut TestAppContext, label: &str, agent: &Agent) {
     // Switch 4, back to a Thread: the second screen began now, the pick that the first one left is older than that, and the Thread is asked for the last choice.
     asked_in_test();
     let four = press(cx, handle, &workspace, three);
-    comes_up(cx, &workspace, handle, four, &[Event::Reset, Event::Settings { items: options(agents_own, agent.default_level) }, hello()]);
+    let mut told = vec![Event::Reset, Event::Settings { items: options(agents_own, agent.default_level) }, hello()];
+    told.extend(the_turn());
+    comes_up(cx, &workspace, handle, four, &told);
     assert_eq!(
         asked_for(four, label),
         [pair(agent.model, then_pick), pair(agent.level, agent.picked_level)],
         "{label}: an older pick in the files of the screen that was left does not beat the one that was made on the Thread after the first return"
     );
+    assert_eq!(turn_in(cx, handle, &workspace, four), ["user: what was asked", "said: what was answered"], "{label}: and after the third trip the turn is in the Thread once, not twice");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
