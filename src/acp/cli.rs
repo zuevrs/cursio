@@ -1574,7 +1574,10 @@ mod tests {
     fn a_program_that_windows_names_by_its_file_is_the_program_of_the_bare_name_to_the_adapters_and_to_the_environment_of_an_agent() {
         // The places that name a program with a `\` are places only where the system reads one (a Unix has no such place: the whole of it is a name).
         let placed = |names: &[&'static str], windows: &[&'static str]| -> Vec<&'static str> { names.iter().chain(if cfg!(windows) { windows } else { &[] }).copied().collect() };
-        let line = |npx: &str| vec![npx.to_string(), "-y".to_string(), "@agentclientprotocol/claude-agent-acp@0.99.0".to_string(), "--flag".to_string()];
+        // The adapter is named with the version the card of Claude Code pins now (`adapter_for` takes a version that is not the card's for another adapter), so a raised pin does not make this test read an old one.
+        let pin = crate::adapters::known().into_iter().find(|adapter| adapter.package == "@agentclientprotocol/claude-agent-acp").and_then(|adapter| adapter.pin).expect("the card of Claude Code pins its adapter");
+        let spec = format!("@agentclientprotocol/claude-agent-acp@{pin}");
+        let line = |npx: &str| vec![npx.to_string(), "-y".to_string(), spec.clone(), "--flag".to_string()];
         for npx in placed(&["npx", "npx.cmd", "NPX.CMD", "npx.exe", "/usr/local/bin/npx"], &[r"C:\Program Files\nodejs\npx.cmd", r"C:\Users\me\AppData\Roaming\npm\npx.cmd"]) {
             let (adapter, rest) = crate::adapters::adapter_for(&line(npx)).unwrap_or_else(|| panic!("{npx} runs the adapter of Claude Code"));
             assert_eq!(adapter.package, "@agentclientprotocol/claude-agent-acp", "{npx}");
@@ -1585,7 +1588,7 @@ mod tests {
             assert!(crate::adapters::adapter_for(&line(other)).is_none(), "{other} is not npx");
         }
         // A Thread that goes to its screen and back keeps the flags that are the person's, whichever way npx was named: nothing of the adapter's own line goes with them.
-        let carried = crate::sessions::Product::Claude.preserve_native_args(&["npx.cmd", "-y", "@agentclientprotocol/claude-agent-acp@0.99.0", "--model", "opus"]);
+        let carried = crate::sessions::Product::Claude.preserve_native_args(&["npx.cmd", "-y", spec.as_str(), "--model", "opus"]);
         assert_eq!(carried, ["--model", "opus"]);
         // The adapter of Codex by the name of its own program, and OpenCode by its own: with the ending that npm gives them.
         for program in placed(&["codex-acp", "codex-acp.cmd", "CODEX-ACP.EXE", "/opt/npm/bin/codex-acp"], &[r"C:\Users\me\AppData\Roaming\npm\codex-acp.cmd"]) {
