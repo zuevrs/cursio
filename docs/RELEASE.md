@@ -97,7 +97,7 @@ Nothing here is in `release.yml` yet, because no secret exists yet. Do the three
 - macOS 26 draws the icon in the Mac's own look (light, dark, tinted, clear) from `Assets.car`, which `actool` of Xcode 26 makes from the package `icon/AppIcon.icon`.
 - A Mac that has only the Command Line Tools (a build machine) has no `actool`: `bundle.sh` then takes the finished `release/icon/Assets.car`, but only while `release/icon/Assets.car.made` says it was made from the package as it is now. If the package has changed since, the build prints `release/icon/Assets.car is OLD` and the old form of the icon is used.
 - So when `icon/AppIcon.icon` changes, run `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer sh icon/make_assets_car.sh` with an Xcode 26 and commit the two files it writes: `release/icon/Assets.car` and `release/icon/Assets.car.made`.
-- The log of `bundle.sh` says which one it took (`note: no actool here; taking the precompiled release/icon/Assets.car (Xcode 26.6)`), and the summary of a trial run says `icon: new form (Assets.car)` when the app has the new form.
+- The log of `bundle.sh` says which one it took (`note: no actool here; taking the precompiled release/icon/Assets.car (Xcode 26.6)`), and the summary of a trial run says `icon: new form (Assets.car)` when the app has the new form. `sh release/icon_put_test.sh` shows the cases of the choice.
 
 ## Moving an adapter's version
 
