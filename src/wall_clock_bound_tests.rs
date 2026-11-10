@@ -41,7 +41,7 @@ const STAY: &[(&str, usize, &str)] = &[
     ("src/server_disk_failure_tests.rs", 1, "the best of five saves of a pane into a folder that refuses the write (`min` of five runs, r124 merge): a stall has to hit all five"),
     ("src/session_hostile_banner_tests.rs", 1, "the least of five runs of the longest call (`longest_call_least`): a long call that a loaded machine made is not a call that hangs, and one that hangs is long every time"),
     ("src/session_index/tests.rs", 1, "thread CPU time of one query on an index of ten thousand Threads, whose size is pinned in the same test; the name of the test says fifty"),
-    ("src/theme.rs", 1, "thread CPU time of the mean of 3,200 workings out of a scheme, 2 ms each for about 0.2 ms of work: the wait for a core is not in it (the mean of the wall clock failed at a load of 105 to 130)"),
+    ("src/theme.rs", 1, "thread CPU time of the mean of thousands of workings out of a scheme, 2 ms each for about 0.17 ms of work: the wait for a core is not in it (the mean of the wall clock failed at a load of 105 to 130)"),
 ];
 
 /// The places that hold a measured time under `SHORTEST_MS` and are NOT looked at and kept. It was thirteen assertions of the hostile-session
