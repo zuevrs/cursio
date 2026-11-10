@@ -46,7 +46,7 @@ fn what_was_found_is_laid_over_what_was_held_and_what_was_not_touched_stays() {
 #[test]
 fn an_option_that_the_pane_did_not_hold_is_made_from_the_reading_with_no_id() {
     // A screen that began as a screen holds nothing: what the person did on it is all there is, and the Thread that has not come up cannot say its ids yet.
-    let found = Found { model: Some(Pick::Is(GPT.into())), effort: Some(Pick::Is("max".into())), mode: Some(Pick::Is("plan".into())) };
+    let found = Found { model: Some(Pick::Is(GPT.into())), effort: Some(Pick::Is("max".into())), mode: Some(Pick::Is("plan".into())), ..Found::default() };
     let over = found.over(&[]);
     assert_eq!(over.iter().map(|setting| (setting.id.as_str(), setting.category.as_str(), setting.current.as_str())).collect::<Vec<_>>(), [("", "model", GPT), ("", "thought_level", "max"), ("", "mode", "plan")]);
 }
@@ -205,8 +205,9 @@ fn the_card_of_opencode_is_what_says_how_its_files_are_read_and_a_card_with_no_r
     let Some((home, _pin)) = opencode_home("card", &messages, None) else { return };
     let found = session_picks::read(&look(seconds_ago(3600)));
     assert_eq!(found.model, Some(Pick::Is(GPT.into())));
-    // An agent whose card names no reader is not looked into, whatever its session id: the pane's held picks stand.
-    for product in [Product::Dsh, Product::Gemini, Product::Cursor] {
+    // An agent whose card names no reader is not looked into, whatever its session id: the pane's held picks stand. Cursor Agent was in this list until its card named a
+    // reader (`session_picks_cursor_tests`); dsh and Gemini CLI have none yet.
+    for product in [Product::Dsh, Product::Gemini] {
         assert_eq!(session_picks::read(&Look { product, ..look(seconds_ago(3600)) }), Found::default(), "{product:?}");
     }
     let _ = std::fs::remove_dir_all(&home);

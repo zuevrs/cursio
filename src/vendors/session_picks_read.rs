@@ -14,16 +14,17 @@ const MOST_LINE: usize = 4 << 20;
 
 /// A file of stored picks that was written in the first seconds after the screen began is the screen starting up (it may write its own last model back), not a person's pick:
 /// a pick needs the person's hands, and the screen has not been up that long.
-const STORED_GRACE: u64 = 5;
+pub(super) const STORED_GRACE: u64 = 5;
 
 /// How long `sqlite3` is given to answer.
-const ANSWER_WITHIN: Duration = Duration::from_millis(1500);
+pub(super) const ANSWER_WITHIN: Duration = Duration::from_millis(1500);
 
 /// What the agent's files say that the person did on the screen of `look.product` since `look.since`.
 pub(super) fn read(record: Record, look: &Look) -> Found {
     let since = look.since.duration_since(UNIX_EPOCH).map_or(0, |after| after.as_secs());
     match record {
         Record::OpenCodeStore => opencode(look, since),
+        Record::CursorStore => super::session_picks_cursor::read(look, since),
         lines => {
             let Some(file) = crate::sessions::past_here(look.product, look.cwd, look.session).and_then(|past| past.file) else { return Found::default() };
             let Some((bytes, whole_start)) = crate::sessions::tail::tail_of(&file) else { return Found::default() };
@@ -48,7 +49,7 @@ pub(super) fn found_in_lines(record: Record, bytes: &[u8], whole_start: bool, si
             Record::PiLines => pi_line(&value, &mut found),
             Record::ClaudeLines => claude_line(&value, &mut found),
             Record::CodexLines => codex_line(&value, &mut found),
-            Record::OpenCodeStore => {}
+            Record::OpenCodeStore | Record::CursorStore => {}
         }
     }
     found
@@ -61,11 +62,11 @@ fn mentions(record: Record, line: &[u8]) -> bool {
         Record::PiLines => has("model_change") || has("thinking_level_change"),
         Record::ClaudeLines => has("\"assistant\"") || has("command-name") || has("permissionMode"),
         Record::CodexLines => has("turn_context") || has("thread_settings_applied"),
-        Record::OpenCodeStore => false,
+        Record::OpenCodeStore | Record::CursorStore => false,
     }
 }
 
-fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+pub(super) fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str).map(str::trim).filter(|word| !word.is_empty())
 }
 

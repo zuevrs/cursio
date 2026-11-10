@@ -163,9 +163,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4): native on Windows. No page that was kept names its folders, so none is written.
     windows: super::windows::OnWindows::NATIVE,
-    // `--mode <plan|ask>` is in its help (the agent's own mode is the default). Nothing readable was seen of what its screen keeps in the chat store: the pane's picks stand.
+    // `--mode <plan|ask>` is in its help (the agent's own mode is the default). Its screen keeps what a person sets in a chat's folder: the mode and the model of the last message in the
+    // chat's store, and the model picked in its menu, with the model's parameters, in its config the moment the pick is made (`session_picks_cursor`; the key the store's row holds is never read).
     session_picks: super::session_picks::SessionPicks {
-        record: None,
+        record: Some(super::session_picks::Record::CursorStore),
         mode: Some(super::session_picks::ModeFlag { flag: "--mode", words: &[("plan", "plan"), ("ask", "ask")], any_word: false }),
     },
     // `--mode <plan|ask>` is in its help (the agent's own mode is the default). Nothing readable was seen of what its screen keeps in the chat store: the pane's picks stand.

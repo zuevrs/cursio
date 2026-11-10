@@ -37,7 +37,7 @@ fn pi_says_the_model_by_its_provider_and_its_id_and_the_newest_change_after_the_
         r#"{"type":"model_change","id":"b2","parentId":"b1","timestamp":"2026-11-09T11:06:00.000Z","provider":"anthropic","modelId":"claude-opus-4-5"}"#,
         r#"{"type":"thinking_level_change","id":"b3","parentId":"b2","timestamp":"2026-11-09T11:06:01.000Z","thinkingLevel":"high"}"#,
     ];
-    assert_eq!(found(Record::PiLines, &rows), Found { model: is("anthropic/claude-opus-4-5"), effort: is("high"), mode: None });
+    assert_eq!(found(Record::PiLines, &rows), Found { model: is("anthropic/claude-opus-4-5"), effort: is("high"), mode: None, ..Found::default() });
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn omp_says_the_model_in_one_word_and_the_level_it_was_configured_at_and_not_the
         r#"{"type":"model_change","id":"c2","timestamp":"2026-11-09T11:03:00.000Z","model":"openai/gpt-5-mini","role":"smol"}"#,
         r#"{"type":"thinking_level_change","id":"c3","timestamp":"2026-11-09T11:04:00.000Z","thinkingLevel":"high","configured":"auto"}"#,
     ];
-    assert_eq!(found(Record::PiLines, &rows), Found { model: is("anthropic/claude-opus-4-5"), effort: is("auto"), mode: None }, "the level is the one that the person configured, as the chip says it");
+    assert_eq!(found(Record::PiLines, &rows), Found { model: is("anthropic/claude-opus-4-5"), effort: is("auto"), mode: None, ..Found::default() }, "the level is the one that the person configured, as the chip says it");
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn codex_says_what_a_turn_ran_with_and_what_a_change_took_effect_as() {
         r#"{"timestamp":"2026-11-09T11:05:00.000Z","type":"turn_context","payload":{"cwd":"/work","model":"gpt-5.2-codex","effort":"high","summary":"auto"}}"#,
         r#"{"timestamp":"2026-11-09T11:05:01.000Z","type":"event_msg","payload":{"type":"agent_message","message":"done"}}"#,
     ];
-    assert_eq!(found(Record::CodexLines, &rows), Found { model: is("gpt-5.2-codex"), effort: is("high"), mode: None });
+    assert_eq!(found(Record::CodexLines, &rows), Found { model: is("gpt-5.2-codex"), effort: is("high"), mode: None, ..Found::default() });
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn a_codex_change_that_names_no_level_leaves_the_level_where_the_last_line_that_
         r#"{"timestamp":"2026-11-09T11:02:00.000Z","type":"turn_context","payload":{"model":"gpt-5.2-codex","effort":"high"}}"#,
         r#"{"timestamp":"2026-11-09T11:03:00.000Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-5.1"}}}"#,
     ];
-    assert_eq!(found(Record::CodexLines, &rows), Found { model: is("gpt-5.1"), effort: is("high"), mode: None });
+    assert_eq!(found(Record::CodexLines, &rows), Found { model: is("gpt-5.1"), effort: is("high"), mode: None, ..Found::default() });
 }
 
 // ---- how the end of a file is read -------------------------------------------------------------------------------------------------

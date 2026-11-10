@@ -241,6 +241,19 @@ fn chat_by_id(base: &Path, id: &str) -> Option<(PathBuf, Option<String>)> {
     None
 }
 
+/// The folder where the agent's own screen keeps the chat `id` of `folder`: under the name it files that folder by (`chat_place`), else wherever a chat of that id is filed
+/// (`chat_by_id`). None where the id is not a session id or the screen has no such chat. For a reader of what the chat says of itself: nothing is written.
+pub fn chat_folder(base: &Path, folder: &Path, id: &str) -> Option<PathBuf> {
+    if !crate::sessions::valid_session_id(id) {
+        return None;
+    }
+    let own = chat_dir(base, &chat_place(base, folder).0, id);
+    if is_store(&own) {
+        return Some(own);
+    }
+    chat_by_id(base, id).map(|(dir, _)| dir)
+}
+
 /// Whether `dir` has a store (a file: a folder of that name is no store).
 fn is_store(dir: &Path) -> bool {
     fs::metadata(dir.join(STORE[0])).is_ok_and(|store| store.is_file())

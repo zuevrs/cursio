@@ -66,3 +66,45 @@ pub(crate) fn opencode_home(name: &str, messages: &[(&str, SystemTime, String)],
     let pin = crate::procinfo::pin_home_in_test(home.clone());
     Some((home, pin))
 }
+
+/// What a chat of Cursor Agent holds, as its screen files it.
+pub(crate) struct CursorChat<'a> {
+    /// The JSON of the store's one `meta` row (the chat's own facts).
+    pub facts: &'a str,
+    /// When `store.db` was written.
+    pub store_at: SystemTime,
+    /// When the chat's last turn was (`updatedAtMs` of its `meta.json`): none for a chat that has had none.
+    pub turn_at: Option<SystemTime>,
+}
+
+fn touch(file: &Path, at: SystemTime) {
+    std::fs::File::options().write(true).open(file).unwrap().set_modified(at).unwrap();
+}
+
+/// The folder of Cursor Agent's own files with the chat `id` of `folder` in it, filed as the screen files it (`chats/<hash>/<id>/store.db` with a `meta` table of one row, hex-encoded, and
+/// `meta.json` beside it), and `cli-config.json` as the person's picks leave it, with the time it was written. `None` where there is no `sqlite3` to make the store with.
+pub(crate) fn cursor_base(name: &str, folder: &Path, id: &str, chat: &CursorChat, config: Option<(&str, SystemTime)>) -> Option<PathBuf> {
+    let base = place(name).join(".cursor");
+    let dir = crate::cursor_store::chat_dir(&base, &crate::cursor_store::chat_hash(&base, folder), id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = dir.join("store.db");
+    let hex: String = chat.facts.bytes().map(|byte| format!("{byte:02x}")).collect();
+    let sql = format!("create table blobs (id text primary key, data blob); create table meta (key text primary key, value text); insert into meta values ('0', '{hex}');");
+    match std::process::Command::new("sqlite3").arg(&store).arg(sql).output() {
+        Ok(done) if done.status.success() => {}
+        _ => {
+            eprintln!("SKIPPED: no sqlite3 here to make Cursor Agent's store with");
+            let _ = std::fs::remove_dir_all(base.parent().unwrap());
+            return None;
+        }
+    }
+    touch(&store, chat.store_at);
+    let turn = chat.turn_at.map(millis).unwrap_or(0);
+    std::fs::write(dir.join("meta.json"), format!(r#"{{"schemaVersion":1,"createdAtMs":1,"hasConversation":true,"updatedAtMs":{turn},"cwd":"{}"}}"#, folder.display())).unwrap();
+    if let Some((json, at)) = config {
+        let file = base.join("cli-config.json");
+        std::fs::write(&file, json).unwrap();
+        touch(&file, at);
+    }
+    Some(base)
+}
