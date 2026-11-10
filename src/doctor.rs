@@ -730,9 +730,12 @@ pub const USAGE: &str = "usage: cursio doctor [--machines] [--machine NAME]
        reach the machines of the config, --machine NAME looks at another
        computer's; --agents says what the card of each of the nine agents says
        (the line that starts it, how it takes tools, how it comes back from a
-       session, which of its quirks are on), as JSON with --json, for whoever
-       sets it beside the real agent; --session counts the rows that a Thread
-       would show at once from a session of an agent whose files Cursio reads
+       session, which of its quirks are on) and, after the cards, how each
+       agent stands on this computer (installed, signed in, hooks, adapter,
+       sessions, update: files only, no agent is run), as JSON with --json,
+       for whoever sets it beside the real agent; --session counts the rows
+       that a Thread would show at once from a session of an agent whose files
+       Cursio reads
 ";
 
 /// `cursio doctor`.
@@ -765,7 +768,7 @@ pub fn command(args: &[String]) -> i32 {
         return 2;
     }
     if agents {
-        return cards::agents(json);
+        return health::agents(json);
     }
     let (text, fine) = render(&lines(&gather(machines)));
     print!("{text}");
@@ -777,6 +780,9 @@ pub fn command(args: &[String]) -> i32 {
 mod cards;
 #[cfg(test)]
 mod cards_tests;
+mod health;
+#[cfg(test)]
+mod health_tests;
 pub(crate) mod windows;
 #[cfg(test)]
 mod windows_tests;
