@@ -195,10 +195,12 @@ fn the_review_ends_with_the_answer_when_the_reviewers_turn_does_and_with_the_rea
     assert_eq!(runs(cx, &view), Vec::<(u64, &str)>::new(), "its pane is closed and the run is over");
     assert_eq!(cx.update(|cx| view.read(cx).review_outcomes()), [(1, Outcome::Answered("The change drops a check in src/app.rs.".into()))]);
     assert_eq!(rows_of(cx, &terminal), had, "no row of the Thread says it, and nothing of it is in the Thread's own session");
-    // A second review whose agent cannot be started in the way: it ends with its own words.
+    // A second review whose agent cannot be started in the way: it ends with its own words. Since item 5 a turn that Codex
+    // has reviewed is not asked of Codex again (`Reviewed already`, its row cannot be chosen), so the second review is the
+    // choice of ANOTHER agent: this line was `codex` twice before, mended to the new fact and not loosened.
     standing.borrow_mut().pane = None;
-    review_with(cx, handle, &view, "codex");
-    let why = "Codex did not take `read-only` for its `mode`: it cannot be asked on the side, which only reads";
+    review_with(cx, handle, &view, "claude-code");
+    let why = "Claude Code did not take `plan` for its `mode`: it cannot be asked on the side, which only reads";
     reviewer_hears(cx, &standing, vec![Event::Reset, Event::Note { text: why.into(), bad: true }, Event::Over]);
     assert_eq!(runs(cx, &view), Vec::<(u64, &str)>::new());
     assert_eq!(cx.update(|cx| view.read(cx).review_outcomes()).last(), Some(&(2, Outcome::Failed(why.to_string()))));

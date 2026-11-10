@@ -137,6 +137,19 @@ pub fn first_paragraph(answer: &str) -> &str {
     pick.map_or("", |(begin, end)| answer[*begin..*end].trim_end())
 }
 
+/// What has been asked of a turn, for the next ask (item 5): ONE review at a time for a turn, and one card for each agent. A card that says it could not review counts for
+/// nothing here: the person may ask again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// Nobody is reading it and no card of it has an answer: any agent may be asked.
+    Not,
+    /// A review of it is reading now, and these are the names of who reads: nobody else is asked until it ends or its card is dismissed.
+    Reading(Vec<String>),
+    /// It was reviewed: each agent that has a card with an answer under it, by the id the catalogue knows it by and by its name, in the order of the cards. Another agent may be
+    /// asked, and its card stands under these; these are not asked again while their card stands.
+    Done(Vec<(String, String)>),
+}
+
 /// What a Thread holds of its cards.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Verdicts {
@@ -152,6 +165,8 @@ impl Verdicts {
         self.cards.is_empty()
     }
 
+    /// Every card, in the order the reviews were asked for: the tests read what each one ended with.
+    #[cfg(test)]
     pub fn all(&self) -> &[Verdict] {
         &self.cards
     }
@@ -199,9 +214,27 @@ impl Verdicts {
         self.cards.len() != before
     }
 
-    /// Whether a review for the turn `key` is reading now, which is when another may not be asked for it (item 5).
-    pub fn is_reading(&self, key: TurnKey) -> bool {
-        self.under(key).any(|card| card.state == State::Reading)
+    /// What has been asked of the turn `key` (item 5): who is reading it, or who has reviewed it, or nobody.
+    pub fn asked(&self, key: TurnKey) -> Asked {
+        let reading: Vec<String> = self.under(key).filter(|card| card.state == State::Reading).map(|card| card.who.clone()).collect();
+        if !reading.is_empty() {
+            return Asked::Reading(reading);
+        }
+        let mut done: Vec<(String, String)> = Vec::new();
+        for card in self.under(key).filter(|card| matches!(card.state, State::Said(_))) {
+            if !done.iter().any(|(agent, _)| *agent == card.agent) {
+                done.push((card.agent.clone(), card.who.clone()));
+            }
+        }
+        if done.is_empty() { Asked::Not } else { Asked::Done(done) }
+    }
+
+    /// The cards of `agent` under the turn `key` that say it could not review are put away, so that asking it again does not leave a stack of them: the new card takes the place.
+    /// How many went.
+    pub fn clear_failed(&mut self, key: TurnKey, agent: &str) -> usize {
+        let before = self.cards.len();
+        self.cards.retain(|card| !(card.turn == key && card.agent == agent && matches!(card.state, State::Failed(_))));
+        before - self.cards.len()
     }
 
     /// The cards that a file may keep: the ones that have ended.

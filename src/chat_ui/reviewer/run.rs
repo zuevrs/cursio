@@ -7,7 +7,9 @@
 //! turn that was kept is read from git off the window's thread, `gather::read_kept`); the pane is closed as soon as the review has ended either way, and with the Thread.
 
 use super::offer::Candidate;
-use super::verdicts::{State, TurnKey};
+#[cfg(all(test, feature = "offscreen"))]
+use super::verdicts::State;
+use super::verdicts::{Asked, TurnKey};
 use super::{brief, gather, line};
 use super::*;
 use crate::chat::{ChatLog, How, Input, Item};
@@ -135,6 +137,15 @@ impl ChatView {
     /// reading, and the brief is made. Where it cannot be begun the card says why, and nothing is started.
     pub(super) fn begin_review(&mut self, ix: usize, candidate: Candidate, cx: &mut Context<Self>) {
         let Some(turn) = self.terminal.read(cx).chat().and_then(|log| TurnKey::of(&log.items, ix)) else { return };
+        // ONE review at a time for a turn, and one card for each agent (item 5). The list says it and offers nobody it would refuse; this is what holds it where the list is not
+        // what asked (a press that was already on its way when another review began).
+        match self.reviewer.verdicts.asked(turn) {
+            Asked::Reading(_) => return,
+            Asked::Done(done) if done.iter().any(|(agent, _)| *agent == candidate.id) => return,
+            Asked::Done(_) | Asked::Not => {}
+        }
+        // A card of this agent that says it could not review is taken by the new one, so that asking again does not leave a stack of them.
+        self.reviewer.verdicts.clear_failed(turn, &candidate.id);
         let id = self.reviewer.verdicts.begin(turn, candidate.id.clone(), candidate.name.clone());
         if let Err(why) = self.start_reviewer(id, turn, ix, &candidate, cx) {
             self.reviewer.verdicts.fail(id, &why);

@@ -4,8 +4,10 @@
 //! is no business of this text to hide or to change: the reviewer is an agent the person chose, and a review of a changed diff would be a review of something
 //! that was not done).
 
-/// The one instruction, said last.
-pub(crate) const INSTRUCTION: &str = "Review this change. Say what is wrong or risky, file by file. Do not edit anything.";
+/// The one instruction, said last. It asks for what the reviewer finds and does not say what it is to find: the agent whose turn this is is not told to be wrong, and the
+/// reviewer is not told that it is (item 5: a reviewer that is sent looking for a fault finds one). `Do not edit anything` is said in words as well as held by the way the
+/// reviewer is started (`line`).
+pub(crate) const INSTRUCTION: &str = "Review this change, file by file. Say what you find that is risky or unclear, and what you checked and found fine. If you find nothing, say so. Do not edit anything.";
 /// How much of the agent's answer goes along: its first characters. The diff is the change; the answer says what the agent meant by it.
 pub(crate) const ANSWER_CHARS: usize = 2_000;
 /// How much of the diff goes along, in bytes: the first part of it, cut at a whole line, with the cut said in words.
