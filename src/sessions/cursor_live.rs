@@ -84,6 +84,18 @@ fn bases_here() -> Option<Bases> {
     Bases::here()
 }
 
+/// Where the agent's own screen keeps its files, for the reader of what a person set on that screen (`vendors::session_picks`): the folder `cursor_store::base` says, and in a test the
+/// one it names (`bases_for_test`), none where it names none.
+#[cfg(not(test))]
+pub(crate) fn screen_base() -> Option<PathBuf> {
+    cursor_store::base()
+}
+
+#[cfg(test)]
+pub(crate) fn screen_base() -> Option<PathBuf> {
+    bases_here().map(|bases| bases.screen)
+}
+
 /// A test that names no place has none to look in, so that no test looks at the files of the person who runs it (`sessions::live` does the
 /// same with `TEST_HOMES`).
 #[cfg(test)]

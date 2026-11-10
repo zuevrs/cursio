@@ -31,6 +31,9 @@ pub enum Record {
     /// OpenCode's database (the newest user message of the session: `model`, `agent`, the variant) and `model.json` in its state folder (the model picked last and the variant
     /// of each model, written the moment a pick is made on the screen).
     OpenCodeStore,
+    /// Cursor Agent's folder: the chat's own store (`meta`'s one row: the `mode` and the `lastUsedModel` it ran with, read through `sqlite3`) with the `meta.json` beside it (when the last
+    /// turn was), and `cli-config.json`, where the screen writes the model that is picked and its parameters (how much it thinks) the moment a pick is made in its menu.
+    CursorStore,
 }
 
 /// The flag with which an agent's CLI takes the mode its Thread was in, and the words of the Thread's modes it takes.
@@ -133,12 +136,15 @@ pub struct Found {
     pub model: Option<Pick>,
     pub effort: Option<Pick>,
     pub mode: Option<Pick>,
+    /// Options that the agent's files name by the id the Thread gives them, each with the value in force: Cursor Agent keeps the parameters of its model (`effort`, `thinking`, `fast`) under
+    /// the ids its Thread lists them by, and a model has more than one that says how much it thinks, which no kind can tell apart. Each is laid over the held option of that id by its exact value.
+    pub named: Vec<(String, String)>,
 }
 
 impl Found {
     /// Nothing was found: what the pane held is asked for as it always was.
     pub fn is_empty(&self) -> bool {
-        self.model.is_none() && self.effort.is_none() && self.mode.is_none()
+        self.model.is_none() && self.effort.is_none() && self.mode.is_none() && self.named.is_empty()
     }
 
     /// `held` with what was found laid over it: a kind that is in force takes its value (named as the held option's own choice where one of them is it, else made as an option
@@ -170,6 +176,17 @@ impl Found {
                     }
                 }
                 (Pick::Ran(_), None) => {}
+            }
+        }
+        for (id, value) in &self.named {
+            match settings.iter().position(|setting| setting.id == *id) {
+                // The held option takes the value only where it is one of its own choices; one that is not is left as the person had it.
+                Some(at) => {
+                    if settings[at].choices.is_empty() || settings[at].choices.iter().any(|choice| choice.value == *value) {
+                        settings[at].current = value.clone();
+                    }
+                }
+                None => settings.push(Setting { id: id.clone(), name: String::new(), category: String::new(), current: value.clone(), choices: Vec::new(), note: String::new() }),
             }
         }
         settings

@@ -1205,6 +1205,10 @@ mod switch_picks_found_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_files_tests.rs"]
 mod switch_picks_files_tests;
+// The same for Cursor Agent (the chat's store and the config its menu writes).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_picks_cursor_tests.rs"]
+mod switch_picks_cursor_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_rows_tests.rs"]
 mod switch_rows_tests;
