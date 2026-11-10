@@ -3974,7 +3974,7 @@ impl SettingsView {
                 (crate::os_words::system_words("Option as Meta"), terminal_page::OPTION_KEY.0.to_string(), terminal_page::OPTION_KEY.1, None),
                 (
                     "Secure Keyboard Entry",
-                    "Other programs on this Mac cannot read what you type in Cursio".to_string(),
+                    terminal_page::secure_about().to_string(),
                     "secure keyboard entry input password privacy keylogger event tap protect typing always lock",
                     None,
                 ),

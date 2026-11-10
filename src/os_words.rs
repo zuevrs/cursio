@@ -87,6 +87,8 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         (true, "your Mac") => "your PC",
         // The row of the Rail page for the agents that were started outside Cursio names a terminal that only a Mac has: they report from any other terminal or an editor's the same way.
         (true, "In iTerm or an editor\u{2019}s terminal, once set up") => "In another terminal or an editor\u{2019}s terminal, once set up",
+        // The row of Terminal that keeps other programs from reading the keys is a Mac's alone (`mac_only`); the line under it still says whose other programs they are.
+        (true, "Other programs on this Mac cannot read what you type in Cursio") => "Other programs on this PC cannot read what you type in Cursio",
         // The third level of what agents may do has the tools for the screen, which are a Mac's (`screen.rs`: "the screen tools are for macOS only"); the rest of the level is the same
         // on a PC, so the words keep what it still gives and say what it does not.
         (true, "Everything in Panes and browser, and any window on your Mac: agents can see it, click and type in it. They can also commit, push and open pull requests. macOS asks first.") => {
@@ -184,7 +186,7 @@ mod tests {
     }
 
     /// The lines that go through `system_words`, as a Mac says them and as Windows does.
-    const SETTINGS_LINES: [(&str, &str); 16] = [
+    const SETTINGS_LINES: [(&str, &str); 17] = [
         ("Option as Meta", "Alt as Meta"),
         ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
         (
@@ -213,6 +215,7 @@ mod tests {
         // The words of the computer in a sentence that has more in it (the Needs line of the catalogue), and the line of the Rail page for the agents started outside Cursio.
         ("your Mac", "your PC"),
         ("In iTerm or an editor’s terminal, once set up", "In another terminal or an editor’s terminal, once set up"),
+        ("Other programs on this Mac cannot read what you type in Cursio", "Other programs on this PC cannot read what you type in Cursio"),
     ];
 
     /// The two sentences of the third level of what agents may do (`settings_ui::tools_page::LEVELS`), which the page keeps as constants and asks for here when it draws them: the page is
@@ -261,7 +264,8 @@ mod tests {
             ("src/settings_ui/catalogue_page/find.rs", include_str!("settings_ui/catalogue_page/find.rs")),
             ("src/welcome/plan.rs", include_str!("welcome/plan.rs")),
             ("src/welcome_ui.rs", include_str!("welcome_ui.rs")),
-            ("src/this_computer.rs", include_str!("this_computer.rs")),
+            // The tests of this one say its lines in quotes to read them, and are no page: only what is before them is.
+            ("src/this_computer.rs", include_str!("this_computer.rs").split("\n#[cfg(test)]").next().unwrap_or_default()),
         ];
         // A page writes a letter that is not ASCII as an escape (`\u{2019}`), as the rest of the settings do, so that is how its line is looked for.
         let in_source = |line: &str| line.chars().map(|ch| if ch.is_ascii() { ch.to_string() } else { format!("\\u{{{:x}}}", ch as u32) }).collect::<String>();
