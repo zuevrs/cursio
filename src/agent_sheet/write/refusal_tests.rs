@@ -14,13 +14,16 @@ fn untouched(bench: &Bench, text: &str) {
 #[test]
 fn a_provider_a_token_a_server_or_any_key_that_is_not_the_cards_is_refused_before_the_file_is_read() {
     let bench = Bench::with("refuse-not-a-key", RICH);
-    let paths: [&[&str]; 10] = [
+    let paths: [&[&str]; 12] = [
         &["model_providers", "acme", "experimental_bearer_token"],
         &["model_providers", "acme", "name"],
         &["model_providers", "acme"],
         &["model_providers"],
         &["mcp_servers", "cursio", "command"],
+        // The keys that the page shows and has no words for (the card's `Text` keys) are not written either.
         &["model"],
+        &["model_reasoning_summary"],
+        &["model_verbosity"],
         &["sandbox_workspace_write"],
         &["approval_policy", "extra"],
         &["Approval_Policy"],
