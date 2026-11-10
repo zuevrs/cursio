@@ -16,7 +16,7 @@ const WITHOUT_A_KEY: &[&str] = &["insert-recent-path"];
 fn lines(all: &[KeyBinding]) -> Vec<String> {
     all.iter()
         .map(|binding| {
-            let chord = binding.keystrokes().iter().map(|stroke| crate::testkit::chords::with_cmd(&stroke.inner().unparse())).collect::<Vec<_>>().join(" ");
+            let chord = binding.keystrokes().iter().map(|stroke| stroke.inner().unparse(crate::testkit::keys::MAC)).collect::<Vec<_>>().join(" ");
             let context = binding.predicate().map(|predicate| predicate.to_string()).unwrap_or_default();
             format!("{chord}\t{}\t{context}", binding.action().name())
         })
@@ -25,6 +25,11 @@ fn lines(all: &[KeyBinding]) -> Vec<String> {
 
 fn given(rows: &[(&str, &[&str])]) -> KeysConfig {
     KeysConfig { rows: rows.iter().map(|(id, chords)| (id.to_string(), chords.iter().map(|chord| chord.to_string()).collect())).collect(), ..KeysConfig::default() }
+}
+
+/// What `bindings` makes for a person's keys, as lines. The kit's loader reads the app's key mapper, so it needs an app.
+fn made(cx: &gpui_kit::TestAppContext, config: &KeysConfig) -> Vec<String> {
+    cx.update(|cx| lines(&bindings(config, cx)))
 }
 
 #[test]
@@ -78,9 +83,9 @@ fn every_heading_of_the_page_has_commands_and_no_command_is_without_one() {
     assert_eq!(Group::ALL.len(), 7);
 }
 
-#[test]
-fn a_command_that_the_file_names_has_the_chords_of_the_file_in_each_of_its_contexts_and_no_other() {
-    let own = lines(&bindings(&given(&[("close-pane", &["cmd-shift-x"]), ("next-tab", &["alt-cmd-y"])])));
+#[gpui_kit::test]
+fn a_command_that_the_file_names_has_the_chords_of_the_file_in_each_of_its_contexts_and_no_other(cx: &mut gpui_kit::TestAppContext) {
+    let own = made(cx, &given(&[("close-pane", &["cmd-shift-x"]), ("next-tab", &["alt-cmd-y"])]));
     let ctrl_tab = own.iter().filter(|line| line.starts_with("ctrl-tab\t")).collect::<Vec<_>>();
     assert!(ctrl_tab.is_empty(), "ctrl-tab is no longer the next tab, and no longer quiet: {ctrl_tab:?}");
     assert!(!own.iter().any(|line| line.starts_with("cmd-shift-]\tcursio::NextTab")));
@@ -95,10 +100,10 @@ fn a_command_that_the_file_names_has_the_chords_of_the_file_in_each_of_its_conte
     assert!(own.contains(&"cmd-shift-x\tzed::NoAction\tPalette".to_string()));
 }
 
-#[test]
-fn a_command_named_with_no_chord_has_no_key_and_one_not_named_keeps_its_own() {
-    let default = lines(&bindings(&KeysConfig::default()));
-    let bare = lines(&bindings(&given(&[("split-right", &[])])));
+#[gpui_kit::test]
+fn a_command_named_with_no_chord_has_no_key_and_one_not_named_keeps_its_own(cx: &mut gpui_kit::TestAppContext) {
+    let default = made(cx, &KeysConfig::default());
+    let bare = made(cx, &given(&[("split-right", &[])]));
     assert!(default.contains(&"cmd-d\tcursio::SplitRight\tWorkspace".to_string()));
     assert!(!bare.iter().any(|line| line.contains("cursio::SplitRight")), "no key for it");
     assert!(!bare.contains(&"cmd-d\tzed::NoAction\tPalette".to_string()), "and no quiet key for the palette");
@@ -106,9 +111,9 @@ fn a_command_named_with_no_chord_has_no_key_and_one_not_named_keeps_its_own() {
     assert!(bare.contains(&"cmd-shift-d\tcursio::SplitDown\tWorkspace".to_string()), "the others stay");
 }
 
-#[test]
-fn the_palette_key_that_is_not_quiet_stays_not_quiet_when_it_is_given_another_chord() {
-    let own = lines(&bindings(&given(&[("command-palette", &["cmd-shift-space"])])));
+#[gpui_kit::test]
+fn the_palette_key_that_is_not_quiet_stays_not_quiet_when_it_is_given_another_chord(cx: &mut gpui_kit::TestAppContext) {
+    let own = made(cx, &given(&[("command-palette", &["cmd-shift-space"])]));
     for context in ["Workspace", "Chat", "Palette"] {
         assert!(own.contains(&format!("cmd-shift-space\tcursio::TogglePalette\t{context}")), "{context}: {own:#?}");
     }
@@ -116,16 +121,16 @@ fn the_palette_key_that_is_not_quiet_stays_not_quiet_when_it_is_given_another_ch
     assert!(!own.iter().any(|line| line.contains("space") && line.contains("zed::NoAction\tPalette")), "the palette's own key is not quieted");
 }
 
-#[test]
-fn a_command_that_is_not_rebindable_and_a_word_that_is_no_command_are_left_as_they_are() {
-    let default = lines(&bindings(&KeysConfig::default()));
-    let own = lines(&bindings(&given(&[("emoji-and-symbols", &["cmd-e"]), ("context-menu", &[]), ("no-such-command", &["cmd-e"])])));
+#[gpui_kit::test]
+fn a_command_that_is_not_rebindable_and_a_word_that_is_no_command_are_left_as_they_are(cx: &mut gpui_kit::TestAppContext) {
+    let default = made(cx, &KeysConfig::default());
+    let own = made(cx, &given(&[("emoji-and-symbols", &["cmd-e"]), ("context-menu", &[]), ("no-such-command", &["cmd-e"])]));
     assert_eq!(own, default);
 }
 
-#[test]
-fn a_word_in_the_file_that_is_not_a_chord_binds_nothing() {
-    let own = lines(&bindings(&given(&[("find", &["cmd-+-+", "", "prefix %", "double-cmd", "cmd-shift-f"])])));
+#[gpui_kit::test]
+fn a_word_in_the_file_that_is_not_a_chord_binds_nothing(cx: &mut gpui_kit::TestAppContext) {
+    let own = made(cx, &given(&[("find", &["cmd-+-+", "", "prefix %", "double-cmd", "cmd-shift-f"])]));
     let finds: Vec<&String> = own.iter().filter(|line| line.contains("cursio::OpenFind")).collect();
     assert_eq!(finds.len(), 1, "{finds:?}");
     assert!(finds[0].starts_with("cmd-shift-f\t"), "{finds:?}");

@@ -8,7 +8,7 @@ use crate::theme::Appearance;
 use crate::wire::{PaneInfo, pane_info_for_test};
 use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, Modifiers, PlatformInput, ScrollDelta, TestAppContext, TouchPhase};
+use gpui_kit::{AnyWindowHandle, Modifiers, PlatformInput, ScrollDelta, ScrollSource, TestAppContext, TouchPhase};
 
 /// A window of one pane, with more lines of history than any of these tests scrolls through.
 pub(super) struct Pane {
@@ -79,7 +79,13 @@ impl Pane {
     pub(super) fn wheel(&self, cx: &mut TestAppContext, delta: ScrollDelta, modifiers: Modifiers) {
         cx.update_window(self.handle, |_, window, cx| {
             window.dispatch_event(
-                PlatformInput::ScrollWheel(ScrollWheelEvent { position: point(px(200.0), px(200.0)), delta, modifiers, touch_phase: TouchPhase::Moved }),
+                PlatformInput::Scroll(ScrollEvent {
+                    position: point(px(200.0), px(200.0)),
+                    delta,
+                    modifiers,
+                    touch_phase: TouchPhase::Moved,
+                    source: ScrollSource::Pointer,
+                }),
                 cx,
             );
             window.render_frame(cx);

@@ -9,7 +9,7 @@ use super::*;
 /// click when the key comes up, so a key that only went down would not be a press.
 pub(super) fn tap(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| {
-        let keystroke = gpui_kit::Keystroke::parse(keys).expect("a keystroke");
+        let keystroke = crate::testkit::keys::parse(keys).expect("a keystroke");
         window.dispatch_event(
             gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false }),
             cx,

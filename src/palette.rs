@@ -5474,7 +5474,7 @@ mod tests {
         /// A key pressed in the palette, as the window gives it to it.
         fn press(cx: &mut gpui_kit::TestAppContext, handle: gpui_kit::AnyWindowHandle, palette: &Entity<Palette>, key: &str) {
             let event = KeyDownEvent {
-                keystroke: gpui_kit::Keystroke::parse(key).expect("a key"),
+                keystroke: crate::testkit::keys::parse(key).expect("a key"),
                 is_held: false,
                 prefer_character_input: false,
             };

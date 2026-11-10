@@ -118,11 +118,12 @@ fn read_back(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     }
     let (x, y) = crate::probe::centre("chat-transcript").expect("the Thread draws its list");
     cx.update_window(handle, |_, window, cx| {
-        let wheel = gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+        let wheel = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
             position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)),
             delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(260.0))),
             modifiers: gpui_kit::Modifiers::none(),
             touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
         });
         window.dispatch_event(wheel, cx);
     })

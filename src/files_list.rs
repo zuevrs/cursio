@@ -242,10 +242,10 @@ pub enum Click {
 }
 
 impl Click {
-    pub fn of(modifiers: Modifiers) -> Click {
+    pub fn of(modifiers: Modifiers, cx: &App) -> Click {
         if modifiers.shift {
             Click::Range
-        } else if modifiers.secondary() {
+        } else if modifiers.secondary(cx) {
             Click::Pick
         } else {
             Click::Read
@@ -508,7 +508,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
         line
     } else {
         let (clicked, path) = (shown.clicked.clone(), path.clone());
-        line.on_click(move |event, window, cx| clicked(&path, Click::of(event.modifiers()), window, cx))
+        line.on_click(move |event, window, cx| clicked(&path, Click::of(event.modifiers(), cx), window, cx))
     };
     probe::named(line, || format!("file-{}", probe::slug(&relative, || ix.to_string())))
 }
@@ -694,16 +694,20 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_keys_held_with_a_click_say_whether_a_file_is_read_picked_or_picked_as_a_range_and_shift_wins() {
-        let held = |shift: bool, secondary: bool| {
-            let base = if secondary { Modifiers::secondary_key() } else { Modifiers::none() };
-            Click::of(Modifiers { shift, ..base })
-        };
-        assert_eq!(held(false, false), Click::Read);
-        assert_eq!(held(false, true), Click::Pick);
-        assert_eq!(held(true, false), Click::Range);
-        assert_eq!(held(true, true), Click::Range, "a range only adds to what is picked, so both keys together are the range");
+    /// The secondary key depends on the host (kit 0.8), so the rule is read from an app: the test platform is the Mac it runs on.
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_keys_held_with_a_click_say_whether_a_file_is_read_picked_or_picked_as_a_range_and_shift_wins(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            let held = |shift: bool, secondary: bool| {
+                let base = if secondary { Modifiers::secondary_key(cx) } else { Modifiers::none() };
+                Click::of(Modifiers { shift, ..base }, cx)
+            };
+            assert_eq!(held(false, false), Click::Read);
+            assert_eq!(held(false, true), Click::Pick);
+            assert_eq!(held(true, false), Click::Range);
+            assert_eq!(held(true, true), Click::Range, "a range only adds to what is picked, so both keys together are the range");
+        });
     }
 
     #[cfg(feature = "offscreen")]
@@ -754,7 +758,8 @@ mod tests {
                 }
             }
             click(window, cx, "file-a-rs", gpui_kit::Modifiers::none());
-            click(window, cx, "file-b-rs", gpui_kit::Modifiers::secondary_key());
+            let secondary = gpui_kit::Modifiers::secondary_key(cx);
+            click(window, cx, "file-b-rs", secondary);
             click(window, cx, "file-c-rs", gpui_kit::Modifiers::shift());
             assert!(crate::probe::centre("files-picked-b-rs").is_some(), "the file that is picked has its tick");
             assert!(crate::probe::centre("files-picked-a-rs").is_none(), "the one that is not has none");

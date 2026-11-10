@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::testkit::chords;
-use gpui_kit::Keystroke;
 
 fn an_answer() -> Vec<Event> {
     vec![
@@ -252,7 +251,7 @@ fn four_thousand_letters_at_once_are_neither_lost_nor_doubled(cx: &mut TestAppCo
         // No frame is drawn between them: the platform's input handler is the one of the words (none) until a draw gives it the field's.
         for letter in expect.chars() {
             let text = letter.to_string();
-            let mut keys = Keystroke::parse(&text).unwrap();
+            let mut keys = crate::testkit::keys::parse(&text).unwrap();
             keys.key_char = Some(text);
             window.dispatch_keystroke(keys, cx);
         }

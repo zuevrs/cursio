@@ -21,7 +21,7 @@
 use super::engine::{self, REST_CORNER, State};
 use crate::chat_ui::ChatView;
 use crate::widgets;
-use gpui_kit::{App, Bounds, Context, MouseMoveEvent, Pixels, ScrollWheelEvent, Subscription, Task, WeakEntity, Window};
+use gpui_kit::{App, Bounds, Context, MouseMoveEvent, Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -142,7 +142,7 @@ pub fn listen(window: &mut Window, pane: Bounds<Pixels>, heard: &Rc<Heard>, view
         }
     });
     let (scrolled, scrolled_view) = (heard.clone(), view.clone());
-    window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, cx| {
+    window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
         if phase.capture() && pane.contains(&event.position) && scrolled.input(clock(cx)) {
             let _ = scrolled_view.update(cx, |_, cx| cx.notify());
         }

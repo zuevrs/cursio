@@ -210,7 +210,7 @@ pub(super) fn looked(pr: Option<Pr>) -> Option<Result<MergeFacts, String>> {
 
 #[cfg(unix)]
 fn key(cx: &mut TestAppContext, window: &Opened, name: &str) {
-    let event = gpui_kit::KeyDownEvent { keystroke: gpui_kit::Keystroke::parse(name).expect("a key"), is_held: false, prefer_character_input: false };
+    let event = gpui_kit::KeyDownEvent { keystroke: crate::testkit::keys::parse(name).expect("a key"), is_held: false, prefer_character_input: false };
     window.handle.update(cx, |_, window_, cx| window.workspace.update(cx, |ws, cx| ws.task_key(&event, window_, cx))).expect("the window is open");
     cx.run_until_parked();
 }

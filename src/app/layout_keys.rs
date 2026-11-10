@@ -34,7 +34,8 @@ thread_local! {
 
 /// The twins of the window's own bindings on `layout`, to be bound after them, each with its mark. `bindings` is the whole keymap in its order,
 /// `library` how many of its first bindings are the component library's, and the twins that are in it from before are ignored.
-pub(super) fn twins(bindings: &[KeyBinding], library: usize, layout: &Layout) -> Vec<KeyBinding> {
+pub(super) fn twins(bindings: &[KeyBinding], library: usize, layout: &Layout, cx: &App) -> Vec<KeyBinding> {
+    let os = cx.platform_info().os;
     let ours: Vec<&KeyBinding> = bindings.iter().skip(library).filter(|binding| binding.meta() != Some(TWIN)).collect();
     let mut wanted: Vec<(&KeyBinding, Vec<Chord>)> = Vec::new();
     for binding in &ours {
@@ -43,7 +44,7 @@ pub(super) fn twins(bindings: &[KeyBinding], library: usize, layout: &Layout) ->
         if binding.action().as_any().is::<gpui_kit::Unbind>() {
             continue;
         }
-        let Some(chord) = Chord::parse(&stroke.inner().unparse()) else { continue };
+        let Some(chord) = Chord::parse(&stroke.inner().unparse(os)) else { continue };
         wanted.push((binding, layout.twins_of(&chord)));
     }
     let mut made: Vec<KeyBinding> = Vec::new();
@@ -56,12 +57,12 @@ pub(super) fn twins(bindings: &[KeyBinding], library: usize, layout: &Layout) ->
             // A chord that another binding of the context has is not taken, and a twin that was made already is made once. The two are compared as chords:
             // GPUI spells the key of the system itself as the system does (`win` on Windows, `super` on Linux), and the twin is spelled `cmd`.
             let taken = |other: &KeyBinding| {
-                matches!(other.keystrokes(), [other_stroke] if Chord::parse(&other_stroke.inner().unparse()).as_ref() == Some(twin)) && other.predicate() == binding.predicate()
+                matches!(other.keystrokes(), [other_stroke] if Chord::parse(&other_stroke.inner().unparse(os)).as_ref() == Some(twin)) && other.predicate() == binding.predicate()
             };
             if ours.iter().any(|other| taken(other)) || made.iter().any(taken) {
                 continue;
             }
-            if let Ok(copy) = KeyBinding::load(&written, binding.action().boxed_clone(), binding.predicate(), false, binding.action_input(), &gpui_kit::DummyKeyboardMapper) {
+            if let Ok(copy) = KeyBinding::load(&written, binding.action().boxed_clone(), binding.predicate(), false, binding.action_input(), cx) {
                 made.push(copy.with_meta(TWIN));
             }
         }
@@ -74,7 +75,7 @@ pub(super) fn twins(bindings: &[KeyBinding], library: usize, layout: &Layout) ->
 pub(super) fn install(cx: &mut App, library: usize, layout: Option<&Layout>) {
     let before: Vec<KeyBinding> = cx.key_bindings().borrow().bindings().cloned().collect();
     let kept: Vec<KeyBinding> = before.iter().filter(|binding| binding.meta() != Some(TWIN)).cloned().collect();
-    let fresh = layout.map(|layout| twins(&kept, library, layout)).unwrap_or_default();
+    let fresh = layout.map(|layout| twins(&kept, library, layout, cx)).unwrap_or_default();
     if kept.len() != before.len() {
         cx.clear_key_bindings();
         cx.bind_keys(kept);

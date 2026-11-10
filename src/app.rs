@@ -461,7 +461,7 @@ pub(crate) fn bind_keys_with(cx: &mut gpui_kit::App, keys: &config::KeysConfig) 
     crate::keymap::live::remember(keys);
     // The prefix and the key after it are heard before the keymap (`keymap/listen.rs`); a window with no prefix set pays one comparison a press.
     crate::keymap::listen::install(cx);
-    let mut bindings = crate::keymap::bindings(keys);
+    let mut bindings = crate::keymap::bindings(keys, cx);
     bindings.extend(field_keys());
     cx.bind_keys(bindings);
 }
@@ -512,7 +512,7 @@ fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
     const IN: Option<&str> = Some("Input");
     const COMPOSER: Option<&str> = Some("Composer > Input");
     const OFFERING: Option<&str> = Some("Offering > Input");
-    let leave = |keys: &str, action: &dyn Action| KeyBinding::new(keys, Unbind(action.name().into()), IN);
+    let leave = |keys: &'static str, action: &dyn Action| KeyBinding::new(keys, Unbind(action.name().into()), IN);
     let mut all = vec![
         leave("up", &MoveUp),
         leave("down", &MoveDown),

@@ -134,7 +134,7 @@ mod tests {
     use super::*;
 
     fn key(text: &str) -> Keystroke {
-        let mut keys = Keystroke::parse(if text == " " { "space" } else { text }).expect("a key");
+        let mut keys = crate::testkit::keys::parse(if text == " " { "space" } else { text }).expect("a key");
         keys.key_char = Some(text.to_string());
         keys
     }

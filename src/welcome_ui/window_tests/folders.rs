@@ -74,7 +74,7 @@ fn told_without_the_page(cx: &mut TestAppContext, name: &str) -> (Option<String>
 #[cfg(unix)]
 fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| {
-        window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);
+        window.dispatch_keystroke(crate::testkit::keys::parse(keys).expect("a keystroke"), cx);
         window.render_frame(cx);
         window.render_frame(cx);
     })

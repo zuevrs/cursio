@@ -1,11 +1,14 @@
 //! Tests only: what the fuzz tests share (`mutate`: the inputs), the tests of the readers that have a public face (`fuzz`), a git
 //! that reads none of the settings of whoever runs them (`git`) and a home that is the test's own (`home`). A reader that is private to
-//! its module has a `fuzz` module beside it, which uses `mutate` in the same way.
+//! its module has a `fuzz` module beside it, which uses `mutate` in the same way. `keys` reads the keystrokes that a test writes in words
+//! (the window's tests only).
 
 pub mod agent_program;
 pub mod alloc;
 pub mod git;
 pub mod hostile;
+#[cfg(feature = "gui")]
+pub mod keys;
 pub mod matrix;
 pub mod mutate;
 pub mod programs_first;

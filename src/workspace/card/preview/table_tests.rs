@@ -84,7 +84,7 @@ pub(super) fn said(cx: &mut TestAppContext, opened: &Opened) -> String {
 }
 
 pub(super) fn key(cx: &mut TestAppContext, opened: &Opened, name: &str) {
-    let event = KeyDownEvent { keystroke: gpui_kit::Keystroke::parse(name).expect("a key"), is_held: false, prefer_character_input: false };
+    let event = KeyDownEvent { keystroke: crate::testkit::keys::parse(name).expect("a key"), is_held: false, prefer_character_input: false };
     act(cx, opened, move |ws, window, cx| ws.preview_key(&event, window, cx));
 }
 

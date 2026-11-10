@@ -1529,7 +1529,7 @@ impl Workspace {
             // The prompt takes Return as a line break: the sheet is sent by Command-Return (the prompt says so itself) or by Return
             // in the name that Details has.
             (Some(Dialog::New(form)), "enter")
-                if event.keystroke.modifiers.secondary() || form.name.read(cx).focus.is_focused(window) =>
+                if event.keystroke.modifiers.secondary(cx) || form.name.read(cx).focus.is_focused(window) =>
             {
                 cx.stop_propagation();
                 self.create_task(window, cx);

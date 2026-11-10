@@ -580,7 +580,7 @@ mod tests {
     }
 
     fn enc(source: &str, mode: TermMode) -> Option<Vec<u8>> {
-        encode(&Keystroke::parse(source).unwrap(), mode, true)
+        encode(&crate::testkit::keys::parse(source).unwrap(), mode, true)
     }
 
     #[test]
@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn a_dead_key_is_left_to_the_input_method_also_where_option_is_meta() {
         let typing = |source: &str, text: &str| {
-            let mut keystroke = Keystroke::parse(source).unwrap();
+            let mut keystroke = crate::testkit::keys::parse(source).unwrap();
             keystroke.key_char = Some(text.to_string());
             keystroke
         };
@@ -651,11 +651,11 @@ mod tests {
     }
 
     fn kit(source: &str, bits: u8) -> Option<String> {
-        encode(&Keystroke::parse(source).unwrap(), flags(bits), true).map(|bytes| String::from_utf8(bytes).unwrap())
+        encode(&crate::testkit::keys::parse(source).unwrap(), flags(bits), true).map(|bytes| String::from_utf8(bytes).unwrap())
     }
 
     fn kit_event(source: &str, bits: u8, event: Event) -> Option<String> {
-        encode_event(&Keystroke::parse(source).unwrap(), flags(bits), true, event).map(|bytes| String::from_utf8(bytes).unwrap())
+        encode_event(&crate::testkit::keys::parse(source).unwrap(), flags(bits), true, event).map(|bytes| String::from_utf8(bytes).unwrap())
     }
 
     #[test]
@@ -759,7 +759,7 @@ mod tests {
     #[test]
     fn alternate_keys_and_text_are_added_for_the_programs_that_want_them() {
         let with_text = |source: &str, text: &str, bits: u8| {
-            let mut keystroke = Keystroke::parse(source).unwrap();
+            let mut keystroke = crate::testkit::keys::parse(source).unwrap();
             keystroke.key_char = Some(text.to_string());
             encode(&keystroke, flags(bits), true).map(|bytes| String::from_utf8(bytes).unwrap())
         };

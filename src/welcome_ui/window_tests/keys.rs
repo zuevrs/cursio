@@ -8,7 +8,7 @@ use super::*;
 #[cfg(unix)]
 fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str, held: &gpui_kit::FocusHandle) -> bool {
     cx.update_window(handle, |_, window, cx| {
-        window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);
+        window.dispatch_keystroke(crate::testkit::keys::parse(keys).expect("a keystroke"), cx);
         window.render_frame(cx);
         window.render_frame(cx);
         gpui_kit::base::active_focus_trap(window, cx).as_ref() == Some(held)
@@ -57,7 +57,7 @@ fn the_switch_of_the_welcome_is_one_stop_of_tab_and_not_two(cx: &mut TestAppCont
     // After a press: (the box has the keyboard, the box or something inside it has it).
     let after = |cx: &mut TestAppContext, keys: &str| {
         cx.update_window(handle, |_, window, cx| {
-            window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).expect("a keystroke"), cx);
+            window.dispatch_keystroke(crate::testkit::keys::parse(keys).expect("a keystroke"), cx);
             window.render_frame(cx);
             window.render_frame(cx);
             (switch.is_focused(window), switch.contains_focused(window, cx))

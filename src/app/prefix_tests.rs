@@ -29,7 +29,7 @@ impl Render for Pane {
             .key_context(self.context)
             .track_focus(&self.focus)
             .size_full()
-            .on_key_down(cx.listener(|this: &mut Pane, event: &KeyDownEvent, _, _| this.program.borrow_mut().push(event.keystroke.unparse())));
+            .on_key_down(cx.listener(|this: &mut Pane, event: &KeyDownEvent, _, _| this.program.borrow_mut().push(event.keystroke.unparse(crate::testkit::keys::MAC))));
         div()
             .key_context("Workspace")
             .size_full()

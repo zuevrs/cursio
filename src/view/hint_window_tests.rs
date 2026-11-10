@@ -120,7 +120,7 @@ impl Pane {
 
     /// A key of the keyboard, at the prompt, as the view takes it.
     fn key(&self, cx: &mut TestAppContext, key: &str) {
-        let keystroke = gpui_kit::Keystroke::parse(key).expect("a key");
+        let keystroke = crate::testkit::keys::parse(key).expect("a key");
         cx.update(|cx| self.view.update(cx, |view, cx| view.note_key(&keystroke, cx)));
     }
 }

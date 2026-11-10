@@ -438,11 +438,12 @@ fn after_twenty_seconds_without_input_it_rests_once_and_asks_for_no_more_frames_
         }),
         ("a scroll over the pane", &|window, cx| {
             window.dispatch_event(
-                gpui_kit::PlatformInput::ScrollWheel(gpui_kit::ScrollWheelEvent {
+                gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
                     position: gpui_kit::point(px(700.0), px(300.0)),
                     delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(40.0))),
                     modifiers: gpui_kit::Modifiers::none(),
                     touch_phase: gpui_kit::TouchPhase::Moved,
+                    source: gpui_kit::ScrollSource::Pointer,
                 }),
                 cx,
             );
