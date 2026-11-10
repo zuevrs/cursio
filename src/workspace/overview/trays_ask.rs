@@ -64,7 +64,7 @@ impl Workspace {
     /// What a card that asks puts to the person in its open part: the command or the question in a well of its own, then the offers of the
     /// ask as buttons, in the agent's order, the first that lets it do the thing filled. A Thread's offers are pressed in the Thread and a
     /// Terminal agent's are read off its screen (`board_choose` says what each press does).
-    pub(super) fn ask_block(&self, ix: usize, pane: Option<PaneId>, asked: &Asked, inner_w: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn ask_block(&self, ix: usize, pane: Option<PaneId>, asked: &Asked, inner_w: f32, keyed: bool, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
         let well = (!asked.body.is_empty()).then(|| {
@@ -88,7 +88,7 @@ impl Workspace {
                         .child(SharedString::from(line.clone()))
                 }))
         });
-        let mut buttons: Vec<Option<gpui_kit::AnyElement>> = self.ask_buttons(ix, pane, asked, inner_w, cx).into_iter().map(Some).collect();
+        let mut buttons: Vec<Option<gpui_kit::AnyElement>> = self.ask_buttons(ix, pane, asked, inner_w, keyed, cx).into_iter().map(Some).collect();
         let rows = ask_layout(asked, inner_w).into_iter().map(|row| {
             div()
                 .h(px(BUTTONS_H))
@@ -108,7 +108,7 @@ impl Workspace {
 
     /// The offers of an ask as buttons, in the agent's order: the first that does not refuse is filled, a refusal never is. Each is at most
     /// `inner_w` wide and says at most `OPTION_MOST` letters of its offer.
-    pub(super) fn ask_buttons(&self, ix: usize, pane: Option<PaneId>, asked: &Asked, inner_w: f32, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    pub(super) fn ask_buttons(&self, ix: usize, pane: Option<PaneId>, asked: &Asked, inner_w: f32, keyed: bool, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let primary = asked.options.iter().position(|choice| choice.risk != crate::waiting::Risk::Deny);
         asked
@@ -119,12 +119,13 @@ impl Workspace {
                 let kind = if Some(at) == primary { widgets::Kind::Primary } else { widgets::Kind::Secondary };
                 let pressed = Pressed { option: at, risk: choice.risk, label: choice.label.clone(), thread: asked.thread };
                 let label = SharedString::from(widgets::tip_words(&choice.label, OPTION_MOST));
-                let button = widgets::button(("board-choose", ix * 16 + at.min(15)), label, kind, theme).max_w(px(inner_w)).on_click(cx.listener(
-                    move |this, _: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.board_choose(ix, pane, &pressed, window, cx);
-                    },
-                ));
+                let button = widgets::button(("board-choose", ix * 16 + at.min(15)), label, kind, theme);
+                // A card with the keys on it is lit as a picked thing is, which is the colour of a Secondary button: that one goes a step further.
+                let button = if keyed && kind == widgets::Kind::Secondary { widgets::on_picked(button, theme, cx) } else { button };
+                let button = button.max_w(px(inner_w)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.board_choose(ix, pane, &pressed, window, cx);
+                }));
                 probe::named(button, move || format!("board-choose-{ix}-{at}")).into_any_element()
             })
             .collect()
