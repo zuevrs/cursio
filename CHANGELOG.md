@@ -51,7 +51,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - Sessions with no title no longer fill the list: each takes its agent's name and all of them wait behind one row, `No title (N)`.
 - The Sessions panel opens with the last list it had and not with `Reading sessions`, and draws no `Load` row for Claude Code, Codex, omp and pi, whose sessions are files. A list that hit its bound says how many of the newest it shows, as in `Newest 200 shown`, and `More sessions` becomes `Show fewer` once it is pressed.
 - Agents that did not tell their sessions are one line with one `Retry`, and `All folders` says in one quiet line which agents show only the folders you opened here. The `Earlier` group reads what Cursor Agent, OpenCode and dsh said before, without the panel having been opened.
-- A Codex thread that went on in a second rollout is one session, found by its id and listed once. The summary of a compacted Claude Code session is no message of yours, and the sessions of a Claude Code project whose path is over 200 letters are found.
+- A Codex session that went on in a second file is one session, found by its id and listed once. The summary of a compacted Claude Code session is no message of yours, and the sessions of a Claude Code project whose path is over 200 letters are found.
 
 ### Files and Changes
 
