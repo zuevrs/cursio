@@ -55,7 +55,7 @@ fn screen_is_up(ws: &Workspace, pane: PaneId, program: &str, root: &Path, cx: &m
 
 /// A window with no tab yet.
 fn empty_window(cx: &mut TestAppContext) -> Scene {
-    window(cx, move |window, cx| quiet_workspace(window, cx))
+    window(cx, quiet_workspace)
 }
 
 /// A tab that is started with `line` typed into its shell, and the pane in it.
@@ -418,7 +418,7 @@ fn a_thread_of_an_agent_whose_files_are_not_read_shows_what_was_said_in_the_thre
     });
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(said, (true, 2), "the Thread of an agent whose files are not read has the rows that were left, as the rows of its preview");
-    assert_eq!(from_file.0, false, "an agent whose files are read has its file's rows, which are read while the shell starts, and not these");
+    assert!(!from_file.0, "an agent whose files are read has its file's rows, which are read while the shell starts, and not these");
     assert_eq!(left, (None, None), "each Thread took what was kept for its session, so none is left for another");
 }
 
