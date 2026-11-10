@@ -11,6 +11,9 @@
 //! Since `fix176_thread_across_agents` (t6) the `Hello` that follows the handshake says the CARD's name (`Claude Code`, `Codex`, `omp`) where a card knows the
 //! agent by its command, and no longer the adapter's own name and version (`Codex 0.121.0`): the six `.expected` files were mended to that new fact, on
 //! their `Hello who=` line only.
+//!
+//! Since `build227` (L5) the replay of `claude_rows` has one line more, `Ink id="r2" ...`: the output of its `cargo build` had colours in it (a yellow `warning:`, a green
+//! `Finished`), and the engine now tells which of the lines that the card shows had them (`Draw::Ink`). `claude_rows.expected` was mended to that new fact, by that line only.
 
 use super::*;
 use crate::handoff::{self, Origin};
@@ -386,6 +389,8 @@ fn format_chat_event(event: &chat::Event) -> String {
         // What a call that started a child was sent to do (`t2` of `build97_p3_threads_browser_computers`): the card on the row says it whole,
         // so the replay pins the words and not only that there were some.
         chat::Event::Assigned { id, text } => format!("Assigned id={id:?} text={text:?}"),
+        // The words of each coloured line and how many runs of colour it has: the colours themselves are the reader's, pinned where it is.
+        chat::Event::Ink { id, lines } => format!("Ink id={id:?} lines={:?}", lines.iter().map(|line| (line.text.as_str(), line.runs.len())).collect::<Vec<_>>()),
         chat::Event::ToolEnded { id, title, ok, details, stopped } => {
             let det: Vec<String> = details.iter().map(format_detail).collect();
             let mut line = format!("ToolEnded id={id:?} ok={ok} title={title:?}");

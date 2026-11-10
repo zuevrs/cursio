@@ -502,12 +502,12 @@ fn key_of(id: &str) -> usize {
 // ---- ANSI -------------------------------------------------------------------------------------
 
 /// A colour from three parts of one, for what is not in the pane's palette.
-fn rgb_parts(r: f32, g: f32, b: f32) -> Hsla {
+pub(crate) fn rgb_parts(r: f32, g: f32, b: f32) -> Hsla {
     gpui_kit::Rgba { r, g, b, a: 1.0 }.into()
 }
 
 /// The colour of one of the 256: the pane's sixteen, then the cube of six levels a side, then the greys.
-fn ansi_256(n: u32, theme: &Theme) -> Hsla {
+pub(crate) fn ansi_256(n: u32, theme: &Theme) -> Hsla {
     // The look's own table when the setting `extended_palette` is on, as the panes have it: one switch for what a program paints with.
     if let (16..=255, Some(table)) = (n, theme.term.extended) {
         return to_hsla(table[n as usize - 16]);

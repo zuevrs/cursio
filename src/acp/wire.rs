@@ -1,4 +1,5 @@
 use super::*;
+use crate::escapes::{Inked, MOST_INKED, inked_lines};
 
 // ---- the messages ---------------------------------------------------------------
 
@@ -98,16 +99,61 @@ fn inert_in(value: &mut Value) {
     }
 }
 
+/// The key of an update under which the colours of the lines that it says are told. Nothing makes it but `parse`: one that the agent sent in its own words is taken away.
+pub(super) const INK: &str = "cursio_ink";
+
+/// The lines of an update's words that have colours in them (`escapes::inked_lines`), found in the words as they were said: no more than `MOST_INKED` of them. Only the
+/// update of a session is read.
+fn inks_of(object: &serde_json::Map<String, Value>) -> Vec<Inked> {
+    let mut found = Vec::new();
+    if let Some(update) = object.get("params").and_then(|params| params.get("update")) {
+        inks_in(update, &mut found);
+    }
+    found
+}
+
+fn inks_in(value: &Value, into: &mut Vec<Inked>) {
+    if into.len() >= MOST_INKED {
+        return;
+    }
+    match value {
+        Value::String(text) => {
+            into.extend(inked_lines(text));
+            into.truncate(MOST_INKED);
+        }
+        Value::Array(items) => items.iter().for_each(|item| inks_in(item, into)),
+        Value::Object(fields) => fields.values().for_each(|field| inks_in(field, into)),
+        _ => {}
+    }
+}
+
+/// Puts the table of colours in the update, beside its words. It holds the words of each line and numbers, and no escape: what a terminal would act on is still in none of
+/// what an agent said.
+fn put_inks(object: &mut serde_json::Map<String, Value>, inks: Vec<Inked>) {
+    let Some(update) = object.get_mut("params").and_then(|params| params.get_mut("update")).and_then(Value::as_object_mut) else {
+        return;
+    };
+    update.remove(INK);
+    if !inks.is_empty()
+        && let Ok(table) = serde_json::to_value(&inks)
+    {
+        update.insert(INK.to_string(), table);
+    }
+}
+
 /// What a line from the agent is, if it is a message at all.
 pub fn parse(line: &str) -> Option<Message> {
     let mut value: Value = serde_json::from_str(line.trim()).ok()?;
     let object = value.as_object_mut()?;
+    // What a command printed in colour is read before the words are made inert, and told beside them (`put_inks`).
+    let inks = inks_of(object);
     // Its words are made inert; its id is answered as it said it.
     for (key, part) in object.iter_mut() {
         if key != "id" {
             inert_in(part);
         }
     }
+    put_inks(object, inks);
     if let Some(method) = object.get("method").and_then(Value::as_str) {
         let method = method.to_string();
         let params = object.get("params").cloned().unwrap_or(Value::Null);

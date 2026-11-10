@@ -21,6 +21,12 @@
 
 use std::borrow::Cow;
 
+mod colours;
+pub use colours::{Inked, MOST_INKED, inked_lines};
+// What a run is drawn with: only a window reads it (and the tests of the engine say it), so a build with no window leaves it out.
+#[cfg(any(feature = "gui", test))]
+pub use colours::{Fg, Style};
+
 /// Whether a character begins an escape sequence by itself: `ESC`, or one of the C1 characters that stand for an introducer in one character
 /// (U+0090 DCS, U+0098 SOS, U+009B CSI, U+009D OSC, U+009E PM, U+009F APC).
 fn begins(ch: char) -> bool {

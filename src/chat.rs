@@ -583,6 +583,9 @@ pub enum Event {
     /// conversation says so (build224: the compaction that Claude Code's adapter does by itself in an idle session, `engine/compaction.rs`). What a turn
     /// began is the turn's, and stays until the turn ends.
     WorkOver,
+    /// The lines of what a call printed that had colours in them, as the words of each and the runs of them that are not plain (`escapes::Inked`): the card of a command
+    /// draws those lines in those colours (`chat_ui::ink`). Told once after the end of the call; the words of the call's own lines are plain, as they always were.
+    Ink { id: String, lines: Vec<crate::escapes::Inked> },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1523,6 +1526,10 @@ pub struct ChatLog {
     /// It is no part of the rows, so a preview that stands (`Preview`) does not hold it back: the ids are the same behind it. It is gone when the
     /// conversation is told again from its beginning, and it keeps at most `MOST_ASSIGNED` calls.
     pub assigned: std::collections::HashMap<String, String>,
+    /// The lines that each call printed in colour, by the call's id (`Event::Ink`): the card of a command draws them in those colours. As `assigned`, it is no part of the
+    /// rows, so a preview that stands does not hold it back; it is gone when the conversation is told again from its beginning, and it keeps at most `MOST_INKED_CALLS`
+    /// calls.
+    pub inks: std::collections::HashMap<String, Vec<crate::escapes::Inked>>,
     /// The run of changes of one setting that the quiet note at the end of the Thread says, while that note is the end (`setting_notes`): a change of the same
     /// setting says its words in place of it. It is gone when the conversation is told again from its beginning, as the note itself is.
     /// Only `setting_notes` reads it; it is `pub(crate)` and not private because `terminal` and `terminal::across` build a log with `..ChatLog::default()`.
@@ -1531,6 +1538,8 @@ pub struct ChatLog {
 
 /// How many calls of child agents keep what they were sent to do (`ChatLog::assigned`): a Thread that started more keeps the first of them.
 const MOST_ASSIGNED: usize = 400;
+/// How many calls keep the lines that they printed in colour (`ChatLog::inks`): a Thread that ran more keeps the first of them.
+pub(crate) const MOST_INKED_CALLS: usize = 200;
 /// The most calls that update the to-do list that a log tells apart (`ChatLog::hushes`): a Thread of more of them shows the rest as the calls they are.
 const MOST_HUSHED: usize = 4096;
 
@@ -1883,6 +1892,11 @@ impl ChatLog {
             Event::Assigned { id, text } => {
                 if self.assigned.len() < MOST_ASSIGNED || self.assigned.contains_key(&id) {
                     self.assigned.insert(id, text);
+                }
+            }
+            Event::Ink { id, lines } => {
+                if self.inks.len() < MOST_INKED_CALLS || self.inks.contains_key(&id) {
+                    self.inks.insert(id, lines);
                 }
             }
             Event::Preparing { who, secs } => {
