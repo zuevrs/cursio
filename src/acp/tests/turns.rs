@@ -1327,19 +1327,22 @@ fn three_queued_wakes_coalesce_into_one_turn_and_stop_at_a_user_message() {
     talk.types(wake_cmd(3, "beta", "done b").as_bytes());
     talk.types(wake_cmd(4, "gamma", "done c").as_bytes());
 
-    // Still busy on the first turn: all three notes are already in the transcript, no second turn yet.
+    // Still busy on the first turn: all three ends are already in the transcript, no second turn yet. Since the row of a report a helper's end is a
+    // `Report` that the window draws as a row of its own (it was a one-line `Note`), so what is read here is the report and not the note.
     assert_eq!(prompts_sent(&talk), ["start"]);
-    let notes: Vec<String> = talk
+    let reports: Vec<(u32, String, crate::wire::AgentState, String)> = talk
         .heard()
         .into_iter()
         .filter_map(|e| match e {
-            chat::Event::Note { text, bad: false } => Some(text),
+            chat::Event::Report { pane, name, state, said } => Some((pane, name, state, said)),
             _ => None,
         })
         .collect();
-    assert!(notes.iter().any(|n| n.contains("alpha is done")));
-    assert!(notes.iter().any(|n| n.contains("beta is done")));
-    assert!(notes.iter().any(|n| n.contains("gamma is done")));
+    let done = crate::wire::AgentState::Done;
+    assert_eq!(
+        reports,
+        [(2, "alpha".to_string(), done, "done a".to_string()), (3, "beta".to_string(), done, "done b".to_string()), (4, "gamma".to_string(), done, "done c".to_string())]
+    );
 
     // First turn ends -> one coalesced wake turn is sent with all three reports joined by "\n\n".
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
@@ -1441,16 +1444,16 @@ fn duplicate_child_done_wakes_produce_one_note_upgrade_queued_report_and_allow_s
     talk.types(wake_cmd(2, AgentState::Done, Some("Погода в Москве:")).as_bytes());
     talk.types(wake_cmd(2, AgentState::Done, Some("Done")).as_bytes());
 
-    let notes1: Vec<String> = talk
+    let reports1: Vec<(u32, String, AgentState, String)> = talk
         .heard()
         .into_iter()
         .filter_map(|e| match e {
-            chat::Event::Note { text, bad: false } => Some(text),
+            chat::Event::Report { pane, name, state, said } => Some((pane, name, state, said)),
             _ => None,
         })
         .collect();
-    // fix14_manager_words: the note of a child that finished says `is done`, the word of the lists of agents (it said `finished`).
-    assert_eq!(notes1, [format!("opencode is done: \u{201c}{full_weather}\u{201d}")]);
+    // The end of a child is a `Report` (the row of a report; it was a `Note` that said `opencode is done: ...`, the words that the row still has after the name).
+    assert_eq!(reports1, [(2, "opencode".to_string(), AgentState::Done, full_weather.to_string())]);
 
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
     assert_eq!(
@@ -1469,15 +1472,15 @@ fn duplicate_child_done_wakes_produce_one_note_upgrade_queued_report_and_allow_s
     let second_answer = "Second turn answer with full details";
     talk.types(wake_cmd(2, AgentState::Done, Some(second_answer)).as_bytes());
 
-    let notes2: Vec<String> = talk
+    let reports2: Vec<(u32, String, AgentState, String)> = talk
         .heard()
         .into_iter()
         .filter_map(|e| match e {
-            chat::Event::Note { text, bad: false } => Some(text),
+            chat::Event::Report { pane, name, state, said } => Some((pane, name, state, said)),
             _ => None,
         })
         .collect();
-    assert_eq!(notes2, ["opencode is done"], "only one Note is emitted for the second end");
+    assert_eq!(reports2, [(2, "opencode".to_string(), AgentState::Done, String::new())], "only one Report is emitted for the second end");
 
     // End the previous wake turn: the queued second wake turn must be sent ONCE, with the upgraded answer.
     talk.hears(json!({"jsonrpc": "2.0", "id": 4, "result": {"stopReason": "end_turn"}}));

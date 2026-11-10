@@ -343,14 +343,21 @@ pub fn steady(lines: Vec<Line>) -> Vec<Line> {
 /// said nothing, so that a pane that only stopped is `reviewer needs you` and not `reviewer needs you: Needs you`. None for an agent at
 /// work: there is nothing to tell. The report that the pane's own model reads of the same event is another line (`server::format_child_clause`).
 pub fn wake_note(who: &str, state: AgentState, said: Option<&str>) -> Option<String> {
+    Some(format!("{who}{}", wake_after_name(state, said)?))
+}
+
+/// What a report of a helper says after the helper's name, with the space that follows the name: ` needs you: Run the tests?`, ` is done: “Wrote the
+/// schema”`, ` failed: exit 1`. It is what `wake_note` puts after the name, and what the row of a report (`chat::Item::Report`) draws after the name,
+/// which is a button of its own: the two read the same words. None for an agent at work.
+pub fn wake_after_name(state: AgentState, said: Option<&str>) -> Option<String> {
     let said = said.map(str::trim).filter(|said| !said.is_empty());
     Some(match (state, said) {
-        (AgentState::Waiting, Some(ask)) => format!("{who} needs you: {ask}"),
-        (AgentState::Waiting, None) => format!("{who} needs you"),
-        (AgentState::Done, Some(msg)) => format!("{who} is done: \u{201c}{msg}\u{201d}"),
-        (AgentState::Done, None) => format!("{who} is done"),
-        (AgentState::Error, Some(msg)) => format!("{who} failed: {msg}"),
-        (AgentState::Error, None) => format!("{who} failed"),
+        (AgentState::Waiting, Some(ask)) => format!(" needs you: {ask}"),
+        (AgentState::Waiting, None) => " needs you".to_string(),
+        (AgentState::Done, Some(msg)) => format!(" is done: \u{201c}{msg}\u{201d}"),
+        (AgentState::Done, None) => " is done".to_string(),
+        (AgentState::Error, Some(msg)) => format!(" failed: {msg}"),
+        (AgentState::Error, None) => " failed".to_string(),
         (AgentState::Working, _) => return None,
     })
 }

@@ -223,6 +223,7 @@ impl Find {
             Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => {
                 contains_folded(text, needle)
             }
+            Item::Report { name, state, said, .. } => contains_folded(&report_words(name, *state, said), needle),
             Item::Tool(tool) => {
                 contains_folded(&tool.title, needle)
                     || tool.args.as_deref().is_some_and(|args| contains_folded(args, needle))
@@ -391,8 +392,14 @@ fn quick_item_sig(item: &Item) -> u64 {
         Item::Note { text, bad } => (7u8, text.len(), quick_str_hash(text), *bad).hash(&mut hasher),
         Item::Checkpoint { turn, files, .. } => (8u8, *turn, *files).hash(&mut hasher),
         Item::Undone { turn, again, words, .. } => (9u8, *turn, *again, words.len()).hash(&mut hasher),
+        Item::Report { pane, name, state, said } => (10u8, *pane, name.len(), *state as u8, said.len(), quick_str_hash(said)).hash(&mut hasher),
     }
     hasher.finish()
+}
+
+/// What a row of a helper's report says, as one line: its name and then what the row says after it (`manager::wake_after_name`).
+fn report_words(name: &str, state: crate::wire::AgentState, said: &str) -> String {
+    format!("{name}{}", crate::manager::wake_after_name(state, Some(said)).unwrap_or_default())
 }
 
 fn words_at(items: &[Item], at: usize, item: &Item, pairs: &super::govern::PermissionPairs) -> String {
@@ -429,6 +436,7 @@ fn words(item: &Item) -> String {
         }
         Item::Said(text) => out = plain_of_said(text),
         Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => out.push_str(text),
+        Item::Report { name, state, said, .. } => out.push_str(&report_words(name, *state, said)),
         Item::Tool(tool) => {
             line(&mut out, &tool.title);
             if let Some(args) = &tool.args {

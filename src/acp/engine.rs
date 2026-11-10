@@ -212,6 +212,7 @@ impl Telling {
             chat::Event::Plan { steps } => steps.len() * 80,
             chat::Event::Output { lines, .. } => lines.len() * 80,
             chat::Event::Assigned { text, .. } => text.len(),
+            chat::Event::Report { name, said, .. } => name.len() + said.len(),
             _ => 0,
         }
     }

@@ -568,6 +568,17 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         refused: Vec<(String, u64)>,
     },
+    /// An agent that this Thread's agent started has stopped for the person, is done or has failed (`Waiting`, `Done` or `Error`): the row
+    /// of its report, which is the one line the plain note of the same words was (`manager::wake_note`), with its pane so that the name opens
+    /// it. `said` is what the helper said, whole (secrets taken out, at most `server::REPORT_MAX_CHARS` letters), and empty when it said
+    /// nothing. A window that reads an older server is told the note and no report.
+    Report {
+        pane: u32,
+        name: String,
+        state: crate::wire::AgentState,
+        #[serde(default)]
+        said: String,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1302,6 +1313,10 @@ pub enum Item {
     /// itself under both), with the checkpoints around the undo, from which it can be taken back (none once it was), and the folder they
     /// are of. `again`: it was the taking back of an undo, which brought the turn's changes back.
     Undone { turn: u32, scope: String, again: bool, words: String, root: String, around: Option<Box<(Checkpoint, Checkpoint)>> },
+    /// What an agent that this Thread's agent started said when it stopped for the person, finished or failed (`Event::Report`): one row with the
+    /// helper's pane (the number it had when it was told: a Thread that is read again later may have no such pane), its name, how it stands and
+    /// what it said, whole. It is no part of the agent's own session, so a Thread that is loaded from the agent's file has none.
+    Report { pane: u32, name: String, state: crate::wire::AgentState, said: String },
 }
 
 /// What a turn that did not end well is said again with.
@@ -2194,6 +2209,7 @@ impl ChatLog {
                 }
             },
             Event::Checkpoint { turn, scope, root, files } => self.add(Item::Checkpoint { turn, scope, root, files }),
+            Event::Report { pane, name, state, said } => self.add(Item::Report { pane, name, state, said }),
             Event::Over => {
                 self.over = true;
                 self.working = None;
@@ -3021,6 +3037,12 @@ impl ChatLog {
                     }
                 ),
                 Item::Note { text, bad } => format!("note{}: {}", if *bad { " (bad)" } else { "" }, one_line(text)),
+                // A report is said as the note it replaced was, word for word: the scripts and the checks that read what a Manager was told of its helpers
+                // wait for these words. That the name is a button is told by the controls of the frame (`chat-report-name-N`), not by this line.
+                Item::Report { name, state, said, .. } => {
+                    let words = crate::manager::wake_note(name, *state, Some(said)).unwrap_or_default();
+                    format!("note{}: {}", if *state == crate::wire::AgentState::Error { " (bad)" } else { "" }, one_line(&words))
+                }
                 Item::Checkpoint { turn, files, .. } => format!("checkpoint {turn}: {files} {}", if *files == 1 { "file" } else { "files" }),
                 Item::Undone { turn, words, around, .. } => format!("undone {turn}: {words}{}", if around.is_some() { " [can be taken back]" } else { "" }),
             });
@@ -3198,6 +3220,8 @@ mod carried_notes_tests;
 pub(crate) mod kept_notes;
 #[cfg(test)]
 mod kept_notes_tests;
+#[cfg(test)]
+mod report_item_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4158,7 +4182,7 @@ fn said_again(items: &[Item], before: usize, at: usize) -> bool {
     let Some(end) = between.iter().rposition(|item| matches!(item, Item::Footer { .. })) else {
         return false;
     };
-    matches!(between[end], Item::Footer { how: How::Failed | How::Stopped, .. }) && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Checkpoint { .. }))
+    matches!(between[end], Item::Footer { how: How::Failed | How::Stopped, .. }) && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. }))
 }
 
 /// How each item of `items` is shown, as `Fold` says. A chain of tries is the questions that say again the one before them: its first

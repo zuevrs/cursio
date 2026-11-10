@@ -784,7 +784,11 @@ impl Engine {
         };
         let bad = wake.state == AgentState::Error;
         let note = cut(note.trim(), 300);
-        self.window(out, chat::Event::Note { text: note.clone(), bad });
+        // The Thread draws the helper's end as a row it can press (`chat::Item::Report`): the name opens the helper's pane and a chevron folds out
+        // what it said, whole (secrets taken out, at most `REPORT_MAX_CHARS` letters). The one line above is still what the pane's own screen
+        // prints and what the person is told while the turn waits.
+        let said = crate::manager::wake_said(&wake).map(crate::server::clean_report_excerpt).unwrap_or_default();
+        self.window(out, chat::Event::Report { pane: wake.child_pane, name: who.to_string(), state: wake.state, said });
         let shown = if bad {
             self.look.red(&format!("  {note}"))
         } else if wake.state == AgentState::Waiting {
@@ -1586,10 +1590,11 @@ mod tests {
             },
             &mut out,
         );
+        // The end of a helper is a `Report`, which the Thread draws as a row (it was a `Note` that said `worker-a needs you: Allow bash tool?`).
         assert!(out.iter().any(|o| matches!(
             o,
-            Out::Chat(chat::Event::Note { text, bad: false })
-                if text == "worker-a needs you: Allow bash tool?"
+            Out::Chat(chat::Event::Report { pane: 902, name, state: AgentState::Waiting, said })
+                if name == "worker-a" && said == "Allow bash tool?"
         )));
         assert!(out.iter().any(|o| matches!(
             o,
@@ -1683,8 +1688,8 @@ mod tests {
         assert!(matches!(engine.phase, Phase::Turn(_)), "should start a turn when idle");
         assert!(out.iter().any(|o| matches!(
             o,
-            Out::Chat(chat::Event::Note { text, bad: false }) if text == "codex is done: \u{201c}Done 1\u{201d}"
-        )));
+            Out::Chat(chat::Event::Report { pane: 7, name, state: AgentState::Done, said }) if name == "codex" && said == "Done 1"
+        )), "the Thread is told the helper's end as a report: {out:?}");
         assert!(
             !out.iter().any(|o| matches!(o, Out::Chat(chat::Event::User { .. }))),
             "wake report must not emit a User bubble when starting a turn from idle: {out:?}"
@@ -1716,8 +1721,8 @@ mod tests {
         assert!(engine.queue[0].wake);
         assert!(out.iter().any(|o| matches!(
             o,
-            Out::Chat(chat::Event::Note { text, bad: false }) if text == "claude is done"
-        )));
+            Out::Chat(chat::Event::Report { pane: 8, name, state: AgentState::Done, said }) if name == "claude" && said.is_empty()
+        )), "a bare `Done` says nothing more than the state: {out:?}");
         assert!(
             !out.iter().any(|o| matches!(o, Out::Chat(chat::Event::User { .. }))),
             "wake report must not emit a queued User bubble: {out:?}"
@@ -1762,10 +1767,10 @@ mod tests {
             },
             &mut out,
         );
-        // Note is still emitted immediately, but the user-role message is held in `held_wakes`.
+        // The report is still emitted immediately, but the user-role message is held in `held_wakes`.
         assert!(out.iter().any(|o| matches!(
             o,
-            Out::Chat(chat::Event::Note { text, bad: true }) if text == "pi failed: exit 1"
+            Out::Chat(chat::Event::Report { pane: 9, name, state: AgentState::Error, said }) if name == "pi" && said == "exit 1"
         )));
         assert_eq!(engine.held_wakes.len(), 1);
         assert_eq!(engine.queue.len(), 1, "report3 must not enter queue while Ask is open");
@@ -1960,7 +1965,7 @@ mod tests {
         );
         assert_eq!(engine.phase, Phase::Idle, "waited wake must not start a turn");
         assert!(engine.queue.is_empty(), "waited wake must not queue a prompt");
-        assert!(out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Note { bad: false, .. }))));
+        assert!(out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Report { .. }))));
         assert!(out.iter().any(|o| matches!(o, Out::Told(Told { state: Some(AgentState::Waiting), .. }))));
         assert!(!out.iter().any(|o| matches!(o, Out::Agent(line) if line.contains("session/prompt"))));
 
@@ -1981,7 +1986,7 @@ mod tests {
             &mut out,
         );
         assert!(engine.queue.is_empty(), "waited Done wake must not queue behind active turn");
-        assert!(out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Note { bad: false, .. }))));
+        assert!(out.iter().any(|o| matches!(o, Out::Chat(chat::Event::Report { .. }))));
 
         // 3. `waited: false` on `Done` queues the wake report as before.
         out.clear();

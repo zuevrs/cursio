@@ -40,11 +40,17 @@ pub(super) struct FamilyCounts {
     pub open: usize,
 }
 
+/// What the window gives a chat to ask whether a pane is in the window still, and so can be opened (`Workspace::pane_can_be_shown`): the chat knows no panes.
+pub(crate) type PaneSource = std::rc::Rc<dyn Fn(&App, u32) -> bool>;
+
 /// What the chat keeps of the bar between frames.
 #[derive(Default)]
 pub(super) struct Roster {
     /// What the window tells of the panes that the chat started.
     source: Option<family::Source>,
+    /// Whether a pane that the window is asked about is in it still: what a name of a lead in a Thread (`rows::sender_head`) asks before it is a button
+    /// that opens the pane. None until the window has said how to ask: no pane is there, and a name is words.
+    pane: Option<PaneSource>,
     /// What the window tells of what those panes did last, when the chat is a manager's: the newest line of the feed of each pane says it
     /// when it began or ended and its row has nothing else to say.
     feed: Option<FeedSource>,
@@ -85,6 +91,16 @@ impl ChatView {
         self.family.room.clone()
     }
 
+    /// The window tells how to ask whether a pane is in it still (the lead that sent a prompt, whose name is a button while it is).
+    pub fn set_pane_source(&mut self, source: PaneSource) {
+        self.family.pane = Some(source);
+    }
+
+    /// Whether the window has pane `pane` still, so that opening it does something. False where the window has not said how to ask.
+    pub(super) fn pane_is_there(&self, pane: u32, cx: &App) -> bool {
+        self.family.pane.as_ref().is_some_and(|there| there(cx, pane))
+    }
+
     /// What the panes did last is given by the window, which keeps the feed of a manager (nothing for a pane that is none).
     pub fn set_feed_source(&mut self, source: FeedSource) {
         self.family.feed = Some(source);
@@ -118,6 +134,14 @@ impl ChatView {
         let running = bar.kids.iter().filter(|kin| matches!(kin.look, Look::Working | Look::Waiting)).count();
         let asking = bar.kids.iter().filter(|kin| kin.look == Look::Waiting).map(|kin| (kin.pane, kin.said.clone().unwrap_or_default())).collect();
         FamilyCounts { running, asking, refused: bar.refused.is_some(), open: bar.kids.len() }
+    }
+
+    /// The pane `pane` as the roster has it, while this chat still has it among the panes that it started: what a report of that helper in the Thread
+    /// (`Item::Report`) asks before its name is a button that opens the pane (the roster's own `Open` is the same door) and before it wears the pane's mark.
+    /// None for a helper whose pane was closed, and for a chat that is given no roster.
+    pub(super) fn family_member(&self, pane: u32, cx: &App) -> Option<Kin> {
+        let source = self.family.source.as_ref()?;
+        source(cx).kids.into_iter().find(|kin| kin.pane == pane)
     }
 
     /// The list under the head of the bar is opened, where the person had shut it: a helper's ask that the row has just opened its card for is in that list, and
@@ -179,7 +203,7 @@ impl ChatView {
             return vec!["family bar: put away while the thread asks".to_string()];
         }
         let latest = self.family_latest(cx);
-        let mut out = vec![format!("family bar: {}", bar.head())];
+        let mut out = vec![format!("family bar: {}", if self.family.shut || bar.kids.is_empty() { bar.folded_head() } else { bar.head() })];
         // What the family cost, as the head says it at its right end and as the tip of it lists who told what (nothing when there is no sum).
         if let Some(words) = bar.cost.words().filter(|_| !bar.kids.is_empty()) {
             out.push(format!("family bar cost: {words}"));
@@ -371,7 +395,7 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, sto
                 .line_height(px(anatomy::HEAD_LINE))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ink)
-                .child(SharedString::from(bar.head())),
+                .child(SharedString::from(if open { bar.head() } else { bar.folded_head() })),
             || "chat-family-words".to_string(),
         ))
         .child(div().flex_1())

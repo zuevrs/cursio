@@ -306,8 +306,10 @@ fn details_toggle(ix: usize, expanded: bool, theme: Theme, view: &WeakEntity<Cha
 mod button;
 mod instruction;
 mod new_tab;
+mod report;
 
 pub(super) use new_tab::{ON_ITS_WAY, Refusal};
+pub(super) use report::row as report_row;
 
 #[cfg(test)]
 mod hostile_tests;
