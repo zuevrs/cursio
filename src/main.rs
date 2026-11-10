@@ -20,6 +20,7 @@ mod activity;
 mod agent_sense;
 mod agent_sheet;
 mod agents;
+mod agents_health;
 mod ask;
 mod asked;
 mod browser;
