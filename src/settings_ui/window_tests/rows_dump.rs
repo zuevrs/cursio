@@ -1,0 +1,99 @@
+//! The rows of every page of the settings, as a window of each system lists them, one line for a row, in the order of its page (`build208_win_words_and_dead_rows`, w7).
+//!
+//! The list is made from the rows the page is drawn from (`SettingsView::items`, flattened as the search reads them) and not from a picture: for Windows twice, with the
+//! rows that only a Mac has drawn (`before`: the pages as they were) and left out (`after`), and once as the system of the test has them. The words are said as Windows
+//! says them (`os_words`, the pairs of whole lines). `CURSIO_ROWS_DUMP` names a folder, and the lists are written there (`rows_before.txt`, `rows_after.txt`,
+//! `rows_mac.txt`) so that a person can read what a change did to each page, and the Mac's can be compared byte for byte with what it was.
+
+use super::mac_only_rows::PretendWindows;
+use super::*;
+use crate::os_words::{file_words_as, system_words_as};
+use crate::settings_ui::mac_only;
+
+/// Has the rows of `ABSENT` drawn on a Windows page too, as the pages were before they were left out; put back to off whatever a test did before it failed.
+struct WithAbsent;
+
+impl WithAbsent {
+    fn on() -> WithAbsent {
+        mac_only::show_absent(true);
+        WithAbsent
+    }
+}
+
+impl Drop for WithAbsent {
+    fn drop(&mut self) {
+        mac_only::show_absent(false);
+    }
+}
+
+/// What a row says in the words of the system: a line that goes through `os_words` says it so already where the pages were mended to ask, and is said so here for a
+/// page that was not (the pairs are whole lines, so a line that is not one is not touched).
+fn said_as(windows: bool, line: &str) -> String {
+    file_words_as(windows, system_words_as(windows, line)).to_string()
+}
+
+/// A row of a page: the page, the title of the row as the page says it, and the line that the list has for it (the group of advanced settings it is in, if any, its
+/// title and the words under it, as the system says them).
+type Row = (Page, String, String);
+
+/// Every row of every page, for a window of Windows (`windows`, with the rows that only a Mac has when `with_absent`) or of the system of the test.
+fn rows_of_every_page(cx: &mut TestAppContext, windows: bool, with_absent: bool) -> Vec<Row> {
+    let mut all = Vec::new();
+    for page in Page::ALL {
+        // The window is held while the flags are set, and they are put back before it is let go.
+        let (_guard, handle, view) = settings_window(cx, page, &Config::default());
+        let _windows = windows.then(PretendWindows::on);
+        let _absent = (windows && with_absent).then(WithAbsent::on);
+        let mut rows = Vec::new();
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| searchable(&view.items(page, window, cx), None, &mut rows))).expect("the window is open");
+        for (title, detail, _words, group) in rows {
+            let group = group.map(|group| format!("[{group}] ")).unwrap_or_default();
+            let (said_title, detail) = (said_as(windows, title), said_as(windows, &detail));
+            let line = if detail.is_empty() { format!("{group}{said_title}") } else { format!("{group}{said_title} -- {detail}") };
+            all.push((page, title.to_string(), line));
+        }
+    }
+    all
+}
+
+/// The list as a text: a heading for each page, and a line for each row under it.
+fn text_of(rows: &[Row]) -> String {
+    let mut out = String::new();
+    for page in Page::ALL {
+        out.push_str(&format!("== {} ==\n", page.title()));
+        for (_, _, line) in rows.iter().filter(|(there, ..)| *there == page) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+#[gpui_kit::test]
+fn the_rows_of_every_page_are_listed_before_and_after_for_windows_and_for_the_system_of_the_test(cx: &mut TestAppContext) {
+    let before = rows_of_every_page(cx, true, true);
+    let after = rows_of_every_page(cx, true, false);
+    let mac = rows_of_every_page(cx, false, false);
+    for list in [&before, &after, &mac] {
+        let text = text_of(list);
+        for page in Page::ALL {
+            assert!(text.contains(&format!("== {} ==\n", page.title())), "the page {} is listed", page.title());
+        }
+        assert!(list.len() > 100, "the pages have rows to list: {}", list.len());
+    }
+    // What changed on Windows is the rows that only a Mac has, and nothing else: every row of `after` was in `before`, and each that is not in `after` is one of them.
+    let gone: Vec<&Row> = before.iter().filter(|row| !after.contains(row)).collect();
+    for (page, title, line) in &gone {
+        assert!(mac_only::absent_on(true, *page, title), "`{line}` is gone from the {} page and is not one of the rows that only a Mac has", page.title());
+    }
+    assert_eq!(gone.len(), 5, "the five rows that only a Mac has are the ones that go: {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
+    assert!(after.iter().all(|row| before.contains(row)), "a row of Windows that was not there before");
+    assert_ne!(text_of(&after), text_of(&mac), "a Windows window says some rows in its own words");
+    if let Some(folder) = std::env::var_os("CURSIO_ROWS_DUMP") {
+        let folder = std::path::PathBuf::from(folder);
+        std::fs::create_dir_all(&folder).expect("the folder of the lists");
+        std::fs::write(folder.join("rows_before.txt"), text_of(&before)).expect("the list before");
+        std::fs::write(folder.join("rows_after.txt"), text_of(&after)).expect("the list after");
+        std::fs::write(folder.join("rows_mac.txt"), text_of(&mac)).expect("the list for the Mac");
+    }
+}
