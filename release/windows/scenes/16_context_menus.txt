@@ -1,4 +1,4 @@
-# Scene 16: the context menu of a tab (an unpinned one, one under the pointer, and a pinned one) and of a pane's head (a plain Terminal: the menu, a line under the pointer, and the submenu of Move to), each opened by the right button. The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+# Scene 16: the context menu of a tab (an unpinned one, one under the pointer, and a pinned one, whose icon has a popover of its own) and of a pane's head (a plain Terminal: the menu, a line under the pointer, and the submenu of Move to), each opened by the right button. The pictures stand on a dark ground (202020), as the window of Windows 11 does.
 #@ size 1180 760
 #@ config theme = "dark"
 wait 1500
@@ -20,7 +20,17 @@ wait 500
 render {{OUT}}\tab_menu_hover.png 202020
 ctl tab-menu-pin
 wait 800
+frame
+frame
+controls {{OUT}}\controls_pinned.txt
 ctlr tab-0
+wait 800
+frame
+frame
+render {{OUT}}\tab_icon_popover.png 202020
+key escape
+wait 500
+rclick 88 22
 wait 800
 frame
 frame
