@@ -5074,6 +5074,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # bell = false
 "##;
 
+/// The template that a new config file is made from on this system: `TEMPLATE` itself, the very same bytes, on a Mac and on Linux, and on Windows the same
+/// template said in the words that Windows has (`windows_template.rs`). A test reads `TEMPLATE`, whatever the system.
+pub(crate) fn template() -> std::borrow::Cow<'static, str> {
+    windows_template::template_for(windows_template::here())
+}
+
 /// Makes sure a config file exists to be edited, and says where it is.
 pub fn ensure_config_file() -> std::io::Result<PathBuf> {
     let path = config_path();
@@ -5091,7 +5097,7 @@ fn ensure_config_file_at(path: &std::path::Path) -> std::io::Result<bool> {
         std::fs::create_dir_all(dir)?;
     }
     match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
-        Ok(mut file) => file.write_all(TEMPLATE.as_bytes()).map(|()| true),
+        Ok(mut file) => file.write_all(template().as_bytes()).map(|()| true),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         Err(error) => Err(error),
     }
@@ -8141,3 +8147,9 @@ mod tabs_side_tests;
 
 #[cfg(test)]
 mod windows_roots_tests;
+
+// The template as Windows gets it (`build208_win_words_and_dead_rows`, w4): the keys that only a Mac has left out, and the words of a Mac said as Windows says them.
+mod windows_template;
+
+#[cfg(test)]
+mod windows_template_tests;

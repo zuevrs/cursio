@@ -1098,7 +1098,8 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(crate::io_words::cannot("read", config_file.display(), &error)),
     };
-    config_edit::apply(before.as_deref().unwrap_or(crate::config::TEMPLATE), &plan.changes)
+    let template = crate::config::template();
+    config_edit::apply(before.as_deref().unwrap_or(&template), &plan.changes)
         .map_err(|problem| format!("{} {problem}", config_file.display()))?;
     // The config as it was, whatever it said, before anything is written.
     let backup = match &before {
