@@ -100,6 +100,9 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // build135_updates_download (new rows, the table is mended to the new fact): the download of a newer Cursio and the feed of the preview channel.
     ("src/update_check/download.rs", 3, "find+root", "`resolve` and `get` run the `curl` that the window passes (`agents::on_path(\"curl\")`) for the head and the body of a release file, and `sum_of` the `shasum` that it passes (`agents::on_path(\"shasum\")`, else `/usr/bin/shasum`)"),
     ("src/update_check/feed.rs", 1, "find", "`ask_why` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`, for the list of the releases"),
+    // The readers of what a person set on an agent's own screen (`vendors::session_picks`): each runs the `sqlite3` that `agents::on_path` found, read-only, for one query.
+    ("src/vendors/session_picks_cursor.rs", 1, "find", "`chat_in` runs `agents::on_path(\"sqlite3\")` to read the mode and the last model from the one row of a chat's store that Cursor Agent keeps"),
+    ("src/vendors/session_picks_read.rs", 1, "find", "`newest_user_message` runs `agents::on_path(\"sqlite3\")` to read the newest user message of a session from OpenCode's database"),
     ("src/worktree.rs", 3, "git+root+shell", "`run` runs `disk::git()`, `try_clonefile` runs `/bin/cp`, and `run_setup` runs the project's setup line in the shell that `setup_shell` chose"),
 ];
 
