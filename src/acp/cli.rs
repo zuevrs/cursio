@@ -1148,6 +1148,12 @@ fn run(mut options: Options) -> i32 {
     // What this start notes for the clock of the window (`switch_timeline`): the time is counted from here.
     let begun = Instant::now();
     let mut stages = super::stages::Stages::here(crate::switch_timeline::unix_ms());
+    // How a Thread gets its conversation: the window starts a pane whose shell runs this program with a key of its own in `CURSIO_CHAT` (`chat::token_here`, made in
+    // `server::pane_chat_and_env`); the program talks to the agent over pipes and writes what it hears on its own output as frames (`chat::event_command`), which the reader
+    // of the pane turns into the conversation to draw; and the window answers into the input of the pane with frames of its own (`chat::input_command`, read here as
+    // `Key::Chat`). A Thread so needs a console that keys are read from and that frames go through both ways. On Windows the first stop was this line (a console was not one
+    // for `ttyio`, so the program was no Thread and wrote no frame), the second the console that threw the frames of the window away (`os_conpty::frames`), and the third
+    // the front program of the pane, which called the Thread ended when its agent ran a shell (`procinfo::front_of`).
     let mut raw = if options.interactive { ttyio::Raw::on(0) } else { None };
     options.interactive = raw.is_some();
     let interactive = options.interactive;
