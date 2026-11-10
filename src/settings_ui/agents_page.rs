@@ -563,6 +563,8 @@ impl SettingsView {
                 }
                 this.setup.busy = None;
                 this.setup.task = None;
+                // What the files say now: the line under the row is judged from them, and the hooks have just changed.
+                this.catalogue_ask_health(cx);
                 cx.notify();
             });
         }));

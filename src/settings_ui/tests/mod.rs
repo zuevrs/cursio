@@ -20,6 +20,7 @@ mod dimmed_rows;
 mod lit_row_aim;
 mod bring_reach;
 mod agents_told;
+mod agents_health_said;
 mod font_cells;
 mod pane_room;
 mod lens_rows;

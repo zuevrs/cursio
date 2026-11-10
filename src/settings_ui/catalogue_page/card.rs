@@ -238,7 +238,7 @@ impl SettingsView {
     }
 
     /// A quiet block under a group's rows, which a disclosure shows: a sunken box with its lines in the dim ink.
-    fn card_block(&self, probe: String, lines: Vec<AnyElement>) -> AnyElement {
+    pub(super) fn card_block(&self, probe: String, lines: Vec<AnyElement>) -> AnyElement {
         let theme = self.theme;
         named(
             div()

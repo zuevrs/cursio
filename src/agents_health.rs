@@ -11,8 +11,8 @@
 //! may be in the Keychain. The agent is NEVER run here, and nothing is asked of the network: what the program is is read from where it
 //! lies (the folder names of its path, the package file beside it), and what the feed says is what the last check of updates kept.
 //!
-//! `judge` is a pure function of the card and of what was found (`Found`), so that a table tests it for every card; `read` finds out, by
-//! looking at files only (`found.rs`), and takes the places to look in as a value so that a test gives its own.
+//! `judge` is a pure function of the card and of what was found (`Found`), so that a table tests it for every card; `read_all` finds out, by
+//! looking at files only (`found.rs`), and takes the places to look in as a value (`Where`) so that a test gives its own.
 
 use crate::adapters::{self, OnDisk};
 use crate::vendors::{VendorId, VendorSpec};
@@ -20,7 +20,7 @@ use crate::welcome;
 use std::path::PathBuf;
 
 mod found;
-pub use found::{Where, read, read_all};
+pub use found::{Where, read_all};
 #[cfg(test)]
 mod tests;
 
@@ -120,6 +120,17 @@ impl Fix {
         }
     }
 
+    /// The words of the button that does it.
+    pub fn label(&self, card: &VendorSpec) -> &'static str {
+        match self {
+            Fix::SignIn => "Sign in",
+            Fix::InstallHooks if is_extension(card) => "Install extension",
+            Fix::InstallHooks => "Install hooks",
+            Fix::ShowUpdateLine => "Update",
+            Fix::OpenFolder(_) => "Show folder",
+        }
+    }
+
     /// What to do by hand, in words that name the card's own lines (`claude auth login`, `cursio hooks install claude`): what the doctor
     /// prints for a person who has no window to press a button in.
     pub fn says(&self, card: &VendorSpec) -> String {
@@ -180,10 +191,13 @@ impl Health {
     /// The fact to say first: the first one that is missing, else the first that needs attention. None where every fact is `Ok` or
     /// `Unknown`: an agent that nothing is wrong with has no second line.
     pub fn worst(&self) -> Option<&Fact> {
-        self.facts
-            .iter()
-            .find(|fact| matches!(fact.grade, Grade::Missing(_)))
-            .or_else(|| self.facts.iter().find(|fact| matches!(fact.grade, Grade::Attention(_))))
+        self.worst_where(|_| true)
+    }
+
+    /// The same among the facts that `says` allows: a place that tells some of them in its own words asks for the worst of the others.
+    pub fn worst_where(&self, says: impl Fn(Kind) -> bool) -> Option<&Fact> {
+        let among = || self.facts.iter().filter(|fact| says(fact.kind));
+        among().find(|fact| matches!(fact.grade, Grade::Missing(_))).or_else(|| among().find(|fact| matches!(fact.grade, Grade::Attention(_))))
     }
 }
 

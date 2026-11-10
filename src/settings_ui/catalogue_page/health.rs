@@ -1,0 +1,234 @@
+//! The health line of a row of the Agents page (`build231_agents_page_health`, the owner's A703): under the head of a row ONE quiet line that says the
+//! worst thing that is wrong with the agent in plain words (`Hooks are not installed`, `The adapter is 0.0.1, this Cursio uses 0.4.2`), ONE button for
+//! its fix, and `Details`, which opens the six facts of the model (`agents_health`) as six lines under the row. An agent that has nothing wrong has
+//! no line at all, and no `Details`.
+//!
+//! The head of the row already has words and a button of its own for some of what is wrong (`Not installed`, `Needs sign-in`, the notice of a
+//! newer version, and `Needs one step` with its `Set up` for the hooks), and a fault is not told twice, so the line leaves out the facts that the head
+//! says (`Head::says`), and its button is not drawn where the head's own button does the same act (`Head::does`): a row has one button for one act.
+//!
+//! What the model needs of the computer is read out of the way of the window, once when the page is opened and again when a step ends
+//! (`catalogue_ask_health`: files only, no agent is run), and kept in `CataloguePage::health`; what the page knows better than the files (whether
+//! the agent is here, what Check learned of its sign-in, what the check of updates found) is laid over it (`found_for`), so that the head and the
+//! line never disagree.
+
+use super::card::{disclosure_words, Disclosure, Fit};
+use super::rows::{Step, MARK};
+use super::*;
+use crate::agents_health::{self, Fact, Fix, Found, Grade, Health, Kind as Of, Newest};
+use crate::vendors::VendorId;
+use crate::welcome::stand::Stand;
+
+/// How wide the label of a line of the details is: `Signed in` and `Sessions` at 12.5 points, with room to spare.
+const LABEL_W: f32 = 76.0;
+
+/// What the head of a row says and does already, so that the line under it says no word of it again and has no second button for the same act.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::settings_ui) struct Head {
+    /// How the row stands: its word.
+    pub stand: Stand,
+    /// Its one button, if it has one.
+    pub step: Option<Step>,
+    /// Whether the head (or the line under it that the card's known bad versions have) tells of a newer or a mended version already.
+    pub update: bool,
+}
+
+impl Head {
+    /// Whether the head says this fact in its own words.
+    fn says(&self, of: Of) -> bool {
+        match of {
+            Of::Installed => self.stand == Stand::NotInstalled,
+            Of::SignedIn => self.stand == Stand::SignIn,
+            Of::Update => self.update,
+            // `Needs one step` with its Set up IS the hooks (and the skill) that are not in place.
+            Of::Hooks => self.stand == Stand::OneStep,
+            Of::Adapter | Of::Sessions => false,
+        }
+    }
+
+    /// Whether the head's own button does what this fix does.
+    fn does(&self, fix: &Fix) -> bool {
+        matches!(
+            (fix, self.step),
+            (Fix::SignIn, Some(Step::SignIn | Step::OpenInTab)) | (Fix::InstallHooks, Some(Step::SetUp(_))) | (Fix::ShowUpdateLine, Some(Step::Update(_)))
+        )
+    }
+}
+
+/// The line under a row: the fact that it says, its words, and the fix that it offers (never one that the head's own button does).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::settings_ui) struct Said {
+    pub kind: Of,
+    pub words: String,
+    /// Whether what is wrong is missing and not only to be looked at: it is the warm word and not the quiet one.
+    pub missing: bool,
+    pub fix: Option<Fix>,
+}
+
+/// What the line under a row says: the worst of the facts that the head does not say. None where there is nothing: every fact is `Ok` or `Unknown`, or the
+/// head says all that is wrong.
+pub(in crate::settings_ui) fn said_of(health: &Health, head: &Head) -> Option<Said> {
+    let fact = health.worst_where(|of| !head.says(of))?;
+    Some(Said {
+        kind: fact.kind,
+        words: fact.grade.why()?.to_string(),
+        missing: matches!(fact.grade, Grade::Missing(_)),
+        fix: fact.fix.clone().filter(|fix| !head.does(fix)),
+    })
+}
+
+/// What the model is given of an agent in this window: what the look at the computer found, with what the page knows laid over it. A program that the
+/// page finds (through the person's shell too) is here whatever the look at the programs' folders found, how Check left the agent says whether it is
+/// signed in, and a newer version is the one that the About page's own record says, which the head draws.
+pub(in crate::settings_ui) fn found_for(read: &Found, state: &State, newer: Option<&about_page::AgentNewer>) -> Found {
+    let mut found = read.clone();
+    found.here = *state != State::NotFound;
+    match state {
+        State::NeedsSignIn => found.signed_in = Some(false),
+        State::Ready => found.signed_in = Some(true),
+        State::NotFound | State::Found | State::Failed(_) => {}
+    }
+    found.update = newer.map(|newer| Newest { installed: newer.installed.clone(), newest: newer.newest.clone() });
+    found
+}
+
+/// The colour of the words of a fact: what is missing is the warm word, what needs a look is quiet, what is fine is dim, and what is not known is faint.
+fn tone_of(grade: &Grade, theme: &Theme) -> Hsla {
+    match grade {
+        Grade::Missing(_) => theme.warn,
+        Grade::Attention(_) | Grade::Ok => theme.text_dim,
+        Grade::Unknown => theme.text_faint,
+    }
+}
+
+impl CataloguePage {
+    /// What the model finds of an agent on this computer, as the last look left it: None until the first look is back.
+    fn health_read(&self, vendor: VendorId) -> Option<&Found> {
+        self.health.get(&vendor)
+    }
+
+    /// The details of this row are shown or put away.
+    fn toggle_health(&mut self, id: &str) {
+        self.health_open = if self.health_open.as_deref() == Some(id) { None } else { Some(id.to_string()) };
+    }
+}
+
+impl SettingsView {
+    /// The six facts of the agent of this row. None for an agent of the person's own and for one whose card Cursio does not have, and until the look at
+    /// the computer is back.
+    pub(super) fn row_health(&self, entry: &Entry, state: &State, stand: Stand) -> Option<Health> {
+        if entry.own {
+            return None;
+        }
+        let vendor = crate::vendors::by_name(&entry.name)?;
+        let read = self.catalogue.health_read(vendor)?;
+        let found = found_for(read, state, self.agent_newer(entry, stand));
+        Some(agents_health::judge(vendor.spec(), &found, crate::os_words::windows_words()))
+    }
+
+    /// The line under a row, and under it the six lines of its details where they are open: None where the row has nothing to say that its head does not.
+    pub(super) fn health_line(&self, entry: &Entry, state: &State, head: Head, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let health = self.row_health(entry, state, head.stand)?;
+        let said = said_of(&health, &head)?;
+        let (theme, id) = (self.theme, entry.id.clone());
+        let open = self.catalogue.health_open.as_deref() == Some(id.as_str());
+        let tone = if said.missing { theme.warn } else { theme.text_dim };
+        let fix = said.fix.clone().and_then(|fix| self.health_button(entry, fix, cx));
+        let details = self.catalogue_button("agents-health-details", &id, disclosure_words(Disclosure::Details, open), Kind::Quiet, cx, |this, id, _, cx| {
+            this.catalogue.toggle_health(id);
+            cx.notify();
+        });
+        let words = div().flex_1().min_w_0().child(self.card_line(format!("agents-health-{id}"), said.words, tone, Fit::Wraps));
+        let line = div().flex().items_center().gap(px(controls::SM)).child(words).child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(fix).child(details));
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .pl(px(controls::MD + MARK + controls::MD))
+                .pr(px(controls::MD))
+                .pb(px(controls::SM))
+                .child(line)
+                .when(open, |column| column.child(self.health_details(&id, &health)))
+                .into_any_element(),
+        )
+    }
+
+    /// The button of the fix of a line: what the window already does, as the row's own buttons do it.
+    fn health_button(&self, entry: &Entry, fix: Fix, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let card = crate::vendors::by_name(&entry.name)?.spec();
+        let label = fix.label(card);
+        Some(self.catalogue_button("agents-health-fix", &entry.id, label, Kind::Quiet, cx, move |this, id, _, cx| this.health_fix(id, &fix, cx)))
+    }
+
+    /// What the button of a line does: the same as the head's own button for the same act, and nothing that is run.
+    fn health_fix(&mut self, id: &str, fix: &Fix, cx: &mut Context<Self>) {
+        let Some(entry) = self.catalogue.entry(id).cloned() else { return };
+        match fix {
+            Fix::SignIn => self.catalogue_sign_in(id, cx),
+            Fix::InstallHooks => {
+                if let Some(agent) = agents_page::follows(&entry) {
+                    self.setup_change(agent, true, cx);
+                }
+            }
+            // The card's line is TYPED into a new tab and not run: the Return is the person's, as it is for the row's own Update.
+            Fix::ShowUpdateLine => {
+                if let Some(line) = crate::vendors::by_name(&entry.name).and_then(|vendor| vendor.spec().update_line) {
+                    cx.emit(SettingsEvent::TypeInNewTab(line.to_string()));
+                }
+            }
+            Fix::OpenFolder(folder) => crate::files::open(folder, crate::files::Open::Show),
+        }
+    }
+
+    /// The six facts of an agent, one under the other in a quiet block: what each is called, and what was found or what is wrong.
+    fn health_details(&self, id: &str, health: &Health) -> AnyElement {
+        let lines: Vec<AnyElement> = health.facts.iter().map(|fact| self.health_detail(id, fact)).collect();
+        self.card_block(format!("agents-health-body-{id}"), lines)
+    }
+
+    fn health_detail(&self, id: &str, fact: &Fact) -> AnyElement {
+        let theme = self.theme;
+        let label = div().flex_none().w(px(LABEL_W)).text_size(px(12.5)).text_color(theme.text_faint).child(fact.kind.label());
+        let words = div().flex_1().min_w_0().child(self.card_line(format!("agents-health-line-{id}-{}", fact.kind.key()), fact.line().to_string(), tone_of(&fact.grade, &theme), Fit::Wraps));
+        div().flex().gap(px(controls::MD)).child(label).child(words).into_any_element()
+    }
+
+    /// What the head of a row says and does: how it stands, its one button, and whether it tells of an update (the notice of a newer version, the words of
+    /// the window's own update, or a version that the card knows not to work).
+    pub(super) fn row_head(&self, entry: &Entry, line: &Line, stand: Stand) -> Head {
+        let working = self.row_working(entry, line).is_some();
+        let update = self.agent_newer(entry, stand).is_some() || self.agent_said(entry).is_some() || self.catalogue.bad.contains_key(&entry.id) || stand == Stand::Update;
+        Head { stand, step: self.row_step(entry, line, stand, working), update }
+    }
+
+    /// What the lines of the rows say, for the scripts: for each row that is listed, whether the look at the computer is back, what its line says and what
+    /// its button is, and, where its details are open, the six facts.
+    pub(super) fn health_describe(&self) -> String {
+        let mut out = String::new();
+        for (entry, state, line) in self.agent_lines() {
+            let stand = self.row_stand(entry, &state, &line);
+            let Some(health) = self.row_health(entry, &state, stand) else {
+                out.push_str(&format!("  health {}: not read\n", entry.id));
+                continue;
+            };
+            let Some(said) = said_of(&health, &self.row_head(entry, &line, stand)) else {
+                out.push_str(&format!("  health {}: nothing to say\n", entry.id));
+                continue;
+            };
+            let button = match (&said.fix, crate::vendors::by_name(&entry.name)) {
+                (Some(fix), Some(vendor)) => format!("[{}]", fix.label(vendor.spec())),
+                _ => "[no button]".to_string(),
+            };
+            let open = self.catalogue.health_open.as_deref() == Some(entry.id.as_str());
+            out.push_str(&format!("  health {}: {} -- {} {button} (details {})\n", entry.id, said.kind.key(), said.words, if open { "open" } else { "shut" }));
+            if open {
+                for fact in &health.facts {
+                    out.push_str(&format!("    health {} {}: {} -- {}\n", entry.id, fact.kind.key(), fact.grade.word(), fact.line()));
+                }
+            }
+        }
+        out
+    }
+}
