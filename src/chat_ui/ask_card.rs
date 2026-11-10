@@ -1671,11 +1671,46 @@ pub(crate) fn skipped_permission_command(ask: &Ask) -> String {
     crate::chat_tools::clean_shell(first_line(&ask.title).trim_end_matches('?')).to_string()
 }
 
+/// The kind of the call that asks for a plan to be approved (`ExitPlanMode` of Claude Code, the plan review of Codex).
+pub(crate) const PLAN_CALL: &str = "switch_mode";
+
+/// The most letters of the agent's own word for what was chosen that the line of a plan says (`Yes, and manually approve edits` is 31).
+const LONGEST_CHOICE: usize = 60;
+
+/// Whether an ask is the approval of a plan, when the call that it is about is of the kind `kind`.
+fn is_plan(ask: &Ask, kind: &str) -> bool {
+    kind == PLAN_CALL && ask.what == AskKind::Permission && ask.shape.head.is_none()
+}
+
+/// What the line of a plan's approval says after `Plan`: whether it was approved, and the agent's own words of the choice (`Approved \u{b7} Yes, and manually
+/// approve edits`, `Not approved \u{b7} No, keep planning`). The call has no row (`PermissionPairs::tool_hidden`) and the plan itself stands where the agent
+/// said it, so this line is what is left to say what a person chose, and which of the agent's ways (`manually approve edits`) it was. A word of the choice
+/// is the agent's text: the first line of it, without the characters that turn a line round and at most `LONGEST_CHOICE` letters, and the word that a turn
+/// that ended with no answer was left with (`Skipped`) is no choice.
+pub(crate) fn plan_verdict(answer: &chat::Answer) -> String {
+    let verdict = if answer.ok { "Approved" } else { "Not approved" };
+    let chosen = answer.label.as_deref().filter(|label| *label != chat::SKIPPED).map(|label| cut_to(first_line(label), LONGEST_CHOICE)).filter(|label| !label.is_empty());
+    match chosen {
+        Some(label) => format!("{verdict} \u{b7} {label}"),
+        None => verdict.to_string(),
+    }
+}
+
+/// The two parts of the line that is left of an answered ask: the question in the quiet words and the answer in the plain ones, the answer with where it
+/// was answered from when that was not here. The line of a plan says `Plan` and how it went; every other ask says its question and `Allowed`, `Rejected`
+/// or what was chosen.
+pub(crate) fn line_texts(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>) -> (String, String) {
+    if is_plan(ask, kind) {
+        return ("Plan".to_string(), line_words(&plan_verdict(answer), from));
+    }
+    (line_question(ask, kind), line_words(&answer_words(ask, answer), from))
+}
+
 /// The line that is left of an ask that was answered: the question in the quiet words, the answer in the plain ones. A script finds it by
 /// the number of the ask.
 pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>, theme: Theme) -> AnyElement {
     let id = ask.id;
-    if ask.what == AskKind::Permission && ask.shape.head.is_none() && !answer.ok {
+    if ask.what == AskKind::Permission && ask.shape.head.is_none() && !answer.ok && !is_plan(ask, kind) {
         let skipped = line_words("Skipped", from);
         let cmd = skipped_permission_command(ask);
         return named(
@@ -1695,8 +1730,7 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
         )
         .into_any_element();
     }
-    let said = line_words(&answer_words(ask, answer), from);
-    let question = line_question(ask, kind);
+    let (question, said) = line_texts(ask, answer, kind, from);
     named(
         div()
             .id(("answered", id as usize))
