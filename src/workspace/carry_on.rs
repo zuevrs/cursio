@@ -867,13 +867,13 @@ mod tests {
                 "sess-claude-1",
                 "claude --resume sess-claude-1",
                 // fix153 t1: the card pins the version of the adapter (`PACKAGE@VERSION`), so the line it starts with names it.
-                "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-claude-1 -- npx -y @agentclientprotocol/claude-agent-acp@0.99.0",
+                "\"$CURSIO_BIN\" acp --name \"Claude Code\" --resume sess-claude-1 -- npx -y @agentclientprotocol/claude-agent-acp@0.102.0",
             ),
             (
                 Product::Codex,
                 "sess-codex-2",
                 "codex resume sess-codex-2",
-                "\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-codex-2 -- npx -y @agentclientprotocol/codex-acp@2.3.0",
+                "\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-codex-2 -- npx -y @agentclientprotocol/codex-acp@2.6.0",
             ),
             (
                 Product::Omp,
@@ -1096,8 +1096,8 @@ mod tests {
             let t1 = ws.panes[&leaves[1]].terminal.read(cx);
             assert_eq!(
                 t1.initial_command(),
-                // Mended to the new fact of fix153 t1: the adapter of Codex is named at the version that was tried (`codex-acp@2.3.0`).
-                Some("\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-chat-2 --tools panes -- npx -y @agentclientprotocol/codex-acp@2.3.0\r")
+                // Mended to the new fact of fix153 t1: the adapter of Codex is named at the version that was tried (`PACKAGE@VERSION`).
+                Some("\"$CURSIO_BIN\" acp --name \"Codex\" --resume sess-chat-2 --tools panes -- npx -y @agentclientprotocol/codex-acp@2.6.0\r")
             );
             assert_eq!(
                 t1.status.as_ref().and_then(|s| s.message.as_deref()),
@@ -1500,8 +1500,8 @@ mod tests {
         );
         assert_eq!(
             fork_in_place_line(None, "Codex", Some("sess-9")),
-            // Mended to the new fact of fix153 t1: the adapter of Codex is named at the version that was tried (`codex-acp@2.3.0`).
-            Some("\"$CURSIO_BIN\" acp --name \"Codex\" --fork sess-9 -- npx -y @agentclientprotocol/codex-acp@2.3.0".into())
+            // Mended to the new fact of fix153 t1: the adapter of Codex is named at the version that was tried (`PACKAGE@VERSION`).
+            Some("\"$CURSIO_BIN\" acp --name \"Codex\" --fork sess-9 -- npx -y @agentclientprotocol/codex-acp@2.6.0".into())
         );
         assert_eq!(fork_in_place_line(None, "Codex", None), None);
         assert_eq!(fork_in_place_line(None, "Codex", Some("bad id")), None);

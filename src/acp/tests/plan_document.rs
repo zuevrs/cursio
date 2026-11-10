@@ -210,6 +210,40 @@ fn a_plan_of_items_is_the_card_of_steps_as_the_older_plan_update_always_was() {
 }
 
 #[test]
+fn the_checklist_that_claude_s_adapter_0_102_0_sends_as_a_plan_operation_is_the_card_of_steps_and_an_empty_one_takes_it_away() {
+    // The shapes of `plans.js` of that adapter, which a client that says `plan` is sent in place of the older `plan` update: the list whole as an `items` plan
+    // with the id `plan`, and `plan_removed` for `plan` where the list is empty (and, after a reset, for `plan-mode` too).
+    let list = |entries: &[(&str, &str)]| {
+        let entries: Vec<Value> = entries.iter().map(|(what, status)| json!({"content": what, "priority": "medium", "status": status})).collect();
+        json!({"sessionUpdate": "plan_update", "plan": {"type": "items", "planId": "plan", "entries": entries}})
+    };
+    let mut talk = in_a_turn();
+    talk.update(list(&[("Read the parser", "completed"), ("Split it in two", "in_progress"), ("Run the tests", "pending")]));
+    assert_eq!(steps_told(&talk.heard()).len(), 1);
+    // A shorter list comes in the same turn: the agent said it whole, so it replaces the one on screen at once. (The older `plan` update is held to the end of
+    // the turn when it shrinks, `plan_hold`; a plan operation is not one of those.)
+    talk.update(list(&[("Run the tests", "in_progress")]));
+    assert_eq!(steps_told(&talk.heard()), [vec![("Run the tests".to_string(), chat::StepStatus::Doing)]]);
+    let mut older = in_a_turn();
+    older.update(json!({"sessionUpdate": "plan", "entries": [{"content": "A", "priority": "high", "status": "pending"}, {"content": "B", "priority": "high", "status": "pending"}]}));
+    older.heard();
+    older.update(json!({"sessionUpdate": "plan", "entries": [{"content": "B", "priority": "high", "status": "pending"}]}));
+    assert!(steps_told(&older.heard()).is_empty(), "the older update is held while the turn runs, as it was");
+    // An empty list is `plan_removed` for `plan`: the card of steps goes, and nothing is said.
+    talk.update(json!({"sessionUpdate": "plan_removed", "planId": "plan"}));
+    let told = talk.heard();
+    let cleared = steps_told(&told);
+    assert!(!cleared.is_empty() && cleared.iter().all(Vec::is_empty) && said_told(&told).is_empty(), "{told:?}");
+    // A reset also removes `plan-mode`, which this Thread never drew: it breaks nothing and says nothing.
+    talk.update(json!({"sessionUpdate": "plan_removed", "planId": "plan-mode"}));
+    let told = talk.heard();
+    assert!(said_told(&told).is_empty() && steps_told(&told).iter().all(Vec::is_empty), "{told:?}");
+    // The list that comes after it is a new one and is drawn.
+    talk.update(list(&[("Again", "pending")]));
+    assert_eq!(steps_told(&talk.heard()), [vec![("Again".to_string(), chat::StepStatus::Pending)]]);
+}
+
+#[test]
 fn a_plan_that_is_a_file_or_of_a_kind_that_nothing_here_knows_draws_nothing_and_breaks_nothing() {
     let mut talk = in_a_turn();
     for update in [

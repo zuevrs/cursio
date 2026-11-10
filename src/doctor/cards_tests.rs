@@ -159,8 +159,12 @@ fn doctor_says_the_version_each_adapter_is_pinned_at_in_the_line_that_starts_its
         assert!(text.lines().any(|row| row.starts_with(key) && row.contains(&format!("acp: {line}"))), "{key}: {text}");
         said.push((key.to_string(), version.to_string()));
     }
-    let expected = [("claude", "0.99.0"), ("codex", "2.3.0"), ("pi", "0.0.34")];
-    assert_eq!(said, expected.map(|(key, version)| (key.to_string(), version.to_string())), "the three versions that were tried with the real agents on 2026-10-29");
+    let expected = [("claude", "0.102.0"), ("codex", "2.6.0"), ("pi", "0.0.34")];
+    assert_eq!(
+        said,
+        expected.map(|(key, version)| (key.to_string(), version.to_string())),
+        "the three versions that the cards pin: the frames of Claude's and Codex's were read on 2026-11-10 and pi's on 2026-10-29"
+    );
 }
 
 /// The source of each card, to read the methods it overrides: a file that moves or is split is told here, and the table in `cards.rs` follows it.

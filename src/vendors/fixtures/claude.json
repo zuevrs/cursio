@@ -1,14 +1,14 @@
 {
   "_facts": {
     "agent": "@agentclientprotocol/claude-agent-acp",
-    "version": "0.99.0",
+    "version": "0.102.0",
     "program": "claude 2.1.295",
-    "read": "2026-10-29, the canary's zero-token run: initialize and session/new, never a prompt",
+    "read": "2026-11-10, a free ACP probe: initialize and session/new, never a prompt",
     "keeps": "ids and names only: no paths, no descriptions, no model names (the models are written model-a and model-b)"
   },
   "sessionId": "session-a",
   "modes": {
-    "currentModeId": "default",
+    "currentModeId": "auto",
     "availableModes": [
       {"id": "default", "name": "Manual"},
       {"id": "acceptEdits", "name": "Accept edits"},
@@ -18,7 +18,7 @@
     ]
   },
   "configOptions": [
-    {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "default", "options": [
+    {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "auto", "options": [
       {"value": "default", "name": "Manual"},
       {"value": "acceptEdits", "name": "Accept edits"},
       {"value": "plan", "name": "Plan"},

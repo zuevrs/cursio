@@ -5,10 +5,12 @@
 //! day lives where the card can be tried against it: the five files of `fixtures/`, one for each agent, IDS AND NAMES ONLY (no path, no
 //! description, no router's model name: the models are `model-a` and `model-b`, so a file holds nothing that is a person's or an account's).
 //!
-//! The facts are from 2026-10-29: `claude-agent-acp 0.99.0` (Claude Code 2.1.295), `codex-acp 2.3.0` (codex-cli 0.164.0), `omp 18.13.3`,
-//! `dsh 0.1.5-rc.2` (its adapter is `deepseek-harness-acp 0.0.1`) and `pi-acp 0.0.34`. pi was not signed in, so its adapter REFUSED `session/new`
-//! and said no mode and no option: its file is that refusal and nothing more, and the tests below say so in words instead of passing for pi by
-//! comparing nothing.
+//! The facts of three files are from 2026-10-29: `omp 18.13.3`, `dsh 0.1.5-rc.2` (its adapter is `deepseek-harness-acp 0.0.1`) and `pi-acp 0.0.34`. pi was
+//! not signed in, so its adapter REFUSED `session/new` and said no mode and no option: its file is that refusal and nothing more, and the tests below say so
+//! in words instead of passing for pi by comparing nothing. The two files of the adapters that the cards were MOVED to are from 2026-11-10:
+//! `claude-agent-acp 0.102.0` (Claude Code 2.1.295) and `codex-acp 2.6.0` (codex-cli 0.166.0); the frames that 2026-10-29 read from their older versions
+//! (`claude-agent-acp 0.99.0`, `codex-acp 2.3.0`) are kept where they were recorded (`acp/tests/wires/`). The new frames differ from the old ones in one
+//! thing: Claude's session now starts in `auto`.
 //!
 //! What is tied: (1) the files hold ids and names only; (2) every mode that an agent offers has a row in its card, and an option that only looks
 //! like a mode is named in `NOT_POWER_MODES` with the reason it is none; (3) every row that a card has and its agent does not offer is named in
@@ -24,7 +26,8 @@ use crate::chat_options::{self, Footer};
 use serde_json::{Value, json};
 
 /// One file of `fixtures/`: whose it is, what the Thread calls the agent (the name that `chat_options::footer` finds the card by), the text, and what
-/// its `_facts` must say of the adapter and of the program.
+/// its `_facts` must say of the adapter, of the program and of the day it was read (each file has its own day: a file is read again when its card
+/// moves to another adapter).
 struct Real {
     vendor: VendorId,
     who: &'static str,
@@ -32,22 +35,23 @@ struct Real {
     text: &'static str,
     version: &'static str,
     program_has: &'static str,
+    read_on: &'static str,
 }
 
 const REAL: [Real; 5] = [
-    Real { vendor: VendorId::Claude, who: "Claude", file: "claude.json", text: include_str!("fixtures/claude.json"), version: "0.99.0", program_has: "2.1.295" },
-    Real { vendor: VendorId::Codex, who: "Codex", file: "codex.json", text: include_str!("fixtures/codex.json"), version: "2.3.0", program_has: "0.164.0" },
-    Real { vendor: VendorId::Omp, who: "omp", file: "omp.json", text: include_str!("fixtures/omp.json"), version: "18.13.3", program_has: "18.13.3" },
-    Real { vendor: VendorId::Dsh, who: "dsh", file: "dsh.json", text: include_str!("fixtures/dsh.json"), version: "0.0.1", program_has: "0.1.5-rc.2" },
-    Real { vendor: VendorId::Pi, who: "pi", file: "pi.json", text: include_str!("fixtures/pi.json"), version: "0.0.34", program_has: "pi" },
+    Real { vendor: VendorId::Claude, who: "Claude", file: "claude.json", text: include_str!("fixtures/claude.json"), version: "0.102.0", program_has: "2.1.295", read_on: "2026-11-10" },
+    Real { vendor: VendorId::Codex, who: "Codex", file: "codex.json", text: include_str!("fixtures/codex.json"), version: "2.6.0", program_has: "0.166.0", read_on: "2026-11-10" },
+    Real { vendor: VendorId::Omp, who: "omp", file: "omp.json", text: include_str!("fixtures/omp.json"), version: "18.13.3", program_has: "18.13.3", read_on: "2026-10-29" },
+    Real { vendor: VendorId::Dsh, who: "dsh", file: "dsh.json", text: include_str!("fixtures/dsh.json"), version: "0.0.1", program_has: "0.1.5-rc.2", read_on: "2026-10-29" },
+    Real { vendor: VendorId::Pi, who: "pi", file: "pi.json", text: include_str!("fixtures/pi.json"), version: "0.0.34", program_has: "pi", read_on: "2026-10-29" },
 ];
 
 /// The rows of each card that its agent of 2026-10-29 does NOT offer, each kept on purpose: a person may still run an older adapter, and a row is
 /// never deleted on one reading of one day. Each line says where the row came from. Claude has `dontAsk` and `auto` in `claude.rs` both, Codex has
 /// the two ids of its older Approval Preset beside the two of today, and dsh has the two modes that its older package sent.
 const KEPT_FOR_OLDER_ADAPTERS: [(&str, &[&str], &str); 3] = [
-    ("claude", &["dontAsk"], "an older claude-agent-acp (fixture `claude_code` of `chat_options.rs`); 0.99.0 offers `auto` and no `dontAsk`"),
-    ("codex", &["auto", "full-access"], "an older codex-acp (its Approval Preset, fixture `codex`); 2.3.0 says `agent` and `agent-full-access` in their place"),
+    ("claude", &["dontAsk"], "an older claude-agent-acp (fixture `claude_code` of `chat_options.rs`); 0.99.0 offers `auto` and no `dontAsk`, and so does 0.102.0"),
+    ("codex", &["auto", "full-access"], "an older codex-acp (its Approval Preset, fixture `codex`); 2.3.0 says `agent` and `agent-full-access` in their place, and so does 2.6.0"),
     ("dsh", &["agent", "plan"], "the older @deepseek-ai/dsh-acp (fixture `dsh`); deepseek-harness-acp 0.0.1 (`dsh --profile acp`) offers no modes"),
 ];
 
@@ -194,13 +198,13 @@ fn the_five_files_hold_ids_and_names_and_no_path_no_description_and_no_model_of_
 }
 
 #[test]
-fn each_file_says_which_adapter_it_came_from_and_that_it_was_read_on_the_day_of_the_canary() {
+fn each_file_says_which_adapter_it_came_from_and_on_which_day_it_was_read() {
     for real in &REAL {
         let file = parsed(real);
         let text = |key: &str| file["_facts"][key].as_str().unwrap_or_else(|| panic!("{}: `_facts.{key}` is no text", real.file)).to_string();
         assert_eq!(text("version"), real.version, "{}: the version of the adapter", real.file);
         assert!(text("program").contains(real.program_has), "{}: the program is `{}`, and {} was expected in it", real.file, text("program"), real.program_has);
-        assert!(text("read").starts_with("2026-10-29"), "{}: read on {}", real.file, text("read"));
+        assert!(text("read").starts_with(real.read_on), "{}: read on {}, and {} was expected", real.file, text("read"), real.read_on);
         assert!(text("keeps").contains("ids and names only"), "{}: it says what it keeps", real.file);
         assert!(file["sessionId"].is_string() || file.get("refused").is_some(), "{}: an answer, or the refusal", real.file);
     }
