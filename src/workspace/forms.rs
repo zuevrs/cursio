@@ -518,6 +518,10 @@ impl Workspace {
         // The note of a switch of agent is not in the agent's session, so the pane that takes this one's place is given it, and gives it on when
         // the agent goes back to its Thread (`carry_on::seam_of_terminal`).
         let seam = self.panes.get(&id).and_then(|pane| super::carry_on::seam_of_terminal(pane.terminal.read(cx)));
+        // The rows above a Thread's session (what the Thread said with the agent before, the note of the switch, the card of the pointer that waits) are in no file of the
+        // agent's, so where the other form begins anew (`Back::New`) they would stay with the pane that is let go of and the Thread that comes back would be empty: the pane
+        // that takes this one's place holds them (`build229_switch_random_walks`).
+        let above = if back == sessions::Back::New { self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).held_above()) } else { None };
         // The words half typed in the box of the agent's own screen are read from it before the pane is let go of, and go into the field of the Thread
         // that takes its place (`vendors::draft_frame`): nothing is typed into the agent, and a screen that is not known whole gives none.
         let screen_words = if switch.from == Form::Terminal { self.words_in_agents_box(id, switch.product, cx) } else { None };
@@ -543,6 +547,9 @@ impl Workspace {
             self.start_clock(new, way, switch.product.spec().key, pressed, &early, cx);
             if let (Some(seam), Some(pane)) = (seam, self.panes.get(&new)) {
                 pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
+            }
+            if let (Some(above), Some(pane)) = (above, self.panes.get(&new)) {
+                pane.terminal.update(cx, |terminal, _| terminal.holds_above(above));
             }
         }
         if let (Some(new), Some(held)) = (new, held) {
@@ -1236,6 +1243,11 @@ mod forms_dsh_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_unwritten_tests.rs"]
 mod switch_unwritten_tests;
+
+// A Thread that went on with another agent and was not spoken to since keeps its rows over a trip to the agent's own screen and back (`build229_switch_random_walks`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_trip_rows_tests.rs"]
+mod switch_trip_rows_tests;
 
 // `Resume Thread` of an omp that died in a turn offers `Continue where it stopped` in the Thread that takes its place (`build156`, D5).
 #[cfg(all(test, feature = "offscreen"))]
