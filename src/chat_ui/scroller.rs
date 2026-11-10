@@ -13,6 +13,10 @@
 //! mask is the library's line for line, so that no row, no pill and no scrollbar is drawn otherwise; when the library measures the mask's range
 //! with the padding in it (the test `the_kits_wheel_mask_does_not_know_the_padding_of_the_list_it_covers` turns red) this file is not needed
 //! for the mask, and the foot is then the one thing that keeps it.
+//! Looked at again for gpui-kit 0.8.1 (build197, k3): the library has no mask any more, its list is wrapped in `ScrollBounce`, which takes the end of
+//! the list from the rows alone in the same way (the first event from the padded end moves the rows by the larger of the hand and the padding), so the
+//! test is still green in its new numbers and this copy is still needed. What the Thread does not have of the new library is its bounce (a swipe
+//! past the end of a Thread moves nothing: `window_tests/scroll_feel.rs`).
 //!
 //! What is not here is what the Thread never asked of the library: its scrollbar switch, the library's bottom fade (a gradient of the kit's own
 //! colour; the Thread's is the foot below, in the colour of its own pane), the styles of the viewport and of the pill. The terminal-sessions
