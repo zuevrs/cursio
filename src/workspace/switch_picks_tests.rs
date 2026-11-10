@@ -43,19 +43,31 @@ fn defaults() -> Vec<Setting> {
 }
 
 /// What a trip through the screen did: the line that began the screen (as it was typed), and what it asked of the Thread that came back, in order: the option and the value.
-struct Trip {
-    screen: String,
-    asked: Vec<(String, String)>,
+pub(super) struct Trip {
+    pub(super) screen: String,
+    pub(super) asked: Vec<(String, String)>,
 }
 
 /// The Thread of `product` in a window, with `picks` on it and `messages` written in its session. It goes to its screen (`in_front` is the agent that
 /// the screen turns out to be: its own, as it should, unless the person ran another one there) and back, and the agent of the Thread that comes back
 /// says `comes_back_with` when it is up.
 fn there_and_back(cx: &mut TestAppContext, label: &str, product: Product, messages: usize, picks: Vec<Setting>, comes_back_with: Vec<Setting>, in_front: Option<Product>) -> Trip {
+    there_and_back_after(cx, label, product, messages, picks, comes_back_with, in_front, &[])
+}
+
+/// `there_and_back` where the agent's own session file gets `after` (lines as the agent writes them, with times later than the screen's start) while the screen is up.
+pub(super) fn there_and_back_after(cx: &mut TestAppContext, label: &str, product: Product, messages: usize, picks: Vec<Setting>, comes_back_with: Vec<Setting>, in_front: Option<Product>, after: &[String]) -> Trip {
     let came_to = in_front.unwrap_or(product);
     let dir = folder(&format!("picks-{label}"));
     let (root, session) = (dir.join("project"), session_of(product));
-    stand_in_wrote(&homes_in(&dir), &root, product, &session, messages);
+    if let Some(file) = stand_in_wrote(&homes_in(&dir), &root, product, &session, messages) {
+        let mut text = std::fs::read_to_string(&file).unwrap();
+        for line in after {
+            text.push_str(line);
+            text.push('\n');
+        }
+        std::fs::write(&file, text).unwrap();
+    }
     let _homes = sessions::homes_for_test(homes_in(&dir));
     let (_guard, handle, workspace) = scene(cx, PANE, product, &session, &root);
     with(cx, handle, &workspace, |ws, _, cx| ws.panes[&PANE].terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: picks }], cx)));

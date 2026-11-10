@@ -122,8 +122,8 @@ pub enum Pick {
     /// The value in force, in the agent's own words as its file has them: what the person set, or what the agent took when it began. It is the pick, whatever the pane held.
     Is(String),
     /// A word that the agent RAN with and that says no more than that (a reply's model id, a prompt's permission mode): the agent's own answer to `session/load` is read from the
-    /// same record. It overrules a pick that the pane holds only where it names ANOTHER choice than the held one; a pane that holds none, or the agent's own `default`, is left to
-    /// the answer, for a concrete model id cannot say that the person changed a `default` they never named.
+    /// same record. It overrules a pick that the pane holds only where it names ANOTHER choice than the held one; a pane that holds none, or a model held as the agent's own
+    /// `default`, is left to the answer, for a concrete model id cannot say that the person changed a `default` they never named (a mode is always a named one).
     Ran(String),
 }
 
@@ -161,7 +161,7 @@ impl Found {
                 (Pick::Is(word), None) => settings.push(kind.made(word)),
                 (Pick::Ran(word), Some(at)) => {
                     let held = &settings[at];
-                    if held.current.trim().is_empty() || held.current.trim().eq_ignore_ascii_case("default") {
+                    if held.current.trim().is_empty() || (kind == Kind::Model && held.current.trim().eq_ignore_ascii_case("default")) {
                         continue;
                     }
                     let named = choice_for(word, &held.choices, kind == Kind::Model).filter(|choice| choice.value != held.current).map(|choice| choice.value.clone());

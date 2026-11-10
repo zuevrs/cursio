@@ -173,7 +173,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4): native on Windows, with Node 22.19. No page that was kept names its folders, so none is written.
     windows: super::windows::OnWindows { needs: Some("Node.js 22.19 or newer"), ..super::windows::OnWindows::NATIVE },
-    session_picks: super::session_picks::NO_PICKS,
+    // `model_change` (`provider`, `modelId`) and `thinking_level_change` lines of its session file say the model and the level in force.
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::PiLines), mode: None },
 };
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is

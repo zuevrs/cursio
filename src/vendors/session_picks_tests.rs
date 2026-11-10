@@ -62,6 +62,12 @@ fn a_word_the_agent_only_ran_with_changes_a_held_pick_only_where_it_names_anothe
     let at_default = vec![option("model", "model", "default", &["default", "opus", "sonnet"])];
     assert_eq!(current(&ran("claude-opus-4-5").over(&at_default), "model"), "default");
     assert_eq!(ran("claude-opus-4-5").over(&[]), Vec::<Setting>::new());
+    // A mode is always a named pick: a prompt that ran in `plan` says the person went there from the agent's own `default`, and one that ran in `default` says they left `plan`.
+    let modes = |held: &str| vec![option("mode", "mode", held, &["default", "acceptEdits", "plan"])];
+    let ran_in = |word: &str| Found { mode: Some(Pick::Ran(word.into())), ..Found::default() };
+    assert_eq!(current(&ran_in("plan").over(&modes("default")), "mode"), "plan");
+    assert_eq!(current(&ran_in("default").over(&modes("plan")), "mode"), "default");
+    assert_eq!(current(&ran_in("plan").over(&modes("plan")), "mode"), "plan");
 }
 
 #[test]

@@ -210,7 +210,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         places: &[".local\\share\\claude", ".claude", ".claude.json"],
         needs: None,
     },
-    session_picks: super::session_picks::NO_PICKS,
+    // Its transcript: a reply's model, a prompt's permission mode, and a `/model` or `/effort` typed with a word after it.
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::ClaudeLines), mode: None },
 };
 
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295
