@@ -161,7 +161,7 @@ fn params(line: &str) -> Vec<(String, String)> {
             while chars.next_if(|&ch| ch != ';').is_some() {}
             chars.next();
         } else {
-            while let Some(ch) = chars.next() {
+            for ch in chars.by_ref() {
                 if ch == ';' {
                     break;
                 }

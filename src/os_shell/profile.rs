@@ -52,7 +52,7 @@ pub(crate) fn profile_name(program: &str) -> Option<String> {
 fn bash_name(program: &str) -> &'static str {
     let lower = program.to_ascii_lowercase();
     let folders: Vec<&str> = lower.split(['\\', '/']).collect();
-    if folders.iter().any(|folder| *folder == "git") {
+    if folders.contains(&"git") {
         "Git Bash"
     } else if folders.iter().any(|folder| matches!(*folder, "system32" | "sysnative")) {
         "WSL"
