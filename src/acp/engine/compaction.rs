@@ -34,6 +34,9 @@ impl Engine {
     /// it); the compaction that the person asked for with `/compact` is the turn itself and is over when the turn is. Any end of a compaction
     /// lets what waited go.
     pub(super) fn compaction_said(&mut self, status: &str, out: &mut Vec<Out>) {
+        if matches!(Stage::of(status), Stage::Began) {
+            self.compaction_failure_told = false;
+        }
         match Stage::of(status) {
             Stage::Began if self.phase == Phase::Idle || (matches!(self.phase, Phase::Turn(_)) && !self.compacting) => {
                 self.self_compacting = Some(self.now);

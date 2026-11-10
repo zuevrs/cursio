@@ -821,6 +821,9 @@ pub struct Engine {
     /// that time waits in the queue and goes when the compaction ends, because an agent may refuse a prompt that comes then (`compaction.rs`).
     /// A turn that begins takes it away (`enter`), and the end of a turn does not.
     self_compacting: Option<Duration>,
+    /// Whether the note of a failed compaction was already told, with its reason, by a notice that came before the frame that says the compaction ended
+    /// (omp says `Compaction failed: <why>` and then ends it): the end then says nothing more. A compaction that begins takes it away.
+    compaction_failure_told: bool,
     /// Last `Done`/`Error` message seen per child pane since that child last worked, used to coalesce duplicate end wakes.
     pub(super) ended_children: HashMap<u32, Option<String>>,
     /// Last cumulative `(usage, cost_nanos)` reported by `usage_update` in this session, for computing the delta.
@@ -982,6 +985,7 @@ impl Engine {
             compacting: false,
             folder_was_there,
             self_compacting: None,
+            compaction_failure_told: false,
             ended_children: HashMap::new(),
             last_usage: None,
             still_starting_said: false,

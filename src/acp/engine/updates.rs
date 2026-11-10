@@ -377,6 +377,23 @@ impl Engine {
                         _ => text(update, "summary").filter(|s| !s.is_empty()).unwrap_or("Context compacted").to_string(),
                     };
                     self.agent_note(note, false, out);
+                } else if matches!(status.trim().to_ascii_lowercase().as_str(), "failed" | "error") {
+                    // A compaction that failed left the context as full as it was, and the agent may refuse the next message for it: say so, in the red of
+                    // a thing that failed, with the agent's reason when it gives one. The other ends (cancelled, skipped, stopped) were a choice, and say nothing.
+                    let why = update
+                        .get("error")
+                        .and_then(|error| error.as_str().or_else(|| error.get("message").and_then(Value::as_str)))
+                        .or_else(|| text(update, "message"))
+                        .map(|why| why.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .filter(|why| !why.is_empty());
+                    let note = match why {
+                        Some(why) => format!("Context compaction failed: {}", cut(&why, MOST_LINE)),
+                        None => "Context compaction failed".to_string(),
+                    };
+                    // omp tells why in a notice and then ends the compaction: that is said once.
+                    if !std::mem::take(&mut self.compaction_failure_told) {
+                        self.agent_note(note, true, out);
+                    }
                 } else if self.at_work() {
                     // omp compacts a full context by itself, and may do it when no turn is open: that is shown by its end (the note above),
                     // and is not told as work, which nothing but the end of a turn would take away.
@@ -404,6 +421,9 @@ impl Engine {
                 if let Some(note_text) = msg {
                     // Red is for what failed: a warning is a note like the others.
                     let bad = matches!(text(update, "level").or_else(|| text(update, "severity")), Some("error" | "fatal"));
+                    if bad && note_text.starts_with(omp_rpc::COMPACTION_FAILED) {
+                        self.compaction_failure_told = true;
+                    }
                     self.agent_note(note_text, bad, out);
                 }
                 return;
