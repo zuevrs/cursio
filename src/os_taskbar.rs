@@ -107,7 +107,9 @@ pub fn badge(label: &str) -> Badge {
 pub fn premultiplied_bgra(badge: &Badge) -> Vec<u8> {
     badge
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|pixel| {
             let alpha = u32::from(pixel[3]);
             let multiplied = |channel: u8| ((u32::from(channel) * alpha + 127) / 255) as u8;
