@@ -2261,7 +2261,8 @@ impl Dur {
     pub const FAST: Duration = crate::design::motion::FAST;
     /// What opens or shuts, and what arrives: the usual move.
     pub const NORMAL: Duration = crate::design::motion::NORMAL;
-    /// What is a little more than a gesture.
+    /// What is a little more than a gesture. Only a golden picture (the told time of a tool) and the tests read it, so the window as it ships does not carry it.
+    #[cfg(any(test, feature = "offscreen"))]
     pub const SLOW: Duration = crate::design::motion::SLOW;
     /// The longest of a move that is followed by the eye: a line that rolls to the next.
     pub const SLOWER: Duration = crate::design::motion::SLOWER;
