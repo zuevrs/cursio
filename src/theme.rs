@@ -30,6 +30,7 @@ use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 // be seen faintly, and words are held to the worst desktop there could be. The tests of the glass read the two numbers themselves.
 #[cfg(test)]
 use crate::glass_style::{GLASS_DARK, GLASS_LIGHT};
+use crate::backdrop::Backdrop;
 use gpui_kit::{Hsla, black, hsla, rgb, rgba, transparent_black, white};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +116,9 @@ pub struct Theme {
     pub scheme: &'static str,
     /// Whether the desktop is meant to show through (`glassy`).
     pub glass: bool,
+    /// What the system draws behind the window on Windows (`backdrop.rs`): the ground of the window is laid to show it (`caption::wrap`). Solid anywhere else, and wherever the
+    /// system lets nothing be see-through.
+    pub backdrop: Backdrop,
     /// What the strip at the top of the window (the title bar, with the tabs) is filled with: nothing, unless the window
     /// is glass, where it is as much a surface as a card.
     pub bar: Hsla,
@@ -271,6 +275,7 @@ impl Theme {
             appearance: Appearance::Light,
             scheme: schemes::CURSIO_LIGHT,
             glass: false,
+            backdrop: Backdrop::Solid,
             bar: transparent_black(),
             tint: [1.0, 1.0, 1.0, crate::glass_style::TINT_LIGHT],
             ground,
@@ -357,6 +362,7 @@ impl Theme {
             appearance: Appearance::Dark,
             scheme: schemes::CURSIO_DARK,
             glass: false,
+            backdrop: Backdrop::Solid,
             bar: transparent_black(),
             tint: [0.04, 0.04, 0.04, crate::glass_style::TINT_DARK],
             ground,
@@ -502,6 +508,7 @@ impl Theme {
             appearance: scheme.family,
             scheme: scheme.id,
             glass: false,
+            backdrop: Backdrop::Solid,
             bar: transparent_black(),
             tint: [tint.r, tint.g, tint.b, crate::glass_style::tint_alpha(dark)],
             ground,
@@ -543,6 +550,11 @@ impl Theme {
             glass_fills: GlassFills::none(),
         }
         .inked(text)
+    }
+
+    /// The same look for the material that the system draws behind the window (Windows, `backdrop.rs`).
+    pub fn on(self, backdrop: Backdrop) -> Theme {
+        Theme { backdrop, ..self }
     }
 
     /// The same look with the desktop meant to show through, at the strength this run wears (`glass_style::strength`: calm, always, but in a
