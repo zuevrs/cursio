@@ -22,6 +22,9 @@ mod glass_contrast_tests;
 // The one ground of the window, in Classic and in the Glass (`fix314`).
 #[cfg(test)]
 mod window_ground_tests;
+// The look on Windows: the Glass on acrylic and the Classic look on Mica (`build213`).
+#[cfg(test)]
+mod windows_glass_tests;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -80,10 +83,10 @@ pub enum Chrome {
 }
 
 /// Whether this build can wear the Glass look at all: on macOS, in the app, and in the pictures that the offscreen build draws of it (a picture
-/// lays the window over a plain colour that stands for the desktop, `harness::over_backdrop`, so the see-through is seen there too). Nothing
-/// else has a desktop to let through.
-pub const fn glass_supported() -> bool {
-    cfg!(target_os = "macos")
+/// lays the window over a plain colour that stands for the desktop, `harness::over_backdrop`, so the see-through is seen there too); and on a Windows that blurs
+/// what is behind a window (Windows 10 1809 on, `backdrop::glass_here`). Nothing else has a desktop to let through.
+pub fn glass_supported() -> bool {
+    cfg!(target_os = "macos") || crate::backdrop::glass_here()
 }
 
 /// Whether the window can lay the system's blur behind itself: the app, on macOS. A picture has no desktop to blur, so the offscreen build
@@ -277,7 +280,7 @@ impl Theme {
             glass: false,
             backdrop: Backdrop::Solid,
             bar: transparent_black(),
-            tint: [1.0, 1.0, 1.0, crate::glass_style::TINT_LIGHT],
+            tint: [1.0, 1.0, 1.0, crate::glass_style::tint_alpha(false)],
             ground,
             raised,
             sunken,
@@ -364,7 +367,7 @@ impl Theme {
             glass: false,
             backdrop: Backdrop::Solid,
             bar: transparent_black(),
-            tint: [0.04, 0.04, 0.04, crate::glass_style::TINT_DARK],
+            tint: [0.04, 0.04, 0.04, crate::glass_style::tint_alpha(true)],
             ground,
             raised,
             sunken,
@@ -552,9 +555,53 @@ impl Theme {
         .inked(text)
     }
 
-    /// The same look for the material that the system draws behind the window (Windows, `backdrop.rs`).
+    /// The same look for the material that the system draws behind the window (Windows, `backdrop.rs`). Mica is a ground that the look does not choose, so a Classic look
+    /// is read on both ends of the grey it can be (`mica_surfaces`) and is moved there only where its words, marks and ring do not already read: a look that reads on
+    /// Mica as it is, is not changed. The Glass is read on a white and a black desktop already, which are further apart than any Mica.
     pub fn on(self, backdrop: Backdrop) -> Theme {
+        if backdrop == Backdrop::Mica && !self.glass && self.backdrop != Backdrop::Mica {
+            return self.held_on_mica();
+        }
         Theme { backdrop, ..self }
+    }
+
+    /// What words stand on where Mica is the window's ground, each as one solid colour, over both ends of the grey that Mica can be (`glass_style::mica_bounds`): the
+    /// bare Mica of the strip, the sidebar and the gaps, a pane's card laid on it, and a chip or a pill over either.
+    pub fn mica_surfaces(&self) -> Vec<Hsla> {
+        let dark = self.appearance == Appearance::Dark;
+        crate::glass_style::mica_bounds(dark)
+            .into_iter()
+            .flat_map(|level| {
+                let mica = to_hsla(Rgb { r: level, g: level, b: level });
+                let card = over(self.card, mica);
+                [mica, card, over(self.chip, mica), over(self.chip, card), over(self.pill_active, mica), over(self.pill_hover, mica)]
+            })
+            .collect()
+    }
+
+    /// This Classic look worn on Mica: the words, the marks of a state and the ring of the keyboard are moved towards the end of the family only as far as they need
+    /// to read on every surface of `mica_surfaces` (the text 7 : 1 on a card as it always was, 4.5 : 1 elsewhere), and the quiet words are worked out again from the surfaces
+    /// that Mica adds (`inked`).
+    fn held_on_mica(self) -> Theme {
+        let ink = Hsla { a: 1.0, ..self.text_faint };
+        let mut theme = Theme { backdrop: Backdrop::Mica, ..self };
+        let mica = theme.mica_surfaces();
+        let cards: Vec<Hsla> = crate::glass_style::mica_bounds(self.appearance == Appearance::Dark)
+            .into_iter()
+            .map(|level| over(self.card, to_hsla(Rgb { r: level, g: level, b: level })))
+            .collect();
+        // A colour that reads already is kept as it is (moving it by no step at all still rounds it a little).
+        let held = |colour: Hsla, on: &[Hsla], least: f32| {
+            if on.iter().all(|surface| contrast(over(colour, *surface), *surface) >= least) { colour } else { readable_on(colour, on, least) }
+        };
+        theme.text = held(held(self.text, &cards, 7.0), &mica, DIM_LEAST);
+        theme.danger = held(self.danger, &mica, 4.5);
+        theme.warn = held(self.warn, &mica, 4.5);
+        theme.ok = held(self.ok, &mica, 4.5);
+        theme.waiting = held(self.waiting, &mica, 3.0);
+        theme.done = held(self.done, &mica, 3.0);
+        theme.focus = firm(Hsla { a: 1.0, ..self.focus }, &mica, self.focus.a, FOCUS_LEAST);
+        theme.inked(ink)
     }
 
     /// The same look with the desktop meant to show through, at the strength this run wears (`glass_style::strength`: calm, always, but in a
@@ -569,8 +616,13 @@ impl Theme {
     /// control are held to the worst desktop there could be behind (white behind a dark look, black behind a light one) on EVERY one of those
     /// surfaces (`glass_surfaces`), as far as is needed: a look that was readable already is not changed.
     pub fn glassy_with(self, strength: crate::glass_style::Strength) -> Theme {
+        self.glassy_on(crate::glass_style::Platform::here(), strength)
+    }
+
+    /// glassy_with for the table of a platform (glass_style): the Mac's or Windows'. The words are held to the worst desktop in both.
+    pub fn glassy_on(self, platform: crate::glass_style::Platform, strength: crate::glass_style::Strength) -> Theme {
         let dark = self.appearance == Appearance::Dark;
-        let alphas = strength.alphas(dark);
+        let alphas = strength.alphas_on(platform, dark);
         let mut theme = self;
         theme.card = Hsla { a: alphas.pane, ..self.card };
         theme.bar = theme.card;
@@ -925,6 +977,9 @@ impl Theme {
             return self.sunken;
         }
         let mut stands_on = vec![over(self.card, to_hsla(self.term.bg)), self.overlay];
+        if self.backdrop == Backdrop::Mica {
+            stands_on.extend(crate::glass_style::mica_bounds(self.appearance == Appearance::Dark).map(|level| over(self.card, to_hsla(Rgb { r: level, g: level, b: level }))));
+        }
         if self.glass {
             // The Glass has no fixed colour behind a card: the track reads 3 : 1 on the pane and on the panel over each of the two worst
             // desktops as well, which on a dark look takes it a good way from the well (white behind a dark pane is a mid grey).
@@ -965,6 +1020,9 @@ impl Theme {
             held.push(design::selected(self, tone));
             pressed.push(design::pressed(self, tone));
         }
+        if self.backdrop == Backdrop::Mica {
+            held.extend(self.mica_surfaces());
+        }
         (held, pressed)
     }
 
@@ -990,7 +1048,11 @@ impl Theme {
                 .collect();
         }
         let ground = Hsla { a: 1.0, ..design::fill(self, Tone::Ground) };
-        vec![ground, Hsla { a: 1.0, ..design::fill(self, Tone::Raised) }, over(self.card, ground), over(self.card, to_hsla(self.term.bg)), self.sidebar]
+        let mut grounds = vec![ground, Hsla { a: 1.0, ..design::fill(self, Tone::Raised) }, over(self.card, ground), over(self.card, to_hsla(self.term.bg)), self.sidebar];
+        if self.backdrop == Backdrop::Mica {
+            grounds.extend(self.mica_surfaces());
+        }
+        grounds
     }
 
     /// The quiet words and the faintest, which are not chosen but worked out, once for every theme, from what they lie on: the faintest

@@ -7,6 +7,10 @@
 //! Every number is the share of a surface's OWN colour that is kept: 0.84 is 84 per cent of the pane's colour over 16 per cent of what lies
 //! behind the window. The words, the rings and the lines on each surface are held to the worst desktop there could be behind it (white behind
 //! a dark look, black behind a light one), as far as is needed and no further, by `Theme::glassy`.
+//!
+//! The numbers up to `CLEAR_STEP` and the tint are a Mac's. A Windows window has its own table below them (`WIN_*`, `Platform::Windows`), because what lies behind it is not the same: the
+//! blur of the system's acrylic, tinted by the system under the window's cards (`backdrop`), and a stack of see-through layers that GPUI adds up rather than lays over each other. The one
+//! look is made from either table (`Strength::alphas_on`), and in both the words are held to the worst desktop.
 
 /// How much of a pane's card is its own colour, and how much of the window behind shows through it, on a DARK look: 84 per cent.
 /// These two numbers are what the first Glass (`translucent window`) always had, and they are held unchanged: the panes are the part of the
@@ -53,9 +57,71 @@ pub const TINT_DARK: f32 = 0.34;
 /// The same on a LIGHT look: 26 per cent.
 pub const TINT_LIGHT: f32 = 0.26;
 
-/// The alpha of the tint for a look.
+/// Where the glass is worn. The Glass is one look on two different things: the system's glass behind a Mac's window, and the blur of the system's acrylic behind a Windows one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    Mac,
+    Windows,
+}
+
+impl Platform {
+    /// The platform of this run: Windows in the program on Windows, the Mac's everywhere else. A test is the Mac's on every system (a Windows machine that runs the tests of the look reads the
+    /// numbers that the Mac's own read), and what is Windows' is read through the `_on` forms below, which take the platform as an argument.
+    pub const fn here() -> Platform {
+        if cfg!(all(windows, not(test))) { Platform::Windows } else { Platform::Mac }
+    }
+}
+
+/// How much of the look's own colour the blur of Windows is tinted with, on a DARK look: 34 per cent, the Mac's. The system's acrylic lays it (a bright one lays more than a dark one: over a
+/// mid grey desktop 34 per cent of a near black reads 85 of 255 where the Mac's glass reads 88).
+pub const WIN_TINT_DARK: f32 = 0.34;
+/// The same on a LIGHT look: 20 per cent where the Mac's is 26. The acrylic of Windows is darker than the desktop it blurs and white laid on it lifts more than white on a Mac's glass, so
+/// 20 per cent reads 161 of 255 over a mid grey desktop, which is what the Mac's 26 per cent reads (161).
+pub const WIN_TINT_LIGHT: f32 = 0.20;
+
+/// A pane's card on Windows, on a DARK look: 84 per cent, as on the Mac.
+pub const WIN_PANE_DARK: f32 = 0.84;
+/// A pane's card on a LIGHT look: 72 per cent, as on the Mac.
+pub const WIN_PANE_LIGHT: f32 = 0.72;
+/// The sidebar on Windows, on a dark look.
+pub const WIN_SIDE_DARK: f32 = 0.74;
+/// The sidebar on a light look.
+pub const WIN_SIDE_LIGHT: f32 = 0.62;
+/// The panels beside the panes on Windows, on a dark look.
+pub const WIN_PANEL_DARK: f32 = 0.80;
+/// The panels on a light look.
+pub const WIN_PANEL_LIGHT: f32 = 0.68;
+/// A well on Windows, on a dark look.
+pub const WIN_WELL_DARK: f32 = 0.60;
+/// A well on a light look.
+pub const WIN_WELL_LIGHT: f32 = 0.50;
+
+/// The lightest that Mica is behind a DARK look, as a grey level of 255. The system lays the wallpaper's hue on a base of its own and holds the brightness (a mid grey wallpaper
+/// and a blue one gave the same grey, give or take the blue): measured behind the blue one it is 31 to 37, behind the grey one 32. The look is held to a little more than that
+/// (40), so that a wallpaper that colours Mica more still reads, and no more: a lighter Mica would lighten every red and green of a dark look for nothing.
+pub const MICA_DARK_LIGHTEST: u8 = 0x28;
+/// The darkest that Mica is behind a LIGHT look, as a grey level of 255: measured 242 to 249 behind the same two wallpapers, held to 230.
+pub const MICA_LIGHT_DARKEST: u8 = 0xe6;
+
+/// The two ends of the grey that Mica can be behind a look that is dark or light, as grey levels: the window's ground is nobody's colour but the system's, so the words of a Classic
+/// look are read on both ends of it (and on the cards laid over them), and not on a ground of the look's own.
+pub fn mica_bounds(dark: bool) -> [u8; 2] {
+    if dark { [0, MICA_DARK_LIGHTEST] } else { [MICA_LIGHT_DARKEST, 255] }
+}
+
+/// The alpha of the tint for a look, on this platform.
 pub fn tint_alpha(dark: bool) -> f32 {
-    if dark { TINT_DARK } else { TINT_LIGHT }
+    tint_alpha_on(Platform::here(), dark)
+}
+
+/// The alpha of the tint for a look, on a platform.
+pub fn tint_alpha_on(platform: Platform, dark: bool) -> f32 {
+    match (platform, dark) {
+        (Platform::Mac, true) => TINT_DARK,
+        (Platform::Mac, false) => TINT_LIGHT,
+        (Platform::Windows, true) => WIN_TINT_DARK,
+        (Platform::Windows, false) => WIN_TINT_LIGHT,
+    }
 }
 
 /// A desktop colour with the glass's tint laid over it (`tint` is red, green, blue and alpha, as `Theme::tint` is): what the window's glass is, as a
@@ -113,10 +179,20 @@ pub struct Alphas {
 }
 
 impl Strength {
-    /// The alphas of this strength on a dark look or a light one.
+    /// The alphas of this strength on a dark look or a light one, on this platform: what the tests of the look read, which is the Mac's on every system.
+    #[cfg(test)]
     pub fn alphas(self, dark: bool) -> Alphas {
-        let (pane, side, panel, well) =
-            if dark { (GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK) } else { (GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT) };
+        self.alphas_on(Platform::here(), dark)
+    }
+
+    /// The alphas of this strength on a dark look or a light one, on a platform.
+    pub fn alphas_on(self, platform: Platform, dark: bool) -> Alphas {
+        let (pane, side, panel, well) = match (platform, dark) {
+            (Platform::Mac, true) => (GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK),
+            (Platform::Mac, false) => (GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT),
+            (Platform::Windows, true) => (WIN_PANE_DARK, WIN_SIDE_DARK, WIN_PANEL_DARK, WIN_WELL_DARK),
+            (Platform::Windows, false) => (WIN_PANE_LIGHT, WIN_SIDE_LIGHT, WIN_PANEL_LIGHT, WIN_WELL_LIGHT),
+        };
         let less = match self {
             Strength::Calm => 0.0,
             Strength::Clear => CLEAR_STEP,
@@ -137,6 +213,9 @@ pub fn strength() -> Strength {
     }
     Strength::Calm
 }
+
+#[cfg(test)]
+mod windows_tests;
 
 #[cfg(test)]
 mod tests {

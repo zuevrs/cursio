@@ -1,0 +1,126 @@
+//! The look on Windows (`build213`): the Glass on the blur of the system's acrylic, and the Classic look on Mica, read as the Glass of the Mac is (`glass_contrast_tests`).
+//!
+//! The acrylic is any desktop at all, so the Glass is read over the worst two, a white one and a black one, as on the Mac; Mica is a grey that the system makes and the look
+//! does not choose, so the Classic look is read on both ends of it (`Theme::mica_surfaces`). In both, every word, mark and ring of every scheme of the catalogue is asked what it
+//! is asked everywhere else: 4.5 to 1 for words (7 on the card of a pane), 3 to 1 for a dot and for the ring of the keyboard.
+
+use super::*;
+use crate::glass_style::{self, Platform, Strength};
+
+/// A hair under the number, as the rounding of the sRGB bytes allows.
+const SLACK: f32 = 0.01;
+
+fn grey(level: u8) -> Hsla {
+    to_hsla(Rgb { r: level, g: level, b: level })
+}
+
+#[test]
+fn the_glass_of_windows_reads_on_every_surface_over_both_desktops_in_every_scheme() {
+    let mut pairs = 0;
+    let mut under = Vec::new();
+    for scheme in schemes::all() {
+        let glass = Theme::from_scheme(scheme).glassy_on(Platform::Windows, Strength::Calm);
+        assert!(glass.glass, "{}", scheme.name);
+        let dark = scheme.family == Appearance::Dark;
+        assert_eq!(glass.card.a, Strength::Calm.alphas_on(Platform::Windows, dark).pane, "{}: the pane is the Windows table's", scheme.name);
+        for (desktop_name, desktop) in [("white", white()), ("black", black())] {
+            let end = if dark { white() } else { black() };
+            for (n, surface) in glass.glass_surfaces(desktop).into_iter().enumerate() {
+                let text_least = if n == 0 { 7.0_f32.min(contrast(end, surface)).max(4.5) } else { 4.5 };
+                for (what, colour, least) in [
+                    ("text", glass.text, text_least),
+                    ("dim words", glass.text_dim, DIM_LEAST),
+                    ("faint words", glass.text_faint, FAINT_LEAST),
+                    ("warn words", glass.warn, 4.5),
+                    ("ok words", glass.ok, 4.5),
+                    ("danger words", glass.danger, 4.5),
+                    ("waiting dot", glass.waiting, 3.0),
+                    ("done dot", glass.done, 3.0),
+                    ("keyboard ring", glass.focus, FOCUS_LEAST),
+                    ("rim of a control", glass.glass_fills.rim, RIM_LEAST),
+                ] {
+                    let read = contrast(over(colour, surface), surface);
+                    if read < least - SLACK {
+                        under.push(format!("{}: {what} on surface {n} over {desktop_name} reads {read:.2} to 1, under the {least}", scheme.name));
+                    }
+                    pairs += 1;
+                }
+            }
+        }
+    }
+    assert!(under.is_empty(), "{} of {pairs} pairs of the Glass on Windows read under their number:\n{}", under.len(), under.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    assert_eq!(pairs, schemes::all().len() * 2 * (7 + 2 * 2 * 4) * 10, "pairs read: {pairs}");
+}
+
+#[test]
+fn a_classic_look_on_mica_reads_on_the_bare_window_and_on_a_card_over_both_ends_of_mica_in_every_scheme() {
+    let mut pairs = 0;
+    let mut under = Vec::new();
+    for scheme in schemes::all() {
+        let plain = Theme::from_scheme(scheme);
+        let mica = plain.on(Backdrop::Mica);
+        let dark = scheme.family == Appearance::Dark;
+        assert_eq!(mica.backdrop, Backdrop::Mica, "{}", scheme.name);
+        assert_eq!(mica.card, plain.card, "{}: the card where words are read is not made more see-through", scheme.name);
+        assert!(!mica.glass, "{}: it is the Classic look, not the Glass", scheme.name);
+        let cards: Vec<Hsla> = glass_style::mica_bounds(dark).map(|level| over(mica.card, grey(level))).into();
+        let end = if dark { white() } else { black() };
+        let surfaces = mica.mica_surfaces();
+        assert_eq!(surfaces.len(), 2 * 6, "{}: the surfaces that are read", scheme.name);
+        for (n, surface) in surfaces.into_iter().enumerate() {
+            let on_card = cards.contains(&surface);
+            let text_least = if on_card { 7.0_f32.min(contrast(end, surface)).max(4.5) } else { 4.5 };
+            for (what, colour, least) in [
+                ("text", mica.text, text_least),
+                ("dim words", mica.text_dim, DIM_LEAST),
+                ("faint words", mica.text_faint, FAINT_LEAST),
+                ("warn words", mica.warn, 4.5),
+                ("ok words", mica.ok, 4.5),
+                ("danger words", mica.danger, 4.5),
+                ("waiting dot", mica.waiting, 3.0),
+                ("done dot", mica.done, 3.0),
+                ("keyboard ring", mica.focus, FOCUS_LEAST),
+                ("picture of a button of the frame at rest", mica.chrome_rest, CHROME_REST_LEAST),
+            ] {
+                let read = contrast(over(colour, surface), surface);
+                if read < least - SLACK {
+                    under.push(format!("{}: {what} on surface {n} reads {read:.2} to 1, under the {least}", scheme.name));
+                }
+                pairs += 1;
+            }
+        }
+        // The track of a switch that is off reads 3 to 1 on a card over Mica as well, where it is the track that tells it from the card (a dark look has the well for it, as it always had).
+        for card in cards.iter().filter(|_| !dark) {
+            let read = contrast(mica.off_track(), *card);
+            assert!(read >= OFF_TRACK_LEAST - SLACK, "{}: an off switch on a card over Mica reads {read:.2} to 1", scheme.name);
+        }
+    }
+    assert!(under.is_empty(), "{} of {pairs} pairs of the Classic look on Mica read under their number:\n{}", under.len(), under.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    assert_eq!(pairs, schemes::all().len() * 2 * 6 * 10, "pairs read: {pairs}");
+}
+
+#[test]
+fn the_two_looks_of_cursio_already_read_on_mica_and_are_not_moved_to() {
+    for plain in [Theme::light(), Theme::dark()] {
+        let mica = plain.on(Backdrop::Mica);
+        assert_eq!(mica.text, plain.text, "{}: the text reads on Mica as it is", plain.scheme);
+        assert_eq!((mica.danger, mica.warn, mica.ok), (plain.danger, plain.warn, plain.ok), "{}: and so do the marks of a state", plain.scheme);
+        assert_eq!(mica.card, plain.card, "{}", plain.scheme);
+        assert_eq!(mica.sidebar, plain.sidebar, "{}", plain.scheme);
+        assert_eq!(mica.tint, plain.tint, "{}", plain.scheme);
+    }
+}
+
+#[test]
+fn a_look_is_put_on_mica_once_and_the_glass_is_only_told_where_it_is() {
+    for scheme in schemes::all() {
+        let plain = Theme::from_scheme(scheme);
+        let once = plain.on(Backdrop::Mica);
+        assert_eq!(once.on(Backdrop::Mica), once, "{}: on Mica twice is on Mica", scheme.name);
+        let glass = plain.glassy_on(Platform::Windows, Strength::Calm);
+        assert_eq!(glass.on(Backdrop::Mica), Theme { backdrop: Backdrop::Mica, ..glass }, "{}: a Glass look on Mica is the Glass look and nothing moves", scheme.name);
+        assert_eq!(glass.on(Backdrop::Acrylic), Theme { backdrop: Backdrop::Acrylic, ..glass }, "{}", scheme.name);
+        assert_eq!(plain.on(Backdrop::Acrylic), Theme { backdrop: Backdrop::Acrylic, ..plain }, "{}: Classic over acrylic is only told", scheme.name);
+        assert_eq!(plain.on(Backdrop::Solid), plain, "{}: solid is what a look is", scheme.name);
+    }
+}
