@@ -911,6 +911,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn stop_leaves_commands(&self) -> bool {
         false
     }
+
+    /// Whether the compaction that this agent does of its own accord while no turn of ours is open is work that the Thread shows, with the Stop that
+    /// gives it up (`engine/compaction.rs`, build224). Claude Code's adapter (0.101.0) compacts a session whose prompt cache is about to lapse, 54 minutes
+    /// after its last answer and with 200,000 tokens or more in the context, as a turn of its own through its usual prompt path: a `session/cancel` ends it, and
+    /// it says its end (`compaction_update` with `completed`, `failed` or `cancelled`), so the live line and the pill can come on and go. What omp and Pi
+    /// compact by themselves is not told so: nothing says that a cancel ends it (`hostile.rs`). False for every other agent.
+    fn idle_compaction_is_work(&self) -> bool {
+        false
+    }
 }
 
 pub struct NoQuirks;

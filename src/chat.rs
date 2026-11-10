@@ -579,6 +579,10 @@ pub enum Event {
         #[serde(default)]
         said: String,
     },
+    /// The work that was told with no turn open is over: the live line and the pill go, as the end of a turn takes them away, and no row of the
+    /// conversation says so (build224: the compaction that Claude Code's adapter does by itself in an idle session, `engine/compaction.rs`). What a turn
+    /// began is the turn's, and stays until the turn ends.
+    WorkOver,
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -2347,6 +2351,12 @@ impl ChatLog {
                     self.working = None;
                 }
                 self.goal = goal;
+            }
+            Event::WorkOver => {
+                // Only the work that was told between turns: a turn that began meanwhile has its own (`Started`), and its end takes it away.
+                if self.working.as_ref().is_some_and(|working| working.between_turns) {
+                    self.working = None;
+                }
             }
             Event::EditorText { text } => self.editor_prefill = Some((self.told, text)),
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),

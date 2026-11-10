@@ -71,6 +71,8 @@ mod interactions_sweep;
 mod quiet_start;
 mod extra_dirs;
 mod self_compaction;
+// The adapter's own compaction of an idle Claude Code session (build224, A4).
+mod adapter_idle_compaction;
 mod goal_stop;
 mod assignments;
 mod agent_pipes;

@@ -824,6 +824,10 @@ pub struct Engine {
     /// Whether the note of a failed compaction was already told, with its reason, by a notice that came before the frame that says the compaction ended
     /// (omp says `Compaction failed: <why>` and then ends it): the end then says nothing more. A compaction that begins takes it away.
     compaction_failure_told: bool,
+    /// What the Thread was told of such a compaction as work (`VendorAcpQuirks::idle_compaction_is_work`: Claude Code's adapter, which compacts an idle
+    /// session by itself): the live line and the pill stand from its beginning to its end, and a Stop gives it up. A turn that begins takes it away (`enter`;
+    /// the turn's own work is then what the Thread shows), and so does the end of the compaction (`compaction.rs`).
+    compaction_shown: compaction::Shown,
     /// Last `Done`/`Error` message seen per child pane since that child last worked, used to coalesce duplicate end wakes.
     pub(super) ended_children: HashMap<u32, Option<String>>,
     /// Last cumulative `(usage, cost_nanos)` reported by `usage_update` in this session, for computing the delta.
@@ -986,6 +990,7 @@ impl Engine {
             folder_was_there,
             self_compacting: None,
             compaction_failure_told: false,
+            compaction_shown: compaction::Shown::Nothing,
             ended_children: HashMap::new(),
             last_usage: None,
             still_starting_said: false,
@@ -1146,6 +1151,7 @@ impl Engine {
         // is said after the turn began, and the turn's end leaves it alone).
         if phase != Phase::Idle {
             self.self_compacting = None;
+            self.compaction_shown = compaction::Shown::Nothing;
         }
         // What a turn waits for the disk for is of that turn: a session that is gone to, the agent begun again or let go of takes it with it.
         if !matches!(phase, Phase::Idle | Phase::Turn(_)) {
@@ -1278,6 +1284,8 @@ impl Engine {
             // The seconds of a launcher that fetches the agent are a live count and no part of the conversation (`fetching_tick`): a window that
             // comes later is told the next second, and has no use for the one that was.
             chat::Event::Preparing { .. } => {}
+            // The work of a compaction that no turn holds is over: what a window that comes later is told of it goes too, and it is no row of the Thread.
+            chat::Event::WorkOver => self.chat.working = None,
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
                 self.chat.retrying = None;
@@ -1465,7 +1473,10 @@ impl Engine {
         for event in self.chat.kept.iter().cloned() {
             out.push(Out::Chat(event));
         }
-        if let (Phase::Turn(_), Some(chat::Event::Working { doing, .. })) = (self.phase, self.chat.working.clone()) {
+        // The work of a compaction that no turn holds is told too (`compaction.rs`): a window that comes while the adapter compacts says Working, and takes it
+        // away at the end as the window that was there does.
+        let at_work = matches!(self.phase, Phase::Turn(_)) || self.compaction_shown != compaction::Shown::Nothing;
+        if let (true, Some(chat::Event::Working { doing, .. })) = (at_work, self.chat.working.clone()) {
             let secs = self.now.saturating_sub(self.turn_began).as_secs();
             out.push(Out::Chat(chat::Event::Working { doing, secs }));
         }

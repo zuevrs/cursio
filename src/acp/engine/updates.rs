@@ -397,7 +397,7 @@ impl Engine {
                 } else if self.at_work() {
                     // omp compacts a full context by itself, and may do it when no turn is open: that is shown by its end (the note above),
                     // and is not told as work, which nothing but the end of a turn would take away.
-                    let doing = "Compacting context\u{2026}".to_string();
+                    let doing = compaction::COMPACTING.to_string();
                     self.window_works(out, Some(doing.clone()));
                     self.tell(Told { state: Some(AgentState::Working), activity: Some(doing), ..Told::default() }, out);
                 }
@@ -548,6 +548,12 @@ impl Engine {
                     return;
                 }
             }
+            // The summary that an adapter streams while it compacts a session that no turn of ours holds (claude-agent-acp 0.102.0 does, after 54 idle minutes) is
+            // no row: the note of the end is the one row of it, and a summary drawn as a thought was a block of the agent's thinking that came out of nowhere
+            // under the last answer. Only while the Thread shows such a compaction as work (`compaction.rs`: the card of the agent says that its own is one):
+            // what the person asked for with `/compact` is a turn, what a session tells again from its past is history, and an agent whose idle compaction is
+            // not known draws its summary as it always did.
+            Some("compaction_summary_chunk") if self.compaction_shown != compaction::Shown::Nothing => return,
             _ => {}
         }
         if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {
