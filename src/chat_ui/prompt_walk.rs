@@ -156,15 +156,33 @@ impl ChatView {
     /// `⌘↑` and `⌘↓` with the keyboard on the Thread, and the commands of the palette that are the same: the list goes to the message of the person before the
     /// place that is read, or after it, and from the last message to the end. A sheet over the Thread has the keys for itself.
     pub(crate) fn walk_prompts(&mut self, way: Toward, cx: &mut Context<Self>) {
-        if self.omp_sheet.is_some() || self.agent_sheet.is_some() || self.picker_sheet.is_some() {
+        self.take_the_step(way, cx);
+    }
+
+    /// The keys as the window hears them: the walk, and the keyboard goes along when it was on the words of a message (a press on the words puts it there). That row may
+    /// be out of the list after the move, and a keyboard on a row that is not drawn has no keys, so the next key would be nobody's: it goes to the message that the list
+    /// was taken to, and to the field when the list goes to the end, where the field is.
+    pub(super) fn walk_by_key(&mut self, way: Toward, window: &mut Window, cx: &mut Context<Self>) {
+        let on_words = self.keyboard_on_words(window, cx).is_some();
+        let taken = self.take_the_step(way, cx);
+        if !on_words {
             return;
         }
-        let index = self.prompts(cx);
-        let frames = self.spans.borrow().frames();
-        let next = match self.walk.base(frames) {
-            Some(item) => beside(&index, way, item),
-            None => step(&index, way, &self.here(cx)),
-        };
+        match taken {
+            Step::Message(item) => window.focus(&self.stop_handle(&format!("msg-row-{item}"), cx), cx),
+            Step::End => {
+                self.step_back_to_field(window, cx);
+            }
+            Step::Stay => {}
+        }
+    }
+
+    /// Where the key goes and the list on its way there; what it was.
+    fn take_the_step(&mut self, way: Toward, cx: &mut Context<Self>) -> Step {
+        if self.omp_sheet.is_some() || self.agent_sheet.is_some() || self.picker_sheet.is_some() {
+            return Step::Stay;
+        }
+        let next = self.next_step(way, cx);
         match next {
             Step::Message(item) => self.go_to_message(item, cx),
             Step::End => {
@@ -173,6 +191,17 @@ impl ChatView {
                 cx.notify();
             }
             Step::Stay => {}
+        }
+        next
+    }
+
+    /// Where the key `way` goes from here: from the message that was gone to last while the list stands where that took it, else from the place that is read.
+    fn next_step(&self, way: Toward, cx: &App) -> Step {
+        let index = self.prompts(cx);
+        let frames = self.spans.borrow().frames();
+        match self.walk.base(frames) {
+            Some(item) => beside(&index, way, item),
+            None => step(&index, way, &self.here(cx)),
         }
     }
 
