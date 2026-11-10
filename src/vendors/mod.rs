@@ -125,6 +125,8 @@ mod claude_level_tests;
 // What a session's own record says its picks are, laid over what a switch held, and the flag that starts the screen in the Thread's mode.
 pub mod session_picks;
 mod session_picks_read;
+// What the lines of Claude Code's and Codex's own screens say that a person chose on them before sending a message (no file exists yet).
+pub mod session_picks_screen;
 mod session_picks_cursor;
 mod session_picks_dsh;
 #[cfg(test)]
@@ -138,6 +140,9 @@ mod session_picks_lines_tests;
 // The flag that starts an agent's screen in the mode of its Thread.
 #[cfg(test)]
 mod session_picks_mode_tests;
+// The rows of Claude Code's and Codex's own screens, on the real shapes of their starts.
+#[cfg(test)]
+mod session_picks_screen_tests;
 // What Cursor Agent's folder says that a person did on its screen (the chat's store, its `meta.json`, the config the menu writes) and how the options named by their ids are laid over.
 #[cfg(test)]
 mod session_picks_cursor_tests;

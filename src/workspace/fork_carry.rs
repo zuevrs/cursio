@@ -148,18 +148,22 @@ impl Workspace {
 
     /// `held` (what `picks_to_carry` gave for the pane `id`) with what the person did on the agent's own screen laid over it, for a screen that goes to a Thread of `session` in `cwd`: the
     /// model, the level and the mode that the agent's own files say were set after the screen began (`vendors::session_picks`). What the screen did not touch stays what the Thread had,
-    /// and a screen that began as a screen, with nothing held, gets what it did. The files are read only for a screen on this computer and a Thread that has a session. The MODE has
-    /// one more witness, the screen's own words (`session_picks::mode_on_screen`), read where no file says one: Cursor Agent makes its chat's store, and OpenCode its session in the
-    /// database, with the FIRST message, so a mode that was chosen with Shift+Tab or Tab before it is in no file at all (and such a screen has no session to name either), and the
-    /// foot line of the screen, or the prompt box, is all that says it. That is read from the pane's own grid, which is here wherever the agent runs. A mode that a file says wins. Nothing
-    /// for an agent whose card has no reader, and any reading that fails: `held` as it was.
+    /// and a screen that began as a screen, with nothing held, gets what it did. The files are read only for a screen on this computer that goes to a Thread of a session, by an agent whose card
+    /// has a reader. A screen that has sent nothing has no session and no file yet, and what the person chose on it is on its own rows, which are read from the pane's grid (here wherever the agent
+    /// runs) and are a hint that is never above a file. For Claude Code and Codex the rows say the level (Claude Code's also the mode) and fill the kinds that no file named
+    /// (`vendors::session_picks_screen`). Cursor Agent makes its chat's store, and OpenCode its session in the database, with the FIRST message, so a mode that was chosen with Shift+Tab or Tab before
+    /// it is in no file at all, and the foot line of the screen, or the prompt box, is all that says it (`session_picks::mode_on_screen`, read where no file says a mode). Where no word is found, or
+    /// a reading fails: `held` as it was.
     pub(super) fn picks_seen_on_screen(&self, id: PaneId, held: Option<Picks>, session: Option<&str>, cwd: Option<&Path>, cx: &gpui_kit::App) -> Option<Picks> {
         let Some(switch) = self.switch_of(id, cx).filter(|switch| switch.from == Form::Terminal) else { return held };
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.read(cx)) else { return held };
-        let mut found = match (session, cwd.or(switch.cwd.as_deref()), self.machine.is_none()) {
+        let files = match (session, cwd.or(switch.cwd.as_deref()), self.machine.is_none()) {
             (Some(session), Some(cwd), true) => session_picks::read(&ScreenLook { product: switch.product, cwd, session, since: terminal.program_began() }),
             _ => session_picks::Found::default(),
         };
+        // Two readers of the screen's rows, for different agents: `fill` for Claude Code and Codex, `mode_on_screen` for Cursor Agent and OpenCode (it says nothing for the others). A kind that a file
+        // or the first reader named is not looked for again.
+        let mut found = crate::vendors::session_picks_screen::fill(files, switch.product, || terminal.screen_and_cursor_at_rest().map(|(screen, _)| screen));
         if found.mode.is_none() {
             found.mode = terminal.screen_and_cursor_at_rest().and_then(|(screen, _)| session_picks::mode_on_screen(switch.product, &screen));
         }

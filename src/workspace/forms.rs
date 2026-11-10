@@ -1215,6 +1215,10 @@ mod switch_picks_found_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_files_tests.rs"]
 mod switch_picks_files_tests;
+// The same for Claude Code's and Codex's screens that sent nothing: no file yet, so the rows of the screen say it.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_picks_footer_tests.rs"]
+mod switch_picks_footer_tests;
 // The same for Cursor Agent (the chat's store and the config its menu writes).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_picks_cursor_tests.rs"]
