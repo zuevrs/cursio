@@ -517,17 +517,25 @@ fn is_console_host(exe: &str) -> bool {
     exe.eq_ignore_ascii_case("conhost.exe") || exe.eq_ignore_ascii_case("OpenConsole.exe")
 }
 
+/// Cursio's own program, by the name of its file (`cursio.exe`, a path or not).
+#[cfg(any(windows, test))]
+fn is_cursio(exe: &str) -> bool {
+    program_name(exe).eq_ignore_ascii_case("cursio")
+}
+
 /// The program in front of a pane whose own program is `root`: the deepest of what runs under it (`TREE_DEEP` generations at most, a console host
 /// not counted), `root` itself where nothing does, and of two that are as deep the one that began first (`started` says when, in the system's own
 /// count; one that cannot be told is the last). A console has no foreground to ask for: a program that runs under a pane and is not at its end
-/// (what a tool of an agent started for a moment) is told of while it runs. `None` where `root` is not in the list.
+/// (what a tool of an agent started for a moment) is told of while it runs. What `cursio` starts is not looked under: it is a Thread's agent and what the
+/// agent runs, and on a Unix none of it is in front of the pane, for the agent has a group of its own and the foreground is the group of `cursio`. A pane
+/// that is said to have a shell in front while a Thread runs a command in one is a pane whose Thread is said to have ended. `None` where `root` is not in the list.
 #[cfg(any(windows, test))]
 fn front_of(root: u32, rows: &[Row], started: impl Fn(u32) -> Option<u64>) -> Option<&Row> {
     let mut deepest = vec![rows.iter().find(|row| row.pid == root)?];
     let mut seen = vec![root];
     for _ in 0..TREE_DEEP {
         let mut next: Vec<&Row> = Vec::new();
-        for above in &deepest {
+        for above in deepest.iter().filter(|above| !is_cursio(&above.exe)) {
             for row in rows.iter().filter(|row| row.parent == above.pid && !is_console_host(&row.exe)) {
                 if seen.len() < TREE_MOST && !seen.contains(&row.pid) {
                     seen.push(row.pid);
@@ -1383,6 +1391,38 @@ mod tests {
         // As deep as is looked: the fourth generation under the program, and no more.
         let chain: Vec<Row> = (0..10).map(|at| row(100 + at, if at == 0 { 1 } else { 99 + at }, "x.exe")).collect();
         assert_eq!(pid(front_of(100, &chain, first_is_15)), Some(104));
+    }
+
+    #[test]
+    fn what_cursio_starts_is_not_in_front_of_the_pane_as_on_a_unix_where_its_agent_has_a_group_of_its_own() {
+        // A Thread: the shell of the pane, `cursio acp` that it runs, the agent that `cursio` starts (a stand-in is a PowerShell), and a command that the agent runs.
+        let rows = [
+            row(40, 1, "powershell.exe"),
+            row(41, 40, "conhost.exe"),
+            row(42, 40, r"C:\tools\cursio.exe"),
+            row(43, 42, "powershell.exe"),
+            row(44, 43, "ping.exe"),
+            row(50, 1, "pwsh.exe"),
+            row(51, 50, "Cursio.EXE"),
+            row(52, 51, "node.exe"),
+            row(53, 52, "cmd.exe"),
+            row(60, 1, "cmd.exe"),
+            row(61, 60, "node.exe"),
+            row(62, 61, "cmd.exe"),
+        ];
+        let pid = |row: Option<&Row>| row.map(|row| row.pid);
+        let never_known = |_: u32| None;
+        assert_eq!(pid(front_of(40, &rows, never_known)), Some(42), "cursio is in front while its agent and the command of the agent run");
+        assert_eq!(pid(front_of(50, &rows, never_known)), Some(51), "whatever the case of its name");
+        assert_eq!(pid(front_of(42, &rows, never_known)), Some(42), "a pane that was started with cursio as its program has it in front");
+        assert_eq!(pid(front_of(43, &rows, never_known)), Some(44), "from the agent, what it runs is in front, as it is for any program");
+        // What is not cursio is looked under as before: a shell that runs node that runs a shell has the last in front.
+        assert_eq!(pid(front_of(60, &rows, never_known)), Some(62));
+        // A program that has `cursio` in its name is not it.
+        assert!(is_cursio("cursio.exe") && is_cursio(r"C:\a b\CURSIO.EXE") && !is_cursio("cursio-launch.exe") && !is_cursio("cursiod.exe") && !is_cursio("node.exe"));
+        // Beside a sibling that is deeper, cursio is not what is in front: the deepest still wins.
+        let beside = [row(70, 1, "cmd.exe"), row(71, 70, "cursio.exe"), row(72, 71, "powershell.exe"), row(73, 70, "node.exe"), row(74, 73, "git.exe")];
+        assert_eq!(pid(front_of(70, &beside, never_known)), Some(74));
     }
 
     #[test]
