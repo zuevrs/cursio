@@ -8,6 +8,9 @@ use super::*;
 use crate::os_words::{file_words_as, system_words_as};
 use crate::win_rules::mac_words_tests::{SETTINGS_STAYS, mistakes};
 
+/// A row of a page as the search reads it: the title, the line under it, the words that find it and the group it is in.
+type Row = (&'static str, String, &'static str, Option<&'static str>);
+
 /// A line as a Windows window says it.
 fn said_on_windows(line: &str) -> String {
     file_words_as(true, system_words_as(true, line)).to_string()
@@ -18,7 +21,7 @@ fn on_windows_no_row_of_the_settings_names_a_mac_but_where_a_reason_is_given(cx:
     // The window is held from the first line to the last: the flag that makes the pages Windows' is the one of every window test of the run.
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let _windows = PretendWindows::on();
-    let plan: Vec<(Page, (&'static str, String, &'static str, Option<&'static str>))> = cx
+    let plan: Vec<(Page, Row)> = cx
         .update_window(handle, |_, _, cx| {
             view.update(cx, |view, _| Page::ALL.into_iter().flat_map(|page| view.searchable_of(page).into_iter().map(move |row| (page, row))).collect())
         })

@@ -116,7 +116,7 @@ pub(super) fn for_windows(template: &str, rules: &str) -> Result<(String, Vec<St
     let mut paragraphs: Vec<Vec<&str>> = Vec::new();
     for paragraph in template.split("\n\n") {
         let mut lines: Vec<&str> = paragraph.split('\n').collect();
-        let table = lines.iter().find_map(|line| table_of(*line));
+        let table = lines.iter().find_map(|line| table_of(line));
         let mut gone = false;
         for (at, rule) in rules.iter().enumerate() {
             match rule {
@@ -144,11 +144,11 @@ pub(super) fn for_windows(template: &str, rules: &str) -> Result<(String, Vec<St
     }
     let mut text = paragraphs.iter().map(|lines| lines.join("\n")).collect::<Vec<_>>().join("\n\n");
     for (at, rule) in rules.iter().enumerate() {
-        if let Rule::Say { mac, windows } = rule {
-            if text.contains(mac.as_str()) {
-                lost[at] = false;
-                text = text.replace(mac.as_str(), windows);
-            }
+        if let Rule::Say { mac, windows } = rule
+            && text.contains(mac.as_str())
+        {
+            lost[at] = false;
+            text = text.replace(mac.as_str(), windows);
         }
     }
     if !text.ends_with('\n') {
