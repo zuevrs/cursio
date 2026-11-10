@@ -6602,6 +6602,12 @@ mod power_mode_tests;
 #[path = "server_power_profile_tests.rs"]
 mod power_profile_tests;
 
+/// A helper that names no mode, under a Manager that asks (build224): a plain `claude` begins in `auto` since the adapter 0.101.0, so it is refused
+/// whole with the way out in the words, and let through under a Manager that may change files or by a start that names a mode that asks.
+#[cfg(test)]
+#[path = "server_power_bare_tests.rs"]
+mod power_bare_tests;
+
 /// The socket of the session server as a door: shut to the other users the moment the server has it, and a link at its name is never followed (s1).
 #[cfg(test)]
 #[path = "server_doors_tests.rs"]

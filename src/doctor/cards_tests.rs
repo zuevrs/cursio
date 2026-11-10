@@ -64,6 +64,7 @@ fn each_card_of_the_document_says_what_the_card_in_the_code_says() {
         assert_eq!(said("power")["known"], spec.power.is_known(), "{}", spec.key);
         assert_eq!(said("power")["words"].as_array().map_or(0, Vec::len), spec.power.words.len(), "{}", spec.key);
         assert_eq!(said("power")["modes"].as_array().map_or(0, Vec::len), spec.power.mode_power.len(), "{}", spec.key);
+        assert_eq!(said("power")["bare"]["mode"].as_str(), spec.power.bare.map(|bare| bare.mode), "{}", spec.key);
         assert_eq!(said("effort")["top_word"], json!(spec.effort_look.word), "{}", spec.key);
     }
 }

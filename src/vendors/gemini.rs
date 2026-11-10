@@ -213,6 +213,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "the agent words it \"Read-only mode\" (chat_options.rs fixture `gemini`)",
         },
     ],
+    bare: None,
 };
 
 /// What the settings sheet says of Gemini CLI (`agent_sheet`). NOT SEEN on a real file (Gemini CLI is not on the Mac this was built on):

@@ -101,8 +101,16 @@ fn a_manager_with_the_step_between_is_refused_the_widest_and_a_plain_one_is_refu
     let server = server_with(&["claude"]);
     for (key, middle) in MIDDLE {
         let line = middle.join(" ");
-        set_test_words(MANAGER, &middle[..1]);
-        assert_eq!(server.check_power(&start(&line, Some(MANAGER))), Err(refusal(EDITS)), "{key}: a plain Manager is refused `{line}`");
+        if *key == "claude" {
+            // Mended to the NEW fact (build224): a plain `claude` is not the narrower Manager any more. It begins in `auto` (the adapter 0.101.0), which is the very step
+            // this line asks for, so it may start it; the Manager that only asks is the one that was started in `plan`.
+            set_test_words(MANAGER, &middle[..1]);
+            assert_eq!(server.check_power(&start(&line, Some(MANAGER))), Ok(()), "{key}: a plain Manager began in auto, which is `{line}`");
+            set_test_words(MANAGER, &["claude", "--permission-mode", "plan"]);
+        } else {
+            set_test_words(MANAGER, &middle[..1]);
+        }
+        assert_eq!(server.check_power(&start(&line, Some(MANAGER))), Err(refusal(EDITS)), "{key}: a Manager that has less is refused `{line}`");
         set_test_words(MANAGER, middle);
         assert_eq!(server.check_power(&start(&line, Some(MANAGER))), Ok(()), "{key}: the same word is allowed");
     }
@@ -122,8 +130,9 @@ fn the_words_that_fix120_added_are_refused_to_a_helper_under_a_narrower_manager_
         (&["cursor-agent", "--auto-review"], "cursor-agent --auto-review", EDITS),
     ];
     for (manager, helper, asked) in rows {
-        // The Manager that has less: a plain start of its own agent, and a Manager of another agent that asks for nothing.
-        for plain in [&manager[..1], &["claude"][..]] {
+        // The Manager that has less: a plain start of its own agent, and a Manager of another agent that asks for nothing. (Mended to the NEW fact, build224: the
+        // other agent was a plain `claude`, which begins in `auto` and is `Edits` now; the one that asks for nothing is the one that was started in `plan`.)
+        for plain in [&manager[..1], &["claude", "--permission-mode", "plan"][..]] {
             set_test_words(MANAGER, plain);
             assert_eq!(server.check_power(&start(helper, Some(MANAGER))), Err(refusal(asked)), "{helper} under {plain:?}");
         }
@@ -138,13 +147,14 @@ fn the_words_that_fix120_added_are_refused_to_a_helper_under_a_narrower_manager_
     assert_eq!(server.check_power(&start("codex -a never", Some(MANAGER))), Ok(()), "the flag and the override are one word, said twice");
     set_test_words(MANAGER, &["cursor-agent", "--auto-review"]);
     assert_eq!(server.check_power(&start("cursor-agent --force", Some(MANAGER))), Err(refusal(FULL)));
-    // A flag that is only NAMED asks nothing, whatever the Manager is.
-    set_test_words(MANAGER, &["claude"]);
+    // A flag that is only NAMED asks nothing, whatever the Manager is. (Mended to the NEW fact, build224: the Manager that only asks is the one started in `plan`, and
+    // the line of Claude names the mode too: a plain `claude` asks for `Edits` since it begins in `auto`, which no flag here changes.)
+    set_test_words(MANAGER, &["claude", "--permission-mode", "plan"]);
     for line in [
         "codex --add-dir /x --search",
         "cursor-agent -p 'fix it' --add-dir /x",
         "omp --approval-mode always-ask-cached --allow-home --add-dir /x",
-        "claude --allowed-tools Edit --add-dir /x",
+        "claude --allowed-tools Edit --add-dir /x --permission-mode plan",
     ] {
         assert_eq!(server.check_power(&start(line, Some(MANAGER))), Ok(()), "{line}");
     }

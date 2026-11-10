@@ -16,12 +16,14 @@ const CLAUDE: &str = "npx -y @agentclientprotocol/claude-agent-acp";
 #[test]
 fn a_thread_that_was_started_plainly_is_what_its_card_says_and_its_mode_is_what_it_may_do_now() {
     let line = thread(None, CLAUDE);
-    assert_eq!(level_now_by(&line, None), Level::Safe, "no mode heard: the words it was started with");
+    // Mended to the NEW fact (build224): a Thread that was told no mode begins in `auto` (the adapter 0.101.0), so the words it was started with say `Edits`
+    // (`PowerTable::bare`) and no more `Safe`; a mode that is heard is what it may do now, as it was.
+    assert_eq!(level_now_by(&line, None), Level::Edits, "no mode heard: the words it was started with");
     assert_eq!(level_now_by(&line, Some("default")), Level::Safe);
     assert_eq!(level_now_by(&line, Some("plan")), Level::Safe);
     assert_eq!(level_now_by(&line, Some("acceptEdits")), Level::Edits, "the person moved it to a mode that changes files without asking");
     assert_eq!(level_now_by(&line, Some("bypassPermissions")), Level::Full, "and to the one that asks nothing");
-    assert_eq!(level_now_by(&line, Some("a-mode-no-card-names")), Level::Safe, "a mode that no row names is not guessed: the words decide");
+    assert_eq!(level_now_by(&line, Some("a-mode-no-card-names")), Level::Edits, "a mode that no row names is not guessed: the words decide");
 }
 
 #[test]
@@ -34,7 +36,8 @@ fn the_mode_takes_the_place_of_the_words_and_never_the_higher_of_the_two_but_cur
     assert_eq!(level_now_by(&all, None), Level::Full);
     assert_eq!(level_now_by(&all, Some("plan")), Level::Full);
     let ask = thread(Some("ask"), CLAUDE);
-    assert_eq!(level_now_by(&ask, None), Level::Safe, "an approval that asks is no more than the agent's own start");
+    // (Mended to the NEW fact, build224: the agent's own start is `auto` now, which is `Edits`; an approval that asks adds nothing to it.)
+    assert_eq!(level_now_by(&ask, None), Level::Edits, "an approval that asks is no more than the agent's own start");
 }
 
 #[test]
@@ -51,7 +54,8 @@ fn a_thread_started_in_a_shell_line_is_read_as_the_thread_it_is() {
     let wrapped = format!("sh -c '{}'", thread(None, CLAUDE).replace('\'', ""));
     assert_eq!(level_now_by(&wrapped, Some("acceptEdits")), Level::Edits);
     let after_a_folder = format!("cd /work && {}", thread(None, CLAUDE));
-    assert_eq!(level_now_by(&after_a_folder, None), Level::Safe);
+    // (Mended to the NEW fact, build224: a Thread that was told no mode is `Edits` by its words.)
+    assert_eq!(level_now_by(&after_a_folder, None), Level::Edits);
     // The highest of what the commands of a line read as: a line that starts two agents is as wide as the wider.
     let two = format!("{}; {}", thread(None, CLAUDE), thread(Some("all"), CLAUDE));
     assert_eq!(level_now_by(&two, None), Level::Full);

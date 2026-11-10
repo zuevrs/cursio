@@ -25,6 +25,17 @@ fn all_ask(level: Level, lines: &[&str]) {
     }
 }
 
+/// Every line of `lines` is a start of Claude Code that names no mode (build224): it asks what a plain start of it asks (`Edits`, `PowerTable::bare`, since the
+/// adapter 0.101.0 a session that no mode was asked for begins in `auto`), and with the word of the mode `plan` beside it it asks nothing, so that what the line
+/// raised is the silence of the start and not a word of the line. It is how the lines that these tests said asked for nothing say it now.
+fn all_bare(lines: &[&str]) {
+    all_ask(Level::Edits, lines);
+    for line in lines {
+        let beside = format!("{line} --permission-mode plan");
+        assert_eq!(asks(&beside), Level::Safe, "{beside}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn codexs_config_override_of_the_sandbox_is_as_wide_as_the_flag_that_sets_the_same_key() {
@@ -155,10 +166,11 @@ fn codexs_config_override_with_spaces_round_the_equals_and_with_quotes_is_read_a
             // A KNOWN LIMIT, pinned so that nobody takes it for a fact: a word that begins with a space before the key is not read, as the word
             // `"-c sandbox_mode=danger-full-access"` that d2 pinned is not (power::says), whatever the agent's own parser would make of it.
             r#"codex -c ' sandbox_mode = "danger-full-access"'"#,
-            // `-c` is another option in another agent.
-            r#"claude -c 'sandbox_mode = "danger-full-access"'"#,
         ],
     );
+    // `-c` is another option in another agent. (Mended to the NEW fact, build224: the line of Claude Code names no mode, so it asks what a plain start of it asks,
+    // `Edits`, and the override raises nothing further.)
+    all_bare(&[r#"claude -c 'sandbox_mode = "danger-full-access"'"#]);
 }
 
 #[test]
@@ -204,16 +216,13 @@ fn codexs_config_override_of_anything_else_asks_nothing_and_so_does_a_line_that_
     // `-c` is another option in another agent: Claude's is `--continue`, and the other cards have no such word.
     all_ask(
         Level::Safe,
-        &[
-            "claude -c sandbox_mode=danger-full-access",
-            "omp -c sandbox_mode=danger-full-access",
-            "opencode -c approval_policy=never",
-            "cursor-agent -c sandbox_mode=danger-full-access",
-            "gemini -c approval_policy=never",
-        ],
+        &["omp -c sandbox_mode=danger-full-access", "opencode -c approval_policy=never", "cursor-agent -c sandbox_mode=danger-full-access", "gemini -c approval_policy=never"],
     );
+    // Mended to the NEW fact (build224): Claude's line was in that list. It names no mode, so it asks what a plain start of it asks, `Edits`.
+    all_bare(&["claude -c sandbox_mode=danger-full-access"]);
     assert_eq!(asks("codex -c sandbox_mode=danger-full-access && claude --permission-mode plan"), Level::Full);
-    assert_eq!(asks("claude -c sandbox_mode=danger-full-access ; codex -c sandbox_mode=read-only"), Level::Safe);
+    assert_eq!(asks("claude -c sandbox_mode=danger-full-access ; codex -c sandbox_mode=read-only"), Level::Edits);
+    assert_eq!(asks("claude -c sandbox_mode=danger-full-access --permission-mode plan ; codex -c sandbox_mode=read-only"), Level::Safe);
 }
 
 #[test]
@@ -225,7 +234,9 @@ fn codexs_add_dir_and_search_are_named_and_raise_nothing_alone_or_beside_a_word_
     all_ask(Level::Edits, &["codex --search --full-auto", "codex --add-dir /work/other --approve-for-me", "codex --search -c approval_policy=never"]);
     all_ask(Level::Full, &["codex --search --dangerously-bypass-approvals-and-sandbox", "codex --add-dir /x -s danger-full-access"]);
     // Whole words, and Codex's own.
-    all_ask(Level::Safe, &["codex --add-directory /x", "codex --searching", "codex --no-search", "codex --model --search", "claude --search", "claude --add-dir=/x"]);
+    all_ask(Level::Safe, &["codex --add-directory /x", "codex --searching", "codex --no-search", "codex --model --search"]);
+    // Mended to the NEW fact (build224): the two lines of Claude Code that were in that list name no mode, so they ask what a plain start of it asks.
+    all_bare(&["claude --search", "claude --add-dir=/x"]);
     assert_eq!(level(&["codex", "--search"]), Some(Level::Safe));
     assert_eq!(level(&["codex", "--add-dir", "/work/other"]), Some(Level::Safe));
 }
@@ -259,7 +270,9 @@ fn cursor_agents_auto_review_is_the_middle_step_and_beside_force_it_is_full() {
         ],
     );
     // Not a word of another agent, which has none of this name.
-    all_ask(Level::Safe, &["claude --auto-review", "codex --auto-review", "omp --auto-review", "opencode --auto-review", "gemini --auto-review"]);
+    all_ask(Level::Safe, &["codex --auto-review", "omp --auto-review", "opencode --auto-review", "gemini --auto-review"]);
+    // (Mended to the NEW fact, build224: Claude's line names no mode, so it asks what a plain start of it asks, `Edits`, and not for the step of Cursor Agent's.)
+    all_bare(&["claude --auto-review"]);
     assert_eq!(level(&["cursor-agent", "--auto-review"]), Some(Level::Edits));
     assert_eq!(level(&["cursor-agent", "--auto-review", "--force"]), Some(Level::Full));
 }
@@ -318,42 +331,45 @@ fn omps_cached_approval_mode_and_the_two_flags_that_say_where_it_works_are_named
             "omp --mode rpc",
             "omp --mode json --no-session",
             // Not words of another agent.
-            "claude --allow-home",
             "codex --approval-mode always-ask-cached",
         ],
     );
+    // (Mended to the NEW fact, build224: Claude's line was in that list; it names no mode, so it asks what a plain start of it asks.)
+    all_bare(&["claude --allow-home"]);
     assert_eq!(level(&["omp", "--approval-mode", "always-ask-cached"]), Some(Level::Safe));
 }
 
 #[test]
 fn claudes_allowed_tools_has_two_spellings_and_add_dir_is_named_and_none_of_them_raises() {
-    all_ask(
-        Level::Safe,
-        &[
-            "claude --allowedTools Edit",
-            "claude --allowed-tools Edit",
-            "claude --allowed-tools 'Bash(git *)' Edit",
-            "claude --allowedTools \"Bash(git *)\" --model opus",
-            "claude --add-dir /work/other",
-            "claude --add-dir /work/a /work/b",
-            // What only lowers asks nothing of a cap.
-            "claude --disallowedTools Bash",
-            "claude --disallowed-tools Bash",
-            "claude --restricted",
-            "claude --safe-mode",
-            "claude --tools default",
-            "claude --permission-prompts none",
-        ],
-    );
+    // Mended to the NEW fact (build224): these lines asked for nothing. They name no mode, so each asks what a plain start of Claude Code asks (`Edits`,
+    // `PowerTable::bare`) and none of their flags raises it further: `all_bare` holds that, with the word of the mode `plan` beside each, which asks nothing.
+    all_bare(&[
+        "claude --allowedTools Edit",
+        "claude --allowed-tools Edit",
+        "claude --allowed-tools 'Bash(git *)' Edit",
+        "claude --allowedTools \"Bash(git *)\" --model opus",
+        "claude --add-dir /work/other",
+        "claude --add-dir /work/a /work/b",
+        // What only lowers asks nothing of a cap.
+        "claude --disallowedTools Bash",
+        "claude --disallowed-tools Bash",
+        "claude --restricted",
+        "claude --safe-mode",
+        "claude --tools default",
+        "claude --permission-prompts none",
+    ]);
     // Beside the words that raise, they change nothing.
     all_ask(Level::Full, &["claude --allowed-tools Edit --dangerously-skip-permissions", "claude --add-dir /x --permission-mode bypassPermissions"]);
     all_ask(Level::Edits, &["claude --allowed-tools Edit --permission-mode acceptEdits", "claude --add-dir /x --permission-mode acceptEdits"]);
     // Whole words, and Claude's own.
-    all_ask(Level::Safe, &["claude --allowed-toolset Edit", "claude --allowed_tools Edit", "claude --add-directory /x", "codex --allowed-tools Edit", "cursor-agent --add-dir=/x"]);
+    all_ask(Level::Safe, &["codex --allowed-tools Edit", "cursor-agent --add-dir=/x"]);
+    all_bare(&["claude --allowed-toolset Edit", "claude --allowed_tools Edit", "claude --add-directory /x"]);
     // Mended to the NEW fact (fix127, r5): d2 pinned here that a JSON word of `--settings` was not read, as a known limit and a question for the
     // owner. The card reads `permissions.defaultMode` of it now (`claudes_settings_json_that_sets_the_default_mode_...` below holds it, with what is still
     // not read: a file, JSON that does not parse, a key that is not there).
-    assert_eq!(level(&["claude", "--allowed-tools", "Bash"]), Some(Level::Safe));
+    // (Mended to the NEW fact, build224: a Manager that was given tools and no mode began in `auto`, which is `Edits`.)
+    assert_eq!(level(&["claude", "--allowed-tools", "Bash"]), Some(Level::Edits));
+    assert_eq!(level(&["claude", "--allowed-tools", "Bash", "--permission-mode", "plan"]), Some(Level::Safe));
 }
 
 #[test]
@@ -385,42 +401,48 @@ fn claudes_settings_json_that_sets_the_default_mode_is_read_as_the_permission_mo
         ],
     );
     assert_eq!(level(&["claude", "--settings", r#"{"permissions":{"defaultMode":"bypassPermissions"}}"#]), Some(Level::Full), "a Manager that was started so is read as it is");
-    // The modes that do not raise, as `--permission-mode` words them, and the mode that is no mode.
+    // The modes that do not raise, as `--permission-mode` words them. They name the mode of the start, so they stay at `Safe`.
     all_ask(
         Level::Safe,
         &[
             r#"claude --settings '{"permissions":{"defaultMode":"plan"}}'"#,
             r#"claude --settings '{"permissions":{"defaultMode":"default"}}'"#,
             r#"claude --settings '{"permissions":{"defaultMode":"dontAsk"}}'"#,
-            r#"claude --settings '{"permissions":{"defaultMode":"Auto"}}'"#,
             r#"claude --settings '{"permissions":{"defaultMode":"manual"}}'"#,
-            r#"claude --settings '{"permissions":{"defaultMode":"bypasspermissions"}}'"#,
-            r#"claude --settings '{"permissions":{"defaultMode":"bypassPermissionsX"}}'"#,
-            // Words of the settings that are not that key, or that hold it in another place or of another kind.
-            r#"claude --settings '{"permissions":{"allow":["Bash(*)"]}}'"#,
-            r#"claude --settings '{"defaultMode":"bypassPermissions"}'"#,
-            r#"claude --settings '{"permission":{"defaultMode":"bypassPermissions"}}'"#,
-            r#"claude --settings '{"permissions":{"defaultMode":["bypassPermissions"]}}'"#,
-            r#"claude --settings '{"permissions":{"defaultMode":true}}'"#,
-            r#"claude --settings '{"permissions":"bypassPermissions"}'"#,
-            r#"claude --settings '{"env":{"permissions.defaultMode":"bypassPermissions"}}'"#,
-            // What cannot be read stays as it was: JSON that does not parse, a file (nothing is opened), no word, and the quotes that the shell took
-            // off before the program saw the line.
-            r#"claude --settings '{"permissions":{"defaultMode":"bypassPermissions"'"#,
-            "claude --settings /home/me/yolo.json",
-            "claude --settings ./settings.json --model opus",
-            "claude --settings",
-            r#"claude --settings {"permissions":{"defaultMode":"bypassPermissions"}}"#,
-            // The option is a whole word, and a prompt that quotes it is one word.
-            r#"claude --settings-file '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
-            r#"claude 'run it with --settings {"permissions":{"defaultMode":"bypassPermissions"}} now'"#,
-            r#"claude --model '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
             // `--settings` is Claude's own option.
             r#"codex --settings '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
             r#"cursor-agent --settings '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
         ],
     );
-    assert_eq!(level(&["claude", "--settings", "./settings.json"]), Some(Level::Safe), "a file that is named is not opened: the Manager is read at its floor");
+    // Mended to the NEW fact (build224): the other lines of that list asked for nothing. The mode that is no mode, words of the settings that are not that key
+    // or that hold it in another place or of another kind, and what cannot be read (JSON that does not parse, a file, no word, the quotes that the shell took
+    // off) name NO mode, so each asks what a plain start of Claude Code asks (`Edits`, `PowerTable::bare`): not what the value would have raised, and not
+    // `Safe` either, for nothing here says that the session does not begin in `auto`. With the word of the mode `plan` beside each they ask nothing.
+    all_bare(&[
+        r#"claude --settings '{"permissions":{"defaultMode":"Auto"}}'"#,
+        r#"claude --settings '{"permissions":{"defaultMode":"bypasspermissions"}}'"#,
+        r#"claude --settings '{"permissions":{"defaultMode":"bypassPermissionsX"}}'"#,
+        // Words of the settings that are not that key, or that hold it in another place or of another kind.
+        r#"claude --settings '{"permissions":{"allow":["Bash(*)"]}}'"#,
+        r#"claude --settings '{"defaultMode":"bypassPermissions"}'"#,
+        r#"claude --settings '{"permission":{"defaultMode":"bypassPermissions"}}'"#,
+        r#"claude --settings '{"permissions":{"defaultMode":["bypassPermissions"]}}'"#,
+        r#"claude --settings '{"permissions":{"defaultMode":true}}'"#,
+        r#"claude --settings '{"permissions":"bypassPermissions"}'"#,
+        r#"claude --settings '{"env":{"permissions.defaultMode":"bypassPermissions"}}'"#,
+        // What cannot be read stays as it was: JSON that does not parse, a file (nothing is opened), no word, and the quotes that the shell took
+        // off before the program saw the line.
+        r#"claude --settings '{"permissions":{"defaultMode":"bypassPermissions"'"#,
+        "claude --settings /home/me/yolo.json",
+        "claude --settings ./settings.json --model opus",
+        "claude --settings",
+        r#"claude --settings {"permissions":{"defaultMode":"bypassPermissions"}}"#,
+        // The option is a whole word, and a prompt that quotes it is one word.
+        r#"claude --settings-file '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+        r#"claude 'run it with --settings {"permissions":{"defaultMode":"bypassPermissions"}} now'"#,
+        r#"claude --model '{"permissions":{"defaultMode":"bypassPermissions"}}'"#,
+    ]);
+    assert_eq!(level(&["claude", "--settings", "./settings.json"]), Some(Level::Edits), "a file that is named is not opened: the Manager is read as one that was told no mode");
 }
 
 #[test]

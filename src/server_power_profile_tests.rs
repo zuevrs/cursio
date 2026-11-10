@@ -12,7 +12,9 @@ use crate::chat::{Choose, Event, Setting};
 const MANAGER: u32 = 3050;
 const HELPER: u32 = 3051;
 
-const SAFE: &[&str] = &["claude"];
+// Mended to the NEW fact (build224): the Manager that only reads was a plain `claude`. That one begins in `auto` now (the adapter 0.101.0) and is `Edits`
+// (`PowerTable::bare`), so a profile that edits is no longer above it; the Manager that only reads is the one that was started in `plan`.
+const SAFE: &[&str] = &["claude", "--permission-mode", "plan"];
 const FULL: &[&str] = &["claude", "--dangerously-skip-permissions"];
 
 /// A profile's line as `agent start --profile` makes it for Claude Code.

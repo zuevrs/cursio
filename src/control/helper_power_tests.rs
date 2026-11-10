@@ -39,7 +39,9 @@ const EDITS_LINE: &str = "codex --full-auto";
 #[test]
 fn a_manager_is_read_against_what_its_helper_asks_for() {
     let claude = pane(MANAGER, "claude");
-    let safe: Option<&[&str]> = Some(&["claude"]);
+    // Mended to the NEW fact (build224): the Manager that was Safe here was a plain `claude`. That one begins in `auto` now (the adapter 0.101.0) and is `Edits`
+    // (`PowerTable::bare`), so the Manager that only asks is the one that was started in `plan`.
+    let safe: Option<&[&str]> = Some(&["claude", "--permission-mode", "plan"]);
     let edits: Option<&[&str]> = Some(&["codex", "--full-auto"]);
     let full: Option<&[&str]> = Some(&["claude", "--dangerously-skip-permissions"]);
     // A Safe Manager is refused a Full helper and an Edits one.
@@ -51,10 +53,14 @@ fn a_manager_is_read_against_what_its_helper_asks_for() {
     // A Full Manager may start a Full helper.
     assert_eq!(verdict(FULL_LINE, &claude, full, MANAGER), Ok(()));
     assert_eq!(verdict(EDITS_LINE, &claude, full, MANAGER), Ok(()));
-    // Starts that ask for nothing are never refused.
-    for line in ["claude", "codex exec 'fix it'", "omp --mode rpc", "ls"] {
+    // Starts that ask for nothing are never refused. (Mended to the NEW fact, build224: a plain `claude` is not one of them, it asks for `Edits`; the one that
+    // names `plan` is.)
+    for line in ["claude --permission-mode plan", "codex exec 'fix it'", "omp --mode rpc", "ls"] {
         assert_eq!(verdict(line, &claude, safe, MANAGER), Ok(()), "{line}");
     }
+    assert_eq!(verdict("claude", &claude, safe, MANAGER), Err(refusal("to change files without asking", "pane 7")));
+    // And an Edits Manager is not refused it.
+    assert_eq!(verdict("claude", &claude, edits, MANAGER), Ok(()));
 }
 
 #[test]
@@ -67,7 +73,8 @@ fn the_words_name_the_manager_by_the_name_it_was_given() {
 fn unknown_is_not_refused_and_a_manager_that_cannot_be_read_is_safe() {
     // A Manager whose card says nothing is not known to have less, and a helper whose card says nothing asks for nothing that is known.
     // Mended to the NEW fact (b191): omp, Cursor Agent and OpenCode were in this list, for cards that said nothing. Their cards have words now,
-    // so a plain start of them is Safe like Claude's and a Full helper is refused them; one started with a word that raises is Full.
+    // so a plain start of them is Safe and a Full helper is refused them; one started with a word that raises is Full. (Claude's plain start was Safe like
+    // theirs when this was written; it is `Edits` since build224, and these three are unchanged.)
     for manager in [&["grok"][..], &["dsh"]] {
         let info = pane(MANAGER, manager[0]);
         assert_eq!(verdict(FULL_LINE, &info, Some(manager), MANAGER), Ok(()), "{manager:?}");
@@ -119,9 +126,17 @@ fn a_persons_plain_shell_is_never_capped_not_even_by_the_cursio_that_runs_the_co
 fn a_start_with_no_parent_or_asking_for_nothing_is_never_looked_at() {
     // No parent: a person's start, nobody set `CURSIO_PANE`. Nothing is asked of a server for it.
     assert_eq!(check_helper_power(None, &[FULL_LINE]), Ok(()));
-    // Nothing known is asked: the server is not asked either, so this holds with no server to ask.
-    assert_eq!(check_helper_power(Some(4_000_000_000), &["claude", "codex", "omp", "ls"]), Ok(()));
+    // Nothing known is asked: the server is not asked either, so this holds with no server to ask. (Mended to the NEW fact, build224: a plain `claude` is not
+    // "nothing" any more, it asks for `Edits`; the one that names `plan` is.)
+    assert_eq!(check_helper_power(Some(4_000_000_000), &["claude --permission-mode plan", "codex", "omp", "ls"]), Ok(()));
     assert_eq!(check_helper_power(Some(4_000_000_000), &[]), Ok(()));
+    // The plain `claude` reads the Manager, which here cannot be seen and counts Safe, and the command that has the line tells the way out in the refusal.
+    let said = check_helper_power(Some(4_000_000_000), &["claude", "codex", "omp", "ls"]).unwrap_err();
+    assert!(
+        said.starts_with("refused: a helper does not get more power than its Manager: it asked to change files without asking and pane 4000000000 has less; "),
+        "{said}"
+    );
+    assert!(said.contains("--permission-mode plan") && said.ends_with(", or ask the user to start it"), "{said}");
 }
 
 #[test]

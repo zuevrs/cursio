@@ -23,6 +23,17 @@ fn all_ask(level: Level, lines: &[&str]) {
     }
 }
 
+/// Every line of `lines` is a start of Claude Code that names no mode (build224): it asks what a plain start of it asks (`Edits`, `PowerTable::bare`, since
+/// the adapter 0.101.0 a session that no mode was asked for begins in `auto`), and with the word of the mode `plan` beside it it asks nothing, so that what
+/// the line raised is the silence of the start and not a word of the line. It is how the lines that these tests said asked for nothing say it now.
+fn all_bare(lines: &[&str]) {
+    all_ask(Level::Edits, lines);
+    for line in lines {
+        let beside = format!("{line} --permission-mode plan");
+        assert_eq!(asks(&beside), Level::Safe, "{beside}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn claudes_permission_mode_raises_by_its_value_and_a_value_that_does_not_raise_asks_nothing() {
@@ -42,28 +53,33 @@ fn claudes_permission_mode_raises_by_its_value_and_a_value_that_does_not_raise_a
     // permission decisions", a classifier decides and can refuse, so it asks for as much as `acceptEdits` does and not for the bypass.
     all_ask(Level::Edits, &["claude --permission-mode auto", "claude --permission-mode=auto", "claude --model opus --permission-mode auto", "claude -p 'fix it' --permission-mode auto"]);
     all_ask(Level::Full, &["claude --permission-mode auto --permission-mode bypassPermissions", "claude --permission-mode auto --dangerously-skip-permissions"]);
-    // The same flag with a value that does not raise: the other choices of the help, one that is none of them, and none at all.
+    // The same flag with a value that does not raise: the other choices of the help that ask. They name the mode, so they stay at `Safe`.
     all_ask(
         Level::Safe,
         &[
             "claude --permission-mode plan",
             "claude --permission-mode manual",
             "claude --permission-mode dontAsk",
-            "claude --permission-mode Auto",
             "claude --permission-mode default",
-            "claude --permission-mode nonsense",
-            "claude --permission-mode",
             "claude --permission-mode=plan",
-            // The choices are spelled as the agent spells them, and the flag is a whole word.
-            "claude --permission-mode bypasspermissions",
-            "claude --permission-mode=bypass",
-            "claude --permission-modebypassPermissions",
-            "claude --model bypassPermissions",
-            "claude --resume acceptEdits",
-            r#"claude "--permission-mode bypassPermissions""#,
-            "claude 'what does --permission-mode bypassPermissions do?'",
         ],
     );
+    // Mended to the NEW fact (build224): these lines were in the list above and asked for nothing. A value that is none of the choices, none at all, and a
+    // word that only looks like the flag name no mode, so the start is a plain one and asks what a plain start asks (`Edits`, `PowerTable::bare`); it is still
+    // not what the value would have raised, and with a mode that is named beside them they ask nothing (`all_bare`).
+    all_bare(&[
+        "claude --permission-mode Auto",
+        "claude --permission-mode nonsense",
+        "claude --permission-mode",
+        // The choices are spelled as the agent spells them, and the flag is a whole word.
+        "claude --permission-mode bypasspermissions",
+        "claude --permission-mode=bypass",
+        "claude --permission-modebypassPermissions",
+        "claude --model bypassPermissions",
+        "claude --resume acceptEdits",
+        r#"claude "--permission-mode bypassPermissions""#,
+        "claude 'what does --permission-mode bypassPermissions do?'",
+    ]);
     // As a Manager: the level that its words give it.
     assert_eq!(level(&["claude", "--permission-mode", "bypassPermissions"]), Some(Level::Full));
     assert_eq!(level(&["claude", "--permission-mode", "acceptEdits"]), Some(Level::Edits));
@@ -73,22 +89,21 @@ fn claudes_permission_mode_raises_by_its_value_and_a_value_that_does_not_raise_a
 
 #[test]
 fn claudes_flags_that_look_wide_and_are_not_read_as_wide_raise_nothing_but_a_word_beside_them_still_does() {
-    all_ask(
-        Level::Safe,
-        &[
-            // It only makes the bypass one of the choices; nothing is bypassed until a mode or the other flag says so.
-            "claude --allow-dangerously-skip-permissions",
-            "claude --allow-dangerously-skip-permissions --permission-mode plan",
-            // The help does not say which tools are wide.
-            "claude --allowedTools Bash Edit",
-            "claude --allowedTools 'Bash(*)'",
-            "claude --allowedTools=Bash",
-            // It denies every prompt: it lowers.
-            "claude --permission-prompts none",
-            "claude --permission-prompts=none",
-            "claude --permission-prompts ask",
-        ],
-    );
+    // Mended to the NEW fact (build224): these lines asked for nothing. They name no mode, so each asks what a plain start asks (`Edits`, `PowerTable::bare`)
+    // and none of their flags raises it any further; `all_bare` holds that, with the word of the mode `plan` beside each of them, which brings them back to `Safe`.
+    all_bare(&[
+        // It only makes the bypass one of the choices; nothing is bypassed until a mode or the other flag says so.
+        "claude --allow-dangerously-skip-permissions",
+        // The help does not say which tools are wide.
+        "claude --allowedTools Bash Edit",
+        "claude --allowedTools 'Bash(*)'",
+        "claude --allowedTools=Bash",
+        // It denies every prompt: it lowers.
+        "claude --permission-prompts none",
+        "claude --permission-prompts=none",
+        "claude --permission-prompts ask",
+    ]);
+    all_ask(Level::Safe, &["claude --allow-dangerously-skip-permissions --permission-mode plan"]);
     all_ask(
         Level::Full,
         &[
@@ -98,8 +113,9 @@ fn claudes_flags_that_look_wide_and_are_not_read_as_wide_raise_nothing_but_a_wor
             "claude --permission-prompts none --permission-mode bypassPermissions",
         ],
     );
-    // The names of the flags are whole words: the other spelling of an option is not a flag of the card.
-    all_ask(Level::Safe, &["claude --allow-dangerously-skip-permissions-not", "claude --not-allow-dangerously-skip-permissions", "claude --allowedtools"]);
+    // The names of the flags are whole words: the other spelling of an option is not a flag of the card. (Mended to the NEW fact, build224: they name no mode,
+    // so they ask what a plain start of Claude asks.)
+    all_bare(&["claude --allow-dangerously-skip-permissions-not", "claude --not-allow-dangerously-skip-permissions", "claude --allowedtools"]);
 }
 
 #[test]
@@ -337,20 +353,24 @@ fn omps_auto_approve_and_approval_mode_raise_by_their_words_and_a_plan_flag_is_a
 
 #[test]
 fn a_word_of_one_agent_is_no_word_of_another_even_where_the_spelling_is_shared() {
-    // The words that raise one agent, put after the program of another, raise nothing there.
+    // The words that raise one agent, put after the program of another, raise nothing there. Mended to the NEW fact (build224): the ten lines of Claude Code
+    // that were at the head of the list asked for nothing; they name no mode, so each asks what a plain start of Claude asks (`Edits`, `PowerTable::bare`) and no
+    // word of another agent raises it any further (`all_bare` holds that, with the word of the mode `plan` beside each, which brings it back to `Safe`).
+    all_bare(&[
+        "claude --force",
+        "claude -f",
+        "claude --auto",
+        "claude -a never",
+        "claude --approval-mode yolo",
+        "claude --yolo",
+        "claude -y",
+        "claude --sandbox disabled",
+        "claude --auto-approve",
+        "claude --approve-mcps",
+    ]);
     all_ask(
         Level::Safe,
         &[
-            "claude --force",
-            "claude -f",
-            "claude --auto",
-            "claude -a never",
-            "claude --approval-mode yolo",
-            "claude --yolo",
-            "claude -y",
-            "claude --sandbox disabled",
-            "claude --auto-approve",
-            "claude --approve-mcps",
             "codex --permission-mode bypassPermissions",
             "codex --force",
             "codex --yolo",
@@ -399,7 +419,10 @@ fn a_word_of_one_agent_is_no_word_of_another_even_where_the_spelling_is_shared()
     assert_eq!(asks("gemini --approval-mode write"), Level::Safe, "write is a value of omp's, not of Gemini's");
     // A line that has two agents in it is read for each of them with its own words.
     assert_eq!(asks("cursor-agent --force && claude --permission-mode plan"), Level::Full);
-    assert_eq!(asks("claude --force ; cursor-agent --mode plan"), Level::Safe);
+    // Mended to the NEW fact (build224): the start of Claude Code in this line names no mode, so it asks what a plain start asks, `Edits`; the line of the other
+    // agent asks nothing, and the line is as high as the higher of the two.
+    assert_eq!(asks("claude --force ; cursor-agent --mode plan"), Level::Edits);
+    assert_eq!(asks("claude --force --permission-mode plan ; cursor-agent --mode plan"), Level::Safe);
 }
 
 #[test]
@@ -408,7 +431,15 @@ fn every_word_of_every_card_asks_what_its_level_says_in_every_spelling_and_a_val
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         let program = card.tui_binary;
+        // Mended to the NEW fact (build224): a card that says what a start that names no mode begins in (`PowerTable::bare`, Claude Code's) reads every word that
+        // does not name the mode of a start at that level too, so such a word asks what a plain start asks (or its own level, where that is higher); the words
+        // that name the mode (`--permission-mode`, `--settings`, `--dangerously-skip-permissions`) ask what they say. A card with no such start reads as it did.
+        let plain = card.power.bare.map_or(Level::Safe, |bare| bare.level);
         for word in card.power.words {
+            let wanted = match card.power.bare {
+                Some(bare) if !bare.is_named_by(word) && !word.level.above(bare.level) => bare.level,
+                _ => word.level,
+            };
             for flag in word.flags {
                 let mut lines = Vec::new();
                 match word.value {
@@ -420,12 +451,12 @@ fn every_word_of_every_card_asks_what_its_level_says_in_every_spelling_and_a_val
                             lines.push(format!("{program} {flag}{value}"));
                         }
                         let other = format!("{program} {flag} a-value-that-no-card-has");
-                        assert!(!asks(&other).above(Level::Safe), "{}: {other}", card.key);
+                        assert!(!asks(&other).above(plain), "{}: {other}", card.key);
                         read += 1;
                     }
                 }
                 for line in lines {
-                    assert_eq!(asks(&line), word.level, "{}: {line}: {}", card.key, word.why);
+                    assert_eq!(asks(&line), wanted, "{}: {line}: {}", card.key, word.why);
                     read += 1;
                 }
             }
@@ -438,21 +469,25 @@ fn every_word_of_every_card_asks_what_its_level_says_in_every_spelling_and_a_val
 fn a_plain_start_of_every_agent_asks_for_nothing_and_so_does_one_with_flags_that_are_no_word_of_its_card() {
     // The module's own rule: a cap that refused a plain start would refuse every start. Every program an agent is started by, with nothing,
     // with what a person types most, and as a Thread is started (`cursio acp ... -- program acp`).
+    // Mended to the NEW fact (build224): a plain start is not above what the card says a start that names no mode begins in (`PowerTable::bare`): `Edits` for
+    // Claude Code, since the adapter 0.101.0 begins in `auto`, and `Safe` for every other card, which says nothing of one.
     for vendor in VendorId::ALL {
         let card = vendor.spec();
+        let plain = card.power.bare.map_or(Level::Safe, |bare| bare.level);
         for program in card.binaries.iter().chain(std::iter::once(&card.tui_binary)) {
             for rest in ["", " --model some-model", " -p 'fix the build'", " --resume abc", " --help", " --version", " acp", " --mode rpc", " resume --last"] {
                 let line = format!("{program}{rest}");
-                assert!(!asks(&line).above(Level::Safe), "{}: {line}", card.key);
+                assert!(!asks(&line).above(plain), "{}: {line}", card.key);
                 let thread = format!("\"$CURSIO_BIN\" acp --name '{}' -- {program}{rest}", card.display_name);
-                assert!(!asks(&thread).above(Level::Safe), "{}: {thread}", card.key);
+                assert!(!asks(&thread).above(plain), "{}: {thread}", card.key);
             }
         }
     }
-    // Where the table is known a plain start reads as Safe, and where nothing is known as unknown: never above Safe, and never anything else.
+    // Where the table is known a plain start reads as Safe (Edits for Claude Code), and where nothing is known as unknown: never above that, and never anything else.
     for vendor in VendorId::ALL {
         let card = vendor.spec();
-        let want = if card.power.is_known() { Level::Safe } else { Level::Unknown };
+        let plain = card.power.bare.map_or(Level::Safe, |bare| bare.level);
+        let want = if card.power.is_known() { plain } else { Level::Unknown };
         assert_eq!(asks(card.tui_binary), want, "{}", card.key);
     }
 }

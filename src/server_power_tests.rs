@@ -21,7 +21,9 @@ use super::*;
 const MANAGER: u32 = 3010;
 const SHELL: u32 = 3011;
 
-const SAFE: &[&str] = &["claude"];
+// Mended to the NEW fact (build224): the Manager at the floor was a plain `claude`. That one begins in `auto` now (the adapter 0.101.0) and is `Edits`
+// (`PowerTable::bare`), so the Manager that only asks is the one that was started in `plan`.
+const SAFE: &[&str] = &["claude", "--permission-mode", "plan"];
 const EDITS: &[&str] = &["codex", "--full-auto"];
 const FULL: &[&str] = &["claude", "--dangerously-skip-permissions"];
 const FULL_LINE: &str = "claude --dangerously-skip-permissions";
@@ -74,7 +76,8 @@ fn crowded(panes: &[(&str, Option<u32>)]) -> Option<Request> {
         println!("SKIPPED: this computer lets a tab open {most} panes, which a test that opens none counts on");
         return None;
     }
-    let plain = (0..(most + 1).saturating_sub(panes.len())).map(|_| pane_of("claude", Some(MANAGER)));
+    // The panes that fill the tab ask for nothing (mended to the NEW fact, build224: a plain `claude` asks for `Edits` now, which a Manager that only asks is refused).
+    let plain = (0..(most + 1).saturating_sub(panes.len())).map(|_| pane_of("claude --permission-mode plan", Some(MANAGER)));
     let all = plain.chain(panes.iter().map(|(line, parent)| pane_of(line, *parent))).collect();
     Some(Request::OpenTab(wire::TabSpec { panes: all, ..wire::TabSpec::default() }))
 }
@@ -196,7 +199,7 @@ fn a_full_manager_may_start_a_full_helper() {
     // A Thread of the Manager that runs with Cursio's own `--approve all` is Full as well.
     set_test_words(MANAGER, &["/Users/me/cursio", "acp", "--approve", "all", "--", "npx", "-y", "@agentclientprotocol/claude-agent-acp"]);
     assert_eq!(server.check_power(&launch(FULL_LINE, Some(MANAGER))), Ok(()));
-    // One that asks for each permission, or reads only, is Safe.
+    // One that asks for each permission, or reads only, has less than Full (it was `Safe`; a Thread that was told no mode is `Edits` since build224).
     for approve in ["ask", "read"] {
         set_test_words(MANAGER, &["/Users/me/cursio", "acp", "--approve", approve, "--", "npx", "-y", "@agentclientprotocol/claude-agent-acp"]);
         assert_eq!(server.check_power(&launch(FULL_LINE, Some(MANAGER))), Err(refusal("for full access")), "--approve {approve}");
@@ -208,8 +211,9 @@ fn unknown_on_either_side_is_not_refused() {
     let (server, ..) = &seat(Some(&["omp"]));
     // A Manager of an agent whose card says nothing is not known to have less: nothing is refused it.
     // Mended to the NEW fact (b191): a plain omp and a plain opencode were in this list, for cards that said nothing. Their cards have words
-    // now, a plain start of them is Safe like Claude's, and the lines below say what is refused them. `cursor-agent --force` is Full by a word of
-    // its own help and stays: now because it is Full, and no more because its card said nothing.
+    // now, a plain start of them is Safe (as Claude's was until build224, whose plain start is `Edits` now and whose Safe Manager is the one in `plan`), and the
+    // lines below say what is refused them. `cursor-agent --force` is Full by a word of its own help and stays: now because it is Full, and no more because its
+    // card said nothing.
     for manager in [&["cursor-agent", "--force"][..], &["omp", "--auto-approve"], &["opencode", "--auto"], &["grok"], &["dsh"]] {
         set_test_words(MANAGER, manager);
         assert_eq!(server.check_power(&launch(FULL_LINE, Some(MANAGER))), Ok(()), "{manager:?}");
@@ -274,8 +278,10 @@ fn a_manager_that_cannot_be_read_is_safe_and_a_pane_that_is_gone_is_an_agent() {
     assert_eq!(server.check_power(&launch(FULL_LINE, Some(MANAGER))), Err(refusal("for full access")));
     set_test_words(MANAGER, &["zsh"]);
     assert_eq!(server.check_power(&launch(FULL_LINE, Some(MANAGER))), Err(refusal("for full access")));
-    // What it asks nothing of is never refused.
-    assert_eq!(server.check_power(&launch("claude", Some(MANAGER))), Ok(()));
+    // What it asks nothing of is never refused. Mended to the NEW fact (build224): a plain `claude` was in this line; it asks for `Edits` now, so it is refused here
+    // (the words are in `server_power_bare_tests.rs`), and the one that names `plan` is what asks nothing.
+    assert_eq!(server.check_power(&launch("claude --permission-mode plan", Some(MANAGER))), Ok(()));
+    assert!(server.check_power(&launch("claude", Some(MANAGER))).is_err());
     // The claim of a pane that is not there is taken for an agent whose words are unknown, as `gate_input` takes it.
     let refused = server.check_power(&launch(FULL_LINE, Some(99))).unwrap_err();
     assert_eq!(refused, "refused: a helper does not get more power than its Manager: it asked for full access and pane 99 has less; ask the user to start it");
@@ -303,8 +309,9 @@ fn a_tab_is_refused_whole_before_any_pane_is_made() {
         }
     }
     assert_eq!(panes_now(server), before, "no pane of a refused tab is made");
-    // A tab of plain starts goes on to the number of panes (any answer but the cap's), and an empty tab is nobody's start.
-    if let Some(request) = crowded(&[("claude", Some(MANAGER))]) {
+    // A tab of plain starts goes on to the number of panes (any answer but the cap's), and an empty tab is nobody's start. (A plain start that asks for nothing:
+    // mended to the NEW fact, build224, a bare `claude` asks for `Edits` now.)
+    if let Some(request) = crowded(&[("claude --permission-mode plan", Some(MANAGER))]) {
         assert_eq!(capped(&seat, request), None);
         assert_eq!(panes_now(server), before, "and opens nothing");
     }
@@ -322,7 +329,8 @@ fn the_refusal_goes_to_the_agent_and_to_the_windows_with_the_words_of_the_owner(
     assert!(said.starts_with("refused: "));
     // A start that is let through says nothing to the windows, unless the caps of this computer are not the usual ones (they would say so).
     if config::Config::load().0.orchestration == config::OrchestrationConfig::default() {
-        let (_, told) = door(&seat, launch("claude", Some(MANAGER)));
+        // (A start that asks for nothing: mended to the NEW fact, build224, a bare `claude` asks for `Edits` now and is refused under a Manager that only asks.)
+        let (_, told) = door(&seat, launch("claude --permission-mode plan", Some(MANAGER)));
         assert_eq!(told, Vec::new());
     }
 }
@@ -332,13 +340,16 @@ fn what_a_start_asks_for_is_looked_up_before_a_process_is_read() {
     let (server, ..) = &seat(Some(SAFE));
     let reads = || super::power_cap::reads();
     let before = reads();
-    // A plain start, a start of an agent with no card, and a start with nothing to read ask nothing of the Manager's process.
-    for line in ["claude", "codex exec 'fix it'", "omp", "aider --yes-always", "ls -la"] {
+    // A plain start, a start of an agent with no card, and a start with nothing to read ask nothing of the Manager's process. (Mended to the NEW fact, build224: a
+    // plain `claude` is not one of them any more, it asks for `Edits`; the one that names `plan` is.)
+    for line in ["claude --permission-mode plan", "codex exec 'fix it'", "omp", "aider --yes-always", "ls -la"] {
         assert_eq!(server.check_power(&launch(line, Some(MANAGER))), Ok(()));
     }
     assert_eq!(reads(), before, "a start that asks for nothing known does not read the Manager");
     assert!(server.check_power(&launch(FULL_LINE, Some(MANAGER))).is_err());
     assert_eq!(reads(), before + 1, "a start that asks for more reads it once");
+    assert!(server.check_power(&launch("claude", Some(MANAGER))).is_err(), "a plain `claude` asks for edits, so it reads the Manager too");
+    assert_eq!(reads(), before + 2);
 }
 
 #[test]
