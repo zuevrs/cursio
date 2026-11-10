@@ -6,8 +6,9 @@
 //! What a miniature is made of is plain numbers (`Block`: a part, and where it is as a fraction of the window), so that a test can read them; the divs
 //! are drawn from those numbers. Nothing here moves or asks for a frame: the pictures are drawn when the page is, and follow the scheme and the mode.
 
-use super::mac_only::{MacOnly, windows_here};
+use super::mac_only::windows_here;
 use super::*;
+use crate::backdrop::Backdrop;
 use crate::config::InterfaceStyle;
 use crate::theme::{Theme, glass_supported};
 use gpui_kit::{Hsla, linear_color_stop, linear_gradient, relative};
@@ -19,10 +20,13 @@ pub(crate) const CARD_PICTURE: (f32, f32) = (170.0, 104.0);
 /// whatever the look.
 const DESKTOP: [u32; 2] = [0x3f7fc4, 0xd4668f];
 
-/// The words under the cards: what each style is, and why the Glass card cannot be what it says.
+/// The words under the cards: what each style is, and why the Glass card cannot be what it says. A Mac's say what its System Settings call the switch; Windows' name the three switches of Windows that make a window solid.
 pub(super) const NOTE: &str = "Glass lets the desktop show faintly through the window. Classic is solid.";
 pub(super) const NOTE_REDUCED: &str = "Reduce transparency is on in System Settings: Classic is used";
 pub(super) const NOTE_UNSUPPORTED: &str = "This computer cannot show the desktop through a window: Classic is used";
+pub(super) const NOTE_WINDOWS: &str = "Glass lets the desktop show faintly through the window. Classic does not.";
+pub(super) const NOTE_REDUCED_WINDOWS: &str = "Windows is set to show no transparency (Transparency effects, Battery saver or high contrast): Classic is used";
+pub(super) const NOTE_UNSUPPORTED_WINDOWS: &str = "This version of Windows cannot show the desktop through a window: Classic is used";
 
 /// What a part of a miniature window is, which says what it is filled with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +135,14 @@ fn picture(theme: &Theme, ring: Option<Hsla>, dim: bool) -> Div {
         .size_full()
         .bg(linear_gradient(135.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0)));
     // The Glass window is the system's glass tinted with the look, which the desktop shows through; the Classic one is the look's ground, solid.
-    let ground = if theme.glass { tint_of(theme) } else { Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) } };
+    let ground = if theme.glass {
+        tint_of(theme)
+    } else if theme.backdrop == Backdrop::Mica {
+        let level = f32::from(crate::glass_style::mica_typical(theme.appearance == crate::theme::Appearance::Dark)) / 255.0;
+        gpui_kit::Rgba { r: level, g: level, b: level, a: 1.0 }.into()
+    } else {
+        Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) }
+    };
     let window = div()
         .absolute()
         .left(relative(x))
@@ -167,12 +178,13 @@ pub(super) struct Plan {
     pub(super) note: &'static str,
 }
 
-/// What the row shows, from whether the build can show the desktop through a window and whether the system asks for less transparency.
-pub(super) fn plan(supported: bool, reduce_transparency: bool) -> Plan {
+/// What the row shows, from whether the build can show the desktop through a window, whether the system asks for less transparency, and whether the system is Windows (which says it in its own words).
+pub(super) fn plan(supported: bool, reduce_transparency: bool, windows: bool) -> Plan {
+    let (note, reduced, unsupported) = if windows { (NOTE_WINDOWS, NOTE_REDUCED_WINDOWS, NOTE_UNSUPPORTED_WINDOWS) } else { (NOTE, NOTE_REDUCED, NOTE_UNSUPPORTED) };
     match (supported, reduce_transparency) {
-        (false, _) => Plan { glass_card: false, dimmed: false, note: NOTE_UNSUPPORTED },
-        (true, true) => Plan { glass_card: true, dimmed: true, note: NOTE_REDUCED },
-        (true, false) => Plan { glass_card: true, dimmed: false, note: NOTE },
+        (false, _) => Plan { glass_card: false, dimmed: false, note: unsupported },
+        (true, true) => Plan { glass_card: true, dimmed: true, note: reduced },
+        (true, false) => Plan { glass_card: true, dimmed: false, note },
     }
 }
 
@@ -186,15 +198,15 @@ pub(crate) fn track_width() -> f32 {
 pub(super) fn miniatures(worn: &Theme) -> (Theme, Theme) {
     let scheme = schemes::find(worn.scheme).unwrap_or_else(|| schemes::default_for(worn.appearance));
     let plain = Theme::from_scheme(scheme);
-    (plain, plain.glassy())
+    // On Windows the cards are drawn on what the window really has behind it: Mica under Classic, the blur of acrylic under Glass (`backdrop::chosen`). Nowhere else is there a material, and a test has none.
+    let behind = |style: InterfaceStyle| crate::backdrop::chosen(style).backdrop();
+    (plain.on(behind(InterfaceStyle::Classic)), plain.glassy().on(behind(InterfaceStyle::Glass)))
 }
 
 impl SettingsView {
     /// What the row says of itself, for tests and scripts: the style that is chosen, which cards it shows, and the one line under them.
     pub(super) fn describe_interface_style(&self) -> String {
-        // On Windows the row is the one line of `mac_only`, and has no cards (what a test that has the pages drawn as Windows does says too).
-        let windows = windows_here();
-        let plan = plan(glass_supported() && !windows, crate::access::reduce_transparency());
+        let plan = plan(glass_supported(), crate::access::reduce_transparency(), windows_here());
         let chosen = match self.config.interface_style {
             InterfaceStyle::Glass => "glass",
             InterfaceStyle::Classic => "classic",
@@ -204,7 +216,7 @@ impl SettingsView {
             (true, true) => "glass (dimmed), classic",
             (true, false) => "glass, classic",
         };
-        format!("  interface style: {chosen}; cards: {cards}; miniatures of: {}; note: {}\n", miniatures(&self.theme).0.scheme, MacOnly::Glass.line(windows).unwrap_or(plan.note))
+        format!("  interface style: {chosen}; cards: {cards}; miniatures of: {}; note: {}\n", miniatures(&self.theme).0.scheme, plan.note)
     }
 
     /// The row's control: the two cards, Glass and Classic, with the note under them. Where the computer cannot show the desktop through a window
@@ -212,11 +224,7 @@ impl SettingsView {
     /// by side where the window has room for both, one over the other where it has not (a window of 410 points or less is one of those).
     pub(super) fn style_cards(&self, cx: &mut Context<Self>) -> Div {
         let column = div().flex().flex_col().items_start().gap(px(controls::SM)).min_w_0();
-        // Windows has no desktop to let through: the row is the one quiet line of every setting that only a Mac keeps, and no note about why.
-        if let Some(line) = MacOnly::Glass.line(windows_here()) {
-            return column.child(self.quiet_line(MacOnly::Glass, line));
-        }
-        let plan = plan(glass_supported(), crate::access::reduce_transparency());
+        let plan = plan(glass_supported(), crate::access::reduce_transparency(), windows_here());
         let note = named(
             div().max_w(px(track_width())).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(plan.note),
             || "style-note".to_string(),
@@ -271,16 +279,36 @@ mod tests {
 
     #[test]
     fn the_row_shows_the_two_cards_where_the_desktop_can_show_through_and_a_note_alone_where_it_cannot() {
-        assert_eq!(plan(true, false), Plan { glass_card: true, dimmed: false, note: NOTE });
-        assert_eq!(plan(true, true), Plan { glass_card: true, dimmed: true, note: NOTE_REDUCED });
+        assert_eq!(plan(true, false, false), Plan { glass_card: true, dimmed: false, note: NOTE });
+        assert_eq!(plan(true, true, false), Plan { glass_card: true, dimmed: true, note: NOTE_REDUCED });
         for reduced in [false, true] {
-            let plan = plan(false, reduced);
+            let plan = plan(false, reduced, false);
             assert!(!plan.glass_card && !plan.dimmed, "nothing to dim where there is no Glass card");
             assert_eq!(plan.note, NOTE_UNSUPPORTED);
         }
         // The one line says what Reduce transparency does, in the words of System Settings.
         assert!(NOTE_REDUCED.starts_with("Reduce transparency is on in System Settings"), "{NOTE_REDUCED}");
         assert!(NOTE.contains("Glass") && NOTE.contains("Classic"), "{NOTE}");
+    }
+
+    #[test]
+    fn on_windows_the_row_is_the_same_two_cards_and_the_notes_name_the_switches_of_windows() {
+        // Windows shows the desktop through a window from the version that blurs it (`backdrop::glass_here`), so the row has its cards there too.
+        assert_eq!(plan(true, false, true), Plan { glass_card: true, dimmed: false, note: NOTE_WINDOWS });
+        assert_eq!(plan(true, true, true), Plan { glass_card: true, dimmed: true, note: NOTE_REDUCED_WINDOWS });
+        for reduced in [false, true] {
+            let plan = plan(false, reduced, true);
+            assert!(!plan.glass_card && !plan.dimmed, "nothing to dim where there is no Glass card");
+            assert_eq!(plan.note, NOTE_UNSUPPORTED_WINDOWS);
+        }
+        // The words are Windows' own: the three switches that make a window solid are named, and no word is a Mac's.
+        for switch in ["Transparency effects", "Battery saver", "high contrast"] {
+            assert!(NOTE_REDUCED_WINDOWS.contains(switch), "{NOTE_REDUCED_WINDOWS}");
+        }
+        for note in [NOTE_WINDOWS, NOTE_REDUCED_WINDOWS, NOTE_UNSUPPORTED_WINDOWS] {
+            assert!(!note.contains("System Settings") && !note.contains("Mac") && !note.contains("Reduce transparency"), "{note}");
+            assert!(!note.contains("machine") && !note.contains("copy"), "the window's vocabulary: {note}");
+        }
     }
 
     #[test]

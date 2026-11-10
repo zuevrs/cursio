@@ -1,7 +1,8 @@
-//! The settings that only a Mac can keep (`build177_win_keys_fonts_and_look`, t6): the glass look that lets the desktop show through the window, the keys
+//! The settings that only a Mac can keep (`build177_win_keys_fonts_and_look`, t6): the keys
 //! that work from any app (Quick Entry's, and since `build199_win_one_row_native`, p4-2, the keys that show the window, answer the agents, point at the
 //! screen and go to the agent that waits), the menu bar icon and the click on it, and dictation (the Mac's own recogniser hears the words,
-//! `speech.rs`; its page, with its key, its mode and its language, was drawn on a PC until this line took its place). On Windows a control for one of them does
+//! `speech.rs`; its page, with its key, its mode and its language, was drawn on a PC until this line took its place). (The glass look was on this list until Windows could show the desktop
+//! through its window too, `build213`: its row is the same on both, and says why when a computer cannot.) On Windows a control for one of them does
 //! nothing, and a control that does nothing is worse than none. The row keeps its title and the words under it, so that the search still finds it and
 //! says what it is, and shows one quiet line where the control stood. On a Mac and on Linux the rows are as they were.
 //!
@@ -21,8 +22,6 @@ pub(super) const NOT_ON_WINDOWS: &str = "Not available on Windows";
 /// A setting whose control does nothing where the system is Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MacOnly {
-    /// `Interface style`: the Glass look lets the desktop show faintly through the window.
-    Glass,
     /// `Quick Entry`: the key that opens the bar over every app.
     QuickEntryKey,
     /// `Show Cursio`: the key that brings the window to the front from any app (`hotkey.rs` registers it with the Mac's own call, and only there).
@@ -44,8 +43,7 @@ pub(super) enum MacOnly {
 impl MacOnly {
     /// Every one of them, in the order of the pages that hold them: the list that the tests walk.
     #[cfg(test)]
-    pub(super) const ALL: [MacOnly; 9] = [
-        MacOnly::Glass,
+    pub(super) const ALL: [MacOnly; 8] = [
         MacOnly::SummonKey,
         MacOnly::QuickEntryKey,
         MacOnly::MenuBarClick,
@@ -59,7 +57,6 @@ impl MacOnly {
     /// The title of its row, as the page says it and as the search is matched against it.
     pub(super) const fn title(self) -> &'static str {
         match self {
-            MacOnly::Glass => "Interface style",
             MacOnly::QuickEntryKey => "Quick Entry",
             MacOnly::SummonKey => "Show Cursio",
             MacOnly::MenuBarClick => "Click on the menu bar icon",
@@ -74,7 +71,6 @@ impl MacOnly {
     /// The word that names its line to a script that looks at the window.
     pub(super) const fn word(self) -> &'static str {
         match self {
-            MacOnly::Glass => "glass",
             MacOnly::QuickEntryKey => "quick-entry",
             MacOnly::SummonKey => "summon",
             MacOnly::MenuBarClick => "menu-bar-click",
@@ -117,11 +113,11 @@ mod tests {
     fn the_settings_that_only_a_mac_keeps_are_these_and_each_shows_the_one_line_on_windows_and_its_control_anywhere_else() {
         let titles = MacOnly::ALL.map(MacOnly::title);
         // Mended to the NEW fact (build209, n6): `Dock badge` and `Dock badge counts` are not on this list now. The number is laid over the button of the window on
-        // the taskbar on Windows (`os_taskbar`), so those two rows have their controls there, and the list is nine and not eleven.
+        // the taskbar on Windows (`os_taskbar`), so those two rows have their controls there. `Interface style` is not on it either since `build213`: its row has its
+        // cards on Windows too. So the list is eight and not eleven.
         assert_eq!(
             titles,
             [
-                "Interface style",
                 "Show Cursio",
                 "Quick Entry",
                 "Click on the menu bar icon",

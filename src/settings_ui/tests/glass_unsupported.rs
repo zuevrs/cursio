@@ -14,13 +14,13 @@ fn a_file_that_says_glass_on_a_computer_that_cannot_show_it_loads_as_glass_is_dr
         assert_eq!(config.interface_style, InterfaceStyle::Glass, "{text:?}: the file is read as it says, and kept for a computer that can");
         for less in [false, true] {
             assert!(!access::glass_shown(config.interface_style.is_glass(), false, less), "{text:?}: the window is Classic");
-            let plan = style_cards::plan(false, less);
+            let plan = style_cards::plan(false, less, false);
             assert!(!plan.glass_card && !plan.dimmed, "{text:?}: no Glass card to press, and nothing dimmed");
             assert_eq!(plan.note, style_cards::NOTE_UNSUPPORTED);
         }
         // The same file where the desktop can show through is Glass, and the row has both cards.
         assert!(access::glass_shown(config.interface_style.is_glass(), true, false), "{text:?}");
-        assert!(style_cards::plan(true, false).glass_card);
+        assert!(style_cards::plan(true, false, false).glass_card);
     }
     // A file that says Classic is Classic wherever it is.
     let classic = Config::parse("glass = false\n").unwrap();

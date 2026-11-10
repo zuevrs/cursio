@@ -579,28 +579,27 @@ impl Theme {
             .collect()
     }
 
-    /// This Classic look worn on Mica: the words, the marks of a state and the ring of the keyboard are moved towards the end of the family only as far as they need
-    /// to read on every surface of `mica_surfaces` (the text 7 : 1 on a card as it always was, 4.5 : 1 elsewhere), and the quiet words are worked out again from the surfaces
-    /// that Mica adds (`inked`).
+    /// This Classic look worn on Mica: the words are moved towards the end of the family only as far as they need to read on every surface of `mica_surfaces` (7 : 1 on a card as
+    /// they always did, 4.5 : 1 elsewhere), the marks of a state and the ring of the keyboard only as far as they need to read where the design reads them (the window's own ground
+    /// and a card, the same places as on a solid ground), and the quiet words are worked out again from the surfaces that Mica adds (`inked`).
     fn held_on_mica(self) -> Theme {
         let ink = Hsla { a: 1.0, ..self.text_faint };
         let mut theme = Theme { backdrop: Backdrop::Mica, ..self };
         let mica = theme.mica_surfaces();
-        let cards: Vec<Hsla> = crate::glass_style::mica_bounds(self.appearance == Appearance::Dark)
-            .into_iter()
-            .map(|level| over(self.card, to_hsla(Rgb { r: level, g: level, b: level })))
-            .collect();
+        let bare: Vec<Hsla> = crate::glass_style::mica_bounds(self.appearance == Appearance::Dark).into_iter().map(|level| to_hsla(Rgb { r: level, g: level, b: level })).collect();
+        let cards: Vec<Hsla> = bare.iter().map(|mica| over(self.card, *mica)).collect();
+        let places: Vec<Hsla> = bare.iter().copied().chain(cards.iter().copied()).collect();
         // A colour that reads already is kept as it is (moving it by no step at all still rounds it a little).
         let held = |colour: Hsla, on: &[Hsla], least: f32| {
             if on.iter().all(|surface| contrast(over(colour, *surface), *surface) >= least) { colour } else { readable_on(colour, on, least) }
         };
         theme.text = held(held(self.text, &cards, 7.0), &mica, DIM_LEAST);
-        theme.danger = held(self.danger, &mica, 4.5);
-        theme.warn = held(self.warn, &mica, 4.5);
-        theme.ok = held(self.ok, &mica, 4.5);
-        theme.waiting = held(self.waiting, &mica, 3.0);
-        theme.done = held(self.done, &mica, 3.0);
-        theme.focus = firm(Hsla { a: 1.0, ..self.focus }, &mica, self.focus.a, FOCUS_LEAST);
+        theme.danger = held(self.danger, &places, 4.5);
+        theme.warn = held(self.warn, &places, 4.5);
+        theme.ok = held(self.ok, &places, 4.5);
+        theme.waiting = held(self.waiting, &places, 3.0);
+        theme.done = held(self.done, &places, 3.0);
+        theme.focus = firm(Hsla { a: 1.0, ..self.focus }, &places, self.focus.a, FOCUS_LEAST);
         theme.inked(ink)
     }
 

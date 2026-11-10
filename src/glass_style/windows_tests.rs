@@ -59,6 +59,10 @@ fn mica_is_a_narrow_grey_and_the_two_ends_of_it_are_on_the_side_of_the_look() {
     assert_eq!(mica_bounds(true), [0, MICA_DARK_LIGHTEST]);
     assert_eq!(mica_bounds(false), [MICA_LIGHT_DARKEST, 255]);
     assert!(MICA_DARK_LIGHTEST < 0x80 && MICA_LIGHT_DARKEST > 0x80, "a dark Mica is dark and a light one is light");
-    // What was measured on the laptop behind two wallpapers (a blue one and a mid grey one): 31 to 37 and 32 for the dark, 242 to 249 for the light.
+    // What was measured on Windows 11 behind two wallpapers (a blue one and a mid grey one): 31 to 37 and 32 for the dark, 242 to 249 for the light.
     assert!(MICA_DARK_LIGHTEST >= 37 && MICA_LIGHT_DARKEST <= 242, "the ends hold what was measured");
+    for dark in [true, false] {
+        let [low, high] = mica_bounds(dark);
+        assert!((low..=high).contains(&mica_typical(dark)), "a picture draws a Mica that is one the look is held to (dark {dark})");
+    }
 }
