@@ -959,16 +959,26 @@ fn plain_inline(text: &str) -> String {
                     }
                 }
             }
-            '<' => match chars[at + 1..].iter().position(|c| *c == '>').map(|n| at + 1 + n) {
-                Some(close) if is_address(&chars[at + 1..close]) => {
-                    words.extend(&chars[at + 1..close]);
-                    at = close + 1;
+            '<' => {
+                if let Some((end, gap)) = html_tag(&chars, at) {
+                    // A tag of HTML that a person put in Markdown says no words (`<details>`, `<summary>`, `<br>`): the words between two of them are the line's.
+                    if gap {
+                        words.push(' ');
+                    }
+                    at = end;
+                } else {
+                    match chars[at + 1..].iter().take_while(|c| **c != '<').take(MOST_ADDRESS + 1).position(|c| *c == '>').map(|n| at + 1 + n) {
+                        Some(close) if is_address(&chars[at + 1..close]) => {
+                            words.extend(&chars[at + 1..close]);
+                            at = close + 1;
+                        }
+                        _ => {
+                            words.push('<');
+                            at += 1;
+                        }
+                    }
                 }
-                _ => {
-                    words.push('<');
-                    at += 1;
-                }
-            },
+            }
             '*' | '_' | '~' => {
                 let len = chars[at..].iter().take_while(|c| **c == ch).count();
                 let (before, after) = (at.checked_sub(1).map(|before| chars[before]), chars.get(at + len).copied());
@@ -1047,6 +1057,52 @@ fn link_end(chars: &[char], open: usize) -> Option<(usize, usize)> {
     };
     let end = close + 2 + chars[close + 2..].iter().position(|c| *c == closer)? + 1;
     Some((close, end))
+}
+
+/// How far from its `<` the `>` of an address may stand (`<https://example.com>`): what is further is words. An address holds no `<`, so the look ends at the
+/// next one, and a line of nothing but `<` is read in one pass.
+const MOST_ADDRESS: usize = 2048;
+
+/// The tags of HTML that Markdown lets through and that say no words of their own, by name in lower case. `Vec<String>`, `<T>` and `a < b` are no tags: a name
+/// that is not one of these is a word, as are the ones that begin with a capital letter, which is how a type is written.
+const HTML_TAGS: [&str; 41] = [
+    "details", "summary", "br", "hr", "p", "div", "span", "img", "picture", "source", "sup", "sub", "kbd", "center", "table", "thead", "tbody", "tr", "td", "th",
+    "ul", "ol", "li", "blockquote", "pre", "strong", "em", "b", "i", "u", "s", "a", "code", "h1", "h2", "h3", "h4", "h5", "h6", "dl", "dt",
+];
+
+/// The tags among `HTML_TAGS` that stand inside a word without breaking it (`<b>bold</b>er`): the others stand between words.
+const INLINE_TAGS: [&str; 11] = ["span", "sup", "sub", "kbd", "strong", "em", "b", "i", "u", "s", "code"];
+
+/// The longest tag that is read (a name and its attributes): a `<` with no `>` that near is a word.
+const MOST_TAG: usize = 240;
+
+/// Where the tag that begins at `at` (`<details>`, `</summary>`, `<img src="a.png" />`) ends, and whether it stands between words (so that a space takes its
+/// place). None where the `<` is no tag of HTML: a name that is not in `HTML_TAGS`, an attribute that holds a `<` or a `>` too far to be one, or a `<` that
+/// nothing closes. One pass over at most `MOST_TAG` letters, so a line of `<` is read in a time that grows with its length and no faster.
+fn html_tag(chars: &[char], at: usize) -> Option<(usize, bool)> {
+    let mut end = at + 1;
+    if chars.get(end) == Some(&'/') {
+        end += 1;
+    }
+    let name_at = end;
+    while chars.get(end).is_some_and(|c| c.is_ascii_alphanumeric()) && end - name_at < 12 {
+        end += 1;
+    }
+    let name: String = chars[name_at..end].iter().collect();
+    if !HTML_TAGS.contains(&name.as_str()) {
+        return None;
+    }
+    // After the name: the end, a `/` and the end, or a white space and attributes that hold no `<` and no `>` before the end.
+    match chars.get(end)? {
+        '>' => {}
+        '/' if chars.get(end + 1) == Some(&'>') => end += 1,
+        c if c.is_whitespace() => {
+            let limit = (at + MOST_TAG).min(chars.len());
+            end = chars[end..limit].iter().position(|c| matches!(c, '>' | '<')).map(|n| end + n).filter(|&close| chars[close] == '>')?;
+        }
+        _ => return None,
+    }
+    Some((end + 1, !INLINE_TAGS.contains(&name.as_str())))
 }
 
 /// Whether what stands between `<` and `>` is an address that Markdown writes that way (`<https://example.com>`), not a tag.
@@ -1650,6 +1706,45 @@ mod tests {
         for (markdown, plain) in cases {
             assert_eq!(plain_line(markdown), *plain, "{markdown:?}");
         }
+    }
+
+    #[test]
+    fn the_tags_of_html_in_an_answer_say_no_words_and_a_type_or_a_comparison_is_no_tag() {
+        let cases: &[(&str, &str)] = &[
+            ("<details><summary>Details that fold</summary>", "Details that fold"),
+            ("<details>\n<summary>Details that fold</summary>\n\nThe body", "Details that fold"),
+            ("<br>\n<hr/>\nAfter the breaks", "After the breaks"),
+            ("Use <b>bold</b> and <i>italic</i> words", "Use bold and italic words"),
+            ("<p align=\"center\">Centered</p>", "Centered"),
+            ("<img src=\"logo.png\" alt=\"Logo\" />", ""),
+            ("<h2>Title</h2>", "Title"),
+            // Not tags: a type, a comparison, a name that is not one of HTML's or begins with a capital, a tag that nothing closes, an address.
+            ("Use Vec<String> and Option<u8> here", "Use Vec<String> and Option<u8> here"),
+            ("if a < b and c > d", "if a < b and c > d"),
+            ("<Details> stays", "<Details> stays"),
+            ("<custom>kept</custom>", "<custom>kept</custom>"),
+            ("a <b", "a <b"),
+            ("x <div never closed", "x <div never closed"),
+            ("<div a<b>", "<div a"),
+            ("<https://example.com> is a link", "https://example.com is a link"),
+            ("`<details>` in code", "<details> in code"),
+        ];
+        for (markdown, plain) in cases {
+            assert_eq!(plain_line(markdown), *plain, "{markdown:?}");
+        }
+        // The first line that says something is read past the lines of tags, and the sentence of the pane's head is the words of it.
+        assert_eq!(first_sentence("<details>\n<summary>Details that fold</summary>\nIt opens. More."), Some("Details that fold".into()));
+    }
+
+    #[test]
+    fn a_line_of_angle_brackets_and_a_line_of_unclosed_tags_are_read_in_a_time_that_grows_with_their_length() {
+        // Each of these was a pass over the rest of the line from every `<`: a quarter of a million of them is minutes.
+        let brackets = "<".repeat(250_000);
+        assert_eq!(plain_line(&brackets), brackets);
+        let tags = "<div ".repeat(80_000);
+        assert_eq!(plain_line(&tags).len(), tags.trim_end().len());
+        let attributes = format!("<div {}>", "a=1 ".repeat(100_000));
+        assert_eq!(plain_line(&attributes), attributes.split_whitespace().collect::<Vec<_>>().join(" "));
     }
 
     #[test]
