@@ -11,7 +11,7 @@
             Thread of it by a `.cmd` file that is found by its bare name on the PATH (as the programs of npm are), `{{PROJECT}}` the sample project that its panes start in, `{{WORLD}}` the world. Lines that begin with
             `#@` are for this tool and the harness reads them as comments: `#@ config KEY = VALUE` is a line of the scene's settings file,
             `#@ size WIDTH HEIGHT` is the window's size in points, `#@ env NAME=VALUE` a variable of the app, `#@ fixture NAME` what is put in the
-            world first (fixtures.ps1 lists them: tree, kinds, update).
+            world first (fixtures.ps1 lists them: tree, kinds, update, agents).
   -Tag      the name of the run: its results are in OutRoot\scene_TAG\.
   -Scale    1.0 (the default) asks Windows to give the app a screen of 96 dpi, so that a point is a pixel in every picture; 0 leaves it to the display
             (the PC's own scale, 1.25 at 125 percent). What the app really had is in `scale.txt` and in the name of each picture (`name@1.25x.png`).
@@ -175,6 +175,9 @@ try {
     $system = $env:SystemRoot
     $path = @("$system\System32", $system, "$system\System32\Wbem", "$system\System32\WindowsPowerShell\v1.0", (Split-Path -Parent $Exe), $bin)
     if ($git) { $path += $git }
+    # The folder of the stand-in agents (fixtures.ps1, `agents`) is on it when a scene asked for them.
+    $bin = Join-Path $world 'bin'
+    if (Test-Path -LiteralPath $bin) { $path += $bin }
     $environment = [ordered]@{
         SystemRoot = $system; windir = $system; SystemDrive = $env:SystemDrive; ComSpec = "$system\System32\cmd.exe"
         PATH = ($path -join ';'); PATHEXT = '.COM;.EXE;.BAT;.CMD'; OS = $env:OS

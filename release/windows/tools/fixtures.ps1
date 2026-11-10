@@ -8,6 +8,9 @@
              (src\lib.rs to src\library.rs, staged)
     update   Cursio's own folder holds the answer of the daily look for updates: a newer version, answered a moment ago, so that nothing is asked of the network
              (the scene says `#@ env CURSIO_RELEASE_REPO=OWNER/NAME`, which the About page wants before it says a newer version)
+    agents   the stand-ins of an agent that a pane runs, never a real one: a copy of findstr.exe that is called claude.exe (given a word that no line has, it reads the keyboard and says
+             nothing), in a folder of the world that is on the PATH of the app, with three screens: `working`, `asking` and `quiet` type what Claude Code shows at work, at a question and
+             when it is done, and stay (a pane that runs one is an agent to the window; Ctrl-C ends it)
 #>
 
 function Write-Utf8([string]$path, [string]$text) {
@@ -66,6 +69,20 @@ function Apply-Fixture([string]$name, [string]$git, [string]$project, [string]$w
             $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
             Write-Utf8 (Join-Path $cursioHome 'update.json') ('{"answered":' + $now + ',"newest":"9.9.9"}')
         }
-        default { Fail "a scene asked for the fixture '$name', and there is none (tree, kinds, update)" }
+        'agents' {
+            # The program in front of the pane is told by the name of its file, so a copy of the system's findstr under another name is an agent to the window: given a word that no
+            # line has it reads the keyboard until Ctrl-C and writes nothing. Its screens are plain files that a batch file types before it starts, so that what is on the screen is what the window reads.
+            $bin = Join-Path $world 'bin'
+            New-Item -ItemType Directory -Force -Path $bin | Out-Null
+            Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\findstr.exe') -Destination (Join-Path $bin 'claude.exe')
+            $rule = '-' * 64
+            Write-Utf8 (Join-Path $bin 'working.txt') ("> Mend the test that fails in src/lib.rs`n`n* I will read the test and the function it calls first.`n`n* Pondering... (12s - 1.2k tokens - esc to interrupt)`n`n$rule`n> `n$rule`n  accept edits on (shift+tab to cycle)`n")
+            Write-Utf8 (Join-Path $bin 'asking.txt') ("* Edit(src/lib.rs)`n`n Do you want to make this edit to src/lib.rs?`n > 1. Yes`n   2. Yes, allow all edits during this session`n   3. No, and tell Claude what to do differently (esc)`n")
+            Write-Utf8 (Join-Path $bin 'quiet.txt') ("* The test passes now: the sum was taken of the wrong two numbers.`n`n$rule`n> `n$rule`n  ? for shortcuts`n")
+            foreach ($screen in 'working', 'asking', 'quiet') {
+                Write-Utf8 (Join-Path $bin "$screen.cmd") ("@echo off`r`ntype `"%~dp0$screen.txt`"`r`nclaude zzzzzz`r`n")
+            }
+        }
+        default { Fail "a scene asked for the fixture '$name', and there is none (tree, kinds, update, agents)" }
     }
 }
