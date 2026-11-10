@@ -60,7 +60,9 @@ pub mod cursor_live;
 pub mod tail;
 // The window's side of going back to a session: a build with no window has no use for them.
 #[cfg(feature = "gui")]
-pub use live::{Back, back_to, has_content_here, live_here, live_of, past_here, written_here};
+pub use live::{Back, back_to, has_content_here, live_here, live_of, written_here};
+// The file of a session that an agent keeps as a file: the window asks it, and so do the readers of what a person set on an agent's screen (`vendors::session_picks`), which a build with no window compiles too.
+pub use live::past_here;
 // Where the agents of this computer keep their files: `cursio acp` asks it with a window and without one, to keep omp in the folder that its session was made in (b714).
 pub use live::homes_here;
 #[cfg(test)]
