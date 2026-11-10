@@ -41,6 +41,14 @@ impl Terminal {
         self.resumed_from.clone().or_else(|| self.initial_command.as_deref().and_then(session_of_line))
     }
 
+    /// Whether this is a Thread that the program has not yet told (`begin_thread_view`) and whose line goes back to a session: it waits for
+    /// that session from its first frame, as a pane that was told that it resumes one (`resumes`) does, and not only once the program's own
+    /// `Hello` carries the session. Without it a Thread with nothing in it stands its field in the middle for the moments before that word and
+    /// sends it down to the foot after them.
+    pub fn waits_for_a_session_unheard(&self) -> bool {
+        self.chat.is_some() && !self.heard_chat && self.thread_goes_back_to().is_some()
+    }
+
     /// The rows of a preview of the session that the Thread goes back to, read from the agent's own file by the window while the shell starts
     /// (`ChatLog::preview_with` takes them as the first rows of a Thread that has nothing yet; the preview that the program tells after is no
     /// second one, and the replay takes their place as it does for that one).

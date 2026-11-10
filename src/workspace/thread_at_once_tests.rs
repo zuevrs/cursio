@@ -455,3 +455,20 @@ fn a_switch_from_a_thread_to_the_agents_screen_keeps_what_was_said_in_it_for_the
     let said: Vec<(bool, &str)> = kept.iter().map(|row| (row.user, row.text.as_str())).collect();
     assert_eq!(said, [(true, "How do I list the files?"), (false, "Use ls -la.")]);
 }
+
+#[gpui_kit::test]
+fn a_thread_whose_line_says_resume_waits_for_its_session_from_the_first_frame_and_a_new_one_does_not(cx: &mut TestAppContext) {
+    // The Thread that is shown at once has said nothing yet, so its log has no session: the room is the wait for the session all the same where
+    // the line goes back to one, so that the field stands at the foot from the first frame and does not go there from the middle when the
+    // program's own first word comes. A Thread with no session to go back to is the empty room, which keeps its field in the middle.
+    let root = folder("at-once-line-resumes");
+    let scene = empty_window(cx);
+    let back = new_tab(cx, &scene, &root, &format!("\"$CURSIO_BIN\" acp --name \"{}\" --resume s-1 -- /bin/sh\r", PRODUCT.name()));
+    let fresh = new_tab(cx, &scene, &root, &format!("{}\r", stand_in(PRODUCT)));
+    let states = with(cx, scene.1, &scene.2, move |ws, _, cx| {
+        [back, fresh].map(|pane| ws.panes[&pane].chat.as_ref().map(|view| view.read(cx).state_line(cx)).unwrap_or_default())
+    });
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(states[0].starts_with("loading"), "the Thread that goes back to a session waits for it at its first frame: {states:?}");
+    assert!(!states[1].starts_with("loading"), "a Thread with no session to go back to is not in that wait: {states:?}");
+}
