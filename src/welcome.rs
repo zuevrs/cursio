@@ -177,7 +177,9 @@ pub fn look_with(running: &[&str]) -> Vec<Entry> {
 /// How the agents stand, as lines for a window on another computer to read
 /// (`cursio hooks look`): the program of the agent, how it stands in a word
 /// (`open`, `some 2 7`, `done`), and the file that is changed, with a tab
-/// between them. What is not a thing a line can hold is left out of a problem.
+/// between them. What is not a thing a line can hold is left out of a problem. On Windows the file is told by the folder it is in (`C:\Users\Ann\.claude\settings.json`,
+/// not `%USERPROFILE%\.claude\settings.json`): the one who reads the line, at a prompt or in a window of another computer, has no shell to turn the variable
+/// into a folder, and nothing reads the place back as a path (`parse_lines` keeps the text, and the window shows it).
 pub fn look_lines(entries: &[Entry]) -> String {
     let mut text = String::new();
     for entry in entries {
@@ -191,7 +193,7 @@ pub fn look_lines(entries: &[Entry]) -> String {
             Standing::Itself => "itself".to_string(),
             Standing::Trouble(problem) => format!("trouble {}", one_line(problem)),
         };
-        text.push_str(&format!("{}\t{standing}\t{}\n", entry.agent.word(), one_line(&entry.place)));
+        text.push_str(&format!("{}\t{standing}\t{}\n", entry.agent.word(), one_line(&crate::os_paths::shown_in_full(&entry.place))));
     }
     text
 }
@@ -375,5 +377,18 @@ mod tests {
         assert_eq!(got.iter().map(|entry| entry.agent).collect::<Vec<_>>(), [Agent::Claude, Agent::Pi]);
         assert_eq!(got[1].place, "");
         assert!(parse_lines("usage: cursio hooks [claude]\n").is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_of_windows_is_printed_by_the_folder_it_is_in_and_not_by_the_variable_that_names_it() {
+        let home = crate::procinfo::home().unwrap_or_else(crate::os_paths::home_dir);
+        let file = home.join(".claude").join("settings.json");
+        let place = crate::os_paths::shown(&file);
+        assert_eq!(place, r"%USERPROFILE%\.claude\settings.json", "a window of this computer shows the place by the variable");
+        let line = look_lines(&[Entry { agent: Agent::Claude, standing: Standing::Done, place }]);
+        assert_eq!(line, format!("claude\tdone\t{}\n", file.display()), "`cursio hooks look` says the folder: no prompt turns a variable into one");
+        // What reads the line back keeps the text, which the window shows as the place.
+        assert_eq!(parse_lines(&line)[0].place, file.display().to_string());
     }
 }
