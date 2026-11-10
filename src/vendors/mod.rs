@@ -130,6 +130,9 @@ mod session_picks_tests;
 // What the tests of `session_picks` and of the window's switch lay down in a made-up home (OpenCode's database, its stored picks).
 #[cfg(test)]
 pub(crate) mod session_picks_fixture;
+// What the lines of the agents' session files say that a person changed on their screens (omp, pi, Claude Code, Codex).
+#[cfg(test)]
+mod session_picks_lines_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

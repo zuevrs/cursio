@@ -179,7 +179,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // The plan's table (section 4): Codex runs through WSL2 on Windows and has no native way, so the card says so and offers no install line there.
     windows: super::windows::OnWindows::NEEDS_WSL,
-    session_picks: super::session_picks::NO_PICKS,
+    // Its rollout: the model and the level of each turn (`turn_context`) and of each change that took effect (`thread_settings_applied`).
+    session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::CodexLines), mode: None },
 };
 
 /// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; mended on the real screens of Codex 0.166.0 that were

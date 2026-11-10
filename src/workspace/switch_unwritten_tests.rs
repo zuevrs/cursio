@@ -96,19 +96,19 @@ fn write(path: &Path, lines: &[String]) {
 
 /// The file that `product` has written for `session` in `root` once `messages` have been exchanged in it, as that agent writes it. Where
 /// there were none, there is no file at all: it writes one with the first message.
-pub(super) fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, session: &str, messages: usize) {
+pub(super) fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, session: &str, messages: usize) -> Option<PathBuf> {
     if messages == 0 {
-        return;
+        return None;
     }
     let cwd = json_in(root.to_str().unwrap());
     let mut lines = Vec::new();
-    match product {
+    let path = match product {
         Product::Claude => {
             for n in 1..=messages {
                 lines.push(format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"question {n}"}}}}"#));
                 lines.push(format!(r#"{{"type":"assistant","cwd":"{cwd}","message":{{"role":"assistant","content":"answer {n}"}}}}"#));
             }
-            write(&homes.claude.join("projects").join(sessions::claude_folder(root)).join(format!("{session}.jsonl")), &lines);
+            homes.claude.join("projects").join(sessions::claude_folder(root)).join(format!("{session}.jsonl"))
         }
         Product::Codex => {
             lines.push(format!(r#"{{"type":"session_meta","payload":{{"id":"{session}","cwd":"{cwd}"}}}}"#));
@@ -116,7 +116,7 @@ pub(super) fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, sessi
                 lines.push(format!(r#"{{"type":"event_msg","payload":{{"type":"user_message","message":"question {n}"}}}}"#));
                 lines.push(format!(r#"{{"type":"event_msg","payload":{{"type":"agent_message","message":"answer {n}"}}}}"#));
             }
-            write(&homes.codex.join(format!("sessions/2026/10/12/rollout-2026-10-12T10-00-00-{session}.jsonl")), &lines);
+            homes.codex.join(format!("sessions/2026/10/12/rollout-2026-10-12T10-00-00-{session}.jsonl"))
         }
         Product::Omp | Product::Pi => {
             lines.push(r#"{"type":"title","v":1,"title":"","source":"auto"}"#.to_string());
@@ -126,10 +126,12 @@ pub(super) fn stand_in_wrote(homes: &Homes, root: &Path, product: Product, sessi
                 lines.push(format!(r#"{{"type":"message","id":"a{n}","message":{{"role":"assistant","content":[{{"type":"text","text":"answer {n}"}}]}}}}"#));
             }
             let home = if product == Product::Omp { &homes.omp } else { &homes.pi };
-            write(&home.join("sessions").join(sessions::omp_folder(root)).join(format!("2026-10-12T10-00-00-000Z_{session}.jsonl")), &lines);
+            home.join("sessions").join(sessions::omp_folder(root)).join(format!("2026-10-12T10-00-00-000Z_{session}.jsonl"))
         }
         other => panic!("{other:?} keeps no files"),
-    }
+    };
+    write(&path, &lines);
+    Some(path)
 }
 
 /// A window with one tab and one pane in it, `pane`: the Thread of `product` in `root`, at `session`, which the stand-in has said. The pane
