@@ -418,6 +418,36 @@ impl ChatView {
         let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
     }
 
+    /// The messages that the agent of the Thread in a pane held in its own queue when a switch broke its turn off (`waiting`: the words and the files of each, in the order they were
+    /// sent) go into the draft of the pane `to`, which takes the place of the Thread, IN FRONT of what the draft holds, a paragraph for each: the queue ended with the adapter that the pane
+    /// ran, and a stop gives the same words back in the field (`dropped_queue`), so what a person sent while the agent was busy is not lost with the switch. A file is attached once. The
+    /// draft is written under the keys that the Thread reads it by, the session's as well where the session is known (`carry_screen_words`), and the Thread that comes back finds the words
+    /// in its field where it finds any draft.
+    pub(crate) fn carry_waiting_messages(machine: &str, to: u32, session: Option<&str>, waiting: &[(String, Vec<String>)]) {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
+            return;
+        };
+        let mut keys: Vec<String> = Vec::new();
+        if let Some(session) = session.filter(|session| !session.is_empty()) {
+            keys.push(format!("chat-session:{machine}:{session}"));
+        }
+        keys.push(pane_draft_key(machine, to));
+        let mut draft = crate::scrollsave::read_chat_draft_in(&state_dir, &keys).unwrap_or_default();
+        let mut paragraphs: Vec<&str> = waiting.iter().map(|(words, _)| words.trim()).filter(|words| !words.is_empty()).collect();
+        if !draft.text.trim().is_empty() {
+            paragraphs.push(draft.text.trim_end());
+        }
+        let mut files: Vec<String> = Vec::new();
+        for path in waiting.iter().flat_map(|(_, files)| files.iter()).chain(draft.files.iter()) {
+            if !files.contains(path) {
+                files.push(path.clone());
+            }
+        }
+        draft.text = paragraphs.join("\n\n");
+        draft.files = files;
+        let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
+    }
+
     pub(super) fn draft_touch(&mut self, cx: &mut Context<Self>) {
         if self.draft_task.is_some() {
             return;
