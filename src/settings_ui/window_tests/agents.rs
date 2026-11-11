@@ -105,6 +105,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("settings-row-*", "the title of a row, named for the scripts that read a page's type: words, and the row's own control or the row takes the press"),
     ("settings-header-*", "the name of a section, named for the scripts: words, not a control"),
     ("settings-about-*", "the line under the name of a section, named for the tests that say it is one line (build170, p3): words, not a control"),
+    ("settings-group-*", "the name over the first page of a group of the list of pages (Personal, Work, Agents, Integrations, Automation), 20 high, named for the tests that say it is no row (build242, item 2): words, not a control"),
     ("agents-profiles-about", "the line under `Profiles`, named for the test that says it is one line (build170, p2): words, not a control; its button is agents-profile-add"),
     ("select-scheme-light-lead", "the swatch of the look that the chip of the Light row wears (build170, p1): a picture inside the chip, which takes the press"),
     ("select-scheme-dark-lead", "the swatch of the look that the chip of the Dark row wears (build170, p1): a picture inside the chip, which takes the press"),
@@ -123,7 +124,9 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
 ];
 
 /// The pages that a person changes things on, as they are drawn with nothing set, by the name that the scripts give them.
-const PAGES_TO_HIT: [(&str, Page); 9] = [
+const PAGES_TO_HIT: [(&str, Page); 10] = [
+    // General is a page with switches and a choice (build242, item 3), so it is held to the rule too.
+    ("general", Page::General),
     ("appearance", Page::Appearance),
     ("notifications", Page::Notifications),
     ("shortcuts", Page::Shortcuts),

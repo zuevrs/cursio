@@ -1,4 +1,4 @@
-//! The "Open Cursio at login" row of the Appearance page in Settings.
+//! The "Open Cursio at login" row of the General page in Settings (it was a row of Appearance until build242).
 //!
 //! macOS keeps login-item registration in `SMAppService.mainApp`, which the person can also change in System Settings -> General -> Login
 //! Items. This row reads and updates that system state directly (never `config.toml`) and stays behind a seam so tests and offscreen or
@@ -8,7 +8,7 @@ use super::*;
 #[cfg(not(test))]
 use std::sync::Mutex;
 
-/// Search keywords for finding the "Open Cursio at login" row on the Appearance page.
+/// Search keywords for finding the "Open Cursio at login" row on the General page.
 pub(super) const LOGIN_ITEM_WORDS: &str =
     "login item launch startup start boot open automatically macos system settings";
 
@@ -134,7 +134,7 @@ static FAKE_STATE: Mutex<FakeState> = Mutex::new(FakeState {
 });
 
 // The tests of the crate are threads of one process, and a test that sets a mode of the login item would show it to the window tests
-// that draw the Appearance page beside it (the mode of one is the row of another): each thread has a state of its own, as the scale does.
+// that draw the General page beside it (the mode of one is the row of another): each thread has a state of its own, as the scale does.
 #[cfg(test)]
 thread_local! {
     static FAKE_STATE: std::cell::RefCell<FakeState> =
@@ -468,9 +468,9 @@ mod window_tests {
     }
 
     #[gpui_kit::test]
-    fn login_item_row_on_appearance_page_reflects_system_status_and_never_writes_config(cx: &mut TestAppContext) {
+    fn login_item_row_on_general_page_reflects_system_status_and_never_writes_config(cx: &mut TestAppContext) {
         set_fake_login_item(FakeLoginItem::Normal(false));
-        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+        let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
         let (picked, _sub) = listen(cx, &view);
 
         let boxes = scroll_to(cx, handle, &view, "login-item");
@@ -486,7 +486,7 @@ mod window_tests {
 
         // When macOS requires approval in Login Items, the row shows the button that opens System Settings -> Login Items.
         set_fake_login_item(FakeLoginItem::RequiresApproval);
-        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Appearance, window, cx)))
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::General, window, cx)))
             .expect("window is open");
         let boxes = scroll_to(cx, handle, &view, "login-item");
         assert!(boxes.has("login-item"));
@@ -497,7 +497,7 @@ mod window_tests {
 
         // When Cursio is not in Applications (`NotFound`), the switch is off and clicking it does nothing.
         set_fake_login_item(FakeLoginItem::NotFound);
-        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Appearance, window, cx)))
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::General, window, cx)))
             .expect("window is open");
         let boxes = scroll_to(cx, handle, &view, "login-item");
         assert!(boxes.has("login-item"));

@@ -125,6 +125,11 @@ fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &
         !boxes.has("size-up") && !boxes.has("font-menlo"),
         "Pane text size and Pane font live on the Terminal page alone, not on Appearance"
     );
+    // Mended to the new fact (build242, item 3): `New tab opens`, the menu bar icon, the login switch and the awake switch, which the scripts of the suite
+    // pressed on this page, are rows of General now (`general_first.rs` holds where they stand there), so a script goes to `page-general` first.
+    for name in ["settings-new-tab", "menubar-icon", "login-item", "keep-awake-off"] {
+        assert!(!boxes.has(name), "{name} is a control of General and is not on Appearance");
+    }
     // The import, which is an act and not a setting, is the last thing on the page.
     let last = boxes.at("import-terminal");
     assert!(boxes.0.iter().filter(|(name, _)| !name.starts_with("page-") && !name.starts_with("settings-")).all(|(_, spot)| spot.y <= last.y + 0.5));
@@ -202,7 +207,7 @@ fn what_a_person_set_is_open_behind_its_advanced_line_from_the_first_frame(cx: &
 }
 
 #[gpui_kit::test]
-fn the_pages_are_down_the_side_in_groups_that_room_keeps_apart_and_the_file_is_below_them(cx: &mut TestAppContext) {
+fn the_pages_are_down_the_side_in_groups_that_a_name_heads_and_the_file_is_below_them(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
     let page = |page: Page| boxes.at(&format!("page-{}", page.name()));
@@ -216,8 +221,8 @@ fn the_pages_are_down_the_side_in_groups_that_room_keeps_apart_and_the_file_is_b
     });
     // Six since the About page (`about_page.rs`), which stands last and alone: the room above it is the room between groups.
     assert_eq!(words.len(), 6, "{words:?}");
-    // The groups have no word over them: the room between the last page of one and the first of the next is more than the room
-    // between two pages of a group, and that is all that tells them apart.
+    // The room between the last page of a group and the first of the next is more than the room between two pages of a group, which is what
+    // tells them apart when the name over a group is not read.
     let (mut within, mut between) = (Vec::<f32>::new(), Vec::<f32>::new());
     for pair in listed.windows(2) {
         assert!(page(pair[0]).bottom() <= page(pair[1]).y + 0.5, "{:?} is not over {:?}", pair[0], pair[1]);
@@ -228,7 +233,11 @@ fn the_pages_are_down_the_side_in_groups_that_room_keeps_apart_and_the_file_is_b
     let (most_within, least_between) =
         (within.iter().cloned().fold(f32::MIN, f32::max), between.iter().cloned().fold(f32::MAX, f32::min));
     assert!(most_within < least_between, "within a group {most_within}, between groups {least_between}");
-    assert!(!boxes.0.keys().any(|name| name.starts_with("settings-group-")), "a group has no word over it");
+    // Mended to the new fact (build242, item 2): the old line here said that a group has no word over it, and it is the other way round: each group
+    // but About, which stands alone and is named as its page is, has its name over its first page (`group_names.rs` holds where each stands).
+    let named: Vec<&str> = boxes.0.keys().map(String::as_str).filter(|name| name.starts_with("settings-group-")).collect();
+    assert_eq!(named, ["settings-group-agents", "settings-group-automation", "settings-group-integrations", "settings-group-personal", "settings-group-work"]);
+    assert!(!boxes.has("settings-group-about"), "About has no name over it");
     assert!(page(*listed.last().unwrap()).bottom() <= boxes.at("open-config").y, "the list runs into the file under it");
 }
 /// The words of the settings changed (Automation for Schedule, Thread for Chat): a person who types an old word finds the row that

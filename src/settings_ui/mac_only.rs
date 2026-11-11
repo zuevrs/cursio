@@ -120,9 +120,9 @@ impl MacOnly {
 const ABSENT: [(Page, &str); 5] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
-    (Page::Appearance, MacOnly::MenuBarIcon.title()),
+    (Page::General, MacOnly::MenuBarIcon.title()),
     (Page::Shortcuts, MacOnly::MenuBarClick.title()),
-    (Page::Appearance, "Open Cursio at login"),
+    (Page::General, "Open Cursio at login"),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through.
@@ -249,9 +249,10 @@ mod tests {
             [
                 ("Terminal", "Secure Keyboard Entry"),
                 ("Terminal", "Protect password prompts"),
-                ("Appearance", "Menu bar icon"),
+                // Mended to the new fact (build242, item 3): the menu bar icon and the login item are rows of General, the page that stands first.
+                ("General", "Menu bar icon"),
                 ("Keyboard", "Click on the menu bar icon"),
-                ("Appearance", "Open Cursio at login"),
+                ("General", "Open Cursio at login"),
             ]
         );
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the ten too, and is named as they are");

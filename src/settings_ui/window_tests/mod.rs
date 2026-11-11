@@ -120,9 +120,11 @@ fn stand_in_computer() {
 }
 
 /// The settings on `page` with this config, in a window that is as GPUI's test platform gives it. The card is 680 points high there:
-/// the page under its head is 606.
+/// the page under its head, which is 56 high, is 624.
 pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let guard = lock_window();
+    // Mended to the new fact (build242, item 3): slot 0 of `Page::ALL` is General and was Appearance, so a window opens on General here and `go(page)`
+    // below takes it to the page that the test asked for. A test that wants the page that is open at the start asks for General.
     set_last_page_idx(0);
     // Whether Claude Code's limits are on is read from Claude Code's own file on the Mac, and the `More` of Tools opens by it: a test says
     // its own, off, and a test of the fold says another before it opens the page again (`folds_open`).
@@ -398,3 +400,7 @@ mod agents_health_install;
 mod agents_outdated_card;
 // The row `Agent icons` says what the stack of cards is, and is found by the words that a person looks for it by (`build201_tabs_calm` t2, A667).
 mod agent_icons_words;
+// The names over the groups of the list of pages: where each stands, that it is no row, rows of 30 and the whole list in the biggest card (`build242`, item 2).
+mod group_names;
+// The General page, first in the list: its four rows and where scripts find them, and the rows that Appearance no longer has (`build242`, item 3).
+mod general_first;

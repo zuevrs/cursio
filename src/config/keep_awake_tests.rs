@@ -1,5 +1,5 @@
 //! The key `keep_awake`: whether the Mac's idle sleep is stopped while an agent works in the window. `off` unless the file says
-//! `while_working`; it is written by the choice of Settings, Appearance (`Pick::KeepAwake`) and by nothing else.
+//! `while_working`; it is written by the choice of Settings, General (`Pick::KeepAwake`) and by nothing else.
 
 use super::*;
 use crate::config_edit::{Pick, apply};

@@ -33,9 +33,11 @@ fn told_of_a_newer(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
 #[test]
 fn the_about_page_is_the_last_of_the_list_so_that_the_place_a_person_kept_is_where_it_was() {
     assert_eq!(Page::ALL.last().copied(), Some(Page::About));
-    assert_eq!(Page::ALL.len(), 14);
-    // The pages that were there before it keep their places in the list (a place is kept by its number).
-    assert_eq!(Page::ALL.iter().position(|page| *page == Page::Plugins), Some(12));
+    // Mended to the new fact (build242, item 3): General is the first slot, so the list has fifteen slots and every page stands one place further than it did
+    // (Plugins is the thirteenth, from zero, and was the twelfth). The place that a person kept is a value of the running program only, so no one's place is lost.
+    assert_eq!(Page::ALL.len(), 15);
+    // The pages that were there before it keep their places among themselves (a place is kept by its number).
+    assert_eq!(Page::ALL.iter().position(|page| *page == Page::Plugins), Some(13));
     assert_eq!((Page::About.title(), Page::About.name().as_str()), ("About", "about"));
     // It is a group of its own, and the group has no word over it.
     assert!(Page::ALL.iter().filter(|page| page.group() == Page::About.group()).count() == 1);

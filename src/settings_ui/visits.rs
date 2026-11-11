@@ -221,6 +221,8 @@ mod tests {
 
     #[test]
     fn every_page_can_be_visited_once_and_walked_back_over_in_the_order_it_was_reached() {
+        // Mended to the new fact (build242): slot 0 of `ALL` is General now and was Appearance. The walk does not name the first page, it takes
+        // whichever stands there and walks the others after it, so it holds for either.
         let mut visits = Visits::new(Page::ALL[0]);
         for page in Page::ALL.iter().skip(1) {
             visits.visit(*page);

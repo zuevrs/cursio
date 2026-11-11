@@ -65,8 +65,11 @@ fn controls_of(boxes: &Drawn) -> Vec<&str> {
     const WINDOW: [&str; 7] = ["search", "settings-search", "settings-close", "open-config", "settings-body", "settings-back", "settings-forward"];
     // MENDED to the new fact (build195, h4): `catalogue-heard-` is the quiet word `Heard 2m ago` / `Not heard yet` that every row that is here has, inside
     // the row that takes the press: words, as `catalogue-newer-` is. The numbers that the doc above counts are what they were; no control is added.
-    const PREFIXES: [&str; 9] = [
+    // MENDED to the new fact (build242, item 2): `settings-group-` is the name that the list of pages draws over a group (`Personal`, `Work` ...): a word, named for
+    // the tests that say it is no row and no control. The numbers that the doc above counts are what they were; no control is added.
+    const PREFIXES: [&str; 10] = [
         "page-",
+        "settings-group-",
         "settings-card-",
         "settings-header-",
         "settings-row-",

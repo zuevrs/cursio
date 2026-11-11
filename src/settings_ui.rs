@@ -61,6 +61,7 @@ mod about_page;
 pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
+mod general_page;
 mod command_row;
 mod editor_row;
 pub(crate) mod login_item;
@@ -297,6 +298,10 @@ fn fonts_to_choose(set: &str, installed: &[String]) -> Vec<(SharedString, String
 /// The pages of the settings, in the order they are listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
+    /// What belongs to no one thing and is the first that a person looks for: what Cursio does when it starts and what a new tab is (`general_page.rs`).
+    /// It is the first page of the list, and the settings open on it. (The place that a person kept, `last_page_idx`, is a value of the running program
+    /// only, so a page put before the others loses nobody's place.)
+    General,
     Appearance,
     Terminal,
     Projects,
@@ -320,7 +325,8 @@ pub enum Page {
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 14] = [
+    const ALL: [Page; 15] = [
+        Page::General,
         Page::Appearance,
         Page::Notifications,
         Page::Shortcuts,
@@ -355,7 +361,7 @@ impl Page {
     /// finds it by that word faster than by the room, so the word is drawn and the room between groups is the name's own height.)
     fn group(self) -> &'static str {
         match self {
-            Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
+            Page::General | Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
             Page::Projects | Page::Terminal => "Work",
             Page::Agents | Page::Rail | Page::Customize => "Agents",
             Page::Tools | Page::Computers => "Integrations",
@@ -376,6 +382,7 @@ impl Page {
     /// its Skills wear in the sheet.
     fn icon(self) -> &'static str {
         match self {
+            Page::General => assets::SLIDERS_HORIZONTAL,
             Page::Appearance => assets::PALETTE,
             Page::Terminal => assets::TERMINAL,
             Page::Projects => assets::FOLDER,
@@ -395,6 +402,7 @@ impl Page {
 
     fn title(self) -> &'static str {
         match self {
+            Page::General => "General",
             Page::Appearance => "Appearance",
             Page::Terminal => "Terminal",
             Page::Projects => "Projects",
@@ -1228,7 +1236,8 @@ impl SettingsView {
         if page.listed() && !self.sheet {
             set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
         }
-        if page == Page::Appearance {
+        // The row `Open Cursio at login` is on General since build242, and the Mac is asked again each time that page is entered.
+        if page == Page::General {
             self.login_item = login_item::current_status();
         }
         if page == Page::Terminal {
@@ -3409,6 +3418,7 @@ impl SettingsView {
     /// What is on a page: on Windows, without the rows that only a Mac has (`mac_only::ABSENT`), which the search is not given either (`searchable_of`).
     fn items(&self, page: Page, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let items = match page {
+            Page::General => self.general_items(cx),
             Page::Appearance => self.appearance_items(cx),
             Page::Terminal => self.terminal_items(window, cx),
             Page::Projects => self.project_items(window, cx),
@@ -3778,6 +3788,18 @@ impl SettingsView {
         let shortcut_detail =
             |which: Shortcut, does: &'static str| self.shortcut_detail(which, does).map(|(text, _)| text.to_string()).unwrap_or_default();
         match page {
+            // The four rows that stood at the end of Appearance, in the order the page draws them (`general_page.rs`); their words are those of the rows.
+            Page::General => vec![
+                ("New tab opens", new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
+                ("Menu bar icon", terminal_page::menu_bar_about().to_string(), "tray status bar menu list", None),
+                (
+                    "Open Cursio at login",
+                    self.login_item_row().detail.to_string(),
+                    login_item::LOGIN_ITEM_WORDS,
+                    None,
+                ),
+                (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
+            ],
             Page::Appearance => {
                 let mut rows = vec![
                 ("Theme", page_words::auto_follows().to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
@@ -3811,7 +3833,6 @@ impl SettingsView {
                     "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                     None,
                 ),
-                ("New tab opens", new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
                 (
                     "Sidebar swipe",
                     terminal_page::sidebar_swipe_words_on(self.config.tabs == crate::config::TabsLayout::Vertical, self.config.tabs_side).to_string(),
@@ -3825,8 +3846,8 @@ impl SettingsView {
                     terminal_page::TABS_SIDE_WORDS,
                     None,
                 ),
-                // The row `Hide the tab list` stands right after `Tab list side`, then `Model under Threads`, then the three rows of `Startup` and the tall
-                // `Window style` row after them (the page's order, `terminal_page.rs`).
+                // The row `Hide the tab list` stands right after `Tab list side`, then `Model under Threads` and the tall `Window style` row after it
+                // (the page's order, `terminal_page.rs`).
                 (
                     "Hide the tab list",
                     terminal_page::tabs_hide_words_on(self.config.tabs == crate::config::TabsLayout::Vertical, self.config.tabs_side).to_string(),
@@ -3834,14 +3855,6 @@ impl SettingsView {
                     None,
                 ),
                 ("Model under Threads", terminal_page::MODEL_ROWS_ABOUT.to_string(), terminal_page::MODEL_ROWS_WORDS, None),
-                ("Menu bar icon", terminal_page::menu_bar_about().to_string(), "tray status bar menu list", None),
-                (
-                    "Open Cursio at login",
-                    self.login_item_row().detail.to_string(),
-                    login_item::LOGIN_ITEM_WORDS,
-                    None,
-                ),
-                (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
                 ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
                 ("Buttons", terminal_page::BUTTONS_ABOUT.to_string(), terminal_page::BUTTONS_WORDS, None),
                 // After `Buttons`, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
@@ -4591,7 +4604,7 @@ impl SettingsView {
                 .child(div().flex_none().flex().child(open_config));
         }
         if self.pages_follow.replace(false) {
-            self.pages_scroll.scroll_to_item(page_child_index(self.page));
+            self.pages_scroll.scroll_to_item(page_follow_target(&self.pages_scroll, self.page));
         }
         // A page is a row of its own: the one that is open is lit as a row of a list is, the one that is pointed at a little less.
         // While a search runs each says how many of its settings were found, and a page with none is the faintest.
@@ -4775,13 +4788,27 @@ fn group_head(over: Over, theme: &Theme) -> AnyElement {
     }
 }
 
-/// Where a page is among the children of the list of pages: its place, and one more for what stands over the first page of each group up to its own.
-/// The first page of a group is brought in with what stands over it, so that its name is in view when that page is the one that is open.
-fn page_child_index(page: Page) -> usize {
+/// Where a page is among the children of the list of pages, as the first child of its block and the child that is its row: a page has its place, and one
+/// more for what stands over the first page of each group up to its own, so a first page has two children (what stands over it, then the row) and any
+/// other page one (the row, which is then both).
+fn page_child_span(page: Page) -> (usize, usize) {
     let listed = Page::listed_pages();
     let overs = over_each(&listed);
     let at = listed.iter().position(|known| *known == page).unwrap_or(0);
-    at + overs[..=at].iter().flatten().count() - usize::from(overs[at].is_some())
+    let row = at + overs[..=at].iter().flatten().count();
+    (row - usize::from(overs[at].is_some()), row)
+}
+
+/// The child of the list to ask the scroll for when `page` is the one that is open, so that the row is in view and, when a name stands over it, the name
+/// too. `scroll_to_item` scrolls the LEAST that shows one child whole, so a first page, which has two children, is asked for by the one that is farther
+/// from the view: the name when the block lies above it (the row under the name comes into view with it) and the row when it lies below (the name over
+/// the row comes with it). Asked for by its name alone it left the row under the fold when the page was below, which is the whole case of a jump to
+/// Agents or Tools from a low window.
+fn page_follow_target(scroll: &ScrollHandle, page: Page) -> usize {
+    let (first, row) = page_child_span(page);
+    let above = first != row
+        && scroll.bounds_for_item(first).is_some_and(|name| name.top() + scroll.offset().y < scroll.bounds().top());
+    if above { first } else { row }
 }
 
 /// What a shortcut is called: the title of its row, and what the message says when another shortcut has its keys. One list, so

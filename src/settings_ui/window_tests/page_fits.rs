@@ -120,12 +120,15 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
     // what it goes down by at 1,000 (the grid and the row of the Dock's counts are in that), the two rows that were added to the page before
     // them (116), and the lines that the narrower page wraps (build106's red run said 422 points, which is 274 of the grid and 148; the bound
     // leaves 44 for the wrapping and no more).
+    // Mended to the NEW fact (build242, item 3): General is a fourteenth chip in that row, and at 640 the row takes THREE lines where it took two, 28 points more, so the
+    // body is 448 points and the page goes down by 28 more than it did: the bound is the old one with a line of the row added, `ONE_MORE_LINE_OF_CHIPS`, and no looser.
+    const ONE_MORE_LINE_OF_CHIPS: f32 = 28.0;
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let (body, first) = (boxes.at("settings-body"), boxes.at("settings-row-banners"));
     let over = can_go(cx, &view);
     assert!(
-        over > by_the_grid && over <= by_the_grid + 116.0 + 44.0,
+        over > by_the_grid && over <= by_the_grid + 116.0 + 44.0 + ONE_MORE_LINE_OF_CHIPS,
         "the page of {body:?} goes {over} points down, and {by_the_grid} at 1000"
     );
     assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} at 900", first.y - body.y, head_gap[0]);

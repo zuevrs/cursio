@@ -1,6 +1,10 @@
 //! In a window that is wide but low the list of pages at the left scrolls, and it is taken to the page that is open (P3-17 of the third
 //! audit: at 900 x 420 the list ended at Agents with no sign of the six pages under it, and after a jump from the search to Computers
 //! the list stayed where it was, so the page that was open was not in it and no row was lit).
+//!
+//! Mended to the new fact (build242, item 3): the first page of the list is General now and was Appearance, and every `Page::General` below is the page
+//! that these tests mean by the first one, at the top of the list. The first page is brought in with the name of its group, which stands over it
+//! (item 2), so a jump back to it is a jump to the very top of the list.
 
 use super::welcome_settings::narrow;
 use super::*;
@@ -20,14 +24,14 @@ fn go(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsVi
 
 #[gpui_kit::test]
 fn in_a_low_window_the_list_of_pages_is_taken_to_the_page_that_is_open_and_back(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let low = narrow(cx, handle, 900.0, 420.0);
     let link = low.at("open-config");
     // The pages under the room of the list are laid out below the file link, where nothing shows them. (Mended to the new fact, build33_update_notices,
     // u4: the last page is About now, Plugins is the one before it, and both are under the list.)
     assert!(row(&low, Page::Plugins).y >= link.y, "at 900 x 420 the pages at the foot are under the list: {:?} {link:?}", row(&low, Page::Plugins));
     assert!(row(&low, Page::About).y >= link.y, "at 900 x 420 the last page is under the list: {:?} {link:?}", row(&low, Page::About));
-    assert!(row(&low, Page::Appearance).bottom() <= link.y, "the first is in it");
+    assert!(row(&low, Page::General).bottom() <= link.y, "the first is in it");
 
     // A jump to the last page (what a result of the search does) takes the list to it: its row is in the list and over the file link.
     let after = go(cx, handle, &view, Page::About);
@@ -42,18 +46,18 @@ fn in_a_low_window_the_list_of_pages_is_taken_to_the_page_that_is_open_and_back(
     let (computers, link) = (row(&after, Page::Computers), after.at("open-config"));
     assert!(computers.y >= 0.0 && computers.bottom() <= link.y + 0.5, "{computers:?} over the file link {link:?}");
     // And back to the first page, which is at the top of the list again.
-    let back = go(cx, handle, &view, Page::Appearance);
-    assert!(row(&back, Page::Appearance).y >= back.at("search").bottom() - 0.5, "{:?}", row(&back, Page::Appearance));
-    assert!(row(&back, Page::Appearance).bottom() <= back.at("open-config").y);
+    let back = go(cx, handle, &view, Page::General);
+    assert!(row(&back, Page::General).y >= back.at("search").bottom() - 0.5, "{:?}", row(&back, Page::General));
+    assert!(row(&back, Page::General).bottom() <= back.at("open-config").y);
 }
 
 #[gpui_kit::test]
 fn in_a_window_that_is_high_enough_the_list_does_not_move(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let tall = narrow(cx, handle, 900.0, 900.0);
-    let first = row(&tall, Page::Appearance).y;
+    let first = row(&tall, Page::General).y;
     let after = go(cx, handle, &view, Page::About);
-    assert!(same(row(&after, Page::Appearance).y, first), "all the pages fit: nothing scrolls ({first} -> {})", row(&after, Page::Appearance).y);
+    assert!(same(row(&after, Page::General).y, first), "all the pages fit: nothing scrolls ({first} -> {})", row(&after, Page::General).y);
     assert!(row(&after, Page::About).bottom() <= after.at("open-config").y);
 }
 
@@ -68,7 +72,7 @@ fn a_list_goes_on_above_when_it_was_taken_up_and_below_when_it_can_go_further() 
 
 #[gpui_kit::test]
 fn the_list_of_pages_in_a_low_window_goes_on_below_at_first_and_above_at_its_foot(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     narrow(cx, handle, 900.0, 420.0);
     let edges = |cx: &mut TestAppContext| {
         view.read_with(cx, |view, _| page_list_edges(f32::from(view.pages_scroll.offset().y), f32::from(view.pages_scroll.max_offset().y)))
@@ -76,7 +80,7 @@ fn the_list_of_pages_in_a_low_window_goes_on_below_at_first_and_above_at_its_foo
     assert_eq!(edges(cx), (false, true), "the first page is open and seven are under the last row that fits (six before the About page)");
     go(cx, handle, &view, Page::About);
     assert_eq!(edges(cx), (true, false), "the last page is open (About, since build33_update_notices, u4; Plugins was): the list was taken to its foot");
-    go(cx, handle, &view, Page::Appearance);
+    go(cx, handle, &view, Page::General);
     assert_eq!(edges(cx), (false, true), "and back to the top");
     let tall = narrow(cx, handle, 900.0, 900.0);
     drop(tall);

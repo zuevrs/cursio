@@ -79,10 +79,14 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     press(cx, handle, "end");
     assert_eq!(page(cx), "about");
     press(cx, handle, "down");
-    assert_eq!(page(cx), "appearance", "round at the end, as the arrows always went");
+    // Mended to the new fact (build242, item 3): the first page is General now, so the arrows go round to it, and Home goes to it; the rest of the test is on
+    // Appearance, the page after it, and one Down from General brings it back.
+    assert_eq!(page(cx), "general", "round at the end, as the arrows always went");
     press(cx, handle, "up");
     assert_eq!(page(cx), "about");
     press(cx, handle, "home");
+    assert_eq!(page(cx), "general");
+    press(cx, handle, "down");
     assert_eq!(page(cx), "appearance");
     // On a row of choices the arrows choose inside the row, and the page stays.
     assert!(tab_to(cx, handle, &view, "density", 40), "a row of choices is a stop");

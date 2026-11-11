@@ -64,6 +64,10 @@ fn a_press_on_a_cell_picks_its_key_the_other_way_round_from_what_it_shows_and_no
         for way in WAYS {
             // Mended to the NEW fact (fix163, t2): a cell is asked with the choice of `dock_badge_counts`, which is what two of them are unsaid.
             let shown = come.notifications.cell(state, way, come.dock_badge_counts());
+            // Mended to the NEW fact (build242, item 3): General is a fourteenth chip in the row of the pages, which takes THREE lines at 640 where it took two, so the body
+            // is 28 points lower than it was and the foot of the page no longer shows the Done row at its middle: the page is taken down to the cell first, as a hand
+            // or a script's `ctlinto` does, and the cell still writes its own key.
+            scrolled_to(cx, handle, &view, &cell_name(state, way));
             press_cell(cx, handle, &cell_name(state, way));
             assert_eq!(picked.borrow().last(), Some(&Pick::NotifyCell(state, way, !shown)), "{state:?} {way:?} is {shown}: a press turns it the other way");
         }

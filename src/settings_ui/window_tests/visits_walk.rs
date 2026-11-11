@@ -23,7 +23,9 @@ fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 }
 
 fn opened(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
-    let (guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    // Mended to the new fact (build242, item 3): a window opens on General, the first page, where it opened on Appearance; the walk begins there, as one visit,
+    // and where a check below says `Page::General` it said `Page::Appearance`, the page that the walk began on.
+    let (guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     cx.update(crate::app::bind_keys);
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.focus, cx))).expect("the window is open");
     drawn(cx, handle);
@@ -42,7 +44,7 @@ fn a_window_that_has_just_opened_has_both_buttons_drawn_and_off(cx: &mut TestApp
     // A press on a button that is off does nothing.
     click(cx, handle, "settings-back");
     click(cx, handle, "settings-forward");
-    assert_eq!(page(cx, &view), Page::Appearance);
+    assert_eq!(page(cx, &view), Page::General);
 }
 
 #[gpui_kit::test]
@@ -56,10 +58,10 @@ fn the_buttons_walk_back_and_forward_over_the_pages_in_the_order_they_were_visit
     assert_eq!(page(cx, &view), Page::Terminal);
     assert_eq!(visits(cx, &view), "pages visited: 3, back yes, forward yes");
     click(cx, handle, "settings-back");
-    assert_eq!(page(cx, &view), Page::Appearance);
+    assert_eq!(page(cx, &view), Page::General);
     assert_eq!(visits(cx, &view), "pages visited: 3, back no, forward yes");
     click(cx, handle, "settings-back");
-    assert_eq!(page(cx, &view), Page::Appearance, "Back is off at the first page");
+    assert_eq!(page(cx, &view), Page::General, "Back is off at the first page");
     click(cx, handle, "settings-forward");
     click(cx, handle, "settings-forward");
     assert_eq!(page(cx, &view), Page::Agents);
@@ -78,7 +80,7 @@ fn a_new_visit_after_walking_back_drops_what_was_ahead(cx: &mut TestAppContext) 
     click(cx, handle, "page-about");
     assert_eq!(visits(cx, &view), "pages visited: 2, back yes, forward no", "the two that were ahead are gone");
     click(cx, handle, "settings-back");
-    assert_eq!(page(cx, &view), Page::Appearance);
+    assert_eq!(page(cx, &view), Page::General);
     click(cx, handle, "settings-forward");
     assert_eq!(page(cx, &view), Page::About);
     // A press on the row of the page that is open is no visit.
@@ -92,7 +94,7 @@ fn the_keys_walk_too_and_a_field_that_has_the_keyboard_keeps_them(cx: &mut TestA
     click(cx, handle, "page-terminal");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.focus, cx))).expect("the window is open");
     key(cx, handle, "cmd-[");
-    assert_eq!(page(cx, &view), Page::Appearance, "⌘[ is Back");
+    assert_eq!(page(cx, &view), Page::General, "⌘[ is Back");
     key(cx, handle, "cmd-]");
     assert_eq!(page(cx, &view), Page::Terminal, "⌘] is Forward");
     key(cx, handle, "cmd-]");
@@ -125,7 +127,7 @@ fn a_page_that_the_search_took_the_window_to_is_a_visit_and_back_comes_from_it(c
     assert_eq!(page(cx, &view), Page::Shortcuts);
     assert_eq!(visits(cx, &view), "pages visited: 2, back yes, forward no", "{}", said(cx, &view));
     click(cx, handle, "settings-back");
-    assert_eq!(page(cx, &view), Page::Appearance, "Back goes to where the search was started from");
+    assert_eq!(page(cx, &view), Page::General, "Back goes to where the search was started from");
 }
 
 #[gpui_kit::test]

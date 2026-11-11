@@ -1,4 +1,5 @@
-//! The choice `New tab opens` on the Appearance page, beside the choices of the tabs (`build115_new_tab_starts_calm`, t4): one row, two words in a pill
+//! The choice `New tab opens` on the General page, first under `Startup` (`build115_new_tab_starts_calm`, t4; it stood beside the choices of the tabs on
+//! Appearance until build242): one row, two words in a pill
 //! (`Thread`, `Terminal`), a press that picks the other word (`Pick::NewTab`, which writes `new_tab`), and under the title the key of the kind that the
 //! plus does not open (`⌥⌘T opens a Terminal`, `⌥⌘N opens a Thread`). That the search finds it is the lock-step test of `searchable_of`; that the plus
 //! and the New Tab key do what it says is `workspace/new_tab_tests.rs`. Nothing is started and nothing is written.
@@ -9,7 +10,7 @@ use crate::config::NewTabOpens;
 fn rows_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.items(Page::Appearance, window, cx)
+            view.items(Page::General, window, cx)
                 .iter()
                 .filter_map(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
                 .collect()
@@ -19,27 +20,28 @@ fn rows_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setti
 }
 
 #[gpui_kit::test]
-fn the_row_stands_after_the_rows_of_the_tabs_with_the_key_of_the_other_kind_under_its_title(cx: &mut TestAppContext) {
+fn the_row_is_the_first_of_general_with_the_key_of_the_other_kind_under_its_title(cx: &mut TestAppContext) {
     // In a test, and in a window that a script drives, a new tab is a Terminal where the file says nothing, so the line names the Thread's key.
     for (what, config, line) in [
         ("nothing, in a test", Config::default(), "\u{2325}\u{2318}N opens a Thread"),
         ("terminal", Config { new_tab: Some(NewTabOpens::Terminal), ..Config::default() }, "\u{2325}\u{2318}N opens a Thread"),
         ("thread", Config { new_tab: Some(NewTabOpens::Thread), ..Config::default() }, "\u{2325}\u{2318}T opens a Terminal"),
     ] {
-        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
+        let (_guard, handle, view) = settings_window(cx, Page::General, &config);
         let rows = rows_of(cx, handle, &view);
         let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
         let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "New tab opens").map(|(at, _)| at).collect();
         assert_eq!(at.len(), 1, "{what}: one row, titled as the owner said: {titles:?}");
-        let (tabs, details) = (titles.iter().position(|title| *title == "Tabs").expect("the tabs row"), titles.iter().position(|title| *title == "Tab details").expect("tab details"));
-        assert!(tabs < at[0] && details < at[0], "{what}: it is the last of the rows of the tabs, not above them: {titles:?}");
+        // Mended to the new fact (build242, item 3): it was the last of the rows of the tabs on Appearance, and is the first row of General now.
+        assert_eq!(at[0], 0, "{what}: it is the first row of General: {titles:?}");
+        assert!(!titles.contains(&"Tabs") && !titles.contains(&"Tab details"), "{what}: and the rows of the tabs are not on this page: {titles:?}");
         assert_eq!(rows[at[0]].1.as_deref(), Some(line), "{what}: the line under the title names the key of the other kind");
     }
 }
 
 #[gpui_kit::test]
 fn the_pill_has_the_two_words_and_a_press_on_one_that_is_not_chosen_picks_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("settings-row-new-tab-opens"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
@@ -47,8 +49,8 @@ fn the_pill_has_the_two_words_and_a_press_on_one_that_is_not_chosen_picks_it(cx:
     for word in ["settings-new-tab-thread", "settings-new-tab-terminal"] {
         assert!(boxes.has(word), "{word} is drawn: {:?}", boxes.0.keys().filter(|name| name.contains("new-tab")).collect::<Vec<_>>());
     }
-    // The file says nothing, which in a test is a Terminal: a press on Thread picks it. (The row is the last of the rows of the tabs, under the
-    // fold of a window of this height, so the page is taken down to it as a hand would.)
+    // The file says nothing, which in a test is a Terminal: a press on Thread picks it. (The row is the first of General and in view; the page is
+    // taken to it as a hand would if it were not.)
     super::cursor_rows::into_view(cx, handle, &view, "settings-new-tab-thread");
     click(cx, handle, "settings-new-tab-thread");
     assert_eq!(*picked.borrow(), [Pick::NewTab(NewTabOpens::Thread)]);
@@ -66,7 +68,7 @@ fn a_file_that_says_terminal_has_terminal_chosen_so_the_arrows_go_from_it_and_ro
     // last word, is Terminal again, which is taken and picks nothing; Right comes round to Thread, as Left goes to it; Home is Thread. The window
     // is not told of the picks here, so Terminal stays the chosen word through the walk.
     let config = Config { new_tab: Some(NewTabOpens::Terminal), ..Config::default() };
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
+    let (_guard, handle, view) = settings_window(cx, Page::General, &config);
     let (picked, _listening) = listen(cx, &view);
     assert!(super::rows_keyboard::tab_to(cx, handle, &view, "settings-new-tab", 80), "Tab comes to the pill");
     super::rows_keyboard::tap(cx, handle, "end");
@@ -80,7 +82,7 @@ fn a_file_that_says_terminal_has_terminal_chosen_so_the_arrows_go_from_it_and_ro
 #[gpui_kit::test]
 fn the_row_fits_a_narrow_page_and_its_words_stay_inside_it(cx: &mut TestAppContext) {
     for width in [700.0_f32, 350.0] {
-        let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
+        let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
         let boxes = super::welcome_settings::narrow(cx, handle, width, 700.0);
         let (body, pill) = (boxes.at("settings-body"), boxes.at("settings-new-tab"));
         assert!(pill.x >= body.x - 0.5 && pill.x + pill.w <= body.x + body.w + 0.5, "{width}: the pill is inside the page: {body:?} {pill:?}");
@@ -95,7 +97,7 @@ fn the_row_fits_a_narrow_page_and_its_words_stay_inside_it(cx: &mut TestAppConte
 fn a_press_just_over_or_under_a_word_of_the_pill_picks_it_as_the_words_are_18_high_in_a_root_of_24(cx: &mut TestAppContext) {
     // The exception of `settings-new-tab-*` in `agents.rs` (a named control under 24 points a side) rests on this: the pill that carries the name is 18 high in
     // the middle of the tab's root, which is 24, and a point and a half out from the pill's edge is the root's.
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let word = super::cursor_rows::into_view(cx, handle, &view, "settings-new-tab-thread").at("settings-new-tab-thread");
     press(cx, handle, word.x + word.w / 2.0, word.y - 1.5);

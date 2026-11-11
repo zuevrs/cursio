@@ -1,7 +1,7 @@
-//! The row `New tab opens` of the Appearance page (`build115_new_tab_starts_calm`, t4): a Thread or a Terminal, written as `new_tab`. The key was in the
-//! file and in `docs/REFERENCE.md` since `build77_thread_first`, and a person who wants a shell where a Thread opens had to find it there. The row stands at
-//! the end of the group of what a tab is and says (agent icons, menu bar, tab details), and under it the line names the key of the OTHER kind, which is
-//! there whichever is chosen, so that a person who chose a Thread knows where the Terminal is, and the other way round.
+//! The row `New tab opens` of the General page (`build115_new_tab_starts_calm`, t4; it stood on Appearance until build242): a Thread or a Terminal, written as
+//! `new_tab`. The key was in the file and in `docs/REFERENCE.md` since `build77_thread_first`, and a person who wants a shell where a Thread opens had to
+//! find it there. The row stands first under `Startup`, and under it the line names the key of the OTHER kind, which is there whichever is chosen, so that a
+//! person who chose a Thread knows where the Terminal is, and the other way round.
 
 use super::*;
 

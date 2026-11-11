@@ -1,4 +1,4 @@
-//! Keeping the Mac awake while an agent works (`keep_awake = "while_working"`; Settings, Appearance).
+//! Keeping the Mac awake while an agent works (`keep_awake = "while_working"`; Settings, General).
 //!
 //! Three small things, from the inside out. `Standing` is the whole rule as a state machine: it is told how many agents work, what time
 //! it is and whether the person asked for this, and says `Hold`, `Release` or `Keep`. It has no clock of its own, so a test walks it

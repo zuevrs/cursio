@@ -42,16 +42,17 @@ fn the_line_for_a_script_says_the_word_and_that_there_is_no_list_with_the_tabs_a
 }
 
 #[gpui_kit::test]
-fn the_row_stands_after_tab_details_and_new_tab_opens_in_the_group_of_the_tabs(cx: &mut TestAppContext) {
-    // Since r146 `New tab opens` (build115) stands under Tab details, and the gesture of the list (build118) is the last row of the group.
+fn the_row_stands_right_after_tab_details_in_the_group_of_the_tabs(cx: &mut TestAppContext) {
+    // Mended to the new fact (build242, item 3): `New tab opens` (build115), which stood between Tab details and the gesture of the list (build118), is a row
+    // of General now, so the gesture follows Tab details with nothing between.
     let config = Config::parse("tabs = \"vertical\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let boxes = into_view(cx, handle, &view, "sidebar-swipe-always");
-    let (details, new_tab, swipe) = (boxes.at("settings-row-tab-details"), boxes.at("settings-row-new-tab-opens"), boxes.at("settings-row-sidebar-swipe"));
+    assert!(!boxes.has("settings-row-new-tab-opens"), "New tab opens is a row of General, not of this page");
+    let (details, swipe) = (boxes.at("settings-row-tab-details"), boxes.at("settings-row-sidebar-swipe"));
     // `settings-row-*` is the title of a row (one line in a row that is taller), so the titles of two rows that follow one another are a row apart.
-    assert!(new_tab.y > details.bottom() - 1.0, "New tab opens is under Tab details: {details:?} {new_tab:?}");
-    assert!(swipe.y > new_tab.bottom() - 1.0, "the row is under New tab opens: {new_tab:?} {swipe:?}");
-    assert!(swipe.y - new_tab.y < 80.0, "and the next row of the group, with nothing between: {new_tab:?} {swipe:?}");
+    assert!(swipe.y > details.bottom() - 1.0, "the row is under Tab details: {details:?} {swipe:?}");
+    assert!(swipe.y - details.y < 80.0, "and the next row of the group, with nothing between: {details:?} {swipe:?}");
 }
 
 #[gpui_kit::test]

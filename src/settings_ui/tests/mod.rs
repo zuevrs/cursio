@@ -40,3 +40,5 @@ mod agents_heard;
 mod first_run_links;
 // The words of the keyboard page and of the row of a new tab that name keys, as a Mac says them and as a PC does (build202, x4).
 mod pc_key_words;
+// A picture and a group for every page, General first, and the picture of each listed page is its own (`build242_settings_names_icons_general`).
+mod page_icons;
