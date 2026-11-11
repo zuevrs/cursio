@@ -119,8 +119,9 @@ pub enum Out {
     Exit(i32),
     /// Run the agent's own program at this terminal, for the person to sign in with, and tell how it ended (`Ev::LoginDone`):
     /// the program it is run with, and these arguments after them, and these variables set. Nothing is written to the
-    /// terminal, and no key is read from it, while it goes on.
-    Login { args: Vec<String>, env: Vec<(String, String)> },
+    /// terminal, and no key is read from it, while it goes on. Where `program` is some, that one word is the program and the line the
+    /// agent is run with is not part of it (a way that names a line of its own: `auth::Login::Terminal`).
+    Login { args: Vec<String>, env: Vec<(String, String)>, program: Option<String> },
     /// Run the agent's program again, with an environment that is read anew (the account in use is the one that is put in it), let go of
     /// the one that runs, and tell how it went (`Ev::Restarted`). What is said to the agent after this goes to the new one.
     Restart,

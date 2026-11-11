@@ -146,6 +146,67 @@ fn a_way_that_is_a_terminal_is_never_the_agents_to_sign_in_by() {
     assert_eq!(talk.logins.len(), 1);
 }
 
+/// The answer to `initialize` that a recorded wire holds (`wires/`): line 2 of the file, a record whose `line` is the frame.
+fn recorded_hello(wire: &str) -> Value {
+    let record: Value = serde_json::from_str(wire.lines().nth(1).expect("the answer to initialize")).expect("a record");
+    serde_json::from_str(record["line"].as_str().expect("a frame")).expect("JSON")
+}
+
+#[test]
+fn a_signed_out_claude_code_is_signed_in_by_the_line_its_adapter_means_and_told_to_type_that_line() {
+    // The real adapter's answer, recorded, says each way twice: the protocol's `args` to add to the line the agent is started with (`--cli auth login --claudeai`),
+    // and in the meta a command of its own, `node` and the path of the adapter's script, which is a path of the computer that the adapter was recorded on.
+    let start: Vec<String> = ["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.102.0"].iter().map(|word| word.to_string()).collect();
+    let mut talk = Talk::new(Options { command: start, auth: Some("claude-ai-login".into()), ..chatty() });
+    talk.ev(Ev::Start);
+    talk.hears(recorded_hello(include_str!("wires/claude-0.99.0-handshake.jsonl")));
+    assert_eq!(talk.sent_methods(), ["initialize"], "a terminal way is never given to the agent");
+    assert_eq!(talk.logins.len(), 1);
+    assert_eq!(talk.logins[0].0, ["--cli", "auth", "login", "--claudeai"]);
+    assert!(talk.logins[0].1.is_empty());
+    assert_eq!(talk.login_programs, [None], "the line the agent is started with stays the program that is run");
+    // It fails, and what a person is told to type by hand is the same line, for each way.
+    talk.ev(Ev::LoginDone(Err("it ended with exit code 1".into())));
+    assert_eq!(talk.exit, Some(1));
+    let screen = talk.plain();
+    assert!(
+        screen.contains(
+            "or by hand: `npx -y @agentclientprotocol/claude-agent-acp@0.102.0 --cli auth login --claudeai`, \
+             `npx -y @agentclientprotocol/claude-agent-acp@0.102.0 --cli auth login --console`"
+        ),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_signed_out_opencode_is_signed_in_by_the_line_its_version_means_and_told_to_type_that_line() {
+    let meta = json!({"terminal-auth": {"command": "opencode", "args": ["auth", "login"], "label": "OpenCode Login"}});
+    let hello = |version: &str, way: Value| {
+        json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "OpenCode", "version": version}, "authMethods": [way]}})
+    };
+    let begun = || {
+        let mut talk = Talk::new(Options { command: vec!["opencode".into(), "acp".into()], auth: Some("opencode-login".into()), ..chatty() });
+        talk.ev(Ev::Start);
+        talk
+    };
+    // 1.19.0 says the meta alone: a line of its own, `opencode auth login`, which is the agent's program and the words after it, with no `acp`.
+    let mut one = begun();
+    one.hears(hello("1.19.0", json!({"id": "opencode-login", "name": "Login with opencode", "_meta": meta.clone()})));
+    assert_eq!(one.logins.len(), 1);
+    assert_eq!(one.logins[0].0, ["auth", "login"]);
+    assert_eq!(one.login_programs, [Some("opencode".to_string())]);
+    one.ev(Ev::LoginDone(Err("it ended with exit code 1".into())));
+    assert!(one.plain().contains("or by hand: `opencode auth login`"), "{}", one.plain());
+    // 2.2.7 says both, and its own `--login` goes after the line it is started with.
+    let mut two = begun();
+    two.hears(hello("2.2.7", json!({"id": "opencode-login", "name": "Login with opencode", "type": "terminal", "args": ["--login"], "_meta": meta})));
+    assert_eq!(two.logins.len(), 1);
+    assert_eq!(two.logins[0].0, ["--login"]);
+    assert_eq!(two.login_programs, [None]);
+    two.ev(Ev::LoginDone(Err("it ended with exit code 1".into())));
+    assert!(two.plain().contains("or by hand: `opencode acp --login`"), "{}", two.plain());
+}
+
 #[test]
 fn every_way_is_offered_as_the_agent_names_it_with_what_it_says_of_it() {
     let mut talk = Talk::new(chatty());

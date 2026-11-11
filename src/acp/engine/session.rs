@@ -267,7 +267,7 @@ impl Engine {
         self.window(out, chat::Event::Takes { image: self.can_image });
         // And whether it can be let go of while the Thread is quiet and be brought back from its session (`asleep.rs`).
         self.tell_wakeable(out);
-        self.ways = auth_methods_of(&result);
+        self.ways = auth_methods_of(&result, &self.opts.command);
         self.methods = self.ways.iter().map(|way| (way.id.clone(), way.name.clone())).collect();
         match self.opts.auth.clone() {
             // A way that was asked for is gone through once: the connection that is begun again after it is signed in.
@@ -294,7 +294,7 @@ impl Engine {
                 out.push(Out::Agent(request(id, "authenticate", json!({"methodId": way.id}))));
             }
             // Not the agent's to do, and never given to `authenticate`: this runs the agent's own program where the person is.
-            Login::Terminal { args, env } => {
+            Login::Terminal { args, env, program } => {
                 if !self.opts.interactive {
                     let words = format!("{} wants a person at a terminal; {}", way.name, how_to_sign_in(&self.ways, &self.opts.command));
                     return self.fatal(format!("signing in failed: {words}"), out);
@@ -307,7 +307,7 @@ impl Engine {
                 self.window(out, chat::Event::Note { text: said, bad: false });
                 self.tell(Told { state: Some(AgentState::Waiting), message: Some(format!("Sign in: {}", way.name)), ..Told::default() }, out);
                 self.enter(Phase::Login);
-                out.push(Out::Login { args: args.clone(), env: env.clone() });
+                out.push(Out::Login { args: args.clone(), env: env.clone(), program: program.clone() });
             }
         }
     }

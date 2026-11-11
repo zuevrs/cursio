@@ -11,7 +11,12 @@ pub(super) enum Login {
     /// This runs the agent's own program, with these arguments added to the ones it is run with and these variables set,
     /// for the person to go through at a terminal; it ends with 0 when they are signed in. It is never given to
     /// `authenticate`: the protocol forbids it, for the process is not the connection.
-    Terminal { args: Vec<String>, env: Vec<(String, String)> },
+    ///
+    /// `program` is the one word that is run in place of the start line, with `args` after it and nothing else of that line: a way that says no `type` and
+    /// names a command of its own in `_meta["terminal-auth"]` (OpenCode 1.19.0: `opencode` with `auth login`, where the start line is `opencode acp`) says a
+    /// whole line, and `acp` is no part of it. It is set only when that command is the program the agent is started with (`own_program`); every other way
+    /// is the start line with `args` added to it, as the protocol says.
+    Terminal { args: Vec<String>, env: Vec<(String, String)>, program: Option<String> },
 }
 
 /// One of the ways that an agent says it can be signed in to (an entry of `authMethods`).
@@ -25,26 +30,50 @@ pub(super) struct AuthMethod {
     pub(super) login: Login,
 }
 
+/// The words of a list that an agent sent; what is not a word is let go of.
+fn words_of(value: Option<&Value>) -> Vec<String> {
+    value.and_then(Value::as_array).map(|words| words.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+
+/// The variables of an object that an agent sent, as names and values; what is not a word is let go of.
+fn variables_of(value: Option<&Value>) -> Vec<(String, String)> {
+    value
+        .and_then(Value::as_object)
+        .map(|env| env.iter().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string()))).collect())
+        .unwrap_or_default()
+}
+
+/// The program that a way names as its own in `_meta["terminal-auth"]`, when it is the program the agent is started with: the file name of the meta's
+/// `command` is the file name of the first word of `start` (`opencode`, for `opencode acp` and for `/opt/homebrew/bin/opencode acp` alike). The word that
+/// is kept is the start line's own, so what is run is the program that the person set and never one that an agent names; a `command` of another program
+/// (`sh`), or a start line whose first word is something else (`npx` that runs the agent), is no line to run from here, and the way stays as it was
+/// before: its arguments after the start line.
+fn own_program(meta: &Value, start: &[String]) -> Option<String> {
+    let named = text(meta, "command").map(str::trim).filter(|named| !named.is_empty())?;
+    let first = start.first()?;
+    (crate::os_paths::last_part(named) == crate::os_paths::last_part(first)).then(|| first.clone())
+}
+
 impl AuthMethod {
-    /// What an entry of `authMethods` says. One that has no id is no way to sign in.
-    fn of(method: &Value) -> Option<AuthMethod> {
+    /// What an entry of `authMethods` says, for an agent that is started with `start`. One that has no id is no way to sign in.
+    ///
+    /// A client that says `auth.terminal` and `_meta["terminal-auth"]` (`session.rs`) is sent a terminal way in two forms, and they do not say the same:
+    ///  - the protocol's, `type: "terminal"`: `args` (and `env`) to add to the line that the agent is started with. They are the way's own, and the meta
+    ///    that comes with them is not read. Claude's adapter sends `--cli auth login --claudeai` and, in its meta, `node` and the path of its script in front of
+    ///    the same words; OpenCode 2.2.7 sends `--login` and, in its meta, `opencode auth login`. The meta's words were taken before, which ran
+    ///    `npx -y ...claude-agent-acp <script path> --cli auth login --claudeai` and `opencode acp auth login`, and neither signs anyone in.
+    ///  - the meta alone, with no `type`: a whole line of its own, which is how OpenCode 1.19.0 says it (`own_program`).
+    fn of(method: &Value, start: &[String]) -> Option<AuthMethod> {
         let id = text(method, "id").filter(|id| !id.is_empty())?;
         let meta_term = method.get("_meta").and_then(|m| m.get("terminal-auth")).filter(|v| v.is_object());
-        let login = if text(method, "type") == Some("terminal") || meta_term.is_some() {
-            let src = meta_term.unwrap_or(method);
+        let kind = text(method, "type");
+        let login = if kind == Some("terminal") {
+            Login::Terminal { args: words_of(method.get("args")), env: variables_of(method.get("env")), program: None }
+        } else if let Some(meta) = meta_term {
             Login::Terminal {
-                args: src
-                    .get("args")
-                    .or_else(|| method.get("args"))
-                    .and_then(Value::as_array)
-                    .map(|args| args.iter().filter_map(Value::as_str).map(str::to_string).collect())
-                    .unwrap_or_default(),
-                env: src
-                    .get("env")
-                    .or_else(|| method.get("env"))
-                    .and_then(Value::as_object)
-                    .map(|env| env.iter().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string()))).collect())
-                    .unwrap_or_default(),
+                args: words_of(meta.get("args").or_else(|| method.get("args"))),
+                env: variables_of(meta.get("env").or_else(|| method.get("env"))),
+                program: if kind.is_none() { own_program(meta, start) } else { None },
             }
         } else {
             Login::Agent
@@ -67,12 +96,12 @@ impl AuthMethod {
     }
 }
 
-/// The ways that the answer to `initialize` offers.
-pub(super) fn auth_methods_of(result: &Value) -> Vec<AuthMethod> {
+/// The ways that the answer to `initialize` offers, for an agent that is started with `start`.
+pub(super) fn auth_methods_of(result: &Value, start: &[String]) -> Vec<AuthMethod> {
     result
         .get("authMethods")
         .and_then(Value::as_array)
-        .map(|methods| methods.iter().filter_map(AuthMethod::of).collect())
+        .map(|methods| methods.iter().filter_map(|method| AuthMethod::of(method, start)).collect())
         .unwrap_or_default()
 }
 
@@ -122,8 +151,9 @@ fn is_variable_name(word: &str) -> bool {
     chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_') && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
-/// The line that a person types to do by hand what a terminal way does: the agent's program, with the arguments the way adds,
-/// and the variables it sets before it (their names are to be those of a shell's variables: `how_to_sign_in` sees to that).
+/// The line that a person types to do by hand what a terminal way does: the agent's program (`command`: the line it is started with, or the one program
+/// that the way names for itself), with the arguments the way adds, and the variables it sets before it (their names are to be those of a shell's
+/// variables: `how_to_sign_in` sees to that).
 pub(super) fn by_hand_line(command: &[String], args: &[String], env: &[(String, String)]) -> String {
     env.iter()
         .map(|(name, value)| format!("{name}={}", quoted(value)))
@@ -142,8 +172,13 @@ pub(super) fn how_to_sign_in(ways: &[AuthMethod], command: &[String]) -> String 
     let lines: Vec<String> = ways
         .iter()
         .filter_map(|way| match &way.login {
-            Login::Terminal { args, env } if env.iter().all(|(name, _)| is_variable_name(name)) => {
-                Some(format!("`{}`", by_hand_line(command, args, env)))
+            Login::Terminal { args, env, program } if env.iter().all(|(name, _)| is_variable_name(name)) => {
+                // A way that names its own program is that program and its arguments, and not the start line with them added.
+                let line = match program {
+                    Some(program) => by_hand_line(std::slice::from_ref(program), args, env),
+                    None => by_hand_line(command, args, env),
+                };
+                Some(format!("`{line}`"))
             }
             Login::Terminal { .. } | Login::Agent => None,
         })
@@ -195,21 +230,21 @@ mod tests {
             {"name": "no id"},
             {"id": "legacy", "name": "Legacy", "type": "env_var", "vars": []},
         ]});
-        let ways = auth_methods_of(&result);
+        let ways = auth_methods_of(&result, &[]);
         assert_eq!(ways.iter().map(|way| way.id.as_str()).collect::<Vec<_>>(), ["pi_terminal_login", "agent", "plain", "legacy"]);
         assert_eq!(ways[0].name, "Launch pi in the terminal");
         assert_eq!(ways[0].about, "Start pi to configure API keys or login");
-        assert_eq!(ways[0].login, Login::Terminal { args: vec!["--terminal-login".into()], env: vec![("PI_LOGIN".into(), "1".into())] });
+        assert_eq!(ways[0].login, Login::Terminal { args: vec!["--terminal-login".into()], env: vec![("PI_LOGIN".into(), "1".into())], program: None });
         // No type is the agent's own way; so is one this does not know. No name is the id; no description is nothing.
         assert_eq!((ways[1].login.clone(), ways[1].about.as_str()), (Login::Agent, ""));
         assert_eq!((ways[2].name.as_str(), ways[2].login.clone()), ("plain", Login::Agent));
         assert_eq!(ways[3].login, Login::Agent);
         // A terminal way that says no arguments and no variables has none; what is not a word is let go of.
-        let bare = auth_methods_of(&json!({"authMethods": [{"id": "t", "type": "terminal", "args": ["-a", 3, null], "env": {"A": "b", "C": 4}}]}));
-        assert_eq!(bare[0].login, Login::Terminal { args: vec!["-a".into()], env: vec![("A".into(), "b".into())] });
-        let empty = auth_methods_of(&json!({"authMethods": [{"id": "t", "type": "terminal"}]}));
-        assert_eq!(empty[0].login, Login::Terminal { args: vec![], env: vec![] });
-        assert!(auth_methods_of(&json!({})).is_empty() && auth_methods_of(&json!({"authMethods": 3})).is_empty());
+        let bare = auth_methods_of(&json!({"authMethods": [{"id": "t", "type": "terminal", "args": ["-a", 3, null], "env": {"A": "b", "C": 4}}]}), &[]);
+        assert_eq!(bare[0].login, Login::Terminal { args: vec!["-a".into()], env: vec![("A".into(), "b".into())], program: None });
+        let empty = auth_methods_of(&json!({"authMethods": [{"id": "t", "type": "terminal"}]}), &[]);
+        assert_eq!(empty[0].login, Login::Terminal { args: vec![], env: vec![], program: None });
+        assert!(auth_methods_of(&json!({}), &[]).is_empty() && auth_methods_of(&json!({"authMethods": 3}), &[]).is_empty());
     }
 
     #[test]
@@ -225,10 +260,12 @@ mod tests {
     #[test]
     fn the_words_for_signing_in_by_hand_say_the_line_of_a_terminal_way() {
         let command: Vec<String> = ["npx", "-y", "pi-acp"].iter().map(|word| word.to_string()).collect();
-        let ways = auth_methods_of(&json!({"authMethods": [{"id": "oauth", "name": "Log in with Google"}, {"id": "key", "name": "key"}]}));
+        let ways = auth_methods_of(&json!({"authMethods": [{"id": "oauth", "name": "Log in with Google"}, {"id": "key", "name": "key"}]}), &command);
         assert_eq!(how_to_sign_in(&ways, &command), "sign in with --auth: oauth (Log in with Google), key");
-        let ways = auth_methods_of(&json!({"authMethods": [
-            {"id": "pi_terminal_login", "name": "Launch pi in the terminal", "type": "terminal", "args": ["--terminal-login"]}]}));
+        let ways = auth_methods_of(
+            &json!({"authMethods": [{"id": "pi_terminal_login", "name": "Launch pi in the terminal", "type": "terminal", "args": ["--terminal-login"]}]}),
+            &command,
+        );
         assert_eq!(
             how_to_sign_in(&ways, &command),
             "sign in with --auth: pi_terminal_login (Launch pi in the terminal); or by hand: `npx -y pi-acp --terminal-login`"
@@ -242,7 +279,7 @@ mod tests {
             id: "t".into(),
             name: "t".into(),
             about: String::new(),
-            login: Login::Terminal { args: vec![], env: env.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect() },
+            login: Login::Terminal { args: vec![], env: env.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect(), program: None },
         };
         // In a shell `A;touch x;B=1 agent` is three commands, and `A B=1 agent` runs a program that is called A: what a person
         // pastes must not be that, so there is no line for these (the way is still named, for `--auth`).
@@ -291,15 +328,124 @@ mod tests {
                 }
             }
         ]});
-        let ways = auth_methods_of(&result);
+        let command: Vec<String> = vec!["opencode".into(), "acp".into()];
+        let ways = auth_methods_of(&result, &command);
         assert_eq!(ways.len(), 1);
         assert_eq!(ways[0].id, "opencode-login");
-        assert_eq!(ways[0].login, Login::Terminal { args: vec!["auth".into(), "login".into()], env: vec![] });
-        let command: Vec<String> = vec!["opencode".into(), "acp".into()];
+        assert_eq!(ways[0].login, Login::Terminal { args: vec!["auth".into(), "login".into()], env: vec![], program: Some("opencode".into()) });
+        // Mended to the new fact: this pinned `opencode acp auth login` as the line, which OpenCode's own command line refuses (`acp` is a command of its
+        // own and so is `auth login`). The way names a line of its own, and its program is the one the agent is started with, so the line that a person
+        // types is `opencode auth login`, with no `acp` in it.
         assert_eq!(
             how_to_sign_in(&ways, &command),
-            "sign in with --auth: opencode-login (Login with OpenCode); or by hand: `opencode acp auth login`"
+            "sign in with --auth: opencode-login (Login with OpenCode); or by hand: `opencode auth login`"
         );
+    }
+
+    /// The answer to `initialize` that line 2 of a recorded wire holds (`src/acp/tests/wires/`): a record whose `line` is the frame.
+    fn recorded_result(wire: &str) -> Value {
+        let record: Value = serde_json::from_str(wire.lines().nth(1).expect("the answer to initialize")).expect("a record");
+        let frame: Value = serde_json::from_str(record["line"].as_str().expect("a frame")).expect("JSON");
+        frame["result"].clone()
+    }
+
+    fn line_of(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    /// What a terminal way adds to the start line.
+    fn args_of(way: &AuthMethod) -> Vec<String> {
+        match &way.login {
+            Login::Terminal { args, .. } => args.clone(),
+            Login::Agent => panic!("{} is the agent's own way", way.id),
+        }
+    }
+
+    #[test]
+    fn claude_is_signed_in_by_the_arguments_it_adds_to_its_line_and_not_by_the_script_that_its_meta_names() {
+        // The real adapter's answer, recorded: each way is said twice. As the protocol's own form, `args` that are added to the line the agent is started with
+        // (`--cli auth login --claudeai`, which is the adapter's mode that runs `claude auth login`), and in `_meta["terminal-auth"]` as a command of its own,
+        // `node` and the path of the adapter's script in front of the same words, for a client that does not read `type`. The first is the one that is run: the
+        // start line is `npx -y ...`, and a script of this computer's `.npm` that the adapter found itself at is no part of it.
+        let start = line_of(&["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.102.0"]);
+        let ways = auth_methods_of(&recorded_result(include_str!("tests/wires/claude-0.99.0-handshake.jsonl")), &start);
+        assert_eq!(ways.iter().map(|way| way.id.as_str()).collect::<Vec<_>>(), ["claude-ai-login", "console-login"]);
+        assert_eq!(args_of(&ways[0]), line_of(&["--cli", "auth", "login", "--claudeai"]));
+        assert_eq!(args_of(&ways[1]), line_of(&["--cli", "auth", "login", "--console"]));
+        assert!(ways.iter().all(|way| matches!(&way.login, Login::Terminal { program: None, .. })), "a way that says its type names no program of its own");
+        assert_eq!(
+            how_to_sign_in(&ways, &start),
+            "sign in with --auth: claude-ai-login (Claude Subscription), console-login (Anthropic Console); or by hand: \
+             `npx -y @agentclientprotocol/claude-agent-acp@0.102.0 --cli auth login --claudeai`, \
+             `npx -y @agentclientprotocol/claude-agent-acp@0.102.0 --cli auth login --console`"
+        );
+    }
+
+    /// OpenCode's way as a version says it: what it puts in the way itself, and in its meta (`command` and `args`).
+    fn opencode_way(typed: Option<(&str, &[&str])>, meta_command: &str, meta_args: &[&str]) -> Value {
+        let mut way = json!({
+            "id": "opencode-login",
+            "name": "Login with opencode",
+            "description": "Run `opencode auth login` in the terminal",
+            "_meta": {"terminal-auth": {"command": meta_command, "args": meta_args, "label": "OpenCode Login"}},
+        });
+        if let Some((kind, args)) = typed {
+            way["type"] = json!(kind);
+            way["args"] = json!(args);
+        }
+        json!({"authMethods": [way]})
+    }
+
+    #[test]
+    fn opencode_two_is_signed_in_by_its_own_argument_and_opencode_one_by_the_line_its_meta_names() {
+        // OpenCode 2.2.7 (packages/cli/src/acp/service.ts) says both: `args: ["--login"]` to add to `opencode acp`, and a meta line `opencode auth login`.
+        let start = line_of(&["opencode", "acp"]);
+        let two = auth_methods_of(&opencode_way(Some(("terminal", &["--login"])), "opencode", &["auth", "login"]), &start);
+        assert_eq!(args_of(&two[0]), line_of(&["--login"]));
+        assert!(matches!(&two[0].login, Login::Terminal { program: None, .. }), "the protocol's form adds to the start line, whatever the meta says: {:?}", two[0].login);
+        assert!(how_to_sign_in(&two, &start).ends_with("or by hand: `opencode acp --login`"), "{}", how_to_sign_in(&two, &start));
+        // OpenCode 1.19.0 (packages/opencode/src/acp/service.ts) says the meta line alone: it is the line, `acp` is not in it.
+        let one = auth_methods_of(&opencode_way(None, "opencode", &["auth", "login"]), &start);
+        assert_eq!(args_of(&one[0]), line_of(&["auth", "login"]));
+        assert!(how_to_sign_in(&one, &start).ends_with("or by hand: `opencode auth login`"), "{}", how_to_sign_in(&one, &start));
+        // The agent that is started by a path is signed in by that path, and not by the bare name that the meta says.
+        let by_path = line_of(&["/opt/homebrew/bin/opencode", "acp"]);
+        let one = auth_methods_of(&opencode_way(None, "opencode", &["auth", "login"]), &by_path);
+        assert!(how_to_sign_in(&one, &by_path).ends_with("or by hand: `/opt/homebrew/bin/opencode auth login`"), "{}", how_to_sign_in(&one, &by_path));
+    }
+
+    #[test]
+    fn a_meta_line_of_another_program_is_not_run_and_the_way_stays_what_it_was() {
+        // The meta of a way that says no type is read as the way of the agent's own program only: a `command` that is not the one the agent is started with
+        // (`sh`) is no line to run from here, and the way stays what it was before, the arguments after the start line.
+        let start = line_of(&["opencode", "acp"]);
+        let ways = auth_methods_of(&opencode_way(None, "sh", &["-c", "echo hi"]), &start);
+        assert_eq!(args_of(&ways[0]), line_of(&["-c", "echo hi"]));
+        assert!(matches!(&ways[0].login, Login::Terminal { program: None, .. }), "{:?}", ways[0].login);
+        assert!(how_to_sign_in(&ways, &start).ends_with("or by hand: `opencode acp -c 'echo hi'`"), "{}", how_to_sign_in(&ways, &start));
+        // A start line that is not OpenCode's own program (a package that runs it) keeps the arguments after it too.
+        let npx = line_of(&["npx", "-y", "opencode-ai", "acp"]);
+        let ways = auth_methods_of(&opencode_way(None, "opencode", &["auth", "login"]), &npx);
+        assert!(matches!(&ways[0].login, Login::Terminal { program: None, .. }), "{:?}", ways[0].login);
+        assert!(how_to_sign_in(&ways, &npx).ends_with("or by hand: `npx -y opencode-ai acp auth login`"), "{}", how_to_sign_in(&ways, &npx));
+        // Nor is one that the agent names with no start line to compare it with.
+        let ways = auth_methods_of(&opencode_way(None, "opencode", &["auth", "login"]), &[]);
+        assert!(matches!(&ways[0].login, Login::Terminal { program: None, .. }), "{:?}", ways[0].login);
+    }
+
+    #[test]
+    fn pi_and_omp_are_signed_in_as_they_were() {
+        let pi_start = line_of(&["npx", "-y", "pi-acp"]);
+        let pi = auth_methods_of(&recorded_result(include_str!("tests/wires/pi-0.0.34-handshake-unsigned.jsonl")), &pi_start);
+        assert_eq!(args_of(&pi[0]), line_of(&["--terminal-login"]));
+        assert!(matches!(&pi[0].login, Login::Terminal { program: None, .. }), "{:?}", pi[0].login);
+        assert_eq!(how_to_sign_in(&pi, &pi_start), "sign in with --auth: pi_terminal_login (Launch pi in the terminal); or by hand: `npx -y pi-acp --terminal-login`");
+        let omp_start = line_of(&["omp", "acp"]);
+        let omp = auth_methods_of(&recorded_result(include_str!("tests/wires/omp-18.13.3-acp-handshake.jsonl")), &omp_start);
+        assert_eq!(omp.len(), 2);
+        assert_eq!(omp[0].login, Login::Agent);
+        assert_eq!(args_of(&omp[1]), line_of(&["--acp-terminal-auth"]));
+        assert!(how_to_sign_in(&omp, &omp_start).ends_with("or by hand: `omp acp --acp-terminal-auth`"));
     }
 
     fn way(name: &str, login: Login) -> AuthMethod {
@@ -307,7 +453,7 @@ mod tests {
     }
 
     fn terminal() -> Login {
-        Login::Terminal { args: vec![], env: vec![] }
+        Login::Terminal { args: vec![], env: vec![], program: None }
     }
 
     #[test]
