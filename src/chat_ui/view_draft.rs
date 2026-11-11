@@ -1001,6 +1001,11 @@ impl ChatView {
         if !self.ask_gives_way(cx) {
             return;
         }
+        // The first message of a Thread that is to work in a worktree of its own is not said to the agent that is up in the folder: the window makes the
+        // worktree, and the Thread goes on in it with this message (`isolation`). Until then the words stay where they are.
+        if self.isolation_takes(&text, cx) {
+            return;
+        }
         // What waits for the agent to come up is in the strip and not in the conversation, as what waits for a turn is.
         let waits = !ready
             || self
