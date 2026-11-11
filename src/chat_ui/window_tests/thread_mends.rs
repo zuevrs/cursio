@@ -2,7 +2,7 @@
 //! was red on the drawing as it was before, and says the fact that the mend made.
 
 use super::thread_dump::{Dump, dump, open};
-use super::thread_scenes::scenes;
+use super::thread_scenes::{Scene, scenes};
 use super::*;
 use crate::chat_ui::tests::thread_set::TOLERANCE;
 
@@ -36,5 +36,29 @@ fn a_note_with_details_is_as_high_as_one_without_and_its_words_stand_at_the_top_
     let words = narrow.square("chat-note-2").expect("the words of the note");
     let (button_middle, words_middle) = (button.1 + button.3 / 2.0, words.1 + words.3 / 2.0);
     assert!((button_middle - words_middle).abs() <= TOLERANCE, "the button is centred on the line of the words: {button_middle} against {words_middle}");
-    assert!(button.3 >= PILL - TOLERANCE, "the button is as high as the other small buttons of a row, so that a thumb finds it: {}", button.3);
+    assert!((button.3 - PILL).abs() <= 0.25, "the button is as high as the other small buttons of a row, so that a thumb finds it: {}", button.3);
+}
+
+/// The note that is the first row of a Thread, with nothing over it (the one that says the Thread went back to before a message), has its `Details` a whole
+/// `PILL` high, on a screen of one pixel to the point (a Mac mini's, and every scripted run's) and of two. The button was centred on a line of 18.75 and
+/// so stood 2.625 over its top: both edges on half points of the row's own corner, which the window rounds toward that corner, so that the button was 23
+/// high (23.5 at two to the point). In any row below the first it was 24, which is why the test above, and the others that read a note in the middle of a
+/// Thread, did not see it, and the scripted run of the note at 360 points, whose note is the first row, did.
+#[gpui_kit::test]
+fn the_details_of_the_first_note_of_a_thread_is_a_whole_button_high_at_one_pixel_and_at_two_to_the_point(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let said = vec![Event::Note { text: crate::chat_restart::RESTART_NOTE.into(), bad: false }];
+    let scene = Scene { name: "first_note", said, grouped: false, put: Vec::new(), later: Vec::new(), ask: false };
+    let (_guard, handle, _terminal, view) = open(cx, &scene);
+    for scale in [1.0, 2.0] {
+        cx.simulate_window_scale_factor_change(handle, scale);
+        for width in [343.0, 360.0, 410.0] {
+            let drawn = dump(cx, handle, &view, width);
+            let button = drawn.square("chat-note-more-0").expect("the sentence has more after its first line, so `Details` stands at its end");
+            assert!((button.3 - PILL).abs() <= 0.25, "{scale} pixel(s) to the point, {width} wide: the button is {} high and has to be {PILL}", button.3);
+            let words = drawn.square("chat-note-0").expect("the words of the note");
+            let (button_middle, words_middle) = (button.1 + button.3 / 2.0, words.1 + words.3 / 2.0);
+            assert!((button_middle - words_middle).abs() <= TOLERANCE, "{scale} to the point, {width} wide: the button is centred on the line of the words: {button_middle} against {words_middle}");
+        }
+    }
 }
