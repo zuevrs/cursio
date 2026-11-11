@@ -1,0 +1,78 @@
+//! The key `thread_background` (`design30_thread_glyph_field`): what an empty file says, what the file's two words give, that a wrong word costs the key and
+//! not the file, the line of the template where a person finds it, the row of `docs/REFERENCE.md` that tells it and what the settings write for it.
+use super::*;
+use crate::atomic_file::kit;
+use crate::config_edit::{Change, Pick, Setting, apply};
+
+const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
+
+/// `text` as the config file of a folder of its own, read the way the window reads it.
+fn load(name: &str, text: &str) -> (Config, Option<String>) {
+    let dir = kit::folder(name);
+    let path = dir.join("config.toml");
+    std::fs::write(&path, text).unwrap();
+    let read = Config::load_from(&path);
+    let _ = std::fs::remove_dir_all(&dir);
+    read
+}
+
+/// The template's own line for the key with its `# ` taken off, as a person uncomments it: it must be one line and parse.
+fn template_line(key: &str) -> String {
+    let lines: Vec<String> =
+        TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} = "))).map(|line| format!("{}\n", &line[2..])).collect();
+    assert_eq!(lines.len(), 1, "the template has one line for {key}");
+    lines.concat()
+}
+
+#[test]
+fn the_field_is_there_until_the_person_says_off_and_the_two_words_are_read() {
+    use ThreadBackground::*;
+    assert_eq!(Config::default().thread_background, Glyphs);
+    assert_eq!(Config::parse("").unwrap().thread_background, Glyphs, "an old file that says nothing has the field, as every new one does");
+    for (word, want) in [("glyphs", Glyphs), ("off", Off)] {
+        assert_eq!(Config::parse(&format!("thread_background = \"{word}\"")).unwrap().thread_background, want, "{word}");
+        assert_eq!(want.word(), word, "the word that is written is the word that is read");
+    }
+    assert!(Config::parse("thread_background = \"matrix\"").is_err(), "a word that is neither is refused by the strict reader");
+    assert!(Config::parse("thread_background = false").is_err(), "a switch is not one of the two");
+    assert_eq!(Config::parse(&template_line("thread_background")).unwrap().thread_background, Glyphs, "the template's line is the default");
+    let first_table = TEMPLATE.lines().position(|line| line.starts_with("# [")).unwrap();
+    let at = TEMPLATE.lines().position(|line| line.starts_with("# thread_background = ")).unwrap();
+    assert!(at < first_table, "the key stands before the first table of the template");
+}
+
+#[test]
+fn a_wrong_word_for_thread_background_costs_that_key_and_not_the_file() {
+    let (config, problem) = load("thread-background-bad-word", "tabs = \"vertical\"\nthread_background = \"matrix\"\nglass = true\n");
+    let problem = problem.expect("the mistake is told");
+    assert!(problem.contains("thread_background") && problem.contains("line 2"), "the line says which key and where: {problem}");
+    assert_eq!(config.thread_background, ThreadBackground::Glyphs, "the key that is wrong has its default");
+    assert_eq!((config.tabs, config.glass), (TabsLayout::Vertical, true), "the rest of the file is used: {problem}");
+}
+
+#[test]
+fn the_pick_of_thread_background_writes_one_key_at_the_top_whatever_the_file_has() {
+    let own_agents = "[font]\nsize = 14\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n";
+    for setting in [ThreadBackground::Glyphs, ThreadBackground::Off] {
+        let pick = Pick::ThreadBackground(setting);
+        assert_eq!(pick.changes(), [Change::Set { table: "", key: "thread_background", value: Setting::Text(setting.word().to_string()) }]);
+        for start in [TEMPLATE, own_agents, ""] {
+            let written = apply(start, &pick.changes()).unwrap();
+            let config = Config::parse(&written).unwrap();
+            assert_eq!(config.thread_background, setting, "{written}");
+            let line = format!("thread_background = \"{}\"", setting.word());
+            assert!(written.lines().take_while(|line| !line.starts_with('[')).any(|found| found == line), "{written}");
+            assert_eq!(written.lines().filter(|found| found.starts_with("thread_background")).count(), 1, "{written}");
+            assert_eq!(config.agents.len(), Config::parse(start).unwrap().agents.len(), "the agents are as they were:\n{written}");
+        }
+    }
+}
+
+#[test]
+fn the_reference_tells_thread_background() {
+    let start = "| `thread_background` |";
+    let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for thread_background");
+    for word in ["`\"glyphs\"`", "`off`", "empty Thread", "first message", "400 ms", "300 points", "20 seconds", "`agent_icons`", "reduced motion"] {
+        assert!(row.contains(word), "the row of thread_background does not say {word}: {row}");
+    }
+}

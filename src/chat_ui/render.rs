@@ -739,8 +739,9 @@ impl ChatView {
         // The creature of the corner: only in a plain empty Thread with its field in the middle, its agent up and no sheet over it.
         let (composer, hang, creature) = mascot::paint::room(self, plain_fresh && middle && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), composer, hang, window, cx);
         // The field of glyphs behind the room: in a plain empty Thread whose agent is up, wherever the field stands (a list of offers that puts it at the
-        // foot, or a sheet over the room, does not take the background away: it would dissolve and begin again each time a slash is typed).
-        let backdrop = glyph_field::paint::room(self, plain_fresh && !starting, &who, window, cx);
+        // foot does not take the background away: it would dissolve and begin again each time a slash is typed). A sheet over the pane does: it covers the
+        // room, and the field would be painted under it for nothing.
+        let backdrop = glyph_field::paint::room(self, plain_fresh && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), &who, window, cx);
         let placed = self.field_placed(middle, composer, hang, lift, window, cx);
         named(
             div()

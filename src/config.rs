@@ -8114,6 +8114,9 @@ mod agents_told_tests;
 // The keys of the pack "the rail and the tabs" (build117): the default, the template's line, the reference's row and the pick of each.
 #[cfg(test)]
 mod rex_rail_tests;
+// The key `thread_background` (`design30_thread_glyph_field`): the default, the template's line, the reference's row and the pick.
+#[cfg(test)]
+mod thread_background_tests;
 // What a Tab keeps of the panel at the right is written little and read leniently (`build100_g3`, t1 and t2).
 #[cfg(test)]
 mod panel_state_tests;
