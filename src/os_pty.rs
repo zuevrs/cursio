@@ -26,7 +26,7 @@ use alacritty_terminal::vte::ansi::Handler;
 use std::io;
 
 /// The words of a thing that is not there on Windows yet, from one place so that no file words it differently: what it was, then
-/// `is not available on Windows yet`. `what` is in lower case and says what was being done (`hanging up a group of programs`).
+/// `is not available on Windows yet`. `what` is in lower case and says what was being done (`starting the browser on pipes`).
 #[cfg(any(windows, test))]
 pub(crate) fn not_yet(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, format!("{what} is not available on Windows yet"))
@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn the_words_are_what_was_being_done_and_that_it_is_not_there_yet_on_windows() {
-        assert_eq!(said(&not_yet("hanging up a group of programs")), "hanging up a group of programs is not available on Windows yet");
+        assert_eq!(said(&not_yet("starting the browser on pipes")), "starting the browser on pipes is not available on Windows yet");
         let line = not_yet("a thing").to_string();
         assert!(line.is_ascii() && !line.contains("os error") && !line.ends_with('.'), "{line}");
     }

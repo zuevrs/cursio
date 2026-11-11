@@ -64,10 +64,12 @@ There is a first build for 64-bit Windows 10 (version 1809 or newer) and Windows
 
 Cursio keeps its logs in `%LOCALAPPDATA%\cursio\logs`: `window.log` (when the window started, ended or panicked) and `server.log`, and for a crash one file, `crash-<date>-<time>-<number>.txt`, with the version and the first words of the panic and never a path of yours. Nothing is sent anywhere. `cursio doctor` says where they are and what is missing; [release/windows/README.md](release/windows/README.md) says how the zip is made, what a clean PC needs and what was measured.
 
+A Stop that you press ends the commands that the turn started, a closed pane ends the programs under it, and a command that an agent runs for itself is ended with Cursio however Cursio ends: tested here with stand-in programs, not seen with a real window or a real agent.
+
 What does not work on Windows yet:
 
 - The window has not been looked at by a person on a PC: the caption buttons, dragging, the Windows keys (Ctrl-C and Ctrl-V in a pane), the font of a pane, the taskbar and the picture at 125, 150 and 200 percent are written and tested without a screen, not seen.
-- `cursio screen`, `cursio rail`, `cursio --voice`, the shared Codex server (`app-server`) and the Browser pane (`cursio browser`) are not there. A shell other than PowerShell, cmd, Git Bash and bash in WSL gets no command blocks, a program that Cursio did not start cannot be ended by its number, and a picture sent through shared memory is refused.
+- `cursio screen`, `cursio rail`, `cursio --voice`, the shared Codex server (`app-server`) and the Browser pane (`cursio browser`) are not there. A shell other than PowerShell, cmd, Git Bash and bash in WSL gets no command blocks, and a picture sent through shared memory is refused.
 - Of the agents only Claude Code runs natively. Codex and OpenCode need WSL and have no install line; Gemini, Grok and dsh are not set up. How an agent's hooks, its plugin files and its launch line are written for Windows, a session's name, and the agents that speak ACP through `npx.cmd` are not done.
 - No `cursio` is put on your PATH: run `cursio.cmd`, or add its folder to your PATH. The installer for one person, `release/windows/cursio.iss`, is written and has not been built.
 - Updates: Cursio tells you that a newer build is out and opens its release page; it downloads nothing on Windows.
