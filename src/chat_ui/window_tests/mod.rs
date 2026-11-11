@@ -432,3 +432,4 @@ mod thread_dump;
 mod thread_lint;
 mod thread_gaps_lint;
 mod thread_edges_lint;
+mod thread_mends;
