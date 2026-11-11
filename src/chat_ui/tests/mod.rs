@@ -110,3 +110,4 @@ mod blank_words;
 mod find_answered_words;
 mod math;
 mod folds;
+pub(in crate::chat_ui) mod thread_set;

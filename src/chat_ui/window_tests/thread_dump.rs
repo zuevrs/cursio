@@ -5,14 +5,10 @@
 
 use super::strip_narrow::{Boxes, Square, boxes, settle, size_to};
 use super::thread_scenes::{Scene, scenes};
+use crate::chat_ui::tests::thread_set::OVERHANG;
 use super::*;
 use std::collections::BTreeMap;
 use std::time::Duration;
-
-/// How far a box that is drawn for a row of work stands out of the row's line, above and under it: it is `TOOL_BOX`, a point more than the line
-/// of the prose on each side, so that it is easy to hit, and the list takes `PROSE_LINE_DRAWN` of it (`my(-1)`). The lints measure the room
-/// between the lines, which is what the list lays out, and not between the boxes that overlap it.
-pub(super) const OVERHANG: f32 = (rich::TOOL_BOX - PROSE_LINE_DRAWN) / 2.0;
 
 /// How tall the window is made: taller than the whole of the longest state, so that the list draws every row and none is left to its own
 /// habit of drawing only what is in view.
