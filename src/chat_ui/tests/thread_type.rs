@@ -2,7 +2,9 @@
 //! glass ones on 2026-10-23 and `build15_thread_type_b` built them). What is pinned here is how the numbers hang together, so that one of them
 //! cannot move alone: the prose and its line, the field that is set on the same line, the room between blocks, what a row and a block of code
 //! share, the box of a row of a tool and the headings over the prose. What the window draws of them is in `window_tests/`, which reads these
-//! consts and does not paste their numbers.
+//! consts and does not paste their numbers. Where each number of the table may stand in the drawing, a gap or an edge, is `thread_set.rs`, with the
+//! reason of each, and the lints that read 24 states at three widths against it are `window_tests/thread_gaps_lint.rs` and `thread_edges_lint.rs`: a
+//! number that moves here moves the set, and a number that is new needs a row there.
 
 use super::*;
 

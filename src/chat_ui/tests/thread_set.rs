@@ -117,6 +117,22 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
     );
 }
 
+/// What the list gives a row to stand under what comes before it can be none of the numbers that the set has not: the one place that makes the room between
+/// rows (`list_slots::gap_above`, and the room that a hanging copy line asks for) is read for every kind of thing that can follow every other.
+#[test]
+fn every_room_that_the_list_gives_a_row_is_a_number_of_the_set() {
+    use list_slots::Kind;
+    let kinds = [Kind::User, Kind::Voice, Kind::Work, Kind::Card, Kind::End, Kind::Note];
+    for before in std::iter::once(None).chain(kinds.iter().copied().map(Some)) {
+        for kind in kinds {
+            for starts in [false, true] {
+                let gap = list_slots::gap_above(before, kind, starts);
+                assert!(find(ROW_GAPS, gap, "").is_some(), "{kind:?} after {before:?} (first of a turn: {starts}) has {gap} over it, which is no number of the set: {}", said(ROW_GAPS));
+            }
+        }
+    }
+}
+
 #[test]
 fn a_gap_is_found_in_its_set_within_half_a_point_and_a_heading_alone_has_room_over_it() {
     assert!(find(BLOCK_GAPS, 16.4, "chat-prose-").is_some() && find(BLOCK_GAPS, 15.4, "chat-prose-").is_none(), "half a point is the same number, a point is not");
