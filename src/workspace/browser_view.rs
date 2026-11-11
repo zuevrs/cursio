@@ -3791,6 +3791,7 @@ mod tests {
                     open_repo: Default::default(),
                     auto_clean: Default::default(),
                     key_run: Default::default(),
+                    isolation: Default::default(),
                 }
             })
         }

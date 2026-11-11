@@ -336,7 +336,8 @@ impl Workspace {
 
     /// Replaces the chat program in `id` with `command`, seeding the new pane's conversation with `items` and `note`, preserving the
     /// composer state of the old view, and either arming `prelude` for the next user message or sending `first_prompt` once the new
-    /// session is ready. Shared by `switch_agent_in_pane` and `restart_pane_from`.
+    /// session is ready. Shared by `switch_agent_in_pane`, `restart_pane_from` and the first message of a Thread that is to run in a worktree
+    /// (`isolation`). The pane the Thread is in now, when there was one to replace.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn replace_chat_in_pane(
         &mut self,
@@ -350,7 +351,7 @@ impl Workspace {
         first_prompt: Option<(String, Vec<String>, String)>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<PaneId> {
         let carry = self
             .panes
             .get(&id)
@@ -358,9 +359,7 @@ impl Workspace {
         // The Thread keeps its title: what the new agent names its session after (the pointer, or the first words) is not the Thread's name.
         let title = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).title.clone());
         let log_cwd = cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        let Some(new_pane) = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx) else {
-            return;
-        };
+        let new_pane = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)?;
         if let Some(pane) = self.panes.get(&new_pane) {
             pane.terminal.update(cx, |terminal, cx| {
                 terminal.carries_title(title);
@@ -391,6 +390,7 @@ impl Workspace {
             }
             self.say_files_when_up(new_pane, prompt, files, unsent, window, cx);
         }
+        Some(new_pane)
     }
 
     /// The same for a session that is over, from its row in the list.

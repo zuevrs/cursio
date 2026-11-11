@@ -756,6 +756,9 @@ mod pane_switch_calm_tests;
 mod thread_at_once;
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_at_once_tests;
+// Where the work of a new Thread runs, `This folder` or `New worktree`, as the window keeps the choice, looks at the folder and makes the worktree for the first
+// message (`design27_new_task_as_a_chip`); the Thread draws the chip (`chat_ui::isolation`).
+mod isolation;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1874,6 +1877,8 @@ pub struct Workspace {
     auto_clean: auto_clean::State,
     /// The command lines of the keys that run a program that were said yes to, and the question that is open (`key_run.rs`; kept in the layout file).
     key_run: key_run::Here,
+    /// What each new Thread's chip says of where its work will run, and what git said of the folders it looked at (`isolation.rs`).
+    isolation: isolation::State,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

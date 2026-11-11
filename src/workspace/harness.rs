@@ -481,6 +481,7 @@ impl Workspace {
         out.push_str(&self.park_report(cx));
         out.push_str(&self.float_report());
         out.push_str(&self.task_report(cx));
+        out.push_str(&self.isolation_report());
         out.push_str(&self.plugins_report());
         out.push_str(&self.pill_report());
         out.push_str(&self.notice_report());

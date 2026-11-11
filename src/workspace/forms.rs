@@ -51,6 +51,8 @@ impl Workspace {
             let zoom = workspace.clone();
             // Whether a pane is in the window still: the name of the lead over a prompt that it sent opens the pane only while it is.
             let panes = workspace.clone();
+            // Whether the work of this Thread can run in a worktree of its own, and which is chosen: the chip in the row over the field of the empty Thread.
+            let isolation = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
@@ -82,6 +84,7 @@ impl Workspace {
                 }));
                 chat.set_computers_source(std::rc::Rc::new(move |cx: &gpui_kit::App| computers.upgrade().is_some_and(|workspace| workspace.read(cx).has_other_computer(cx))));
                 chat.set_zoom_source(std::rc::Rc::new(move |cx: &gpui_kit::App| zoom.upgrade().is_some_and(|workspace| workspace.read(cx).zoom_state(id) == Some(false))));
+                chat.set_isolation_source(std::rc::Rc::new(move |cx: &gpui_kit::App| isolation.upgrade()?.read(cx).isolation_for(id)));
                 chat.set_side_source(self.side_maker());
                 chat.set_review_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     reviewers.upgrade().map(|workspace| workspace.read(cx).review_choices_for(id, cx)).unwrap_or_default()
@@ -189,6 +192,8 @@ impl Workspace {
                     this.note_focus(id, cx);
                     cx.emit(WorkspaceEvent::Customize(*sort, *agent));
                 }
+                // The chip over the field of the empty Thread (`This folder`, `New worktree`, the branch to start from), and what is pressed while a worktree is made.
+                ChatEvent::Isolation(choice) => this.isolation_choose(id, choice.clone(), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
@@ -982,6 +987,7 @@ impl Workspace {
             tab.focused = new;
         }
         self.card_moved(id, new);
+        self.isolation_moved(id, new);
         self.close_peek(window, cx);
         self.focus_current(window, cx);
         self.touch(cx);

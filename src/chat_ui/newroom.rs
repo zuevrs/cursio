@@ -213,6 +213,10 @@ pub(super) struct Placing {
     computers: Option<DoorSource>,
     /// Whether `Zoom pane` would do something for this pane now (see `DoorSource`, `give_up`); none until the window has said: it would.
     zoom: Option<DoorSource>,
+    /// What the chip that says where the work will run says (`isolation`); none until the window has said: there is no chip.
+    pub(super) isolation: Option<super::isolation::Source>,
+    /// The window was asked once to look at the folder for that chip (`isolation_ask`): a Thread that is not in its room never asks, and one asks once.
+    pub(super) isolation_asked: Cell<bool>,
     marks: Rc<Marks>,
     /// A list of offers or a menu of the footer has brought the field down to the foot, and is still open (see `stand`).
     dropped: bool,
@@ -260,9 +264,9 @@ fn corner_mark(said: impl FnOnce(gpui_kit::Bounds<gpui_kit::Pixels>) + 'static) 
 }
 
 /// How far the glyph and the words of a part of the row stand from its edge, at each side.
-const PART_SIDE: f32 = S2;
+pub(super) const PART_SIDE: f32 = S2;
 /// How far the glyph or mark of a part stands from its words, and the caret of a door from the name before it.
-const PART_GAP: f32 = S1 + 2.0;
+pub(super) const PART_GAP: f32 = S1 + 2.0;
 /// The most that a part of the row is wide.
 const PART_MOST: f32 = 240.0;
 /// How wide the disc that is an agent's mark in the row is.
@@ -270,14 +274,14 @@ const DISC: f32 = 16.0;
 
 /// How wide some words are in the row, in points of the design: set in the window's own font at the row's size, and rounded up to a whole point as the
 /// layout takes a line of text, so that a part that is said to fit by this measure is not cut by the layout (`narrow::one_line`).
-fn row_words(window: &Window, text: &str) -> f32 {
+pub(super) fn row_words(window: &Window, text: &str) -> f32 {
     let run = window.text_style().to_run(text.len());
     f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(ROW), &[run], None).width).ceil() / crate::scale::factor()
 }
 
 /// How wide a part of the row is drawn whole: the marks that stand before its words (`lead`, as many points as they take with the gaps after them), the
 /// words (`words`, `row_words`) and what stands after them (`tail`, the caret of a door with its gap), with the room at the sides.
-fn part_width(lead: f32, words: f32, tail: f32) -> f32 {
+pub(super) fn part_width(lead: f32, words: f32, tail: f32) -> f32 {
     (2.0 * PART_SIDE + lead + words + tail).min(PART_MOST)
 }
 
@@ -629,24 +633,34 @@ impl ChatView {
             None => (assets::LAPTOP, facts.this_mac.clone()),
         };
         let said = !small || facts.computer.is_some() || self.placing.computers.as_ref().is_some_and(|open| open(cx));
-        let (mut show_place, mut show_folder) = (said, true);
+        // The chip that says where the work will run (`isolation`): in a Small pane only where a worktree is chosen, the one thing that is not the usual.
+        self.isolation_ask(cx);
+        let isolation = self.isolation_now(cx).filter(|isolation| super::isolation::stands(isolation, small));
+        let (mut show_place, mut show_folder, mut show_chip) = (said, true, isolation.is_some());
         if small && let Some(wide) = self.thread_width() {
-            // In the order that they matter: the agent, the place where it is said, the folder.
+            // In the order that they matter: the agent, the chip where a worktree is chosen, the place where it is said, the folder.
             let marks = crate::controls::ICON_SMALL + PART_GAP;
             let mut widths = vec![self.agent_width(&facts, window, cx)];
-            if said {
+            let chip_at = isolation.as_ref().map(|isolation| {
+                widths.push(self.isolation_width(isolation, window));
+                widths.len() - 1
+            });
+            let place_at = said.then(|| {
                 widths.push(part_width(marks, row_words(window, &place_words), 0.0));
-            }
+                widths.len() - 1
+            });
             widths.push(part_width(marks, row_words(window, &facts.folder), 0.0));
             let kept = narrow::row_parts(wide, S1, &widths);
             show_folder = kept[kept.len() - 1];
-            show_place = said && kept[1];
+            show_place = place_at.is_some_and(|at| kept[at]);
+            show_chip = chip_at.is_some_and(|at| kept[at]);
         }
         let mut folder = vec![glyph(assets::FOLDER, crate::controls::ICON_SMALL, ink).into_any_element(), word(facts.folder.clone())];
         if let Some(branch) = facts.branch.clone().filter(|_| !small) {
             folder.push(named(div().min_w_0().max_w(px(90.0)).truncate().text_color(faint).child(SharedString::from(branch)), || "chat-new-branch".to_string()).into_any_element());
         }
         let place = show_place.then(|| plain_words("chat-new-where", vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place_words)], ink));
+        let chip = isolation.filter(|_| show_chip).map(|isolation| self.isolation_door(&isolation, cx));
         in_column(
             div()
                 .flex()
@@ -655,6 +669,7 @@ impl ChatView {
                 .gap(px(S1))
                 .pb(px(S2 + lift))
                 .children(show_folder.then(|| plain_words("chat-new-folder", folder, ink)))
+                .children(chip)
                 .children(place)
                 .child(self.agent_door(&facts, cx)),
         )

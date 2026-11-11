@@ -436,3 +436,4 @@ mod thread_edges_lint;
 mod block_pairs;
 mod whole_lines;
 mod thread_mends;
+mod isolation_chip;
