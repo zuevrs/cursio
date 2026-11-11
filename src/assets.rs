@@ -183,6 +183,15 @@ pub const BELL_OFF: &str = "cursio/bell-off.svg";
 pub const ARROW_DOWN: &str = "cursio/arrow-down.svg";
 /// A bell: the rail's button for what has been said to the person (`rail_ui.rs`).
 pub const BELL: &str = "cursio/bell.svg";
+/// Three lines, each with a slider on it: the General page in the list of the settings (`settings_ui::Page::icon`). The bar's gear (`SETTINGS`)
+/// is the door into the settings, so the page of what belongs to no one thing does not take it.
+pub const SLIDERS_HORIZONTAL: &str = "cursio/sliders-horizontal.svg";
+/// A painter's palette: the Appearance page in the list of the settings.
+pub const PALETTE: &str = "cursio/palette.svg";
+/// A keyboard: the Keyboard page in the list of the settings.
+pub const KEYBOARD: &str = "cursio/keyboard.svg";
+/// A circle with an i in it: the About page in the list of the settings.
+pub const INFORMATION_CIRCLE: &str = "cursio/information-circle.svg";
 
 /// Every file of `assets/icons/` that a constant above or a mark of `mark::GLYPHS` names, as (path, text). The twelve pictures of a program's
 /// tab are the table of `mark::programs`. A file here is framed (the size of the grid and `ICON_STROKE`) when it is loaded.
@@ -272,6 +281,10 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("bell-off"),
     icon_file!("arrow-down"),
     icon_file!("bell"),
+    icon_file!("sliders-horizontal"),
+    icon_file!("palette"),
+    icon_file!("keyboard"),
+    icon_file!("information-circle"),
     // The pictures a mark can have (`mark::GLYPHS`).
     icon_file!("mark-bot"),
     icon_file!("mark-brain"),
