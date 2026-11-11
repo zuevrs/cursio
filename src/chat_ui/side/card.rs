@@ -465,7 +465,7 @@ impl SideCard {
             .rounded(px(anatomy::CORNER_IN))
             .bg(field_ground(theme))
             .edged(edge)
-            .pl(px(field::text_inset(field::Shape::Stacked)))
+            .pl(px(field::TEXT_INSET))
             .pr(px(field::SIDE_CONTROLS))
             .py(px(field::SIDE_CONTROLS))
             // A click on what is round the text gives the field the keyboard, as it does in the Thread's card.
