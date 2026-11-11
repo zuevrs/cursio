@@ -130,7 +130,7 @@ fn frames(cx: &mut TestAppContext, (_, handle, _): &Opened) {
 }
 
 /// Every pane of the window is in `found`, as the panes of a tab are that was opened in a folder that git, or only a person, made a project:
-/// the blue button of the Board is a New task for a repository and not for anything else.
+/// the blue button of the Board is the same in a repository and in anything else.
 fn put_in(cx: &mut TestAppContext, (_, handle, workspace): &Opened, found: Option<crate::projects::Found>) {
     handle
         .update(cx, |_, _, cx| {

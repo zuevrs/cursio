@@ -71,7 +71,7 @@ pub fn frame(theme: &Theme, tone: Tone) -> Div {
     div().flex().flex_col().rounded(px(CORNER)).tone(theme, tone).edge(theme, tone)
 }
 
-/// The frame of a sheet, the card that comes down over the window and a scrim (the agent sheet, the picker sheets of omp, New Task): the frame
+/// The frame of a sheet, the card that comes down over the window and a scrim (the agent sheet, the picker sheets of omp, the question of an Archive Task): the frame
 /// of a card of what floats with the far shadow of a sheet (`SHADOW_SHEET`) in place of the tight one that a card casts, which keeps it apart
 /// from the window it covers; the corner and the ring are the card's.
 pub fn sheet_frame(theme: &Theme) -> Div {
