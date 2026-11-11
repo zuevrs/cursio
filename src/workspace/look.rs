@@ -172,7 +172,6 @@ impl Workspace {
         if let Some(field) = self.files.card.filter_field() {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }
-        self.task_dress(cx);
         self.ship_dress(cx);
         self.plugin_dress(cx);
         self.fields_dress(theme, cx);

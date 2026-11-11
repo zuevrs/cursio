@@ -38,7 +38,7 @@ A Task is a git Worktree with an agent started in it, so each Task has a checkou
 
 <img alt="A New task card with the words Fix the failing parser test and the Worktree named fix-parser. Start task opens a tab in ~/projects/alpha-worktrees/fix-parser where an agent changes three files; the Changes panel lists them, they are committed and pushed, and Create pull request in the Branch view makes pull request #12, which says Ready to merge." src="docs/img/gif/new-task-pr.gif">
 
-New Task makes a Worktree on a branch of its own and starts the agent in it; the Changes panel commits and pushes what the agent changed, and the Branch view makes the pull request and says when it is ready to merge.
+New Task opens a Thread with the chip over its field on New worktree: the first message makes a Worktree on a branch of its own and the Thread goes on in it; the Changes panel commits and pushes what the agent changed, and the Branch view makes the pull request and says when it is ready to merge.
 
 ## Find anything
 

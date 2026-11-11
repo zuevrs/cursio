@@ -10,6 +10,7 @@
 //! brings the whole batch back (`gitops::branches::restore`: the tips are kept for seven days under `refs/cursio/undo`).
 
 use super::*;
+use crate::design::{self, Tone};
 use crate::gitops::branches::{Cleaned, Cleanup, Restored};
 use crate::workspace::card::branch_cleanup::{self as model, Stage};
 use std::collections::BTreeSet;
@@ -80,8 +81,6 @@ impl Workspace {
                 return;
             }
         };
-        // The sheet takes the place of one that is open: what was typed in it is kept for the next one.
-        self.keep_draft(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let work = self.cleanup_look(place.clone(), root.clone(), cx);

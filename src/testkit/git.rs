@@ -64,15 +64,13 @@ mod tests {
     }
 
     /// The full names of tests that make a commit or a tag in a repository that they build, one for each fixture that gave no signing of its own before b988 (the
-    /// chat's keep tests, the two files of the task sheet, the group of a turn in the Changes panel, the tag of the branch view). A name that is no more in the binary
+    /// chat's keep tests, the group of a turn in the Changes panel, the tag of the branch view). A name that is no more in the binary
     /// fails the test below, which says so: a rename is mended here. None of them needs a pseudo-terminal: this child does not skip such a test as a gate does.
     fn committers() -> Vec<&'static str> {
         let mut names = vec!["acp::tests::first_snapshot_wait::an_end_that_is_slower_than_its_time_says_that_undo_is_off_for_this_turn_once"];
         // The window's tests are in the build that has a window (`offscreen`), the headless one has none.
         if cfg!(feature = "offscreen") {
             names.extend([
-                "workspace::tasks::stay_tests::start_task_in_a_folder_with_no_git_opens_the_tab_in_the_folder_and_keeps_it_as_a_project",
-                "workspace::tasks::sheet_look_tests::the_sheet_still_fits_a_window_of_560_by_360_with_its_head_and_what_scrolls_under_it",
                 "workspace::card::turn_group::tests::pressing_stage_all_on_the_group_of_the_turn_stages_the_turn_and_leaves_the_other_changes_as_they_are",
             ]);
             // The tag of the branch view is a test of a Unix build alone, so a build for Windows has no test of that name to run.

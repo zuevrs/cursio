@@ -1374,7 +1374,7 @@ impl TermPalette {
     /// The outline of the block that stands where the cursor is while the pane does not have the keyboard: the terminal's own text at
     /// about 45 % over its background, solid, and no quieter than 2 to 1 (Solarized Light's text is itself soft, so its outline takes a few
     /// steps more). The block of the pane that has the keyboard is the accent (`cursor`: "type here"); one that has lost it only keeps its
-    /// place, quietly, and does not shout from behind a sheet (the New Task sheet shows it).
+    /// place, quietly, and does not shout from behind a sheet (the question of an archive shows it).
     pub fn hollow_cursor(&self) -> Hsla {
         let (ground, text) = (to_hsla(self.bg), to_hsla(self.fg));
         (0..=22)

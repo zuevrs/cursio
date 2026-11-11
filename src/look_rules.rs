@@ -867,9 +867,10 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ),
     (
         "src/workspace/tasks/sheet.rs",
-        1,
-        1,
-        "the one border is the prompt well's `bordered(false)`, counted by its name and meaning none, and the one shadow is the keyboard's focus ring on a button, not the card's edge",
+        0,
+        0,
+        // MENDED to the new fact (design27 n5): the New task card went, and with it the prompt well's `bordered(false)` and the keyboard's ring on its buttons.
+        "the question of an Archive Task is the frame's alone and draws no border and no shadow beside it: the one border and the one shadow of the New task card went with the card",
     ),
     (
         "src/chat_ui/ask_card.rs",
