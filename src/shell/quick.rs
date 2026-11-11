@@ -1,7 +1,7 @@
 //! The shell's side of the quick-entry bar (`quick_entry` decides, `quick_entry_ui` draws). It opens the bar as a panel that takes the
 //! keyboard and nothing else: Cursio's window does not come forward, and the app the user was in stays in front. It tells the bar who
 //! can be sent to, and sends what the bar asks to send: words to an agent in the background, an answer to what one asks, a new chat, or
-//! the sheet of a new task.
+//! a new task (a new Thread whose chip is on `New worktree`).
 
 use super::*;
 use crate::quick_entry::{self, Agent as Row, Ask, Capture, Chip, Chips, Draft, Framed, Hands, Kind as Way, Lands, Plan, Recent, Target};
@@ -377,7 +377,7 @@ impl Shell {
             Plan::Reply { pane, text } => self.quick_reply(&pane, &text, cx).map(|()| Some(pane)),
             Plan::NewChat { text } => self.quick_new_chat(&text, &who, chips, window, cx).map(Some),
             Plan::NewTask { text } => {
-                // The sheet is in the window: it comes forward whatever was asked.
+                // The new Thread is in the window: it comes forward whatever was asked.
                 forward = true;
                 self.quick_new_task(&text, &who, chips, window, cx).map(|()| None)
             }
