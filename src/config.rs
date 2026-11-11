@@ -3251,7 +3251,8 @@ pub struct Config {
     /// Ways to start an agent that have a name, one `[[profile]]` each (build150 t2): the `+` menu lists them and a Manager starts a helper by one.
     #[serde(rename = "profile")]
     pub profiles: Vec<ProfileConfig>,
-    /// The agent that New Chat starts: its name, or its id in the catalogue. Left out, it is the first that is ready.
+    /// The agent that New Chat starts: its name, or its id in the catalogue. Left out, it is the first that is ready. A new Thread takes the agent used last in its
+    /// project (or folder) first, then the one used last anywhere, and only then this one (`workspace::agent_switch::agent_for_new_thread`).
     pub default_chat_agent: Option<String>,
     /// Limits on subagent orchestration (`[orchestration]`).
     pub orchestration: OrchestrationConfig,
