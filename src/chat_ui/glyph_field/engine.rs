@@ -13,11 +13,12 @@
 //! read is a stranger to it.
 
 /// The width of one cell, in points: a little over the advance of the field's letters at `paint::FONT_SIZE`, and a multiple of half a point so that a
-/// column of a pane on a screen of twice the points falls on whole pixels and a letter has one way to be drawn, not four.
-pub const CELL_W: f32 = 7.5;
+/// column of a pane on a screen of twice the points falls on whole pixels and a letter has one way to be drawn, not four. The cell is the video's, which
+/// measures about 6.4 by 12 on its frames: a field of finer letters reads as a grain and not as lines of text.
+pub const CELL_W: f32 = 6.5;
 
 /// The height of one cell, in points.
-pub const CELL_H: f32 = 15.0;
+pub const CELL_H: f32 = 12.0;
 
 /// How many times a second the field's picture may change: the whole field is drawn at ticks, so a frame that the window draws for another reason, between
 /// two ticks, shows the picture of the tick it is in.
@@ -36,10 +37,11 @@ const REGION_COLS: f32 = 20.0;
 const REGION_ROWS: f32 = 8.0;
 const REGION_SHARE: f32 = 0.65;
 
-/// The noise (0 to 1) that a cell needs to stand with no light on it: about one cell in three of the neutral layer stands, in the regions where the noise is
-/// highest. A letter costs the window a sprite (measured at a third of a microsecond, 0.45 ms for the field awake at 1,024 x 700 when one cell in eight stood),
-/// so two thousand and a half of them are about a millisecond, under the study's budget of a frame and a half; a layer that was most of the pane would not be.
-const PRESENT_AT: f32 = 0.58;
+/// The noise (0 to 1) that a cell needs to stand with no light on it: about three cells in ten of the neutral layer stand, in the regions where the noise is
+/// highest. A letter costs the window a sprite (measured at a third of a microsecond: 0.45 ms for the field awake at 1,024 x 700 when one cell in eight of
+/// 7.5 by 15 points stood, 0.87 ms when one in three did, 1.21 ms with the cells of 6.5 by 12 and three in ten, about three thousand and a half letters), so
+/// the layer is as dense as the study's budget of a frame and a half lets it be; a layer that was most of the pane would not be.
+const PRESENT_AT: f32 = 0.60;
 
 /// How much of a cell's light counts as noise when it is asked whether the cell stands: a lit cell stands more readily than a cell that is not, and at the most
 /// light about four in five of the cells of a region stand, a ring being a patch of letters and not a solid block.
@@ -500,7 +502,7 @@ mod tests {
 
     #[test]
     fn the_neutral_layer_gathers_in_regions_and_a_lit_cell_stands_far_oftener() {
-        // One cell in three or so stands with no light on it, and they are not spread evenly: some regions of the pane (`REGION_COLS` by `REGION_ROWS` cells)
+        // Three cells in ten or so stand with no light on it, and they are not spread evenly: some regions of the pane (`REGION_COLS` by `REGION_ROWS` cells)
         // hold runs of letters and others are bare.
         let (cols, rows) = grid(SIZE.0, SIZE.1);
         let (mut shares, mut bare, mut busy) = (Vec::new(), 0, 0);
@@ -520,7 +522,7 @@ mod tests {
         let mean = shares.iter().sum::<f32>() / shares.len() as f32;
         assert!((0.25..0.45).contains(&mean), "the neutral layer fills {mean} of the cells: {shares:?}");
         assert!(bare >= 10 && busy >= 6, "{bare} regions are bare and {busy} are busy: the layer is spread evenly");
-        // Where a ring is bright, most of the cells stand: well above the neutral layer's one in three.
+        // Where a ring is bright, most of the cells stand: well above the neutral layer's three in ten.
         let (mut lit, mut stood) = (0usize, 0usize);
         for tick in (0..1_200).step_by(9) {
             for cell in picture(11, Moment { tick, lit: 1.0 }, SIZE) {
@@ -594,8 +596,8 @@ mod tests {
 
     #[test]
     fn the_grid_covers_the_pane() {
-        assert_eq!(grid(1024.0, 700.0), (137, 47));
-        assert_eq!(grid(300.0, 15.0), (40, 1));
+        assert_eq!(grid(1024.0, 700.0), (158, 59));
+        assert_eq!(grid(300.0, 12.0), (47, 1));
         assert_eq!(grid(0.0, 0.0), (0, 0));
         assert_eq!(grid(-5.0, 20.0), (0, 2));
     }
