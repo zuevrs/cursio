@@ -4,7 +4,9 @@
 //! megabytes, a line that is five, a half-written last line, a byte-order mark, a Windows line end, a field of the wrong type, a link to a device, a pipe, a file that nobody may read.
 //! One table runs every reader against every one of those shapes, and says what a reader may do: say what the clean file says, or nothing, and take no longer than a second or two. It
 //! never panics and never says anything else. A few shapes are said more exactly: what lies before a half-written last line is read, and so is the end of a file that is longer than any
-//! session, for the readers of a log (the end is read, never the whole).
+//! session, for the readers of a log (the end is read, never the whole). The line walker of omp reads pi's file as well, with its own words for a model, so pi is a row of the table too.
+//! The databases of OpenCode and Cursor Agent are read by `sqlite3`, and a file that is no database is a hostile file of their own: cut, with another header, or with a page count that
+//! no file of that size has (the last section).
 //!
 //! Every file is made by the test in a folder of its own and every agent's home is a made-up one (`sessions::homes_for_test`, `procinfo::pin_home_in_test`): no real file is read and
 //! no agent runs.
@@ -141,6 +143,27 @@ fn omp(dir: &Path) -> Rig {
     let pin = sessions::homes_for_test(homes);
     let read = Box::new(move || session_picks::read(&Look { product: Product::Omp, cwd: &root, session: SESSION, since: begun(), alone: true }));
     Rig { name: "omp", kind: Kind::Lines, reads_the_end: true, file, good, head: 3, wrong, want: Found { model: pick("anthropic/claude-opus-4-5"), effort: pick("high"), ..Found::default() }, read, _pins: vec![Box::new(pin)] }
+}
+
+/// pi's session file, which omp's line walker reads too: its `model_change` names the model by `provider` and `modelId`, and its `thinking_level_change` says the level.
+fn pi(dir: &Path) -> Rig {
+    let root = project(dir);
+    let homes = homes_in(dir);
+    let file = homes.pi.join("sessions").join(sessions::omp_folder(&root)).join(format!("2026-10-12T10-00-00-000Z_{SESSION}.jsonl"));
+    let cwd = root.display();
+    let good = vec![
+        r#"{"type":"title","v":1,"title":"","source":"auto"}"#.to_string(),
+        format!(r#"{{"type":"session","version":3,"id":"{SESSION}","timestamp":"2026-09-20T10:00:00Z","cwd":"{cwd}"}}"#),
+        r#"{"type":"message","id":"u1","message":{"role":"user","content":[{"type":"text","text":"a question"}]}}"#.to_string(),
+        format!(r#"{{"type":"model_change","id":"m1","timestamp":"{}","provider":"anthropic","modelId":"claude-opus-4-5"}}"#, later()),
+        format!(r#"{{"type":"thinking_level_change","id":"t1","timestamp":"{}","thinkingLevel":"high"}}"#, later()),
+    ];
+    let mut wrong = good[..3].to_vec();
+    wrong.push(format!(r#"{{"type":"model_change","id":"m1","timestamp":"{}","provider":{{"a":1}},"modelId":["x"]}}"#, later()));
+    wrong.push(format!(r#"{{"type":"thinking_level_change","id":"t1","timestamp":"{}","thinkingLevel":[1]}}"#, later()));
+    let pin = sessions::homes_for_test(homes);
+    let read = Box::new(move || session_picks::read(&Look { product: Product::Pi, cwd: &root, session: SESSION, since: begun(), alone: true }));
+    Rig { name: "pi", kind: Kind::Lines, reads_the_end: true, file, good, head: 3, wrong, want: Found { model: pick("anthropic/claude-opus-4-5"), effort: pick("high"), ..Found::default() }, read, _pins: vec![Box::new(pin)] }
 }
 
 /// OpenCode's `model.json` (its database is not there, which is a shape of its own: nothing is found in it).
@@ -336,7 +359,7 @@ type Make = fn(&Path) -> Rig;
 #[cfg(unix)]
 #[test]
 fn every_reader_says_what_the_clean_file_says_or_nothing_for_every_hostile_file_and_takes_no_longer_than_it_may() {
-    let rigs: [(&str, Make); 6] = [("claude", claude), ("codex", codex), ("omp", omp), ("opencode", opencode), ("cursor", cursor), ("dsh", dsh)];
+    let rigs: [(&str, Make); 7] = [("claude", claude), ("codex", codex), ("omp", omp), ("pi", pi), ("opencode", opencode), ("cursor", cursor), ("dsh", dsh)];
     let mut faults = Vec::new();
     for (name, make) in rigs {
         for shape in SHAPES {
@@ -530,4 +553,95 @@ fn the_replay_of_a_log_that_is_let_go_of_is_none_and_a_small_one_has_its_message
     assert_eq!(replayed, None, "a log that is let go of has no replay");
     assert!(took < crate::testkit::slack_for(WITHIN), "the replay took {took:?}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- the databases of OpenCode and Cursor Agent: a file that sqlite3 is given and that is no database ---------------------------------------------------------------------------
+
+/// How a database is broken: cut in the middle, as a copy that did not end leaves it; its first sixteen bytes other words; or a header that says the file has two billion pages and that
+/// the count is to be trusted (the change counter and the number it is valid for agree), which a file of a few pages never does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Broken {
+    Truncated,
+    WrongHeader,
+    HugePageCount,
+}
+
+impl Broken {
+    const ALL: [Broken; 3] = [Broken::Truncated, Broken::WrongHeader, Broken::HugePageCount];
+
+    /// Breaks the database in `file` as this says.
+    fn on(self, file: &Path) {
+        let mut bytes = std::fs::read(file).expect("the database that the test made");
+        assert!(bytes.len() >= 8192, "a database of more than one page: {} bytes", bytes.len());
+        match self {
+            Broken::Truncated => bytes.truncate(bytes.len() / 2),
+            Broken::WrongHeader => bytes[..16].copy_from_slice(b"NOT a database!\0"),
+            Broken::HugePageCount => {
+                bytes[28..32].copy_from_slice(&0x7FFF_FFFF_u32.to_be_bytes());
+                let counter: [u8; 4] = bytes[24..28].try_into().unwrap();
+                bytes[92..96].copy_from_slice(&counter);
+            }
+        }
+        std::fs::write(file, &bytes).unwrap();
+    }
+}
+
+/// What a reader says of a broken database, and how long it took: nothing, and soon.
+fn says_nothing(name: &str, broken: Broken, read: &dyn Fn() -> Found, faults: &mut Vec<String>) {
+    let _watch = Watch::on(format!("{name} / {broken:?}"));
+    let started = Instant::now();
+    let found = read();
+    let took = started.elapsed();
+    if !found.is_empty() {
+        faults.push(format!("{name} / {broken:?}: said {found:?} of a database that is broken"));
+    }
+    if took > crate::testkit::slack_for(WITHIN) {
+        faults.push(format!("{name} / {broken:?}: took {took:?}"));
+    }
+}
+
+/// The row that Cursor Agent's store keeps of a chat: its mode and the model of its last message.
+const CURSOR_FACTS: &str = r#"{"agentId":"7a1d9b3c-0e5f-4c2a-8d41-5b6c7d8e9f03","mode":"plan","lastUsedModel":"gpt-5.2","createdAt":1}"#;
+
+/// The readers that ask `sqlite3` are given a file that is no database: the unbroken one says what it holds (so the reader does look at it), and the same file, broken three ways, says nothing,
+/// takes no longer than a second or two, and never panics. Where there is no `sqlite3` to make the databases with, the test says so and passes.
+#[cfg(unix)]
+#[test]
+fn a_database_that_is_cut_or_has_other_words_for_a_header_or_claims_two_billion_pages_is_read_as_nothing_by_opencode_and_cursor_agent() {
+    use super::session_picks_fixture::{CursorChat, cursor_base, opencode_home, seconds_ago, seconds_on, user};
+    let mut faults = Vec::new();
+    for broken in Broken::ALL {
+        // OpenCode: a message of the person's in its database, after the screen began.
+        let messages = [(OPENCODE_SESSION, seconds_ago(60), user("build", "openai/gpt-5.2", Some("max")))];
+        if let Some((home, _pin)) = opencode_home(&format!("hostile-db-opencode-{broken:?}"), &messages, None) {
+            let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[]);
+            let read = || session_picks::read(&Look { product: Product::OpenCode, cwd: Path::new("/work/app"), session: OPENCODE_SESSION, since: seconds_ago(3600), alone: true });
+            let clean = Found { model: pick("openai/gpt-5.2"), effort: pick("max"), mode: pick("build"), ..Found::default() };
+            if read() != clean {
+                faults.push(format!("opencode / {broken:?}: the database as it was made is not read: {:?}", read()));
+            }
+            broken.on(&home.join(".local/share/opencode/opencode.db"));
+            says_nothing("opencode", broken, &read, &mut faults);
+            let _ = std::fs::remove_dir_all(&home);
+        }
+        // Cursor Agent: the store of a chat, written after the screen began, with the chat's mode and the model of its last message.
+        let folder = place(&format!("hostile-db-cursor-{broken:?}-project"));
+        let chat = CursorChat { facts: CURSOR_FACTS, store_at: seconds_on(60), turn_at: Some(seconds_on(60)) };
+        if let Some(base) = cursor_base(&format!("hostile-db-cursor-{broken:?}"), &folder, CURSOR_CHAT, &chat, None) {
+            let _bases = crate::sessions::cursor_live::bases_for_test(crate::cursor_store::Bases::one(&base));
+            let read = || session_picks::read(&Look { product: Product::Cursor, cwd: &folder, session: CURSOR_CHAT, since: seconds_ago(60), alone: true });
+            let clean = Found { model: pick("gpt-5.2"), mode: pick("plan"), ..Found::default() };
+            if read() != clean {
+                faults.push(format!("cursor / {broken:?}: the store as it was made is not read: {:?}", read()));
+            }
+            let store = crate::cursor_store::chat_dir(&base, &crate::cursor_store::chat_hash(&base, &folder), CURSOR_CHAT).join("store.db");
+            broken.on(&store);
+            // The reader looks only at a store that was written after the screen began: what the break wrote is dated as the made one was, so that it is the file that is read and not the date.
+            std::fs::File::options().write(true).open(&store).unwrap().set_modified(seconds_on(60)).unwrap();
+            says_nothing("cursor", broken, &read, &mut faults);
+            let _ = std::fs::remove_dir_all(base.parent().unwrap());
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
 }
