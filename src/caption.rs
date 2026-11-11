@@ -43,44 +43,6 @@ pub(crate) fn windows_window() -> bool {
     cfg!(windows) && !cfg!(test)
 }
 
-/// A test window drawn as Windows draws it, for as long as the guard lives (this thread only: a window is one thread's, and so is the answer).
-#[cfg(all(test, feature = "offscreen"))]
-pub(crate) fn pretend_windows() -> pretending::AsWindows {
-    pretending::AsWindows::new()
-}
-
-#[cfg(test)]
-mod pretending {
-    use std::cell::Cell;
-
-    thread_local! {
-        static WINDOWS: Cell<bool> = const { Cell::new(false) };
-    }
-
-    pub(super) fn on() -> bool {
-        WINDOWS.get()
-    }
-
-    /// Puts the answer back where a thread starts it, whether the test ends or an assertion fails.
-    #[cfg(feature = "offscreen")]
-    pub(crate) struct AsWindows;
-
-    #[cfg(feature = "offscreen")]
-    impl AsWindows {
-        pub(super) fn new() -> Self {
-            WINDOWS.set(true);
-            Self
-        }
-    }
-
-    #[cfg(feature = "offscreen")]
-    impl Drop for AsWindows {
-        fn drop(&mut self) {
-            WINDOWS.set(false);
-        }
-    }
-}
-
 /// The window's content, with the three buttons over it where the window is a Windows one: the content takes the whole window, and the buttons are drawn over everything
 /// the window draws (`covered` says that a sheet is over the window, and then a strip along the top that moves the window stays over the sheet too). Anywhere else the
 /// content is what it was.
@@ -214,5 +176,43 @@ fn worn(style: StyleRefinement, look: Look) -> StyleRefinement {
     match look.fill {
         Some(fill) => style.bg(fill),
         None => style,
+    }
+}
+
+/// A test window drawn as Windows draws it, for as long as the guard lives (this thread only: a window is one thread's, and so is the answer).
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn pretend_windows() -> pretending::AsWindows {
+    pretending::AsWindows::new()
+}
+
+#[cfg(test)]
+mod pretending {
+    use std::cell::Cell;
+
+    thread_local! {
+        static WINDOWS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(super) fn on() -> bool {
+        WINDOWS.get()
+    }
+
+    /// Puts the answer back where a thread starts it, whether the test ends or an assertion fails.
+    #[cfg(feature = "offscreen")]
+    pub(crate) struct AsWindows;
+
+    #[cfg(feature = "offscreen")]
+    impl AsWindows {
+        pub(super) fn new() -> Self {
+            WINDOWS.set(true);
+            Self
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    impl Drop for AsWindows {
+        fn drop(&mut self) {
+            WINDOWS.set(false);
+        }
     }
 }
