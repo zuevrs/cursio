@@ -236,13 +236,14 @@ const SHIM_VERSION_WITHIN: Duration = Duration::from_secs(10);
 /// The time that `program` is given to say its version (and whether it is signed in), when a plain program is given `plain`. What npm and an agent's own
 /// installer put on a Windows PATH is a script (`.cmd`, `.bat`, `.ps1`) that starts a shell, often PowerShell, and only then the agent: Cursor Agent's takes
 /// over two seconds to say `--version` when it is warm, so a cold or busy start runs past `VERSION_WITHIN` and the list showed its version as unknown (fix341).
-/// Such a script is given `SHIM_VERSION_WITHIN` where that is longer than `plain`; every other program keeps `plain`, and so does every program on a Mac or a
-/// Linux, where a script that is run starts nothing before the program. `windows` is the system, given and not read, so that a test on any system asks for both.
+/// Such a script is given `SHIM_VERSION_WITHIN` where that is longer than `plain`; every other program keeps `plain`. So does every program on a Mac or a
+/// Linux, where those endings mean nothing and a script is run by its own first line at the cost of any program. `windows` is the system, given and not read,
+/// so that a test on any system asks for both.
 pub(crate) fn version_within_for(program: &Path, windows: bool, plain: Duration) -> Duration {
     let script = program
         .extension()
         .and_then(|kind| kind.to_str())
-        .is_some_and(|kind| ["cmd", "bat", "ps1"].iter().any(|script| kind.eq_ignore_ascii_case(script)));
+        .is_some_and(|kind| ["cmd", "bat", "ps1"].iter().any(|ending| kind.eq_ignore_ascii_case(ending)));
     if windows && script { plain.max(SHIM_VERSION_WITHIN) } else { plain }
 }
 
