@@ -48,7 +48,7 @@ fn a_note_with_details_is_as_high_as_one_without_and_its_words_stand_at_the_top_
 fn the_details_of_the_first_note_of_a_thread_is_a_whole_button_high_at_one_pixel_and_at_two_to_the_point(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let said = vec![Event::Note { text: crate::chat_restart::RESTART_NOTE.into(), bad: false }];
-    let scene = Scene { name: "first_note", said, grouped: false, put: Vec::new(), later: Vec::new(), ask: false };
+    let scene = Scene::new("first_note", said);
     let (_guard, handle, _terminal, view) = open(cx, &scene);
     for scale in [1.0, 2.0] {
         cx.simulate_window_scale_factor_change(handle, scale);
