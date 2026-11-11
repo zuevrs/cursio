@@ -181,6 +181,32 @@ fn the_first_message_makes_the_worktree_and_the_thread_goes_on_in_it_with_the_me
 }
 
 #[gpui_kit::test]
+fn the_words_of_a_first_message_that_went_on_in_a_worktree_are_no_draft_of_the_pane_they_left(cx: &mut TestAppContext) {
+    let dir = world("draft");
+    let app = repo(&dir.join("app"));
+    let drafts = crate::scrollsave::use_test_draft_dir("isolation-first-message");
+    let state = drafts.path().to_path_buf();
+    let scene = scene(cx, 72, &app, &dir.join("tasks"));
+    ask(cx, &scene, 72, IsolationChoice::Look);
+    ask(cx, &scene, 72, IsolationChoice::Worktree);
+    // The person typed the message and the Thread saved it as a draft, as it does a moment after a key. The words stay in the field until the worktree is there.
+    let (_, handle, workspace) = &scene;
+    let chat = cx.update(|cx| workspace.read(cx).panes[&72].chat.clone()).expect("the Thread of the room");
+    handle.update(cx, |_, window, cx| chat.update(cx, |chat, cx| chat.type_text("fix the build", window, cx))).expect("the window is open");
+    cx.update(|cx| chat.read(cx).draft_save_now(cx));
+    let (by_pane, by_session) = (["chat-pane::72".to_string()], ["chat-session::s1".to_string()]);
+    assert!(crate::scrollsave::read_chat_draft_in(&state, &by_pane).is_some_and(|draft| draft.text == "fix the build"), "the words are a draft of the pane");
+    assert!(crate::scrollsave::read_chat_draft_in(&state, &by_session).is_some_and(|draft| draft.text == "fix the build"), "and of its session");
+    ask(cx, &scene, 72, IsolationChoice::Make { words: "fix the build".into(), files: Vec::new() });
+    assert_ne!(front(cx, &scene).0, 72, "the Thread went on in a pane of its own");
+    // They went on as the first message of that Thread: a draft that stayed would come back, unsent, in the pane that is given this number in the next window
+    // of the same folder of data, and in a Thread that is given this session.
+    assert_eq!(crate::scrollsave::read_chat_draft_in(&state, &by_pane), None, "the pane that was left keeps no draft");
+    assert_eq!(crate::scrollsave::read_chat_draft_in(&state, &by_session), None, "and its session keeps none");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
 fn a_worktree_that_cannot_be_made_says_why_and_the_thread_stays_where_it_was_with_the_chip_as_it_was(cx: &mut TestAppContext) {
     let dir = world("fail");
     let app = repo(&dir.join("app"));

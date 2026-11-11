@@ -506,6 +506,20 @@ impl ChatView {
         }
     }
 
+    /// What the field of this Thread has kept on disk, under every key that `draft_save_now` writes it by, is let go of. The words in it went on as the first message
+    /// of the Thread that takes its place (`Workspace::isolation_go_on`), and a draft that stayed would come back, unsent, in the pane that is given this number in the
+    /// next window of the same folder of data, and in a Thread that is given this session.
+    pub(crate) fn draft_forget(&self, cx: &App) {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else { return };
+        let mut keys = self.current_draft_keys(cx);
+        for old in &self.draft_keys {
+            if !keys.contains(old) {
+                keys.push(old.clone());
+            }
+        }
+        crate::scrollsave::clear_draft_in(&state_dir, &keys);
+    }
+
     pub(super) fn restore_pending_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.pending_open_edit else { return };
         if self.editing.is_some() {
