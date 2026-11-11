@@ -1,4 +1,4 @@
-use super::one_surface::{self, Margins};
+use super::one_surface::Margins;
 use super::*;
 use crate::watch;
 
@@ -147,7 +147,7 @@ pub(super) fn fit_docks_with(avail: f32, margins: Margins, left: Option<f32>, ri
 /// The widths of the panels on a ground (what every look but the Glass has), for the tests that pin Classic's numbers.
 #[cfg(test)]
 pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
-    fit_docks_with(avail, one_surface::GROUND, left, right)
+    fit_docks_with(avail, super::one_surface::GROUND, left, right)
 }
 
 /// How wide a panel is made when its edge is taken to `edge` (how far the pointer is from the side of the window it is on,
@@ -162,7 +162,7 @@ fn dragged_width_with(edge: f32, avail: f32, margins: Margins, other: f32, side:
 /// How wide a panel is made on a ground, for the tests that pin Classic's numbers.
 #[cfg(test)]
 fn dragged_width(edge: f32, avail: f32, other: f32, side: Side) -> f32 {
-    dragged_width_with(edge, avail, one_surface::GROUND, other, side)
+    dragged_width_with(edge, avail, super::one_surface::GROUND, other, side)
 }
 
 /// The panels as a layout kept them: the sessions at the left, and the files and the changes at the right. A layout from

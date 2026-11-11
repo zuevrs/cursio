@@ -316,7 +316,7 @@ impl Workspace {
         };
         let boxed = probe::named(
             sides
-                .rounded(div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)), radius)
+                .rounded(radius, div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)))
                 .shadow(design::focus_ring(&theme)),
             move || format!("focus-ring-{}", ring.area.slug()),
         );
