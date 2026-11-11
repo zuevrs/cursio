@@ -216,7 +216,11 @@ impl Workspace {
         self.busy_in(&children, cx).into_iter().map(|(state, _)| state).collect()
     }
 
+    /// Split right, down and best fit: the pane that holds a Thread gets the new tab's page beside it (`start_tab::split_as_page`), any other pane a shell.
     pub(super) fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
+        if self.split_as_page(axis, window, cx) {
+            return;
+        }
         self.split_with(axis, None, window, cx);
     }
 
@@ -515,8 +519,9 @@ impl Workspace {
             .get(&self.float.lead(tab))
             .map(|pane| {
                 let terminal = pane.terminal.read(cx);
-                // A pane that is switched keeps the name it had until the other form has drawn (`switch_cover`).
-                let name = pane.held().map_or_else(|| terminal.heading(), |held| held.name.clone());
+                // A pane that is switched keeps the name it had until the other form has drawn (`switch_cover`). A page that nothing was chosen on is a `New tab`: its
+                // Thread is warm under it, and the agent's name is the tab's only when a tile is chosen.
+                let name = if self.is_new_tab(tab, pane) { crate::chat_ui::start_page::NEW_TAB.to_string() } else { pane.held().map_or_else(|| terminal.heading(), |held| held.name.clone()) };
                 let folder = terminal.folder().filter(|folder| *folder != name);
                 (name, folder)
             })

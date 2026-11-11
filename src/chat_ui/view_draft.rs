@@ -94,6 +94,10 @@ impl ChatView {
         if let Some(open) = &self.picker_sheet {
             open.sheet.update(cx, |sheet, cx| sheet.set_theme(theme, cx));
         }
+        // The new tab's page is a view of its own, kept as the Thread's look is.
+        if let Some(state) = &self.page {
+            state.page.update(cx, |page, cx| page.set_theme(theme, cx));
+        }
         // The menu of a message has rows made in the old inks: it says it is let go, and `close_msg_menu` gives the keyboard back (b329).
         if changed && let Some(menu) = &self.msg_menu {
             menu.popup.update(cx, |_, cx| cx.emit(gpui_kit::DismissEvent));
@@ -175,6 +179,10 @@ impl ChatView {
     /// Types, as the input method would.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {
+            return;
+        }
+        // The Thread is the new tab's page: the words start the conversation with the agent that has the ring, and are in the field of the Thread that results.
+        if self.page_typed(text, cx) {
             return;
         }
         // The settings sheet of another agent is over the Thread and has no field: what is typed is not for the field behind it.

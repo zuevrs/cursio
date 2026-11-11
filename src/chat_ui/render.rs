@@ -101,8 +101,18 @@ impl ChatView {
         for name in ["chat-new-agent", "chat-new-folder", "chat-new-where", "chat-starting"] {
             forget_named(name);
         }
-        // The start screen of the empty Thread (`start_grid`): the grid and each tile are drawn only while the Thread has it in its room.
+        // The new tab's page (`start_page`) names its tiles `chat-start-*`, and they are drawn again in each frame of the page.
         forget_named("chat-start-");
+        // A Thread that is the new tab's page draws nothing of itself: no row, no field, no list, no creature. The page is a view of its own that fills the pane, and the
+        // keyboard handle that the field has is the page's.
+        if let Some(state) = &self.page {
+            if state.page.read(cx).has_tiles(cx) {
+                return named(div().size_full().min_h_0().flex().flex_col().child(div().flex_1().min_h_0().child(state.page.clone())), || "chat".to_string());
+            }
+            // Nothing is left to choose from (every agent of it is gone, or something was said in the Thread): the Thread is a Thread again, and the window is told.
+            self.page = None;
+            cx.emit(ChatEvent::PageDone);
+        }
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -713,24 +723,8 @@ impl ChatView {
             forget_named("chat-state-");
         }
         let agentless = self.terminal.read(cx).chat().is_some_and(|log| log.agentless);
-        // The start screen (`start_grid`): a grid of tiles laid over the room above the field, or, where the pane has no room for that, the quiet row of marks over the
-        // starters. It is drawn while the Thread has the field in the middle and nothing is open over it.
-        let start = self.start_screen(hanging && !self.a_sheet_is_up(), window, cx);
-        let (start_over, start_under) = match start {
-            Some(start_grid::Start::Over(grid)) => (Some(grid), None),
-            Some(start_grid::Start::Under(row)) => (None, Some(row)),
-            None => (None, None),
-        };
         let hang = if hanging {
-            // Where the quiet row is drawn the starters hang one gap lower, and where it is not they hang as they did.
-            let starters = self.states.clone().into_any_element();
-            let told = hints.0;
-            Some(match start_under {
-                // An agent that told its commands has no starters (the slash lists what can be asked): the row stands alone, with no gap under it.
-                Some(tiles) if told => tiles,
-                Some(tiles) => div().w_full().flex().flex_col().gap(px(S2)).child(tiles).child(starters).into_any_element(),
-                None => starters,
-            })
+            Some(self.states.clone().into_any_element())
         } else if agentless {
             (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
         } else {
@@ -792,33 +786,6 @@ impl ChatView {
                 }))
                 .capture_action(cx.listener(|this, _: &crate::actions::ContextMenu, window, cx| {
                     if this.open_focused_msg_context_menu(window, cx) {
-                        cx.stop_propagation();
-                    }
-                }))
-                // With the field empty and the start screen drawn, the arrows move the ring over its tiles and Return picks the tile that has it. They are asked before the
-                // field is (and before the history of what was sent, which an empty new Thread has none of): once they got to it the arrows would move a caret that is nowhere.
-                .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveLeft, window, cx| {
-                    if this.start_step(start_grid::Dir::Left, window, cx) {
-                        cx.stop_propagation();
-                    }
-                }))
-                .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveRight, window, cx| {
-                    if this.start_step(start_grid::Dir::Right, window, cx) {
-                        cx.stop_propagation();
-                    }
-                }))
-                .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
-                    if this.start_step(start_grid::Dir::Up, window, cx) {
-                        cx.stop_propagation();
-                    }
-                }))
-                .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
-                    if this.start_step(start_grid::Dir::Down, window, cx) {
-                        cx.stop_propagation();
-                    }
-                }))
-                .capture_action(cx.listener(|this, enter: &gpui_kit::component::input::Enter, window, cx| {
-                    if !enter.secondary && !enter.shift && this.start_return(window, cx) {
                         cx.stop_propagation();
                     }
                 }))
@@ -943,8 +910,7 @@ impl ChatView {
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
                         .when(states_in_list, |this| this.child(self.states.clone()))
-                        .when(middle, |this| this.child(self.top_mark()))
-                        .children(start_over),
+                        .when(middle, |this| this.child(self.top_mark())),
                 )
                 .child(rest::pane_mark(&marks, &view))
                 .children(placed)

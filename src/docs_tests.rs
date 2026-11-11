@@ -127,6 +127,25 @@ fn the_thread_section_of_the_guide_says_what_ask_on_the_side_is_and_that_a_threa
     assert!(missing.is_empty(), "the section `A Thread` of docs/GUIDE.md lacks the words {missing:?}");
 }
 
+/// The guide's section `The window` is where a person reads what a new tab opens and what a split opens: a page of tiles where they choose what runs, and beside a Thread the same
+/// page with that Thread's agent ringed (`design32_new_tab_start_page`), and the reference says the same of the `new_tab` key and of the two keys of a split.
+#[test]
+fn the_window_section_of_the_guide_says_that_a_new_tab_and_a_split_of_a_thread_open_the_page_of_tiles() {
+    let (_, guide) = documents().into_iter().find(|(path, _)| path.ends_with("docs/GUIDE.md")).expect("docs/GUIDE.md is one of the documents");
+    let window = section(&guide, "The window");
+    let missing: Vec<&str> = ["a new tab is a page of tiles", "beside a Thread the new pane is the same page", "beside a Terminal the new pane is a Terminal"]
+        .into_iter()
+        .filter(|words| !window.contains(*words))
+        .collect();
+    assert!(missing.is_empty(), "the section `The window` of docs/GUIDE.md lacks the words {missing:?}");
+    let (_, reference) = documents().into_iter().find(|(path, _)| path.ends_with("docs/REFERENCE.md")).expect("docs/REFERENCE.md is one of the documents");
+    let lacking: Vec<&str> = ["| Split right (beside a Thread, the page of tiles) |", "| Split down (beside a Thread, the page of tiles) |", "the new pane of a split of a Thread is the same page"]
+        .into_iter()
+        .filter(|words| !reference.contains(*words))
+        .collect();
+    assert!(lacking.is_empty(), "docs/REFERENCE.md lacks the words {lacking:?}");
+}
+
 #[test]
 fn the_links_between_the_documents_lead_to_files() {
     for (path, text) in documents() {

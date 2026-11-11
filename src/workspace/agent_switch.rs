@@ -27,7 +27,16 @@ pub(super) const MOST: usize = 40;
 /// catalogue, and the row is asked for at every frame. A program that was installed, or a sign-in that was checked, shows in the row within this time.
 const START_KEEPS: Duration = Duration::from_millis(1000);
 
-/// The catalogue and how each agent of it stood when the row of tiles last looked (`Workspace::start_list_for`, `START_KEEPS`).
+/// Which tile of the page is lit (`Workspace::start_rows`).
+#[derive(Clone, Copy)]
+enum Lit<'a> {
+    /// The agent that the Thread of the page is with (the name it tells).
+    Thread(&'a str),
+    /// The agent that a new tab would take in a folder where the project's last agent is `last` (`agent_for_new_thread`).
+    NewTab { last: Option<&'a str> },
+}
+
+/// The catalogue and how each agent of it stood when the page's tiles last looked (`Workspace::start_rows`, `START_KEEPS`).
 #[derive(Default)]
 pub(super) struct StartKept {
     /// When the look was made; none before the first one.
@@ -221,10 +230,11 @@ pub(super) fn agent_rows(
 }
 
 impl Workspace {
-    /// What the plus of the bar, the New Tab key and the first button of the window with no tab do: a tab of the kind that `new_tab` says.
+    /// What the plus of the bar, the New Tab key and the menu's and the palette's New Tab do: a tab of the kind that `new_tab` says. Where it says Thread the tab is the
+    /// PAGE of tiles (`start_tab`, `design32_new_tab_start_page`): nothing is chosen on it yet, and the tab becomes the agent's Thread or a Terminal when it is.
     pub(super) fn open_new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.config.new_tab() {
-            NewTabOpens::Thread => self.new_thread_tab(window, cx),
+            NewTabOpens::Thread => self.new_page_tab(window, cx),
             NewTabOpens::Terminal => self.new_terminal_tab(window, cx),
         }
     }
@@ -239,15 +249,15 @@ impl Workspace {
 
     /// The first tab of a window that has no tab to restore (a new home, or saved tabs that are all gone), and the tab that a window puts back when
     /// its last tab is closed and it stays up (`open_fresh_tab`, b694), and of nothing else. Where a new tab
-    /// is a Thread (`new_tab`, which a person's window has unless the config says `terminal`) it is an EMPTY Thread, with the agent that a new
-    /// Thread takes (`agent_for_new_thread`): the window opens on the room that the plus makes, not on a shell that has to be left first. With no
-    /// agent that can be started the Thread has none, says so and has the list of agents open on the lines that install them; nothing is run
+    /// is a Thread (`new_tab`, which a person's window has unless the config says `terminal`) it is the PAGE of tiles that the plus makes (`open_page_tab_in`), with the
+    /// agent that a new Thread takes (`agent_for_new_thread`) lit: the window opens on the choice, not on a shell that has to be left first. With no
+    /// agent that can be started the tab is a Thread that has none, says so and has the list of agents open on the lines that install them; nothing is run
     /// for the person, as for the plus. It is a plain shell where `new_tab = "terminal"` says so and in the window of another computer (what a
     /// Thread there is made of is not known from here). A window that restores tabs does not come here, and Open Folder (`open_folder_chosen`)
     /// is its own way.
     pub(super) fn open_first_tab(&mut self, dir: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_none() && self.config.new_tab() == NewTabOpens::Thread {
-            self.open_thread_tab_in(dir, true, window, cx);
+            self.open_page_tab_in(dir, window, cx);
         } else {
             // The shell of `new_tab = "terminal"` is a new Terminal too: it runs the program of `terminal_command` (none on another computer).
             let program = self.terminal_program(dir.as_deref(), cx);
@@ -255,10 +265,10 @@ impl Workspace {
         }
     }
 
-    /// A tab that is a Thread, with the agent that a new Thread takes (`agent_for_new_thread`). Where no agent can be started the Thread
-    /// still opens, with no agent, and says so.
-    pub(super) fn new_thread_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_thread_tab(true, window, cx);
+    /// A new tab that is the page of tiles, in the folder of the pane in front. Where no agent can be started it is the Thread that has none, which says so.
+    pub(super) fn new_page_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cwd = self.current_directory(cx);
+        self.open_page_tab_in(cwd, window, cx);
     }
 
     /// What a folder is kept under in the memory of the last agent (`LastAgents`): the root of the project it is in, and the folder itself where it
@@ -311,9 +321,38 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
+        self.start_thread_in(None, cwd, entry, line, window, cx)
+    }
+
+    /// The same in the new pane of a split of `axis` (`start_tab::split_as_page`): the Thread is up beside the pane that was split.
+    pub(super) fn start_thread_split(
+        &mut self,
+        axis: Axis,
+        cwd: Option<PathBuf>,
+        entry: &catalogue::Entry,
+        line: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<PaneId> {
+        self.start_thread_in(Some(axis), cwd, entry, line, window, cx)
+    }
+
+    /// A Thread of `entry` in a tab of its own, or, with an axis, in the new pane of a split of the pane in front.
+    fn start_thread_in(
+        &mut self,
+        split: Option<Axis>,
+        cwd: Option<PathBuf>,
+        entry: &catalogue::Entry,
+        line: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<PaneId> {
         let root = self.memory_key_of(cwd.as_deref());
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-        self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
+        match split {
+            None => self.open_tab(cwd, Some(format!("{line}\r")), window, cx),
+            Some(axis) => self.split_into(axis, cwd, Some(format!("{line}\r")), window, cx),
+        }
         let pane = self.tabs.get(self.active).map(|tab| tab.focused)?;
         // The conversation is there before the first frame: the pane shows a Thread that is starting its agent (the row over the field, the
         // line of the start), and not the shell that the line is typed into.
@@ -381,11 +420,11 @@ impl Workspace {
         Some(list)
     }
 
-    /// The tiles of the grid in the room of an EMPTY Thread (`chat_ui::start_grid`, `design28_new_tab_choice` and `design29_new_tab_start_screen`): the agents that are here, as `agent_list_for` has them,
+    /// The tiles of the new tab's page for the Thread in a pane (`chat_ui::start_page`, `design32_new_tab_start_page`): the agents that are here, as `agent_list_for` has them,
     /// but in an order that STAYS when one is chosen (the default where it can be started, then the ones that are ready, those that wait for a sign-in and those that are
     /// only found; what is equally good keeps the order of the catalogue), so that a tile is never under the pointer one moment and gone from it the next. The Thread's own
     /// agent is the one marked, and `Terminal` is the last. None where the Thread is not to be switched from here (`is_switchable_thread`), where it is a Manager's (its
-    /// choice is only ever answered with a line) and where something was said in it: the grid is the first screen's, and the head's list is the way after it.
+    /// choice is only ever answered with a line) and where something was said in it: the page is the tab's first screen, and the head's list is the way after it.
     pub(super) fn start_list_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<AgentList> {
         if !self.is_switchable_thread(id, cx) || self.session.is_manager(id) {
             return None;
@@ -394,7 +433,21 @@ impl Workspace {
         if said_something(log) {
             return None;
         }
-        // The grid is drawn at every frame of an empty Thread, so the quick look at the agents is not made at every one (`StartKept`).
+        let named = self.settings_of_pane(id, cx).default_chat_agent;
+        Some(self.start_rows(named.as_deref(), Lit::Thread(&log.who)))
+    }
+
+    /// The tiles of the page of the window that has no tab, which is no Thread yet: the same list, with the agent that a new tab in the start folder would take lit
+    /// (`agent_for_new_thread`, the rule that `open_first_tab` follows).
+    pub(super) fn start_list_for_new_tab(&self, dir: Option<&Path>) -> AgentList {
+        let named = self.settings_in(dir).default_chat_agent;
+        let root = self.memory_key_of(dir);
+        let last = root.as_deref().and_then(|root| self.projects.agents.of(root));
+        self.start_rows(named.as_deref(), Lit::NewTab { last })
+    }
+
+    /// The rows of the page's tiles, with `lit` marked. The look at the agents is made once a second (`StartKept`): the page is drawn at every frame.
+    fn start_rows(&self, named: Option<&str>, lit: Lit) -> AgentList {
         let mut kept = self.start_kept.borrow_mut();
         if kept.at.is_none_or(|at| at.elapsed() >= START_KEEPS) {
             let merged = catalogue::merged(&self.config);
@@ -408,15 +461,21 @@ impl Workspace {
             place.map_or(catalogue::State::NotFound, |place| kept.states[place].clone())
         };
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
-        let named = self.settings_of_pane(id, cx).default_chat_agent;
-        // No agent is in use and none was used last for the order of the list: it is the order of the grid and does not move with a press.
-        let mut list = agent_rows(&kept.merged.entries, named.as_deref(), None, "", &state_of, &left_of, &|_| 0);
+        // No agent is in use and none was used last for the order of the list: it is the order of the page and does not move with a press.
+        let mut list = agent_rows(&kept.merged.entries, named, None, "", &state_of, &left_of, &|_| 0);
+        let chosen = match lit {
+            Lit::Thread(_) => None,
+            Lit::NewTab { last } => agent_for_new_thread(&kept.merged.entries, named, last, self.projects.agents.latest(), &state_of).map(|entry| entry.id.clone()),
+        };
         for row in &mut list.rows {
-            row.in_use = kept.merged.entries.iter().find(|entry| entry.id == row.id).is_some_and(|entry| same_agent(entry, &log.who));
+            row.in_use = match lit {
+                Lit::Thread(who) => kept.merged.entries.iter().find(|entry| entry.id == row.id).is_some_and(|entry| same_agent(entry, who)),
+                Lit::NewTab { .. } => chosen.as_deref() == Some(row.id.as_str()),
+            };
         }
         list.current = list.rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
         list.terminal = true;
-        Some(list)
+        list
     }
 
     /// The agent that the Thread in `id` can go on with when its own agent is stopped at a limit (`chat_states::continue_with::next_ready_agent`): the one

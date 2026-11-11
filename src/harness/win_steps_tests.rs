@@ -16,7 +16,7 @@ const HELD: &str = "a scripted run only sets the flag, as on a Mac: an adapter i
 const FLAG: &str = "a scripted run only sets the flag, as on a Mac, and the drop-down window and the Spaces that it is for are a Mac's: nothing on Windows moves";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 113] = [
+const STEPS: [(&str, &str); 114] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -111,6 +111,7 @@ const STEPS: [(&str, &str); 113] = [
     ("shotr", WORKS),
     ("show", WORKS),
     ("stamp", WORKS),
+    ("startpage", WORKS),
     ("strip", WORKS),
     ("style", FLAG),
     ("swipepx", WORKS),

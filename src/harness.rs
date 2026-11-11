@@ -120,6 +120,9 @@
 //! chatstart CMD       start a chat as the window does: a new pane, in the place of the one in front, whose shell is given CMD
 //!                     (`cursio acp ... -- agent`). The pane has a key of its own, which the conversation is heard by; a
 //!                     `cursio acp` that `type` puts into a plain pane has none and is no chat
+//! startpage [split]   a new tab that is the page of tiles, as the plus makes it where a new tab is a Thread (a scripted run's new tab is a Terminal
+//!                     unless the config says `new_tab = "thread"`, so a script that wants the page for the first frame says this instead); with
+//!                     `split` the Thread in front is split to the right and the new pane is the page, as Split right does where a new tab is a Thread
 //! sever               cut the connection to the session server
 //! procs COMMAND | MEMORY [| FOLDER] ; ...   what the pane in front runs, GIVEN (an offscreen build; `procs none` is nothing): under the golden
 //!                     check the window never looks at the machine for a pane's programs, and a look at a real one gives a memory word that moves
@@ -2015,6 +2018,20 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, window, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, cx| workspace.start_chat_here(&line, window, cx));
+                        }
+                    });
+                }
+                "startpage" => {
+                    let split = rest.trim() == "split";
+                    let _ = window.update(cx, |_, window, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| {
+                                if split {
+                                    workspace.start_page_split_here(window, cx)
+                                } else {
+                                    workspace.start_page_here(window, cx)
+                                }
+                            });
                         }
                     });
                 }

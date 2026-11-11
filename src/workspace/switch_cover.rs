@@ -329,6 +329,8 @@ impl Workspace {
     /// What the head and the tab of the pane `id` call it: the name it had while it is switched, else the program's.
     pub(super) fn head_name(&self, id: PaneId, cx: &gpui_kit::App) -> String {
         match self.panes.get(&id) {
+            // A page of the new tab is `New tab` in its head as it is in the tab's name (`start_page`).
+            Some(pane) if pane.page => crate::chat_ui::start_page::NEW_TAB.to_string(),
             Some(pane) => pane.held().map_or_else(|| pane.terminal.read(cx).heading(), |held| held.name.clone()),
             None => String::new(),
         }

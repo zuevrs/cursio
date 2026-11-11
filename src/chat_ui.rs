@@ -99,9 +99,9 @@ mod model_stars;
 mod motion;
 mod nested_scroll;
 mod newroom;
-// The start screen of an empty Thread: a grid of tiles over the field, one for each agent that is here and `Terminal`, the Thread's own lit and ringed
-// (`design29_new_tab_start_screen`; it took the place of the quiet row of `design28_new_tab_choice`, which stays as its form for a narrow pane).
-mod start_grid;
+// The new tab's page: a page of tiles, one for each agent that is here and `Terminal`, the Thread's own lit and ringed, which a tab shows until the person
+// chooses what runs in it (`design32_new_tab_start_page`; it took the place of the grid that `design29_new_tab_start_screen` drew in the room of an empty Thread).
+pub(crate) mod start_page;
 mod notes;
 mod agent_sheet;
 // The sheet of the settings of the other agents (Claude Code, Codex ...) over the screen that a pane shows (`workspace::omp_door`), held by the pane.
@@ -896,6 +896,11 @@ pub enum ChatEvent {
     FamilyCloseDone(Vec<u32>),
     /// `Review` in the head of the roster once every helper has ended: the Board opens with this Thread's family in front (`Workspace::open_overview`).
     FamilyReview,
+    /// A tile of the page that this Thread is was chosen and the agent is not the one the Thread is with (`start_page`): the id of the agent in the catalogue, or
+    /// `agent_list::TERMINAL`; `alt` for a new tab. What was typed is in the field already, and goes along. The window makes the choice (`Workspace::pick_agent`).
+    PagePick { id: String, alt: bool },
+    /// The page of this Thread went: the agent it is with was chosen, and the Thread under the page is the tab now (`Workspace::page_done`).
+    PageDone,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -957,6 +962,9 @@ pub struct ChatView {
     pub(crate) composer: Entity<TextareaState>,
     /// Where the keyboard is when it is in the field to write in.
     pub focus: FocusHandle,
+    /// The new tab's page that this Thread is while a person has not chosen what runs in the tab: it takes the place of everything the Thread draws, and the keyboard
+    /// handle above is the page's (`start_page`).
+    page: Option<start_page::PageState>,
     list: Entity<MessageScrollerState>,
     /// What each row was like when it was last measured: a row that is
     /// different is measured again.
@@ -1566,12 +1574,6 @@ impl ChatView {
                         this.empty = empty;
                         cx.notify();
                     }
-                    // The first letter of an empty new Thread starts it with the agent that the ring is on (`start_grid`). The ring is moved only while the field is empty,
-                    // so a change that leaves words in the field with the ring still set is that first letter; it does not wait for `empty` to turn, which a caller that
-                    // fills the field (the harness's `type_text`) has kept itself before the change is told.
-                    if !empty {
-                        this.start_typed(cx);
-                    }
                     this.draft_edited = true;
                     this.draft_touch(cx);
                     this.offer(cx);
@@ -1629,6 +1631,7 @@ impl ChatView {
             mono,
             composer,
             focus,
+            page: None,
             list,
             rows,
             said_blocks,

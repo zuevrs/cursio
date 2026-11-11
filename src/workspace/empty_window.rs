@@ -7,6 +7,9 @@
 //! is kept for it: a window that is quit empty opens with a fresh first tab next time, an empty Thread or the shell of `new_tab = "terminal"`
 //! (`restore` makes one when no tab was saved: `Workspace::open_first_tab`).
 //!
+//! Since `design32_new_tab_start_page` the window shows the new tab's PAGE (`chat_ui::start_page`) in place of that card wherever an agent can be chosen: the same tiles,
+//! chips and keys as a new tab, with `empty-reopen` at its foot; the card above is what is left where no agent is installed to choose from.
+//!
 //! Since `build156_when_things_go_away` (D1 to D3) the window says `Every tab closed.` first, has a quiet button under the two that brings the closed tab back
 //! (`empty-reopen`, drawn only while a closed tab is kept), and keeps its bar (Sessions, the plus, the search: `empty_window_bar.rs`), with the menu of the
 //! plus and Customize View under it (`sidebar.menu` is drawn here too).
@@ -139,7 +142,6 @@ impl Workspace {
     /// What the window looks like with no tab: the mark, what happened, one thing to do, and the line at the foot where the window says what
     /// it just did (b341: `say_here` has no pane to speak in the corner of here, and it was silent).
     pub(super) fn render_empty(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let theme = self.theme;
         // No card is drawn here, and the line at the foot stands where it always stood over the ground of the window (`one_surface.rs`).
         self.surface.set(one_surface::Surface::GROUND);
         let (viewport, bar_h) = (window.viewport_size(), self.bar_height());
@@ -150,6 +152,67 @@ impl Workspace {
             (f32::from(viewport.height) - bar_h - INSET).max(0.0),
         );
         let notice = self.render_notice(area, cx);
+        // Where there is an agent to choose the window shows the new tab's PAGE (`start_page`, `start_tab`): the page is the whole of what the window has to say, with the
+        // window's own keyboard handle. Where there is none (no agent is installed), where `new_tab` says a new tab is a Terminal and in the window of another computer (what
+        // a new tab is made of there is not known from here) the card that it always had stays, with its two buttons.
+        let asks_for_a_page = self.machine.is_none() && self.config.new_tab() == crate::config::NewTabOpens::Thread;
+        let page = (asks_for_a_page && !crate::chat_ui::start_page::tiles(&self.start_list_for_new_tab(super::start_directory().as_deref())).is_empty()).then(|| self.empty_page_for(window, cx));
+        let paged = page.is_some();
+        let body = match page {
+            Some(page) => self.empty_page_body(page, bar_h, cx),
+            None => self.empty_card(bar_h, cx),
+        };
+        div()
+            .size_full()
+            .relative()
+            .key_context("Workspace")
+            .when(!paged, |root| root.track_focus(&self.empty_focus))
+            .on_action(cx.listener(Self::on_new_tab))
+            .on_action(cx.listener(Self::on_new_terminal))
+            .on_action(cx.listener(Self::on_toggle_palette))
+            // What else a key or a menu line can ask of a window with no tab, by the handlers of the window with tabs (`NOT_HEARD` has the
+            // rest, with its reasons; Settings, Welcome, Minimize and Zoom are the shell's own and heard above this).
+            .on_action(cx.listener(Self::on_toggle_appearance))
+            .on_action(cx.listener(Self::on_reopen_closed_tab))
+            .on_action(cx.listener(Self::on_zoom_interface_in))
+            .on_action(cx.listener(Self::on_zoom_interface_out))
+            .on_action(cx.listener(Self::on_zoom_interface_reset))
+            .on_action(cx.listener(Self::on_open_projects))
+            .on_action(cx.listener(Self::on_open_sessions))
+            .on_action(cx.listener(Self::on_new_thread))
+            .on_action(cx.listener(Self::on_customize_view))
+            // The bar stays, with the buttons that have a door here, and its free part is where the window is taken by (`empty_window_bar.rs`).
+            .child(self.empty_bar(bar_h, window, cx))
+            .child(body)
+            .children(notice)
+            // The list of the closed tabs under the plus, and Customize View, are the menu of the bar as they are with tabs.
+            .children(self.sidebar.menu.as_ref().map(|menu| self.render_tab_menu(menu, cx)))
+            .children(self.palette.clone())
+    }
+
+    /// The page in the window with no tab: it fills the part under the bar, and the one quiet way back for the tab that was closed (`empty-reopen`, drawn only while a closed tab
+    /// is kept) stands at its foot. The window's name for the whole is `empty-window`, as the card had it.
+    fn empty_page_body(&self, page: Entity<crate::chat_ui::start_page::StartPage>, bar_h: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        probe::named(
+            div()
+                .absolute()
+                .top(px(bar_h))
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(div().flex_1().min_h_0().w_full().child(page))
+                .children(self.empty_reopen(cx).map(|reopen| div().flex_none().pb(px(16.0)).child(reopen))),
+            || "empty-window".into(),
+        )
+        .into_any_element()
+    }
+
+    /// The card of the window with no tab where no agent is installed: the mark, what happened, one thing to do, two buttons and the way back for the closed tab.
+    fn empty_card(&mut self, bar_h: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
         let animated = widgets::moves() && !widgets::step_mode();
         // The ripples go out of the ring and fade: two of them, the second half a cycle after the first.
         let ripples = div().absolute().top_0().left_0().size_full();
@@ -249,42 +312,16 @@ impl Workspace {
             card.opacity(way).mt(px((1.0 - way) * RISE_FROM))
         });
         div()
-            .size_full()
-            .relative()
-            .key_context("Workspace")
-            .track_focus(&self.empty_focus)
-            .on_action(cx.listener(Self::on_new_tab))
-            .on_action(cx.listener(Self::on_new_terminal))
-            .on_action(cx.listener(Self::on_toggle_palette))
-            // What else a key or a menu line can ask of a window with no tab, by the handlers of the window with tabs (`NOT_HEARD` has the
-            // rest, with its reasons; Settings, Welcome, Minimize and Zoom are the shell's own and heard above this).
-            .on_action(cx.listener(Self::on_toggle_appearance))
-            .on_action(cx.listener(Self::on_reopen_closed_tab))
-            .on_action(cx.listener(Self::on_zoom_interface_in))
-            .on_action(cx.listener(Self::on_zoom_interface_out))
-            .on_action(cx.listener(Self::on_zoom_interface_reset))
-            .on_action(cx.listener(Self::on_open_projects))
-            .on_action(cx.listener(Self::on_open_sessions))
-            .on_action(cx.listener(Self::on_new_thread))
-            .on_action(cx.listener(Self::on_customize_view))
-            // The bar stays, with the buttons that have a door here, and its free part is where the window is taken by (`empty_window_bar.rs`).
-            .child(self.empty_bar(bar_h, window, cx))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(bar_h))
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .pb(px(bar_h / 2.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(card),
-            )
-            .children(notice)
-            // The list of the closed tabs under the plus, and Customize View, are the menu of the bar as they are with tabs.
-            .children(self.sidebar.menu.as_ref().map(|menu| self.render_tab_menu(menu, cx)))
-            .children(self.palette.clone())
+            .absolute()
+            .top(px(bar_h))
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .pb(px(bar_h / 2.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(card)
+            .into_any_element()
     }
 }

@@ -357,6 +357,18 @@ impl Workspace {
                 if let Some(held) = pane.held().filter(|_| held) {
                     return Some(held.badge(*id));
                 }
+                // A page of the new tab (`start_page`) is nobody's yet, though its agent is warm under it: a plus on the quiet grey that a shell has, and no agent's look.
+                if pane.page {
+                    return Some(Badge {
+                        pane: *id,
+                        face: widgets::Face::Glyph(pane.mark.glyph_path().unwrap_or(assets::PLUS)),
+                        tint: widgets::Tint { rgb: pane.mark.tint_rgb().unwrap_or(SHELL_GREY), chosen: !pane.mark.is_empty() },
+                        look: rail::Look::Idle,
+                        unseen: false,
+                        limit: false,
+                        said: crate::chat_ui::start_page::NEW_TAB.to_string(),
+                    });
+                }
                 match agents.iter().find(|agent| agent.key == (self.machine.clone(), *id)) {
                     Some(agent) => {
                         // What the queue of asks says of the pane has the last word on whether the tab needs the user.
