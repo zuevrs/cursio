@@ -849,14 +849,15 @@ fn best_dsh_session_file(entry: &Path) -> Option<PathBuf> {
 }
 
 /// The id and the title that the first lines of a log say, and whether nothing was said in it (`dsh_log_has_no_turn`; a log that cannot be read
-/// is not said to be that, and is kept as it was).
+/// is not said to be that, and is kept as it was). A log whose text is over `dsh_history::MOST_TEXT` is read as one that cannot be: the list holds no more than a session's text for
+/// it, and the row is there, with the name of its folder for an id and `dsh session` for a title.
 fn dsh_head_info(path: &Path, fallback_id: &str) -> (String, String, bool) {
     let mut id = fallback_id.to_string();
     let mut title = String::from("dsh session");
     let Ok(bytes) = std::fs::read(path) else {
         return (id, title, false);
     };
-    let Some(decoded) = crate::acp::dsh_history::decode_bytes(&bytes) else {
+    let Some(decoded) = crate::acp::dsh_history::decode_bytes_within(&bytes, crate::acp::dsh_history::MOST_TEXT) else {
         return (id, title, false);
     };
     for line in decoded.lines().take(64) {
@@ -929,7 +930,8 @@ pub(crate) fn dsh_log_has_no_turn(text: &str) -> bool {
 const EMPTY_LOG_AT_MOST: u64 = 64 * 1024;
 
 /// Whether the log of dsh's session `id` in `cwd`, kept under `sessions`, is one that nothing was said in (`dsh_log_has_no_turn`). A session whose log is not
-/// there, is big, or cannot be read is not said to be that. Nothing is written or taken away: the file is a person's.
+/// there, is big, or cannot be read is not said to be that, and neither is one whose text is over `dsh_history::MOST_TEXT` (a log of few bytes on disk that decodes to
+/// hundreds of megabytes is let go of whole, and the session stays in the list). Nothing is written or taken away: the file is a person's.
 pub(crate) fn dsh_session_has_no_turn(sessions: &Path, cwd: &str, id: &str) -> bool {
     let Some(file) = crate::acp::dsh_history::find_session_file(sessions, id, Path::new(cwd)) else {
         return false;
@@ -940,7 +942,10 @@ pub(crate) fn dsh_session_has_no_turn(sessions: &Path, cwd: &str, id: &str) -> b
     if meta.len() > EMPTY_LOG_AT_MOST {
         return false;
     }
-    std::fs::read(&file).ok().and_then(|bytes| crate::acp::dsh_history::decode_bytes(&bytes)).is_some_and(|text| dsh_log_has_no_turn(&text))
+    std::fs::read(&file)
+        .ok()
+        .and_then(|bytes| crate::acp::dsh_history::decode_bytes_within(&bytes, crate::acp::dsh_history::MOST_TEXT))
+        .is_some_and(|text| dsh_log_has_no_turn(&text))
 }
 
 /// The newest time of a file, or of a folder and of what is directly in it, in seconds since 1970. dsh appends to the log
