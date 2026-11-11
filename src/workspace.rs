@@ -1774,7 +1774,7 @@ pub struct Workspace {
     palette_events: Option<Subscription>,
     /// What the one search remembers: what was picked, which tabs were in front, what it read.
     goto: goto::Goto,
-    /// The form of a new task, or the question before one is archived (see `tasks`).
+    /// The question before a task is archived, merged or cleaned up (see `tasks`).
     task: Option<tasks::Dialog>,
     /// Every agent that could be offered, and which programs were found, so
     /// that the palette shows the ones that can actually be started.
