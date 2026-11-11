@@ -244,9 +244,10 @@ impl Heard {
     }
 
     /// A click at `x`, `y` points from the pane's corner at `now`: a ring, which the next frame of the field takes. False where the field may not move
-    /// (the window is behind another, or the pane has not the keyboard) and where it has not come on the screen: such a click is no ring and asks for nothing.
+    /// (the window is behind another, or the pane has not the keyboard), where the last frame drew none (a pane too narrow for it) and where it has not come
+    /// on the screen: such a click is no ring and asks for nothing.
     fn click(&self, x: f32, y: f32, now: Instant) -> bool {
-        if !self.moving.get() {
+        if !self.moving.get() || !self.drawn.get() {
             return false;
         }
         let Some(time) = self.time(now) else { return false };
