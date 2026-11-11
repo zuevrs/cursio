@@ -157,8 +157,12 @@ impl Looks {
 }
 
 /// The shadow under a pane, as faint as its frame is: a pane whose surface is faded does not keep a dark halo that it has no frame for. With none of
-/// the surface taken away it is the pane's own shadow, untouched.
+/// the surface taken away it is the pane's own shadow, untouched. A card of the Glass of a Mac has none: Rex Beta's has no shadow and no line, and in Light the point of lift
+/// reads as an outline round a card that has none (`one_surface.rs`, `design33_glass_like_rex`).
 pub(super) fn lift(theme: &Theme, surface: f32) -> Vec<gpui_kit::BoxShadow> {
+    if theme.glass && !crate::caption::windows_window() {
+        return Vec::new();
+    }
     let mut shadows = controls::card_lift(theme);
     if surface > 0.0 {
         for shadow in &mut shadows {

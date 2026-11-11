@@ -823,7 +823,7 @@ impl Workspace {
         // The heads that stand in this row take what the strip's tabs take along the top: the cards before the last head and its least (`head_row::HEAD_LEAST`), so that the buttons at
         // the right give way before that head does.
         let taken = if merged {
-            self.heads_take(left) + update_notice::mark_room(self.update_mark_count(), window_width) + controls::SM + caption
+            self.heads_take(left) + update_notice::mark_room(self.update_mark_count(), window_width) + controls::SM + caption + self.room_the_card_edge_takes()
         } else {
             taken
         };
@@ -831,7 +831,16 @@ impl Workspace {
         // no project made it the word `Projects`, which names nothing. The doors to the projects stay: the search and ⌘O, the View menu's `Go to a Project…`,
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
         let bar_hidden_now = if self.bar_project().is_none() { bar_hidden.with("projects-chip", true) } else { bar_hidden.clone() };
-        let draws = bar_draws(window_width - edges.list() - taken, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
+        let room = window_width - edges.list() - taken;
+        let mut draws = bar_draws(room, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
+        // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
+        // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered.
+        if self.bar_over_the_heads() && room < KEEPS_TAIL {
+            draws.palette = false;
+            if !draws.away.contains(&"palette") {
+                draws.away.push("palette");
+            }
+        }
         // The last head of the row stops short of where the buttons begin: the place the last frame measured, or until there is one what their slots say (`head_row.rs`).
         if merged {
             self.note_group_left(window_width, &draws, update_notice::mark_room(self.update_mark_count(), window_width) + caption);
@@ -854,19 +863,32 @@ impl Workspace {
             })
             .collect();
         self.bar_away.replace(away);
+        // The Glass of a Mac has no row here: the buttons stand over the right end of the head of the card at the window's right edge, as tall as that head, with the head's own
+        // room at their right end (the gutter that the card leaves, its line, its padding), so that the last of them stands where the last button of a head would (`head_row.rs`).
+        let over = self.bar_over_the_heads();
+        let seen = self.surface.get();
+        let (row_top, row_height, row_right, pad_right) = if over {
+            (seen.panes.y + super::one_row::PANE_EDGE, design::pane_head().height, edges.right + seen.margins.right, design::pane_head().right + super::one_row::PANE_EDGE + caption)
+        } else {
+            (0.0, bar_height, edges.right, INSET + caption)
+        };
         div()
             .absolute()
-            .top_0()
-            .left(px(left))
-            .right(px(edges.right))
-            .h(px(bar_height))
+            .top(px(row_top))
+            .left(px(left + if over { seen.margins.left } else { 0.0 }))
+            .right(px(row_right))
+            .h(px(row_height))
             .pl(px(pad_left))
-            .pr(px(INSET + caption))
+            .pr(px(pad_right))
             .flex()
             .items_center()
             .gap(px(design::rhythm::BETWEEN_THINGS))
             // The heads of the panes stand in the row's left part (drawn with the panes, over this bar): its own buttons keep to the right end.
             .when(merged, |this| this.justify_end())
+            // Over the heads the gutter above the cards is a place to take the window by, as the list's first row is: the buttons are below it.
+            .when(over && row_top > 0.0, |this| {
+                this.child(crate::caption::drags_the_window(div().absolute().top(px(-row_top)).left_0().right_0().h(px(row_top))))
+            })
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
             .when(left == 0.0 && !window.is_fullscreen(), |this| {

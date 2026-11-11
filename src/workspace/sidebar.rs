@@ -1854,11 +1854,15 @@ impl Workspace {
         } else {
             (!bar_hidden.has("tabs-layout")).then(|| self.layout_toggle(cx).into_any_element())
         };
-        // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`).
+        // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
+        // (`head_row.rs`), it is the one row that the window has left, and its buttons stand on the middle of the heads of the cards: the gutter and half a head below the window's
+        // top. The padding above them is what puts the middle of a row `bar_row()` tall there (the middle of a row of height `h` with `p` of padding on top is `(h + p) / 2`).
+        let top_pad = if self.bar_over_the_heads() { (2.0 * super::one_surface::head_middle() - bar_row()).max(0.0) } else { 0.0 };
         let top = div()
             .relative()
             .h(px(bar_row()))
             .flex_none()
+            .pt(px(top_pad))
             .pl(px(head_left))
             .pr(px(head_right))
             .flex()

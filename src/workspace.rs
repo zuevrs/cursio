@@ -573,6 +573,9 @@ mod glass_ground_window_tests;
 // Where the cards of every scene end, read from what the window paints: the ring of ground, the corners, the hairline (`design31`).
 #[cfg(all(test, feature = "offscreen"))]
 mod glass_edges_window_tests;
+// The bar's buttons over the head of the card at the window's right edge, and what the head gives up for them (`design33_glass_like_rex`).
+#[cfg(all(test, feature = "offscreen"))]
+mod glass_head_window_tests;
 
 // The list of the vertical tabs that hides until the pointer is at the left edge (`tabs_hide`, `build124`).
 #[cfg(all(test, feature = "offscreen"))]
@@ -2246,14 +2249,14 @@ impl Render for Workspace {
         self.files.drawn.set((sessions_width, files_width));
         let bar_h = self.bar_height();
         // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin the rim's `INSET` below the
-        // window's top edge, as they keep it at the other three (in the Glass at the window's top edge, as at the other three), so the heads of the panes are the row (`one_row.rs`).
+        // window's top edge, as they keep it at the other three (in the Glass the gutter of 8, as at the other three), so the heads of the panes are the row (`one_row.rs`).
         let one_row = self.one_row(f32::from(viewport.width));
         let top = self.cards_top(f32::from(viewport.width));
-        // The ground the cards leave: the rim all round on a ground, and in the Glass none where no list stands, none at the foot and none beside a panel (`one_surface.rs`).
+        // The ground the cards leave: the rim all round on a ground, and in the Glass the one gutter of 8 all round and between the cards, none beside a list (`one_surface.rs`).
         let margins = self.margins(f32::from(viewport.width));
         let cards = tabs_side::room((f32::from(viewport.width), f32::from(viewport.height)), edges, top, (sessions_width, files_width), margins);
         let area = cards.panes;
-        self.surface.set(one_surface::Surface { flush: self.flush(), panes: area, margins, docks: (sessions_width, files_width), top_flush: top <= 0.0 });
+        self.surface.set(one_surface::Surface { panes: area, margins });
         self.know_panes_for_autobalance();
         if self.sync_focus(window, cx) {
             self.touch(cx);
@@ -2278,8 +2281,10 @@ impl Render for Workspace {
         self.files.beside_seen.set(beside);
         // What the row is, told to the heads and the panel that are drawn below: which card wears the window's corner, and which heads take the window by.
         self.note_one_row(one_row, sessions_width > 0.0, &self.layout.panes, top, window);
-        // With the list at the left the heads of the panes at the top stand in the bar's row and the cards begin under it (`head_row.rs`): one row, not two.
-        self.note_head_row(!one_row && self.heads_in_the_bar(f32::from(viewport.width)), &self.layout.panes, top);
+        // With the list at the left the heads of the panes at the top stand in the bar's row and the cards begin under it (`head_row.rs`): one row, not two. In the Glass of a Mac the
+        // heads stay in their cards and the bar's buttons stand over the right end of the head of the card at the window's right edge: the pane, or Files and Changes (`HeadRow::over`).
+        let over = self.bar_goes_over_the_heads(f32::from(viewport.width));
+        self.note_head_row(!one_row && self.heads_in_the_bar(f32::from(viewport.width)), over, &self.layout.panes, cards.files, top);
         // A tab that went by a way that does not know of the choice (parked, moved into another tab) is let go of.
         self.forget_gone_chosen();
         // A header that was carried is let go of when the drag is over, whichever way it ended.
@@ -2434,8 +2439,9 @@ impl Render for Workspace {
                 }),
             )
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none, and nor has a row that is the top of the cards
-            // under their heads (`head_row.rs`: each card has its own, as wide as itself, in the layer below).
-            .when(self.theme.glass && !one_row && !self.row_joins_card(), |root| {
+            // under their heads (`head_row.rs`: each card has its own, as wide as itself, in the layer below). The Glass of a Mac has none either: a row that is left over its cards
+            // (a list at the right, the tabs along the top, a narrow window, the browser's window) stands on the ground, as Rex's list column does.
+            .when(self.theme.glass && !one_row && !self.row_joins_card() && !self.glass_cards(), |root| {
                 root.child(div().absolute().top_0().left(px(left)).right(px(edges.right)).h(px(bar_h)).bg(self.theme.bar))
             })
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
@@ -2446,7 +2452,8 @@ impl Render for Workspace {
         self.follow_sidebar(edges.list(), cx);
         // The row above each card whose head stands in the bar's row is laid first, under the bar: the bar's buttons stand on it.
         let mut layer: Vec<gpui_kit::AnyElement> = self.render_row_fills(focused, cx);
-        if !one_row {
+        // The bar's buttons that stand OVER the heads of the cards (the Glass of a Mac) are laid after the cards, over them: see below.
+        if !one_row && !over {
             layer.push(self.render_bar(edges, window, cx).into_any_element());
         }
         if let Some(rect) = cards.sessions {
@@ -2471,6 +2478,10 @@ impl Render for Workspace {
             }
             // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
             layer.extend(self.render_focus_line(&layout.panes, focused));
+            // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes.
+            if over {
+                layer.push(self.render_bar(edges, window, cx).into_any_element());
+            }
             layer.extend(self.render_floats(area, window, cx));
             // While a pane is carried: where it would land, said by one box over the panes.
             layer.extend(self.drop_preview(window));

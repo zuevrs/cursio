@@ -89,10 +89,10 @@ impl Workspace {
     /// The frame of a panel: a raised tone on the ground, where `rect` is, to be given its head and what it shows.
     fn dock_card(&self, id: &'static str, rect: Rect) -> Stateful<gpui_kit::Div> {
         let theme = self.theme;
-        // Which sides have a line and which corners are round (`one_surface.rs`): on a ground all four, in the Glass the sides that go on to the window's edge have none, and the
-        // side that faces the panes has the one line between the panel and them.
-        let sides = self.surface.get().dock(id == "sessions");
-        let line = |edge: one_surface::Edge| edge == one_surface::Edge::Line;
+        // A panel is a card as a pane is (`one_surface.rs`): a line on all four sides and a round corner at all four corners, in the Glass as on a ground. In the Glass the line is the
+        // hairline that Rex has round a card in Dark and none in Light (`card_line`: a card is a fill one step off the ground there), and the panel is no lifted tone either.
+        let sides = one_surface::Sides::ALL;
+        let (glass_cards, outlined) = (self.glass_cards(), self.card_has_outline());
         sides
             .rounded(
                 CARD_RADIUS,
@@ -109,11 +109,12 @@ impl Workspace {
                     .flex()
                     .flex_col(),
             )
-            .tone(&theme, Tone::Panel)
-            // On the Glass a panel is see-through (the raised tone with the alpha the glass gives it) and has the hairline that tells where it ends.
-            .when(theme.glass, |card| {
+            // The Glass of a Mac fills a panel as it fills a pane, with no point of lift under it in a Light look; any other look is a raised tone with what that casts.
+            .map(|card| if glass_cards { card.bg(crate::design::fill(&theme, Tone::Panel)) } else { card.tone(&theme, Tone::Panel) })
+            // On the Glass a panel is see-through (the raised tone with the alpha the glass gives it) and has the hairline that tells where it ends, where a card has one.
+            .when(theme.glass && outlined, |card| {
                 let edge = crate::design::panel_edge(&theme, gpui_kit::Hsla { a: 1.0, ..theme.glass_fills.panel });
-                card.edged_sides(edge, line(sides.top), line(sides.right), line(sides.bottom), line(sides.left))
+                card.edged(edge)
             })
     }
 
@@ -216,8 +217,10 @@ impl Workspace {
         let digits = self.changes_badge().map_or(0, |badge| badge.chars().count());
         // The tabs of plugins that stand in the switch keep their room: the chip and the count give way for them.
         let tabs = self.plugin_tabs();
-        let shown = plugin_panels::tabs_in_switch(rect.w, &tabs);
-        let fit = card::head_fit_with(rect.w, digits, self.files.card.ship.pr().is_some(), plugin_panels::switch_extra(&tabs, shown));
+        // Where the bar's buttons stand over the head of this card (the Glass of a Mac, `head_row.rs`) the head has that much less room, and keeps clear of them.
+        let under_group = self.dock_under_the_group(rect);
+        let shown = plugin_panels::tabs_in_switch(rect.w - under_group, &tabs);
+        let fit = card::head_fit_with(rect.w - under_group, digits, self.files.card.ship.pr().is_some(), plugin_panels::switch_extra(&tabs, shown));
         let close_button = probe::named(
             controls::icon_button("files-close", assets::CLOSE, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
@@ -227,7 +230,7 @@ impl Workspace {
             .h(px(DOCK_HEAD))
             .flex_none()
             .pl(px(design::SM))
-            .pr(px(design::SM))
+            .pr(px(design::SM + under_group))
             .flex()
             .items_center()
             .child(self.card_switch(fit.count, shown, window, cx))
@@ -564,14 +567,10 @@ impl Workspace {
             files_panel::Side::Left => ("sessions-edge", self.files.sessions.resizing),
             files_panel::Side::Right => ("files-edge", self.files.resizing),
         };
-        // The right of the panel at the left, the left of the one at the right: across the gap that is between the panel and the panes. Where the panel lies against the panes
-        // (the Glass, `one_surface.rs`) there is no gap to stand in and the pane is painted over the strip, so it stands inside the panel, its line against the panel's edge.
-        let against = self.surface.get().margins.between <= 0.0;
-        let at = match (side, against) {
-            (files_panel::Side::Left, false) => rect.x + rect.w - 5.0,
-            (files_panel::Side::Left, true) => rect.x + rect.w - 10.0,
-            (files_panel::Side::Right, false) => rect.x - 5.0,
-            (files_panel::Side::Right, true) => rect.x,
+        // The right of the panel at the left, the left of the one at the right: across the gap that is between the panel and the panes (8 points in the Glass as on a ground).
+        let at = match side {
+            files_panel::Side::Left => rect.x + rect.w - 5.0,
+            files_panel::Side::Right => rect.x - 5.0,
         };
         let group = SharedString::from(name);
         probe::named(
@@ -585,11 +584,7 @@ impl Workspace {
                 .h(px(rect.h))
                 .flex()
                 .items_center()
-                .map(|strip| match (side, against) {
-                    (files_panel::Side::Left, true) => strip.justify_end(),
-                    (files_panel::Side::Right, true) => strip.justify_start(),
-                    _ => strip.justify_center(),
-                })
+                .justify_center()
                 .cursor_col_resize()
                 .on_mouse_down(
                     MouseButton::Left,
