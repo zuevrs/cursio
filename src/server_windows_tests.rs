@@ -414,9 +414,10 @@ fn the_command(home: &Path) {
     let log = std::fs::File::create(home.join("stays.log")).expect("the log of the program that stays");
     let mut command = part_of_the_pipe_test("stays");
     command.stdin(Stdio::null()).stdout(Stdio::from(log.try_clone().expect("the log is shared"))).stderr(Stdio::from(log));
-    let stays = crate::os_process::spawn_detached(&mut command).expect("the program that stays starts");
+    // Only its number is kept, and it is not waited for: it is to stay after this program has ended.
+    let stays = crate::os_process::spawn_detached(&mut command).map(|child| child.id()).expect("the program that stays starts");
     // On a line of its own: the harness has printed the name of the test, without a line end, before it runs.
-    println!("\nSTAYS {}", stays.id());
+    println!("\nSTAYS {stays}");
     println!("OUTPUT_INHERITABLE {}", output_is_inheritable());
 }
 
