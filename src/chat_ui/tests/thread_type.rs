@@ -26,12 +26,12 @@ fn a_block_of_what_is_said_is_a_block_gap_from_the_next_except_at_a_heading_whoe
     assert_eq!(style.paragraph_gap, gpui_kit::rems(BLOCK_GAP / 16.0), "the library's gap is the block gap");
     // A list that Cursio draws itself keeps its items a step of the S scale apart, and no further than a block is from the next.
     const { assert!(LIST_GAP >= S1 && LIST_GAP < BLOCK_GAP, "a list is tighter than the blocks round it") };
-    // Mended for build244 (t2): a heading is the pair that is not a block gap. The block under it is the first of its section and stands a step of the S scale under it (Cursor's
+    // A heading is the pair that is not a block gap. The block under it is the first of its section and stands a step of the S scale under it (Cursor's
     // `heading-after`, 4; the library has no gap that a heading can carry, so `code_blocks::gap_between` sets it for the answer that is one row, for the rows of a long one and for a fold),
     // and it stands the room that it had over it before, the block gap and a step of its own, from what it follows.
     assert_eq!((HEADING_AFTER, HEADING_BEFORE), (S1, BLOCK_GAP + S2), "a step under a heading, a block gap and a step over it");
     const { assert!(HEADING_AFTER < BLOCK_GAP && BLOCK_GAP < HEADING_BEFORE, "a heading stands near what it heads and far from what it follows") };
-    // Mended for build244 (t3): the list under a paragraph is the other pair that is not a block gap. It stands a step of the S scale under the words that bring it in (Cursor's
+    // The list under a paragraph is the other pair that is not a block gap. It stands a step of the S scale under the words that bring it in (Cursor's
     // `list-before`, 8), the room that its own items have between them, so that the two read as one; every other block over a list is a block gap from it.
     assert_eq!(LIST_BEFORE, S2, "a step under the paragraph that brings a list in");
     assert_eq!(LIST_BEFORE, LIST_GAP, "as far from the paragraph as the items are from each other");
