@@ -158,13 +158,15 @@ impl Workspace {
         Some(Isolation { project: projects::name_of(&project.main), worktree: held.wanted, bases: held.bases.clone(), base: held.base, making })
     }
 
-    /// What the chip of the Thread in front says, for a script: where its work will run, from which branch, and what is being done while the worktree is made
-    /// (the words of the line under the field). Nothing for a Thread that has no chip.
+    /// What the chip of the Thread in front says, for a script: where its work will run, from which branch, the name that a door gave the task (an issue or a
+    /// pull request handed over), and what is being done while the worktree is made (the words of the line under the field). Nothing for a Thread with no chip.
     pub(super) fn isolation_report(&self) -> String {
         let Some(said) = self.tabs.get(self.active).and_then(|tab| self.isolation_for(tab.focused)) else { return String::new() };
         let from = said.base_name().map(|base| format!(", from {base}")).unwrap_or_default();
+        let named = self.tabs.get(self.active).and_then(|tab| self.isolation.panes.get(&tab.focused)).and_then(|held| held.name.as_ref());
+        let named = named.map(|name| format!(", named {name:?}")).unwrap_or_default();
         let doing = said.making.as_ref().map(|making| format!(", doing: {}{}", making.words, if making.stopping { " (stopping)" } else { "" })).unwrap_or_default();
-        format!("thread isolation: {}{from}{doing}\n", said.words())
+        format!("thread isolation: {}{from}{named}{doing}\n", said.words())
     }
 
     /// A choice in the menu of the chip, or under the field while a worktree is made, was pressed in pane `id`.

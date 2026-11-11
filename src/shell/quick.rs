@@ -450,8 +450,8 @@ impl Shell {
         Ok((machine, pane))
     }
 
-    /// The sheet of a new task, with the words as what the agent is to do, and the paths of the files on the bar after them: the sheet takes
-    /// words only.
+    /// A new Thread for a task (the chip on `New worktree`), with the words as what the agent is to do, and the paths of the files on the bar after
+    /// them: the field of the Thread takes words only here.
     fn quick_new_task(&mut self, text: &str, who: &str, chips: &Chips, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let (workspace, far) = match self.workspace() {
             Some(workspace) => (workspace, self.active != 0),
