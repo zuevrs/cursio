@@ -381,11 +381,11 @@ impl Workspace {
         Some(list)
     }
 
-    /// The tiles of the row under the field of an EMPTY Thread (`chat_ui::start_row`, `design28_new_tab_choice`): the agents that are here, as `agent_list_for` has them,
+    /// The tiles of the grid in the room of an EMPTY Thread (`chat_ui::start_grid`, `design28_new_tab_choice` and `design29_new_tab_start_screen`): the agents that are here, as `agent_list_for` has them,
     /// but in an order that STAYS when one is chosen (the default where it can be started, then the ones that are ready, those that wait for a sign-in and those that are
     /// only found; what is equally good keeps the order of the catalogue), so that a tile is never under the pointer one moment and gone from it the next. The Thread's own
     /// agent is the one marked, and `Terminal` is the last. None where the Thread is not to be switched from here (`is_switchable_thread`), where it is a Manager's (its
-    /// choice is only ever answered with a line) and where something was said in it: the row is the first screen's, and the head's list is the way after it.
+    /// choice is only ever answered with a line) and where something was said in it: the grid is the first screen's, and the head's list is the way after it.
     pub(super) fn start_list_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<AgentList> {
         if !self.is_switchable_thread(id, cx) || self.session.is_manager(id) {
             return None;
@@ -394,7 +394,7 @@ impl Workspace {
         if said_something(log) {
             return None;
         }
-        // The row is drawn at every frame of an empty Thread, so the quick look at the agents is not made at every one (`StartKept`).
+        // The grid is drawn at every frame of an empty Thread, so the quick look at the agents is not made at every one (`StartKept`).
         let mut kept = self.start_kept.borrow_mut();
         if kept.at.is_none_or(|at| at.elapsed() >= START_KEEPS) {
             let merged = catalogue::merged(&self.config);
@@ -409,7 +409,7 @@ impl Workspace {
         };
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
         let named = self.settings_of_pane(id, cx).default_chat_agent;
-        // No agent is in use and none was used last for the order of the list: it is the order of the row and does not move with a press.
+        // No agent is in use and none was used last for the order of the list: it is the order of the grid and does not move with a press.
         let mut list = agent_rows(&kept.merged.entries, named.as_deref(), None, "", &state_of, &left_of, &|_| 0);
         for row in &mut list.rows {
             row.in_use = kept.merged.entries.iter().find(|entry| entry.id == row.id).is_some_and(|entry| same_agent(entry, &log.who));

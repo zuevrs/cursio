@@ -32,7 +32,7 @@ impl Workspace {
             // The agents this Thread can be switched to (`chat_ui::agent_list`): the row `Agent` of the model's menu and the door at the name of the
             // agent both open it, and the window is the one that knows who is ready.
             let agents = workspace.clone();
-            // The same agents as the row of tiles under the field of the empty Thread (`chat_ui::start_row`), in an order that stays when one is chosen.
+            // The same agents as the grid of tiles in the room of the empty Thread (`chat_ui::start_grid`), in an order that stays when one is chosen.
             let start = workspace.clone();
             // The agent that a Thread stopped at a limit can go on with (`chat_states::continue_with`): the same list, read for one answer.
             let next = workspace.clone();
