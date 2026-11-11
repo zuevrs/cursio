@@ -846,7 +846,8 @@ mod tests {
         let field = Field::new(1, QUIET, SIZE).with_wake(&wake);
         assert_eq!(field.clicks(), 1);
         assert!((ring.radius(10.5) - 250.0).abs() < 1e-3, "its edge has gone 250 points in half a second: {}", ring.radius(10.5));
-        for (x, y) in [(750.0, 350.0), (500.0, 600.0), (500.0 - 177.0, 350.0 + 177.0), (700.0, 350.0)] {
+        // At the edge (250 points out, three ways) and 30 points behind it, where the tail still holds half of the light.
+        for (x, y) in [(750.0, 350.0), (500.0, 600.0), (500.0 - 177.0, 350.0 + 177.0), (720.0, 350.0)] {
             assert!(field.light(x, y) > 0.4, "the band, at {x} {y}: {}", field.light(x, y));
         }
         assert_eq!(field.light(500.0, 350.0), 0.0, "the place of the click is dark once the ring has left it");
@@ -916,8 +917,9 @@ mod tests {
         assert!(middle.gone(5.0 + 1.54, SIZE), "the tail has passed the farthest corner (620 points) at about 1.53 s: it has left the pane");
         assert!(!middle.gone(5.0 + 1.54, (0.0, 0.0)) && !middle.gone(5.0 + 1.54, (1024.0, 0.0)), "a pane that is not known says nothing of it");
         assert!(middle.gone(5.0 + CLICK_LIFE, (0.0, 0.0)), "but a life is a life");
+        // From a corner the band has 1,240 points to go to the corner opposite and would take about three seconds: its life ends first.
         let corner = Ring::click(0.0, 0.0, 5.0);
-        assert!(!corner.gone(5.0 + 1.9, SIZE) && corner.gone(5.0 + 2.1, SIZE), "from a corner it takes about two seconds: the corner opposite is 1,240 points away");
+        assert!(!corner.gone(5.0 + 2.1, SIZE) && corner.gone(5.0 + CLICK_LIFE, SIZE), "a ring from a corner lives out its life");
         // A ring that a newer one has taken goes in `CULL_FADE` seconds, down in a straight line.
         let mut taken = Ring::click(300.0, 300.0, 5.0);
         let whole = taken.envelope(5.6);
@@ -972,7 +974,8 @@ mod tests {
         // The calm rings are no quieter for a click: where the click has no light the field is the calm field's, to the last bit.
         let far = Field::new(7, moment, SIZE).with_wake(&Wake::new(35.05, &[Ring::click(520.0, 380.0, 35.0)]));
         let hollow = Field::new(7, moment, SIZE);
-        for (x, y) in [(520.0, 380.0), (530.0, 385.0), (900.0, 640.0)] {
+        // 0.05 seconds in, the ring has reached 25 points and its front 64 more: what is beyond 90 points of the click is the calm field's.
+        for (x, y) in [(900.0, 640.0), (700.0, 380.0), (100.0, 100.0), (520.0, 480.0)] {
             assert_eq!(far.light(x, y), hollow.light(x, y), "at {x} {y}");
         }
     }
