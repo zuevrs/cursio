@@ -230,6 +230,22 @@ impl Preset {
 /// Maximum time `<binary> --version` may run before being terminated.
 pub const VERSION_WITHIN: Duration = Duration::from_secs(3);
 
+/// What a script shim on Windows is given for the same, where that is longer than what a plain program is given (`version_within_for`).
+const SHIM_VERSION_WITHIN: Duration = Duration::from_secs(10);
+
+/// The time that `program` is given to say its version (and whether it is signed in), when a plain program is given `plain`. What npm and an agent's own
+/// installer put on a Windows PATH is a script (`.cmd`, `.bat`, `.ps1`) that starts a shell, often PowerShell, and only then the agent: Cursor Agent's takes
+/// over two seconds to say `--version` when it is warm, so a cold or busy start runs past `VERSION_WITHIN` and the list showed its version as unknown (fix341).
+/// Such a script is given `SHIM_VERSION_WITHIN` where that is longer than `plain`; every other program keeps `plain`, and so does every program on a Mac or a
+/// Linux, where a script that is run starts nothing before the program. `windows` is the system, given and not read, so that a test on any system asks for both.
+pub(crate) fn version_within_for(program: &Path, windows: bool, plain: Duration) -> Duration {
+    let script = program
+        .extension()
+        .and_then(|kind| kind.to_str())
+        .is_some_and(|kind| ["cmd", "bat", "ps1"].iter().any(|script| kind.eq_ignore_ascii_case(script)));
+    if windows && script { plain.max(SHIM_VERSION_WITHIN) } else { plain }
+}
+
 /// Runs `program` with `args` (typically `["--version"]`) and returns the first non-empty output line.
 pub fn version_of_binary(program: &Path, args: &[&str]) -> Option<String> {
     version_of_binary_within(program, args, VERSION_WITHIN)
@@ -1613,9 +1629,9 @@ pub fn agent_roster_in(config: &Config, dirs: &[PathBuf], home: Option<&Path>, w
 }
 
 /// `agent_roster_in`, with the file that the answers of `--version` are kept in (`None`: nothing is kept, every program is asked). Each
-/// program is asked on a thread of its own with its own `within`, so the list takes as long as the slowest program and not the sum of them
-/// (a program that does not answer in time says `version unknown`, as it did); a program that is the file it was when it said its version
-/// is not asked at all. A file that cannot be read or written is no error.
+/// program is asked on a thread of its own with its own `within` (a script shim on Windows has the longer one that `version_within_for` says), so the
+/// list takes as long as the slowest program and not the sum of them (a program that does not answer in time says `version unknown`, as it did); a
+/// program that is the file it was when it said its version is not asked at all. A file that cannot be read or written is no error.
 pub(crate) fn agent_roster_with(
     config: &Config,
     dirs: &[PathBuf],
@@ -1644,6 +1660,8 @@ pub(crate) fn agent_roster_with(
                     let spec = vendor.spec();
                     let binary_path = crate::agents::find(spec.tui_binary, dirs);
                     let installed = binary_path.is_some();
+                    // A script shim on Windows is given longer than a plain program, for its version and for its sign-in alike (`version_within_for`).
+                    let within = binary_path.as_deref().map_or(within, |path| version_within_for(path, cfg!(windows), within));
                     let version = binary_path.as_deref().and_then(|path| {
                         let ask = || version_of_binary_within(path, &["--version"], within);
                         match versions {

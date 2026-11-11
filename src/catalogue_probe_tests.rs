@@ -86,3 +86,22 @@ fn the_list_of_agents_says_the_version_and_the_sign_in_of_an_agent_that_is_a_cmd
     let codex = roster.iter().find(|entry| entry.id == "codex").expect("and the card of Codex");
     assert_eq!((codex.installed, codex.version.as_deref()), (false, None), "an agent that is not there has no version");
 }
+
+#[test]
+fn the_list_reads_the_version_of_a_slow_shim_that_needs_four_seconds_to_say_it() {
+    // The list is asked for as a person's `agent list` asks for it, with `VERSION_WITHIN`, and a plain program that took four seconds would be cut and
+    // shown with no version: the stand-in has to be slower than that, or the test proves nothing.
+    const { assert!(VERSION_WITHIN.as_secs() < 4, "a stand-in of four seconds must be slower than what a plain program is given") };
+    let root = Scratch::new("probe-slow-shim");
+    let bin = root.create().join("bin");
+    let home = root.path().join("home");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    // The shim of Cursor Agent starts PowerShell before it starts the agent and takes over two seconds when it is warm. `ping` with five tries waits four, and
+    // starts nothing else that a test would have to wait for.
+    batch(&bin, "pi.cmd", &["@echo off", "if \"%~1\"==\"--version\" (", "ping -n 5 127.0.0.1 >nul", "echo pi 9.8.7", ")", "exit /b 0"]);
+    let roster = agent_roster_with(&Config::default(), std::slice::from_ref(&bin), Some(&home), VERSION_WITHIN, None);
+    let pi = roster.iter().find(|entry| entry.id == "pi").expect("the card of pi is on the list");
+    assert!(pi.installed, "its .cmd is found by its name");
+    assert_eq!(pi.version.as_deref(), Some("pi 9.8.7"), "a shim that answers in four seconds is read, and not shown as a version that is unknown");
+}
