@@ -89,26 +89,22 @@ impl Workspace {
     /// The frame of a panel: a raised tone on the ground, where `rect` is, to be given its head and what it shows.
     fn dock_card(&self, id: &'static str, rect: Rect) -> Stateful<gpui_kit::Div> {
         let theme = self.theme;
-        // A panel is a card as a pane is (`one_surface.rs`): a line on all four sides and a round corner at all four corners, in the Glass as on a ground. In the Glass the line is the
+        // A panel is a card as a pane is (`one_surface.rs`): a line on all four sides and a round corner at all four corners, in either style and on a ground. In the Glass the line is the
         // hairline that Rex has round a card in Dark and none in Light (`card_line`: a card is a fill one step off the ground there), and the panel is no lifted tone either.
-        let sides = one_surface::Sides::ALL;
         let (glass_cards, outlined) = (self.glass_cards(), self.card_has_outline());
-        sides
-            .rounded(
-                CARD_RADIUS,
-                div()
-                    .id(id)
-                    // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
-                    .key_context(if id == "sessions" { "SessionsPanel" } else { "FilesPanel" })
-                    .absolute()
-                    .left(px(rect.x))
-                    .top(px(rect.y))
-                    .w(px(rect.w))
-                    .h(px(rect.h))
-                    .overflow_hidden()
-                    .flex()
-                    .flex_col(),
-            )
+        div()
+            .id(id)
+            // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
+            .key_context(if id == "sessions" { "SessionsPanel" } else { "FilesPanel" })
+            .absolute()
+            .left(px(rect.x))
+            .top(px(rect.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .overflow_hidden()
+            .rounded(px(CARD_RADIUS))
+            .flex()
+            .flex_col()
             // The Glass of a Mac fills a panel as it fills a pane, with no point of lift under it in a Light look; any other look is a raised tone with what that casts.
             .map(|card| if glass_cards { card.bg(crate::design::fill(&theme, Tone::Panel)) } else { card.tone(&theme, Tone::Panel) })
             // On the Glass a panel is see-through (the raised tone with the alpha the glass gives it) and has the hairline that tells where it ends, where a card has one.

@@ -86,21 +86,17 @@ impl Memory {
     }
 }
 
-/// One line, `width` points thick, inside `rect` (a pane's box, as the pane's own border is), with the corners the card has there (`radii`, `one_surface.rs`: a card that goes on to
-/// the window's edge is square at it).
-fn line(rect: Rect, width: f32, colour: Hsla, radii: [f32; 4]) -> gpui_kit::Div {
-    one_surface::with_radii(div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)), radii)
-        .border(px(width))
-        .border_color(colour)
+/// One line, `width` points thick, inside `rect` (a pane's box, as the pane's own border is), with the corners the card has (`CARD_RADIUS`, all four: `one_surface.rs`).
+fn line(rect: Rect, width: f32, colour: Hsla) -> gpui_kit::Div {
+    div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).rounded(px(CARD_RADIUS)).border(px(width)).border_color(colour)
 }
 
 /// The elements that draw the line over the panes: the line at the pane that has the keyboard, and, while a fade is on its way, the one that goes out at
 /// the pane that had it. `panes` are where the panes are drawn now, `cue` is what `Memory::look` said.
-pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cue: Option<Cue>, theme: &Theme, surface: &one_surface::Surface) -> Vec<gpui_kit::AnyElement> {
+pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cue: Option<Cue>, theme: &Theme) -> Vec<gpui_kit::AnyElement> {
     let colour = theme.focus_line(look.colour);
     let width = look.strength.width();
     let rect_of = |id: PaneId| panes.iter().find(|(pane, _)| *pane == id).map(|(_, rect)| *rect);
-    let corners = |rect: Rect| surface.corners_between(rect, rect, 1.0, CARD_RADIUS);
     let Some(rect) = rect_of(focused) else {
         return Vec::new();
     };
@@ -112,7 +108,7 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
     match (look.animation, cue) {
         (FocusBorderAnimation::Glide, Some(cue)) => {
             drawn.push(
-                widgets::eased(moves, named(line(rect, width, colour, corners(rect))), ("pane-focus-glide", cue.run), RUN, move |line: gpui_kit::Div, done| {
+                widgets::eased(moves, named(line(rect, width, colour)), ("pane-focus-glide", cue.run), RUN, move |line: gpui_kit::Div, done| {
                     let at = zoom::eased_rect(cue.from_rect, rect, done);
                     line.left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h))
                 })
@@ -121,7 +117,7 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
         }
         (FocusBorderAnimation::Fade, Some(cue)) => {
             drawn.push(
-                widgets::eased(moves, named(line(rect, width, colour, corners(rect))), ("pane-focus-in", cue.run), RUN, move |line: gpui_kit::Div, done| {
+                widgets::eased(moves, named(line(rect, width, colour)), ("pane-focus-in", cue.run), RUN, move |line: gpui_kit::Div, done| {
                     line.opacity(widgets::settle(done))
                 })
                 .into_any_element(),
@@ -131,7 +127,7 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
             drawn.push(
                 widgets::eased(
                     moves,
-                    probe::named(line(old, width, colour, corners(old)), || "pane-focus-line-out".into()),
+                    probe::named(line(old, width, colour), || "pane-focus-line-out".into()),
                     ("pane-focus-out", cue.run),
                     RUN,
                     move |line: gpui_kit::Div, done| line.opacity(1.0 - widgets::settle(done)),
@@ -139,7 +135,7 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
                 .into_any_element(),
             );
         }
-        _ => drawn.push(named(line(rect, width, colour, corners(rect))).into_any_element()),
+        _ => drawn.push(named(line(rect, width, colour)).into_any_element()),
     }
     drawn
 }
@@ -155,7 +151,7 @@ impl Workspace {
         if look.is_today() || panes.len() < 2 {
             return Vec::new();
         }
-        elements(look, focused, panes, cue, &self.theme, &self.surface.get())
+        elements(look, focused, panes, cue, &self.theme)
     }
 }
 

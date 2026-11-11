@@ -110,17 +110,11 @@ impl Workspace {
         one_row_allowed(crate::caption::windows_window()) && self.list_put_away(window_width) && !self.browser.window_open
     }
 
-    /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or in one row the rim's `INSET` below the window's edge, the same rim
-    /// that they keep at the left, the right and the bottom. The Glass of a Mac (`one_surface.rs`) has no row over its cards where the heads are the row or the bar's buttons stand
-    /// over the heads (`bar_over_the_heads`): its cards begin the one gutter of 8 under the window's top edge, as they keep it at the other three sides.
+    /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or, where the window has no row over its cards (`one_surface.rs`: the heads are the
+    /// row in one row, or the bar's buttons stand over the heads, `bar_over_the_heads`), the one gutter of 8 under the window's top edge, as the cards keep it at the other three sides.
+    /// That is every window of a Mac, in either style, with the list put away or at the left. A window of Windows never has one row (`one_row_allowed`) and keeps its bar's row.
     pub(super) fn cards_top(&self, window_width: f32) -> f32 {
-        if self.glass_cards() && (self.one_row(window_width) || self.bar_goes_over_the_heads(window_width)) {
-            design::GLASS_GUTTER
-        } else if !self.one_row(window_width) {
-            self.bar_height()
-        } else {
-            INSET
-        }
+        if self.one_row(window_width) || self.bar_goes_over_the_heads(window_width) { design::GLASS_GUTTER } else { self.bar_height() }
     }
 
     /// What the head of this pane wears when it is the one at the top left of a window in one row.
