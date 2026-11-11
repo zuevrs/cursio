@@ -234,7 +234,7 @@ fn a_slow_shim_on_windows_is_given_ten_seconds_for_its_version_and_any_other_pro
     for program in ["bin/claude.exe", "bin/claude", "bin/agent.cmd.exe", "bin/cmd", "bin/.cmd", "bin/agent.js", "bin/agent.cmdx"] {
         assert_eq!(version_within_for(Path::new(program), true, plain), plain, "{program} on Windows");
     }
-    // A Mac and a Linux run a script as the program it is, with nothing started before it: the same names are given no more there.
+    // A Mac and a Linux give those endings no meaning (a script there is run by its own first line, at the cost of any program): the same names get no more.
     for shim in ["bin/agent.cmd", "bin/claude.bat", "bin/cursor-agent.ps1"] {
         assert_eq!(version_within_for(Path::new(shim), false, plain), plain, "{shim} on a Mac");
     }
