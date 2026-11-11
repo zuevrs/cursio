@@ -1,8 +1,7 @@
-//! The way back from the agent's own screen never takes a file that is not the Thread's (`fix333_walk_faults_and_wider_walks`, item 2: rows 4 and 5 of the report of
-//! `build229_switch_random_walks`, `walk_found_04_gui.sh` and `walk_found_05_gui.sh`).
+//! The way back from the agent's own screen never takes a file that is not the Thread's.
 //!
 //! The hooks of an agent name the session of its screen with the person's first word and never at its start, so a screen that was spoken in and has no session known is
-//! looked for in the agent's files when it is switched to a Thread: the newest session of that agent in the folder, written to since the screen began. The random walks found
+//! looked for in the agent's files when it is switched to a Thread: the newest session of that agent in the folder, written to since the screen began. Random walks found
 //! that guess taking a file that the person had never spoken in on that screen: the file of a side that was asked on the Thread, the Thread's own earlier session. What is
 //! pinned here is what the guess leaves out, through a switch made as a person makes it: every session that a pane of the window was told of, and, in the matrix, a screen
 //! that nothing was sent into (`switch_matrix_tests`, i3b). The file that was made before the program began is pinned in `sessions::live`'s tests (every file of a window

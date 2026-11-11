@@ -234,7 +234,7 @@ fn the_fork_that_the_agent_makes_of_the_whole_session_is_called_and_set_as_its_p
 
 /// What the person picks in the chip of a fork is theirs. The window carries the parent's options into the fork for a few seconds after it is up, and a value of the fork
 /// that is not the parent's looked like a lag to be mended: the pick went out, and a moment later the parent's value was asked over it, so the chip said the old mode
-/// (`walk_found_06`, seeds 206, 225, 266 and 279 of the random walks). The options that the person did not touch are carried as before.
+/// (a random walk that picked a mode in the first seconds of a Thread found it). The options that the person did not touch are carried as before.
 #[gpui_kit::test]
 fn what_the_person_picks_in_a_fork_is_not_asked_back_to_the_parents_value_and_the_other_options_are_still_carried(cx: &mut TestAppContext) {
     let _store = no_accounts("fork-carry-hand");
