@@ -13,10 +13,12 @@
 //! is no longer empty the field is not cut: the last picture is dissolved over `DISSOLVE` seconds (a short timer of its own, the one place that asks for
 //! frames faster than the field's ticks).
 //!
-//! The pointer's rings (`wake`, the owner's video) are told to the engine at a finer step than the picture's tick: while any is alive the one task sleeps
-//! until the next of thirty a second (`FINE_A_SECOND`) and not of the twelve of the picture, which still changes only at its ticks. The pointer is
-//! read in the layer's own listeners, which store where it is and when and ask for no frame (a frame is the Thread's whole render, and a hand reports
-//! itself ninety times a second), but for the one that wakes a field that rests; the frame that the task asks for takes what they stored.
+//! The rings of the clicks (`wake`, the owner's video) are told to the engine at a finer step than the picture's tick: while any is alive the one task
+//! sleeps until the next of thirty a second (`FINE_A_SECOND`) and not of the twelve of the picture, which still changes only at its ticks. A click is read
+//! in the layer's own listeners (a press that nothing took, and its release a few points from it), which store where it was and when and ask for one frame
+//! at once, so that the ring begins as the hand lifts; the pointer's going about is only an input (it keeps the field awake and wakes it from its rest) and
+//! makes no ring and asks for no frame (a frame is the Thread's whole render, and a hand reports itself ninety times a second), but for the one that wakes a
+//! field that rests.
 //!
 //! The clock is the executor's (`BackgroundExecutor::now`), the same clock that the task's timer sleeps by, so a frame that a task asked for never reads a
 //! time before the one the task was set for. In a scripted run that steps motion by hand (`CURSIO_MOTION=step`) it is the motion clock that `tick` steps
@@ -30,7 +32,7 @@ use crate::chat_ui::ChatView;
 use crate::chat_ui::mascot::rhythm::keyboard_is_here;
 use crate::scale;
 use crate::widgets;
-use gpui_kit::{App, Bounds, Context, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window};
+use gpui_kit::{App, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -81,11 +83,14 @@ fn tick_at(seconds: f32) -> u32 {
     ((f64::from(seconds) * f64::from(TICKS_A_SECOND) + TICK_SLACK).floor()).max(0.0) as u32
 }
 
-/// How many times a second the pointer's rings are drawn while any is alive: an edge that travels five hundred points a second moves seventeen between two
+/// How many times a second the clicks' rings are drawn while any is alive: an edge that travels five hundred points a second moves seventeen between two
 /// frames of thirty a second, a step that the eye does not see, and forty between two of the picture's twelve, which it does.
 pub const FINE_A_SECOND: u32 = 30;
 
-/// The time of the fine step that `seconds` of the field's clock fall in, with the slack of a timer: what the pointer's rings are told at.
+/// How far a press may go before the release is the end of a drag and not a click, in points: a hand that selects text, or only slides, throws no ring.
+pub const CLICK_SLOP: f32 = 6.0;
+
+/// The time of the fine step that `seconds` of the field's clock fall in, with the slack of a timer: what the clicks' rings are told at.
 pub fn fine_at(seconds: f32) -> f32 {
     ((f64::from(seconds) * f64::from(FINE_A_SECOND) + TICK_SLACK).floor().max(0.0) / f64::from(FINE_A_SECOND)) as f32
 }
@@ -141,7 +146,7 @@ pub enum Next {
 }
 
 /// The beat at `time` of the field's clock for a person who is as `mood` says, when the field may move (`moving`). The picture is the tick's: the light
-/// is worked out for the beginning of the tick, so that two frames in one tick draw the same. `fine` is whether a ring of the pointer's is alive: its next
+/// is worked out for the beginning of the tick, so that two frames in one tick draw the same. `fine` is whether a ring of a click's is alive: its next
 /// frame is the next fine step and not only the next tick.
 pub fn beat(moving: bool, time: f32, mood: Mood, fine: bool) -> Beat {
     if !moving {
@@ -193,8 +198,14 @@ pub struct Heard {
     wake_on_input: Cell<bool>,
     /// Whether the last frame drew the field: a wake that finds it hidden asks for nothing.
     drawn: Cell<bool>,
-    /// What the pointer has done over the pane, which its listeners store and the frame reads.
+    /// The rings that the clicks on the pane have sent, which its listeners store and the frame reads.
     track: RefCell<Track>,
+    /// Where the press that nothing took was, in points from the pane's corner, until it is let go: the click is made when the hand lifts.
+    down: Cell<Option<(f32, f32)>>,
+    /// Whether the last frame let the field move (the window in front, the pane with the keyboard, motion wanted): a click where it may not makes no ring.
+    moving: Cell<bool>,
+    /// The pane's size in points, as the last frame that painted the layer had it: what the frame of the field says of whether a ring has left the pane.
+    pane: Cell<(f32, f32)>,
     /// How many inputs were heard, for the tests that say which of them were.
     #[cfg(test)]
     count: Cell<u32>,
@@ -208,6 +219,9 @@ impl Default for Heard {
             wake_on_input: Cell::new(false),
             drawn: Cell::new(false),
             track: RefCell::new(Track::default()),
+            down: Cell::new(None),
+            moving: Cell::new(false),
+            pane: Cell::new((0.0, 0.0)),
             #[cfg(test)]
             count: Cell::new(0),
         }
@@ -229,23 +243,20 @@ impl Heard {
         self.memory.get().map(|memory| since(memory.born, now) - self.slept.get())
     }
 
-    /// The pointer is at `x`, `y` points from the pane's corner at `now`. Stored, and nothing asked for: the next frame of the field reads it.
-    fn pointer(&self, x: f32, y: f32, now: Instant) {
-        if let Some(time) = self.time(now) {
-            self.track.borrow_mut().moved(x, y, time);
+    /// A click at `x`, `y` points from the pane's corner at `now`: a ring, which the next frame of the field takes. False where the field may not move
+    /// (the window is behind another, or the pane has not the keyboard) and where it has not come on the screen: such a click is no ring and asks for nothing.
+    fn click(&self, x: f32, y: f32, now: Instant) -> bool {
+        if !self.moving.get() {
+            return false;
         }
+        let Some(time) = self.time(now) else { return false };
+        self.track.borrow_mut().clicked(x, y, time);
+        true
     }
 
-    /// A press at `x`, `y` points from the pane's corner at `now`: a ring, which the next frame of the field takes.
-    fn press(&self, x: f32, y: f32, now: Instant) {
-        if let Some(time) = self.time(now) {
-            self.track.borrow_mut().pressed(x, y, time);
-        }
-    }
-
-    /// The pointer is not over the pane.
-    fn away(&self) {
-        self.track.borrow_mut().left();
+    /// The pane's size in points, told by the layer's painter in each frame.
+    fn set_pane(&self, size: (f32, f32)) {
+        self.pane.set(size);
     }
 
     /// How the person has been at `now`.
@@ -280,7 +291,7 @@ impl Heard {
 pub struct Shown {
     pub moment: Moment,
     pub fade: f32,
-    /// What the pointer has sent out and how much it holds the field, at the fine step of this frame.
+    /// What the clicks have sent out, at the fine step of this frame.
     pub wake: Wake,
 }
 
@@ -292,44 +303,51 @@ struct Leaving {
 }
 
 /// The pointer and the wheel over the pane count as input. Each is heard before anything below it can stop it, and neither asks for a frame unless the
-/// field is at rest. (The keys are `Glyphs::frame`'s.) The pointer's place is stored for the field's rings, in points from the pane's corner, whatever is
-/// under it; a pointer that is out of the pane, or out of the window, is told so and sends no more. A press that nothing took is a ring too (below).
+/// field is at rest. (The keys are `Glyphs::frame`'s.) The pointer's going about makes no ring: what answers a hand is the click, which is the press that
+/// nothing took and its release a few points from it (below).
 pub fn listen(window: &mut Window, pane: Bounds<Pixels>, heard: &Rc<Heard>, view: &WeakEntity<ChatView>) {
+    heard.set_pane((scale::design(f32::from(pane.size.width)), scale::design(f32::from(pane.size.height))));
     let (moved, moved_view) = (heard.clone(), view.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-        if !phase.capture() {
-            return;
-        }
-        if !pane.contains(&event.position) {
-            moved.away();
-            return;
-        }
-        let now = clock(cx);
-        let resting = moved.input(now);
-        moved.pointer(scale::design(f32::from(event.position.x - pane.origin.x)), scale::design(f32::from(event.position.y - pane.origin.y)), now);
-        if resting {
+        if phase.capture() && pane.contains(&event.position) && moved.input(clock(cx)) {
             let _ = moved_view.update(cx, |_, cx| ask(cx));
         }
     });
-    let gone = heard.clone();
-    window.on_mouse_event(move |_: &MouseExitEvent, phase, _, _| {
-        if phase.capture() {
-            gone.away();
-        }
-    });
-    // A press that nothing took sends one ring out. The layer is under everything, so its listener of the bubble phase is the last that the press
-    // reaches: a control that took the press (a button or a chip, which keep the keyboard where it is, `controls`) has said so by preventing the
-    // default, and one that stopped it (the field, a button of the library) is not asked.
+    // A click is a press that nothing took and the release of it near the place of the press (`CLICK_SLOP`: a drag that selects text, or a hand that
+    // slides, is no click). The layer is under everything, so its listener of the bubble phase is the last that a press reaches: a control that took the
+    // press (a button or a chip, which keep the keyboard where it is, `controls`) has said so by preventing the default, and one that stopped it (the
+    // field, a button of the library) is not asked, so the place is not kept and the release makes no ring. The capture phase of each press forgets the
+    // one before, so that a press that was never let go (the pointer left the window) cannot turn a later release into a click.
     let (pressed, pressed_view) = (heard.clone(), view.clone());
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-        if !phase.bubble() || event.button != MouseButton::Left || window.default_prevented() || !pane.contains(&event.position) {
+        if phase.capture() {
+            pressed.down.set(None);
+            return;
+        }
+        if event.button != MouseButton::Left || window.default_prevented() || !pane.contains(&event.position) {
+            return;
+        }
+        let resting = pressed.input(clock(cx));
+        pressed.down.set(Some((scale::design(f32::from(event.position.x - pane.origin.x)), scale::design(f32::from(event.position.y - pane.origin.y)))));
+        if resting {
+            let _ = pressed_view.update(cx, |_, cx| ask(cx));
+        }
+    });
+    let (released, released_view) = (heard.clone(), view.clone());
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        if !phase.capture() || event.button != MouseButton::Left {
+            return;
+        }
+        let Some((x, y)) = released.down.take() else { return };
+        let (up_x, up_y) = (scale::design(f32::from(event.position.x - pane.origin.x)), scale::design(f32::from(event.position.y - pane.origin.y)));
+        if !pane.contains(&event.position) || (up_x - x).hypot(up_y - y) > CLICK_SLOP {
             return;
         }
         let now = clock(cx);
-        let resting = pressed.input(now);
-        pressed.press(scale::design(f32::from(event.position.x - pane.origin.x)), scale::design(f32::from(event.position.y - pane.origin.y)), now);
-        if resting {
-            let _ = pressed_view.update(cx, |_, cx| ask(cx));
+        released.input(now);
+        // One frame at once, so that the ring begins as the hand lifts and not at the next tick; the frame's own task goes on from there.
+        if released.click(x, y, now) {
+            let _ = released_view.update(cx, |_, cx| ask(cx));
         }
     });
     let (scrolled, scrolled_view) = (heard.clone(), view.clone());
@@ -396,9 +414,10 @@ impl Glyphs {
         let time = since(memory.born, now) - self.heard.slept.get();
         let mood = self.heard.mood(now).unwrap_or(Mood::BORN);
         let moving = widgets::moves() && key_pane;
-        // What the pointer has sent out, as of this frame's fine step: nothing at the rest (it is the neutral layer alone, whatever the pointer did) and
-        // nothing where the field may not move.
-        let wake = if moving && mood.quiet < REST_AFTER - REST_SLACK { self.heard.track.borrow_mut().wake(fine_at(time)) } else { Wake::NONE };
+        self.heard.moving.set(moving);
+        // What the clicks have sent out, as of this frame's fine step and in the pane's size: nothing at the rest (it is the neutral layer alone, whatever
+        // was clicked) and nothing where the field may not move.
+        let wake = if moving && mood.quiet < REST_AFTER - REST_SLACK { self.heard.track.borrow_mut().wake(fine_at(time), self.heard.pane.get()) } else { Wake::NONE };
         let beat = beat(moving, time, mood, !wake.rings().is_empty());
         self.heard.wake_on_input.set(beat.next == Next::OnInput);
         match beat.next {
@@ -425,6 +444,8 @@ impl Glyphs {
             self.keys = None;
             self.heard.memory.set(None);
             self.heard.track.borrow_mut().reset();
+            self.heard.down.set(None);
+            self.heard.moving.set(false);
             self.heard.wake_on_input.set(false);
             self.asleep = None;
             if soft && shown.fade > 0.0 {

@@ -180,7 +180,7 @@ pub struct Painted {
     pub lit: usize,
     pub peak_light: f32,
     pub inks: Inks,
-    /// The pane's seed and what the pointer had sent out in the frame, which with `moment` is the whole picture: a test can ask the engine how lit a point was.
+    /// The pane's seed and what the clicks had sent out in the frame, which with `moment` is the whole picture: a test can ask the engine how lit a point was.
     pub seed: u64,
     pub wake: super::engine::Wake,
 }
@@ -230,8 +230,8 @@ fn paint(shown: Shown, inks: &Inks, seed: u64, family: &SharedString, cache: &mu
     (stood, lit, peak)
 }
 
-/// The layer: a canvas over the whole pane that paints the field if the pane is wide enough for it and puts up the listeners of the pointer and the wheel
-/// that count as input (`rhythm::listen`) for the frame.
+/// The layer: a canvas over the whole pane that paints the field if the pane is wide enough for it and puts up the listeners of the pointer, the clicks and
+/// the wheel (`rhythm::listen`) for the frame.
 fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<RefCell<Cache>>, heard: Rc<Heard>, view: WeakEntity<ChatView>) -> AnyElement {
     canvas(
         |_, _, _| {},
