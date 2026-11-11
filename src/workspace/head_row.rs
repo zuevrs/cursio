@@ -9,24 +9,39 @@
 //! everywhere else (one implementation, every probe name kept). A pane that is not in the top row (the lower one of two stacked), a list that is put away
 //! (`one_row.rs` has its own way), a list at the right edge (`tabs_side`: the bar is the row it always was there), the tabs along the top, a window under 480 points
 //! and the browser's window keep the head inside the card as it always was.
+//!
+//! The Glass of a Mac does it another way (`design33_glass_like_rex`, as Rex Beta lays its window out): with the list at the left there is NO row over the cards at all. The cards begin
+//! the gutter of 8 under the window's top (`one_surface.rs`), every head stays in its card, and the bar's buttons stand at the right end of the head of the card at the window's right
+//! edge (`HeadRow::over`), which gives up the room they lie over exactly as a head in the row does: the pane at the top right, or the Files and Changes card when it is open. The
+//! list's own top row, with the window's buttons, is the row that is left of the window, its middle on the middle of that head.
 
 use super::*;
 use crate::design;
+use crate::theme::Appearance;
 
 /// How much room the head at the right end of the row keeps for itself when the bar's buttons are judged: the least at which a head still has its mark, a name and the `...` and the
 /// close button (`pane_view::header_fit_with`: the padding, the tile, three gaps, a name of 30 and two buttons come to about 150). The bar's right side keeps what the rest of
 /// the row leaves (`bar::bar_draws`), as it does with the tabs along the top.
 pub(super) const HEAD_LEAST: f32 = 160.0;
 
+/// The same for the head of the Files and Changes card when the bar's buttons stand over it (the Glass, `HeadRow::over`): what the head holds without the count and the chip of the
+/// pull request, which give way first (`card::head_fit_with`): its margins, the switch between the two views and the way to put the card away (`card::HEAD_BARE`), and the line round
+/// the card that the head stands inside. Under it the buttons would lie over the way to put the card away, which is never covered.
+pub(super) const DOCK_HEAD_LEAST: f32 = card::HEAD_BARE + 2.0 * one_row::PANE_EDGE;
+
 /// What one frame decided about the heads in the bar's row (`Workspace::note_head_row`): written when the window is laid out, read by what draws the heads, the bar and
-/// the menus that hang from a head. None while every head is inside its card.
+/// the menus that hang from a head. None while every head is inside its card and no bar's buttons stand over one.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct HeadRow {
     /// The panes whose heads stand in the row, each with the card it stands over. A card that is in a box on its way (a split, a zoom: `render_pane` is given the rect of
     /// the box's corner then) is not this rect, and its head is inside it for the length of the move.
     pub top: Vec<(PaneId, Rect)>,
-    /// How tall the row is, which is how far above its card a head begins.
+    /// How tall the row is, which is how far above its card a head begins. Nothing where the buttons stand over the heads (`over`): the heads are in their cards.
     pub row: f32,
+    /// The bar's buttons stand over the right end of the head of the card at the window's right edge, and every head stays in its card (the Glass of a Mac: there is no row).
+    pub over: bool,
+    /// The card of Files and Changes while it is drawn and `over` holds: it may be the card that the buttons stand over, and its head gives up the room they lie over too.
+    pub dock: Option<Rect>,
 }
 
 /// What `render_pane` is told of a head that stands in the row.
@@ -62,9 +77,26 @@ pub(super) fn row_fill(theme: &Theme, ground: Option<Hsla>) -> Hsla {
 impl Workspace {
     /// Whether the row that the heads stand in is the top of their cards: with the list at the LEFT each card begins at the window's top edge, its fill, its width and the one line down
     /// each of its sides run on up through the row (`render_row_fills`), and the bar has no band of its own behind them. A window of Windows is left as it was: its caption lays its own
-    /// ground under everything (`caption.rs`).
+    /// ground under everything (`caption.rs`). The Glass of a Mac has no such row (`bar_over_the_heads`): its heads are in their cards.
     pub(super) fn row_joins_card(&self) -> bool {
-        self.heads_are_in_the_bar() && !crate::caption::windows_window()
+        self.heads_are_in_the_bar() && !self.bar_over_the_heads() && !crate::caption::windows_window()
+    }
+
+    /// Whether the bar's buttons of this frame stand over the heads of the cards and not in a row of their own (`HeadRow::over`).
+    pub(super) fn bar_over_the_heads(&self) -> bool {
+        self.sidebar.one_row.head_row.borrow().as_ref().is_some_and(|row| row.over)
+    }
+
+    /// Whether the buttons of the bar will stand over the heads in a window this wide: the Glass of a Mac with the list at the left and no browser window (`heads_in_the_bar`), which
+    /// is the one case where it has no bar row over its cards (`one_surface.rs`). A list that is put away is the window in one row (`one_row.rs`), which draws no bar at all.
+    pub(super) fn bar_goes_over_the_heads(&self, window_width: f32) -> bool {
+        self.glass_cards() && self.heads_in_the_bar(window_width)
+    }
+
+    /// Whether a card has a line round it: every card does, but in a Light look of the Glass of a Mac, where a card is only a fill one step off the ground and the window has no
+    /// outline at all (Rex Beta's, measured). A Dark look has the hairline, and so has every look of Classic and of a window of Windows.
+    pub(super) fn card_has_outline(&self) -> bool {
+        !(self.glass_cards() && self.theme.appearance == Appearance::Light)
     }
 
     /// The colour a program's screen gives the card of this pane, when it paints the whole edge of it in one colour and the pane is not a Thread; none otherwise.
@@ -73,11 +105,17 @@ impl Workspace {
         pane.view.read(cx).ground.worn(&self.theme.term).filter(|_| !pane.shows_chat())
     }
 
-    /// The line round the card of a pane: the faint one every card has, or the pane's focus line where it has the keyboard among several and the focus line is the pane's own border.
-    /// The card and its row (`render_row_fills`) take it from here, so that the line down their side is one colour.
+    /// The line round the card of a pane: the faint one every card has (none in a Light look of the Glass of a Mac: `card_has_outline`), or the pane's focus line where it has the
+    /// keyboard among several and the focus line is the pane's own border. The card and its row (`render_row_fills`) take it from here, so that the line down their side is one colour.
     pub(super) fn card_edge(&self, focused: bool) -> Hsla {
         let multiple = self.layout.panes.len() > 1;
-        if focused && multiple && focus_border::Look::of(&self.config).is_today() { self.theme.pane_focus } else { self.theme.card_border }
+        if focused && multiple && focus_border::Look::of(&self.config).is_today() {
+            self.theme.pane_focus
+        } else if self.card_has_outline() {
+            self.theme.card_border
+        } else {
+            gpui_kit::transparent_black()
+        }
     }
 
     /// The row of each card whose head stands in the bar's row, as boxes in the layer UNDER the bar (the bar's buttons stand on them): the card's fill from the window's top edge down to
@@ -119,34 +157,76 @@ impl Workspace {
         self.list_edges(window_width).left > 0.0 && !self.browser.window_open
     }
 
-    /// Written once in each frame, after the panes are laid out: which heads stand in the bar's row. `top` is where the cards begin, the row's height.
-    pub(super) fn note_head_row(&self, merged: bool, panes: &[(PaneId, Rect)], top: f32) {
-        let row = merged.then(|| HeadRow { top: panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).copied().collect(), row: top });
+    /// Written once in each frame, after the panes are laid out: which heads stand in the bar's row, or where the bar's buttons stand over the heads (`over`, the Glass of a Mac).
+    /// `top` is where the cards begin, the row's height (nothing in `over`, where the heads stay in their cards); `dock` is the card of Files and Changes where it is drawn.
+    pub(super) fn note_head_row(&self, merged: bool, over: bool, panes: &[(PaneId, Rect)], dock: Option<Rect>, top: f32) {
+        let row = merged.then(|| HeadRow {
+            top: panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).copied().collect(),
+            row: if over { 0.0 } else { top },
+            over,
+            dock: dock.filter(|_| over),
+        });
         self.sidebar.one_row.head_row.replace(row);
     }
 
-    /// Whether the heads of this frame are in the bar's row.
+    /// Whether the heads of this frame are in the bar's row, or the bar's buttons stand over them: the bar then draws only its right side, at the right end, and names no tab.
     pub(super) fn heads_are_in_the_bar(&self) -> bool {
         self.sidebar.one_row.head_row.borrow().is_some()
     }
 
     /// How much of the row, from the bar's left edge `left`, the heads keep before the bar's buttons are judged: the head that stands farthest to the right begins where its card
-    /// does and keeps `HEAD_LEAST` of it (the whole of a card that is narrower). The bar's right side is given what is left of the row, so it drops the project, a new task and
-    /// the files, in that order, before that head is squeezed (the heads to its left are not under the buttons).
+    /// does and keeps `HEAD_LEAST` of it (the whole of a card that is narrower; the card of Files and Changes keeps `DOCK_HEAD_LEAST` where the buttons stand over it). The bar's right
+    /// side is given what is left of the row, so it drops the project, a new task and the files, in that order, before that head is squeezed (the heads to its left are not under the buttons).
     pub(super) fn heads_take(&self, left: f32) -> f32 {
         let frame = self.sidebar.one_row.head_row.borrow();
-        let last = frame.as_ref().and_then(|row| row.top.iter().map(|(_, rect)| *rect).max_by(|a, b| a.x.total_cmp(&b.x)));
-        last.map_or(HEAD_LEAST, |rect| (rect.x - left).max(0.0) + HEAD_LEAST.min(rect.w))
+        let last = frame.as_ref().and_then(|row| {
+            let panes = row.top.iter().map(|(_, rect)| (*rect, HEAD_LEAST));
+            panes.chain(row.dock.map(|rect| (rect, DOCK_HEAD_LEAST))).max_by(|a, b| a.0.x.total_cmp(&b.0.x))
+        });
+        last.map_or(HEAD_LEAST, |(rect, least)| (rect.x - left).max(0.0) + least.min(rect.w))
     }
 
-    /// The head of this pane when it stands in the bar's row, drawn over the card at `rect`; none when it is inside its card.
+    /// How much less room the bar's right side has than its own accounting (`bar::keeps_room`) says where its buttons stand over a head: that accounting ends the row at the window's
+    /// edge with a rim of `INSET`, and over a head the card's gutter lies beyond the row and the head's own padding and the card's line inside it, so that the last button ends where the
+    /// last button of a head would.
+    pub(super) fn room_the_card_edge_takes(&self) -> f32 {
+        if !self.bar_over_the_heads() {
+            return 0.0;
+        }
+        (self.surface.get().margins.right + design::pane_head().right + one_row::PANE_EDGE - INSET).max(0.0)
+    }
+
+    /// The head of this pane when it stands in the bar's row, drawn over the card at `rect`; none when it is inside its card (and in the Glass of a Mac, where it always is).
     pub(super) fn head_in_row(&self, id: PaneId, rect: Rect) -> Option<InRow> {
         let frame = self.sidebar.one_row.head_row.borrow();
-        let row = frame.as_ref()?;
+        let row = frame.as_ref().filter(|row| !row.over)?;
         row.top.iter().any(|(pane, at)| *pane == id && *at == rect).then(|| InRow {
             row: row.row,
             taken: taken_by_the_group(rect.x, rect.right(), self.sidebar.one_row.group_left.get(), 0.0),
         })
+    }
+
+    /// How much of the head of this pane the bar's buttons lie over where they stand over the heads (`HeadRow::over`): the head stays in its card and is that much narrower; nothing
+    /// for a pane that stops short of them, and nothing in any frame that has a row.
+    pub(super) fn head_under_the_group(&self, id: PaneId, rect: Rect) -> f32 {
+        let frame = self.sidebar.one_row.head_row.borrow();
+        let Some(row) = frame.as_ref().filter(|row| row.over) else {
+            return 0.0;
+        };
+        if row.dock.is_some() || !row.top.iter().any(|(pane, at)| *pane == id && *at == rect) {
+            // The card of Files and Changes is at the window's right edge when it is drawn, and it is the one the buttons are over.
+            return 0.0;
+        }
+        taken_by_the_group(rect.x, rect.right(), self.sidebar.one_row.group_left.get(), 0.0)
+    }
+
+    /// The same for the head of the card of Files and Changes at `rect`: what the buttons lie over where that card is the one at the window's right edge.
+    pub(super) fn dock_under_the_group(&self, rect: Rect) -> f32 {
+        let frame = self.sidebar.one_row.head_row.borrow();
+        match frame.as_ref().and_then(|row| row.dock.filter(|dock| row.over && *dock == rect)) {
+            Some(dock) => taken_by_the_group(dock.x, dock.right(), self.sidebar.one_row.group_left.get(), 0.0),
+            None => 0.0,
+        }
     }
 
     /// How tall the head is inside the card of this pane when it is drawn at `rect`: the style's, and nothing for a head that stands in the bar's row. What hangs from the head
@@ -199,5 +279,14 @@ mod tests {
         assert_eq!(taken_by_the_group(12.0, 700.0, 100.0, 160.0), 700.0 - 12.0 - 160.0);
         // A head narrower than its least has nothing to give.
         assert_eq!(taken_by_the_group(12.0, 100.0, 50.0, 160.0), 0.0);
+    }
+
+    /// The head of the Files card keeps what it cannot do without: its margins, the switch and the way to put the card away, inside the card's line. The card at its own least holds that
+    /// with room over, and the room over is where the one menu's button stands; a head kept at less (150 was) had its close button under the buttons at the card's default width.
+    #[test]
+    fn the_files_head_keeps_its_margins_its_switch_and_its_close_inside_the_cards_line() {
+        assert_eq!(DOCK_HEAD_LEAST, card::HEAD_BARE + 2.0 * one_row::PANE_EDGE);
+        assert!(DOCK_HEAD_LEAST > 150.0, "the head's real need is above the number it was first laid to: {DOCK_HEAD_LEAST}");
+        assert!(files_panel::CHANGES_LEAST > DOCK_HEAD_LEAST + design::rhythm::CONTROL, "a card at its least has room over for the one menu's button");
     }
 }

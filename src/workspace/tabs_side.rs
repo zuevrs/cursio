@@ -26,7 +26,7 @@ pub(super) struct Room {
 /// The cards for a window `window` (width, height) with the list at `edges`, the cards beginning `top` down, and the panels drawn at the widths `docks`
 /// (sessions, files; 0 for one that is not drawn: `Workspace::docks` of the window). The panes keep the ground that `margins` says at the window's edge, beside the list
 /// and at the foot, and what it says beside a panel: 12 points and 8 on a ground (a list at the left lays out as the window did before the list had a side), and in the
-/// Glass none at a side where no list stands, none at the foot and none beside a panel, where the cards are one surface (`one_surface.rs`).
+/// Glass the one gutter of 8 at the foot, between the cards and at each side where no list stands, and none beside a list (`one_surface.rs`).
 pub(super) fn room(window: (f32, f32), edges: Edges, top: f32, docks: (f32, f32), margins: Margins) -> Room {
     let (width, height) = window;
     let (sessions, files) = docks;
@@ -66,15 +66,16 @@ impl Workspace {
         model::edges(self.side_width(window_width), self.tabs_side())
     }
 
-    /// Whether the cards are ONE surface (`one_surface.rs`): the Glass, which goes on to the window's right and bottom edge. A window of Windows keeps its cards on a ground,
-    /// as its caption lays a ground of its own under everything (`caption.rs`).
-    pub(super) fn flush(&self) -> bool {
+    /// Whether the cards are laid as the Glass of a Mac lays them (`one_surface.rs`): one gutter of 8 round every card, a corner of 10 at each of its four corners, the list's column
+    /// as the ground, and no row of the window over the cards where the list stands at the left. A window of Windows keeps its cards on a ground, as its caption lays a ground of
+    /// its own under everything (`caption.rs`).
+    pub(super) fn glass_cards(&self) -> bool {
         self.theme.glass && !crate::caption::windows_window()
     }
 
     /// How much ground the cards leave at the window's sides and foot and beside a panel, in a window this wide (`Margins::of`): the one place that says it.
     pub(super) fn margins(&self, window_width: f32) -> Margins {
-        Margins::of(self.flush(), self.list_edges(window_width))
+        Margins::of(self.glass_cards(), self.list_edges(window_width))
     }
 
     /// Where the cards stand in a window of this size, the panels at the widths they are drawn at: what `render` lays out, asked for by what must know it between frames.

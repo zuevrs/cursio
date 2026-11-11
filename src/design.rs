@@ -61,6 +61,12 @@ pub const R_PANEL: f32 = 14.0;
 /// The corners of a pill: more than half of any height there is. A pill says a state or a count; it holds no choice and no label that is a control.
 pub const R_FULL: f32 = 999.0;
 
+/// The ground that the Glass leaves round every card of the window, in one number (`design33_glass_like_rex`; measured on a Rex Beta window, 8 points): at the window's top,
+/// right and foot, at the left where no list stands, and between two cards (two panes, a panel and the panes). Where a list stands its own column is the ground and the card
+/// touches its edge. A card's corner is `R_CONTROL`, so the card is concentric with the window's own corner of about 18 (10 + 8). Classic keeps the rim of 12 and the gap of 8
+/// it always had.
+pub const GLASS_GUTTER: f32 = SM;
+
 // ---- the rhythm of the frame -------------------------------------------------------------------------------------------
 
 /// How tall everything that is pressed in the window's top bar stands, and the gaps between those things (`build133`, t3; the owner's «не ровно» of 2026-11-04:
@@ -259,22 +265,6 @@ pub trait Surface: Styled + Sized {
     fn edged(mut self, color: Hsla) -> Self {
         let mut shadows = self.style().box_shadow.take().unwrap_or_default();
         shadows.push(edge_ring(color));
-        self.shadow(shadows)
-    }
-
-    /// The edge on the sides of a box that have one (top, right, bottom, left): the whole ring where every side has it (`edged`), else one line of a point on each side that has
-    /// one. A line is the same inside shadow moved a point the other way, so that the box's own side is the only strip it leaves uncovered. A side with none goes on to the window's
-    /// edge or into the box beside it, which has the one line between them.
-    fn edged_sides(mut self, color: Hsla, top: bool, right: bool, bottom: bool, left: bool) -> Self {
-        if top && right && bottom && left {
-            return self.edged(color);
-        }
-        let mut shadows = self.style().box_shadow.take().unwrap_or_default();
-        for (has, across, down) in [(top, 0.0, EDGE_WIDTH), (right, -EDGE_WIDTH, 0.0), (bottom, 0.0, -EDGE_WIDTH), (left, EDGE_WIDTH, 0.0)] {
-            if has {
-                shadows.push(BoxShadow { color, offset: point(px(across), px(down)), blur_radius: px(0.0), spread_radius: px(0.0), inset: true });
-            }
-        }
         self.shadow(shadows)
     }
 

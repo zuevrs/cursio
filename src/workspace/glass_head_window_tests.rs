@@ -1,0 +1,213 @@
+//! The bar's buttons over the head of a card, in the Glass of a Mac (`design33_glass_like_rex`, as Rex Beta lays its window out; `head_row.rs`, `HeadRow::over`): there is no row of the bar
+//! over the cards, every head stays in its card, and what stood at the right end of that row stands at the right end of the head of the card that is at the window's right edge, on the
+//! head's own middle line, as far from the card's edge as the last button of a head is. The head gives up exactly the room they lie over, and nothing of its own is under them.
+//!
+//! The test platform draws no picture, so what is read here is the layout the window decided and the boxes its frame names.
+
+use super::glass_edges_window_tests::{open_scene, resize, Scene, SCENES};
+use super::popover_kit::spots;
+use super::*;
+use crate::config::InterfaceStyle;
+use crate::design;
+use gpui_kit::TestAppContext;
+use std::collections::BTreeMap;
+
+/// How close two edges are to be called one: half a point.
+const SAME: f32 = 0.5;
+
+/// The buttons of the bar's right end, as a window of some width may draw them (the narrower it is, the fewer).
+const GROUP: [&str; 6] = ["projects-chip", "palette", "bar-new-task", "bar-board", "files", "bar-more"];
+
+/// The buttons of a pane's own head, which stand at its right end.
+const OWN: [&str; 4] = ["pane-split-right-1", "pane-split-down-1", "pane-move-1", "pane-close-1"];
+
+fn scene_named(name: &str) -> Scene {
+    *SCENES.iter().find(|scene| scene.name == name).expect("the scene is in the table")
+}
+
+/// The boxes of the bar's buttons that the frame drew: the name and the box, from the left.
+fn group_of(seen: &BTreeMap<String, [f32; 4]>) -> Vec<(&'static str, [f32; 4])> {
+    let mut group: Vec<_> = GROUP.iter().filter_map(|name| seen.get(*name).map(|spot| (*name, *spot))).collect();
+    group.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    group
+}
+
+/// Where the first of the buttons begins and where the last ends.
+fn span(group: &[(&'static str, [f32; 4])]) -> (f32, f32) {
+    (group.iter().map(|(_, spot)| spot[0]).fold(f32::MAX, f32::min), group.iter().map(|(_, spot)| spot[0] + spot[2]).fold(f32::MIN, f32::max))
+}
+
+/// One pane, the list at the left, 1180 by 760: the buttons stand in the head of the card, on its middle line, the last of them as far from the card's right edge as the last button of a
+/// head is; the head is narrower by what they lie over, and none of its own buttons is under them; the card has the line round it in Dark and none in Light.
+#[gpui_kit::test]
+fn the_bars_buttons_stand_in_the_head_of_the_card_at_the_windows_right_edge(cx: &mut TestAppContext) {
+    if !crate::theme::glass_supported() {
+        return;
+    }
+    let size = (1180.0, 760.0);
+    for light in [false, true] {
+        let look = if light { "Light" } else { "Dark" };
+        let (_guard, handle, view) = open_scene(cx, scene_named("one pane, list at left"), InterfaceStyle::Glass, light, size);
+        let seen = spots(cx, handle, "");
+        let (card, over, outline, top, under) = cx.update(|cx| {
+            let ws = view.read(cx);
+            let card = ws.layout.panes[0].1;
+            (card, ws.bar_over_the_heads(), ws.card_has_outline(), ws.cards_top(size.0), ws.head_under_the_group(1, card))
+        });
+        assert!(over, "{look}: the buttons of the bar stand over the head of the card");
+        assert_eq!(outline, !light, "{look}: a card has its line in Dark and none in Light");
+        assert_eq!(top, design::GLASS_GUTTER, "{look}: no row of the bar is over the card, it begins the gutter under the window's top");
+
+        // The head is inside the card, under the card's line, and as tall as every head.
+        let head = seen["pane-head-1"];
+        assert!((head[1] - (card.y + one_row::PANE_EDGE)).abs() <= SAME, "{look}: the head stands inside its card: {head:?} in {card:?}");
+        assert!((head[3] - design::pane_head().height).abs() <= SAME, "{look}: the head is as tall as a head: {head:?}");
+
+        // The bar's buttons are on the head's middle line, the last as far from the card's edge as the last button of a head.
+        let group = group_of(&seen);
+        assert!(group.len() >= 3, "{look}: the bar's buttons are drawn: {group:?}");
+        let middle = one_surface::head_middle();
+        for (name, spot) in &group {
+            assert!((spot[1] + spot[3] / 2.0 - middle).abs() <= SAME, "{look}: {name} stands on the head's middle line {middle}: {spot:?}");
+        }
+        let (first, last) = span(&group);
+        let want = card.right() - design::pane_head().right - one_row::PANE_EDGE;
+        assert!((last - want).abs() <= SAME, "{look}: the last button ends at {last}; the last button of a head ends at {want}");
+
+        // The head gives up what they lie over and keeps its own buttons clear of them.
+        assert!(under > 0.0, "{look}: the buttons lie over the head and it is narrower by that: {under}");
+        assert!((head[0] + head[2] + under + one_row::PANE_EDGE - card.right()).abs() <= SAME, "{look}: the head {head:?} is the card {card:?} less its lines and the {under} that the buttons lie over");
+        assert!(head[0] + head[2] <= first + SAME, "{look}: the head ends at {} and the buttons begin at {first}", head[0] + head[2]);
+        for name in OWN {
+            if let Some(spot) = seen.get(name) {
+                assert!(spot[0] + spot[2] <= first + SAME, "{look}: {name} ends at {} and the bar's buttons begin at {first}", spot[0] + spot[2]);
+            }
+        }
+        cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+    }
+}
+
+/// Two panes side by side: the buttons are over the head of the one at the right and the head of the one at the left keeps all its width.
+#[gpui_kit::test]
+fn with_two_panes_the_buttons_are_over_the_head_of_the_one_at_the_right_only(cx: &mut TestAppContext) {
+    if !crate::theme::glass_supported() {
+        return;
+    }
+    let size = (1180.0, 760.0);
+    let (_guard, handle, view) = open_scene(cx, scene_named("two panes side by side, list at left"), InterfaceStyle::Glass, true, size);
+    let seen = spots(cx, handle, "");
+    let (panes, over, unders) = cx.update(|cx| {
+        let ws = view.read(cx);
+        let panes = ws.layout.panes.clone();
+        let unders: Vec<f32> = panes.iter().map(|(id, rect)| ws.head_under_the_group(*id, *rect)).collect();
+        (panes, ws.bar_over_the_heads(), unders)
+    });
+    assert!(over, "the buttons of the bar stand over the heads");
+    let (left, right) = (panes[0].1, panes[1].1);
+    assert_eq!(unders[0], 0.0, "the pane at the left stops short of the buttons and keeps its whole head");
+    assert!(unders[1] > 0.0, "the pane at the right gives up what the buttons lie over: {unders:?}");
+    let head = seen["pane-head-1"];
+    assert!((head[0] + head[2] + one_row::PANE_EDGE - left.right()).abs() <= SAME, "the head at the left runs to its card's line: {head:?} in {left:?}");
+    let (first, last) = span(&group_of(&seen));
+    assert!(first >= right.x, "the buttons begin inside the card at the right ({first}, the card begins at {})", right.x);
+    let want = right.right() - design::pane_head().right - one_row::PANE_EDGE;
+    assert!((last - want).abs() <= SAME, "the last button ends at {last}; the last button of a head ends at {want}");
+    cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+}
+
+/// Files open: the card of Files is the one at the window's right edge, the buttons stand over ITS head, and the pane keeps the whole of its own. The head of Files keeps what
+/// `DOCK_HEAD_LEAST` says at every width the card has (240 at its least, 280 as it begins, and wider): nothing of it (the switch, the way to put it away) is under the buttons, and
+/// where the card is too narrow to spare the room of the search it goes to the one menu and the menu's own button stays.
+#[gpui_kit::test]
+fn with_files_open_the_buttons_are_over_the_head_of_the_files_card_and_the_pane_keeps_its_head(cx: &mut TestAppContext) {
+    if !crate::theme::glass_supported() {
+        return;
+    }
+    let size = (1180.0, 760.0);
+    for light in [false, true] {
+        for width in [files_panel::CHANGES_LEAST, 280.0, 420.0] {
+            let look = format!("{} with the card {width} wide", if light { "Light" } else { "Dark" });
+            let (_guard, handle, view) = open_scene(cx, scene_named("one pane, Files dock at right"), InterfaceStyle::Glass, light, size);
+            cx.update_window(handle, |_, _, cx| view.update(cx, |ws, _| ws.files.width = Some(width))).unwrap();
+            resize(cx, handle, size);
+            let seen = spots(cx, handle, "");
+            let (pane, dock, over, under_pane, under_dock, left, away) = cx.update(|cx| {
+                let ws = view.read(cx);
+                let pane = ws.layout.panes[0].1;
+                let dock = ws.card_room(size).files.expect("the card of Files is drawn");
+                let (under_pane, under_dock) = (ws.head_under_the_group(1, pane), ws.dock_under_the_group(dock));
+                (pane, dock, ws.bar_over_the_heads(), under_pane, under_dock, ws.sidebar.one_row.group_left.get(), ws.bar_away.borrow().clone())
+            });
+            assert!((dock.w - width).abs() <= SAME, "{look}: the card is {} wide", dock.w);
+            assert!(over, "{look}: the buttons of the bar stand over the heads");
+            assert_eq!(under_pane, 0.0, "{look}: the pane is not at the window's right edge, the card of Files is, and the pane keeps its whole head");
+            assert!(under_dock > 0.0, "{look}: the head of the card of Files gives up what the buttons lie over: {under_dock}");
+            let head = seen["pane-head-1"];
+            assert!((head[0] + head[2] + one_row::PANE_EDGE - pane.right()).abs() <= SAME, "{look}: the pane's head runs to its card's line: {head:?} in {pane:?}");
+
+            // The head keeps what it cannot do without, and the buttons stand where a head's last button stands.
+            assert!(left - dock.x >= head_row::DOCK_HEAD_LEAST - SAME, "{look}: the head of Files keeps {} of its card: the buttons are taken to begin at {left}, the card at {}", head_row::DOCK_HEAD_LEAST, dock.x);
+            let group = group_of(&seen);
+            let more = seen.get("bar-more").unwrap_or_else(|| panic!("{look}: the one menu's button is drawn"));
+            let want = dock.right() - design::pane_head().right - one_row::PANE_EDGE;
+            assert!((more[0] + more[2] - want).abs() <= SAME, "{look}: the last button ends at {}; the last button of a head ends at {want}", more[0] + more[2]);
+            let (first, _) = span(&group);
+            for name in ["card-files", "card-changes", "files-close"] {
+                if let Some(spot) = seen.get(name) {
+                    assert!(spot[0] + spot[2] <= first + SAME, "{look}: {name} of the card of Files {spot:?} ends at {} and the bar's buttons begin at {first}", spot[0] + spot[2]);
+                }
+            }
+            // A card too narrow for the search's room has it in the one menu.
+            assert!(seen.contains_key("palette") || away.contains(&"palette"), "{look}: the search is drawn or a line of the one menu: {away:?}");
+            if width <= files_panel::CHANGES_LEAST {
+                assert!(!seen.contains_key("palette") && away.contains(&"palette"), "{look}: the card at its least has no room for the search over its head, it is in the one menu: {away:?}");
+            }
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+    }
+}
+
+/// A person who has the list at the left in a narrow window still reaches the bar's two doors that the others fold into: the one menu's button is always drawn, and the search is drawn
+/// or is a line of that menu (and ⌘P). At 480 points the card has no room for the search over a head that keeps its least, at 560 it has; under 480 the list is not drawn and the tabs go
+/// along the top, as they always did.
+#[gpui_kit::test]
+fn in_a_narrow_window_the_menu_is_in_reach_and_the_search_is_drawn_or_in_it(cx: &mut TestAppContext) {
+    if !crate::theme::glass_supported() {
+        return;
+    }
+    for width in [410.0, 480.0, 560.0] {
+        let size = (width, 700.0);
+        let (_guard, handle, view) = open_scene(cx, scene_named("one pane, list at left"), InterfaceStyle::Glass, false, size);
+        resize(cx, handle, size);
+        let seen = spots(cx, handle, "");
+        let (card, over, away) = cx.update(|cx| {
+            let ws = view.read(cx);
+            (ws.layout.panes[0].1, ws.bar_over_the_heads(), ws.bar_away.borrow().clone())
+        });
+        assert!(seen.contains_key("bar-more"), "{width} points: the one menu's button is drawn");
+        assert!(seen.contains_key("palette") || away.contains(&"palette"), "{width} points: the search is drawn or a line of the one menu: {away:?}");
+        for name in ["palette", "bar-more"] {
+            let Some(spot) = seen.get(name) else {
+                continue;
+            };
+            assert!(spot[0] >= 0.0 && spot[0] + spot[2] <= width + SAME, "{width} points: {name} is inside the window: {spot:?}");
+            assert!(spot[1] >= 0.0 && spot[1] + spot[3] <= card.y + design::pane_head().height + bar_row() + SAME, "{width} points: {name} is in the top of the window: {spot:?}");
+            for own in OWN {
+                if let Some(under) = seen.get(own) {
+                    let apart_across = spot[0] >= under[0] + under[2] - SAME || spot[0] + spot[2] <= under[0] + SAME;
+                    let apart_down = spot[1] >= under[1] + under[3] - SAME || spot[1] + spot[3] <= under[1] + SAME;
+                    assert!(apart_across || apart_down, "{width} points: {name} {spot:?} lies over {own} {under:?}");
+                }
+            }
+        }
+        if over {
+            let head = seen["pane-head-1"];
+            assert!(head[2] >= head_row::HEAD_LEAST - 1.0 - SAME, "{width} points: the head keeps its least of {}: {head:?}", head_row::HEAD_LEAST);
+            assert_eq!(seen.contains_key("palette"), width >= 560.0, "{width} points: the search is drawn over the head from 560 and is in the one menu under it: {away:?}");
+        } else {
+            assert!(width < crate::sidebar::WINDOW_LEAST, "{width} points: only a window under {} has the bar in a row of its own", crate::sidebar::WINDOW_LEAST);
+            assert!(seen.contains_key("palette"), "{width} points: the bar's own row keeps the search");
+        }
+        cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+    }
+}

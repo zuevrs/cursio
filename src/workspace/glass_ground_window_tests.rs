@@ -131,8 +131,8 @@ fn the_rim_round_the_cards_of_a_window_is_the_colour_of_the_list_in_glass_and_in
         let list = *spots(cx, handle, "side").get("sidebar").expect("the list of the tabs is drawn at 1440 points");
         list[0] + list[2]
     };
-    // Glass: the rim between the list and the first card (the middle of the 12 points that the panes keep beside the list), the rim under the card and the one at the
-    // window's right edge are the colour that is inside the list, and that colour is the sidebar's own fill, as the list always looked. Only where a build can wear the Glass
+    // Glass: the gutter over the card, the one under it and the one at the right edge of the window are the colour that is inside the list (the card itself touches the list), and that
+    // colour is the sidebar's own fill, as the list always looked. Only where a build can wear the Glass
     // (`theme::glass_supported`: a Mac, and the pictures of the offscreen build; a test on Windows never asks the system for its build, `backdrop::build_number`, so no
     // Glass is worn there and there is no half of it to read): Classic is read on every system.
     if crate::theme::glass_supported() {
@@ -144,15 +144,20 @@ fn the_rim_round_the_cards_of_a_window_is_the_colour_of_the_list_in_glass_and_in
         let seen = picture(cx, handle);
         let inside = seen.colour_at(100.0, middle);
         assert!(within_a_level(inside, colour(theme.glass_fills.side)), "inside the list is the sidebar's own fill {:?}, and it is {inside:?}", colour(theme.glass_fills.side));
-        let rim = seen.colour_at(list_right + INSET / 2.0, middle);
-        assert!(within_a_level(rim, inside), "Glass: the rim between the list and the first card is {rim:?} and the list is {inside:?}: the raw glass shows between them");
-        // Since the Glass is ONE surface (`one_surface.rs`, his words of 2026-11-11: «внизу оно раунд обрезано, а сверху упирается прям в шапку») the card goes on to the window's right
-        // edge and its foot and there is no rim there: the two places that were rim are the card, and the ground that shows nowhere is the list's colour.
+        // The Glass lays its cards as Rex Beta's window does (`one_surface.rs`, his word «посмотри как у рекса сделано»): the card touches the list's own edge, so there is no rim between them,
+        // and the ground shows in the gutter of 8 over the card, under it and at the right edge of the window, in the list's colour.
         let card = seen.colour_at(list_right + 200.0, 300.0);
         assert!(!within_a_level(card, inside), "Glass: the card is the colour of the list, so nothing tells them apart: {card:?}");
-        for (what, x, y) in [("under the card", list_right + 200.0, HEIGHT - INSET / 2.0), ("at the window's right edge", width - INSET / 2.0, middle)] {
+        let touching = seen.colour_at(list_right + 2.0, middle);
+        assert!(within_a_level(touching, card), "Glass: the place just right of the list's edge ({:.0}, {middle:.0}) is {touching:?} and the card is {card:?}: the card does not touch the list", list_right + 2.0);
+        let gutter = crate::design::GLASS_GUTTER;
+        for (what, x, y) in [
+            ("over the card", list_right + 200.0, gutter / 2.0),
+            ("under the card", list_right + 200.0, HEIGHT - gutter / 2.0),
+            ("at the window's right edge", width - gutter / 2.0, middle),
+        ] {
             let there = seen.colour_at(x, y);
-            assert!(within_a_level(there, card), "Glass: the place {what} ({x:.0}, {y:.0}) is {there:?} and the card is {card:?}: the card goes on to the window's edge, no ground shows there");
+            assert!(within_a_level(there, inside), "Glass: the gutter {what} ({x:.0}, {y:.0}) is {there:?} and the list is {inside:?}: the raw glass or the card shows there");
         }
     }
     // Classic: the list is the window's ground and so is the rim, and both are the sidebar's tone, solid (`fix314`): they were where the system's glass shows through, a
@@ -191,9 +196,10 @@ fn first_not_ground(seen: &Picture, ground: [f32; 4], y: f32, from: f32, to: f32
 /// hairline from the window's top). The row used to be a band of its own, laid from the list to the window's right edge, 12 points wider on each side than the card under it, and the
 /// card began with its own line across the top and its round corners, so the head and the card were two surfaces with a seam between them. Now the card's colour and width run up
 /// through the row to the window's top, the line down its side is one line from there, and the card has no line across its top and no round corner there. At 1440 points, the list at
-/// the left, in Glass (where a build can wear it) and in Classic, which follows the same rule.
+/// the left, in Classic. The Glass has no such row any more (`design33_glass_like_rex`, as Rex Beta lays its window out): its card begins the gutter of 8 under the window's top, touches
+/// the list's own edge, keeps its head inside, and the ground shows over it; the bar's buttons stand at the right end of that head.
 #[gpui_kit::test]
-fn the_row_of_a_head_is_the_top_of_its_card_in_glass_and_in_classic(cx: &mut TestAppContext) {
+fn in_classic_the_row_of_a_head_is_the_top_of_its_card_and_the_glass_has_no_row_and_shows_the_ground_over_its_card(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx);
     let width = 1440.0;
     for (name, style, glass) in [("Glass", InterfaceStyle::Glass, true), ("Classic", InterfaceStyle::Classic, false)] {
@@ -210,6 +216,26 @@ fn the_row_of_a_head_is_the_top_of_its_card_in_glass_and_in_classic(cx: &mut Tes
         let middle = card.x + card.w / 2.0;
         let inside = seen.colour_at(middle, 300.0);
         assert!(!within_a_level(inside, ground), "{name}: the card is the colour of the ground, so nothing tells them apart: {inside:?}");
+
+        if glass {
+            let gutter = crate::design::GLASS_GUTTER;
+            assert!((card.y - gutter).abs() <= EDGE && (card.x - list_right).abs() <= EDGE, "{name}: the card begins at ({}, {}), the gutter under the top and the list's own edge are ({list_right}, {gutter})", card.x, card.y);
+            // The ground shows over the whole of the gutter above the card, and the card's colour begins at its own first row.
+            for y in 0..gutter as usize {
+                let here = seen.colour_at(middle, y as f32 + 0.5);
+                assert!(within_a_level(here, ground), "{name}: the place ({middle:.0}, {y}) over the card is {here:?} and the ground is {ground:?}: a row of the window stands there");
+            }
+            let first = seen.colour_at(middle, card.y + 2.0);
+            assert!(within_a_level(first, inside), "{name}: the card's first row at ({middle:.0}, {}) is {first:?} and its inside is {inside:?}", card.y + 2.0);
+            // The straight sides of the card stand where the card's box says, down its whole height (the corners are round: the scan keeps clear of them).
+            for y in [card.y + 14.0, 300.0, card.y + card.h - 14.0] {
+                let left = first_not_ground(&seen, ground, y, list_right, middle).unwrap_or(f32::NAN);
+                assert!((left - card.x).abs() <= EDGE, "{name}: the card's left edge at y={y} is x={left}, and its box's is {}", card.x);
+                let right = first_not_ground(&seen, ground, y, width, middle).unwrap_or(f32::NAN);
+                assert!((right - (card.x + card.w)).abs() <= EDGE, "{name}: the card's right edge at y={y} is x={right}, and its box's is {}", card.x + card.w);
+            }
+            continue;
+        }
 
         // The middle of the row is the card's colour, and the ground shows nowhere between the window's top and the card's first row.
         let row = seen.colour_at(middle, 12.0);

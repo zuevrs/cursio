@@ -1274,7 +1274,9 @@ impl Workspace {
         // With the list at the left the head of a pane at the top stands in the bar's row, over its card (`head_row.rs`): as tall as the row, and the bar's buttons at the right
         // end of the row take what they lie over from its width.
         let in_row = self.head_in_row(id, rect);
-        let row_taken = in_row.map_or(0.0, |row| row.taken);
+        // In the Glass of a Mac the head stays in its card and the bar's buttons stand over its right end: it is as much narrower (`head_row.rs`, `HeadRow::over`).
+        let under_group = self.head_under_the_group(id, rect);
+        let row_taken = in_row.map_or(0.0, |row| row.taken) + under_group;
         let fit = header_fit_with(
             (rect.w - corner_taken - row_taken).max(0.0),
             HeaderChips {
@@ -1516,6 +1518,8 @@ impl Workspace {
             .h(px(in_row.map_or(head_style.height, |row| row.row)))
             // In the bar's row the head is as wide as its card less what the bar's buttons lie over.
             .when_some(in_row, |head, row| head.w(px((rect.w - row.taken).max(0.0))))
+            // The same in its card, inside the card's line on each side (`PANE_EDGE`).
+            .when(under_group > 0.0, |head| head.w(px((rect.w - 2.0 * super::one_row::PANE_EDGE - under_group).max(0.0))))
             .flex_none()
             // The bar of a program's progress lies on its foot.
             .relative()
@@ -1860,8 +1864,8 @@ impl Workspace {
         let ground = self.card_ground(id, cx);
         let head_keeps_card = ground.is_some_and(|colour| !crate::ground::head_reads_on(&theme, colour));
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
-        // Which sides of the card have a line and which corners are round (`one_surface.rs`): all four of each on a ground, but the top that is the row above it; in the Glass
-        // the sides that go on to the window's edge, or into a panel that has the one line between them, have none, and a corner is round only where both of its sides have one.
+        // Which sides of the card have a line and which corners are round (`one_surface.rs`): all four of each, in the Glass as on a ground, but the top that is the row above it
+        // where the head stands in the bar's row on a ground.
         let joined = in_row.is_some() && self.row_joins_card();
         let sides = self.surface.get().pane(placed, joined);
         let header = probe::named(
@@ -1888,6 +1892,7 @@ impl Workspace {
             .bg(ground.unwrap_or(theme.card).opacity(clear))
             // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
             .border_color(self.card_edge(focused).opacity(clear))
+            // A card of the Glass of a Mac casts nothing: Rex's is a fill and, in Dark, a line.
             .shadow(pane_fade::lift(&theme, fade.surface))
             .when_some(pane.flash, |this, flash| {
                 let glow = sides

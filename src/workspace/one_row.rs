@@ -74,7 +74,7 @@ impl Default for OneRowState {
 pub(super) const PANE_EDGE: f32 = 1.0;
 
 /// How far from the left edge of its head the first control of the corner stands: clear of the window's buttons, so that it is where the bar's first control stood
-/// (the bar's own room, less the `margin` that the card has at the left, which is `INSET` on a ground and nothing in the Glass, where the card is the whole window, and
+/// (the bar's own room, less the `margin` that the card has at the left, which is `INSET` on a ground and the gutter of 8 in the Glass (`one_surface.rs`), and
 /// the border `edge` that the head stands inside), or the head's own padding `own` in full screen, where there are none.
 pub(super) fn corner_padding(fullscreen: bool, scale: f32, own: f32, margin: f32, edge: f32) -> f32 {
     // One row is a window of a Mac's or a Linux's (`one_row_allowed`), whose buttons are at the left: the room is theirs.
@@ -111,12 +111,13 @@ impl Workspace {
     }
 
     /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or in one row the rim's `INSET` below the window's edge, the same rim
-    /// that they keep at the left, the right and the bottom; in the Glass (`one_surface.rs`) the card is the whole window and begins at its top edge, as it goes on to the other three.
+    /// that they keep at the left, the right and the bottom. The Glass of a Mac (`one_surface.rs`) has no row over its cards where the heads are the row or the bar's buttons stand
+    /// over the heads (`bar_over_the_heads`): its cards begin the one gutter of 8 under the window's top edge, as they keep it at the other three sides.
     pub(super) fn cards_top(&self, window_width: f32) -> f32 {
-        if !self.one_row(window_width) {
+        if self.glass_cards() && (self.one_row(window_width) || self.bar_goes_over_the_heads(window_width)) {
+            design::GLASS_GUTTER
+        } else if !self.one_row(window_width) {
             self.bar_height()
-        } else if self.flush() {
-            0.0
         } else {
             INSET
         }
@@ -180,9 +181,13 @@ impl Workspace {
     /// Written once in each frame, after the panes are laid out: what the window decided about its one row. The bar's names are not where they were (it is not drawn),
     /// the lines of its one menu are made, and the window's buttons are put where the row's middle is.
     pub(super) fn note_one_row(&self, one_row: bool, sessions_at_left: bool, panes: &[(PaneId, Rect)], top: f32, window: &Window) {
+        let window_width = f32::from(crate::scale::viewport(window).width);
         if !one_row {
             self.sidebar.one_row.frame.replace(None);
-            self.put_the_lights(bar_row() / 2.0, window);
+            // The Glass of a Mac with the list at the left has no bar row: the window's buttons stand in the list's first row, on the middle of the heads of the cards
+            // (`one_surface::head_middle`), where the bar's own middle was.
+            let middle = if self.bar_goes_over_the_heads(window_width) { one_surface::head_middle() } else { bar_row() / 2.0 };
+            self.put_the_lights(middle, window);
             return;
         }
         // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `sessions` after this).
@@ -193,8 +198,8 @@ impl Workspace {
         let first = in_top_row.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| *id);
         let head = design::pane_head();
         let fullscreen = window.is_fullscreen();
-        // The card's own margin at the left: the list is away in a window in one row, so it is the rim's `INSET`, or nothing where the Glass makes the card the whole window.
-        let margin = if self.flush() { 0.0 } else { INSET };
+        // The card's own margin at the left: the list is away in a window in one row, so it is the rim's `INSET`, or the gutter of 8 in the Glass (`Margins::of`).
+        let margin = self.margins(window_width).left;
         let frame = OneRow {
             first,
             sessions: sessions_at_left,
@@ -256,10 +261,11 @@ mod tests {
     }
 
     #[test]
-    fn in_the_glass_the_card_is_the_whole_window_so_the_corner_has_no_margin_to_take_from_the_buttons_room() {
-        // The card begins at the window's own left edge: the buttons' room is all the head's padding, with no rim of 12 to count.
-        assert_eq!(corner_padding(false, 1.0, 14.0, 0.0, PANE_EDGE), BAR_LEFT - 1.0);
-        assert_eq!(corner_padding(false, 1.0, 8.0, 0.0, 0.0), BAR_LEFT);
+    fn in_the_glass_the_card_stands_the_gutter_of_8_in_so_the_corner_takes_that_from_the_buttons_room() {
+        // With the list put away the card begins the gutter of 8 from the left edge of the window, which is all the margin that the buttons' room has to count (a ground has 12).
+        let gutter = crate::design::GLASS_GUTTER;
+        assert_eq!(corner_padding(false, 1.0, 14.0, gutter, PANE_EDGE), BAR_LEFT - gutter - 1.0);
+        assert_eq!(corner_padding(false, 1.0, 8.0, gutter, 0.0), BAR_LEFT - gutter);
     }
 
     #[test]

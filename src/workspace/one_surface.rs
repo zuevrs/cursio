@@ -1,13 +1,15 @@
-//! The window's cards as ONE surface in the Glass (`design31_glass_one_surface`; his words of 2026-11-11: "вижу в ui кривые границы хедеров и блоков в гласс режиме. и вот
-//! внизу оно раунд обрезано, а сверху упирается прям в шапку"). Cursor's glass has no ring of ground round its card: the card is one surface that goes on to the window's right
-//! and bottom edge, with one hairline at the side where the list's ground ends, and the only round corner at the window's foot is the window's own.
+//! The window's cards as the Glass lays them (`design33_glass_like_rex`; his words of 2026-11-11, after design31's three ways: "посмотри как у рекса сделано"): ONE gutter of ground
+//! round every card, a round corner on all four of its corners, and no row of the window over it. Measured on a Rex Beta window (2x captures, in points): the card stands 8 under
+//! the window's top, 8 from its right edge and its foot, and with the list away 8 from its left; two cards beside each other have 8 between them; the list's own column is the ground
+//! and the card's left edge is the list's right edge; every corner is 10, so the card is concentric with the window's own corner of about 18 (10 and the gutter of 8). In Light the card
+//! has no outline at all, only a fill one step off the ground; in Dark one hairline round it. This module is the arithmetic of it, with no drawing: how much ground the cards leave at the
+//! window's sides and foot and between each other (`Margins`), and what each side of a card meets (`Sides`).
 //!
-//! This is the arithmetic of it, with no drawing: how much ground the cards leave at the window's sides (`Margins`: 12 points all round, which is what every look had until
-//! now and what Classic keeps; in the Glass only where a list stands, since the list's own colour is the ground there), and what each side of a card meets (`Sides`): a side
-//! that meets the ground keeps its line, and a corner is round only where the two sides that meet in it both have one, so a card that goes on to the window's edge has no line
-//! and no round corner there, and a card laid against a panel has ONE line between them, the panel's.
+//! Classic is what it always was: a rim of `INSET` (12 points) all round the cards and a `GAP` (8) beside a panel, a line on every side, and, where the head of a pane stands in the bar's
+//! row (`head_row.rs`), a top that is that row. A window of Windows keeps it too: its caption lays a ground of its own under everything (`caption.rs`).
 
 use super::*;
+use crate::design::GLASS_GUTTER;
 use crate::layout::Rect;
 use crate::sidebar::Edges;
 
@@ -20,23 +22,29 @@ pub(super) struct Margins {
     pub(super) left: f32,
     pub(super) right: f32,
     pub(super) bottom: f32,
-    /// Between a panel (Sessions, Files and Changes) and the panes beside it.
+    /// Between a panel (Sessions, Files and Changes) and the panes beside it, and between two panes.
     pub(super) between: f32,
 }
 
-/// What every look had round its cards before the Glass was one surface: a rim of `INSET` at each side and the foot, and a `GAP` beside a panel. Classic and a window of
-/// Windows keep it.
+/// How far under the window's top the middle of the head of a card at the top stands in the Glass: the gutter, the one point of the card's line that the head stands inside
+/// (`one_row::PANE_EDGE`) and half the head. The window's buttons stand on this line: the lights, the buttons of the list's first row, and the bar's buttons over the head.
+pub(super) fn head_middle() -> f32 {
+    GLASS_GUTTER + super::one_row::PANE_EDGE + crate::design::pane_head().height / 2.0
+}
+
+/// What every card had round it before the Glass took Rex's gutter: a rim of `INSET` at each side and the foot, and a `GAP` beside a panel. Classic and a window of Windows keep it.
 pub(super) const GROUND: Margins = Margins { left: INSET, right: INSET, bottom: INSET, between: GAP };
 
 impl Margins {
-    /// The margins of a window whose list stands at `edges`. `flush` is the Glass: the cards go on to the window's right and bottom edge and lie against a panel with no ground
-    /// between. Where a list stands (at either edge) the 12 points beside it stay, because they are the list's own ground and the card's line is the one that ends it.
-    pub(super) fn of(flush: bool, edges: Edges) -> Margins {
-        if !flush {
+    /// The margins of a window whose list stands at `edges`. `glass` is the Glass of a Mac: the one gutter (`design::GLASS_GUTTER`, 8) at the foot, between cards and at each side where
+    /// no list stands; at a side where the list stands none, because the list's own column is the ground and the card's edge is its edge (the column keeps its own rim of
+    /// `sidebar::INSET` for its rows, so the card is 8 from the rows as it is 8 from everything else).
+    pub(super) fn of(glass: bool, edges: Edges) -> Margins {
+        if !glass {
             return GROUND;
         }
-        let beside = |list: f32| if list > 0.0 { INSET } else { 0.0 };
-        Margins { left: beside(edges.left), right: beside(edges.right), bottom: 0.0, between: 0.0 }
+        let beside = |list: f32| if list > 0.0 { 0.0 } else { GLASS_GUTTER };
+        Margins { left: beside(edges.left), right: beside(edges.right), bottom: GLASS_GUTTER, between: GLASS_GUTTER }
     }
 
     /// How much of a window `avail` wide (less the list) the cards' side margins take.
@@ -48,9 +56,9 @@ impl Margins {
 /// What a side of a card meets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Edge {
-    /// Ground: the rim, the list, the gap between two cards. The card draws its line there.
+    /// Ground: the rim, the list, the gap between two cards. The card draws its line there (in the Glass the colour of the line says whether it is seen: `Workspace::card_line`).
     Line,
-    /// Something that goes on: the window's own edge, the row of a head above the card, a panel that has the one line between it and the card. No line, no round corner.
+    /// Something that goes on: the row of a head above the card in Classic, which is the card's top (`head_row.rs`). No line, no round corner.
     Flush,
 }
 
@@ -73,7 +81,7 @@ pub(super) struct Round {
 }
 
 impl Sides {
-    /// A card with a line on every side: what a card was everywhere before.
+    /// A card with a line on every side and a round corner at every corner: what a card is in the Glass, wherever it stands, and what it was everywhere before.
     pub(super) const ALL: Sides = Sides { top: Edge::Line, right: Edge::Line, bottom: Edge::Line, left: Edge::Line };
 
     /// The same card with its top gone into a row above it (the tests build the pane that `Surface::pane` gives with a row this way).
@@ -82,8 +90,7 @@ impl Sides {
         Sides { top: Edge::Flush, ..self }
     }
 
-    /// A corner is round where both of its sides have a line: the line turns the corner. Where one of them goes on to the window's edge (or into the row above) the corner is
-    /// square, and the window's own mask is what rounds it at the foot.
+    /// A corner is round where both of its sides have a line: the line turns the corner. Where one of them goes into the row above, the corner is square.
     pub(super) fn round(self) -> Round {
         let line = |edge: Edge| edge == Edge::Line;
         Round {
@@ -92,13 +99,6 @@ impl Sides {
             bottom_right: line(self.bottom) && line(self.right),
             bottom_left: line(self.bottom) && line(self.left),
         }
-    }
-
-    /// Whether any corner is round (the tests ask it of a card that is a rectangle with one line).
-    #[cfg(test)]
-    pub(super) fn any_round(self) -> bool {
-        let round = self.round();
-        round.top_left || round.top_right || round.bottom_right || round.bottom_left
     }
 
     /// `element` rounded by `radius` at the corners that are round, and square at the others.
@@ -130,7 +130,7 @@ impl Sides {
     }
 
     /// `element` with a border of one real point on each side that has a line, and on each side that has none the point the line would take kept as padding, so that what the card
-    /// holds stands where it stood (`PANE_EDGE`): a side that goes on to the window's edge, or into the row above, takes no room for a line.
+    /// holds stands where it stood (`PANE_EDGE`): a side that goes into the row above takes no room for a line.
     pub(super) fn bordered<E: Styled>(self, element: E) -> E {
         let edge = px(super::one_row::PANE_EDGE);
         let element = match self.top {
@@ -157,60 +157,26 @@ pub(super) fn with_radii<E: Styled>(element: E, radii: [f32; 4]) -> E {
     element.rounded_tl(px(radii[0])).rounded_tr(px(radii[1])).rounded_br(px(radii[2])).rounded_bl(px(radii[3]))
 }
 
-/// What the cards of a window are laid out in, as `render` works it out once a frame and the cards read: the area the panes lie in, the margins, the panels that are drawn,
-/// and whether the cards begin at the window's top edge.
+/// What the cards of a window are laid out in, as `render` works it out once a frame and the cards read: the area the panes lie in and the margins.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Surface {
-    /// Whether the window is one surface (the Glass): false is every card on a ground, as Classic is.
-    pub(super) flush: bool,
     pub(super) panes: Rect,
     pub(super) margins: Margins,
-    /// The widths of the panels that are drawn: Sessions at the left, Files and Changes at the right.
-    pub(super) docks: (f32, f32),
-    /// Whether the cards begin at the window's top edge (a window in one row, or the heads in the bar's row).
-    pub(super) top_flush: bool,
 }
 
 impl Surface {
-    /// What a window of cards on a ground is (Classic): every side a line, as the cards were before.
-    pub(super) const GROUND: Surface =
-        Surface { flush: false, panes: Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, margins: GROUND, docks: (0.0, 0.0), top_flush: false };
+    /// What a window of cards on a ground is (Classic): the rim all round.
+    pub(super) const GROUND: Surface = Surface { panes: Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, margins: GROUND };
 
-    /// The sides of the card of a pane at `rect` in a tab laid out in `self.panes`. A side that has another pane on it keeps its line (the gap is ground); one that is the
-    /// area's edge meets what the area meets there. `row` says the head stands in the bar's row, so the top of a card that is in the top row is the row.
+    /// The sides of the card of a pane at `rect` in a tab laid out in `self.panes`: a line on every side, and a round corner at every corner, wherever the card stands (the gutter of
+    /// the Glass is ground on all four sides, and so is Classic's rim). The one exception is Classic's top row: `row` says the head stands in the bar's row, so the top of a card that
+    /// is in the top row is that row (`head_row.rs`, never asked in the Glass, which has no row over its cards where the heads stand in the bar).
     pub(super) fn pane(&self, rect: Rect, row: bool) -> Sides {
-        let area = self.panes;
-        let top = if rect.y > area.y + SAME {
-            Edge::Line
-        } else if row || (self.flush && self.top_flush) {
-            Edge::Flush
-        } else {
-            Edge::Line
-        };
-        if !self.flush {
-            return Sides { top, ..Sides::ALL };
-        }
-        let left = if rect.x > area.x + SAME {
-            Edge::Line
-        } else if self.docks.0 > 0.0 || self.margins.left <= 0.0 {
-            Edge::Flush
-        } else {
-            Edge::Line
-        };
-        let right = if rect.right() < area.right() - SAME {
-            Edge::Line
-        } else if self.docks.1 > 0.0 || self.margins.right <= 0.0 {
-            Edge::Flush
-        } else {
-            Edge::Line
-        };
-        let bottom = if rect.bottom() < area.bottom() - SAME || self.margins.bottom > 0.0 { Edge::Line } else { Edge::Flush };
-        Sides { top, right, bottom, left }
+        if row && rect.y <= self.panes.y + SAME { Sides { top: Edge::Flush, ..Sides::ALL } } else { Sides::ALL }
     }
 
     /// The radii (top left, top right, bottom right, bottom left) of the box of a card on its way from `from` to `to`, `done` of the way (0 to 1): each corner goes from what it
-    /// is at the start to what it is at the end, so a card that is going on to the window's edge (a zoom) loses its round corner there as it arrives, and is not square for the
-    /// whole move or round until its last frame.
+    /// is at the start to what it is at the end.
     pub(super) fn corners_between(&self, from: Rect, to: Rect, done: f32, radius: f32) -> [f32; 4] {
         let (first, last) = (self.pane(from, false).round(), self.pane(to, false).round());
         let done = done.clamp(0.0, 1.0);
@@ -224,22 +190,6 @@ impl Surface {
             at(first.bottom_right, last.bottom_right),
             at(first.bottom_left, last.bottom_left),
         ]
-    }
-
-    /// The sides of the Sessions panel (`left`) or of the Files and Changes panel. A panel draws the one line between itself and the panes, so its inner side is always a line;
-    /// its outer side is a line where the list's ground is and goes on to the window's edge where there is none. Its foot goes on to the window's edge as the panes' does.
-    pub(super) fn dock(&self, at_left: bool) -> Sides {
-        if !self.flush {
-            return Sides::ALL;
-        }
-        let outer = |margin: f32| if margin > 0.0 { Edge::Line } else { Edge::Flush };
-        let top = if self.top_flush { Edge::Flush } else { Edge::Line };
-        let bottom = if self.margins.bottom > 0.0 { Edge::Line } else { Edge::Flush };
-        if at_left {
-            Sides { top, right: Edge::Line, bottom, left: outer(self.margins.left) }
-        } else {
-            Sides { top, right: outer(self.margins.right), bottom, left: Edge::Line }
-        }
     }
 }
 
@@ -260,69 +210,57 @@ mod tests {
     }
 
     #[test]
-    fn the_glass_goes_on_to_the_foot_and_has_ground_only_where_a_list_stands() {
-        assert_eq!(Margins::of(true, LEFT), Margins { left: INSET, right: 0.0, bottom: 0.0, between: 0.0 });
-        assert_eq!(Margins::of(true, RIGHT), Margins { left: 0.0, right: INSET, bottom: 0.0, between: 0.0 });
-        assert_eq!(Margins::of(true, NONE), Margins { left: 0.0, right: 0.0, bottom: 0.0, between: 0.0 }, "a list that is put away leaves the card the whole window");
-    }
-
-    fn surface(flush: bool, edges: Edges, docks: (f32, f32), top_flush: bool) -> Surface {
-        let margins = Margins::of(flush, edges);
-        Surface { flush, panes: Rect::new(edges.left + margins.left, 44.0, 800.0, 600.0), margins, docks, top_flush }
+    fn the_glass_has_one_gutter_of_eight_everywhere_but_beside_a_list_where_the_card_touches_the_lists_edge() {
+        assert_eq!(GLASS_GUTTER, 8.0, "Rex Beta's, measured on a 2x capture");
+        assert_eq!(Margins::of(true, LEFT), Margins { left: 0.0, right: 8.0, bottom: 8.0, between: 8.0 });
+        assert_eq!(Margins::of(true, RIGHT), Margins { left: 8.0, right: 0.0, bottom: 8.0, between: 8.0 }, "a list at the right is the same in a mirror");
+        assert_eq!(Margins::of(true, NONE), Margins { left: 8.0, right: 8.0, bottom: 8.0, between: 8.0 }, "a list that is put away leaves the card 8 on four sides");
     }
 
     #[test]
-    fn a_card_that_goes_on_to_the_window_has_no_line_and_no_round_corner_there() {
-        let one = surface(true, LEFT, (0.0, 0.0), false);
-        let sides = one.pane(one.panes, true);
-        assert_eq!(sides, Sides { top: Edge::Flush, right: Edge::Flush, bottom: Edge::Flush, left: Edge::Line }, "only the side where the list's ground ends has its line");
-        assert!(!sides.any_round(), "a card that is a rectangle with one line has no round corner: the window's own mask rounds its foot");
+    fn the_gutter_and_the_cards_corner_make_the_curve_of_the_windows_own_corner() {
+        // The window's corner is about 18; a card's is 10 and stands 8 in from it, so the two are concentric.
+        assert_eq!(crate::design::R_CONTROL + GLASS_GUTTER, 18.0);
+        assert_eq!(CARD_RADIUS, crate::design::R_CONTROL, "every card of the window has the one radius of a card on its own");
+    }
+
+    fn surface(glass: bool, edges: Edges) -> Surface {
+        let margins = Margins::of(glass, edges);
+        Surface { panes: Rect::new(edges.left + margins.left, if glass { 8.0 } else { 44.0 }, 800.0, 600.0), margins }
     }
 
     #[test]
-    fn with_the_list_put_away_the_card_is_the_whole_window() {
-        let away = surface(true, NONE, (0.0, 0.0), true);
-        assert_eq!(away.pane(away.panes, false), Sides { top: Edge::Flush, right: Edge::Flush, bottom: Edge::Flush, left: Edge::Flush });
+    fn a_card_of_the_glass_has_a_line_and_a_round_corner_on_every_side_wherever_it_stands() {
+        for edges in [LEFT, RIGHT, NONE] {
+            let glass = surface(true, edges);
+            let (whole, left, right) = (glass.panes, Rect::new(glass.panes.x, 8.0, 396.0, 600.0), Rect::new(glass.panes.x + 404.0, 8.0, 396.0, 600.0));
+            for rect in [whole, left, right] {
+                let sides = glass.pane(rect, false);
+                assert_eq!(sides, Sides::ALL, "{rect:?}: the gutter is ground on all four sides, so all four have their line");
+                let round = sides.round();
+                assert!(round.top_left && round.top_right && round.bottom_right && round.bottom_left, "{rect:?}: and all four corners are round");
+            }
+        }
     }
 
     #[test]
-    fn a_list_at_the_right_is_the_same_in_a_mirror() {
-        let right = surface(true, RIGHT, (0.0, 0.0), false);
-        assert_eq!(right.pane(right.panes, false), Sides { top: Edge::Line, right: Edge::Line, bottom: Edge::Flush, left: Edge::Flush });
+    fn a_card_that_is_on_its_way_keeps_its_four_round_corners_for_the_whole_move() {
+        let glass = surface(true, LEFT);
+        let (from, to) = (Rect::new(glass.panes.x, 8.0, 396.0, 600.0), glass.panes);
+        for done in [0.0, 0.3, 1.0] {
+            assert_eq!(glass.corners_between(from, to, done, 10.0), [10.0; 4], "a zoom in the Glass goes from a card to a card: no corner goes square at the window's edge");
+        }
     }
 
     #[test]
     fn classic_cards_keep_a_line_on_every_side_but_a_top_that_is_a_row() {
-        let classic = surface(false, LEFT, (0.0, 0.0), false);
+        let classic = surface(false, LEFT);
         assert_eq!(classic.pane(classic.panes, false), Sides::ALL);
         assert_eq!(classic.pane(classic.panes, true), Sides::ALL.joined_on_top());
+        let below = Rect::new(classic.panes.x, classic.panes.y + 300.0, 800.0, 300.0);
+        assert_eq!(classic.pane(below, true), Sides::ALL, "a card that is not in the top row has no row above it");
         assert!(Sides::ALL.round().top_left && Sides::ALL.round().bottom_right, "a card with a line on every side is round at every corner");
         let joined = Sides::ALL.joined_on_top().round();
         assert!(!joined.top_left && !joined.top_right && joined.bottom_left && joined.bottom_right, "a card joined to its row is square on top and round at the foot, as it was");
-    }
-
-    #[test]
-    fn two_panes_beside_each_other_keep_the_line_of_the_gap_between_them() {
-        let two = surface(true, LEFT, (0.0, 0.0), false);
-        let (left, right) = (Rect::new(two.panes.x, 44.0, 396.0, 600.0), Rect::new(two.panes.x + 404.0, 44.0, 396.0, 600.0));
-        assert_eq!(two.pane(left, true).right, Edge::Line);
-        assert_eq!(two.pane(right, true).left, Edge::Line);
-        assert_eq!(two.pane(right, true).right, Edge::Flush, "the window's edge");
-    }
-
-    #[test]
-    fn a_panel_draws_the_one_line_between_itself_and_the_panes() {
-        let both = surface(true, LEFT, (260.0, 280.0), false);
-        assert_eq!(both.pane(both.panes, true).left, Edge::Flush, "the panel at the left has the line");
-        assert_eq!(both.pane(both.panes, true).right, Edge::Flush, "and so does the panel at the right");
-        assert_eq!(both.dock(true), Sides { top: Edge::Line, right: Edge::Line, bottom: Edge::Flush, left: Edge::Line }, "Sessions: ground at its left (the list), the line to the panes, the foot goes on");
-        assert_eq!(both.dock(false), Sides { top: Edge::Line, right: Edge::Flush, bottom: Edge::Flush, left: Edge::Line }, "Files: the line to the panes, and the window's own edge at its right");
-    }
-
-    #[test]
-    fn a_panel_in_a_window_in_one_row_has_no_ground_anywhere() {
-        let row = surface(true, NONE, (260.0, 280.0), true);
-        assert_eq!(row.dock(true), Sides { top: Edge::Flush, right: Edge::Line, bottom: Edge::Flush, left: Edge::Flush });
-        assert_eq!(row.dock(false), Sides { top: Edge::Flush, right: Edge::Flush, bottom: Edge::Flush, left: Edge::Line });
     }
 }
