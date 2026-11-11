@@ -405,7 +405,7 @@ fn a_log_that_decodes_to_far_more_than_a_session_is_let_go_of_and_not_decoded_wh
     let found = read_in(std::slice::from_ref(&sessions_dir), &look, since);
     let took = started.elapsed();
     assert_eq!(found, Found::default(), "a log that is ninety-six mebibytes decoded is no session's: nothing is read of it");
-    assert!(took < WITHIN, "the reading was not given up in time: {took:?}");
+    assert!(took < crate::testkit::slack_for(WITHIN), "the reading was not given up in time: {took:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

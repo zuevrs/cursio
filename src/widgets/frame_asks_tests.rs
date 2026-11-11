@@ -204,6 +204,14 @@ const ROWS: &[Row] = &[
         reason: "`state.moving()` is true only while the card is on its way to its place and false when it stands there",
     },
     Row {
+        file: "src/chat_ui/prompt_walk.rs",
+        calls: 1,
+        what: "the glide of the Thread to the message that a key between a person's messages went to (build234)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`glide_walk` asks only while `walk.glide` is set: it is cleared when the time has come to 1, and with reduced motion or a stepped clock it is never set or asks for nothing, so a Thread at rest asks nothing",
+    },
+    Row {
         file: "src/chat_ui/render.rs",
         calls: 1,
         what: "the live line comes, changes its words or moves its room",

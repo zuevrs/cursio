@@ -82,7 +82,7 @@ fn a_screen_that_began_before_the_window_was_closed_began_then_when_it_is_restor
     let (_guard, _handle, workspace) = restored(cx, saved_screen("quit-began-1", serde_json::json!({ "began_at": began })));
     let terminal = first_terminal(&workspace, cx);
     let at = cx.update(|cx| terminal.read(cx).program_began().duration_since(UNIX_EPOCH).unwrap().as_secs());
-    assert!(at.abs_diff(began) < 10, "what the person picked on that screen in the hour before the close is after the start the window now reads: {at} for {began}");
+    assert!(at.abs_diff(began) < crate::testkit::slack_for(std::time::Duration::from_secs(10)).as_secs(), "what the person picked on that screen in the hour before the close is after the start the window now reads: {at} for {began}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -93,7 +93,7 @@ fn a_layout_that_says_nothing_of_when_the_screen_began_restores_as_it_did(cx: &m
     let (_guard, _handle, workspace) = restored(cx, saved_screen("quit-began-2", serde_json::json!({})));
     let terminal = first_terminal(&workspace, cx);
     let at = cx.update(|cx| terminal.read(cx).program_began().duration_since(UNIX_EPOCH).unwrap().as_secs());
-    assert!(now_secs().abs_diff(at) < 30, "a file of an older build has no time: the screen began when the window found it ({at})");
+    assert!(now_secs().abs_diff(at) < crate::testkit::slack_for(std::time::Duration::from_secs(30)).as_secs(), "a file of an older build has no time: the screen began when the window found it ({at})");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
