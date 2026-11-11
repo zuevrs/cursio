@@ -105,10 +105,10 @@ const CLICK_TAIL: f32 = 90.0;
 const CLICK_TAIL_GROWTH: f32 = 0.16;
 const CLICK_DECAY: f32 = 0.65;
 const CLICK_CLOSE: f32 = 0.2;
-/// How bright a click's ring comes up, 0 to 1 (a calm ring's is `STRENGTH`). It is 1 here because the ring is drawn in the field's own inks and the inks are
-/// not a click's to change; the owner's video shows the same band at about 0.6 of it (the measured light of its first sighting against ours under the
-/// creature's colour, 3.1 against 9.7 units), so this is the one number to lower if the ring is too loud.
-pub const CLICK_STRENGTH: f32 = 1.0;
+/// How bright a click's ring comes up, 0 to 1 (a calm ring's is `STRENGTH`). The ring is drawn in the field's own inks and the drawn orange goes with the
+/// square of the light, so 0.5 brings the first sighting of the ring to the level of the owner's video (3.06 against the 12.1 that 1.0 drew under the
+/// creature's colour, measured in pixels of the video's frames); this is the one number to move if the ring is too loud or too quiet.
+pub const CLICK_STRENGTH: f32 = 0.5;
 
 /// The most rings of clicks that are alive at once: a fifth click takes the oldest away, which goes in `CULL_FADE` seconds and not at once.
 pub const MAX_CLICKS: usize = 4;
@@ -879,9 +879,10 @@ mod tests {
         let field = Field::new(1, QUIET, SIZE).with_wake(&wake);
         assert_eq!(field.clicks(), 1);
         assert!((ring.radius(10.5) - 250.0).abs() < 1e-3, "its edge has gone 250 points in half a second: {}", ring.radius(10.5));
-        // At the edge (250 points out, three ways) and 30 points behind it, where the tail still holds half of the light.
+        // At the edge (250 points out, three ways) and 30 points behind it, where the tail still holds most of the light. (A light is the ring's strength
+        // times its share of the band, so the lights below are asked for as shares of `CLICK_STRENGTH`: the figures are those asked when it was 1.)
         for (x, y) in [(750.0, 350.0), (500.0, 600.0), (500.0 - 177.0, 350.0 + 177.0), (720.0, 350.0)] {
-            assert!(field.light(x, y) > 0.4, "the band, at {x} {y}: {}", field.light(x, y));
+            assert!(field.light(x, y) > 0.4 * CLICK_STRENGTH, "the band, at {x} {y}: {}", field.light(x, y));
         }
         assert_eq!(field.light(500.0, 350.0), 0.0, "the place of the click is dark once the ring has left it");
         assert_eq!(field.light(560.0, 380.0), 0.0, "and so is what is near it");
@@ -898,7 +899,7 @@ mod tests {
                 assert_eq!(middle(col, row).light, 0.0, "col {col} row {row}");
             }
         }
-        assert!(lit_cells(&cells, 0.3) > 400, "{} cells are lit in its band", lit_cells(&cells, 0.3));
+        assert!(lit_cells(&cells, 0.3 * CLICK_STRENGTH) > 400, "{} cells are lit in its band", lit_cells(&cells, 0.3 * CLICK_STRENGTH));
     }
 
     #[test]
@@ -927,7 +928,7 @@ mod tests {
         let at_edge = |age: f32| Field::new(2, QUIET, SIZE).with_wake(&Wake::new(10.0 + age, &[ring])).light(300.0 + ring.radius(10.0 + age), 400.0);
         let seen: Vec<f32> = [0.2, 0.6, 1.0, 1.4, 1.8, 2.1].iter().map(|&age| at_edge(age)).collect();
         assert!(seen.windows(2).all(|pair| pair[1] < pair[0]), "it only goes down: {seen:?}");
-        assert!(seen[0] > 0.7 && seen[5] < 0.1, "{seen:?}");
+        assert!(seen[0] > 0.7 * CLICK_STRENGTH && seen[5] < 0.1 * CLICK_STRENGTH, "{seen:?}");
         assert_eq!(at_edge(CLICK_LIFE + 0.01), 0.0);
         assert_eq!(Field::new(2, QUIET, SIZE).with_wake(&Wake::new(10.0 + CLICK_LIFE + 0.01, &[ring])).clicks(), 0, "a ring that has ended is not alive");
         assert_eq!(Field::new(2, QUIET, SIZE).with_wake(&Wake::new(9.9, &[ring])).clicks(), 0, "nor one that has not begun");

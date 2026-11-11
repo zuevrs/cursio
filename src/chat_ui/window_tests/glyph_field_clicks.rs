@@ -9,7 +9,7 @@
 use super::glyph_field::{asked_for_frames, asleep, box_of, field_asks, first_message, key_to_the_field, live, on, painted, pass, sized, without_motion, Elsewhere};
 use super::menus_and_slash::slash_window;
 use super::*;
-use crate::chat_ui::glyph_field::engine::{CLICK_LIFE, CULL_FADE, Field, LIGHT_MAX, MAX_CLICKS, Moment, Ring};
+use crate::chat_ui::glyph_field::engine::{CLICK_LIFE, CLICK_STRENGTH, CULL_FADE, Field, LIGHT_MAX, MAX_CLICKS, Moment, Ring};
 use crate::chat_ui::glyph_field::paint::{Painted, FRAMES, MARK, MIN_WIDTH};
 use crate::chat_ui::glyph_field::rhythm::{CLICK_SLOP, DISSOLVE, REST_AFTER};
 use crate::config::ThreadBackground;
@@ -254,7 +254,7 @@ fn a_ring_asks_for_frames_only_while_it_lives_and_the_field_goes_back_to_its_twe
     let with_ring: Vec<_> = drawn(&frames).filter(|(_, frame)| !rings(frame).is_empty()).collect();
     assert!(with_ring.len() >= 9, "the ring is drawn about thirty times a second while it lives, five in the half second of the picture's twelve: {} frames", with_ring.len());
     let ring = rings(with_ring[0].1)[0];
-    assert_eq!((rings(with_ring[0].1).len(), ring.strength), (1, 1.0), "one ring, whole");
+    assert_eq!((rings(with_ring[0].1).len(), ring.strength), (1, CLICK_STRENGTH), "one ring, whole");
     // It lives `CLICK_LIFE` (the pane's far corner is 1,600 points away, so it has not left the pane), and the frames it asked for go with it.
     let frames = live(cx, handle, &asked, &mut at, Duration::from_millis(2200));
     let alive = |(_, frame): &(Duration, &Painted)| !rings(frame).is_empty();
