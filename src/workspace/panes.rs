@@ -243,6 +243,7 @@ impl Workspace {
             focus_edge: Default::default(),
             pointer: Default::default(),
             foot_menus: Default::default(),
+            start_kept: Default::default(),
             open_repo: Default::default(),
             auto_clean: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),

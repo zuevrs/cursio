@@ -3783,6 +3783,7 @@ mod tests {
                     focus_edge: Default::default(),
                     pointer: Default::default(),
                     foot_menus: Default::default(),
+                    start_kept: Default::default(),
                     open_repo: Default::default(),
                     auto_clean: Default::default(),
                     key_run: Default::default(),

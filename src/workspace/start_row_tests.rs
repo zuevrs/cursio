@@ -145,3 +145,16 @@ fn a_thread_on_another_computer_has_no_row(cx: &mut TestAppContext) {
     let (_guard, _handle, ws) = empty_thread(cx, &home, true);
     assert_eq!(tiles_of(cx, &ws, THREAD), None, "a Thread on another computer is not switched from here");
 }
+
+#[gpui_kit::test]
+fn the_row_keeps_what_it_found_of_the_agents_for_a_moment_and_looks_again_after_it(cx: &mut TestAppContext) {
+    let home = TestHome::new("start-row-kept");
+    let (_guard, _handle, ws) = empty_thread(cx, &home, false);
+    let names = |cx: &mut TestAppContext| tiles_of(cx, &ws, THREAD).expect("the tiles").0.into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+    assert_eq!(names(cx), ["Alpha", "Beta"]);
+    // The row is asked for at every frame, and the look at the agents is a few `stat` calls for each program of each of them: not made at every frame.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.own_acp[1].command = "no-such-agent-anywhere-1f3a".to_string()));
+    assert_eq!(names(cx), ["Alpha", "Beta"], "what was found a moment ago is kept");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.start_kept.borrow_mut().age(Duration::from_secs(2))));
+    assert_eq!(names(cx), ["Alpha"], "and when the moment is over the row looks again: Beta's program is nowhere now and it has no tile");
+}
