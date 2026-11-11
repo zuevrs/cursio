@@ -1077,23 +1077,35 @@ pub(super) fn shared_block_view(
     // A table in a Small pane (or a narrower one) is set to scroll sideways (`prose_style_in`); the view is read here, where the rows of the list are made.
     let narrow = view.read_with(cx, |this, _| this.narrow_class() <= narrow::Class::Small).unwrap_or(false);
     match block {
-        SharedBlock::Prose(words) => prose_view_moving(("said", id), words.clone(), theme, view, motion, narrow),
-        SharedBlock::Heading(level, words) => div()
-            .w_full()
-            .when(at > 0, |this| this.mt(px(S2)))
-            .text_size(px(heading_size(*level)))
-            .font_weight(FontWeight::SEMIBOLD)
-            .line_height(relative(1.3))
-            .child(prose_view_moving(("said-head", id), words.clone(), theme, view, motion, narrow))
-            .into_any_element(),
-        SharedBlock::Quote(words) => div()
-            .w_full()
-            .pl(px(S3))
-            .border_l_2()
-            .border_color(mix(pane(theme), theme.text, 0.3))
-            .text_color(dim(theme))
-            .child(prose_view_moving(("said-quote", id), words.clone(), theme, view, motion, narrow))
-            .into_any_element(),
+        // A block is known by the id of its place (`chat-prose-ID`, `chat-heading-ID`, `chat-quote-ID`, `chat-list-ID`, as `chat-code-ID` and `chat-rule-ID` are), on the box that
+        // stands in the answer's flow: a heading's own room above it (`mt`) is outside its box, so that the room between two blocks is read from the boxes (`thread_gaps_lint`).
+        SharedBlock::Prose(words) => named(
+            div().w_full().flex().flex_col().child(prose_view_moving(("said", id), words.clone(), theme, view, motion, narrow)),
+            move || format!("chat-prose-{id}"),
+        )
+        .into_any_element(),
+        SharedBlock::Heading(level, words) => named(
+            div()
+                .w_full()
+                .when(at > 0, |this| this.mt(px(S2)))
+                .text_size(px(heading_size(*level)))
+                .font_weight(FontWeight::SEMIBOLD)
+                .line_height(relative(1.3))
+                .child(prose_view_moving(("said-head", id), words.clone(), theme, view, motion, narrow)),
+            move || format!("chat-heading-{id}"),
+        )
+        .into_any_element(),
+        SharedBlock::Quote(words) => named(
+            div()
+                .w_full()
+                .pl(px(S3))
+                .border_l_2()
+                .border_color(mix(pane(theme), theme.text, 0.3))
+                .text_color(dim(theme))
+                .child(prose_view_moving(("said-quote", id), words.clone(), theme, view, motion, narrow)),
+            move || format!("chat-quote-{id}"),
+        )
+        .into_any_element(),
         SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view, motion, narrow),
         SharedBlock::Call(words) => call_view(words, id, theme, mono, view, cx),
         SharedBlock::Fold { summary, open, body } => fold_view(summary, *open, body, ix, at, theme, mono, view, cx, motion),
@@ -1341,22 +1353,24 @@ pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gp
 
 /// A list: each item stands in from the text by its depth, its marker is quiet, and the items are a little apart.
 pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(LIST_GAP))
-        .children(bullets.iter().enumerate().map(|(at, bullet)| {
-            div()
-                .w_full()
-                .flex()
-                .gap(px(S1))
-                .pl(px(S2 + bullet.depth as f32 * S4))
-                // The box of a task is read as a word of the item, in the colour of its words, and the other markers are quiet.
-                .child(div().min_w(px(S4)).flex_none().text_color(if is_task_box(&bullet.marker) { theme.text } else { theme.text_faint }).child(bullet.marker.clone()))
-                .child(div().flex_1().min_w_0().child(prose_view_moving(("said-item", item_id(id, at)), bullet.text.clone(), theme, door, motion, narrow)))
-        }))
-        .into_any_element()
+    // The list is `chat-list-ID` and each of its items `chat-bullet-ITEM_ID`, for the same reason as the blocks of an answer.
+    named(
+        div().w_full().flex().flex_col().gap(px(LIST_GAP)).children(bullets.iter().enumerate().map(|(at, bullet)| {
+            named(
+                div()
+                    .w_full()
+                    .flex()
+                    .gap(px(S1))
+                    .pl(px(S2 + bullet.depth as f32 * S4))
+                    // The box of a task is read as a word of the item, in the colour of its words, and the other markers are quiet.
+                    .child(div().min_w(px(S4)).flex_none().text_color(if is_task_box(&bullet.marker) { theme.text } else { theme.text_faint }).child(bullet.marker.clone()))
+                    .child(div().flex_1().min_w_0().child(prose_view_moving(("said-item", item_id(id, at)), bullet.text.clone(), theme, door, motion, narrow))),
+                move || format!("chat-bullet-{}", item_id(id, at)),
+            )
+        })),
+        move || format!("chat-list-{id}"),
+    )
+    .into_any_element()
 }
 
 // ---- a block of code ---------------------------------------------------------------------------
