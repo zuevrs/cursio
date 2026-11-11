@@ -983,8 +983,9 @@ fn waited_for(rx: &mpsc::Receiver<Ev>, within: Duration, over: impl Fn() -> bool
 
 /// Runs the agent's own program at this terminal, with what a way of signing in adds to it, for the person to go through,
 /// and waits for it to end: this program lends the terminal as a shell lends it to what it runs, and what comes of it is
-/// its exit status, which is 0 when they are signed in. A signal for it (Ctrl-C) is not one for this program.
-fn sign_in_here(command: &[String], cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
+/// its exit status, which is 0 when they are signed in. A signal for it (Ctrl-C) is not one for this program. A way that names
+/// a program of its own (`program`) runs that one, with `args` and none of the line `command` that the agent is started with.
+fn sign_in_here(command: &[String], program: Option<&str>, cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
     // Windows has no SIGQUIT and meets Ctrl-C as a console event: no handler is registered there until M4, so nothing is put in place or back.
     // SAFETY: the handler does nothing, which is safe in one; both are set before the program is, and put back after.
     #[cfg(unix)]
@@ -992,7 +993,7 @@ fn sign_in_here(command: &[String], cwd: &Path, args: &[String], env: &[(String,
         libc::signal(libc::SIGINT, left_to_the_login as *const () as libc::sighandler_t);
         libc::signal(libc::SIGQUIT, left_to_the_login as *const () as libc::sighandler_t);
     }
-    let result = run_login(command, cwd, args, env);
+    let result = run_login(command, program, cwd, args, env);
     // SAFETY: as above.
     #[cfg(unix)]
     unsafe {
@@ -1005,8 +1006,8 @@ fn sign_in_here(command: &[String], cwd: &Path, args: &[String], env: &[(String,
 /// The program, as it is run: with the terminal of this one, and an answer that is how it ended. It is waited for while there are
 /// signs of the person at the terminal, and given up on after `SIGN_IN_WITHIN` of none (a sign-in in a browser is as long as a
 /// person is, but not for ever).
-fn run_login(command: &[String], cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
-    run_login_within(command, cwd, args, env, SIGN_IN_WITHIN, &mut || typed_ago(0))
+fn run_login(command: &[String], program: Option<&str>, cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
+    run_login_within(command, program, cwd, args, env, SIGN_IN_WITHIN, &mut || typed_ago(0))
 }
 
 /// How often a sign-in that goes on is looked at, for its end and for the person.
@@ -1016,19 +1017,28 @@ const GIVEN_TO_END: Duration = Duration::from_secs(2);
 
 /// `run_login`, with the time that is waited for, and what says how long ago the person was at the terminal (`typed_ago`),
 /// as arguments: a test gives them.
+///
+/// The line that is run is `command` with `args` added to it, as the protocol's way of signing in says. A way that names a line of its own (`program`:
+/// OpenCode 1.19.0's `opencode auth login`, where the agent is started as `opencode acp`) runs that one program with `args` and none of `command`, which
+/// would put `acp` before `auth login`.
 fn run_login_within(
     command: &[String],
+    program: Option<&str>,
     cwd: &Path,
     args: &[String],
     env: &[(String, String)],
     within: Duration,
     typed: &mut dyn FnMut() -> Option<Duration>,
 ) -> Result<(), String> {
-    let Some(program) = command.first() else {
-        return Err("there is no program to run".to_string());
+    let (program, before) = match program {
+        Some(own) => (own, &[][..]),
+        None => match command.split_first() {
+            Some((first, rest)) => (first.as_str(), rest),
+            None => return Err("there is no program to run".to_string()),
+        },
     };
     let mut run = Command::new(crate::agents::on_path(program));
-    run.args(&command[1..]).args(args).current_dir(cwd).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
+    run.args(before).args(args).current_dir(cwd).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
     // It writes on the pane's own screen: it has no key to say a conversation by.
     run.env_remove(chat::PANE_VARIABLE);
     // And it is not a part of the session that started Cursio (b856), as the agent's own start is not.
@@ -1494,7 +1504,7 @@ fn run(mut options: Options) -> i32 {
                     break 'talk code;
                 }
                 // The last of what is said at a time: all of it before is written by now.
-                Out::Login { args, env } => login = Some((args, env)),
+                Out::Login { args, env, program } => login = Some((args, env, program)),
                 Out::Restart => restart = true,
             }
         }
@@ -1512,7 +1522,7 @@ fn run(mut options: Options) -> i32 {
             outs = engine.on(told, started.elapsed());
             continue;
         }
-        if let Some((args, env)) = login {
+        if let Some((args, env, program)) = login {
             // The terminal is the sign-in's while it goes on: in the mode it was before this program made the keys raw, with
             // no key read here, and nothing written.
             let _ = stdout.write_all(ttyio::PASTE_OFF.as_bytes());
@@ -1520,7 +1530,7 @@ fn run(mut options: Options) -> i32 {
             lend_keys();
             // `ttyio::Raw` puts the terminal (on Windows the console) back as it was when it goes.
             drop(raw.take());
-            let mut result = sign_in_here(&configured, &cwd, &args, &env);
+            let mut result = sign_in_here(&configured, program.as_deref(), &cwd, &args, &env);
             // What the program did to the terminal is undone, and the keys are this program's again.
             ttyio::restore_now();
             raw = ttyio::Raw::on(0);
@@ -1758,25 +1768,25 @@ mod tests {
         // `sh -c SCRIPT agent ARGS...`: the script sees the arguments that the way adds, and the variables it sets.
         let program = words(&["sh", "-c", r#"test "$1" = --terminal-login && test "$SIGN_IN_WAY" = "a b""#, "agent"]);
         let env = vec![("SIGN_IN_WAY".to_string(), "a b".to_string())];
-        assert_eq!(run_login(&program, &here, &words(&["--terminal-login"]), &env), Ok(()));
+        assert_eq!(run_login(&program, None, &here, &words(&["--terminal-login"]), &env), Ok(()));
         // What the way does not add is not there: the program ends badly, and that is said.
-        assert_eq!(run_login(&program, &here, &[], &env), Err("it ended with exit code 1".to_string()));
-        assert_eq!(run_login(&program, &here, &words(&["--terminal-login"]), &[]), Err("it ended with exit code 1".to_string()));
+        assert_eq!(run_login(&program, None, &here, &[], &env), Err("it ended with exit code 1".to_string()));
+        assert_eq!(run_login(&program, None, &here, &words(&["--terminal-login"]), &[]), Err("it ended with exit code 1".to_string()));
         // An exit code is what it says; a signal is named.
-        assert_eq!(run_login(&words(&["sh", "-c", "exit 7"]), &here, &[], &[]), Err("it ended with exit code 7".to_string()));
-        assert_eq!(run_login(&words(&["sh", "-c", "kill -9 $$"]), &here, &[], &[]), Err("it was ended by signal 9 (kill)".to_string()));
+        assert_eq!(run_login(&words(&["sh", "-c", "exit 7"]), None, &here, &[], &[]), Err("it ended with exit code 7".to_string()));
+        assert_eq!(run_login(&words(&["sh", "-c", "kill -9 $$"]), None, &here, &[], &[]), Err("it was ended by signal 9 (kill)".to_string()));
     }
 
     #[test]
     fn a_program_that_cannot_be_run_or_is_not_named_is_a_way_that_failed_too() {
         let here = std::env::temp_dir();
-        let Err(words_of_it) = run_login(&words(&["/nonexistent/agent"]), &here, &[], &[]) else {
+        let Err(words_of_it) = run_login(&words(&["/nonexistent/agent"]), None, &here, &[], &[]) else {
             panic!("it ran");
         };
         assert!(words_of_it.starts_with("cannot run /nonexistent/agent: "), "{words_of_it}");
         // The cause is said in words, not as the system's `No such file or directory (os error 2)`.
         assert_eq!(words_of_it, "cannot run /nonexistent/agent: it is not there");
-        assert_eq!(run_login(&[], &here, &[], &[]), Err("there is no program to run".to_string()));
+        assert_eq!(run_login(&[], None, &here, &[], &[]), Err("there is no program to run".to_string()));
     }
 
     /// A backlog as the window has it, for an agent that says little.
@@ -1819,7 +1829,7 @@ mod tests {
                 .chain(STAYS.iter().map(|name| format!("test -n \"${{{name}+set}}\"")))
                 .collect();
             let program = words(&["/bin/sh", "-c", &tests.join(" && "), "agent"]);
-            assert_eq!(run_login(&program, &std::env::temp_dir(), &[], &[]), Ok(()), "the sign-in carries a name of the session, or lost one that is not");
+            assert_eq!(run_login(&program, None, &std::env::temp_dir(), &[], &[]), Ok(()), "the sign-in carries a name of the session, or lost one that is not");
             return;
         }
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -2244,7 +2254,7 @@ mod tests {
         // The sign-in says its number and waits for a minute; the terminal is never read from.
         let program = words(&["sh", "-c", &format!("echo $$ > '{}'; exec sleep 60", pid_file.display())]);
         let began = Instant::now();
-        let result = run_login_within(&program, &std::env::temp_dir(), &[], &[], Duration::from_secs(1), &mut || None);
+        let result = run_login_within(&program, None, &std::env::temp_dir(), &[], &[], Duration::from_secs(1), &mut || None);
         let took = began.elapsed();
         assert_eq!(result, Err("no sign of the sign-in for 1 second; run it again".to_string()));
         assert!(
@@ -2259,9 +2269,26 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_way_that_names_its_own_program_runs_that_program_and_not_the_line_the_agent_is_started_with() {
+        // The agent is started with a line that signs no one in: `sh -c 'exit 9' start` ends with 9 whatever is added after it. A way that names a program of
+        // its own (OpenCode 1.19.0 says `opencode auth login` where the agent is started as `opencode acp`) is that program with its arguments, and none of the line.
+        let here = std::env::temp_dir();
+        let start = words(&["sh", "-c", "exit 9", "start"]);
+        let own = words(&["-c", r#"test "$1" = login"#, "way", "login"]);
+        let ended = |program: Option<&str>, line: &[String], args: &[String]| run_login_within(line, program, &here, args, &[], Duration::from_secs(60), &mut || None);
+        assert_eq!(ended(Some("sh"), &start, &own), Ok(()), "the program of the way is run with the way's arguments");
+        // The same arguments of a way that names no program come after the start line, which is what it was: they are that line's own words, and it ends with 9.
+        assert_eq!(ended(None, &start, &own), Err("it ended with exit code 9".to_string()));
+        // The program of the way is looked for as any program is and said where it is not there; and it needs no start line to stand after.
+        assert_eq!(ended(Some("/nonexistent/opencode"), &start, &[]), Err("cannot run /nonexistent/opencode: it is not there".to_string()));
+        assert_eq!(ended(Some("sh"), &[], &words(&["-c", "exit 0"])), Ok(()));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_sign_in_that_the_person_is_at_is_not_ended_however_long_it_takes() {
         // The terminal was read from just now, whenever it is looked at: two seconds are four times the time that there is.
-        let result = run_login_within(&words(&["sh", "-c", "sleep 2"]), &std::env::temp_dir(), &[], &[], Duration::from_millis(500), &mut || Some(Duration::ZERO));
+        let result = run_login_within(&words(&["sh", "-c", "sleep 2"]), None, &std::env::temp_dir(), &[], &[], Duration::from_millis(500), &mut || Some(Duration::ZERO));
         assert_eq!(result, Ok(()));
     }
 
@@ -2272,10 +2299,10 @@ mod tests {
         // is done at 4 is done in time.
         let began = Instant::now();
         let mut typed = || began.elapsed().checked_sub(Duration::from_secs(2));
-        let result = run_login_within(&words(&["sh", "-c", "sleep 4"]), &std::env::temp_dir(), &[], &[], Duration::from_secs(3), &mut typed);
+        let result = run_login_within(&words(&["sh", "-c", "sleep 4"]), None, &std::env::temp_dir(), &[], &[], Duration::from_secs(3), &mut typed);
         assert_eq!(result, Ok(()));
         // How a sign-in that ends by itself, or by a signal, is told is as it was (a signal is what Ctrl-C at the terminal is).
-        let ended = |script: &str| run_login_within(&words(&["sh", "-c", script]), &std::env::temp_dir(), &[], &[], Duration::from_secs(60), &mut || None);
+        let ended = |script: &str| run_login_within(&words(&["sh", "-c", script]), None, &std::env::temp_dir(), &[], &[], Duration::from_secs(60), &mut || None);
         assert_eq!(ended("exit 3"), Err("it ended with exit code 3".to_string()));
         assert_eq!(ended("kill -TERM $$"), Err("it was ended by signal 15 (terminate)".to_string()));
     }
@@ -2318,8 +2345,8 @@ mod tests {
     fn the_program_is_run_in_the_folder_of_the_chat() {
         let folder = crate::os_fs::canonical(std::env::temp_dir()).unwrap();
         let program = words(&["sh", "-c", &format!(r#"test "$(pwd -P)" = '{}'"#, folder.display())]);
-        assert_eq!(run_login(&program, &folder, &[], &[]), Ok(()));
-        assert_eq!(run_login(&program, Path::new("/"), &[], &[]), Err("it ended with exit code 1".to_string()));
+        assert_eq!(run_login(&program, None, &folder, &[], &[]), Ok(()));
+        assert_eq!(run_login(&program, None, Path::new("/"), &[], &[]), Err("it ended with exit code 1".to_string()));
     }
 
     #[test]

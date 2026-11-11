@@ -139,6 +139,9 @@ pub(super) struct Talk {
     pub(super) exit: Option<i32>,
     /// The sign-ins it asked to have run at the terminal, with what each adds.
     pub(super) logins: Vec<Added>,
+    /// The program that each of those named for itself in place of the agent's line (`Out::Login`'s `program`), in the same order; none where the
+    /// sign-in adds to the line the agent is started with.
+    pub(super) login_programs: Vec<Option<String>>,
     /// How many times it asked for the agent to be begun again (`Out::Restart`): the test answers it, or not, with `Ev::Restarted`.
     pub(super) restarts: usize,
     /// How many times the agent's program was asked to be let go of (the Thread slept), and the sessions it was run again for (the wakes).
@@ -165,6 +168,7 @@ impl Talk {
             chat: Vec::new(),
             exit: None,
             logins: Vec::new(),
+            login_programs: Vec::new(),
             restarts: 0,
             sleeps: 0,
             wakes: Vec::new(),
@@ -189,7 +193,10 @@ impl Talk {
                 Out::Told(told) => self.told.push(told),
                 Out::Chat(event) => self.chat.push(event),
                 Out::Exit(code) => self.exit = Some(code),
-                Out::Login { args, env } => self.logins.push((args, env)),
+                Out::Login { args, env, program } => {
+                    self.logins.push((args, env));
+                    self.login_programs.push(program);
+                }
                 Out::Restart => self.restarts += 1,
                 Out::Sleep => self.sleeps += 1,
                 Out::Wake { session } => self.wakes.push(session),
