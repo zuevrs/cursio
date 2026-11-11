@@ -28,6 +28,9 @@ pub(crate) struct Made {
 /// this holds what the window knew when it made the Thread (its session, its colours) and nothing that is the window's to borrow.
 pub(crate) type Maker = Rc<dyn Fn(&mut App, Start) -> Option<Made>>;
 
+/// What the card says under a failure that `Try again` could not mend: the window could not start the pane of another side.
+const NOT_OPENED: &str = "The side could not be opened. Try again in a moment.";
+
 /// What a Thread has of a side.
 #[derive(Default)]
 pub(in crate::chat_ui) struct Slot {
@@ -42,6 +45,8 @@ pub(in crate::chat_ui) struct Slot {
 struct Open {
     card: Entity<SideCard>,
     _closed: Subscription,
+    /// The card's `Try again` (`side_again`).
+    _again: Subscription,
 }
 
 impl ChatView {
@@ -116,10 +121,42 @@ impl ChatView {
             this.end_side(cx);
             window.focus(&this.focus, cx);
         });
-        self.side.open = Some(Open { card: card.clone(), _closed: closed });
+        let again = cx.subscribe_in(&card, window, |this, _, again: &Again, window, cx| this.side_again(&again.0, window, cx));
+        self.side.open = Some(Open { card: card.clone(), _closed: closed, _again: again });
         card.update(cx, |card, cx| card.take_keyboard(window, cx));
         cx.notify();
         true
+    }
+
+    /// `Try again` on the card of a side that failed: a new side is begun in its place (a side only reads and ends whole, so nothing of the failed one is carried
+    /// but the question) and the question that was asked last goes to it when it is up. A Thread that may not have a side now (`side_offer`), or whose window could not
+    /// start the pane, keeps the card that failed, and the card says so under its sentence.
+    fn side_again(&mut self, question: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let refused = self.side_refusal(cx).or_else(|| self.side.maker.is_none().then(|| NOT_OPENED.to_string()));
+        if let Some(why) = refused {
+            if let Some(open) = &self.side.open {
+                open.card.update(cx, |card, cx| card.say(why, cx));
+            }
+            return;
+        }
+        // The new side is made before the old one goes, so that a side that cannot be started leaves the card that says why the last one failed.
+        let old = self.side.open.take();
+        if !self.ask_on_the_side(window, cx) {
+            self.side.open = old;
+            if let Some(open) = &self.side.open {
+                open.card.update(cx, |card, cx| card.say(NOT_OPENED.to_string(), cx));
+            }
+            return;
+        }
+        if let Some(old) = old {
+            old.card.update(cx, |card, cx| card.end(cx));
+        }
+        if !question.is_empty() {
+            if let Some(open) = &self.side.open {
+                open.card.update(cx, |card, cx| card.hold(question, window, cx));
+            }
+        }
+        cx.notify();
     }
 
     /// The side ends: its program is told to stop, its card goes, and nothing of it is left in this Thread (it never put a row in it).

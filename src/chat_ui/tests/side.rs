@@ -1,7 +1,7 @@
 //! Where the card of a side stands over its pane, as data (`build48_side_thread`): the card at the right of a pane that has the room, the sheet
 //! over the lower half of one that has not, and the words that the card says. The window's own tests are in `window_tests/side.rs`.
 
-use crate::chat_ui::side::layout::{CARD_LEAST, CARD_MOST, MARGIN, Place, SHEET_BELOW, place};
+use crate::chat_ui::side::layout::{CARD_LEAST, CARD_MOST, MARGIN, Place, SHEET_BELOW, most_height, place};
 use crate::chat_ui::side::{PANE_NAME, sentence};
 
 fn card(width: f32, height: Option<f32>) -> Place {
@@ -41,6 +41,13 @@ fn a_pane_under_the_width_of_a_card_has_a_sheet_over_its_lower_half() {
     // A pane that is low has the sheet's least, and never more than the pane less the margin.
     assert_eq!(place((300.0, 300.0), false), Place::Sheet { height: 200.0 });
     assert_eq!(place((300.0, 150.0), false), Place::Sheet { height: 150.0 - MARGIN });
+}
+
+#[test]
+fn a_sheet_that_is_as_tall_as_what_it_says_is_held_to_the_pane_less_its_margins() {
+    assert_eq!(most_height((300.0, 500.0)), 500.0 - 2.0 * MARGIN, "the pane less the margin over and under the card");
+    assert_eq!(most_height((300.0, 20.0)), 1.0, "a pane that is lower than its margins still has a card of a point, and never a negative height");
+    assert_eq!(most_height((0.0, 0.0)), 700.0 - 2.0 * MARGIN, "an unmeasured pane is a roomy one, so that the first frame is not drawn flat");
 }
 
 #[test]

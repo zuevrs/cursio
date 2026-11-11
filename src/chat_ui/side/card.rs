@@ -28,6 +28,10 @@ pub(super) const WAITS: &str = "Your question goes as soon as the side is open."
 /// The card asks to be taken away: the person closed it, or the Thread it is beside ended.
 pub(in crate::chat_ui) struct Closed;
 
+/// The card of a side that failed asks for another in its place (`Try again`), and says the question that it was asked last, which goes to the new side
+/// when it is up: empty where nothing had been asked.
+pub(in crate::chat_ui) struct Again(pub String);
+
 pub(in crate::chat_ui) struct SideCard {
     theme: Theme,
     /// The program of the side and what it tells: held here, never in a tab.
@@ -51,8 +55,11 @@ pub(in crate::chat_ui) struct SideCard {
     began: Instant,
     /// The questions of the side's agent that were answered with no, by their number.
     refused: HashSet<u64>,
-    /// What the card says of what was typed, when it was not sent.
-    said: Option<&'static str>,
+    /// What the card says of what was typed, when it was not sent, or of a door that is shut (`say`).
+    said: Option<SharedString>,
+    /// When the answer to the question that runs began to be waited for, and none while there is none to wait for: the minute after which the card says
+    /// that there is no answer yet is counted from here (`says::NO_ANSWER_AFTER`).
+    waiting_since: Option<Instant>,
     /// Whether Return was pressed on a question while the side was still opening: the field keeps it, and it goes by itself when the side is up
     /// (`send_held`). Cleared when it goes, when the side fails and when the card is gone.
     waiting: bool,
@@ -78,6 +85,7 @@ pub(in crate::chat_ui) struct SideCard {
 }
 
 impl EventEmitter<Closed> for SideCard {}
+impl EventEmitter<Again> for SideCard {}
 
 impl SideCard {
     #[allow(clippy::too_many_arguments)]
@@ -145,6 +153,7 @@ impl SideCard {
             began: Instant::now(),
             refused: HashSet::new(),
             said: None,
+            waiting_since: None,
             waiting: false,
             sent: None,
             live: live_line::Live::default(),
@@ -189,7 +198,13 @@ impl SideCard {
 
     /// `heard`, with how long the side has been opening said by the caller (a test says it; the card reads its clock).
     pub(super) fn hear_after(&mut self, waited: Duration, cx: &mut Context<Self>) {
-        let seen = Seen::of(self.terminal.read(cx).chat(), waited);
+        let mut seen = Seen::of(self.terminal.read(cx).chat(), waited);
+        // A program that is gone before it could say why (it is not installed, it died as it started, the pane ended) leaves no note of the engine's: the
+        // Thread's own words for it, which the band of a Thread that ended says (`ended_line`: `Claude Code is not installed`), are the reason, and the card
+        // does not say only that it ended.
+        if seen.over && seen.reason.is_none() {
+            seen.reason = self.terminal.read(cx).ended().map(|ended| chat_states::ended_line(&self.who, ended.code, ended.why));
+        }
         let refusing = self.terminal.read(cx).chat().and_then(refusal);
         if let Some(input) = refusing
             && let chat::Input::Answer { ask, .. } = input
@@ -217,18 +232,14 @@ impl SideCard {
     /// turn leaves: a card that never saw the side work, because the turn was over between two looks, is told so), or the side failed. A question
     /// that waits for its turn keeps the card busy by itself (`says::queued`), so a clear here never makes it look idle between two turns.
     fn settle_sent(&mut self, before: &Phase, cx: &mut Context<Self>) {
-        let (queued, ended) = {
-            let log = self.terminal.read(cx).chat();
-            let queued = log.is_some_and(|log| says::queued(&log.items));
-            let ended = self.sent.zip(log).is_some_and(|((_, since), log)| says::ended_since(&log.items, since));
-            (queued, ended)
-        };
+        let ended = self.sent.zip(self.terminal.read(cx).chat()).is_some_and(|((_, since), log)| says::ended_since(&log.items, since));
+        let queued = self.facts(cx).queued;
         let finished = matches!(before, Phase::Asking) && matches!(self.phase, Phase::Ready);
         if matches!(self.phase, Phase::Failed(_)) || finished || (ended && matches!(self.phase, Phase::Ready) && !queued) {
             self.sent = None;
         }
         // A stop that this card asked for is over with the answer it stopped (the Thread's view is told the same where it draws).
-        if !says::busy(&self.phase, self.sent.is_some(), queued) {
+        if !says::busy(&self.phase, &self.facts(cx)) {
             self.view.update(cx, |view, _| view.stop_asked = false);
         }
     }
@@ -243,7 +254,7 @@ impl SideCard {
             return;
         }
         if text.starts_with('/') {
-            self.said = Some(NO_COMMANDS);
+            self.said = Some(NO_COMMANDS.into());
             cx.notify();
             return;
         }
@@ -278,6 +289,40 @@ impl SideCard {
         }
         self.waiting = false;
         self.ask(window, cx);
+    }
+
+    /// What the card knows of its own state, for the words of the field and the button (`says`): the questions that went, that are in the log with their turn
+    /// open and that wait, and whether there are words in the field. `stopping` is the caller's, who knows whether the card is busy.
+    fn facts(&self, cx: &App) -> says::Facts {
+        let log = self.terminal.read(cx).chat();
+        says::Facts {
+            went: self.sent.is_some(),
+            open: log.is_some_and(|log| says::turn_open(&log.items)),
+            queued: log.is_some_and(|log| says::queued(&log.items)),
+            words: !self.field.read(cx).value().trim().is_empty(),
+            stopping: false,
+        }
+    }
+
+    /// `Try again` on the card of a side that failed: a new side is opened in its place by the Thread, and the question that was asked last, or the one that was
+    /// waiting in the field when the side failed, goes to it when it is up.
+    fn again(&mut self, cx: &mut Context<Self>) {
+        let asked = self.terminal.read(cx).chat().and_then(|log| says::last_question(&log.items).map(str::to_string));
+        let question = asked.unwrap_or_else(|| self.field.read(cx).value().trim().to_string());
+        cx.emit(Again(question));
+    }
+
+    /// A question that waits in the field of a card that is opening: it goes by itself when the side is up (`send_held`), as one typed while it opens does.
+    pub(super) fn hold(&mut self, question: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.set_value(question.to_string(), window, cx));
+        self.waiting = true;
+        cx.notify();
+    }
+
+    /// The card says something under what it holds, where nothing was typed to say it of: a door that is shut (`Try again` with the Thread not open to a side).
+    pub(super) fn say(&mut self, words: String, cx: &mut Context<Self>) {
+        self.said = Some(words.into());
+        cx.notify();
     }
 
     /// The card asks the Thread to take it away.
@@ -432,17 +477,130 @@ impl SideCard {
     }
 }
 
+impl SideCard {
+    /// What a side that failed says, as a quiet card inside the card (`chat_states`' look): the danger's dot and one plain sentence (the failures that are known
+    /// are worded in `words`; any other is said as it was), `Try again` and the program's own words one press away behind `Details`. The card's own close button
+    /// stays where it was, in the head.
+    fn failure_card(&self, why: &str, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let said = words::said(&self.who, why);
+        let sentence = named(
+            div().flex_1().min_w_0().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).text_color(theme.text).child(said.line),
+            || "chat-side-failed".to_string(),
+        );
+        let first = div()
+            .flex()
+            .items_start()
+            .gap(px(S2))
+            .child(div().flex_none().h(px(rich::TOOL_LINE)).flex().items_center().child(widgets::dot(theme.danger, 6.0)))
+            .child(sentence);
+        // The button of the Thread's own error row, for the same thing: the question is asked again, here of a new side.
+        let again = named(
+            cards::error_button(Button::new("chat-side-retry").label(chat_states::words::TRY_AGAIN), theme, cx)
+                .key_context(controls::stop_context("chat-side-retry"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.again(cx))),
+            || "chat-side-retry".to_string(),
+        );
+        let fold = (!said.details.is_empty()).then(|| {
+            let open = self.details_open;
+            let toggle = named(
+                div()
+                    .id("chat-side-fold")
+                    .flex()
+                    .items_center()
+                    .gap(px(S1))
+                    .cursor_pointer()
+                    .text_size(px(THREAD_META))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(format!("{} {}", if open { "\u{25be}" } else { "\u{25b8}" }, chat_states::words::DETAILS)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.details_open = !this.details_open;
+                        cx.notify();
+                    })),
+                || "chat-side-details".to_string(),
+            );
+            // The agent's words, selectable: what a person copies to look the failure up or to send it on.
+            let shown = open.then(|| {
+                named(
+                    div()
+                        .w_full()
+                        .p(px(S2))
+                        .rounded(px(R_SMALL))
+                        .tone(&theme, Tone::Raised)
+                        .child(controls::said_words(&said.details, self.mono.clone(), THREAD_META - 1.0, 16.0, theme.text_dim)),
+                    || "chat-side-detail-lines".to_string(),
+                )
+            });
+            div().flex().flex_col().gap(px(S1)).child(toggle).children(shown)
+        });
+        let ways = div().flex().items_center().gap(px(S2)).child(again);
+        let inner = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(S2))
+            .p(px(S3))
+            .rounded(px(anatomy::CORNER_IN))
+            .tone(&theme, Tone::Sunken)
+            .child(first)
+            .child(ways)
+            .children(fold);
+        div().flex_none().px(px(anatomy::PAD)).pb(px(anatomy::PAD)).child(inner)
+    }
+
+    /// The line that stands in place of the working line when a question has had no word of an answer for a minute: it says so and keeps waiting, with Stop to
+    /// end the question (the card does not take the side for lost: an answer may yet come, and the first word of it takes the line away).
+    fn no_answer(&self, stopping: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let end = if stopping {
+            named(div().flex_none().child(view_draft::stop_words(true)), || "chat-side-no-answer-stopping".to_string())
+        } else {
+            let stop = cards::error_button(Button::new("chat-side-no-answer-stop").label("Stop"), theme, cx)
+                .key_context(controls::stop_context("chat-side-no-answer-stop"))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)));
+            named(div().flex_none().child(stop), || "chat-side-no-answer-stop".to_string())
+        };
+        let words = named(div().min_w_0().truncate().child(says::NO_ANSWER), || "chat-side-no-answer-words".to_string());
+        named(
+            div()
+                .flex_none()
+                .w_full()
+                .h(px(live::LINE))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .pl(px(S3 + crate::chat_ui::user_box::TEXT_IN))
+                .pr(px(S3))
+                .text_size(px(THREAD_META))
+                .text_color(dim(theme))
+                .child(words)
+                .child(end),
+            || "chat-side-no-answer".to_string(),
+        )
+        .into_any_element()
+    }
+}
+
 impl Render for SideCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         // What the card says of its state (`says`): the field's words and its button, from what the side is at and what is written. A question that went
         // makes the card busy from the press, before the program says anything (`sent`).
-        let queued = self.terminal.read(cx).chat().is_some_and(|log| says::queued(&log.items));
-        let went = self.sent.is_some();
-        let busy = says::busy(&self.phase, went, queued);
-        let words = !self.field.read(cx).value().trim().is_empty();
-        let stopping = busy && self.view.read(cx).stopping(cx);
-        let say = says::say(&self.phase, says::Facts { went, queued, words, stopping });
+        let mut facts = self.facts(cx);
+        let busy = says::busy(&self.phase, &facts);
+        facts.stopping = busy && self.view.read(cx).stopping(cx);
+        let stopping = facts.stopping;
+        let say = says::say(&self.phase, facts);
+        // The minute after which a question with no answer is said to have none yet runs from when the card began to wait for it, and starts again with the
+        // next question: it stops while the answer is being written (its first word is the end of the wait) and when none is on its way.
+        let answering = self.terminal.read(cx).chat().is_some_and(|log| says::answering(&log.items));
+        let now = live_line::clock();
+        if busy && !answering {
+            self.waiting_since.get_or_insert(now);
+        } else {
+            self.waiting_since = None;
+        }
+        let silent = self.waiting_since.is_some_and(|since| now.saturating_duration_since(since) >= says::NO_ANSWER_AFTER);
         if self.placeholder != say.placeholder {
             self.placeholder = say.placeholder;
             self.field.update(cx, |field, cx| field.set_placeholder(say.placeholder, window, cx));
@@ -451,7 +609,7 @@ impl Render for SideCard {
         let laid = {
             let term = self.terminal.read(cx);
             let facts = term.chat().filter(|log| !says::answering(&log.items)).and_then(|log| live_line::facts(log, false, term.chat_command()));
-            self.live.lay_with(facts.as_ref(), None, live_line::clock(), widgets::moves())
+            self.live.lay_with(facts.as_ref(), None, now, widgets::moves())
         };
         if laid.frames && !widgets::step_mode() {
             window.request_animation_frame();
@@ -547,7 +705,7 @@ impl Render for SideCard {
             let list = self.view.update(cx, |view, cx| view.side_list(&self.fit, window, cx));
             named(div().w_full().flex_1().min_h_0().relative().child(list).child(self.fit.viewport()), || "chat-side-answer".to_string())
         });
-        let padded = |words: &'static str, ink, name: &'static str| {
+        let padded = |words: SharedString, ink, name: &'static str| {
             named(anatomy::sub(ink).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(words), move || name.to_string())
         };
         let state = match &self.phase {
@@ -559,55 +717,17 @@ impl Render for SideCard {
                 )),
                 || "chat-side-starting".to_string(),
             )),
-            Phase::Failed(why) => {
-                // One plain sentence for a failure that is known, and the agent's own words one press away (`words`); any other is said as it was.
-                let said = words::said(&self.who, why);
-                let sentence = named(
-                    anatomy::sub(theme.danger).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(said.line),
-                    || "chat-side-failed".to_string(),
-                );
-                let fold = (!said.details.is_empty()).then(|| {
-                    let open = self.details_open;
-                    let toggle = named(
-                        div()
-                            .id("chat-side-fold")
-                            .flex()
-                            .items_center()
-                            .gap(px(S1))
-                            .cursor_pointer()
-                            .text_size(px(THREAD_META))
-                            .text_color(theme.text_dim)
-                            .child(SharedString::from(format!("{} {}", if open { "\u{25be}" } else { "\u{25b8}" }, chat_states::words::DETAILS)))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.details_open = !this.details_open;
-                                cx.notify();
-                            })),
-                        || "chat-side-details".to_string(),
-                    );
-                    // The agent's words, selectable: what a person copies to look the failure up or to send it on.
-                    let shown = open.then(|| {
-                        named(
-                            div()
-                                .w_full()
-                                .p(px(S2))
-                                .rounded(px(R_SMALL))
-                                .tone(&theme, Tone::Sunken)
-                                .child(controls::said_words(&said.details, self.mono.clone(), THREAD_META - 1.0, 16.0, theme.text_dim)),
-                            || "chat-side-detail-lines".to_string(),
-                        )
-                    });
-                    div().flex_none().flex().flex_col().gap(px(S1)).px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(toggle).children(shown)
-                });
-                Some(div().flex_none().flex().flex_col().child(sentence).children(fold))
-            }
+            Phase::Failed(why) => Some(self.failure_card(why, cx)),
             _ => None,
         };
         // A question that waits for the side says so, for as long as there is a question in the field; otherwise it is what was said of a line that
         // was not sent.
         let holding = self.waiting && matches!(self.phase, Phase::Starting) && !self.field.read(cx).value().trim().is_empty();
-        let note = if holding { Some(WAITS) } else { self.said }.map(|words| padded(words, theme.text_dim, "chat-side-note"));
+        let note = if holding { Some(SharedString::from(WAITS)) } else { self.said.clone() }.map(|words| padded(words, theme.text_dim, "chat-side-note"));
         let field = (!matches!(self.phase, Phase::Failed(_))).then(|| self.ask_field(say.button, window, cx));
-        let live = laid.line.as_ref().map(|shown| live::line(shown, theme));
+        // The one dim line under the question says what the side does; a question with no word of an answer for a minute has the line that says so, with
+        // the way to end it, in its place (the side is not said to have failed: it may yet answer).
+        let live = if silent { Some(self.no_answer(stopping, cx)) } else { laid.line.as_ref().map(|shown| live::line(shown, theme)) };
 
         let frame = anatomy::frame(&theme, Tone::Floating).occlude().overflow_hidden().absolute();
         let frame = match place {
@@ -618,7 +738,12 @@ impl Render for SideCard {
                     None => frame,
                 }
             }
-            layout::Place::Sheet { height } => frame.left(px(layout::MARGIN)).right(px(layout::MARGIN)).bottom(px(layout::MARGIN)).h(px(height)),
+            layout::Place::Sheet { height } => {
+                let frame = frame.left(px(layout::MARGIN)).right(px(layout::MARGIN)).bottom(px(layout::MARGIN));
+                // A side that failed has no rows and no field: its sheet is as tall as what it says, up to the pane, so that the program's words under `Details` are
+                // never cut off by the half of a short pane (the sentence, `Try again` and the words come to more than a half of 500 points at 300 wide).
+                if failed && !has_rows { frame.max_h(px(layout::most_height(self.room.get()))) } else { frame.h(px(height)) }
+            }
         };
         let sheet = matches!(place, layout::Place::Sheet { .. });
         // With a height of its own and nothing to list, what is under the head still goes to the foot of the card: the field is at the bottom.

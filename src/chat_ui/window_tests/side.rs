@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 mod asking_states;
+mod failing_states;
 mod interactions_side;
 mod failed_words;
 mod omp_side;
