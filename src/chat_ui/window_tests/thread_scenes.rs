@@ -361,7 +361,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             let pointer = crate::handoff::first_prompt("Alpha", "/w", crate::handoff::Where::File(std::path::Path::new("/data/handoffs/brief.md")));
             vec![Event::User { text: pointer, queued: false, files: Vec::new() }, Event::Started, say("Continuing with the parser."), done()]
         }),
-        // The four states that the first 25 did not have (build244, `t5`): the line that says New over what came while the reader was above (a long Thread, an answer
+        // Four states that the scenes before them did not have: the line that says New over what came while the reader was above (a long Thread, an answer
         // told while it is scrolled up, and read down to), the quiet line of a new day, the card of a review under its answer, and what a search of the web and a page
         // fetched draw.
         Scene::new("new_line", {

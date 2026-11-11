@@ -79,7 +79,7 @@ const EXTRA: &[Family] = &[
 ];
 
 /// Offenders that are known and not mended. None: the words of the field began 28 points in from the Thread's words (the `+` stood before them) and are
-/// at the text edge now (build244, `t1`); a new offender is red.
+/// at the text edge now; a new offender is red.
 const KNOWN: &[Known] = &[];
 
 fn families() -> Vec<Family> {

@@ -190,8 +190,8 @@ fn words_in(boxes: &Boxes) -> f32 {
 
 #[gpui_kit::test]
 fn the_words_of_the_field_begin_12_in_from_the_edge_in_every_look_of_the_field_at_every_width(cx: &mut TestAppContext) {
-    // build244 (t1): the words of every row of a Thread begin `TEXT_IN` (12) in from the column's edge, and the field's did not: in the one row the `+` stood
-    // before them (8 in, 28 wide, 4 of air), so they began 44 in. Now the `+` is one of the chips at the right of the text, and the words begin where
+    // The words of every row of a Thread begin `TEXT_IN` (12) in from the column's edge, and the field's must too: while the `+` stood before them in
+    // the one row (8 in, 28 wide, 4 of air) they began 44 in. The `+` is one of the chips at the right of the text now, and the words begin where
     // every row's do in all the looks of the field: empty, one line, a line too long for the row, three lines, a file in it. (The strip of the history moves
     // the whole column, card included, and the card's left is what this reads from; `thread_edges_lint` holds the card to the column's.)
     assert_eq!(field::SIDE, user_box::TEXT_IN, "the field's words stand where the words of a row do");

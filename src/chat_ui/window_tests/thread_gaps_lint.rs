@@ -29,7 +29,7 @@ const DOCK: &[Family] = &[
 ];
 
 /// Offenders that are known and not mended: the two rooms round the card of a review, which is a card of the window's anatomy and stands in the column of the answer
-/// it is of (build244, `t5`: the state `review_card` was not measured before).
+/// it is of.
 const KNOWN: &[Known] = &[
     Known {
         scene: "review_card",
