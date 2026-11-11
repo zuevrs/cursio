@@ -314,8 +314,14 @@ fn the_arrows_move_the_ring_over_the_tiles_while_the_field_is_empty_and_return_p
     cx.simulate_keystrokes(handle, "enter");
     cx.run_until_parked();
     assert!(seen.borrow().is_empty(), "Return on the lit tile asks for nothing: {:?}", seen.borrow());
-    cx.simulate_keystrokes(handle, "right right enter");
+    let focused = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| view.read(cx).focus.is_focused(window)).unwrap();
+    let inside = |cx: &mut TestAppContext| cx.update_window(handle, |_, _window, cx| { let v = view.read(cx); format!("shown={} value={:?} files={} offering={} ring_id={:?}", v.placing.start_shown.borrow().is_some(), v.composer.read(cx).value().to_string(), v.files.len(), v.offering.is_some(), v.placing.start_ring) }).unwrap();
+    eprintln!("DEBUG before: focused={} ring={} {}", focused(cx), ring(cx), inside(cx));
+    cx.simulate_keystrokes(handle, "right right");
+    eprintln!("DEBUG after two rights: focused={} ring={} {}", focused(cx), ring(cx), inside(cx));
+    cx.simulate_keystrokes(handle, "enter");
     cx.run_until_parked();
+    eprintln!("DEBUG after enter: focused={} ring={} seen={:?}", focused(cx), ring(cx), seen.borrow());
     assert_eq!(*seen.borrow(), ["opencode false"], "Return picks the tile that has the ring");
     assert_eq!(ring(cx), "claude-code", "and the ring is back on the lit one: the Thread that stands there now has its own");
     // The Terminal is a tile like the others for the keys.
