@@ -103,20 +103,28 @@ fn a_program_that_ran_before_the_turn_is_not_new_and_a_shell_that_the_turn_start
     let pid = agent.pid;
     let before = tree::snapshot(pid).expect("the agent is there");
     assert!(before.len() >= 1, "the helper is in the snapshot");
-    assert!(tree::new_since(&before).is_empty(), "nothing is new before the turn has started anything");
+    // The host of the helper's console can come a moment after the helper does, under a load: it is new, and it is under no shell.
+    let early = tree::new_since(&before);
+    assert!(
+        early.iter().all(|new| !new.shell) && tree::to_end(&early).is_empty(),
+        "no shell, and nothing under one, is new before the turn has started anything: {early:?}"
+    );
 
     agent.to.send("go".to_string()).expect("the stand-in reads");
     let new = wait_for_the_command(&before);
+    // The names are asked while the programs run: a program that has ended has none.
+    let ping_under_the_shell = new.iter().any(|ping| {
+        !ping.shell
+            && crate::procinfo::comm_of(ping.proc.pid).as_deref() == Some("ping")
+            && new.iter().any(|shell| shell.shell && shell.proc.pid == ping.parent)
+    });
     let cli::Agent { to, .. } = agent;
     drop(to);
     cli::end_group(pid, &rx);
 
     let shell = new.iter().find(|new| new.shell).expect("the shell that the turn started is new");
     assert_eq!(shell.parent, pid, "it was started by the agent");
-    assert!(
-        new.iter().any(|new| !new.shell && new.parent == shell.proc.pid && crate::procinfo::comm_of(new.proc.pid).as_deref() != Some("conhost")),
-        "the ping that the shell started is new: {new:?}"
-    );
+    assert!(ping_under_the_shell, "the ping that the shell started is new: {new:?}");
     assert!(new.iter().all(|new| new.shell || new.parent != pid), "the helper that ran before the turn is not new: {new:?}");
     assert_eq!(new.iter().filter(|new| new.shell).count(), 1, "one shell: {new:?}");
 }
