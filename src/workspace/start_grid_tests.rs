@@ -10,6 +10,7 @@ use super::popover_kit::{click, spots};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
 use crate::chat::{Event as Said, How};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 const THREAD: PaneId = 74;
