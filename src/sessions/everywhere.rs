@@ -59,8 +59,9 @@ fn read_head(candidate: &Candidate, live: &HashSet<String>, now: SystemTime) -> 
                 return None;
             }
             let head = claude_head(path)?;
+            let (title, named) = head.shown()?;
             let cwd = head.cwd.filter(|cwd| cwd.is_absolute())?;
-            Some(Past { product, id, title: head.title?, cwd, at, file: Some(path.clone()), archived: false, named: false })
+            Some(Past { product, id, title, cwd, at, file: Some(path.clone()), archived: false, named })
         }
         // Read by `codex::all`, which knows what Codex Desktop names its sessions.
         Some(crate::sessions::SessionFormat::Codex) => None,

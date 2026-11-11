@@ -9,7 +9,7 @@ use crate::install::{
     Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json,
 };
 use crate::sessions::{
-    ByModel, HEAD, Homes, Past, Product, Reach, Usage, asked, count, head_lines, last_words, model_named, parts_of,
+    ByModel, HEAD, Homes, Past, Product, Reach, Usage, asked, count, head_lines, last_words, model_named, name_of, parts_of,
     read_small, within,
 };
 use crate::wire::{AgentState, SubagentNote};
@@ -1116,25 +1116,90 @@ pub(crate) fn claude_sessions(roots: &[PathBuf], home: &Path, going: bool, reach
             continue;
         }
         let Some(head) = claude_head_to(&path, reach.head()) else { continue };
+        // What the row says: the name of the session, or what was asked first.
+        let Some((title, named)) = head.shown() else { continue };
         // The folder that a session says it was in is the project's, or in it.
         let Some(cwd) = head.cwd.filter(|cwd| within(roots, cwd)) else { continue };
-        let Some(title) = head.title else { continue };
         #[cfg(feature = "offscreen")]
         let at = if crate::widgets::deterministic_clock() && (id.starts_with("11111111-") || id.starts_with("11111112-")) {
             at.checked_sub(Duration::from_secs(86_400)).unwrap_or(at)
         } else {
             at
         };
-        found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path), archived: false, named: false });
+        found.push(Past { product: Product::Claude, id, title, cwd, at, file: Some(path), archived: false, named });
     }
     found
 }
 
-/// What the first lines of a Claude Code session say: where it was, and what
-/// was asked first.
+/// What the first lines of a Claude Code session say: where it was, what
+/// was asked first, and the name it has.
 pub(crate) struct ClaudeHead {
     pub(crate) cwd: Option<PathBuf>,
+    /// What was asked first, in a line.
     pub(crate) title: Option<String>,
+    /// The name the session has: the one a person gave it, else the short title that Claude Code wrote for it; none where it has neither.
+    pub(crate) name: Option<String>,
+}
+
+impl ClaudeHead {
+    /// The words a row of the session wears, and whether they are its name and not what was asked first. None where nothing was asked: a file
+    /// that holds a name and no message is a header and no more, and is not a session that was written.
+    pub(crate) fn shown(&self) -> Option<(String, bool)> {
+        let asked = self.title.as_ref()?;
+        // How a one-off begins is how the lists that leave it out know it (`one_off::hidden`): a name that Claude Code wrote for it must not hide it from them.
+        let name = self.name.as_ref().filter(|_| !crate::sessions::one_off::marked(asked));
+        Some(match name {
+            Some(name) => (name.clone(), true),
+            None => (asked.clone(), false),
+        })
+    }
+}
+
+/// The longest line that is looked into for a name. A name is a few words, and a line of a message or of what a tool printed is far longer
+/// whatever it quotes: such a line is let go of unread, and so a file of long lines costs no more to list than before.
+const MOST_NAME_LINE: usize = 8 * 1024;
+
+/// The names that the lines of a session file say. Claude Code writes its own title for a session (`ai-title`) and keeps writing it again as the
+/// session goes on, and a person's own name for it (`customTitle` of `/rename`, `agentName`) is a line as well, anywhere among the others. Of each
+/// kind the last line is the one that holds; the person's own name comes before the title that Claude Code wrote, whichever was written last.
+#[derive(Default)]
+struct Names {
+    /// The name a person gave it.
+    given: Option<String>,
+    /// The title that Claude Code wrote for it.
+    written: Option<String>,
+}
+
+impl Names {
+    /// Whether a line can say a name, asked before it is read as JSON (as `ClaudeFold` asks for `"usage"`): the lines that do are few and short.
+    fn may_stand_in(line: &str) -> bool {
+        line.len() <= MOST_NAME_LINE && ["\"ai-title\"", "\"customTitle\"", "\"agentName\""].iter().any(|key| line.contains(key))
+    }
+
+    /// Notes the name that a line says, if it says one. A name with no words in it is none and takes no earlier name away.
+    fn take(&mut self, line: &Value) {
+        let kind = line.get("type").and_then(Value::as_str);
+        let said = |key: &str| line.get(key).and_then(Value::as_str).and_then(name_of);
+        if let Some(name) = said("customTitle") {
+            self.given = Some(name);
+        }
+        // A helper's own lines carry an `agentName` too, and say whose they are: it is the session's name only on a line that is no message.
+        if matches!(kind, None | Some("agent-name"))
+            && let Some(name) = said("agentName")
+        {
+            self.given = Some(name);
+        }
+        if kind == Some("ai-title")
+            && let Some(name) = said("aiTitle")
+        {
+            self.written = Some(name);
+        }
+    }
+
+    /// The name the session has: the one a person gave it, else the title that Claude Code wrote.
+    fn best(self) -> Option<String> {
+        self.given.or(self.written)
+    }
 }
 
 pub(crate) fn claude_head(path: &Path) -> Option<ClaudeHead> {
@@ -1143,9 +1208,19 @@ pub(crate) fn claude_head(path: &Path) -> Option<ClaudeHead> {
 
 /// The same, reading no more than `limit` bytes of the file.
 pub(crate) fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
-    let mut head = ClaudeHead { cwd: None, title: None };
+    let mut head = ClaudeHead { cwd: None, title: None, name: None };
+    let mut names = Names::default();
     for line in head_lines(path, limit)? {
+        // Where the session was and what was asked are found in the first lines. A name can be on any of them, so the reading goes on to the end
+        // of the head for the lines that may say one, and for no other: they are let go of unread (`Names::may_stand_in`).
+        let may_name = Names::may_stand_in(&line);
+        if !may_name && head.cwd.is_some() && head.title.is_some() {
+            continue;
+        }
         let Ok(report) = serde_json::from_str::<Value>(&line) else { continue };
+        if may_name {
+            names.take(&report);
+        }
         if head.cwd.is_none()
             && let Some(cwd) = report.get("cwd").and_then(Value::as_str).filter(|cwd| crate::os_paths::is_rooted(cwd))
         {
@@ -1158,10 +1233,8 @@ pub(crate) fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
         {
             head.title = report.get("message").and_then(|message| message.get("content")).and_then(asked);
         }
-        if head.cwd.is_some() && head.title.is_some() {
-            break;
-        }
     }
+    head.name = names.best();
     Some(head)
 }
 

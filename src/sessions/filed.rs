@@ -82,7 +82,7 @@ fn claude(home: &Path, id: &str) -> Option<Past> {
         }
         let head = claude_head_to(&path, Reach::one(id).head())?;
         // Nothing asked is a header and no more: it is not a session that was written.
-        let title = head.title?;
+        let (title, named) = head.shown()?;
         return Some(Past {
             product: Product::Claude,
             id: id.to_string(),
@@ -91,7 +91,7 @@ fn claude(home: &Path, id: &str) -> Option<Past> {
             at: meta.modified().unwrap_or(UNIX_EPOCH),
             file: Some(path),
             archived: false,
-            named: false,
+            named,
         });
     }
     None

@@ -553,8 +553,8 @@ pub struct Past {
     /// Whether the agent has put it away (Codex: `archived_sessions/`, or its database says so). Such a session is left out of
     /// a listing unless the listing asks for it.
     pub archived: bool,
-    /// Whether `title` is the name that the agent shows it by (Codex Desktop's `thread_name`, or the title it keeps) and not
-    /// what was asked first.
+    /// Whether `title` is the name that the agent shows it by (Codex Desktop's `thread_name`, or the title it keeps; for Claude Code the
+    /// name a person gave it with `/rename`, or the title it wrote for the session) and not what was asked first.
     pub named: bool,
 }
 
@@ -1997,6 +1997,17 @@ pub fn title_of(text: &str) -> Option<String> {
         return None;
     }
     Some(shorten(&squeezed, TITLE))
+}
+
+/// A name that a person or an agent gave a session, as one line of words, cut as a title is. It is not turned away for how it begins, as
+/// `title_of` turns away a line that a program made: what a command or an editor said is not a name that someone chose. None where there
+/// are no words in it.
+pub(crate) fn name_of(name: &str) -> Option<String> {
+    let words = words_of(name);
+    if words.is_empty() {
+        return None;
+    }
+    Some(shorten(&words, TITLE))
 }
 
 /// Whether `text` is the whole of what Claude Code writes into its session where the person stopped it: `[Request interrupted by user]`, and
