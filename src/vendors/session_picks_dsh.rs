@@ -11,16 +11,14 @@
 
 use super::session_picks::{Found, Look, Pick};
 use super::session_picks_read::text;
+use crate::acp::dsh_history::MOST_TEXT;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-/// A log whose file is larger than this is let go of, since it is decoded whole.
+/// A log whose file is larger than this is let go of, since it is decoded whole. What it may decode to is `MOST_TEXT` (`dsh_history`, which every reader of a dsh log shares): past
+/// it nothing is read and the Thread keeps what it had.
 const MOST_LOG: u64 = 32 << 20;
-
-/// A log that decodes to more text than this is let go of, whole: a few kilobytes of Zstandard can stand for hundreds of megabytes of one letter, and the window thread that reads the
-/// log (a switch) is not to hold them. A session's own log is far under it (a log of 64 MiB of text is a session of days); past it nothing is read and the Thread keeps what it had.
-const MOST_TEXT: usize = 64 << 20;
 
 /// What the session's log says that its newest request ran with, when the request was made at or after `since` (Unix seconds): the log is looked for in dsh's own sessions folder, then in
 /// the `.dsh/sessions` of each folder above the session's, as dsh itself finds it.

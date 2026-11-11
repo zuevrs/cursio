@@ -1287,7 +1287,9 @@ fn digest_file_from(
     if is_zstd_session(product, path) {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).ok()?;
-        let decoded = crate::acp::dsh_history::decode_bytes(&bytes)?;
+        // A log whose text is over `dsh_history::MOST_TEXT` is let go of whole, as one that cannot be decoded is: it has no digest, and a few kilobytes of Zstandard are not made
+        // into hundreds of megabytes to add them up.
+        let decoded = crate::acp::dsh_history::decode_bytes_within(&bytes, crate::acp::dsh_history::MOST_TEXT)?;
         let mut fold = Fold::of(product)?;
         let mut head_buf = Vec::with_capacity(HEAD_CHECK);
         let reader = std::io::Cursor::new(decoded.into_bytes());
@@ -1355,7 +1357,8 @@ fn digest_file(product: Product, path: &Path) -> Option<Digest> {
     if is_zstd_session(product, path) {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).ok()?;
-        let decoded = crate::acp::dsh_history::decode_bytes(&bytes)?;
+        // The same bound as `digest_file_from`, which this is the plain way to read what that reads by pieces.
+        let decoded = crate::acp::dsh_history::decode_bytes_within(&bytes, crate::acp::dsh_history::MOST_TEXT)?;
         return digest_lines(product, std::io::Cursor::new(decoded.into_bytes()), MOST_LINE).map(|(digest, _)| digest);
     }
     let reader = BufReader::with_capacity(256 * 1024, file);

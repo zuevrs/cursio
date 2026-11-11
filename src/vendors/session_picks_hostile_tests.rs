@@ -13,7 +13,7 @@ use super::session_picks::{self, Found, Look, Pick};
 use super::session_picks_dsh::read_in;
 use super::session_picks_fixture::place;
 use crate::sessions::{self, Homes, Product};
-use crate::vendors::dsh::iso_of;
+use crate::vendors::dsh::{dsh_past_sessions, dsh_session_has_no_turn, iso_of};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -426,4 +426,108 @@ fn a_log_is_decoded_within_the_room_it_is_given_and_let_go_of_whole_beyond_it() 
     let plain = b"{\"type\":\"session\"}\n";
     assert_eq!(decode_bytes_within(plain, 5), None);
     assert!(decode_bytes_within(plain, 100).is_some());
+}
+
+// ---- the other readers of a dsh log (the list of sessions, the question whether nothing was said, the digest, the replay) ----------------------------------------------------
+
+/// The folder that these logs are said to be of.
+const LOG_CWD: &str = "/work/project";
+
+/// The header that begins a dsh log, as dsh writes it, naming the session `id`.
+fn log_header(id: &str) -> String {
+    format!(r#"{{"type":"session","version":3,"id":"{id}","createdAt":1790110894082,"cwd":"{LOG_CWD}","isSeeded":false,"delegationDepth":0}}"#)
+}
+
+/// A dsh log of `lines` in the folder `dir`, laid out as dsh lays its sessions (`sessions/<project>/<session>/session.v3.jsonl.zstd`): the sessions folder, and the file. With `bomb` the
+/// log has ninety-six mebibytes of one letter in front of the lines, from three kilobytes on disk, and the lines in a frame of their own: a reader that decodes the whole of it reads
+/// them, and one that is given room for a session's log and no more reads nothing.
+fn dsh_log(dir: &Path, lines: &[String], bomb: bool) -> (PathBuf, PathBuf) {
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+    let sessions_dir = dir.join("sessions");
+    let file = sessions_dir.join(crate::asked::dsh_project_key(LOG_CWD)).join(crate::asked::dsh_segment(SESSION)).join("session.v3.jsonl.zstd");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let mut bytes = if bomb { frame_of_one_letter(768) } else { Vec::new() };
+    let text: String = lines.iter().map(|line| format!("\n{line}")).collect::<String>() + "\n";
+    bytes.extend_from_slice(&compress_to_vec(text.as_bytes(), CompressionLevel::Uncompressed));
+    assert!(bytes.len() < 10_000, "the file is small: {}", bytes.len());
+    std::fs::write(&file, &bytes).unwrap();
+    (sessions_dir, file)
+}
+
+#[test]
+fn the_list_of_sessions_has_the_row_of_a_log_that_is_let_go_of_with_no_title_and_never_none() {
+    let dir = place("hostile-bomb-list");
+    let said = r#"{"type":"user/message","seq":1,"time":1790110894100,"data":{"id":"u1","source":{"kind":"user"},"content":[{"type":"text","text":"Hello from dsh"}]}}"#.to_string();
+    let title = r#"{"type":"session/title","seq":3,"time":1790110894102,"data":{"title":"What the log says of itself"}}"#.to_string();
+    let lines = [log_header("named-in-the-log"), said, title];
+    let listed = |sessions_dir: &Path| dsh_past_sessions(&[PathBuf::from(LOG_CWD)], sessions_dir, SystemTime::now());
+    // A small log names its session and its title.
+    let (small, _) = dsh_log(&dir.join("small"), &lines, false);
+    let rows = listed(&small);
+    assert_eq!(rows.len(), 1, "a small log is listed");
+    assert_eq!((rows[0].id.as_str(), rows[0].title.as_str()), ("named-in-the-log", "What the log says of itself"));
+    // The same lines behind ninety-six mebibytes of one letter are not read: the row is there, with the name of its folder for an id and `dsh session` for a title, as for a log that cannot be
+    // read, and the list did not decode them.
+    let (bomb, _) = dsh_log(&dir.join("bomb"), &lines, true);
+    let started = Instant::now();
+    let rows = listed(&bomb);
+    let took = started.elapsed();
+    assert_eq!(rows.len(), 1, "a log that is let go of is a session that is listed, and not dropped");
+    assert_eq!((rows[0].id.as_str(), rows[0].title.as_str()), (crate::asked::dsh_segment(SESSION).as_str(), "dsh session"), "nothing of it was read");
+    assert!(took < crate::testkit::slack_for(WITHIN), "the list took {took:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_log_that_is_let_go_of_is_not_said_to_be_one_that_nothing_was_said_in() {
+    let dir = place("hostile-bomb-empty");
+    let lines = [log_header(SESSION)];
+    // A log of its header and nothing else is a session that nothing was said in.
+    let (small, _) = dsh_log(&dir.join("small"), &lines, false);
+    assert!(dsh_session_has_no_turn(&small, LOG_CWD, SESSION), "a log of a header is empty");
+    // The same header behind ninety-six mebibytes of one letter is not read, and a log that is not read is never taken for empty: the session stays in the lists.
+    let (bomb, _) = dsh_log(&dir.join("bomb"), &lines, true);
+    let started = Instant::now();
+    let empty = dsh_session_has_no_turn(&bomb, LOG_CWD, SESSION);
+    let took = started.elapsed();
+    assert!(!empty, "a log that is let go of is not said to be empty");
+    assert!(took < crate::testkit::slack_for(WITHIN), "the question took {took:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_log_that_is_let_go_of_has_no_digest_and_a_small_one_has_what_it_used() {
+    let dir = place("hostile-bomb-digest");
+    let used = r#"{"type":"usage","seq":9,"time":1790110894200,"data":{"input_tokens":1200,"output_tokens":340}}"#.to_string();
+    let lines = [log_header(SESSION), used];
+    let past = |file: PathBuf| sessions::Past { product: Product::Dsh, id: SESSION.to_string(), title: String::new(), cwd: PathBuf::from(LOG_CWD), at: SystemTime::now(), file: Some(file), archived: false, named: false };
+    let (_, small) = dsh_log(&dir.join("small"), &lines, false);
+    assert_eq!(sessions::digest(&past(small)).and_then(|digest| digest.usage).map(|usage| usage.total()), Some(1540), "a small log says what it used");
+    // The same lines behind ninety-six mebibytes of one letter are not added up: the log has no digest.
+    let (_, bomb) = dsh_log(&dir.join("bomb"), &lines, true);
+    let started = Instant::now();
+    let digest = sessions::digest(&past(bomb));
+    let took = started.elapsed();
+    assert_eq!(digest, None, "a log that is let go of has no digest");
+    assert!(took < crate::testkit::slack_for(WITHIN), "the digest took {took:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_replay_of_a_log_that_is_let_go_of_is_none_and_a_small_one_has_its_messages() {
+    use crate::acp::dsh_history::load_from;
+    let dir = place("hostile-bomb-replay");
+    let said = r#"{"type":"user/message","seq":1,"time":1790110894100,"data":{"id":"u1","source":{"kind":"user"},"content":[{"type":"text","text":"Hello from dsh"}]}}"#.to_string();
+    let lines = [log_header(SESSION), said];
+    let (small, _) = dsh_log(&dir.join("small"), &lines, false);
+    let history = load_from(&small, SESSION, Path::new(LOG_CWD)).expect("a small log is replayed");
+    assert!(!history.updates.is_empty(), "its message is in the replay");
+    // The same lines behind ninety-six mebibytes of one letter are not replayed: the session opens with none.
+    let (bomb, _) = dsh_log(&dir.join("bomb"), &lines, true);
+    let started = Instant::now();
+    let replayed = load_from(&bomb, SESSION, Path::new(LOG_CWD));
+    let took = started.elapsed();
+    assert_eq!(replayed, None, "a log that is let go of has no replay");
+    assert!(took < crate::testkit::slack_for(WITHIN), "the replay took {took:?}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

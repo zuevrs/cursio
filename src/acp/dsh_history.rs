@@ -15,6 +15,11 @@ use serde_json::{Value, json};
 /// Maximum number of conversational `session/update` items replayed from a local `dsh` session log.
 pub const MAX_REPLAY_MESSAGES: usize = 500;
 
+/// A log that decodes to more text than this is let go of, whole, by every reader that decodes one (`decode_bytes_within`): a few kilobytes of Zstandard can stand for hundreds of
+/// megabytes of one letter, and the thread that reads a log (a switch, a list of sessions, the replay of a session that is opened) is not to hold them. A session's own log is far
+/// under it (a log of 64 MiB of text is a session of days); past it nothing is read, and each reader says what it says of a log that cannot be read.
+pub const MOST_TEXT: usize = 64 << 20;
+
 /// Little-endian magic bytes of a standard Zstandard frame (`0xFD2FB528`).
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 
@@ -52,10 +57,11 @@ pub fn load_from(sessions_dir: &Path, session_id: &str, cwd: &Path) -> Option<Hi
     load_file(&path, MAX_REPLAY_MESSAGES)
 }
 
-/// Reads and parses a single `dsh` session log file (`.jsonl.zstd`, `.jsonl.zst`, or `.jsonl`).
+/// Reads and parses a single `dsh` session log file (`.jsonl.zstd`, `.jsonl.zst`, or `.jsonl`). A log whose text is over `MOST_TEXT` is let go of whole, as one that cannot be decoded
+/// is: the session opens with no replay, and not with the newest of five hundred messages out of a text that was held entire to find them.
 pub fn load_file(path: &Path, max_messages: usize) -> Option<History> {
     let bytes = std::fs::read(path).ok()?;
-    let text = decode_bytes(&bytes)?;
+    let text = decode_bytes_within(&bytes, MOST_TEXT)?;
     parse_jsonl(&text, max_messages)
 }
 
@@ -200,16 +206,17 @@ fn parse_generation_filename(name: &str) -> Option<(u32, u8)> {
     Some((version, ext_rank))
 }
 
-/// Decompresses concatenated Zstandard frames (or plain UTF-8 JSONL) into a string.
-///
-/// If a trailing or intermediate frame is truncated or corrupt (for example after an unclean shutdown), all valid
-/// frames before and after it are still recovered.
+/// `decode_bytes_within` with no limit, for a test that wants the whole text of a log. Nothing in the app decodes without a limit: a reader that did would hold a whole bomb.
+#[cfg(test)]
 pub fn decode_bytes(bytes: &[u8]) -> Option<String> {
     decode_bytes_within(bytes, usize::MAX)
 }
 
-/// `decode_bytes`, giving up whole (nothing, not the part that fitted) once the text would be longer than `most` bytes. A frame can be a few bytes on disk and hundreds of megabytes
-/// decoded, so a reader that only looks into a log for what it said last (`vendors::session_picks_dsh`) is given room for a session and no more, and is not made to hold the rest.
+/// Decompresses concatenated Zstandard frames (or plain UTF-8 JSONL) into a string, giving up whole (nothing, not the part that fitted) once the text would be longer than `most` bytes.
+///
+/// If a trailing or intermediate frame is truncated or corrupt (for example after an unclean shutdown), all valid frames before and after it are still recovered. A frame can be a few
+/// bytes on disk and hundreds of megabytes decoded, so a reader that only looks into a log for what it said last (`vendors::session_picks_dsh`) is given room for a session and no more
+/// (`MOST_TEXT`), and is not made to hold the rest.
 pub fn decode_bytes_within(bytes: &[u8], most: usize) -> Option<String> {
     if bytes.is_empty() {
         return None;
