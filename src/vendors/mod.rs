@@ -934,10 +934,20 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// Whether the turn that a Stop ended had started a job that goes on after the Stop although no call of the turn is open for it: a command that the
     /// agent ran in the background, whose own call was over as the job began, and that it then waits for with another call (`calls`: every call of the turn,
     /// in no order). dsh's model does so now (a `bash` call with `run_in_background` and a `job_output` that waits); the Stop ends the wait and not the job,
-    /// and `Transcript::command_runs` knows only a call that is open. The engine asks it only of a card that says `stop_leaves_commands`, and a Stop for which
-    /// it says yes is worded as one that met a running command (`chat::STOPPED_MAY_RUN`). False for every other agent.
-    fn stop_left_jobs(&self, _calls: &[StoppedCall<'_>]) -> bool {
+    /// and `Transcript::command_runs` knows only a call that is open. `earlier` is what `jobs_kept` said of the turns before this one: the ids of the jobs that
+    /// they began and that no call showed over, for the turn that waits for a job that an earlier turn began holds no call that began it. The engine asks it
+    /// only of a card that says `stop_leaves_commands`, and a Stop for which it says yes is worded as one that met a running command
+    /// (`chat::STOPPED_MAY_RUN`). False for every other agent.
+    fn stop_left_jobs(&self, _calls: &[StoppedCall<'_>], _earlier: &[String]) -> bool {
         false
+    }
+
+    /// The ids of the jobs that go on from the turn whose `calls` these are into the turns after it: those that it began or that `earlier` already held, and
+    /// that none of its calls shows over. The calls of a turn are let go as the next begins (`Transcript::began_turn`), so this is all that a later turn knows
+    /// of a job that an earlier one began (`stop_left_jobs`). The engine asks it as a turn begins, of the turn that ended, and only of a card that says
+    /// `stop_leaves_commands`. Empty for every other agent.
+    fn jobs_kept(&self, _calls: &[StoppedCall<'_>], _earlier: &[String]) -> Vec<String> {
+        Vec::new()
     }
 
     /// Whether Cursio ends the shell commands that a Stop of this agent's turn left (`build230`: a Stop is to end the command too). Codex's own Stop leaves

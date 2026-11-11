@@ -338,9 +338,17 @@ impl VendorAcpQuirks for DshQuirks {
     /// Seen on the real wire of 2026-11-11 (six turns): dsh's model now often runs a command as a background job. `bash` with `run_in_background` is over
     /// as it starts the job (`completed`, `started background job bash-1`), and the model waits for it with `job_output` (`wait`), which stays open; the
     /// Stop ended that call (`Error: wait aborted`) and not the job, a 30 s loop that ran on to its end, while the Thread said `cancelled`. A job is open
-    /// from the `bash` call that began it until the turn's calls show it over (`job_is_over`), and one open job is enough.
-    fn stop_left_jobs(&self, calls: &[StoppedCall<'_>]) -> bool {
-        a_job_is_open(calls)
+    /// from the `bash` call that began it until the turn's calls show it over (`job_is_over`), and one open job is enough. The wait is often in a later
+    /// turn than the start (the model starts the job and ends its turn, and the person asks it to wait): a job of an earlier turn, which `jobs_kept` held,
+    /// is left too when this turn has a call open that waits for it or kills it.
+    fn stop_left_jobs(&self, calls: &[StoppedCall<'_>], earlier: &[String]) -> bool {
+        a_job_is_open(calls, earlier)
+    }
+
+    /// The jobs that this turn began and none of its calls shows over, with those that were kept before it and are not shown over either: a job that ended
+    /// in a turn (its `job_output` said `[status: completed ...]`, its `job_kill` came back) is no longer one that a Stop can leave.
+    fn jobs_kept(&self, calls: &[StoppedCall<'_>], earlier: &[String]) -> Vec<String> {
+        jobs_open(calls, earlier)
     }
 
     /// Its Stop leaves the command and the job (`stop_leaves_commands`), so Cursio ends the shells that the turn started, a moment after the Stop (`engine/tree.rs`),
@@ -353,6 +361,10 @@ impl VendorAcpQuirks for DshQuirks {
 /// How dsh's `bash` begins its result when the command was run in the background: `started background job bash-1`.
 const JOB_STARTED: &str = "started background job ";
 
+/// The longest id that a job is told by: dsh's are `bash-12`. A longer word after the start words is no id, so that the ids that are kept from one turn to the next
+/// (`jobs_kept`) are a few bytes each whatever a result says.
+const MOST_ID: usize = 64;
+
 /// The id of the job that a call began: a call that was given `run_in_background` and says in its result that the job started. Both are needed, for a
 /// command that only prints those words (`echo started background job x`, `rg` over a file that holds them) is no job. The call's title is not read: that
 /// of a command is its first line (`StoppedCall::title`).
@@ -363,8 +375,17 @@ fn job_started_by<'a>(call: &StoppedCall<'a>) -> Option<&'a str> {
     call.results.iter().copied().find_map(|text| {
         let rest = text.trim_start().strip_prefix(JOB_STARTED)?;
         let end = rest.find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '-' | '_'))).unwrap_or(rest.len());
-        Some(&rest[..end]).filter(|id| !id.is_empty())
+        Some(&rest[..end]).filter(|id| !id.is_empty() && id.len() <= MOST_ID)
     })
+}
+
+/// The id of the job that a call is waiting for or ending right now: a `job_output` or a `job_kill` that has not come back (a call that has says what became of the
+/// job, which `job_is_over` reads), as its input names the job.
+fn job_waited_on<'a>(call: &StoppedCall<'a>) -> Option<&'a str> {
+    if !call.results.is_empty() || !matches!(call.title.split_whitespace().next(), Some("job_output" | "job_kill")) {
+        return None;
+    }
+    call.input.and_then(|input| input.get("job_id")).and_then(Value::as_str).map(str::trim).filter(|id| !id.is_empty())
 }
 
 /// Whether a word that says how a job stands says that it is over: anything but `running`, as `completed`, `killed` or `failed` (a trailing comma or
@@ -412,9 +433,27 @@ fn job_is_over(calls: &[StoppedCall<'_>], id: &str) -> bool {
     })
 }
 
-/// Whether the turn began a job that its calls do not show over. A job of an earlier turn is not seen: the calls of a turn are let go as the next begins.
-fn a_job_is_open(calls: &[StoppedCall<'_>]) -> bool {
+/// Whether the turn began a job that its calls do not show over, or has a call open that waits for or ends a job that an earlier turn began (`earlier`, what
+/// `jobs_kept` said then) and that its calls do not show over either. The calls of a turn are let go as the next begins, so a job of an earlier turn is known by its
+/// id alone, and it counts only where this turn has a call open for it: a job that the turn does nothing about ran on before the Stop and goes on after it, and the
+/// Stop did not meet it.
+fn a_job_is_open(calls: &[StoppedCall<'_>], earlier: &[String]) -> bool {
     calls.iter().filter_map(job_started_by).any(|id| !job_is_over(calls, id))
+        || calls.iter().filter_map(job_waited_on).any(|id| earlier.iter().any(|kept| kept == id) && !job_is_over(calls, id))
+}
+
+/// The jobs that go on after the calls of a turn: those that `earlier` held and those that it began, none of which its calls show over, each once, the older first.
+/// The calls are in no order, so the jobs that the turn began are put in the order of the numbers in their ids (`bash-9` before `bash-10`), which is how dsh gave them.
+fn jobs_open(calls: &[StoppedCall<'_>], earlier: &[String]) -> Vec<String> {
+    let mut began: Vec<&str> = calls.iter().filter_map(job_started_by).collect();
+    began.sort_by_key(|id| (id.len(), *id));
+    let mut open: Vec<String> = Vec::new();
+    for id in earlier.iter().map(String::as_str).chain(began) {
+        if !job_is_over(calls, id) && !open.iter().any(|known| known == id) {
+            open.push(id.to_string());
+        }
+    }
+    open
 }
 
 impl VendorHooks for DshHooks {
