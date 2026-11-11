@@ -17,7 +17,9 @@
 //!
 //! How it is cut for the pane (`Form`, `form_of`): from `GRID_FROM` points a grid of tiles with their quiet line, in rows that are as even as they can be, five in a row at
 //! most and two rows; from `TWO_FROM` two columns of smaller tiles (the name under the mark); under that a list of rows, a mark, the name and the quiet line at the right;
-//! under `BARE_FROM` the same rows without the quiet line. A pane that is too low for all of it scrolls the column under the title.
+//! under `BARE_FROM` the same rows without the quiet line. That is what the WIDTH gives. A pane that is too low for the whole column in that form has the first of the others that
+//! stands in it whole: the smaller tiles in as many to a row as the width holds and three rows at most (`Dense`), then the two columns, then the rows. Where none does, the
+//! column scrolls under the title.
 
 use super::agent_list::{self, AgentList, AgentRow};
 use super::narrow::AROUND;
@@ -43,6 +45,10 @@ const COLUMN_MOST: f32 = 640.0;
 /// How many tiles stand in a row at most, and how many rows: more are not a choice at a glance, and two columns that scroll are what holds the rest.
 const MOST_PER_ROW: usize = 5;
 const MOST_ROWS: usize = 2;
+/// The smaller tiles that a page too low for its form has instead (`Form::Dense`): at least this many in a row (fewer are the two columns, which have their own form) and
+/// this many rows at most.
+const DENSE_LEAST: usize = 3;
+const DENSE_ROWS: usize = 3;
 /// A tile of the grid: its mark, its name and its quiet line stand in a box of this size.
 const TILE_W: f32 = 112.0;
 const TILE_H: f32 = 96.0;
@@ -76,6 +82,9 @@ const DIM: f32 = 0.6;
 pub(crate) enum Form {
     /// Tiles of `TILE_W` by `TILE_H`, `per_row` in a row (the last row may hold fewer): the mark, the name and the quiet line.
     Grid { per_row: usize },
+    /// Smaller tiles, `per_row` in a row (the last row may hold fewer): the mark with the name under it, as in the two columns but in as many columns as the width holds. The page
+    /// that is too low for the grid, or for the two columns, has this.
+    Dense { per_row: usize },
     /// Two columns of smaller tiles, the mark with the name under it.
     Two,
     /// Rows: a mark, the name, and the quiet line at the right.
@@ -89,6 +98,7 @@ impl Form {
     fn word(self) -> &'static str {
         match self {
             Form::Grid { .. } => "grid",
+            Form::Dense { .. } => "dense",
             Form::Two => "two",
             Form::List => "list",
             Form::Bare => "bare",
@@ -98,9 +108,20 @@ impl Form {
     /// How many tiles stand in a row, for the arrows.
     fn per_row(self) -> usize {
         match self {
-            Form::Grid { per_row } => per_row.max(1),
+            Form::Grid { per_row } | Form::Dense { per_row } => per_row.max(1),
             Form::Two => 2,
             Form::List | Form::Bare => 1,
+        }
+    }
+
+    /// Where the form stands in the order that a page gives them up in when it is too low: the grid, the smaller tiles, the two columns, the rows, the rows with no quiet line.
+    fn rank(self) -> u8 {
+        match self {
+            Form::Grid { .. } => 0,
+            Form::Dense { .. } => 1,
+            Form::Two => 2,
+            Form::List => 3,
+            Form::Bare => 4,
         }
     }
 }
@@ -110,11 +131,23 @@ fn rows_tall(rows: usize, each: f32) -> f32 {
     rows as f32 * each + rows.saturating_sub(1) as f32 * TILE_GAP
 }
 
-/// The form of the page for `tiles` tiles in a pane `pane` points wide, whose page is `around` points narrower than it (`AROUND` for a page in a pane, which keeps its
-/// border and its body's side round it; none for the window with no tab). A measure that no frame has made yet is not a reason to draw less: a page that is not measured is
+/// How many tiles `tile_w` points wide stand in a row of the page of a pane `width` points wide, whose page is `around` points narrower than it: the column is `COLUMN_MOST` at
+/// the widest and keeps its air at both sides. At least one, at most `MOST_PER_ROW`.
+fn most_in_a_row(width: f32, around: f32, tile_w: f32) -> usize {
+    let line = (width - around).min(COLUMN_MOST) - 2.0 * AIR_SIDE;
+    (((line + TILE_GAP) / (tile_w + TILE_GAP)).floor() as usize).clamp(1, MOST_PER_ROW)
+}
+
+/// `tiles` tiles in rows of `most` at the most, as even as they can be: seven are four and three, not five and two. How many rows, and how many tiles in a row.
+fn even_rows(tiles: usize, most: usize) -> (usize, usize) {
+    let rows = tiles.div_ceil(most).max(1);
+    (rows, tiles.div_ceil(rows).max(1))
+}
+
+/// What the pane's WIDTH gives: the roomiest form that the page can stand in. A measure that no frame has made yet is not a reason to draw less: a page that is not measured is
 /// whole, and it takes its form from the second frame. The grid is cut by what it needs, never by what it would like: where its tiles do not stand in two rows of five at
 /// most, it is the two columns that stand, and they scroll.
-pub(crate) fn form_of(pane: Option<f32>, around: f32, tiles: usize) -> Form {
+fn form_by_width(pane: Option<f32>, around: f32, tiles: usize) -> Form {
     let width = pane.unwrap_or(f32::MAX);
     if width < BARE_FROM {
         return Form::Bare;
@@ -126,20 +159,49 @@ pub(crate) fn form_of(pane: Option<f32>, around: f32, tiles: usize) -> Form {
         return Form::Two;
     }
     // The grid keeps its air at both sides of the column that the page is.
-    let line = (width - around).min(COLUMN_MOST) - 2.0 * AIR_SIDE;
-    let most = (((line + TILE_GAP) / (TILE_W + TILE_GAP)).floor() as usize).clamp(1, MOST_PER_ROW);
-    let rows = tiles.div_ceil(most).max(1);
+    let (rows, per_row) = even_rows(tiles, most_in_a_row(width, around, TILE_W));
     if rows <= MOST_ROWS {
-        // As even as they can be: seven are four and three, not five and two.
-        return Form::Grid { per_row: tiles.div_ceil(rows).max(1) };
+        return Form::Grid { per_row };
     }
     Form::Two
+}
+
+/// The smaller tiles in as many to a row as a pane `width` points wide holds. None where fewer than `DENSE_LEAST` stand in a row (that is the two columns, which have their own
+/// form) or where the tiles would need more than `DENSE_ROWS` rows.
+fn dense_of(width: f32, around: f32, tiles: usize) -> Option<Form> {
+    let most = most_in_a_row(width, around, SMALL_W);
+    let (rows, per_row) = even_rows(tiles, most);
+    (most >= DENSE_LEAST && rows <= DENSE_ROWS).then_some(Form::Dense { per_row })
+}
+
+/// Whether the column in `form` stands whole in a page `tall` points high: the title is `top_pad` from the top (a step at the least) and the hint under the tiles ends within the
+/// page. The column's own foot of air under the hint is not asked for: it may scroll, and nothing that is drawn is cut.
+fn fits(form: Form, tiles: usize, tall: f32) -> bool {
+    let stack = stack_tall(form, tiles);
+    top_pad(Some(tall), stack) + stack <= tall
+}
+
+/// The form of the page for `tiles` tiles in a pane `pane` points wide, whose page is `around` points narrower than it (`AROUND` for a page in a pane, which keeps its
+/// border and its body's side round it; none for the window with no tab) and `tall` points high. The width gives the form (`form_by_width`); a page too low for the whole
+/// column in it has the first that stands whole of the smaller tiles in rows (`Dense`, where the width holds three in a row), the two columns and the rows, in that order and
+/// never one that is roomier than the width's own. Where none stands whole the width's form is kept, and the column scrolls under the title. A height that no frame has
+/// measured is whole, as the width is.
+pub(crate) fn form_of(pane: Option<f32>, tall: Option<f32>, around: f32, tiles: usize) -> Form {
+    let by_width = form_by_width(pane, around, tiles);
+    let Some(tall) = tall else { return by_width };
+    let barer = [Form::Two, Form::List, Form::Bare].into_iter().filter(|form| form.rank() > by_width.rank());
+    std::iter::once(by_width)
+        .chain(dense_of(pane.unwrap_or(f32::MAX), around, tiles))
+        .chain(barer)
+        .find(|form| fits(*form, tiles, tall))
+        .unwrap_or(by_width)
 }
 
 /// How tall the tiles are as the form stands them.
 fn tiles_tall(form: Form, tiles: usize) -> f32 {
     match form {
         Form::Grid { per_row } => rows_tall(tiles.div_ceil(per_row.max(1)), TILE_H),
+        Form::Dense { per_row } => rows_tall(tiles.div_ceil(per_row.max(1)), SMALL_H),
         Form::Two => rows_tall(tiles.div_ceil(2), SMALL_H),
         Form::List | Form::Bare => rows_tall(tiles, LIST_H),
     }
@@ -364,7 +426,8 @@ impl StartPage {
         if tiles.is_empty() {
             return None;
         }
-        let form = form_of(self.measure().0, self.around, tiles.len());
+        let (pane, tall) = self.measure();
+        let form = form_of(pane, tall, self.around, tiles.len());
         Some(Current { tiles, form })
     }
 
@@ -384,7 +447,7 @@ impl StartPage {
         current.lit().map(|at| current.tiles[at].id.clone())
     }
 
-    /// What a script reads of the page (the line `start page:` of the Thread's report): how it is cut for the pane (`grid`, `two`, `list` or `bare`) and then the tiles in
+    /// What a script reads of the page (the line `start page:` of the Thread's report): how it is cut for the pane (`grid`, `dense`, `two`, `list` or `bare`) and then the tiles in
     /// order, each by the end of its probe name, the lit one, the one that has the ring and a dim one said. None where there is nothing to choose.
     pub(crate) fn describe(&self, cx: &App) -> Option<String> {
         let current = self.current(cx)?;
@@ -523,7 +586,7 @@ fn measured(span: &Rc<Cell<(f32, f32)>>, me: &WeakEntity<StartPage>) -> AnyEleme
 fn hint_words(form: Form) -> &'static str {
     match form {
         Form::Grid { .. } => "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts \u{b7} type to start with the lit one",
-        Form::Two => "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts",
+        Form::Dense { .. } | Form::Two => "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts",
         Form::List | Form::Bare => "Arrow keys choose \u{b7} Return starts",
     }
 }
@@ -608,7 +671,7 @@ fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: 
                     .child(name(NAME, ink))
                     .child(div().max_w_full().min_w_0().truncate().text_size(px(QUIET)).text_color(theme.text_faint).child(SharedString::from(tile.status.clone()))),
             ),
-        Form::Two => body
+        Form::Dense { .. } | Form::Two => body
             .w(px(SMALL_W))
             .h(px(SMALL_H))
             .px(px(S1))
@@ -657,12 +720,12 @@ impl Render for StartPage {
         }
         let theme = self.theme;
         let me = cx.entity().downgrade();
-        let (_, tall) = self.measure();
+        let (pane, tall) = self.measure();
         let current = self.current(cx);
         let keyboard = self.focus.is_focused(window);
         let menu_open = (self.sources.menu_open)(cx);
         let chips = (self.sources.chips)(cx);
-        let (form, count) = current.as_ref().map_or((form_of(self.measure().0, self.around, 0), 0), |current| (current.form, current.tiles.len()));
+        let (form, count) = current.as_ref().map_or((form_of(pane, tall, self.around, 0), 0), |current| (current.form, current.tiles.len()));
         let ringed = current.as_ref().and_then(|current| self.ring_at(current)).filter(|_| keyboard);
         let tiles: Vec<AnyElement> = current
             .iter()
@@ -670,7 +733,7 @@ impl Render for StartPage {
             .map(|(ix, tile)| tile_element(ix, tile, Setting { form, theme, menu_open }, ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
             .collect();
         let tiles_el = match form {
-            Form::Grid { per_row } => {
+            Form::Grid { per_row } | Form::Dense { per_row } => {
                 let mut rows: Vec<AnyElement> = Vec::new();
                 let mut tiles = tiles.into_iter();
                 loop {
@@ -845,36 +908,81 @@ mod tests {
             (299.9, Form::Bare),
             (140.0, Form::Bare),
         ] {
-            assert_eq!(form_of(Some(pane), AROUND, 7), want, "seven tiles in a pane of {pane} points");
+            assert_eq!(form_of(Some(pane), None, AROUND, 7), want, "seven tiles in a pane of {pane} points");
         }
     }
 
     #[test]
     fn a_pane_that_no_frame_has_measured_is_whole() {
-        assert_eq!(form_of(None, AROUND, 7), Form::Grid { per_row: 4 }, "the first frame is drawn whole, and takes its form from the second");
+        assert_eq!(form_of(None, None, AROUND, 7), Form::Grid { per_row: 4 }, "the first frame is drawn whole, and takes its form from the second");
     }
 
     #[test]
     fn the_window_with_no_tab_has_no_border_round_its_page() {
         // A page in a pane is `AROUND` narrower than the pane; the window's page is as wide as the window.
-        assert_eq!(form_of(Some(560.0), 0.0, 7), Form::Grid { per_row: 4 });
-        assert_eq!(form_of(Some(559.9), 0.0, 7), Form::Two);
+        assert_eq!(form_of(Some(560.0), None, 0.0, 7), Form::Grid { per_row: 4 });
+        assert_eq!(form_of(Some(559.9), None, 0.0, 7), Form::Two);
         // The line of the grid is the page's less its air: 560 - 32 = 528 holds four tiles of 112 with their gaps (4 * 112 + 3 * 8 = 472) and not five (592).
-        assert_eq!(form_of(Some(560.0), 0.0, 5), Form::Grid { per_row: 3 }, "five tiles are two rows of three where only four stand in a row");
+        assert_eq!(form_of(Some(560.0), None, 0.0, 5), Form::Grid { per_row: 3 }, "five tiles are two rows of three where only four stand in a row");
         // The column is 640 wide at most, 608 inside its air: five tiles stand in a row (592).
-        assert_eq!(form_of(Some(700.0), 0.0, 5), Form::Grid { per_row: 5 });
-        assert_eq!(form_of(Some(700.0), 0.0, 6), Form::Grid { per_row: 3 }, "six are two rows of three");
+        assert_eq!(form_of(Some(700.0), None, 0.0, 5), Form::Grid { per_row: 5 });
+        assert_eq!(form_of(Some(700.0), None, 0.0, 6), Form::Grid { per_row: 3 }, "six are two rows of three");
     }
 
     #[test]
     fn the_tiles_stand_in_rows_that_are_as_even_as_they_can_be_five_in_a_row_and_two_rows_at_most() {
         for (tiles, per_row) in [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 3), (7, 4), (8, 4), (9, 5), (10, 5)] {
-            assert_eq!(form_of(Some(1024.0), AROUND, tiles), Form::Grid { per_row }, "{tiles} tiles at 1024 points");
+            assert_eq!(form_of(Some(1024.0), None, AROUND, tiles), Form::Grid { per_row }, "{tiles} tiles at 1024 points");
         }
-        assert_eq!(form_of(Some(1024.0), AROUND, 11), Form::Two, "eleven would be three rows: two columns that scroll hold that many");
+        assert_eq!(form_of(Some(1024.0), None, AROUND, 11), Form::Two, "eleven would be three rows: two columns that scroll hold that many");
         // At 560 points four fit in a row (a page of 534, the air at both sides, and a tile and its gap are 120).
-        assert_eq!(form_of(Some(560.0), AROUND, 8), Form::Grid { per_row: 4 });
-        assert_eq!(form_of(Some(560.0), AROUND, 9), Form::Two, "nine are three rows of four there");
+        assert_eq!(form_of(Some(560.0), None, AROUND, 8), Form::Grid { per_row: 4 });
+        assert_eq!(form_of(Some(560.0), None, AROUND, 9), Form::Two, "nine are three rows of four there");
+    }
+
+    #[test]
+    fn a_page_too_low_for_the_form_its_width_gives_has_the_first_that_stands_whole_and_where_none_does_it_keeps_its_own() {
+        // The column is 140 points and its tiles (the title and its line, the chips, the hint, the room between them), and it stands whole where the page is a step (24) more.
+        for (pane, tall, tiles, want) in [
+            // Eight tiles in a pane of 826: the grid is two rows of four (200 tall, so 364 for the page), the smaller tiles two rows of four (112, so 276), the two columns four rows (232, so 396).
+            (826.0, 700.0, 8, Form::Grid { per_row: 4 }),
+            (826.0, 364.0, 8, Form::Grid { per_row: 4 }),
+            (826.0, 363.9, 8, Form::Dense { per_row: 4 }),
+            (826.0, 276.0, 8, Form::Dense { per_row: 4 }),
+            (826.0, 275.9, 8, Form::Grid { per_row: 4 }),
+            // The two columns of a pane of 466 keep their form while they stand whole, then four to a row (a page of 440 holds four), and under that they scroll.
+            (466.0, 396.0, 8, Form::Two),
+            (466.0, 395.9, 8, Form::Dense { per_row: 4 }),
+            (466.0, 276.0, 8, Form::Dense { per_row: 4 }),
+            (466.0, 275.9, 8, Form::Two),
+            // A pane of 440 holds three to a row: three rows of three, 172 tall, so 336 for the page.
+            (440.0, 336.0, 8, Form::Dense { per_row: 3 }),
+            (440.0, 335.9, 8, Form::Two),
+            // The rows of a pane of 380 give way to three to a row, where that is a page of 276, and keep their form under it.
+            (380.0, 444.0, 6, Form::List),
+            (380.0, 443.9, 6, Form::Dense { per_row: 3 }),
+            (380.0, 275.9, 6, Form::List),
+            // Under 362 points of pane three smaller tiles do not stand in a row: the rows are the rows, however low the page is.
+            (250.0, 100.0, 6, Form::Bare),
+            (330.0, 100.0, 6, Form::List),
+            // Three rows of the smaller tiles at the most: fifteen are three rows of five, sixteen are four rows and the two columns that scroll.
+            (1050.0, 400.0, 15, Form::Dense { per_row: 5 }),
+            (1050.0, 700.0, 15, Form::Two),
+            (1050.0, 400.0, 16, Form::Two),
+        ] {
+            assert_eq!(form_of(Some(pane), Some(tall), AROUND, tiles), want, "{tiles} tiles in a pane of {pane} points and a page of {tall}");
+            assert_eq!(form_of(Some(pane), None, AROUND, tiles), form_of(Some(pane), Some(10_000.0), AROUND, tiles), "a height that no frame has measured is a page with room for the width's own form");
+        }
+    }
+
+    #[test]
+    fn the_smaller_tiles_in_rows_are_a_form_of_their_own_as_low_as_their_rows_and_with_the_hint_of_the_two_columns() {
+        let dense = Form::Dense { per_row: 4 };
+        assert_eq!((dense.word(), dense.per_row()), ("dense", 4), "a script reads `dense`, and the arrows walk four in a row");
+        assert_eq!(tiles_tall(dense, 8), 2.0 * SMALL_H + TILE_GAP, "two rows of the smaller tiles, 8 points apart");
+        assert_eq!(tiles_tall(Form::Dense { per_row: 3 }, 8), 3.0 * SMALL_H + 2.0 * TILE_GAP, "eight in rows of three are three rows");
+        assert!(stack_tall(dense, 8) < stack_tall(Form::Grid { per_row: 4 }, 8) && stack_tall(dense, 8) < stack_tall(Form::Two, 8), "lower than the grid's two rows and the two columns' four");
+        assert!(hint_words(dense).starts_with('\u{2191}') && !hint_words(dense).contains("type to start"), "the keys, in a line that fits the narrowest pane that has the form");
     }
 
     #[test]
