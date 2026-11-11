@@ -49,10 +49,10 @@ fn the_bars_buttons_stand_in_the_head_of_the_card_at_the_windows_right_edge(cx: 
         let look = if light { "Light" } else { "Dark" };
         let (_guard, handle, view) = open_scene(cx, scene_named("one pane, list at left"), InterfaceStyle::Glass, light, size);
         let seen = spots(cx, handle, "");
-        let (card, over, outline, top, under) = cx.update(|cx| {
+        let (card, over, outline, top, under, menu_top) = cx.update(|cx| {
             let ws = view.read(cx);
             let card = ws.layout.panes[0].1;
-            (card, ws.bar_over_the_heads(), ws.card_has_outline(), ws.cards_top(size.0), ws.head_under_the_group(1, card))
+            (card, ws.bar_over_the_heads(), ws.card_has_outline(), ws.cards_top(size.0), ws.head_under_the_group(1, card), ws.bar_menu_top())
         });
         assert!(over, "{look}: the buttons of the bar stand over the head of the card");
         assert_eq!(outline, !light, "{look}: a card has its line in Dark and none in Light");
@@ -73,6 +73,9 @@ fn the_bars_buttons_stand_in_the_head_of_the_card_at_the_windows_right_edge(cx: 
         let (first, last) = span(&group);
         let want = card.right() - design::pane_head().right - one_row::PANE_EDGE;
         assert!((last - want).abs() <= SAME, "{look}: the last button ends at {last}; the last button of a head ends at {want}");
+        // A menu that hangs from them begins two points under them, as it did under the bar's row.
+        let more = seen["bar-more"];
+        assert!((menu_top - (more[1] + more[3]) - 2.0).abs() <= SAME, "{look}: the menu of `...` begins at {menu_top}, the button ends at {}", more[1] + more[3]);
 
         // The head gives up what they lie over and keeps its own buttons clear of them.
         assert!(under > 0.0, "{look}: the buttons lie over the head and it is narrower by that: {under}");

@@ -146,7 +146,7 @@ impl Workspace {
         let lines = more_lines(&self.more_facts(cx));
         let (theme, this) = (self.theme, cx.entity().downgrade());
         // Under the bar, at the button.
-        let at = gpui_kit::point(at.x, crate::scale::px(bar_row() - 6.0));
+        let at = gpui_kit::point(at.x, crate::scale::px(self.bar_menu_top()));
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(260.0));
             for line in lines.iter().cloned() {
