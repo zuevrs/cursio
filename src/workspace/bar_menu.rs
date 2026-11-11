@@ -186,7 +186,7 @@ impl Workspace {
             "new-tab" => self.open_new_tab(window, cx),
             "projects-chip" => self.open_projects(window, cx),
             "palette" => self.toggle_palette(window, cx),
-            "bar-new-task" => self.open_new_task(window, cx),
+            "bar-new-task" => self.new_task_thread(window, cx),
             "bar-board" => self.toggle_overview(window, cx),
             "files" => self.toggle_files(window, cx),
             _ => {}

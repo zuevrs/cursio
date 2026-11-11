@@ -1,0 +1,40 @@
+//! The doors that ask for a task, on the window's side (`design27_new_task_as_a_chip`): `New task...` of the palette, the button of the bar and the line of its
+//! menu, the quick entry, and the hand-over of an issue or a pull request all open a new Thread with the chip on `New worktree` (`isolation`), where there
+//! used to be a sheet of their own.
+
+use super::*;
+
+impl Workspace {
+    /// `New task...` of the palette, the button of the bar and the line of its menu: a new Thread in the folder of the pane in front, with the chip on `New
+    /// worktree`. Where that cannot be done the window says why in a line.
+    pub(super) fn new_task_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(why) = self.open_task_thread(None, None, window, cx) {
+            cx.emit(WorkspaceEvent::Tell(why));
+        }
+    }
+
+    /// A new Thread for a task, with the chip on `New worktree` and, where something handed words over (the quick entry, an issue or a pull request), those
+    /// words in its field and the name that the task and its branch get (`name`). The folder is the one of the pane in front, as the New Thread key has it;
+    /// git is asked about it at once, and a folder that cannot make a worktree says so in a line and keeps the Thread in it. Whether the Thread could be opened
+    /// (a tab on another computer makes no task: the line says so).
+    pub fn open_task_thread(&mut self, words: Option<&str>, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.machine.is_some() {
+            return Err("A task is made on this Mac, from a tab of this Mac: this tab is on another computer.".to_string());
+        }
+        let Some(pane) = self.open_thread_tab(false, window, cx) else {
+            return Err("There is no agent here to start a Thread with".to_string());
+        };
+        let Some(folder) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).cwd.clone()) else { return Ok(()) };
+        let mut held = Where::new(folder);
+        held.wanted = true;
+        held.name = name.map(str::trim).filter(|name| !name.is_empty()).map(str::to_string);
+        self.isolation.panes.insert(pane, held);
+        self.isolation_begin(pane, cx);
+        if let Some(words) = words.map(str::trim).filter(|words| !words.is_empty())
+            && let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone())
+        {
+            chat.update(cx, |chat, cx| chat.add_text(words, window, cx));
+        }
+        Ok(())
+    }
+}

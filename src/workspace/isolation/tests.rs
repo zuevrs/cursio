@@ -274,3 +274,5 @@ fn a_pane_closed_while_its_worktree_is_made_leaves_no_worktree_that_nobody_was_t
     assert_eq!(made, said, "a worktree that was made is told of, and none is made that is not: made {made}, told {:?}", told.borrow());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+mod doors;
