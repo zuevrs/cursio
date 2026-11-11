@@ -251,6 +251,7 @@ impl Workspace {
             open_repo: Default::default(),
             auto_clean: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),
+            isolation: Default::default(),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
@@ -933,6 +934,7 @@ impl Workspace {
     /// Ends a pane's program and forgets the pane.
     pub(super) fn drop_pane(&mut self, id: PaneId, cx: &gpui_kit::App) {
         forget_pane_hud(&self.hud_key(id));
+        self.isolation_forget(id);
         // A row of the update notice that follows this pane's tab says that the tab was closed (`agent_update.rs`).
         self.agent_update_pane_gone(id);
         if let Some(pane) = self.panes.remove(&id) {

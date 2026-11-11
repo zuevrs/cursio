@@ -1,0 +1,327 @@
+//! Where the work of a new Thread runs: in the folder the Thread is in, or in a worktree that is made for it.
+//!
+//! A new task used to be a sheet of its own. It is one chip in the row over the field of the empty Thread now: the row already says where the Thread
+//! works (the folder and its branch), where it runs and who it is with, and this is the one thing more that a person may want to settle before the first
+//! message, whether the agent works in the folder itself or in a worktree of its own (a branch and a folder, so that the project's own folder stays as
+//! it is). The window knows the folder and git, so it tells the Thread what to say (`Isolation`, `set_isolation_source`), and a press goes back as
+//! `ChatEvent::Isolation`; the Thread draws the chip, the menu behind it (the two ways, and the branch the worktree is made from), and the line under the
+//! field while the first message waits for the worktree.
+//!
+//! The chip stands only while the Thread has not begun: it is part of the row of the empty room, which is there until a message is said or held, and
+//! only where the window says that there is something to choose (a folder that is a git repository with a commit, on this Mac). It is the ONE
+//! door to it: the palette's `New task...` and the Board's button open a new Thread with the chip already on `New worktree`.
+
+use super::*;
+use gpui_kit::component::Disableable as _;
+use std::rc::Rc;
+
+/// The chip's words for the two ways, and the line under the field while a worktree is made.
+pub const THIS_FOLDER: &str = "This folder";
+pub const NEW_WORKTREE: &str = "New worktree";
+pub const MAKING: &str = "Making the worktree";
+const CANCEL: &str = "Cancel";
+
+/// How wide the menu of the chip is at the least and at the most: the two notes of its rows are a line or two of small print, and a branch's name is one line.
+const MENU_MIN: f32 = 260.0;
+const MENU_MAX: f32 = 340.0;
+
+/// What the window tells a Thread about where its work will run, asked at each frame (`Source`). It is told only for a Thread that has the choice, and
+/// the Thread itself leaves it out once something was said or held in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Isolation {
+    /// What the project is called (its main folder's name), for the note under `This folder`.
+    pub project: String,
+    /// `New worktree` is chosen: the first message makes a worktree and the Thread goes on in it.
+    pub worktree: bool,
+    /// The branches a worktree can be made from, the one that is checked out first.
+    pub bases: Vec<String>,
+    /// The one of `bases` that is chosen.
+    pub base: usize,
+    /// What is being done while the first message waits for the worktree, if it does.
+    pub making: Option<Making>,
+}
+
+/// A worktree that is being made for the first message of this Thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Making {
+    /// What is being done, in words: the line under the field (`Making the worktree`, `Running the setup: ...`, what a Cancel waits for).
+    pub words: String,
+    /// Cancel was asked: the button is gone, and the words say what is waited for.
+    pub stopping: bool,
+}
+
+/// What a press in the menu of the chip or under the field asks of the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// `This folder`.
+    Folder,
+    /// `New worktree`.
+    Worktree,
+    /// A branch of the list to make the worktree from: its place in `Isolation::bases`.
+    Base(usize),
+    /// The first message was sent with `New worktree` chosen: its words and the files that go along with it. The field keeps them until the worktree is made.
+    Make { words: String, files: Vec<String> },
+    /// `Cancel` under the field, or Escape, while the worktree is made.
+    Cancel,
+    /// The Thread is in its room: look at its folder, so that it can say whether there is a choice. Said once for a Thread.
+    Look,
+}
+
+/// How the window says what the chip of a Thread says, asked at each frame: none where there is nothing to choose.
+pub type Source = Rc<dyn Fn(&App) -> Option<Isolation>>;
+
+impl Isolation {
+    /// The branch a worktree is made from, as the chip's menu names it.
+    pub fn base_name(&self) -> Option<&str> {
+        self.bases.get(self.base).map(String::as_str)
+    }
+
+    /// The chip's words for what is chosen.
+    pub fn words(&self) -> &'static str {
+        if self.worktree { NEW_WORKTREE } else { THIS_FOLDER }
+    }
+}
+
+/// Whether the row over the field has the chip in a pane of this size. A Small pane has one line for the folder, the place and the agent, and the chip is
+/// there only where it says something that is not the usual: a worktree that is chosen or being made (a Thread in the folder itself is what every Thread is).
+pub(super) fn stands(isolation: &Isolation, small: bool) -> bool {
+    !small || isolation.worktree || isolation.making.is_some()
+}
+
+/// The note under `This folder` in the menu: where the agent works and where what it changes ends up.
+pub(super) fn folder_note(project: &str) -> String {
+    format!("Works in {project} itself: what it changes lands in your folder")
+}
+
+/// The note under `New worktree` in the menu: what is made, and from what.
+pub(super) fn worktree_note(base: Option<&str>) -> String {
+    match base {
+        Some(base) => format!("A branch and a folder of its own, made from {base}"),
+        None => "A branch and a folder of its own".to_string(),
+    }
+}
+
+/// The words of the line under the field while a Cancel waits for git: git is let finish what it began, so that no half of a worktree is left.
+pub const STOPPING_GIT: &str = "Stopping: git is let finish first\u{2026}";
+/// The words of that line while a Cancel ends the project's setup.
+pub const STOPPING_SETUP: &str = "Stopping the setup\u{2026}";
+
+/// A row of the menu: its words and, in small print under them, what it means. It is drawn in `live` at every frame and named `key`.
+fn row_element(key: &'static str, title: &'static str, note: String, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    let note = SharedString::from(note);
+    move |_, _| {
+        let theme = live.get();
+        let words = div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).text_color(theme.text).child(title);
+        let small = div().w_full().min_w_0().text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note.clone());
+        named(div().w_full().min_h(px(MENU_ROW)).py(px(S1)).flex().flex_col().child(words).child(small), move || key.to_string())
+    }
+}
+
+/// A way of the menu: a check where it is the chosen one, and a press asks the window for it.
+fn way_item(view: &WeakEntity<ChatView>, key: &'static str, title: &'static str, note: String, chosen: bool, choice: Choice, live: LiveTheme) -> PopupMenuItem {
+    let view = view.clone();
+    PopupMenuItem::element(row_element(key, title, note, live)).checked(chosen).on_click(move |_, _, cx| {
+        let choice = choice.clone();
+        view.update(cx, |_, cx| cx.emit(ChatEvent::Isolation(choice))).ok();
+    })
+}
+
+/// A branch of the list the worktree can be made from: its name on one line, a check where it is the chosen one.
+fn base_item(view: &WeakEntity<ChatView>, at: usize, base: &str, chosen: bool, live: LiveTheme) -> PopupMenuItem {
+    let view = view.clone();
+    let key = format!("chat-isolation-base-{}", crate::probe::slug(base, || "branch".to_string()));
+    let name = SharedString::from(base.to_string());
+    PopupMenuItem::element(move |_, _| {
+        let theme = live.get();
+        let row = div().w_full().min_w_0().min_h(px(MENU_ROW)).flex().items_center().text_size(px(MENU_WORDS)).text_color(theme.text).truncate().child(name.clone());
+        named(row, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .checked(chosen)
+    .on_click(move |_, _, cx| {
+        view.update(cx, |_, cx| cx.emit(ChatEvent::Isolation(Choice::Base(at)))).ok();
+    })
+}
+
+/// The menu behind the chip: the two ways, each with its note, and, where a worktree is chosen and the project has more than one branch, the branches to
+/// make it from. It has no title: the chip says what it is.
+fn menu(isolation: Isolation, live: LiveTheme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |mut menu, _, _| {
+        menu = menu.min_w(px(MENU_MIN)).max_w(px(MENU_MAX)).max_h(px(360.0)).scrollable(true);
+        let folder = folder_note(&isolation.project);
+        let worktree = worktree_note(isolation.base_name());
+        menu = menu.item(way_item(&view, "chat-isolation-folder", THIS_FOLDER, folder, !isolation.worktree, Choice::Folder, live.clone()));
+        menu = menu.item(way_item(&view, "chat-isolation-worktree", NEW_WORKTREE, worktree, isolation.worktree, Choice::Worktree, live.clone()));
+        if isolation.worktree && isolation.bases.len() > 1 {
+            menu = menu.item(PopupMenuItem::separator());
+            menu = menu.item(quiet_label("Start from", "chat-isolation-from".to_string(), live.clone()));
+            for (at, base) in isolation.bases.iter().enumerate() {
+                menu = menu.item(base_item(&view, at, base, at == isolation.base, live.clone()));
+            }
+        }
+        menu
+    }
+}
+
+impl ChatView {
+    /// The window tells how to ask what the chip of this Thread says (`Source`). Without it there is no chip.
+    pub fn set_isolation_source(&mut self, source: Source) {
+        self.placing.isolation = Some(source);
+    }
+
+    /// Whether this Thread is in its room, where the chip may stand: it has not begun and has an agent to start in the folder it is in. A Thread with a
+    /// message said or held in it, one that went back to a session or began anew, one with a state over it, and one on another computer is not.
+    fn isolation_room(&self, cx: &App) -> bool {
+        self.placing.isolation.is_some()
+            && self.local
+            && self.held.is_empty()
+            && self.wants_middle(cx)
+            && self.terminal.read(cx).chat().is_some_and(|log| !log.agentless)
+    }
+
+    /// What the chip says now: the window's word for it, in the room only.
+    pub(super) fn isolation_now(&self, cx: &App) -> Option<Isolation> {
+        let source = self.placing.isolation.as_ref().filter(|_| self.isolation_room(cx))?;
+        source(cx)
+    }
+
+    /// The room is on screen: the window is asked, once for this Thread, to look at the folder, so that the chip can say whether there is a choice. Nothing
+    /// looks at a folder before this, so a Thread that is not in its room (every one that was restored with its history) costs no git.
+    pub(super) fn isolation_ask(&self, cx: &mut Context<Self>) {
+        if self.isolation_room(cx) && !self.placing.isolation_asked.replace(true) {
+            cx.emit(ChatEvent::Isolation(Choice::Look));
+        }
+    }
+
+    /// Whether the first message is waiting for a worktree to be made: the field takes no words and the line under it says why.
+    pub(super) fn isolation_busy(&self, cx: &App) -> bool {
+        self.isolation_now(cx).is_some_and(|isolation| isolation.making.is_some())
+    }
+
+    /// The chip: the branch glyph, `This folder` or `New worktree`, and a caret, a button that opens the menu under itself. It is a stop of the Tab key. While
+    /// the worktree is made it is a label and cannot be pressed.
+    pub(super) fn isolation_door(&self, isolation: &Isolation, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let ink = dim(theme);
+        let parts = vec![
+            glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, ink).into_any_element(),
+            named(div().min_w_0().truncate().child(isolation.words()), || "chat-isolation-words".to_string()).into_any_element(),
+        ];
+        let look = ButtonCustomVariant::new(cx)
+            .color(theme.pill_hover.opacity(0.0))
+            .foreground(ink)
+            .hover(design::hover(&theme, Tone::Raised))
+            .active(design::pressed(&theme, Tone::Raised));
+        let view = cx.entity().downgrade();
+        let button = Button::new(("isolation", 0usize))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(crate::controls::HIT))
+            .px(px(newroom::PART_SIDE))
+            .rounded(px(design::R_CONTROL))
+            .text_size(px(ROW))
+            .disabled(isolation.making.is_some())
+            .dropdown_caret(true)
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context("chat-isolation".to_string()))
+            .children(parts)
+            .dropdown_menu_with_anchor(Anchor::TopLeft, menu(isolation.clone(), self.card_theme.clone(), view));
+        named(div().flex_none().max_w_full().min_w_0().child(button), || "chat-isolation".to_string()).into_any_element()
+    }
+
+    /// How wide the chip is drawn whole: the glyph, the words and the caret, with the room at the sides (`newroom::part_width`).
+    pub(super) fn isolation_width(&self, isolation: &Isolation, window: &Window) -> f32 {
+        let marks = crate::controls::ICON_SMALL + newroom::PART_GAP;
+        let caret = newroom::PART_GAP + crate::controls::ICON_SMALL;
+        newroom::part_width(marks, newroom::row_words(window, isolation.words()), caret)
+    }
+
+    /// The line that hangs under the field while the worktree is made: a spinner, what is being done, and Cancel (which is gone once it was asked, the
+    /// words then say what is waited for). It takes the place of the starters.
+    pub(super) fn isolation_making_view(&self, making: &Making, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let view = cx.entity().downgrade();
+        let look = ButtonCustomVariant::new(cx)
+            .color(theme.pill_hover.opacity(0.0))
+            .foreground(theme.text_dim)
+            .hover(design::hover(&theme, Tone::Raised))
+            .active(design::pressed(&theme, Tone::Raised));
+        let cancel = Button::new(("isolation-cancel", 0usize))
+            .label(CANCEL)
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(CHIP))
+            .px(px(S2))
+            .rounded(px(design::R_SMALL))
+            .text_size(px(THREAD_META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context("chat-isolation-cancel".to_string()))
+            .on_click(move |_, _, cx| {
+                view.update(cx, |_, cx| cx.emit(ChatEvent::Isolation(Choice::Cancel))).ok();
+            });
+        let line = named(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .text_size(px(THREAD_ROW))
+                .text_color(dim(theme))
+                .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-isolation-spinner"))
+                .child(SharedString::from(making.words.clone())),
+            || "chat-isolation-making".to_string(),
+        );
+        div()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .child(line)
+            .children((!making.stopping).then(|| named(div().flex_none().child(cancel), || "chat-isolation-cancel".to_string())))
+            .into_any_element()
+    }
+
+    /// What hangs under the field in place of the starters while the worktree is made, if it is.
+    pub(super) fn isolation_making_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let making = self.isolation_now(cx)?.making?;
+        Some(self.isolation_making_view(&making, cx))
+    }
+
+    /// Escape while the worktree is made asks for the same as `Cancel` does, once. Whether it was taken (an Escape that did nothing here goes on to
+    /// the other things that it means).
+    pub(super) fn isolation_cancel(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.isolation_now(cx).and_then(|isolation| isolation.making) {
+            Some(making) if !making.stopping => {
+                cx.emit(ChatEvent::Isolation(Choice::Cancel));
+                true
+            }
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    /// The first message of a Thread whose work is to run in a worktree is not said to the agent that is up in the folder: the window makes the worktree and
+    /// the Thread goes on in it. Whether this press was taken: it was, with `New worktree` chosen. The words stay in the field until the worktree is there, and
+    /// a second press while it is made does nothing.
+    pub(super) fn isolation_takes(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let Some(isolation) = self.isolation_now(cx).filter(|isolation| isolation.worktree) else { return false };
+        if isolation.making.is_none() {
+            let files = self.files.iter().map(|file| file.path.clone()).collect();
+            cx.emit(ChatEvent::Isolation(Choice::Make { words: text.to_string(), files }));
+        }
+        true
+    }
+
+    /// The worktree is there and the Thread goes on in it, in this pane's place (`Workspace::replace_chat_in_pane`): the first message waits here as one that
+    /// is held, which is carried with the rest of the view and told to the agent when it is up, and the field and what was attached to it are empty, so that
+    /// the new Thread is not given them twice.
+    pub(crate) fn first_message_goes_on(&mut self, words: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.recall.push(&words, &files);
+        self.hold(words, files);
+        self.files.clear();
+        self.path_offers.clear();
+        self.clear_field(window, cx);
+    }
+}

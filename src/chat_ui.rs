@@ -259,6 +259,10 @@ mod math;
 mod code_fade;
 // A command's output in the colours that it printed.
 mod ink;
+// Where the work of a new Thread runs, `This folder` or `New worktree`: the chip in the row over the field of the empty Thread, its menu and the line under the
+// field while the worktree is made (`design27_new_task_as_a_chip`). The window says what it says (`set_isolation_source`) and a press goes back as `ChatEvent::Isolation`.
+mod isolation;
+pub use isolation::{Choice as IsolationChoice, Isolation, Making as IsolationMaking, MAKING as ISOLATION_MAKING, STOPPING_GIT, STOPPING_SETUP};
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -901,6 +905,9 @@ pub enum ChatEvent {
     PagePick { id: String, alt: bool },
     /// The page of this Thread went: the agent it is with was chosen, and the Thread under the page is the tab now (`Workspace::page_done`).
     PageDone,
+    /// A choice about where the work of this Thread runs, in the chip over the field of the empty Thread or under the field while a worktree is made
+    /// (`isolation`): the window keeps the choice for the pane, makes the worktree for the first message, and ends the making on a Cancel.
+    Isolation(IsolationChoice),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

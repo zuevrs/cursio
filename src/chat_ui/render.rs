@@ -150,6 +150,8 @@ impl ChatView {
                 )
             })
             .unwrap_or_default();
+        // The first message waits for a worktree to be made: the field takes no words until it is there or the person cancelled (`isolation`).
+        let usable = usable && !self.isolation_busy(cx);
         // The line of a silent start may carry the row of the card about a version that is known not to work: it is looked at once for each start.
         if starting {
             self.look_for_known_bad(cx);
@@ -477,6 +479,11 @@ impl ChatView {
                     cx.stop_propagation();
                     return;
                 }
+                // A worktree is being made for the first message: Escape is the Cancel under the field.
+                if this.isolation_cancel(cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.recall_leave(cx) {
                     cx.stop_propagation();
                     return;
@@ -717,13 +724,17 @@ impl ChatView {
 
         // What hangs under the field in the middle of the pane: the starters (not while a list of offers is open over the field), or the line
         // of the start. A Thread that began anew keeps its room in the box of the list, as it was.
-        let hanging = plain_fresh && middle && self.offering.is_none();
+        // While a worktree is made for the first message the line that says so hangs there and the starters do not (`isolation`).
+        let making = if middle { self.isolation_making_line(cx) } else { None };
+        let hanging = plain_fresh && middle && self.offering.is_none() && making.is_none();
         let states_in_list = !plain_fresh && !room_under_offers;
         if !hanging && !states_in_list {
             forget_named("chat-state-");
         }
         let agentless = self.terminal.read(cx).chat().is_some_and(|log| log.agentless);
-        let hang = if hanging {
+        let hang = if making.is_some() {
+            making
+        } else if hanging {
             Some(self.states.clone().into_any_element())
         } else if agentless {
             (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))

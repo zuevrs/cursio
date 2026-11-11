@@ -50,7 +50,7 @@ const PANES_END_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 const MOST_BASES: usize = 12;
 
 /// What is said when a task was cancelled after its worktree was made: the worktree is there, and that is all that changed.
-const CANCELLED: &str = "Task cancelled. Its worktree is still there";
+pub(super) const CANCELLED: &str = "Task cancelled. Its worktree is still there";
 
 /// How wide the sheet and the question are. The busy row (agent, "A new worktree | This folder", "Making the worktree", Cancel) is about 580
 /// points of words and must stay on the one line the form has before it starts, or the card grows by a row at the press of Start.
@@ -370,7 +370,7 @@ fn start_line_by_file(command: &str, prompt: &str, dir: Option<&Path>, now: u64,
 }
 
 /// A sentence that begins with a capital letter, for what `worktree` says in lower case.
-fn sentence(words: &str) -> String {
+pub(super) fn sentence(words: &str) -> String {
     let mut letters = words.chars();
     match letters.next() {
         Some(first) => first.to_uppercase().chain(letters).collect::<String>() + ".",
@@ -405,7 +405,7 @@ fn copy_after_look(project: &Result<worktree::Project, String>, chosen: Option<b
 
 /// The branches the card offers to make a task from: the one that is checked out first, then the others. A branch that nothing was
 /// committed to has nothing to make a task from, so it is not offered.
-fn bases_of(project: &worktree::Project) -> Vec<String> {
+pub(super) fn bases_of(project: &worktree::Project) -> Vec<String> {
     let mut bases: Vec<String> = project.branch.iter().filter(|_| !project.unborn).cloned().collect();
     for branch in &project.branches {
         if !bases.contains(branch) {

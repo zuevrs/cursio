@@ -1,0 +1,412 @@
+//! Where the work of a new Thread runs, on the window's side: `This folder` or a `New worktree` (`design27_new_task_as_a_chip`).
+//!
+//! The Thread draws the chip in the row over its field (`chat_ui::isolation`); what it says, and what a press of it does, is the window's, which knows
+//! the folder of the pane and asks git. A Thread that is in its room asks the window to look at its folder (`Choice::Look`, once), git is asked away from the
+//! window (`worktree::look`), and only when that says the folder has a commit to make a worktree from is the Thread told that there is a choice: nothing
+//! waits for the look, so a Thread in this folder opens exactly as fast as it did, and the chip comes a moment after the row. A Thread that has said or
+//! holds something never asks.
+//!
+//! The first message of a Thread whose work is to run in a worktree is not said to the agent that is up in the folder. The window makes the worktree, with
+//! the code that the sheet of a new task used (`worktree::plan`, `make_files_unless`, `make_setup_unless`, and `Stop` for Cancel), and then the Thread goes
+//! on in the worktree's folder in the same pane (`replace_chat_in_pane`, as a Thread that is started again does): the agent's session is made again there,
+//! because the folder is a fact of the process that runs it, and the first message waits as one that is held, which is told to the agent once it is up.
+
+use super::tasks::{bases_of, sentence, CANCELLED};
+use super::*;
+use crate::chat_ui::{Isolation, IsolationChoice, IsolationMaking, ISOLATION_MAKING, STOPPING_GIT, STOPPING_SETUP};
+use crate::worktree;
+
+/// How long what git said of a folder is trusted for the next Thread that opens in it.
+const LOOK_KEPT: Duration = Duration::from_secs(30);
+
+/// How far the making of a worktree has come, which is what Cancel does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// Git makes the worktree (or has not begun): Cancel lets that step end and goes no further.
+    Git,
+    /// The project's setup runs: Cancel ends it.
+    Setup,
+}
+
+/// A worktree that is being made for the first message of a Thread.
+struct Making {
+    /// Which making this is. The window may move the Thread to another pane while git works (the agent of an empty Thread was switched), so an answer
+    /// finds its Thread by this and not by the pane it began in.
+    token: u64,
+    stop: worktree::Stop,
+    step: Step,
+    /// What the Thread says under its field.
+    words: String,
+    /// The first message and what was attached to it: they stay in the field until the worktree is there.
+    said: String,
+    files: Vec<String>,
+    /// The job: it runs for as long as this is held, and goes on alone when the pane is closed (`isolation_forget`).
+    work: Task<()>,
+}
+
+/// What the window keeps of one Thread's choice of where its work runs.
+pub(super) struct Where {
+    /// The folder the Thread is in, which git was asked about.
+    folder: PathBuf,
+    /// What git said of it: none while it is being looked at.
+    project: Option<Result<worktree::Project, String>>,
+    /// A worktree was chosen, by the person or by the door that opened the Thread (`New task...`). It stands only where the folder can make one.
+    wanted: bool,
+    /// The branches a worktree can be made from, and the one chosen.
+    bases: Vec<String>,
+    base: usize,
+    /// The branch that was chosen before git had said which there are (a door that was given one): taken once it is among them.
+    want_base: Option<String>,
+    /// The name of the task, where something handed it over with the words (an issue or a pull request): else it is made from the first message.
+    name: Option<String>,
+    /// The look at the folder, while it goes on.
+    work: Option<Task<()>>,
+    /// The worktree that is being made for the first message, while it is.
+    making: Option<Making>,
+}
+
+impl Where {
+    fn new(folder: PathBuf) -> Self {
+        Where { folder, project: None, wanted: false, bases: Vec::new(), base: 0, want_base: None, name: None, work: None, making: None }
+    }
+
+    /// Whether the folder can make a worktree: git said it is a project and it has a commit to make one from.
+    fn can(&self) -> bool {
+        matches!(&self.project, Some(Ok(project)) if !project.without_commits())
+    }
+}
+
+/// What the window keeps for all its Threads: the choice of each, and what git said of the folders lately.
+#[derive(Default)]
+pub(super) struct State {
+    panes: HashMap<PaneId, Where>,
+    looks: HashMap<PathBuf, (Instant, Result<worktree::Project, String>)>,
+    /// The number of the last making, so that each has its own.
+    makings: u64,
+}
+
+impl Workspace {
+    /// The Thread in pane `id` is in its room (it asked, `Choice::Look`): git looks at its folder, away from the window, so that the Thread can say there is
+    /// a choice of where its work runs. Only a Thread that is in its room asks, and only on this Mac, so a Thread that was restored with its history runs no git.
+    pub(super) fn isolation_begin(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let Some(folder) = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).cwd.clone()) else { return };
+        let known = self.isolation.panes.get(&id).is_some_and(|held| held.project.is_some() || held.work.is_some());
+        if known {
+            return;
+        }
+        let held = self.isolation.panes.entry(id).or_insert_with(|| Where::new(folder.clone()));
+        held.folder = folder.clone();
+        let kept = self.isolation.looks.get(&folder).filter(|(when, _)| when.elapsed() < LOOK_KEPT).map(|(_, looked)| looked.clone());
+        if let Some(looked) = kept {
+            self.isolation_looked(&folder, looked, cx);
+            return;
+        }
+        let looking = folder.clone();
+        let work = cx.spawn(async move |this, cx| {
+            let project = cx.background_executor().spawn({
+                let folder = looking.clone();
+                async move { worktree::look(&folder) }
+            });
+            let project = project.await;
+            let _ = this.update(cx, |this, cx| this.isolation_looked(&looking, project, cx));
+        });
+        if let Some(held) = self.isolation.panes.get_mut(&id) {
+            held.work = Some(work);
+        }
+    }
+
+    /// Git has said what the folder is: every Thread that waits for it takes it (a Thread that was moved to another pane while git looked is found by its
+    /// folder), and what it says is kept for the Threads that open in the folder next.
+    fn isolation_looked(&mut self, folder: &Path, project: Result<worktree::Project, String>, cx: &mut Context<Self>) {
+        self.isolation.looks.insert(folder.to_path_buf(), (Instant::now(), project.clone()));
+        // A Thread that a door opened for a task (`open_task_thread`) in a folder that cannot make a worktree is told so, once: it works in the folder.
+        let mut refused = Vec::new();
+        for (id, held) in self.isolation.panes.iter_mut().filter(|(_, held)| held.folder == folder && held.project.is_none()) {
+            if let Ok(project) = &project {
+                held.bases = bases_of(project);
+                held.base = held.want_base.take().and_then(|wanted| held.bases.iter().position(|base| *base == wanted)).unwrap_or(0);
+            }
+            held.project = Some(project.clone());
+            held.work = None;
+            if held.wanted && !held.can() {
+                held.wanted = false;
+                refused.push(*id);
+            }
+        }
+        let why = match &project {
+            Ok(project) if project.without_commits() => sentence(worktree::NO_COMMITS),
+            _ => "This folder is not a git repository, so there is no worktree to make.".to_string(),
+        };
+        for id in refused {
+            self.say_why(id, format!("{why} This Thread works in the folder itself."), false, cx);
+        }
+        cx.notify();
+    }
+
+    /// What the chip over the field of the Thread in pane `id` says: none where the folder cannot make a worktree, or has not been looked at yet, or is on
+    /// another computer.
+    pub(super) fn isolation_for(&self, id: PaneId) -> Option<Isolation> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let held = self.isolation.panes.get(&id).filter(|held| held.can())?;
+        let Some(Ok(project)) = &held.project else { return None };
+        let making = held.making.as_ref().map(|making| IsolationMaking { words: making.words.clone(), stopping: making.stop.asked() });
+        Some(Isolation { project: projects::name_of(&project.main), worktree: held.wanted, bases: held.bases.clone(), base: held.base, making })
+    }
+
+    /// What the chip of the Thread in front says, for a script: where its work will run, from which branch, and what is being done while the worktree is made
+    /// (the words of the line under the field). Nothing for a Thread that has no chip.
+    pub(super) fn isolation_report(&self) -> String {
+        let Some(said) = self.tabs.get(self.active).and_then(|tab| self.isolation_for(tab.focused)) else { return String::new() };
+        let from = said.base_name().map(|base| format!(", from {base}")).unwrap_or_default();
+        let doing = said.making.as_ref().map(|making| format!(", doing: {}{}", making.words, if making.stopping { " (stopping)" } else { "" })).unwrap_or_default();
+        format!("thread isolation: {}{from}{doing}\n", said.words())
+    }
+
+    /// A choice in the menu of the chip, or under the field while a worktree is made, was pressed in pane `id`.
+    pub(super) fn isolation_choose(&mut self, id: PaneId, choice: IsolationChoice, window: &mut Window, cx: &mut Context<Self>) {
+        match choice {
+            IsolationChoice::Look => self.isolation_begin(id, cx),
+            IsolationChoice::Make { words, files } => self.isolation_make(id, words, files, window, cx),
+            IsolationChoice::Cancel => self.isolation_cancel(id, cx),
+            IsolationChoice::Folder | IsolationChoice::Worktree | IsolationChoice::Base(_) => {
+                let Some(held) = self.isolation.panes.get_mut(&id) else { return };
+                match choice {
+                    IsolationChoice::Folder => held.wanted = false,
+                    IsolationChoice::Worktree => held.wanted = true,
+                    IsolationChoice::Base(at) if at < held.bases.len() => held.base = at,
+                    _ => {}
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    /// The pane `old` was replaced by `new` (the agent of an empty Thread was switched, a Thread was started again): what was chosen goes with it.
+    pub(super) fn isolation_moved(&mut self, old: PaneId, new: PaneId) {
+        if let Some(held) = self.isolation.panes.remove(&old) {
+            self.isolation.panes.insert(new, held);
+        }
+    }
+
+    /// The pane `id` is gone: what was chosen for it is let go of. A worktree that was being made is asked to stop, as a Cancel would, and the job goes on
+    /// alone to its end: what it made is kept, and the line at the foot of the window says so (`isolation_made`), where letting the job go would leave a
+    /// worktree that nobody was told of.
+    pub(super) fn isolation_forget(&mut self, id: PaneId) {
+        if let Some(making) = self.isolation.panes.remove(&id).and_then(|held| held.making) {
+            making.stop.ask();
+            making.work.detach();
+        }
+    }
+
+    // ---- the first message makes the worktree -------------------------------
+
+    /// The name a task gets: the one it was handed over with, else the one the first message makes, with a number after it when that is in use (a branch of
+    /// that name is there, or its folder).
+    fn isolation_name(project: &worktree::Project, dir: Option<&Path>, said: &str) -> String {
+        let taken = |name: &str| {
+            let branch = format!("{}{name}", worktree::BRANCH_PREFIX);
+            project.branches.contains(&branch) || worktree::place(&project.main, name, dir).is_some_and(|path| std::fs::symlink_metadata(path).is_ok())
+        };
+        worktree::name_for(said, taken)
+    }
+
+    /// The first message was sent in pane `id` with `New worktree` chosen: the worktree is made away from the window, then the project's setup is run if it
+    /// has one (which can take minutes, and the Thread says so), and then the Thread goes on in it. The words stay in the field until then.
+    fn isolation_make(&mut self, id: PaneId, said: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self.isolation.panes.get(&id).filter(|held| held.making.is_none()) else { return };
+        let Some(Ok(project)) = held.project.clone() else { return };
+        let (base, typed) = (held.bases.get(held.base).cloned(), held.name.clone());
+        let home = crate::procinfo::home();
+        let dir = match self.config.worktree_dir.as_deref() {
+            Some(setting) => worktree::resolve_dir(setting, home.as_deref()).map(Some),
+            None => Ok(None),
+        };
+        let dir = match dir {
+            Ok(dir) => dir,
+            Err(problem) => {
+                self.say_why(id, problem, true, cx);
+                return;
+            }
+        };
+        let chosen = typed.is_some();
+        let derived = typed.unwrap_or_else(|| Self::isolation_name(&project, dir.as_deref(), &said));
+        if let Err(problem) = worktree::tidy_name(&derived) {
+            self.say_why(id, sentence(&problem), true, cx);
+            return;
+        }
+        let cow_cfg = self.config.worktree_cow;
+        self.isolation.makings += 1;
+        let token = self.isolation.makings;
+        let stop = worktree::Stop::default();
+        let job = stop.clone();
+        let work = cx.spawn_in(window, async move |this, cx| {
+            let first = cx
+                .background_executor()
+                .spawn({
+                    let stop = job.clone();
+                    async move {
+                        let cow = if !cow_cfg { Some(false) } else { project.cow.or(Some(cow_cfg)) };
+                        let options = worktree::Options { branch: None, dir, cow };
+                        // A name that was made from the first message may meet one that is taken in a way the Thread could not see (more branches than it
+                        // knows, or one the remote has): the next number is tried. A name that was handed over is not.
+                        let mut tried: Vec<String> = Vec::new();
+                        let mut name = derived.clone();
+                        let plan = loop {
+                            match worktree::plan(&project, &name, base.as_deref(), &options) {
+                                Err(why) if !chosen && why.contains("is there already") && tried.len() < 20 => {
+                                    tried.push(name.clone());
+                                    name = worktree::unique_name(&derived, |candidate| tried.iter().any(|known| known == candidate));
+                                }
+                                other => break other?,
+                            }
+                        };
+                        let made = worktree::make_files_unless(&plan, &stop)?;
+                        Ok::<_, String>((plan, made))
+                    }
+                })
+                .await;
+            let (plan, made) = match first {
+                Ok(done) => done,
+                Err(problem) => {
+                    let _ = this.update_in(cx, |this, _, cx| this.isolation_failed(token, sentence(&problem), cx));
+                    return;
+                }
+            };
+            // The setup is what can take a while: it is said, and the Thread stays as it is. A Cancel that came while git worked is the last word: the setup
+            // is not started.
+            let made = match plan.project.setup.clone() {
+                Some(command) if !job.asked() => {
+                    let _ = this.update(cx, |this, cx| this.isolation_says(token, format!("Running the setup: {command}"), cx));
+                    let (again, stop) = (plan.clone(), job.clone());
+                    cx.background_executor().spawn(async move { worktree::make_setup_unless(&again, made, &stop) }).await
+                }
+                _ => made,
+            };
+            let _ = this.update_in(cx, |this, window, cx| this.isolation_made(token, &plan, made, window, cx));
+        });
+        if let Some(held) = self.isolation.panes.get_mut(&id) {
+            held.making = Some(Making { token, stop, step: Step::Git, words: ISOLATION_MAKING.to_string(), said, files, work });
+        }
+        cx.notify();
+    }
+
+    /// The pane of the Thread whose worktree the making `token` makes: it may not be the pane it began in.
+    fn isolation_pane_of(&self, token: u64) -> Option<PaneId> {
+        self.isolation.panes.iter().find(|(_, held)| held.making.as_ref().is_some_and(|making| making.token == token)).map(|(id, _)| *id)
+    }
+
+    /// What is being done now: the setup runs (and what Cancel does is another thing from now on). A Cancel that has come keeps its own words.
+    fn isolation_says(&mut self, token: u64, words: String, cx: &mut Context<Self>) {
+        let Some(id) = self.isolation_pane_of(token) else { return };
+        if let Some(making) = self.isolation.panes.get_mut(&id).and_then(|held| held.making.as_mut()) {
+            making.step = Step::Setup;
+            if !making.stop.asked() {
+                making.words = words;
+            }
+            cx.notify();
+        }
+    }
+
+    /// Cancel, or Escape, while the worktree is made: while git makes it, git is let finish and the setup is not run; while the setup runs, it is ended. The
+    /// Thread is back in its field, with the chip as it was, when that is done, and what is made is kept.
+    fn isolation_cancel(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let Some(making) = self.isolation.panes.get_mut(&id).and_then(|held| held.making.as_mut()) else { return };
+        if making.stop.asked() {
+            return;
+        }
+        making.stop.ask();
+        making.words = match making.step {
+            Step::Git => STOPPING_GIT,
+            Step::Setup => STOPPING_SETUP,
+        }
+        .to_string();
+        cx.notify();
+    }
+
+    /// The making is over: the Thread is out of it and in its field again, with the chip as it was. Its pane, and what the making was.
+    fn isolation_done(&mut self, token: u64) -> Option<(PaneId, Making)> {
+        let id = self.isolation_pane_of(token)?;
+        let making = self.isolation.panes.get_mut(&id)?.making.take()?;
+        Some((id, making))
+    }
+
+    /// The worktree could not be made: the Thread says why in its own words and keeps what was typed, with the chip as it was, so that the same words can be
+    /// sent again. After a Cancel the reason is said in a note of the window (the person asked to be out of it).
+    fn isolation_failed(&mut self, token: u64, problem: String, cx: &mut Context<Self>) {
+        let Some((id, making)) = self.isolation_done(token) else { return };
+        if making.stop.asked() {
+            let said = if problem == sentence(worktree::STOPPED_FIRST) { "Stopped: nothing was made.".to_string() } else { format!("Stopped. {problem}") };
+            cx.emit(WorkspaceEvent::Tell(said));
+        } else {
+            self.say_why(id, problem, true, cx);
+        }
+        cx.notify();
+    }
+
+    /// The worktree is made, or the person cancelled and it was made all the same. A Cancel that came is the last word, also when the setup had just ended: no
+    /// agent is started, what is made is kept, and the line at the foot of the window says so with the button that takes it away. Else the Thread goes on in
+    /// the worktree's folder.
+    fn isolation_made(&mut self, token: u64, plan: &worktree::Plan, made: worktree::Made, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, making)) = self.isolation_done(token) else {
+            // The pane was closed while the worktree was made: what was made is kept, and the line says so.
+            self.notice_asking(CANCELLED, notice::Action::RemoveWorktree(made.path.clone()), window, cx);
+            cx.emit(WorkspaceEvent::Tell(CANCELLED.to_string()));
+            return;
+        };
+        if making.stop.asked() {
+            self.notice_asking(CANCELLED, notice::Action::RemoveWorktree(made.path.clone()), window, cx);
+            cx.emit(WorkspaceEvent::Tell(CANCELLED.to_string()));
+            cx.notify();
+            return;
+        }
+        self.isolation_go_on(id, plan, &made, making.said, making.files, window, cx);
+        // A setup that did not end well is no reason to undo the task: it is there, and what the setup said is kept.
+        if let worktree::Setup::Failed { command, why, log } = &made.setup {
+            cx.emit(WorkspaceEvent::Tell(format!("The setup of {} did not end well ({command}: {why}). What it said is in {}.", plan.name, log.display())));
+        } else if let Some(note) = made.notes.first() {
+            cx.emit(WorkspaceEvent::Tell(note.clone()));
+        }
+        cx.notify();
+    }
+
+    /// The Thread in pane `id` goes on in the worktree's folder, in the same pane and with the same agent, and the first message is said to the agent once it is
+    /// up there. A Thread that cannot be started again says so and leaves the worktree, which is made, where it is.
+    #[allow(clippy::too_many_arguments)]
+    fn isolation_go_on(&mut self, id: PaneId, plan: &worktree::Plan, made: &worktree::Made, said: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let source = self.source_of_pane(id, cx);
+        let from = self.panes.get(&id).and_then(|pane| {
+            let terminal = pane.terminal.read(cx);
+            Some((terminal.chat_command().map(str::to_string), terminal.chat()?.who.clone()))
+        });
+        let Some((command, log_who)) = from else { return };
+        let command = command.or_else(|| source.as_ref().and_then(|source| source.product.chat(None)));
+        let who = if log_who.is_empty() { source.as_ref().map(|source| source.product.name().to_string()).unwrap_or_else(|| "This agent".to_string()) } else { log_who };
+        let Some(command) = command else {
+            self.say_why(id, format!("{who} cannot be started again here"), true, cx);
+            self.notice_asking(format!("The worktree {} is made, and {who} could not be started in it", plan.name), notice::Action::RemoveWorktree(made.path.clone()), window, cx);
+            return;
+        };
+        let Some(new) = self.replace_chat_in_pane(id, &command, Some(made.path.clone()), who, &[], String::new(), None, None, window, cx) else { return };
+        // The Thread is in the worktree now: its first message waits for the agent there, and the room is behind it (the choice of this pane is spent).
+        self.isolation.panes.remove(&new);
+        if let Some(chat) = self.panes.get(&new).and_then(|pane| pane.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.first_message_goes_on(said, files, window, cx));
+        }
+        let found = self.find_project(&made.path, crate::procinfo::home().as_deref());
+        if let Some(pane) = self.panes.get_mut(&new) {
+            pane.project = found;
+        }
+        if let Some(tab) = self.tab_of_pane(new).and_then(|at| self.tabs.get_mut(at)) {
+            tab.name = tabs::clean_name(&plan.name);
+        }
+        self.touch(cx);
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod tests;
