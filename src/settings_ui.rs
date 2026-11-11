@@ -362,6 +362,29 @@ impl Page {
         }
     }
 
+    /// The picture of the page in the list: one line icon of the set (`assets`), drawn at `controls::ICON` in the ink of its row's words, so
+    /// that a page is found by its sign before its name is read. The bar's gear is the door into the settings, so the page of what belongs to
+    /// no one thing takes the sliders and not the gear. Customize has no row (it is a sheet), so its picture is never drawn: it is the one that
+    /// its Skills wear in the sheet.
+    fn icon(self) -> &'static str {
+        match self {
+            Page::Appearance => assets::PALETTE,
+            Page::Terminal => assets::TERMINAL,
+            Page::Projects => assets::FOLDER,
+            Page::Shortcuts => assets::KEYBOARD,
+            Page::Dictation => assets::MIC,
+            Page::Notifications => assets::BELL,
+            Page::Agents => assets::BOT,
+            Page::Tools => assets::WRENCH,
+            Page::Computers => assets::LAPTOP,
+            Page::Customize => assets::ZAP,
+            Page::Schedules => assets::CALENDAR_CLOCK,
+            Page::Plugins => assets::PLUG,
+            Page::Rail => assets::PANEL_LEFT,
+            Page::About => assets::INFORMATION_CIRCLE,
+        }
+    }
+
     fn title(self) -> &'static str {
         match self {
             Page::Appearance => "Appearance",
@@ -4568,6 +4591,14 @@ impl SettingsView {
             let active = page == self.page && !searching;
             let count = self.counts[ix];
             let none = searching && count == 0;
+            // The sign and the words are one ink: quiet at rest, the text's own colour when the page is lit, the faintest for a page with nothing found.
+            let ink = if active {
+                theme.text
+            } else if none {
+                theme.text_faint
+            } else {
+                theme.text_dim
+            };
             let room = (ix > 0 && Page::ALL[ix - 1].group() != page.group())
                 .then(|| div().h(px(controls::SM)).flex_none().into_any_element());
             let line = named(
@@ -4580,22 +4611,18 @@ impl SettingsView {
                     .px(px(controls::MD))
                     .flex()
                     .items_center()
+                    .gap(px(controls::SM))
                     .rounded(px(controls::RADIUS_CARD))
                     .cursor_pointer()
                     .text_size(px(13.0))
-                    .text_color(if active {
-                        theme.text
-                    } else if none {
-                        theme.text_faint
-                    } else {
-                        theme.text_dim
-                    })
+                    .text_color(ink)
                     .when(active, |row| row.selected_tone(&theme, Tone::Ground))
                     .when(!active, |row| row.hover_tone(&theme, Tone::Ground).pressed_tone(&theme, Tone::Ground))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.go(page, window, cx);
                         window.focus(&this.focus, cx);
                     }))
+                    .child(glyph(page.icon(), controls::ICON, ink))
                     .child(page.title())
                     .when(group_ring && active, |row| row.child(keys::ring_over(&theme, controls::RADIUS_CARD)))
                     .when(searching, |row| {
