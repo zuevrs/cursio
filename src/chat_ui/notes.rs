@@ -305,10 +305,18 @@ fn width_mark(seen: &std::rc::Rc<std::cell::Cell<f32>>, view: &WeakEntity<ChatVi
 
 /// The button stands out of the line that it ends, as the box of a row of work stands out of its words: it is as high as the other small buttons of a
 /// row and the line is not made higher by it, so that a note is as high with `Details` as without (in a narrow pane, where the line is cut and the button
-/// comes, the note was 5.5 points taller, the rows under it that much lower, and its words 2.5 under the top of its row).
+/// comes, the note was 5.5 points taller, the rows under it that much lower, and its words 2.5 under the top of its row). It hangs from the top of the
+/// line by a whole number of points (`LIFT`) and is not centred on it: the line is 18.75 high and the button 24, so centring put both its edges on half
+/// points, and a box that the window snaps to the pixel grid from the corner of its own row (the list lays a row out as a root of its own) is moved
+/// toward that corner at each half point. Below the first row of the Thread both edges are inside the row and move the same way, and above it the top edge,
+/// 2.5 above the corner, moved down and the bottom edge up: the button was 23 high (23.5 where the screen is 2 to the point), and `thread_calm_gui` said so.
 fn out_of_the_line(button: AnyElement) -> Div {
-    div().flex_none().h(px(0.0)).flex().items_center().child(button)
+    div().flex_none().h(px(0.0)).self_start().flex().items_start().child(button)
 }
+
+/// How far the button stands above the top of its line, in whole points: the 2.625 that centring it needs, up to the next whole point (the same place that
+/// the snapping gave it in every row but the first, so no picture of a note that is not the first moves).
+const LIFT: f32 = 3.0;
 
 /// The button at the end of a note's line that opens what the note said besides, and shuts it (`chat-note-more-N`): as high as the
 /// other small buttons of a row, so that a thumb finds it.
@@ -321,6 +329,7 @@ fn details_toggle(ix: usize, expanded: bool, theme: Theme, view: &WeakEntity<Cha
         .flex_none()
         .h(px(PILL))
         .min_w(px(PILL))
+        .mt(px(-LIFT))
         .px(px(S1))
         .flex()
         .items_center()
