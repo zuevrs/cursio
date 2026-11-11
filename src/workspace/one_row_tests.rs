@@ -177,7 +177,7 @@ fn the_windows_buttons_follow_the_middle_of_the_bar_when_the_interface_scale_cha
     cx.update(|cx| workspace.update(cx, |_, cx| cx.notify()));
     boxes(cx, handle);
     let middle = crate::scale::lens(row);
-    assert_eq!(middle, 33.75, "the middle of the heads is 27 design points, so 33.75 real points down at 125 per cent");
+    assert_eq!(middle, 34.0, "the middle of the heads is 27 design points, so 33.75 real points down at 125 per cent, which the scale takes to the half point: 34");
     assert_eq!(told(cx), middle, "the window's buttons were told to follow the middle of the heads when the scale changed");
     assert_eq!(crate::scale::lens_for(row, UiScale(125)), middle, "and the first placing of a window, before the scale is set, asks for the same middle");
     crate::scale::set(UiScale(100), Density::Comfortable);
