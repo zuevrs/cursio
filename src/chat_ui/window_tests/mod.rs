@@ -437,3 +437,4 @@ mod block_pairs;
 mod whole_lines;
 mod thread_mends;
 mod isolation_chip;
+mod isolation_first;
