@@ -31,6 +31,11 @@ fn a_block_of_what_is_said_is_a_block_gap_from_the_next_except_at_a_heading_whoe
     // and it stands the room that it had over it before, the block gap and a step of its own, from what it follows.
     assert_eq!((HEADING_AFTER, HEADING_BEFORE), (S1, BLOCK_GAP + S2), "a step under a heading, a block gap and a step over it");
     const { assert!(HEADING_AFTER < BLOCK_GAP && BLOCK_GAP < HEADING_BEFORE, "a heading stands near what it heads and far from what it follows") };
+    // Mended for build244 (t3): the list under a paragraph is the other pair that is not a block gap. It stands a step of the S scale under the words that bring it in (Cursor's
+    // `list-before`, 8), the room that its own items have between them, so that the two read as one; every other block over a list is a block gap from it.
+    assert_eq!(LIST_BEFORE, S2, "a step under the paragraph that brings a list in");
+    assert_eq!(LIST_BEFORE, LIST_GAP, "as far from the paragraph as the items are from each other");
+    const { assert!(HEADING_AFTER < LIST_BEFORE && LIST_BEFORE < BLOCK_GAP, "a list stands nearer its paragraph than a block does from the next, and further than a heading from its section") };
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! The room between two blocks of an answer is the pair's (`code_blocks::gap_between`), read from the boxes that the window draws: the block under a
-//! heading stands `HEADING_AFTER` under it, a heading stands `HEADING_BEFORE` under what is over it, and every other pair stands a `BLOCK_GAP` apart.
+//! heading stands `HEADING_AFTER` under it, a heading stands `HEADING_BEFORE` under what is over it, a list stands `LIST_BEFORE` under the paragraph over it, and every other
+//! pair stands a `BLOCK_GAP` apart.
 //! The same numbers, pair by pair, for an answer that is one row of the list and for one that is cut into a row for each block, at every width: the
 //! library has no gap of its own for a heading, so Cursio sets the room itself, and a long answer is the same answer as a short one.
 
@@ -32,7 +33,7 @@ fn pairs_of_the_short_answer() -> Vec<(String, String, f32)> {
     vec![
         pair("heading", "heading", HEADING_AFTER),
         pair("heading", "prose", HEADING_AFTER),
-        pair("prose", "list", BLOCK_GAP),
+        pair("prose", "list", LIST_BEFORE),
         pair("list", "heading", HEADING_BEFORE),
         pair("heading", "list", HEADING_AFTER),
         pair("list", "heading", HEADING_BEFORE),
@@ -97,7 +98,7 @@ fn a_heading_paragraph_list_and_rule_in_a_long_answer_have_the_rooms_of_their_pa
     let drawn = dump(cx, handle, &view, 700.0);
     let read = pairs(&drawn);
     assert_eq!(read.len(), 39, "forty blocks have 39 pairs");
-    let part = [pair("heading", "prose", HEADING_AFTER), pair("prose", "list", BLOCK_GAP), pair("list", "rule", BLOCK_GAP), pair("rule", "heading", HEADING_BEFORE)];
+    let part = [pair("heading", "prose", HEADING_AFTER), pair("prose", "list", LIST_BEFORE), pair("list", "rule", BLOCK_GAP), pair("rule", "heading", HEADING_BEFORE)];
     let want: Vec<_> = part.iter().cycle().take(39).cloned().collect();
     same(&read, &want, "the long answer at 700");
 }

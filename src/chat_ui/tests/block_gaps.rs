@@ -27,6 +27,7 @@ fn the_room_between_two_blocks_is_the_pairs_whatever_the_kinds_are() {
             let want = match (above_name, below_name) {
                 ("heading", _) => HEADING_AFTER,
                 (_, "heading") => HEADING_BEFORE,
+                ("prose", "list") => LIST_BEFORE,
                 _ => BLOCK_GAP,
             };
             assert_eq!(gap_between(&above, &below), want, "{below_name} under {above_name}");
@@ -39,4 +40,16 @@ fn a_heading_under_a_heading_is_a_subtitle_and_stands_a_step_under_it() {
     let (title, subtitle) = (SharedBlock::Heading(2, "Title".into()), SharedBlock::Heading(3, "Subtitle".into()));
     assert_eq!(gap_between(&title, &subtitle), HEADING_AFTER, "the second heading is the first block of the first one's section");
     assert!(gap_between(&SharedBlock::Rule, &subtitle) > gap_between(&title, &subtitle), "a heading after a rule stands further off than one under a heading");
+}
+
+#[test]
+fn a_list_stands_a_step_under_a_paragraph_and_a_block_gap_under_any_other_block_that_is_not_a_heading() {
+    let kinds = kinds();
+    let get = |name: &str| kinds.iter().find(|(kind, _)| *kind == name).map(|(_, block)| block).expect("a block of the kind");
+    assert_eq!(gap_between(get("prose"), get("list")), LIST_BEFORE);
+    for above in ["quote", "code", "rule", "call", "fold", "list"] {
+        assert_eq!(gap_between(get(above), get("list")), BLOCK_GAP, "a list under a {above} stands a block gap from it");
+    }
+    assert_eq!(gap_between(get("heading"), get("list")), HEADING_AFTER, "a list under a heading is the first block of its section");
+    assert_eq!(gap_between(get("list"), get("prose")), BLOCK_GAP, "the paragraph after a list is a block gap from it: the step is for what brings a list in");
 }
