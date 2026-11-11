@@ -533,7 +533,7 @@ mod notify_banner_window_tests;
 mod agent_terminal_tests;
 // The row of agent tiles under the field of an empty Thread: the window's list for it and what a press on a tile does (`design28_new_tab_choice`).
 #[cfg(all(test, feature = "offscreen"))]
-mod start_row_tests;
+mod start_grid_tests;
 // Deleting a look of the folder of looks from the picker, asked once (`build118` t1).
 mod look_delete;
 #[cfg(all(test, feature = "offscreen"))]

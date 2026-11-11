@@ -202,9 +202,13 @@ pub(super) struct Placing {
     menu_open: Option<DoorSource>,
     /// Where the list of agents comes from, where the window can switch the agent of this Thread (`agent_list`); none until the window has said.
     agents: Option<super::agent_list::AgentsSource>,
-    /// Where the tiles of the row under the field come from (`start_row`): the same list in an order that stays, none where the Thread is not to be switched;
-    /// none until the window has said, and then there is no row.
+    /// Where the tiles of the start screen come from (`start_grid`): the same list in an order that stays, none where the Thread is not to be switched;
+    /// none until the window has said, and then there is no screen.
     start: Option<super::agent_list::AgentsSource>,
+    /// The tile that the arrows put the ring on, by its id; none while the ring is on the Thread's own agent (`start_grid`).
+    pub(super) start_ring: Option<String>,
+    /// What the last frame drew of the start screen, for its keys: none where nothing was drawn (`start_grid::Shown`).
+    pub(super) start_shown: RefCell<Option<super::start_grid::Shown>>,
     /// Where the agent a Thread stopped at a limit can go on with comes from (`chat_states::continue_with`); none until the window has said.
     next: Option<crate::chat_states::continue_with::NextSource>,
     /// How the words that send a person to the agent's own screen name the way (`ScreenWaySource`); none until the window has said: the button.
@@ -344,15 +348,23 @@ impl ChatView {
         self.placing.agents.clone()
     }
 
-    /// The window tells where the tiles of the row under the field of the empty Thread come from (`start_row`): the agents that are here in an order that does
+    /// The window tells where the tiles of the start screen of the empty Thread come from (`start_grid`): the agents that are here in an order that does
     /// not follow the choice, so that a tile never moves under the pointer when it is pressed.
     pub fn set_start_source(&mut self, source: super::agent_list::AgentsSource) {
         self.placing.start = Some(source);
     }
 
-    /// The tiles of the row under the field as the window gives them; none where there is no source or the Thread is not to be switched.
+    /// The tiles of the start screen as the window gives them; none where there is no source or the Thread is not to be switched.
     pub(super) fn start_tiles(&self, cx: &App) -> Option<super::agent_list::AgentList> {
         self.placing.start.as_ref().and_then(|source| source(cx))
+    }
+
+    /// How tall this Thread's pane was in the last frame in which the field stood in the middle, and how high the room over the block was, both in points of the
+    /// design; none before such a frame. The start screen is cut by them (`start_grid::form_of`): it is laid in that room and takes none of it.
+    pub(super) fn middle_room(&self) -> (Option<f32>, Option<f32>) {
+        let marks = &self.placing.marks;
+        let tall = marks.top.get().zip(self.rest.marks.pane_bottom()).map(|(top, bottom)| crate::scale::design(bottom - top));
+        (tall, marks.height.get().map(crate::scale::design))
     }
 
     /// Whether a menu of the pane is open: a tip that is on its way is not taken back by GPUI, so what has a tip leaves it off while one is.

@@ -97,8 +97,9 @@ mod model_stars;
 mod motion;
 mod nested_scroll;
 mod newroom;
-// The row of agents under the field of an empty Thread: a tile for each agent that is here and `Terminal`, the Thread's own lit (`design28_new_tab_choice`).
-mod start_row;
+// The start screen of an empty Thread: a grid of tiles over the field, one for each agent that is here and `Terminal`, the Thread's own lit and ringed
+// (`design29_new_tab_start_screen`; it took the place of the quiet row of `design28_new_tab_choice`, which stays as its form for a narrow pane).
+mod start_grid;
 mod notes;
 mod agent_sheet;
 // The sheet of the settings of the other agents (Claude Code, Codex ...) over the screen that a pane shows (`workspace::omp_door`), held by the pane.
@@ -1539,6 +1540,10 @@ impl ChatView {
                     if empty != this.empty {
                         this.empty = empty;
                         cx.notify();
+                        // The first letter of an empty new Thread starts it with the agent that the ring is on (`start_grid`).
+                        if !empty {
+                            this.start_typed(cx);
+                        }
                     }
                     this.draft_edited = true;
                     this.draft_touch(cx);
