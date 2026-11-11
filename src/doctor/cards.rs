@@ -74,7 +74,8 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
     (VendorId::OpenCode, &["steer_into_turn_request", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
-    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "stop_ends_commands"]),
+    // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
+    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands"]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.

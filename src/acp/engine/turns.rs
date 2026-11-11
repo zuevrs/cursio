@@ -135,6 +135,11 @@ impl Engine {
         self.agent_turn_id = None;
         self.pending_steers.clear();
         self.compacting = dialect::is_compact_prompt(&prompt.text);
+        // The calls of the turn that ended are let go below, and a job that it began and nothing showed over is waited for in a later turn, which holds no call
+        // that began it: the card is asked first which jobs go on, and the transcript keeps their ids (`stop_left_jobs`).
+        if let Some(vendor) = self.vendor().filter(|vendor| vendor.acp_quirks.stop_leaves_commands()) {
+            self.transcript.keep_jobs(vendor.acp_quirks);
+        }
         self.transcript.began_turn();
         self.plan_hold.begin();
         let attached = if prompt.files.is_empty() {
@@ -500,9 +505,11 @@ impl Engine {
             vendor.acp_quirks.stop_leaves_commands_note(&turn)
         });
         // Asked before the calls are ended, as the note is: a card whose agent leaves a running command running has the line that ends this turn say so. A job that
-        // the agent ran in the background is left too, though no call of it is open any more (`stop_left_jobs`: the card reads the calls of the turn).
+        // the agent ran in the background is left too, though no call of it is open any more (`stop_left_jobs`: the card reads the calls of the turn, and the ids of
+        // the jobs that the turns before began).
         self.stop_left_command = self.vendor().is_some_and(|vendor| {
-            vendor.acp_quirks.stop_leaves_commands() && (self.transcript.command_runs() || vendor.acp_quirks.stop_left_jobs(&self.transcript.stopped_calls()))
+            vendor.acp_quirks.stop_leaves_commands()
+                && (self.transcript.command_runs() || vendor.acp_quirks.stop_left_jobs(&self.transcript.stopped_calls(), &self.transcript.jobs))
         });
         for draw in self.transcript.cancel_all() {
             self.window_draws(&draw, true, out);

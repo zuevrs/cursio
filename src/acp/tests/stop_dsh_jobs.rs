@@ -61,6 +61,30 @@ fn the_stop_says(updates: &[Value]) -> String {
     }
 }
 
+/// A Thread of dsh whose turns were told `turns` in order, every one but the last ended by the agent (the person writes again each time), and the person presses Stop in
+/// the last: the words of the line that ends it.
+fn the_stop_of_the_last_turn_says(turns: &[Vec<Value>]) -> String {
+    let mut talk = at_work(VendorId::Dsh, None);
+    let mut prompt = 3;
+    for (at, updates) in turns.iter().enumerate() {
+        if at > 0 {
+            talk.says(chat::Input::Say { text: format!("turn {}", at + 1), files: Vec::new() });
+            prompt += 1;
+        }
+        for update in updates {
+            talk.update(update.clone());
+        }
+        if at + 1 < turns.len() {
+            talk.hears(json!({"jsonrpc": "2.0", "id": prompt, "result": {"stopReason": "end_turn"}}));
+        }
+    }
+    talk.heard();
+    match ended_with(&stopped(&mut talk, prompt)) {
+        Some((chat::How::Stopped, words)) => words,
+        other => format!("not a Stop: {other:?}"),
+    }
+}
+
 #[test]
 fn a_stop_while_dsh_waits_for_a_job_it_ran_in_the_background_says_that_it_may_still_be_running() {
     // The wire as it was seen: the start of the job is over, `job_output` waits for the job and is open as Stop is pressed, and the agent ends that call
@@ -186,13 +210,61 @@ fn a_foreground_command_that_ended_is_no_job_and_the_stop_says_cancelled() {
 }
 
 #[test]
+fn a_stop_while_dsh_waits_for_a_job_that_an_earlier_turn_began_says_that_it_may_still_be_running_and_one_for_a_job_that_ended_there_does_not() {
+    // The wire as it was seen once more: the model begins the job and ends its turn, the person asks it to wait, and `job_output` waits (a call that is open) as Stop is pressed
+    // in a turn that holds no call that began the job.
+    let started = job_started("b1", "sleep 30; echo finished-ok", "bash-1");
+    let waiting = vec![waiting_for("w1", "bash-1")];
+    assert_eq!(the_stop_of_the_last_turn_says(&[started.clone(), waiting.clone()]), MAY_RUN);
+    // The same wait for a job that ended in the first turn (what `job_output` found there ended in a status that is not `running`): nothing is left.
+    let mut ended_there = started.clone();
+    ended_there.push(begun("w0", "job_output", json!({"job_id": "bash-1", "wait": true})));
+    ended_there.push(ended("w0", "finished-ok\n[status: completed, exit code: 0]"));
+    assert_eq!(the_stop_of_the_last_turn_says(&[ended_there, waiting.clone()]), "cancelled");
+    // The turn that began the job was the only one that ever knew it: with no turn before, the same wait is for no job that anyone began.
+    assert_eq!(the_stop_of_the_last_turn_says(&[waiting]), "cancelled");
+}
+
+#[test]
+fn a_job_is_kept_from_turn_to_turn_until_a_call_shows_it_over_and_the_newest_of_them_are_all_that_is_kept() {
+    let started = job_started("b1", "sleep 120", "bash-1");
+    let waiting = vec![waiting_for("w1", "bash-1")];
+    let says = |turns: &[Vec<Value>]| the_stop_of_the_last_turn_says(turns);
+    // A turn in between that did nothing about the job does not lose it: the third turn's wait is for the job that the first began.
+    assert_eq!(says(&[started.clone(), vec![said("on to something else")], waiting.clone()]), MAY_RUN);
+    // A kill that came back in the second turn ended it, and a kill that failed did not.
+    let kill = |answer: Value| vec![begun("k1", "job_kill", json!({"job_id": "bash-1", "reason": "not needed"})), answer];
+    assert_eq!(says(&[started.clone(), kill(ended("k1", "requested cancellation of job bash-1")), waiting.clone()]), "cancelled");
+    assert_eq!(says(&[started.clone(), kill(failed("k1", "Error: no such job")), waiting.clone()]), MAY_RUN);
+    // A wait for a job that no turn began is for none that a Stop left, and a job that this turn does nothing about is not one that this Stop met.
+    assert_eq!(says(&[started.clone(), vec![waiting_for("w1", "bash-2")]]), "cancelled");
+    assert_eq!(says(&[started.clone(), vec![said("thinking")]]), "cancelled");
+    // A wait that came back with the job still at work is no call that was open: nothing waits as Stop is pressed, and that is how it was before this turn too.
+    let looked = vec![begun("w1", "job_output", json!({"job_id": "bash-1"})), ended("w1", "line 1\n[status: running]")];
+    assert_eq!(says(&[started.clone(), looked]), "cancelled");
+    // What is kept is the newest of them: of seventy jobs begun in one turn the first six are let go of, and the last is not.
+    let many: Vec<Value> = (1..=70).flat_map(|at| job_started(&format!("b{at}"), "sleep 120", &format!("bash-{at}"))).collect();
+    assert_eq!(says(&[many.clone(), vec![waiting_for("w1", "bash-70")]]), MAY_RUN);
+    assert_eq!(says(&[many.clone(), vec![waiting_for("w1", "bash-7")]]), MAY_RUN, "the sixty-fourth from the last is kept");
+    assert_eq!(says(&[many, waiting]), "cancelled", "the first is let go of");
+}
+
+#[test]
 fn only_dsh_says_that_a_stop_left_a_job_that_no_open_call_stands_for() {
     let input = json!({"command": "sleep 30", "run_in_background": true});
     let calls = [StoppedCall { title: "sleep 30", input: Some(&input), results: vec!["started background job bash-1"] }];
-    let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| id.spec().acp_quirks.stop_left_jobs(&calls)).map(|id| id.spec().key).collect();
+    let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| id.spec().acp_quirks.stop_left_jobs(&calls, &[])).map(|id| id.spec().key).collect();
     assert_eq!(saying, ["dsh"], "the one agent whose Stop was seen to leave a job (the real wire of 2026-11-11); no other card changes");
     // Nothing is asked of a card with no calls.
-    assert!(crate::vendors::all().iter().all(|id| !id.spec().acp_quirks.stop_left_jobs(&[])));
+    assert!(crate::vendors::all().iter().all(|id| !id.spec().acp_quirks.stop_left_jobs(&[], &[])));
+    // Nor does another card keep a job from one turn to the next, or say that a wait for one of an earlier turn left it: that is dsh's alone too.
+    let keeping: Vec<&str> = crate::vendors::all().iter().filter(|id| !id.spec().acp_quirks.jobs_kept(&calls, &[]).is_empty()).map(|id| id.spec().key).collect();
+    assert_eq!(keeping, ["dsh"]);
+    let earlier = ["bash-1".to_string()];
+    let wait = json!({"job_id": "bash-1", "wait": true});
+    let waiting = [StoppedCall { title: "job_output", input: Some(&wait), results: Vec::new() }];
+    let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| id.spec().acp_quirks.stop_left_jobs(&waiting, &earlier)).map(|id| id.spec().key).collect();
+    assert_eq!(saying, ["dsh"]);
 }
 
 // ---- the words that the card reads, one by one
@@ -208,11 +280,29 @@ fn seen(title: &'static str, input: Value, results: &[&str]) -> Seen {
     Seen { title, input, results: results.iter().map(|words| words.to_string()).collect() }
 }
 
-/// What dsh's card says of a turn whose calls were these.
+/// The calls as the engine hands them to the card.
+fn stopped_calls(calls: &[Seen]) -> Vec<StoppedCall<'_>> {
+    calls.iter().map(|call| StoppedCall { title: call.title, input: Some(&call.input), results: call.results.iter().map(String::as_str).collect() }).collect()
+}
+
+/// The ids of jobs that the turns before held, as the transcript keeps them.
+fn ids(words: &[&str]) -> Vec<String> {
+    words.iter().map(|id| id.to_string()).collect()
+}
+
+/// What dsh's card says of a turn whose calls were these, where no turn before it began a job.
 fn left_a_job(calls: &[Seen]) -> bool {
-    let calls: Vec<StoppedCall<'_>> =
-        calls.iter().map(|call| StoppedCall { title: call.title, input: Some(&call.input), results: call.results.iter().map(String::as_str).collect() }).collect();
-    VendorId::Dsh.spec().acp_quirks.stop_left_jobs(&calls)
+    left_a_job_after(&[], calls)
+}
+
+/// What dsh's card says of a turn whose calls were these, after turns that held the jobs `earlier`.
+fn left_a_job_after(earlier: &[&str], calls: &[Seen]) -> bool {
+    VendorId::Dsh.spec().acp_quirks.stop_left_jobs(&stopped_calls(calls), &ids(earlier))
+}
+
+/// What dsh's card keeps of the jobs for the turns after one whose calls were these, after turns that held the jobs `earlier`.
+fn kept_after(earlier: &[&str], calls: &[Seen]) -> Vec<String> {
+    VendorId::Dsh.spec().acp_quirks.jobs_kept(&stopped_calls(calls), &ids(earlier))
 }
 
 fn the_first_job() -> Seen {
@@ -282,6 +372,61 @@ fn a_kill_ends_the_job_only_when_it_came_back_and_said_no_error() {
     assert!(!kill(&["requested cancellation of job bash-1"]));
     assert!(kill(&[]), "not come back");
     assert!(kill(&["Error: no such job"]), "dsh words an error as `Error: ...`");
+}
+
+// ---- a job that an earlier turn began (`jobs_kept`, and the `earlier` that `stop_left_jobs` is given)
+
+#[test]
+fn a_wait_for_a_job_of_an_earlier_turn_leaves_it_only_while_the_call_is_open_and_no_call_of_the_turn_shows_it_over() {
+    let waiting = |tool: &'static str| seen(tool, json!({"job_id": "bash-1", "wait": true}), &[]);
+    // A `job_output` or a `job_kill` that has not come back, for a job that an earlier turn began.
+    assert!(left_a_job_after(&["bash-1"], &[waiting("job_output")]));
+    assert!(left_a_job_after(&["bash-1"], &[waiting("job_kill")]));
+    assert!(left_a_job_after(&["bash-2", "bash-1"], &[waiting("job_output")]), "among the jobs that were kept");
+    // A job that no earlier turn began (or the card was told none of), and a wait for another one.
+    assert!(!left_a_job_after(&[], &[waiting("job_output")]));
+    assert!(!left_a_job_after(&["bash-2"], &[waiting("job_output")]));
+    assert!(!left_a_job_after(&["bash-10"], &[waiting("job_output")]), "`bash-1` is not `bash-10`");
+    // Only a wait for it: a call that came back (the job was seen at work, a kill that failed) is no call that the Stop met, a call of another tool names no job to wait for,
+    // and neither does a call that was given none.
+    assert!(!left_a_job_after(&["bash-1"], &[seen("job_output", json!({"job_id": "bash-1"}), &["partial\n[status: running]"])]));
+    assert!(!left_a_job_after(&["bash-1"], &[seen("job_kill", json!({"job_id": "bash-1"}), &["Error: no such job"])]));
+    assert!(!left_a_job_after(&["bash-1"], &[seen("rg", json!({"job_id": "bash-1"}), &[])]));
+    assert!(!left_a_job_after(&["bash-1"], &[seen("job_output", json!({}), &[])]));
+    assert!(!left_a_job_after(&["bash-1"], &[]));
+    // A call of this turn that shows the job over ends it, whichever way it shows it, and a look that found it at work does not.
+    let list = |words: &str| seen("job_list", json!({}), &[words]);
+    assert!(!left_a_job_after(&["bash-1"], &[waiting("job_output"), list("bash-1 [bash] completed \u{2014} sleep 30")]));
+    assert!(left_a_job_after(&["bash-1"], &[waiting("job_output"), list("bash-1 [bash] running \u{2014} sleep 30")]));
+    let looked = |words: &str| seen("job_output", json!({"job_id": "bash-1"}), &[words]);
+    assert!(!left_a_job_after(&["bash-1"], &[waiting("job_output"), looked("[status: killed]")]));
+    assert!(left_a_job_after(&["bash-1"], &[waiting("job_output"), looked("[status: running]")]));
+}
+
+#[test]
+fn what_is_kept_of_a_turn_is_the_jobs_it_began_and_those_it_was_given_that_none_of_its_calls_shows_over() {
+    let found = |status: &str| seen("job_output", json!({"job_id": "bash-1", "wait": true}), &[status]);
+    // A job that began is kept, and is let go of when the turn's own calls show it over.
+    assert_eq!(kept_after(&[], &[the_first_job()]), ["bash-1"]);
+    assert!(kept_after(&[], &[the_first_job(), found("done\n[status: completed, exit code: 0]")]).is_empty());
+    assert_eq!(kept_after(&[], &[the_first_job(), found("[status: running]")]), ["bash-1"]);
+    // One that the turns before kept goes on through a turn that does nothing about it, and is let go of by a call that shows it over.
+    assert_eq!(kept_after(&["bash-1"], &[]), ["bash-1"]);
+    assert_eq!(kept_after(&["bash-1"], &[seen("rg", json!({"pattern": "bash-1"}), &["bash-1 [bash] completed"])]), ["bash-1"], "a call of another tool shows nothing");
+    assert!(kept_after(&["bash-1"], &[found("[status: killed]")]).is_empty());
+    assert!(kept_after(&["bash-1"], &[seen("job_kill", json!({"job_id": "bash-1"}), &["requested cancellation of job bash-1"])]).is_empty());
+    assert!(kept_after(&["bash-1"], &[seen("job_list", json!({}), &["bash-1 [bash] completed \u{2014} sleep 30"])]).is_empty());
+    assert_eq!(kept_after(&["bash-1"], &[seen("job_kill", json!({"job_id": "bash-1"}), &["Error: no such job"])]), ["bash-1"], "a kill that failed ended nothing");
+    // Each once, the older first: those that were kept, then those that began, the calls being in no order, by the numbers in the ids.
+    let began = |at: u32| seen("sleep 30", json!({"command": "sleep 30", "run_in_background": true}), &[format!("started background job bash-{at}").as_str()]);
+    assert_eq!(kept_after(&["bash-2", "bash-1"], &[the_first_job()]), ["bash-2", "bash-1"]);
+    assert_eq!(kept_after(&["bash-4"], &[began(10), began(3), began(9)]), ["bash-4", "bash-3", "bash-9", "bash-10"]);
+    // A call that began no job, and an id that is longer than any job's, keep nothing.
+    assert!(kept_after(&[], &[seen("sleep 30", json!({"command": "sleep 30"}), &["started background job bash-1"])]).is_empty());
+    let long = format!("started background job {}", "a".repeat(65));
+    assert!(kept_after(&[], &[seen("sleep 30", json!({"run_in_background": true}), &[long.as_str()])]).is_empty());
+    let longest = format!("started background job {}", "a".repeat(64));
+    assert_eq!(kept_after(&[], &[seen("sleep 30", json!({"run_in_background": true}), &[longest.as_str()])]), ["a".repeat(64)]);
 }
 
 // ---- the commands of the turn are ended a moment after the Stop (`stop_ends_commands`)

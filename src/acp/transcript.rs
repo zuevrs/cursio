@@ -256,6 +256,10 @@ pub struct Transcript {
     /// The plan that the agent sent as a document and the Thread was told of last, and what makes the next words of the agent a message of their own
     /// (`plan_document`, b747).
     document: plan_document::Held,
+    /// The ids of the jobs that the turns before this one began and that no call showed over, as the agent's card says them (`keep_jobs`), the oldest first and at
+    /// most `MOST_JOBS`. The calls of a turn are let go as the next begins (`began_turn`), so a job that one turn started and a later turn waits for is known by this
+    /// alone, to a card that is asked whether a Stop left it (`VendorAcpQuirks::stop_left_jobs`).
+    pub(super) jobs: Vec<String>,
 }
 
 pub(super) const MOST_DETAIL: usize = 8;
@@ -278,6 +282,9 @@ pub(super) const MOST_STEPS: usize = 1000;
 pub(super) const MOST_STEP: usize = 2000;
 /// How many tool calls one turn may hold in memory; a runaway agent that starts more is noted once and the rest are left out.
 pub(super) const MOST_TOOLS: usize = 2000;
+/// How many jobs of the turns before are kept (`Transcript::keep_jobs`): the newest of them. A session has a handful; an agent that began more and showed none over
+/// does not make the list grow without end.
+const MOST_JOBS: usize = 64;
 /// How many lines in colour a call keeps: the most that an update tells (`escapes::MOST_INKED`).
 const MOST_INKS: usize = crate::escapes::MOST_INKED;
 /// How many notes of the agent's own making (its notices, its compactions, the links it opens) one turn tells as rows, of each of the two kinds, the
@@ -1801,9 +1808,16 @@ impl Transcript {
     /// Every call of this turn as a card may read it for a Stop (`StoppedCall`, `VendorAcpQuirks::stop_left_jobs`): its title, its input and the words it gave
     /// back, read as `command_results` reads them but for calls of every kind, because a card that looks for a job that went on after its call ended must read the
     /// calls that are not commands too. The calls are in no order (`tools` keeps none). The calls of the turns before were let go as this one began
-    /// (`began_turn`), so a job that an earlier turn started is not among them.
+    /// (`began_turn`), so a job that an earlier turn started is not among them: its id is in `jobs`, which the card is given with these (`keep_jobs`).
     pub(super) fn stopped_calls(&self) -> Vec<crate::vendors::StoppedCall<'_>> {
         self.tools.values().map(|tool| crate::vendors::StoppedCall { title: &tool.title, input: tool.input.as_ref(), results: tool.result_texts() }).collect()
+    }
+
+    /// What goes on from this turn into the next: the jobs that the card says were begun and are not shown over by the calls of this turn or before it
+    /// (`VendorAcpQuirks::jobs_kept`), the newest `MOST_JOBS`. Asked as the next turn begins, before `began_turn` lets the calls of the one that ended go.
+    pub(super) fn keep_jobs(&mut self, card: &dyn crate::vendors::VendorAcpQuirks) {
+        let mut kept = card.jobs_kept(&self.stopped_calls(), &self.jobs);
+        self.jobs = kept.split_off(kept.len().saturating_sub(MOST_JOBS));
     }
 
     /// Every call that is not ended is, now: a turn was cancelled. Which they
