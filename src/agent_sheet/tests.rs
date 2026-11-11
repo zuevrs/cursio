@@ -179,7 +179,9 @@ fn opencode_reads_a_file_with_comments_and_trailing_commas_and_does_not_change_i
     assert_eq!((file.label.as_str(), file.format), ("~/.config/opencode/opencode.jsonc", FileFormat::Jsonc));
     assert_eq!(shown(&facts, "model"), Some("anthropic/claude-sonnet"));
     assert_eq!(shown(&facts, "small"), Some("anthropic/haiku"));
-    assert_eq!(shown(&facts, "share"), Some("Off"));
+    // Mended to the new fact: OpenCode took session sharing out in 1.19.1, so the sheet lists no setting for it, and the `share` key that this file still
+    // has is read by no one and left as it is (the file is compared with what was read, below). It showed `Off` for this file before.
+    assert!(facts.settings.iter().all(|setting| setting.key.id != "share"), "no setting for sharing is listed: {:?}", facts.settings);
     assert_eq!(server(&facts, "cursio").how, "cursio");
     assert!(server(&facts, "cursio").ours);
     assert_eq!(server(&facts, "search").how, "search.example.com");
