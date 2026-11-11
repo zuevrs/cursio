@@ -620,6 +620,8 @@ impl ChatView {
     /// where it alone is longer than it, and the folder or the place is not there where it does not fit beside it, so that no name is cut to `a…`; and a part
     /// that does not fit takes the parts after it with it, so that a pane that is wider never has fewer of them (b996). The parts
     /// that stand cut their words to the line they are on (`plain_words`, `agent_door`) all the same, as they do in a pane as narrow as the phone's.
+    /// The chip of `isolation` is in a Small pane only where a worktree is chosen or being made, and where it does not fit beside the agent the row wraps
+    /// and it stands on a line of its own: a person has to see where the work will run before the first message.
     fn room_row(&self, lift: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let facts = self.room_facts(cx);
         let theme = self.theme;
@@ -637,6 +639,8 @@ impl ChatView {
         self.isolation_ask(cx);
         let isolation = self.isolation_now(cx).filter(|isolation| super::isolation::stands(isolation, small));
         let (mut show_place, mut show_folder, mut show_chip) = (said, true, isolation.is_some());
+        // A Small pane whose chip does not fit beside the agent still shows it, on a line of its own: where a worktree is chosen a person has to see it.
+        let mut wraps = false;
         if small && let Some(wide) = self.thread_width() {
             // In the order that they matter: the agent, the chip where a worktree is chosen, the place where it is said, the folder.
             let marks = crate::controls::ICON_SMALL + PART_GAP;
@@ -653,7 +657,8 @@ impl ChatView {
             let kept = narrow::row_parts(wide, S1, &widths);
             show_folder = kept[kept.len() - 1];
             show_place = place_at.is_some_and(|at| kept[at]);
-            show_chip = chip_at.is_some_and(|at| kept[at]);
+            wraps = chip_at.is_some_and(|at| !kept[at]);
+            show_chip = chip_at.is_some();
         }
         let mut folder = vec![glyph(assets::FOLDER, crate::controls::ICON_SMALL, ink).into_any_element(), word(facts.folder.clone())];
         if let Some(branch) = facts.branch.clone().filter(|_| !small) {
@@ -664,7 +669,7 @@ impl ChatView {
         in_column(
             div()
                 .flex()
-                .when(!small, |row| row.flex_wrap())
+                .when(!small || wraps, |row| row.flex_wrap())
                 .items_center()
                 .gap(px(S1))
                 .pb(px(S2 + lift))
