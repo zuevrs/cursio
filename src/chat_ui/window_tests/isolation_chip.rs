@@ -32,8 +32,11 @@ pub(super) fn a_project(worktree: bool) -> Isolation {
     Isolation { project: "alpha".into(), worktree, bases: vec!["main".into(), "feature/room".into()], base: 0, making: None }
 }
 
+/// What `thread_with` gives back: the window and its handle, the Thread's terminal and view, and the place that holds what the window would say of the folder.
+pub(super) type Room = (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Option<Isolation>>>);
+
 /// An empty Thread that is up in a folder of this Mac, and what the window would say of the folder.
-pub(super) fn thread_with(cx: &mut TestAppContext, isolation: Option<Isolation>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<Option<Isolation>>>) {
+pub(super) fn thread_with(cx: &mut TestAppContext, isolation: Option<Isolation>) -> Room {
     let (guard, handle, terminal, view) = slash_window(cx, vec![hello("/w")]);
     let said = Rc::new(RefCell::new(isolation));
     let source = said.clone();
