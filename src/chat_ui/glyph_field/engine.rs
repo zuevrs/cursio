@@ -11,6 +11,12 @@
 //!
 //! The light never reaches the top of the pane (`FIRST_ROW_BAND`): the first message of a Thread stands there, and a lit patch under a row that is being
 //! read is a stranger to it.
+//!
+//! The POINTER sends rings of its own (`Wake`, the owner's video): where it is and moves over the pane, a ring begins at the pointer's place, travels out
+//! about seven times as fast as the calm ones and is gone in a second and a half, so the field answers a hand and not a clock. They are the same kind of
+//! thing as the calm rings (`Ring`, with another speed, life and width) and light the cells the same way; what the pointer has sent is told to the field
+//! by its caller (`Field::with_wake`), since it is what a person did and not a function of a seed, and while the pointer holds the field the calm rings
+//! step back (`AMBIENT_YIELD`) and come again, without a jump, when it goes.
 
 /// The width of one cell, in points: a little over the advance of the field's letters at `paint::FONT_SIZE`, and a multiple of half a point so that a
 /// column of a pane on a screen of twice the points falls on whole pixels and a letter has one way to be drawn, not four. The cell is the video's, which
@@ -84,6 +90,30 @@ const ATTACK: f32 = 0.08;
 
 /// The most rings that can be alive at once: a ring lives `LIFE.1` seconds, a slot comes every `SLOT`, and each may begin `JITTER` early or late.
 pub const MAX_LIVE: usize = 8;
+
+/// The ring that the pointer sends out, from the owner's video: its edge travels about 500 points a second, it lives a second and a half (it is gone to the
+/// eye in a second and a quarter, the light going down by half in each half second), and its soft edge is about 80 points to each side at 190 points out
+/// and 130 at 450, wider and stronger the faster the pointer was going (`SPARK_STRENGTH` is the weakest and the strongest).
+pub const SPARK_LIFE: f32 = 1.5;
+pub const SPARK_SPEED: f32 = 500.0;
+pub const SPARK_STRENGTH: (f32, f32) = (0.7, 1.0);
+const SPARK_WIDTH: f32 = 44.0;
+const SPARK_GROWTH: f32 = 0.2;
+
+/// The ring that a press on the room sends out: the width of the calm rings, but quick, and gone in a second and a fifth.
+pub const PRESS_LIFE: f32 = 1.2;
+pub const PRESS_SPEED: f32 = 560.0;
+
+/// The most rings of the pointer's that can be alive at once: a ring lives `SPARK_LIFE`, one is sent at most every half second while the pointer moves
+/// and every second or so while it rests, and a press adds one.
+pub const MAX_SPARKS: usize = 8;
+
+/// The most rings of both kinds.
+pub const MAX_RINGS: usize = MAX_LIVE + MAX_SPARKS;
+
+/// How much of the calm rings the pointer takes away while it holds the field, at the most (0 to 1): it is the pointer's rings that the person sees, and
+/// the calm ones are not gone, only quieter.
+const AMBIENT_YIELD: f32 = 0.85;
 
 /// One moment of the field: the tick of its own clock and how much of the light the moment has (the calm of its rhythm, quantised so that two moments are
 /// equal when they draw the same). The field is a function of this and of the seed.
@@ -190,9 +220,26 @@ pub struct Ring {
     pub speed: f32,
     /// 0 to 1: how bright it comes up.
     pub strength: f32,
+    /// How far to each side of its radius its soft edge reaches when it begins, and how much farther for each point that it has travelled.
+    pub width: f32,
+    pub growth: f32,
 }
 
 impl Ring {
+    /// A ring that is nothing: the filling of the unused places of a `Wake`.
+    const NONE: Ring = Ring { x: 0.0, y: 0.0, born: 0.0, life: 1.0, speed: 0.0, strength: 0.0, width: WIDTH0, growth: 0.0 };
+
+    /// The ring that the pointer sends out from `x`, `y` at `born`, as strong as `strength` (`SPARK_STRENGTH`'s range) and as much wider as it is stronger.
+    pub fn spark(x: f32, y: f32, born: f32, strength: f32) -> Ring {
+        let strength = strength.clamp(SPARK_STRENGTH.0, SPARK_STRENGTH.1);
+        Ring { x, y, born, life: SPARK_LIFE, speed: SPARK_SPEED, strength, width: SPARK_WIDTH * (strength + 0.15), growth: SPARK_GROWTH }
+    }
+
+    /// The ring that a press at `x`, `y` sends out at `born`: whole, and as wide as the calm rings.
+    pub fn press(x: f32, y: f32, born: f32) -> Ring {
+        Ring { x, y, born, life: PRESS_LIFE, speed: PRESS_SPEED, strength: 1.0, width: WIDTH0, growth: WIDTH_GROWTH }
+    }
+
     /// How far the ring's edge has travelled at `time` (none before it begins).
     pub fn radius(&self, time: f32) -> f32 {
         self.speed * (time - self.born).max(0.0)
@@ -200,7 +247,7 @@ impl Ring {
 
     /// How far to each side of its radius the ring's soft edge reaches at `time`.
     pub fn half_width(&self, time: f32) -> f32 {
-        WIDTH0 + WIDTH_GROWTH * self.radius(time)
+        self.width + self.growth * self.radius(time)
     }
 
     /// 0 to 1, how much of its strength the ring has at `time`: nothing before and after its life, up from nothing in its first `ATTACK`, and down again
@@ -230,6 +277,8 @@ pub fn ring_of(seed: u64, slot: i64, size: (f32, f32)) -> Option<Ring> {
         life: between(LIFE, share(0x6005)),
         speed: between(SPEED, share(0x6006)),
         strength: between(STRENGTH, share(0x6007)),
+        width: WIDTH0,
+        growth: WIDTH_GROWTH,
     })
 }
 
@@ -246,10 +295,74 @@ struct Live {
     far_squared: f32,
 }
 
+impl Live {
+    /// `ring` at `time`, with `gain` of its light (its strength and the envelope's share, which the caller has worked out).
+    fn of(ring: &Ring, time: f32, gain: f32) -> Live {
+        let (radius, half) = (ring.radius(time), ring.half_width(time));
+        let near = (radius - half).max(0.0);
+        let far = radius + half;
+        Live { x: ring.x, y: ring.y, radius, half, gain, near_squared: near * near, far_squared: far * far }
+    }
+
+    /// What is left dark of the point `x`, `y` by this ring: 1 where it has no light, less where its soft edge passes.
+    fn dark_at(&self, x: f32, y: f32) -> f32 {
+        let (dx, dy) = (x - self.x, y - self.y);
+        let distance_squared = dx * dx + dy * dy;
+        if distance_squared >= self.far_squared || distance_squared <= self.near_squared {
+            return 1.0;
+        }
+        let band = 1.0 - ((distance_squared.sqrt() - self.radius).abs() / self.half).min(1.0);
+        1.0 - self.gain * smooth(band)
+    }
+}
+
+/// What the pointer has sent out and how much it holds the field, at one instant: the rings that are alive on the field's clock `now`, which may be
+/// finer than the picture's tick (a ring that travels five hundred points a second is drawn thirty times a second, the letters still changing at the
+/// tick's pace), and `engaged`, 0 to 1, how much of the calm rings the pointer has taken away.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wake {
+    now: f32,
+    engaged: f32,
+    rings: [Ring; MAX_SPARKS],
+    count: usize,
+}
+
+impl Wake {
+    /// The field when no pointer has done anything: the calm rings alone.
+    pub const NONE: Wake = Wake { now: 0.0, engaged: 0.0, rings: [Ring::NONE; MAX_SPARKS], count: 0 };
+
+    /// The wake at `now` of the rings `rings` (the first `MAX_SPARKS` are kept) with the pointer holding the field as much as `engaged`.
+    pub fn new(now: f32, engaged: f32, rings: &[Ring]) -> Wake {
+        let mut wake = Wake { now, engaged: engaged.clamp(0.0, 1.0), ..Wake::NONE };
+        for ring in rings.iter().take(MAX_SPARKS) {
+            wake.rings[wake.count] = *ring;
+            wake.count += 1;
+        }
+        wake
+    }
+
+    /// The rings that the pointer has sent out and that have not ended.
+    pub fn rings(&self) -> &[Ring] {
+        &self.rings[..self.count]
+    }
+
+    /// 0 to 1: how much of the calm rings the pointer has taken away.
+    #[cfg(test)]
+    pub fn engaged(&self) -> f32 {
+        self.engaged
+    }
+
+    /// The time on the field's clock that its rings are told at, in seconds.
+    #[cfg(test)]
+    pub fn now(&self) -> f32 {
+        self.now
+    }
+}
+
 /// The columns of one row that the rings reach, a span for each ring.
 #[derive(Clone, Copy, Debug)]
 struct Reach {
-    spans: [(i64, i64); MAX_LIVE],
+    spans: [(i64, i64); MAX_RINGS],
     count: usize,
 }
 
@@ -274,56 +387,94 @@ pub struct Cell {
 pub struct Field {
     time: f32,
     calm: f32,
-    live: [Live; MAX_LIVE],
+    /// The calm rings first (the first `ambient` of them) and then the pointer's.
+    live: [Live; MAX_RINGS],
+    ambient: usize,
     count: usize,
 }
 
 impl Field {
-    /// The field of `seed` at `moment`, in a pane of `size` points.
+    /// The field of `seed` at `moment`, in a pane of `size` points. It has the calm rings alone: what the pointer has sent out is `with_wake`.
     pub fn new(seed: u64, moment: Moment, size: (f32, f32)) -> Field {
         let time = seconds_of(moment.tick);
-        let mut field = Field { time, calm: moment.lit.clamp(0.0, 1.0), live: [Live::default(); MAX_LIVE], count: 0 };
-        // The rings alive now began in a slot that is at most `LIFE.1` seconds back and `JITTER` ahead.
-        let first = ((time - LIFE.1 - JITTER) / SLOT).floor() as i64;
-        let last = ((time + JITTER) / SLOT).floor() as i64;
-        for slot in first..=last {
-            let Some(ring) = ring_of(seed, slot, size) else { continue };
-            let gain = ring.strength * ring.envelope(time);
-            if gain <= 0.0 || field.count == MAX_LIVE {
-                continue;
+        let mut field = Field { time, calm: moment.lit.clamp(0.0, 1.0), live: [Live::default(); MAX_RINGS], ambient: 0, count: 0 };
+        // A field with no calm has no calm rings (their light is the calm's share of it): the neutral layer alone costs the engine nothing.
+        if field.calm > 0.0 {
+            // The rings alive now began in a slot that is at most `LIFE.1` seconds back and `JITTER` ahead.
+            let first = ((time - LIFE.1 - JITTER) / SLOT).floor() as i64;
+            let last = ((time + JITTER) / SLOT).floor() as i64;
+            for slot in first..=last {
+                let Some(ring) = ring_of(seed, slot, size) else { continue };
+                let gain = ring.strength * ring.envelope(time);
+                if gain <= 0.0 || field.count == MAX_LIVE {
+                    continue;
+                }
+                field.live[field.count] = Live::of(&ring, time, gain);
+                field.count += 1;
             }
-            let (radius, half) = (ring.radius(time), ring.half_width(time));
-            let near = (radius - half).max(0.0);
-            let far = radius + half;
-            field.live[field.count] = Live { x: ring.x, y: ring.y, radius, half, gain, near_squared: near * near, far_squared: far * far };
-            field.count += 1;
+            field.ambient = field.count;
         }
         field
     }
 
-    /// How many rings are alive at this moment.
+    /// The same field with what the pointer has sent out: its rings join the calm ones, lit as they are at the wake's own time, and the calm rings are as
+    /// much quieter as the pointer holds the field. A wake of nothing leaves the field as it was, to the last bit.
+    pub fn with_wake(mut self, wake: &Wake) -> Field {
+        if wake.engaged > 0.0 {
+            let keep = 1.0 - AMBIENT_YIELD * wake.engaged;
+            for ring in &mut self.live[..self.ambient] {
+                ring.gain *= keep;
+            }
+        }
+        for ring in wake.rings() {
+            let gain = ring.strength * ring.envelope(wake.now);
+            if gain <= 0.0 || self.count == MAX_RINGS {
+                continue;
+            }
+            self.live[self.count] = Live::of(ring, wake.now, gain);
+            self.count += 1;
+        }
+        self
+    }
+
+    /// How many rings are alive at this moment, the pointer's among them.
     #[cfg(test)]
     pub fn rings(&self) -> usize {
         self.count
     }
 
-    /// How lit the point `x`, `y` (in points from the pane's corner) is: 0 to `LIGHT_MAX`, and 0 in the top `FIRST_ROW_BAND` of the pane.
+    /// How many of those are the pointer's.
+    #[cfg(test)]
+    pub fn sparks(&self) -> usize {
+        self.count - self.ambient
+    }
+
+    /// What the calm rings leave dark of the point `x`, `y` (1 where none reaches it) and what the pointer's leave dark of it.
+    fn dark_at(&self, x: f32, y: f32) -> (f32, f32) {
+        let (mut by_calm, mut by_sparks) = (1.0, 1.0);
+        for ring in &self.live[..self.ambient] {
+            by_calm *= ring.dark_at(x, y);
+        }
+        for ring in &self.live[self.ambient..self.count] {
+            by_sparks *= ring.dark_at(x, y);
+        }
+        (by_calm, by_sparks)
+    }
+
+    /// How lit the point `x`, `y` (in points from the pane's corner) is: 0 to `LIGHT_MAX`, and 0 in the top `FIRST_ROW_BAND` of the pane. The calm rings'
+    /// light is the calm's share of it and the pointer's rings' is whole, and the two are one light, as two lamps are: where both reach the point it is
+    /// lit as much as either lights it, and more.
     pub fn light(&self, x: f32, y: f32) -> f32 {
         let guard = smooth((y - FIRST_ROW_BAND) / GUARD_RAMP);
-        if guard <= 0.0 || self.calm <= 0.0 {
+        if guard <= 0.0 || self.count == 0 {
             return 0.0;
         }
-        let mut dark = 1.0;
-        for ring in &self.live[..self.count] {
-            let (dx, dy) = (x - ring.x, y - ring.y);
-            let distance_squared = dx * dx + dy * dy;
-            if distance_squared >= ring.far_squared || distance_squared <= ring.near_squared {
-                continue;
-            }
-            let band = 1.0 - ((distance_squared.sqrt() - ring.radius).abs() / ring.half).min(1.0);
-            dark *= 1.0 - ring.gain * smooth(band);
+        let (dark_by_calm, dark_by_sparks) = self.dark_at(x, y);
+        if self.count == self.ambient {
+            // The calm rings alone: the way it was written before the pointer had rings, so that a field with no wake is the same bit for bit.
+            return ((1.0 - dark_by_calm) * guard * self.calm).min(LIGHT_MAX);
         }
-        ((1.0 - dark) * guard * self.calm).min(LIGHT_MAX)
+        ((1.0 - (1.0 - (1.0 - dark_by_calm) * self.calm) * dark_by_sparks) * guard).min(LIGHT_MAX)
     }
 
     /// What the cell at `col`, `row` is at this moment: it stands where its noise and a share of its light reach `PRESENT_AT`. The painter asks for a whole
@@ -340,8 +491,8 @@ impl Field {
     /// Where along the row whose middle is at `y` a ring has any light: for each ring alive, the columns from its first to its last that its far edge reaches
     /// (a column or two wider than it needs, since all that a cell outside the spans is spared is the arithmetic of a light that is none).
     fn reach(&self, y: f32) -> Reach {
-        let mut reach = Reach { spans: [(0, 0); MAX_LIVE], count: 0 };
-        if self.calm <= 0.0 || smooth((y - FIRST_ROW_BAND) / GUARD_RAMP) <= 0.0 {
+        let mut reach = Reach { spans: [(0, 0); MAX_RINGS], count: 0 };
+        if self.count == 0 || smooth((y - FIRST_ROW_BAND) / GUARD_RAMP) <= 0.0 {
             return reach;
         }
         for ring in &self.live[..self.count] {
@@ -592,6 +743,228 @@ mod tests {
         assert_eq!(seconds_of(0), 0.0);
         assert_eq!(seconds_of(TICKS_A_SECOND), 1.0);
         assert_eq!(seconds_of(24), 2.0);
+    }
+
+    /// The same as `picture`, with what the pointer has sent out.
+    fn picture_with(seed: u64, moment: Moment, size: (f32, f32), wake: &Wake) -> Vec<Cell> {
+        let (cols, rows) = grid(size.0, size.1);
+        let field = Field::new(seed, moment, size).with_wake(wake);
+        let mut cells = Vec::new();
+        for row in 0..rows {
+            for col in 0..cols {
+                cells.push(field.cell(col, row, &static_of(seed, col, row)));
+            }
+        }
+        cells
+    }
+
+    /// How many cells are lit at least `from`.
+    fn lit_cells(cells: &[Cell], from: f32) -> usize {
+        cells.iter().filter(|cell| cell.light >= from).count()
+    }
+
+    /// The moment of the rest layer at tick 120 (ten seconds): no calm rings, so that what is lit is the pointer's.
+    const QUIET: Moment = Moment { tick: 120, lit: 0.0 };
+
+    #[test]
+    fn a_wake_of_nothing_leaves_the_field_as_it_was_to_the_last_bit() {
+        for seed in [0u64, 3, 0xBEEF] {
+            for tick in [0, 17, 120, 2_000] {
+                for lit in [0.0, 0.5, 1.0] {
+                    let moment = Moment { tick, lit };
+                    let plain = picture(seed, moment, SIZE);
+                    assert_eq!(plain, picture_with(seed, moment, SIZE, &Wake::NONE), "seed {seed} tick {tick} lit {lit}");
+                    // A wake that has a time and holds nothing (the pointer is not over the pane) is as good as none; one that holds the field but has no ring
+                    // takes the calm rings back by its share, which is no light where there is none.
+                    assert_eq!(plain, picture_with(seed, moment, SIZE, &Wake::new(12.5, 0.0, &[])), "seed {seed} tick {tick} lit {lit}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_ring_of_the_pointer_lights_its_edge_and_neither_its_middle_nor_what_it_has_not_reached() {
+        let ring = Ring::spark(500.0, 350.0, 10.0, 1.0);
+        let wake = Wake::new(10.4, 1.0, &[ring]);
+        let field = Field::new(1, QUIET, SIZE).with_wake(&wake);
+        assert_eq!(field.sparks(), 1);
+        assert!((ring.radius(10.4) - 200.0).abs() < 1e-3, "its edge has gone 200 points in 0.4 s: {}", ring.radius(10.4));
+        for (x, y) in [(700.0, 350.0), (500.0, 550.0), (500.0 - 141.0, 350.0 + 141.0)] {
+            assert!(field.light(x, y) > 0.4, "the edge, at {x} {y}: {}", field.light(x, y));
+        }
+        assert_eq!(field.light(500.0, 350.0), 0.0, "the place where it began is dark once the ring has left it");
+        assert_eq!(field.light(520.0, 360.0), 0.0, "and so is what is near it");
+        assert_eq!(field.light(1000.0, 350.0), 0.0, "a point that the edge has not reached is dark");
+        assert_eq!(field.light(500.0, 70.0), 0.0, "the first message's band has none, though the edge passes it");
+        // The cells of the whole pane: a ring of letters around the pointer's place and a bare middle.
+        let cells = picture_with(1, QUIET, SIZE, &wake);
+        let (cols, _) = grid(SIZE.0, SIZE.1);
+        let middle = |col: u32, row: u32| cells[(row * cols + col) as usize];
+        let (centre_col, centre_row) = ((500.0 / CELL_W) as u32, (350.0 / CELL_H) as u32);
+        for col in centre_col - 6..=centre_col + 6 {
+            for row in centre_row - 3..=centre_row + 3 {
+                assert_eq!(middle(col, row).light, 0.0, "col {col} row {row}");
+            }
+        }
+        assert!(lit_cells(&cells, 0.3) > 150, "{} cells are lit around its edge", lit_cells(&cells, 0.3));
+    }
+
+    #[test]
+    fn a_ring_of_the_pointer_travels_five_hundred_points_a_second_and_is_gone_in_a_second_and_a_half() {
+        let ring = Ring::spark(0.0, 0.0, 0.0, 1.0);
+        assert!((ring.radius(0.4) - 200.0).abs() < 1e-3 && (ring.radius(0.9) - 450.0).abs() < 1e-3, "the video's 190 points at 0.4 s and 450 at 0.9 s");
+        assert_eq!(ring.envelope(-0.1), 0.0);
+        assert_eq!(ring.envelope(0.0), 0.0, "it comes up from nothing, in a tenth of a second or so");
+        assert!(ring.envelope(0.15) > 0.7);
+        assert!(ring.envelope(SPARK_LIFE) < 1e-6 && ring.envelope(SPARK_LIFE + 1.0) == 0.0);
+        // The light goes down by about half in every half second, as the video's does.
+        let ratio = ring.envelope(0.9) / ring.envelope(0.4);
+        assert!((0.3..0.6).contains(&ratio), "the light at 0.9 s is {ratio} of what it was at 0.4 s");
+        // The edge is about 80 points to each side at 190 out and 130 at 450, and goes on widening.
+        let edge = |at: f32| ring.half_width(at);
+        assert!((70.0..=100.0).contains(&edge(0.4)) && (115.0..=150.0).contains(&edge(0.9)), "{} and {}", edge(0.4), edge(0.9));
+        assert!(edge(0.2) < edge(0.4) && edge(0.4) < edge(0.9));
+    }
+
+    #[test]
+    fn the_light_of_a_ring_goes_down_with_time_and_is_none_when_its_life_is_over() {
+        let ring = Ring::spark(300.0, 400.0, 10.0, 1.0);
+        let at_edge = |age: f32| Field::new(2, QUIET, SIZE).with_wake(&Wake::new(10.0 + age, 1.0, &[ring])).light(300.0 + ring.radius(10.0 + age), 400.0);
+        let seen: Vec<f32> = [0.2, 0.5, 0.8, 1.1, 1.4].iter().map(|&age| at_edge(age)).collect();
+        assert!(seen.windows(2).all(|pair| pair[1] < pair[0]), "it only goes down: {seen:?}");
+        assert!(seen[0] > 0.7 && seen[4] < 0.1, "{seen:?}");
+        assert_eq!(at_edge(SPARK_LIFE + 0.01), 0.0);
+        assert_eq!(Field::new(2, QUIET, SIZE).with_wake(&Wake::new(10.0 + SPARK_LIFE + 0.01, 1.0, &[ring])).sparks(), 0, "a ring that has ended is not alive");
+        assert_eq!(Field::new(2, QUIET, SIZE).with_wake(&Wake::new(9.9, 1.0, &[ring])).sparks(), 0, "nor one that has not begun");
+    }
+
+    #[test]
+    fn a_faster_pointer_lights_more_cells_and_wider() {
+        let at = |strength: f32| picture_with(5, QUIET, SIZE, &Wake::new(10.5, 1.0, &[Ring::spark(500.0, 380.0, 10.0, strength)]));
+        let (weak, strong) = (at(SPARK_STRENGTH.0), at(SPARK_STRENGTH.1));
+        let (weak_lit, strong_lit) = (lit_cells(&weak, 0.2), lit_cells(&strong, 0.2));
+        assert!(strong_lit as f32 > weak_lit as f32 * 1.25, "{strong_lit} cells lit by the quick pointer and {weak_lit} by the slow");
+        let peak = |cells: &[Cell]| cells.iter().map(|cell| cell.light).fold(0.0f32, f32::max);
+        assert!(peak(&strong) > peak(&weak) + 0.1, "{} over {}", peak(&strong), peak(&weak));
+        // The quick ring's soft edge is wider than the slow ring's by a seventh at half a second and by a third as it begins.
+        let (quick, slow) = (Ring::spark(0.0, 0.0, 0.0, 1.0), Ring::spark(0.0, 0.0, 0.0, 0.7));
+        assert!(quick.half_width(0.5) > slow.half_width(0.5) * 1.1 && quick.half_width(0.0) > slow.half_width(0.0) * 1.3);
+    }
+
+    #[test]
+    fn the_pointers_rings_never_light_the_first_messages_band_and_never_pass_the_ceiling() {
+        let rings = [Ring::spark(500.0, 30.0, 9.7, 1.0), Ring::spark(520.0, 200.0, 9.8, 1.0), Ring::spark(100.0, 600.0, 9.9, 1.0), Ring::press(700.0, 100.0, 9.95)];
+        for tick in [118, 120, 126] {
+            for lit in [0.0, 1.0] {
+                let field = Field::new(4, Moment { tick, lit }, SIZE).with_wake(&Wake::new(seconds_of(tick) + 0.3, 0.0, &rings));
+                let (cols, rows) = grid(SIZE.0, SIZE.1);
+                let band_rows = (FIRST_ROW_BAND / CELL_H).floor() as u32;
+                let mut most = 0.0f32;
+                for row in 0..rows {
+                    for col in 0..cols {
+                        let light = field.light((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
+                        assert!(light >= 0.0 && light <= LIGHT_MAX, "light {light} at col {col} row {row}");
+                        assert!(row >= band_rows || light == 0.0, "col {col} row {row} is in the band and has light {light}");
+                        most = most.max(light);
+                    }
+                }
+                assert!(most > 0.15, "the rings were seen at all: {most}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_calm_rings_step_back_while_the_pointer_holds_the_field_and_come_again_without_a_jump() {
+        let total = |moment: Moment, engaged: f32| -> f32 {
+            let (cols, rows) = grid(SIZE.0, SIZE.1);
+            let field = Field::new(7, moment, SIZE).with_wake(&Wake::new(seconds_of(moment.tick), engaged, &[]));
+            (0..rows).flat_map(|row| (0..cols).map(move |col| (row, col))).map(|(row, col)| field.light((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H)).sum()
+        };
+        // The moment of the first minute with the most calm light.
+        let moment = (10..60u32).map(|second| Moment { tick: second * TICKS_A_SECOND, lit: 1.0 }).max_by(|a, b| total(*a, 0.0).total_cmp(&total(*b, 0.0))).unwrap();
+        let calm = total(moment, 0.0);
+        assert!(calm > 100.0, "the calm rings light the field: {calm}");
+        let held = total(moment, 1.0);
+        assert!(held < calm * 0.35 && held > 0.0, "held, the calm rings are quieter ({held} of {calm}) and not gone");
+        // A way between, in steps of a thirty-second: each step changes the whole by a little.
+        let mut last = calm;
+        for step in 1..=32 {
+            let now = total(moment, step as f32 / 32.0);
+            assert!(now <= last + 1e-3, "it only goes down as the hold comes in");
+            assert!(last - now < calm * 0.08, "a step of the hold moves the light by {} of {calm}: no jump", last - now);
+            last = now;
+        }
+    }
+
+    #[test]
+    fn the_pointers_light_and_the_calm_light_are_one_light() {
+        // Two lamps: a point that both reach is lit at least as much as either lights it, and somewhere more than both.
+        let ring = Ring::spark(520.0, 380.0, 35.0, 1.0);
+        let moment = Moment { tick: 36 * TICKS_A_SECOND, lit: 1.0 };
+        let wake = Wake::new(35.6, 0.0, &[ring]);
+        // (Where a calm ring is near the pointer's is a matter of the seed; seed 7 has one in this minute.)
+        let (calm, spark, both) = (Field::new(7, moment, SIZE), Field::new(7, QUIET, SIZE).with_wake(&wake), Field::new(7, moment, SIZE).with_wake(&wake));
+        let (cols, rows) = grid(SIZE.0, SIZE.1);
+        let mut more = 0usize;
+        for row in 0..rows {
+            for col in 0..cols {
+                let (x, y) = ((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
+                let (a, b, c) = (calm.light(x, y), spark.light(x, y), both.light(x, y));
+                assert!(c + 1e-5 >= a.max(b).min(LIGHT_MAX), "{c} is less than {a} or {b} at col {col} row {row}");
+                more += usize::from(c > a.max(b) + 0.01);
+            }
+        }
+        assert!(more > 0, "nowhere did the two lights add");
+    }
+
+    #[test]
+    fn a_row_tells_the_cells_that_stand_as_cell_does_with_the_pointers_rings_too() {
+        let rings = [
+            Ring::spark(500.0, 300.0, 10.0, 1.0),
+            Ring::spark(120.0, 420.0, 10.35, 0.7),
+            Ring::press(800.0, 200.0, 10.5),
+            Ring::spark(950.0, 650.0, 10.6, 0.85),
+        ];
+        for (seed, size) in [(1u64, SIZE), (7, (560.0, 700.0)), (0xBEEF, (1600.0, 900.0))] {
+            let (cols, rows) = grid(size.0, size.1);
+            let statics: Vec<Static> = (0..rows).flat_map(|row| (0..cols).map(move |col| static_of(seed, col, row))).collect();
+            for (now, engaged, lit) in [(10.4, 0.0, 0.0), (10.7, 0.5, 1.0), (11.2, 1.0, 1.0), (11.9, 1.0, 0.4)] {
+                let moment = Moment { tick: (now * TICKS_A_SECOND as f32) as u32, lit };
+                let field = Field::new(seed, moment, size).with_wake(&Wake::new(now, engaged, &rings));
+                for row in 0..rows {
+                    let mut told = Vec::new();
+                    field.row(row, &statics[(row * cols) as usize..((row + 1) * cols) as usize], |col, cell| told.push((col, cell)));
+                    let wanted: Vec<(u32, Cell)> = (0..cols)
+                        .map(|col| (col, field.cell(col, row, &statics[(row * cols + col) as usize])))
+                        .filter(|(_, cell)| cell.glyph.is_some())
+                        .collect();
+                    assert_eq!(told, wanted, "seed {seed} at {now} s with the hold at {engaged} and the calm at {lit}, row {row}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wake_keeps_the_rings_that_fit_and_a_field_never_holds_more_than_it_has_room_for() {
+        let many: Vec<Ring> = (0..20).map(|n| Ring::spark(100.0 + 40.0 * n as f32, 300.0, 10.0, 1.0)).collect();
+        let wake = Wake::new(10.3, 0.0, &many);
+        assert_eq!(wake.rings().len(), MAX_SPARKS, "the first of them are kept");
+        assert_eq!(wake.rings()[0].x, 100.0);
+        // The calm rings at their most and the pointer's at their most: the room is the sum, and nothing is dropped from under it.
+        let most = (0..60).map(|seed| Field::new(seed, Moment { tick: 600, lit: 1.0 }, SIZE).with_wake(&wake).rings()).max().unwrap();
+        assert!(most <= MAX_RINGS && most >= MAX_SPARKS, "{most} rings");
+        assert_eq!(Field::new(3, QUIET, SIZE).with_wake(&wake).sparks(), MAX_SPARKS);
+    }
+
+    #[test]
+    fn a_press_sends_a_ring_as_wide_as_the_calm_ones_that_is_gone_in_a_second_and_a_fifth() {
+        let press = Ring::press(400.0, 300.0, 5.0);
+        assert_eq!(press.half_width(5.0), WIDTH0, "as wide as a calm ring is when it begins");
+        assert!((press.half_width(5.5) - (WIDTH0 + WIDTH_GROWTH * press.radius(5.5))).abs() < 1e-4, "and as it widens");
+        assert!(press.envelope(5.0 + PRESS_LIFE - 0.01) < 0.01 && press.envelope(5.0 + PRESS_LIFE) < 1e-6 && press.envelope(5.0 + PRESS_LIFE + 0.5) == 0.0);
+        assert!(press.radius(5.0 + PRESS_LIFE) > 600.0, "it crosses most of a pane");
+        let field = Field::new(2, QUIET, SIZE).with_wake(&Wake::new(5.3, 0.0, &[press]));
+        assert!(field.light(400.0 + press.radius(5.3), 300.0) > 0.5, "it lights the letters as it passes");
     }
 
     #[test]

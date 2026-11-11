@@ -13,17 +13,24 @@
 //! is no longer empty the field is not cut: the last picture is dissolved over `DISSOLVE` seconds (a short timer of its own, the one place that asks for
 //! frames faster than the field's ticks).
 //!
+//! The pointer's rings (`wake`, the owner's video) are told to the engine at a finer step than the picture's tick: while any is alive the one task sleeps
+//! until the next of thirty a second (`FINE_A_SECOND`) and not of the twelve of the picture, which still changes only at its ticks. The pointer is
+//! read in the layer's own listeners, which store where it is and when and ask for no frame (a frame is the Thread's whole render, and a hand reports
+//! itself ninety times a second), but for the one that wakes a field that rests; the frame that the task asks for takes what they stored.
+//!
 //! The clock is the executor's (`BackgroundExecutor::now`), the same clock that the task's timer sleeps by, so a frame that a task asked for never reads a
 //! time before the one the task was set for. In a scripted run that steps motion by hand (`CURSIO_MOTION=step`) it is the motion clock that `tick` steps
 //! (`widgets::now`) and no task is made: each `tick` draws a frame. The keys come through the app's keystroke observer (a key listener of a canvas that is a
 //! sibling of the field would never be asked, see `mascot::rhythm`), the pointer and the wheel through listeners that the layer puts up in each frame.
 
-use super::engine::{self, Moment, TICKS_A_SECOND};
+use super::engine::{self, Moment, TICKS_A_SECOND, Wake};
 use super::paint::Cache;
+use super::wake::Track;
 use crate::chat_ui::ChatView;
 use crate::chat_ui::mascot::rhythm::keyboard_is_here;
+use crate::scale;
 use crate::widgets;
-use gpui_kit::{App, Bounds, Context, MouseMoveEvent, Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window};
+use gpui_kit::{App, Bounds, Context, MouseExitEvent, MouseMoveEvent, Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -74,6 +81,20 @@ fn tick_at(seconds: f32) -> u32 {
     ((f64::from(seconds) * f64::from(TICKS_A_SECOND) + TICK_SLACK).floor()).max(0.0) as u32
 }
 
+/// How many times a second the pointer's rings are drawn while any is alive: an edge that travels five hundred points a second moves seventeen between two
+/// frames of thirty a second, a step that the eye does not see, and forty between two of the picture's twelve, which it does.
+pub const FINE_A_SECOND: u32 = 30;
+
+/// The time of the fine step that `seconds` of the field's clock fall in, with the slack of a timer: what the pointer's rings are told at.
+pub fn fine_at(seconds: f32) -> f32 {
+    ((f64::from(seconds) * f64::from(FINE_A_SECOND) + TICK_SLACK).floor().max(0.0) / f64::from(FINE_A_SECOND)) as f32
+}
+
+/// When the fine step after the one that `seconds` fall in begins.
+fn fine_end(seconds: f32) -> f32 {
+    (((f64::from(seconds) * f64::from(FINE_A_SECOND) + TICK_SLACK).floor().max(0.0) + 1.0) / f64::from(FINE_A_SECOND)) as f32
+}
+
 /// How the person has been with the field, as the light is told it: all in seconds, as of the frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mood {
@@ -120,8 +141,9 @@ pub enum Next {
 }
 
 /// The beat at `time` of the field's clock for a person who is as `mood` says, when the field may move (`moving`). The picture is the tick's: the light
-/// is worked out for the beginning of the tick, so that two frames in one tick draw the same.
-pub fn beat(moving: bool, time: f32, mood: Mood) -> Beat {
+/// is worked out for the beginning of the tick, so that two frames in one tick draw the same. `fine` is whether a ring of the pointer's is alive: its next
+/// frame is the next fine step and not only the next tick.
+pub fn beat(moving: bool, time: f32, mood: Mood, fine: bool) -> Beat {
     if !moving {
         return Beat { moment: Moment::STILL, next: Next::Nothing };
     }
@@ -137,7 +159,10 @@ pub fn beat(moving: bool, time: f32, mood: Mood) -> Beat {
     // The light is given in thirty-seconds, so that two moments are equal when they draw the same.
     let lit = (level(then) * 32.0).round() / 32.0;
     // The rest is a change too: the frame at its time is the one that draws it.
-    let at = engine::seconds_of(tick + 1).min(time + (REST_AFTER - mood.quiet));
+    let mut at = engine::seconds_of(tick + 1).min(time + (REST_AFTER - mood.quiet));
+    if fine {
+        at = at.min(fine_end(time));
+    }
     Beat { moment: Moment { tick, lit }, next: Next::At(at) }
 }
 
@@ -168,6 +193,8 @@ pub struct Heard {
     wake_on_input: Cell<bool>,
     /// Whether the last frame drew the field: a wake that finds it hidden asks for nothing.
     drawn: Cell<bool>,
+    /// What the pointer has done over the pane, which its listeners store and the frame reads.
+    track: RefCell<Track>,
     /// How many inputs were heard, for the tests that say which of them were.
     #[cfg(test)]
     count: Cell<u32>,
@@ -180,6 +207,7 @@ impl Default for Heard {
             slept: Cell::new(0.0),
             wake_on_input: Cell::new(false),
             drawn: Cell::new(false),
+            track: RefCell::new(Track::default()),
             #[cfg(test)]
             count: Cell::new(0),
         }
@@ -194,6 +222,23 @@ impl Heard {
     /// Told by the layer's painter whether this frame drew the field.
     pub fn set_drawn(&self, yes: bool) {
         self.drawn.set(yes);
+    }
+
+    /// The field's own time at `now`: seconds since it was born, less what it has slept. None before it has come on the screen.
+    fn time(&self, now: Instant) -> Option<f32> {
+        self.memory.get().map(|memory| since(memory.born, now) - self.slept.get())
+    }
+
+    /// The pointer is at `x`, `y` points from the pane's corner at `now`. Stored, and nothing asked for: the next frame of the field reads it.
+    fn pointer(&self, x: f32, y: f32, now: Instant) {
+        if let Some(time) = self.time(now) {
+            self.track.borrow_mut().moved(x, y, time);
+        }
+    }
+
+    /// The pointer is not over the pane.
+    fn away(&self) {
+        self.track.borrow_mut().left();
     }
 
     /// How the person has been at `now`.
@@ -228,6 +273,8 @@ impl Heard {
 pub struct Shown {
     pub moment: Moment,
     pub fade: f32,
+    /// What the pointer has sent out and how much it holds the field, at the fine step of this frame.
+    pub wake: Wake,
 }
 
 /// The field going, after the Thread is no longer empty.
@@ -238,12 +285,29 @@ struct Leaving {
 }
 
 /// The pointer and the wheel over the pane count as input. Each is heard before anything below it can stop it, and neither asks for a frame unless the
-/// field is at rest. (The keys are `Glyphs::frame`'s.)
+/// field is at rest. (The keys are `Glyphs::frame`'s.) The pointer's place is stored for the field's rings, in points from the pane's corner, whatever is
+/// under it; a pointer that is out of the pane, or out of the window, is told so and sends no more.
 pub fn listen(window: &mut Window, pane: Bounds<Pixels>, heard: &Rc<Heard>, view: &WeakEntity<ChatView>) {
     let (moved, moved_view) = (heard.clone(), view.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-        if phase.capture() && pane.contains(&event.position) && moved.input(clock(cx)) {
+        if !phase.capture() {
+            return;
+        }
+        if !pane.contains(&event.position) {
+            moved.away();
+            return;
+        }
+        let now = clock(cx);
+        let resting = moved.input(now);
+        moved.pointer(scale::design(f32::from(event.position.x - pane.origin.x)), scale::design(f32::from(event.position.y - pane.origin.y)), now);
+        if resting {
             let _ = moved_view.update(cx, |_, cx| ask(cx));
+        }
+    });
+    let gone = heard.clone();
+    window.on_mouse_event(move |_: &MouseExitEvent, phase, _, _| {
+        if phase.capture() {
+            gone.away();
         }
     });
     let (scrolled, scrolled_view) = (heard.clone(), view.clone());
@@ -309,7 +373,11 @@ impl Glyphs {
         };
         let time = since(memory.born, now) - self.heard.slept.get();
         let mood = self.heard.mood(now).unwrap_or(Mood::BORN);
-        let beat = beat(widgets::moves() && key_pane, time, mood);
+        let moving = widgets::moves() && key_pane;
+        // What the pointer has sent out, as of this frame's fine step: nothing at the rest (it is the neutral layer alone, whatever the pointer did) and
+        // nothing where the field may not move.
+        let wake = if moving && mood.quiet < REST_AFTER - REST_SLACK { self.heard.track.borrow_mut().wake(fine_at(time)) } else { Wake::NONE };
+        let beat = beat(moving, time, mood, !wake.rings().is_empty());
         self.heard.wake_on_input.set(beat.next == Next::OnInput);
         match beat.next {
             Next::At(at) => {
@@ -319,7 +387,7 @@ impl Glyphs {
             }
             Next::OnInput | Next::Nothing => self.asleep = None,
         }
-        let shown = Shown { moment: beat.moment, fade: arrival(since(memory.born, now)) };
+        let shown = Shown { moment: beat.moment, fade: arrival(since(memory.born, now)), wake };
         self.shown = Some(shown);
         Some(shown)
     }
@@ -334,6 +402,7 @@ impl Glyphs {
         if let Some(shown) = self.shown.take() {
             self.keys = None;
             self.heard.memory.set(None);
+            self.heard.track.borrow_mut().reset();
             self.heard.wake_on_input.set(false);
             self.asleep = None;
             if soft && shown.fade > 0.0 {
@@ -356,7 +425,7 @@ impl Glyphs {
             });
             self.asleep = Some((-1.0, task));
         }
-        Some(Shown { moment: leaving.shown.moment, fade: leaving.shown.fade * (1.0 - engine::smooth(gone)) })
+        Some(Shown { moment: leaving.shown.moment, fade: leaving.shown.fade * (1.0 - engine::smooth(gone)), wake: leaving.shown.wake })
     }
 
     /// Sets the one task: it sleeps `at - time`, and then asks for a frame, if the field is on the screen to be moved.
@@ -411,7 +480,7 @@ mod tests {
     fn a_field_that_may_not_move_is_the_neutral_layer_and_asks_for_nothing() {
         for seconds in [0.0, 3.0, 19.0, 21.0, 500.0] {
             let mood = Mood { quiet: seconds, rising: seconds, from: 0.0 };
-            assert_eq!(beat(false, seconds, mood), STILL, "at {seconds} s");
+            assert_eq!(beat(false, seconds, mood, false), STILL, "at {seconds} s");
         }
     }
 
@@ -433,7 +502,7 @@ mod tests {
     #[test]
     fn the_rest_is_the_picture_of_the_tick_it_began_in_with_no_light_and_asks_for_nothing() {
         // A field that was born at 0 and heard nothing since: its quiet is its time.
-        let rest = |time: f32| beat(true, time, Mood { quiet: time, rising: time, from: 0.0 });
+        let rest = |time: f32| beat(true, time, Mood { quiet: time, rising: time, from: 0.0 }, false);
         let first = rest(20.0);
         assert_eq!(first, Beat { moment: Moment { tick: 240, lit: 0.0 }, next: Next::OnInput });
         // The quiet goes on and the clock with it, but the picture is the tick that the rest began at, so a window that is drawn for another reason shows the same.
@@ -451,17 +520,17 @@ mod tests {
     #[test]
     fn an_awake_field_asks_for_its_next_tick_and_never_past_its_rest() {
         let mood = |quiet: f32| Mood { quiet, rising: quiet, from: 0.0 };
-        let beat_at = beat(true, 3.05, mood(3.05));
+        let beat_at = beat(true, 3.05, mood(3.05), false);
         assert_eq!(beat_at.moment.tick, 36);
         assert_eq!(beat_at.next, Next::At(37.0 / 12.0));
         // From anywhere in a tick the next change is the same time: a frame that sets the task never sets it again.
         for into in [0.0, 0.01, 0.04, 0.08] {
             let time = 36.0 / 12.0 + into;
-            let moved = beat(true, time, mood(time));
+            let moved = beat(true, time, mood(time), false);
             assert_eq!(moved.moment.tick, 36, "at {into} into the tick");
             assert_eq!(moved.next, Next::At(37.0 / 12.0));
         }
-        let near = beat(true, 19.98, mood(19.98));
+        let near = beat(true, 19.98, mood(19.98), false);
         assert!(matches!(near.next, Next::At(at) if (at - 20.0).abs() < 1e-3), "the rest is a change: the frame at its time draws it, {:?}", near.next);
     }
 
@@ -470,9 +539,9 @@ mod tests {
         let mood = |time: f32| Mood { quiet: time, rising: time, from: 0.0 };
         for tick in [0u32, 5, 12, 40, 200] {
             let start = engine::seconds_of(tick);
-            let first = beat(true, start, mood(start)).moment;
+            let first = beat(true, start, mood(start), false).moment;
             for into in [0.01, 0.03, 0.06, 0.08] {
-                let later = beat(true, start + into, mood(start + into)).moment;
+                let later = beat(true, start + into, mood(start + into), false).moment;
                 assert_eq!(later, first, "tick {tick} at {into} into it");
             }
         }
@@ -502,7 +571,7 @@ mod tests {
                 }
                 quiet = 0.0;
             }
-            let moment = beat(true, time - slept, Mood { quiet, rising, from }).moment;
+            let moment = beat(true, time - slept, Mood { quiet, rising, from }, false).moment;
             // An input moves where the light begins to rise from by up to a tick's worth, the instant it is heard; the picture that is drawn changes at ticks.
             let heard = [25_000, 26_000, 50_000].contains(&ms);
             if !heard && last.is_some_and(|before| before != moment) {

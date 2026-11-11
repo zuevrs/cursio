@@ -180,6 +180,9 @@ pub struct Painted {
     pub lit: usize,
     pub peak_light: f32,
     pub inks: Inks,
+    /// The pane's seed and what the pointer had sent out in the frame, which with `moment` is the whole picture: a test can ask the engine how lit a point was.
+    pub seed: u64,
+    pub wake: super::engine::Wake,
 }
 
 #[cfg(test)]
@@ -204,7 +207,7 @@ fn paint(shown: Shown, inks: &Inks, seed: u64, family: &SharedString, cache: &mu
     }
     let table = cache.table.as_ref().expect("the table was just made");
     let statics = cache.statics.of(seed, cols, rows);
-    let field = Field::new(seed, shown.moment, (width, height));
+    let field = Field::new(seed, shown.moment, (width, height)).with_wake(&shown.wake);
     let (mut stood, mut lit, mut peak) = (0usize, 0usize, 0.0f32);
     // A field that has not begun to arrive (its first frame) or has gone has no ink: it is counted, for the tests, and no sprite is made of it.
     let visible = shown.fade > 0.0;
@@ -247,7 +250,7 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
             #[cfg(test)]
             {
                 let pane = crate::layout::Rect::new(0.0, 0.0, scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
-                LAST.with(|last| *last.borrow_mut() = Some(Painted { pane, moment: shown.moment, fade: shown.fade, glyphs: stood, lit, peak_light: peak, inks }));
+                LAST.with(|last| *last.borrow_mut() = Some(Painted { pane, moment: shown.moment, fade: shown.fade, glyphs: stood, lit, peak_light: peak, inks, seed, wake: shown.wake }));
                 FRAMES.with(|frames| frames.set(frames.get() + 1));
             }
             #[cfg(not(test))]
