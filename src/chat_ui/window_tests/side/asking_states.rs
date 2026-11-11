@@ -274,6 +274,12 @@ fn the_card_with_an_answer_stays_inside_its_pane_from_300_to_1200_points(cx: &mu
         }
         let (answer, field) = (boxes["chat-side-answer"], boxes["chat-side-field"]);
         assert!(answer.1 + answer.3 <= field.1 + 0.5, "{width}: the rows end where the field begins");
+        // A pane that has the room for a card (not a sheet, which is over the lower half of a narrow pane by design) leaves the Thread's own field and its
+        // send button in view under the card, however long the answer is.
+        if width >= crate::chat_ui::side::layout::SHEET_BELOW {
+            let send = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the Thread's send at {width}: {:?}", names(&boxes)));
+            assert!(card.1 + card.3 <= send.1 + 0.5, "{width}: the card {card:?} ends above the Thread's own send button {send:?}");
+        }
     }
 }
 
