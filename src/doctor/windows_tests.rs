@@ -255,11 +255,6 @@ fn sources(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
 /// Each thing that fails in words on Windows (what `os_pty::not_yet` is given) with the line of `NOT_YET` that tells of it.
 const FAILS_IN_WORDS: &[(&str, &str)] = &[
     ("starting the browser on pipes", "cursio browser"),
-    ("ending a program by its number", "ending by number"),
-    ("asking a group of programs to end", "asking a group"),
-    ("hanging up a group of programs", "hanging up a group"),
-    ("holding a group of programs to the one that started it", "holding a group"),
-    ("looking at what runs under an agent", "what runs under an agent"),
     ("a picture sent by shared memory", "pictures in memory"),
 ];
 

@@ -61,34 +61,9 @@ pub(crate) const NOT_YET: &[NotYet] = &[
         says: "not on Windows yet: Chrome is handed its debugging pipe as the descriptors 3 and 4, a way that Windows has no twin of",
     },
     NotYet {
-        what: "ending by number",
-        verb: None,
-        says: "not on Windows yet: a program that Cursio did not start cannot be ended by its number (it can be asked whether it is still there)",
-    },
-    NotYet {
-        what: "asking a group",
-        verb: None,
-        says: "not on Windows yet: a group that is named by a number cannot be asked to end, only ended at once (the program that leads it and every one that runs under it)",
-    },
-    NotYet {
-        what: "hanging up a group",
-        verb: None,
-        says: "not on Windows yet: closing a pane tells its programs that their window is gone, and nothing else does",
-    },
-    NotYet {
-        what: "holding a group",
-        verb: None,
-        says: "not on Windows yet: the programs that Cursio starts for itself are not ended with the one that started them",
-    },
-    NotYet {
         what: "parent of a program",
         verb: None,
         says: "not on Windows yet: a hook cannot ask which program started it, so it cannot walk up to the agent above it",
-    },
-    NotYet {
-        what: "what runs under an agent",
-        verb: None,
-        says: "not on Windows yet: the programs that a Thread's agent started are not listed, so a Stop does not end the command that it was running",
     },
     NotYet {
         what: "pictures in memory",
