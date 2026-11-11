@@ -88,7 +88,7 @@ fn chip(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<Isolatio
 fn front(cx: &mut TestAppContext, scene: &Scene) -> (PaneId, Option<PathBuf>) {
     cx.update(|cx| {
         let ws = scene.2.read(cx);
-        let pane = ws.tabs[0].focused;
+        let pane = ws.tabs[ws.active].focused;
         (pane, ws.panes[&pane].terminal.read(cx).cwd.clone())
     })
 }
