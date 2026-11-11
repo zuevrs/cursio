@@ -59,14 +59,14 @@ fn a_helpers_checklist_neither_replaces_nor_clears_the_one_list_of_the_thread() 
     talk.update(checklist("plan", &[("Read the parser", "completed"), ("Split it in two", "in_progress"), ("Run the tests", "pending")]));
     told_to(&mut log, talk.heard());
     let three = vec![step("Read the parser", Done), step("Split it in two", Doing), step("Run the tests", Pending)];
-    assert_eq!(cards(&log), [three.clone()]);
+    assert_eq!(cards(&log), std::slice::from_ref(&three));
 
     // A subagent writes a checklist of one step under an id of its own: the window is told nothing, and the list is the one it was.
     talk.update(checklist("plan:toolu_1", &[("Grep the callers", "in_progress")]));
     let told = talk.heard();
     assert!(of_a_list(&told).is_empty(), "a helper's list is told to no one: {told:?}");
     told_to(&mut log, told);
-    assert_eq!(cards(&log), [three.clone()], "the helper's one step did not take the place of the three");
+    assert_eq!(cards(&log), std::slice::from_ref(&three), "the helper's one step did not take the place of the three");
 
     // Its list changes and ends, and the adapter takes it away by the id it gave it: the list is the same still.
     talk.update(checklist("plan:toolu_1", &[("Grep the callers", "completed")]));
@@ -74,7 +74,7 @@ fn a_helpers_checklist_neither_replaces_nor_clears_the_one_list_of_the_thread() 
     let told = talk.heard();
     assert!(of_a_list(&told).is_empty(), "nor is the end of it: {told:?}");
     told_to(&mut log, told);
-    assert_eq!(cards(&log), [three.clone()], "the removal of the helper's list did not clear the agent's");
+    assert_eq!(cards(&log), std::slice::from_ref(&three), "the removal of the helper's list did not clear the agent's");
 
     // The agent's own list was not forgotten in between: told again as it is, it is no news, and a step further it is drawn.
     talk.update(checklist("plan", &[("Read the parser", "completed"), ("Split it in two", "in_progress"), ("Run the tests", "pending")]));
