@@ -2,8 +2,8 @@
 //! the test of the layout read the same ones; nothing in this file draws.
 //!
 //! The field is thin, as the one in Cursor is, and it has two shapes (`Shape`). At rest, and while what is written is one line that the
-//! row has room for, it is ONE ROW of 44 points: the `+`, the text, and the chips, the voice and the send, all in the one row of
-//! controls. When the text needs a second line, when something is attached to the field, or when the row cannot give the text
+//! row has room for, it is ONE ROW of 44 points: the text at the left, and at the right the controls (the `+`, the chips, the voice and the send), all
+//! in the one row. The words begin where the words of every row of the Thread do (`SIDE`), with nothing before them. When the text needs a second line, when something is attached to the field, or when the row cannot give the text
 //! `TEXT_LEAST` points (a narrow pane), it is the STACKED card that it was before the row: one line of text over the row of controls
 //! (80 points with the 24-point line), and it grows by a line for each row that is written, to ten. It has no frame at rest: its fill
 //! is its edge, and a ring of one point is put over that edge only while the keyboard has the field.
@@ -35,6 +35,11 @@ pub(super) const SIDE_CONTROLS: f32 = 8.0;
 /// What the kit leaves at each side of its smallest textarea, which is the only size with nothing above and below the text: taken from
 /// `SIDE`, so that the text still stands where `SIDE` says.
 pub(super) const KIT_SIDE: f32 = 4.0;
+/// How far in from the card's edge the BOX of the text begins (the kit's own `KIT_SIDE` is inside it): in the one row it is what the bar's own room
+/// gives (`SIDE_CONTROLS`, the first thing of the bar being the text), and in the stacked card it is what the box has as its own padding, so that the
+/// words of both begin `SIDE` in, which is where the words of every row of the Thread begin (`user_box::TEXT_IN`).
+pub(super) const TEXT_INSET: f32 = SIDE - KIT_SIDE;
+const _: () = assert!(TEXT_INSET == SIDE_CONTROLS, "the bar's own room is the text's box's inset, or the words of the row and of the stacked card would not stand together");
 
 /// How high the card is when it is one row (`Shape::OneRow`): the row of controls with `SIDE_CONTROLS` over it and under it, as the stacked
 /// card has them at its foot. The text is in the same row, so a line of it (`LINE`) is centred in these 44 and the card has no room of its
@@ -56,7 +61,7 @@ const EPS: f32 = 0.01;
 /// What the card is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Shape {
-    /// The text between the `+` and the chips: all of the card is ONE row, `ONE_ROW` high.
+    /// The text at the left and the controls, the `+` first of them, at the right: all of the card is ONE row, `ONE_ROW` high.
     OneRow,
     /// The text over a row of controls (`height`): what the card was before the row, and what it still is wherever the row is not
     /// calm: more than one line, something attached, or a room too narrow for the text.
@@ -82,7 +87,7 @@ fn controls(control_rows: usize) -> f32 {
 /// What the card is, from what is in it and what the row has: `rows` is how many lines the text takes in the room of the row (`fits_one_line`
 /// says whether it is one), `attached` whether anything stands in the card besides the text (a file, a quote, an offer: they have their
 /// room above the text), and `room` how much the row can give the text, in points (none where the row cannot be made at all: the model, the
-/// overflow and the send do not fit beside the `+`). It is the one row only where the text is no more than one line, nothing is attached,
+/// overflow and the send cannot all stand in it, or it would hide what the stacked card shows). It is the one row only where the text is no more than one line, nothing is attached,
 /// and the room is `TEXT_LEAST` at least.
 pub(super) fn shape(rows: usize, attached: bool, room: Option<f32>) -> Shape {
     match room {
@@ -110,16 +115,6 @@ pub(super) fn chip_under(shape: Shape) -> f32 {
     match shape {
         Shape::OneRow => (ONE_ROW - CONTROLS) / 2.0,
         Shape::Stacked => TOP + LINE + GAP,
-    }
-}
-
-/// How far the text stands from the edge of the box that holds it, over what the kit leaves of its own (`KIT_SIDE`): so that the text of the
-/// stacked card is `SIDE` from the card's edge, and the text of the row, whose box the bar puts a gap after the `+` and the chips, is
-/// `KIT_SIDE` from its box: a text that is 8 from the `+` button and, with no button, as far from the edge as the stacked card's.
-pub(super) fn text_inset(shape: Shape) -> f32 {
-    match shape {
-        Shape::OneRow => 0.0,
-        Shape::Stacked => SIDE - KIT_SIDE,
     }
 }
 
@@ -207,7 +202,7 @@ mod tests {
         // Something attached stands over the text, and the card makes room for it as it did.
         let with_file = shape(1, true, wide);
         assert_eq!((with_file, card_height(with_file, 1, 1, LINE)), (Shape::Stacked, 80.0), "a file or a quote is over the text, so the card is stacked");
-        // A room that is too short for the text, or none at all (the chips do not fit beside the `+`): the old card, as it was.
+        // A room that is too short for the text, or none at all (the controls do not fit beside the text's least): the old card, as it was.
         for room in [Some(TEXT_LEAST - 1.0), Some(0.0), Some(-20.0), None] {
             let narrow = shape(1, false, room);
             assert_eq!((narrow, rest_height(narrow)), (Shape::Stacked, 80.0), "a room of {room:?} is no row");

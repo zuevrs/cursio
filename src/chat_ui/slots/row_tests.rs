@@ -1,4 +1,4 @@
-//! What the one row is given of a bar (`one_row`): the room the text has between the `+` and the chips, and where the card is not a row at
+//! What the one row is given of a bar (`one_row`): the room the text has at the left of the `+` and the chips, and where the card is not a row at
 //! all. The pane's own numbers (the column's margin, what the card keeps at each side of its controls) are the bar's, as `slots::tests` has them.
 
 use super::super::{COLUMN, S4, field};
@@ -38,10 +38,9 @@ fn a_thread_at_rest_is_a_row_in_a_pane_of_700_and_the_text_has_all_that_the_cont
     let row = one_row(bar_in(700.0), &at_rest(), None);
     assert!(row.fits, "{row:?}");
     // The bar is 652 wide: the `+` and its gap are 32, the chips take the model, the voice and the send with 4 between them and 4 before them.
-    assert_eq!(row.lead, HEIGHT + GAP);
-    assert_eq!(row.text, bar_in(700.0) - row.lead - (GAP + 130.0 + GAP + HEIGHT + GAP + HEIGHT));
+    assert_eq!(row.text, bar_in(700.0) - (HEIGHT + GAP) - (GAP + 130.0 + GAP + HEIGHT + GAP + HEIGHT));
     assert!(row.text > 400.0, "the text has most of the row: {}", row.text);
-    assert_eq!(row.plan.rows, vec![vec![Slot::Model, Slot::Voice, Slot::Send]], "the chips stand in the order of the bar and the `+` is not among them");
+    assert_eq!(row.plan.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Voice, Slot::Send]], "the controls stand in the order of the bar, the `+` the first of them: the text is before all of them");
 }
 
 #[test]
@@ -95,7 +94,7 @@ fn a_pane_where_the_stacked_bar_already_hides_chips_is_stacked_too_for_the_row_w
 fn a_thread_that_cannot_attach_has_no_plus_and_the_text_begins_at_the_edge() {
     let no_plus: Vec<Item> = at_rest().into_iter().filter(|item| item.slot != Slot::Attach).collect();
     let (with, without) = (one_row(bar_in(700.0), &at_rest(), None), one_row(bar_in(700.0), &no_plus, None));
-    assert_eq!(without.lead, 0.0);
+    assert_eq!(without.plan.rows, vec![vec![Slot::Model, Slot::Voice, Slot::Send]], "no `+` among the controls");
     assert_eq!(without.text - with.text, HEIGHT + GAP, "the room that the `+` had is the text's");
 }
 

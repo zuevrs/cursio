@@ -13,7 +13,7 @@ use gpui_kit::TestAppContext;
 /// with the reason. A name that ends in `*` stands for all that begin so.
 pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
-    ("chat-input", "the line of text inside the field: the field (chat-field, 75 high) takes the press and gives the keyboard to it"),
+    ("chat-input", "the line of text inside the field, a box as wide as the room the controls leave it and one line high: the card round it (chat-field, 44 high as one row, 80 and more stacked) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 28 high), which takes the press"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
     ("chat-note-*", "a line of the window's own words: text to read"),

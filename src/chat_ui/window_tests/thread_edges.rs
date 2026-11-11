@@ -123,17 +123,18 @@ fn the_boxes_of_the_thread_stand_at_the_edges_of_the_column_and_the_words_of_its
 }
 
 #[gpui_kit::test]
-fn the_field_begins_where_the_boxes_do_and_its_first_control_stands_at_the_text_edge(cx: &mut TestAppContext) {
+fn the_field_begins_where_the_boxes_do_and_its_words_begin_at_the_text_edge(cx: &mut TestAppContext) {
     for width in [720.0f32, 520.0, 860.0] {
         let (handle, _guard) = thread_at(cx, width);
         let all = boxes(cx, handle);
         let (left, _) = column(width);
         let (field, plus, input) = (drawn(&all, "chat-field", width), drawn(&all, "chat-attach", width), drawn(&all, "chat-input", width));
         assert!((field.0 - left).abs() <= 0.5, "the field is at the column's left edge at {width}: {field:?}");
-        // The one-row field has the button of the card at its left and the words after it: the button is the first thing at the text edge, and the
-        // words begin one button and a gap after it. (A field of two rows has its words at the text edge, as the box of his message has.)
-        assert!((plus.0 - field.0).abs() <= user_box::TEXT_IN, "the button is inside the text edge at {width}: {plus:?} in {field:?}");
-        assert!(input.0 > plus.0 + plus.2 && input.0 - field.0 <= 4.0 * user_box::TEXT_IN + 4.0, "the words follow the button at {width}: {input:?} {plus:?} {field:?}");
+        // The words of the field begin where the words of every row do. The box of the text begins `SIDE_CONTROLS` in from the card and the kit leaves
+        // `KIT_SIDE` of its own inside it; the `+` is one of the chips, at the right of the text (it stood before the words and pushed them 28 in).
+        let text = left + user_box::TEXT_IN;
+        assert!((input.0 + field::KIT_SIDE - text).abs() <= 0.5, "the words of the field begin at the text edge ({text}) at {width}: {input:?} in {field:?}");
+        assert!(plus.0 >= input.0 + input.2, "the button stands after the text at {width}: {plus:?} {input:?}");
     }
 }
 

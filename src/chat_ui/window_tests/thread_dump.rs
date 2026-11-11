@@ -90,6 +90,12 @@ impl Family {
         Family { prefix, once: false, inset: [top, right, bottom, left] }
     }
 
+    /// A thing that is named once and whose words stand `left` points inside the box that is drawn for it (the field's text: the kit leaves
+    /// `field::KIT_SIDE` of its own at each side of the smallest textarea).
+    pub(super) const fn once_inset(name: &'static str, left: f32) -> Family {
+        Family { prefix: name, once: true, inset: [0.0, 0.0, 0.0, left] }
+    }
+
     fn names(&self, name: &str) -> bool {
         if self.once { name == self.prefix } else { numbered(name, self.prefix) }
     }
