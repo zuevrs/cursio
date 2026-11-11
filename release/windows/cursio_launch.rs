@@ -58,8 +58,63 @@ fn plan(root: &Path, pointer: Option<&[u8]>, is_program: impl Fn(&Path) -> bool)
     Plan::Start(program)
 }
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
+    fn GetHandleInformation(object: *mut std::ffi::c_void, flags: *mut u32) -> i32;
+    fn SetHandleInformation(object: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
+}
+
+/// The standard handles of this program that were inheritable, made not so until this is dropped, which puts them back.
+#[cfg(windows)]
+struct Withheld(Vec<*mut std::ffi::c_void>);
+
+/// `HANDLE_FLAG_INHERIT`: a program that is started with the handles of this one inherited (which `Command::spawn` always asks for) gets a copy of the handle.
+#[cfg(windows)]
+const INHERIT: u32 = 1;
+
+/// Takes the standard input, output and error output of this program out of what the program that it starts inherits. `Command::spawn` hands on every
+/// inheritable handle, and what a shell or the tool of an agent makes for a command that it runs through a pipe (`x=$(cursio)`) is the command's standard
+/// output: the window would hold it for as long as it is open, and what reads the other end of the pipe would not see its end until then. The null handles
+/// that the window is given (`Stdio::null`) are copies that are made for it, and are not these. One that this program has none of (Explorer gives none), or
+/// one that is not inheritable already, is left as it is.
+#[cfg(windows)]
+fn withhold_standard_handles() -> Withheld {
+    // Input, output and error, by the numbers that the system names them with (minus 10, 11 and 12 as the unsigned number that a call takes).
+    const STANDARD: [u32; 3] = [-10i32 as u32, -11i32 as u32, -12i32 as u32];
+    let mut handles = Vec::new();
+    for which in STANDARD {
+        // SAFETY: a plain call that is given a number and no memory of this program's.
+        let handle = unsafe { GetStdHandle(which) };
+        // None, or `INVALID_HANDLE_VALUE` (minus one): this program has no such handle.
+        if handle.is_null() || handle as isize == -1 {
+            continue;
+        }
+        let mut flags = 0_u32;
+        // SAFETY: `flags` can be written, and the handle is only asked about.
+        let inheritable = unsafe { GetHandleInformation(handle, &mut flags) } != 0 && flags & INHERIT != 0;
+        // SAFETY: one flag of the handle is changed, which closes nothing and moves nothing.
+        if inheritable && unsafe { SetHandleInformation(handle, INHERIT, 0) } != 0 {
+            handles.push(handle);
+        }
+    }
+    Withheld(handles)
+}
+
+#[cfg(windows)]
+impl Drop for Withheld {
+    fn drop(&mut self) {
+        for handle in &self.0 {
+            // SAFETY: as above; a handle that was closed meanwhile is refused, and nothing comes of that.
+            unsafe { SetHandleInformation(*handle, INHERIT, INHERIT) };
+        }
+    }
+}
+
 /// Starts `program` with `words`, apart from this one: it is not waited for, and its input and output lead nowhere, as a window's do when nothing
-/// started it from a terminal.
+/// started it from a terminal. It holds none of the standard handles of this program either (`withhold_standard_handles`): it is open for hours, and
+/// whoever ran this program through a pipe must not wait for it.
 fn start(program: &Path, words: impl Iterator<Item = OsString>) -> std::io::Result<()> {
     let mut command = Command::new(program);
     command.args(words).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -69,6 +124,8 @@ fn start(program: &Path, words: impl Iterator<Item = OsString>) -> std::io::Resu
         // CREATE_NO_WINDOW: the program is a console program and gets a console, which has no window of its own and which it lets go of.
         command.creation_flags(0x0800_0000);
     }
+    #[cfg(windows)]
+    let _withheld = withhold_standard_handles();
     command.spawn().map(|_child| ())
 }
 
@@ -203,6 +260,142 @@ mod tests {
         let subsystem = pe::Pe::open(&exe).subsystem();
         assert_eq!(subsystem, WINDOWS_GUI, "{} is not of the window subsystem", exe.display());
         assert_ne!(subsystem, pe::WINDOWS_CUI, "{} is of the console subsystem, which Windows gives a console when it is started from Explorer", exe.display());
+    }
+
+    // What the launcher leaves of the pipe that ran it (fix351). A shell, or the tool of an agent, that runs `cursio` through a pipe reads until the last copy
+    // of the write end of the pipe is closed, and the window stays open. The test is three runs of this test program, each the test that is named, with the
+    // folder that they share in `CURSIO_TEST_LAUNCH_FOLDER`: the shell makes a pipe and times how long after the end of the launcher the pipe is at its end;
+    // the launcher is `start`, the function of this program, starting the window; the window waits for the file `end`.
+
+    #[cfg(windows)]
+    use std::time::{Duration, Instant};
+
+    #[cfg(windows)]
+    const FOLDER: &str = "CURSIO_TEST_LAUNCH_FOLDER";
+    #[cfg(windows)]
+    const SHELL: &str = "tests::a_stand_in_for_the_shell_when_the_test_that_started_it_asks";
+    #[cfg(windows)]
+    const LAUNCHER: &str = "tests::a_stand_in_for_the_launcher_when_the_test_that_started_it_asks";
+    #[cfg(windows)]
+    const WINDOW: &str = "tests::a_stand_in_for_the_window_when_the_test_that_started_it_asks";
+
+    /// This test program again, to run the test `name` alone.
+    #[cfg(windows)]
+    fn again(name: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().expect("this program"));
+        command.args(["--exact", name, "--nocapture", "--test-threads=1"]);
+        command
+    }
+
+    /// The folder of the pipe test: a stand-in is run by the test that started it, and does nothing in a plain run of the tests.
+    #[cfg(windows)]
+    fn folder_of_the_test() -> Option<PathBuf> {
+        std::env::var_os(FOLDER).map(PathBuf::from)
+    }
+
+    /// The window: it says that it is up, waits for the file `end`, for a minute at the most, and says that it has gone, however it went.
+    #[cfg(windows)]
+    #[test]
+    fn a_stand_in_for_the_window_when_the_test_that_started_it_asks() {
+        struct Gone(PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = std::fs::write(&self.0, "");
+            }
+        }
+        let Some(folder) = folder_of_the_test() else { return };
+        std::fs::write(folder.join("window.up"), "").expect("the window to say that it is up");
+        let _gone = Gone(folder.join("window.down"));
+        let until = Instant::now() + Duration::from_secs(60);
+        while !folder.join("end").exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The launcher: `start`, the function of this program, starts the window, and it ends at once, as the launcher does.
+    #[cfg(windows)]
+    #[test]
+    fn a_stand_in_for_the_launcher_when_the_test_that_started_it_asks() {
+        if folder_of_the_test().is_none() {
+            return;
+        }
+        let words = ["--exact", WINDOW, "--nocapture", "--test-threads=1"].map(OsString::from);
+        start(&std::env::current_exe().expect("this program"), words.into_iter()).expect("the window starts");
+    }
+
+    /// The shell: it makes a pipe, runs the launcher with the write end as the standard output and error of the launcher (which a shell does for `$(...)`) and
+    /// keeps no copy of it, waits for the launcher to end, and then for the end of the pipe, for two seconds. It tells what it saw, tells the window to end and
+    /// waits for it to be gone, so that the folder can be taken away.
+    #[cfg(windows)]
+    #[test]
+    fn a_stand_in_for_the_shell_when_the_test_that_started_it_asks() {
+        use std::io::BufRead as _;
+        let Some(folder) = folder_of_the_test() else { return };
+        let (reader, writer) = std::io::pipe().expect("a pipe");
+        let mut command = again(LAUNCHER);
+        command.stdin(Stdio::null()).stdout(writer.try_clone().expect("the pipe is shared")).stderr(writer);
+        let mut running = command.spawn().expect("the launcher starts");
+        // What this program made for the launcher goes with the `Command`: the holders of the write end are the launcher and what it starts.
+        drop(command);
+        let (heard, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _line in std::io::BufReader::new(reader).lines().map_while(Result::ok) {}
+            let _ = heard.send(());
+        });
+        let launcher_ended = running.wait().expect("the launcher to be waited for");
+        let from = Instant::now();
+        let limit = Duration::from_secs(2);
+        let pipe_ended_after = lines.recv_timeout(limit).ok().map(|()| from.elapsed());
+        // The window is up when the pipe is looked at, or what the test shows is nothing: a launcher whose window did not start leaves no holder.
+        let up = (0..500).any(|_| folder.join("window.up").exists() || {
+            std::thread::sleep(Duration::from_millis(20));
+            false
+        });
+        let alive = up && !folder.join("window.down").exists();
+        std::fs::write(folder.join("end"), "").expect("the window to be told to end");
+        for _ in 0..500 {
+            if folder.join("window.down").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let seconds = pipe_ended_after.map_or_else(|| "never".to_string(), |time| format!("{:.3}", time.as_secs_f64()));
+        // On a line of its own: the harness has printed the name of the test, without a line end, before it runs.
+        println!("\nREPORT launcher_ok={} pipe_ended_after={seconds} limit={:.3} window_alive={alive}", launcher_ended.success(), limit.as_secs_f64());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_launcher_that_starts_the_window_leaves_the_pipe_that_ran_it_open_no_longer_than_it_runs() {
+        struct Folder(PathBuf);
+        impl Drop for Folder {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let folder = std::env::temp_dir().join(format!("cursio-launch-pipe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let _folder = Folder(folder.clone());
+        let log = std::fs::File::create(folder.join("shell.log")).expect("the log of the shell");
+        let mut command = again(SHELL);
+        command.env(FOLDER, &folder).stdin(Stdio::null()).stdout(Stdio::from(log.try_clone().expect("the log is shared"))).stderr(Stdio::from(log));
+        let status = command.status().expect("the shell runs");
+        let told = std::fs::read_to_string(folder.join("shell.log")).unwrap_or_default();
+        let Some(report) = told.lines().find(|line| line.starts_with("REPORT ")) else {
+            panic!("the shell ended with {status:?} and did not say what it saw of the pipe:\n{told}");
+        };
+        // What the shell saw, for a run that is looked at (`--nocapture`), and the seconds that the pipe took to its end after the launcher's.
+        println!("{report}");
+        let field = |name: &str| report.split_whitespace().find_map(|word| word.strip_prefix(name)?.strip_prefix('=')).unwrap_or_default();
+        assert_eq!(field("launcher_ok"), "true", "the launcher of the test did not end well:\n{told}");
+        assert_eq!(field("window_alive"), "true", "the window that the launcher started was not there when the pipe was looked at, which shows nothing:\n{told}");
+        let (ended, limit) = (field("pipe_ended_after"), field("limit"));
+        assert!(
+            ended != "never",
+            "the pipe of the shell was not at its end {limit} s after the launcher that ran had ended, and the window that it started is open: it holds the \
+             write end that the launcher had as its standard output, and the shell reads until the last holder lets go\n{told}"
+        );
     }
 }
 
