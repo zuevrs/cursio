@@ -3,18 +3,23 @@
 //! An agent in its own screen tells Cursio its session through its hooks. One whose hooks are not installed, or have not fired
 //! yet, tells nothing, and a pane that switches it to the other form would then begin another conversation without saying so.
 //! What it did write is in its files: the newest session of that agent in that folder, written to since the agent began.
+//!
+//! The guess is for the session that NOBODY said, so it is made as narrow as that: it leaves out every session that a pane was told of (`said`: the Thread's own, a
+//! side's, a fork's, an earlier one of the same tab), every one that another pane holds, and every file that was made before the program began (`Since::made`: a
+//! session that already was is not one that the program made). And a screen that nothing was sent into has no session of its own to find (`Workspace::back_of`).
 
 use super::*;
 
 /// The session of `product` that was in `cwd` and was written to since `since`, the newest of them. A session in `not` is
 /// left out (the ones that other panes hold: a session is not in two agents at once). None where there is nothing to tell by:
 /// pi keeps its sessions where omp keeps its own when the two are told one folder, and whose is which cannot be said.
-pub fn live_in(product: Product, homes: &Homes, cwd: &Path, since: SystemTime, not: &[String]) -> Option<Past> {
+pub fn live_in(product: Product, homes: &Homes, cwd: &Path, since: impl Into<Since>, not: &[String]) -> Option<Past> {
     let roots = roots_of(cwd);
+    let since = since.into();
     // Only the files written since the agent began can be its session, and only the newest of them are looked into: this is asked on
     // the thread that draws, and what is not looked into would be filtered out below.
     choose_live(
-        listed(product, homes, &roots, Reach { files: LIVE_FILES, since: Some(since), only: None }),
+        listed(product, homes, &roots, Reach { files: LIVE_FILES, since: Some(since.written), only: None }),
         &roots,
         since,
         not,
@@ -28,31 +33,66 @@ pub fn live_of(
     homes: Option<&Homes>,
     dir: &Path,
     cwd: &Path,
-    since: SystemTime,
+    since: impl Into<Since>,
     not: &[String],
 ) -> Option<Past> {
     if product.spec().asked_sessions.is_some() {
         let roots = roots_of(cwd);
-        let reach = Reach { files: LIVE_FILES, since: Some(since), only: None };
+        let since = since.into();
+        let reach = Reach { files: LIVE_FILES, since: Some(since.written), only: None };
         choose_live(listed_of(product, homes, dir, &roots, reach), &roots, since, not)
     } else {
         live_in(product, homes?, cwd, since, not)
     }
 }
 
+/// How far back a session may reach to be the one that a program made: its file was written to since `written` (the agent began a moment before the pane noticed it, and
+/// a file is written as it begins, so the caller looks back a little), and, where the file system says when a file was made, it was made no earlier than `made`. A session
+/// that already was when the program began is not one that the program made, however lately it was written to (a conversation that went on in another tab).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Since {
+    pub written: SystemTime,
+    pub made: Option<SystemTime>,
+}
+
+impl From<SystemTime> for Since {
+    /// Written to since this time, whenever it was made.
+    fn from(written: SystemTime) -> Self {
+        Since { written, made: None }
+    }
+}
+
+/// How long before the pane's own count of its program's start a file may have been made and still be the program's. The pane learns of a program from the server's look at
+/// what runs in it, which is made every 700 ms (`watch_panes`), so it counts the start up to that much late, and an agent that files its session as it starts has made the file
+/// in those moments; a file system that keeps whole seconds (HFS+ and ext3 do) adds one more. Two seconds are those, and no more: the look back at the LAST write is five
+/// (`SWITCH_FOUND_SLACK`), and a first write that long before the screen began is how the conversation of another tab was taken for the screen's.
+pub const MADE_SLACK: Duration = Duration::from_secs(2);
+
+/// Whether `made`, when a file was made as the file system says (none where it does not say), is before `born`.
+fn made_before(made: Option<SystemTime>, born: SystemTime) -> bool {
+    made.is_some_and(|made| made < born)
+}
+
+/// When the file of `past` was made. None for a session that has no file here (Cursor Agent's and OpenCode's are asked for) and where the file system keeps no such time.
+fn made_of(past: &Past) -> Option<SystemTime> {
+    past.file.as_deref()?.metadata().ok()?.created().ok()
+}
+
 /// Pure selection over candidate [`Past`] records: keeps only sessions in `roots` (not a subfolder or another folder),
-/// with a valid timestamp (`past.at > UNIX_EPOCH`) at or after `since`, not held in `not`, and picks the newest.
+/// with a valid timestamp (`past.at > UNIX_EPOCH`) at or after `since.written`, made no earlier than `since.made`, not held in `not`, and picks the newest.
 pub(crate) fn choose_live(
     candidates: impl IntoIterator<Item = Past>,
     roots: &[PathBuf],
-    since: SystemTime,
+    since: impl Into<Since>,
     not: &[String],
 ) -> Option<Past> {
+    let since = since.into();
     candidates
         .into_iter()
         // In this folder and not in one inside it: that is another place, where another agent may have been.
         .filter(|past| roots.contains(&past.cwd) || crate::os_fs::canonical(&past.cwd).is_ok_and(|real| roots.contains(&real)))
-        .filter(|past| past.at > UNIX_EPOCH && past.at >= since && !not.contains(&past.id))
+        .filter(|past| past.at > UNIX_EPOCH && past.at >= since.written && !not.contains(&past.id))
+        .filter(|past| !since.made.is_some_and(|born| made_before(made_of(past), born)))
         .max_by(|a, b| a.at.cmp(&b.at).then_with(|| b.id.cmp(&a.id)))
 }
 
@@ -135,7 +175,7 @@ pub fn has_content_of(product: Product, who: &str, homes: Option<&Homes>, dir: &
 }
 
 /// The same, among the agents of this computer.
-pub fn live_here(product: Product, cwd: &Path, since: SystemTime, not: &[String]) -> Option<Past> {
+pub fn live_here(product: Product, cwd: &Path, since: impl Into<Since>, not: &[String]) -> Option<Past> {
     live_of(product, homes_here().as_ref(), &crate::config::data_dir(), cwd, since, not)
 }
 
@@ -188,9 +228,43 @@ std::thread_local! {
     static TEST_HOMES: std::cell::RefCell<Option<Homes>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Puts the agents' homes of this test thread where `homes` says until the guard is dropped.
+std::thread_local! {
+    /// The sessions that a pane of this process was told of, by a Thread's hello or by an agent's hooks (`said`), oldest first. The window runs on one thread, which asks
+    /// and tells; a test is its own thread.
+    static SAID: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The most sessions that are remembered as said. The oldest go first, and a session as old as that is none that a screen of this window's life could have made.
+const MOST_SAID: usize = 1024;
+
+/// Takes note that a pane was told that `id` is a session: a Thread said it was in it (every Thread, a side's and a fork's among them), or the hooks of an agent's own
+/// screen said so. What the guess of a screen's session looks for is the session that NOBODY said, so none of these is its (`said_ids`).
+pub fn said(id: &str) {
+    if id.is_empty() {
+        return;
+    }
+    SAID.with(|said| {
+        let mut said = said.borrow_mut();
+        if said.iter().any(|seen| seen == id) {
+            return;
+        }
+        if said.len() == MOST_SAID {
+            said.remove(0);
+        }
+        said.push(id.to_string());
+    });
+}
+
+/// The sessions that were said (`said`), for a guess to leave out.
+pub fn said_ids() -> Vec<String> {
+    SAID.with(|said| said.borrow().clone())
+}
+
+/// Puts the agents' homes of this test thread where `homes` says until the guard is dropped. A test that says where the agents keep their files starts with no session
+/// said, and leaves none behind: the cases of one test run on one thread and use the same ids, and a session that an earlier case's Thread said is not said in the next.
 #[cfg(test)]
 pub(crate) fn homes_for_test(homes: Homes) -> TestHomes {
+    SAID.with(|said| said.borrow_mut().clear());
     TestHomes(TEST_HOMES.with(|slot| slot.replace(Some(homes))))
 }
 
@@ -202,6 +276,7 @@ impl Drop for TestHomes {
     fn drop(&mut self) {
         let before = self.0.take();
         TEST_HOMES.with(|slot| *slot.borrow_mut() = before);
+        SAID.with(|said| said.borrow_mut().clear());
     }
 }
 
@@ -578,6 +653,109 @@ mod tests {
         // A new conversation, though a newer session of the folder is there: it may be the person's own, in another tab.
         assert_eq!((back.clone(), back.session()), (Back::New, None));
         assert_eq!((asked_of.into_inner(), looked.get()), (vec!["never-written".to_string()], false));
+    }
+
+    /// A session of Claude Code in `root` as the agent writes it when the person has asked something, made now and last written `ahead` seconds from now. The time of the last
+    /// write is never set to one before the file was made, which on macOS would move the time that the file was made back to it: `write` and `claude_file` do, and the tests
+    /// of when a file was made (`Since::made`) are not theirs.
+    fn made_now(homes: &Homes, root: &Path, id: &str, asked: &str, ahead: u64) {
+        let line = format!(r#"{{"type":"user","cwd":"{cwd}","message":{{"role":"user","content":"{asked}"}}}}"#, cwd = json_in(root.to_str().unwrap()));
+        let path = homes.claude.join("projects").join(claude_folder(root)).join(format!("{id}.jsonl"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, line + "\n").unwrap();
+        File::options().write(true).open(&path).unwrap().set_modified(SystemTime::now() + Duration::from_secs(ahead)).unwrap();
+    }
+
+    /// What a switch asks of the files for a screen that nobody told the session of: Claude Code's sessions of `root` that were not said (`said_ids`) and were made as
+    /// `since` says. The way the window asks (`Workspace::back_of`), without its panes.
+    fn guess(homes: &Homes, root: &Path, since: impl Into<Since>) -> Back {
+        back_to(None, |_| unreachable!("there is no id to ask of"), || live_in(Product::Claude, homes, root, since, &said_ids()))
+    }
+
+    #[test]
+    fn the_guess_of_a_screens_session_leaves_out_every_session_that_a_thread_was_in_a_side_and_a_fork_and_the_tabs_earlier_one_among_them() {
+        // `fix333`, the walks' rows 4 and 5: a Thread was asked on the side and was switched to the agent's screen, and the guess took the newest file of the folder, which is the
+        // side's fork, for the screen's own; the same with the Thread's own earlier session, which the agent filed a moment late.
+        let dir = folder("guess-said");
+        let (now, root) = (SystemTime::now(), dir.join("proj"));
+        std::fs::create_dir_all(&root).unwrap();
+        let (homes, cwd) = (homes_in(&dir), root.to_str().unwrap());
+        let _homes = homes_for_test(homes_in(&dir));
+        let since = Since::from(now - Duration::from_secs(300));
+        claude_file(&homes, &root, "tab-earlier", cwd, "asked in the Thread before the screen", 40, now);
+        claude_file(&homes, &root, "tab-earlier-fork", cwd, "asked on the side", 10, now);
+        // Nobody said either: the newest is guessed, which is the side's.
+        assert_eq!(guess(&homes, &root, since), Back::Found("tab-earlier-fork".into()));
+        // The side's Thread said the fork's id, as every Thread says the one it is in: the Thread's own earlier session is what is left, and it was said too.
+        said("tab-earlier-fork");
+        assert_eq!(guess(&homes, &root, since), Back::Found("tab-earlier".into()));
+        said("tab-earlier");
+        assert_eq!(guess(&homes, &root, since), Back::New);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_guess_of_a_screens_session_leaves_out_a_file_that_was_made_before_the_program_began_though_it_was_written_to_since() {
+        // `fix333`, the walks' seed 21: another conversation of the same agent in the same folder, written to while the screen was open, is the newest and is none of the screen's.
+        let dir = folder("guess-made");
+        let root = dir.join("proj");
+        std::fs::create_dir_all(&root).unwrap();
+        let homes = homes_in(&dir);
+        let _homes = homes_for_test(homes_in(&dir));
+        // The newest written, and made first.
+        made_now(&homes, &root, "another-tab", "asked in another tab", 600);
+        let file = homes.claude.join("projects").join(claude_folder(&root)).join("another-tab.jsonl");
+        // A file system that does not say when a file was made has nothing to leave a file out by.
+        let Ok(made) = std::fs::metadata(&file).and_then(|meta| meta.created()) else { return };
+        let began = made + Duration::from_millis(20);
+        std::thread::sleep(Duration::from_millis(40));
+        // The screen's own: made after the program began, and written to longer ago than the other.
+        made_now(&homes, &root, "this-screen", "asked on this screen", 0);
+        let written = SystemTime::now() - Duration::from_secs(300);
+        assert_eq!(guess(&homes, &root, Since { written, made: Some(began) }), Back::Found("this-screen".into()));
+        // Told only when they were written to, the other is the newest: the first line is the one that leaves it out.
+        assert_eq!(guess(&homes, &root, written), Back::Found("another-tab".into()));
+        // Nothing was made since the program began: none, and not the one before.
+        assert_eq!(guess(&homes, &root, Since { written, made: Some(SystemTime::now() + Duration::from_secs(60)) }), Back::New);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_screen_the_person_spoke_in_still_comes_back_to_the_file_the_agent_made_for_it_among_sessions_that_were_said() {
+        // The guess is narrow and not blind: the agent made a file when the person spoke on the screen, after the program began, and the window was told no session of it
+        // (its hooks are off or late); the Thread's own earlier session, which was said, stands in the same folder and is newer written.
+        let dir = folder("guess-own");
+        let root = dir.join("proj");
+        std::fs::create_dir_all(&root).unwrap();
+        let homes = homes_in(&dir);
+        let _homes = homes_for_test(homes_in(&dir));
+        made_now(&homes, &root, "tab-earlier", "asked in the Thread", 600);
+        said("tab-earlier");
+        let began = SystemTime::now();
+        std::thread::sleep(Duration::from_millis(20));
+        made_now(&homes, &root, "the-screens-own", "asked on the screen", 0);
+        let since = Since { written: began - Duration::from_secs(300), made: Some(began - MADE_SLACK) };
+        assert_eq!(guess(&homes, &root, since), Back::Found("the-screens-own".into()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_pane_was_told_of_is_remembered_once_and_not_for_ever_and_a_test_starts_with_none() {
+        let dir = folder("said-list");
+        let homes = homes_for_test(homes_in(&dir));
+        assert!(said_ids().is_empty(), "a test that names its homes starts with no session said");
+        said("a");
+        said("a");
+        said("");
+        assert_eq!(said_ids(), ["a"], "an id is kept once, and no id at all is none");
+        for n in 0..MOST_SAID + 5 {
+            said(&format!("s{n}"));
+        }
+        let ids = said_ids();
+        assert_eq!((ids.len(), ids.contains(&"a".to_string()), ids.last().map(String::as_str)), (MOST_SAID, false, Some("s1028")), "the oldest are forgotten first");
+        drop(homes);
+        assert!(said_ids().is_empty(), "and none is left behind for the next test of this thread");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A session of each of the four agents whose files are read, written as that agent writes one (with `asked` in it), or as only a header.

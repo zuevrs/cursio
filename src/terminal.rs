@@ -946,6 +946,8 @@ impl Terminal {
         // them before the first one comes (`b987`).
         if let Some(session) = &ready_in {
             self.notes_for_hello(session);
+            // A session that a Thread is in is said, whoever made it (a side's and a fork's too): the guess of a screen's session is for one that nobody said.
+            crate::sessions::said(session);
         }
         let was_starting = self.chat.as_ref().is_some_and(|chat| chat.is_starting());
         // What the agent says of its tool servers is the window's notice and no row of the Thread (`chat::asides`, build240, his A710).
@@ -1549,6 +1551,10 @@ impl Terminal {
         }
         self.agent_name = status.as_ref().and_then(|status| status.agent.clone());
         if self.agent_session != prev_session || self.agent_name != prev_agent {
+            // The hooks of an agent's own screen said its session: said for the guess of another screen's (`sessions::said`).
+            if let Some(session) = self.agent_session.as_deref().filter(|_| self.agent_session != prev_session) {
+                crate::sessions::said(session);
+            }
             cx.emit(TerminalEvent::Title);
         }
         // While a pane waits for its stagger slot or is in the first moments of resuming before any hook has spoken,

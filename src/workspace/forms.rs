@@ -683,16 +683,22 @@ impl Workspace {
     }
 
     /// What a switch goes back to: the session of the pane when its agent has written it, else the newest that the agent wrote in its
-    /// folder since it began (not one that another pane of this window is in, and none at all where another screen of the same agent stands in the
-    /// same folder with no session named either: `has_rival`). A Thread's session that was never written (nothing was said in it) is gone back to
-    /// by no one, and the agent's own screen begins a new one. A computer far away keeps its own files, which are not looked into from here.
+    /// folder since it began and that nobody said (`sessions_not_the_screens`: not one that another pane of this window is in, not one that any Thread of it, a side's or a fork's,
+    /// was in, and not a file that was made before the screen began), and none at all where another screen of the same agent stands in the
+    /// same folder with no session named either (`has_rival`) or where the screen is one that nothing was sent into (`nothing_to_find`: an agent that keeps files). A Thread's session that was never
+    /// written (nothing was said in it) is gone back to by no one, and the agent's own screen begins a new one. A computer far away keeps its own files, which are not looked into
+    /// from here. Where nothing is found the other form begins anew (`Back::New`), and says so in the line that every new Thread of a switch has (`begins_anew_words`).
+    ///
+    /// The hooks of an agent name the session of its screen with its first word, not at its start: every card's `SessionStart` is a `Verdict::Clear`, and `hooks::with_session` gives
+    /// a session only to a report that says something (`Verdict::Say`). So a screen with no session known is either one that nobody spoke in, which has no file, or one whose hooks
+    /// are off or late, and the guess is for that one alone.
     fn back_of(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> sessions::Back {
         sessions::back_to(
             switch.session.as_deref(),
             |session| self.session_written(switch, session),
             || {
                 let cwd = switch.cwd.as_deref().filter(|_| self.machine.is_none())?;
-                if self.has_rival(id, switch, cx) {
+                if self.nothing_to_find(id, switch, cx) || self.has_rival(id, switch, cx) {
                     return None;
                 }
                 let program_began = self.panes.get(&id)?.terminal.read(cx).program_began();
@@ -701,17 +707,30 @@ impl Workspace {
                 {
                     return None;
                 }
-                // The agent began a moment before the pane noticed it, and a file is written as it begins.
-                let since = program_began.checked_sub(SWITCH_FOUND_SLACK)?;
-                let held: Vec<String> = self
-                    .panes
-                    .iter()
-                    .filter(|(other, _)| **other != id)
-                    .filter_map(|(_, pane)| pane.terminal.read(cx).session().map(str::to_string))
-                    .collect();
-                sessions::live_here(switch.product, cwd, since, &held)
+                // The agent began a moment before the pane noticed it, and a file is written as it begins; a file that was made before the program began is none of its own.
+                let since = sessions::Since { written: program_began.checked_sub(SWITCH_FOUND_SLACK)?, made: program_began.checked_sub(sessions::MADE_SLACK) };
+                sessions::live_here(switch.product, cwd, since, &self.sessions_not_the_screens(id, cx))
             },
         )
+    }
+
+    /// Whether the agent's own screen in pane `id` has no conversation of its own for the files to tell: nothing was sent into it (`screen_is_untouched`), so an agent that
+    /// keeps its sessions in files has filed none (it writes its file with the first message), and the newest session in the folder is somebody else's: another tab's, an
+    /// earlier conversation of this tab's, one begun outside Cursio. That is the walks' rows 4 and 5, and the guess took each of them for the screen's own and showed it in the
+    /// Thread. A Thread is never one of these, and neither is a screen of an agent that is asked what it has (Cursor Agent, OpenCode): a session that it lists for the folder
+    /// since the screen began is taken as the screen's, as `switching_cursor_and_opencode_terminal_panes_...` pins.
+    fn nothing_to_find(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> bool {
+        switch.from == Form::Terminal && switch.product.spec().asked_sessions.is_none() && self.screen_is_untouched(id, cx)
+    }
+
+    /// The sessions that the guess of a screen's session leaves out: the ones that another pane of this window is in, and every one that a pane was told of (`sessions::said`): a
+    /// Thread's own, a side's and a fork's among them, which the files cannot tell from the screen's, and the earlier sessions of this very tab. What the guess is for is the
+    /// session that nobody said.
+    fn sessions_not_the_screens(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<String> {
+        let mut held: Vec<String> =
+            self.panes.iter().filter(|(other, _)| **other != id).filter_map(|(_, pane)| pane.terminal.read(cx).session().map(str::to_string)).collect();
+        held.extend(sessions::said_ids());
+        held
     }
 
     /// Whether another pane of this window leaves the files unable to say whose conversation is whose in the folder of pane `id`: a screen of the same agent
@@ -897,13 +916,7 @@ impl Workspace {
                 .get(&id)
                 .and_then(|pane| pane.terminal.read(cx).program_began().checked_sub(SWITCH_FOUND_SLACK))
         {
-            let held: Vec<String> = self
-                .panes
-                .iter()
-                .filter(|(other, _)| **other != id)
-                .filter_map(|(_, pane)| pane.terminal.read(cx).session().map(str::to_string))
-                .collect();
-            Some((switch.product, lookup_cwd, since, held))
+            Some((switch.product, lookup_cwd, since, self.sessions_not_the_screens(id, cx)))
         } else {
             None
         };
@@ -1253,6 +1266,11 @@ mod forms_dsh_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_unwritten_tests.rs"]
 mod switch_unwritten_tests;
+
+// The way back from the agent's own screen never takes a file that is not the Thread's: not a side's or a fork's, not the tab's earlier session (`fix333`, item 2).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_guess_tests.rs"]
+mod switch_guess_tests;
 
 // A Thread that went on with another agent and was not spoken to since keeps its rows over a trip to the agent's own screen and back.
 #[cfg(all(test, feature = "offscreen"))]
