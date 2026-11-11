@@ -91,22 +91,19 @@ impl Workspace {
             return Vec::new();
         };
         let theme = self.theme;
+        let seen = self.surface.get();
         frame
             .top
             .iter()
             .map(|(id, rect)| {
                 let surface = self.fades.of(*id, widgets::now()).surface;
                 let clear = 1.0 - surface;
-                div()
-                    .absolute()
-                    .left(px(rect.x))
-                    .top_0()
-                    .w(px(rect.w))
-                    .h(px(frame.row))
-                    .bg(row_fill(&theme, self.card_ground(*id, cx)).opacity(clear))
-                    .border_l_1()
-                    .border_r_1()
-                    .border_color(self.card_edge(*id == focused).opacity(clear))
+                // The row has the line down its sides that its card has: none at the window's edge or beside a panel that has the one line between them (`one_surface.rs`).
+                let sides = seen.pane(*rect, true);
+                let row = div().absolute().left(px(rect.x)).top_0().w(px(rect.w)).h(px(frame.row)).bg(row_fill(&theme, self.card_ground(*id, cx)).opacity(clear));
+                let row = if sides.left == one_surface::Edge::Line { row.border_l_1() } else { row };
+                let row = if sides.right == one_surface::Edge::Line { row.border_r_1() } else { row };
+                row.border_color(self.card_edge(*id == focused).opacity(clear))
                     // What the card casts (a point of lift on a paper scheme): under a see-through fill it makes the card a shade darker and gives it a halo down its sides, so the row has
                     // the same, and the tone and the halo are one from the window's top.
                     .shadow(super::pane_fade::lift(&theme, surface))

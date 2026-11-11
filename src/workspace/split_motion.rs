@@ -196,16 +196,11 @@ impl Workspace {
     /// inside it keeps the one it has when it stands still, so its state does not begin again for the length of a move.
     pub(super) fn slide_card(&self, slide: &Slide, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let Slide { pane, at, to } = *slide;
-        let card = self.render_pane(pane, Rect::new(0.0, 0.0, to.w, to.h), focused, cx);
+        let card = self.render_pane(pane, Rect::new(0.0, 0.0, to.w, to.h), to, focused, cx);
+        // The box is as round as the card will be where it ends (`one_surface.rs`): a card that goes on to the window's edge is square there.
+        let corners = self.surface.get().corners_between(to, to, 1.0, CARD_RADIUS);
         probe::named(
-            div()
-                .absolute()
-                .left(px(at.x))
-                .top(px(at.y))
-                .w(px(at.w))
-                .h(px(at.h))
-                .overflow_hidden()
-                .rounded(px(CARD_RADIUS))
+            one_surface::with_radii(div().absolute().left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h)).overflow_hidden(), corners)
                 .bg(self.theme.card)
                 .child(card),
             move || format!("pane-motion-{pane}"),

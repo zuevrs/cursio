@@ -74,11 +74,11 @@ impl Default for OneRowState {
 pub(super) const PANE_EDGE: f32 = 1.0;
 
 /// How far from the left edge of its head the first control of the corner stands: clear of the window's buttons, so that it is where the bar's first control stood
-/// (the bar's own room, less the margin that the card has and the border `edge` that the head stands inside), or the head's own padding `own` in full screen, where
-/// there are none.
-pub(super) fn corner_padding(fullscreen: bool, scale: f32, own: f32, edge: f32) -> f32 {
+/// (the bar's own room, less the `margin` that the card has at the left, which is `INSET` on a ground and nothing in the Glass, where the card is the whole window, and
+/// the border `edge` that the head stands inside), or the head's own padding `own` in full screen, where there are none.
+pub(super) fn corner_padding(fullscreen: bool, scale: f32, own: f32, margin: f32, edge: f32) -> f32 {
     // One row is a window of a Mac's or a Linux's (`one_row_allowed`), whose buttons are at the left: the room is theirs.
-    if fullscreen { own } else { (left_room_for(false, false, scale) - INSET - edge / scale).max(own) }
+    if fullscreen { own } else { (left_room_for(false, false, scale) - margin - edge / scale).max(own) }
 }
 
 /// Whether a window of this system may be drawn in one row. A Windows window may not: its bar is its caption (`caption.rs`, `build199_win_one_row_native`), the three buttons stand
@@ -111,9 +111,15 @@ impl Workspace {
     }
 
     /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or in one row the rim's `INSET` below the window's edge, the same rim
-    /// that they keep at the left, the right and the bottom.
+    /// that they keep at the left, the right and the bottom; in the Glass (`one_surface.rs`) the card is the whole window and begins at its top edge, as it goes on to the other three.
     pub(super) fn cards_top(&self, window_width: f32) -> f32 {
-        if self.one_row(window_width) { INSET } else { self.bar_height() }
+        if !self.one_row(window_width) {
+            self.bar_height()
+        } else if self.flush() {
+            0.0
+        } else {
+            INSET
+        }
     }
 
     /// What the head of this pane wears when it is the one at the top left of a window in one row.
@@ -187,12 +193,14 @@ impl Workspace {
         let first = in_top_row.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| *id);
         let head = design::pane_head();
         let fullscreen = window.is_fullscreen();
+        // The card's own margin at the left: the list is away in a window in one row, so it is the rim's `INSET`, or nothing where the Glass makes the card the whole window.
+        let margin = if self.flush() { 0.0 } else { INSET };
         let frame = OneRow {
             first,
             sessions: sessions_at_left,
             top: in_top_row.into_iter().map(|(id, _)| id).collect(),
-            pad: corner_padding(fullscreen, crate::scale::factor(), head.left, PANE_EDGE),
-            sessions_pad: corner_padding(fullscreen, crate::scale::factor(), design::SM, 0.0),
+            pad: corner_padding(fullscreen, crate::scale::factor(), head.left, margin, PANE_EDGE),
+            sessions_pad: corner_padding(fullscreen, crate::scale::factor(), design::SM, margin, 0.0),
             lights: !fullscreen,
         };
         self.sidebar.one_row.frame.replace(Some(frame));
@@ -237,14 +245,21 @@ mod tests {
     #[test]
     fn the_corner_stands_clear_of_the_windows_buttons_and_in_full_screen_it_keeps_the_heads_own_padding() {
         // The bar's first control stood at 88 from the window's edge; the card has 12 of margin already and a pane has a border of one point that its head stands inside.
-        assert_eq!(corner_padding(false, 1.0, 14.0, PANE_EDGE), BAR_LEFT - INSET - 1.0);
-        assert_eq!(corner_padding(false, 1.0, 8.0, 0.0), BAR_LEFT - INSET, "the panel of the sessions has no border");
+        assert_eq!(corner_padding(false, 1.0, 14.0, INSET, PANE_EDGE), BAR_LEFT - INSET - 1.0);
+        assert_eq!(corner_padding(false, 1.0, 8.0, INSET, 0.0), BAR_LEFT - INSET, "the panel of the sessions has no border");
         // At 80 percent the buttons still need 78 real points: the room is worked out in design points (`left_room`), the border is one real point.
-        assert!((corner_padding(false, 0.8, 14.0, PANE_EDGE) + INSET) * 0.8 + 1.0 >= 78.0 - 0.01);
+        assert!((corner_padding(false, 0.8, 14.0, INSET, PANE_EDGE) + INSET) * 0.8 + 1.0 >= 78.0 - 0.01);
         // Full screen has no buttons: the padding is the head's.
-        assert_eq!(corner_padding(true, 1.0, 14.0, PANE_EDGE), 14.0);
-        assert_eq!(corner_padding(true, 1.0, 10.0, PANE_EDGE), 10.0);
-        assert_eq!(corner_padding(true, 1.0, 8.0, 0.0), 8.0);
+        assert_eq!(corner_padding(true, 1.0, 14.0, INSET, PANE_EDGE), 14.0);
+        assert_eq!(corner_padding(true, 1.0, 10.0, INSET, PANE_EDGE), 10.0);
+        assert_eq!(corner_padding(true, 1.0, 8.0, INSET, 0.0), 8.0);
+    }
+
+    #[test]
+    fn in_the_glass_the_card_is_the_whole_window_so_the_corner_has_no_margin_to_take_from_the_buttons_room() {
+        // The card begins at the window's own left edge: the buttons' room is all the head's padding, with no rim of 12 to count.
+        assert_eq!(corner_padding(false, 1.0, 14.0, 0.0, PANE_EDGE), BAR_LEFT - 1.0);
+        assert_eq!(corner_padding(false, 1.0, 8.0, 0.0, 0.0), BAR_LEFT);
     }
 
     #[test]

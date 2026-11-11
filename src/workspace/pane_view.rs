@@ -1122,10 +1122,13 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The card of a pane, `rect` big and at `rect`'s corner. `placed` is the box that the layout gives it, which says which of its sides are the window's edge (`one_surface.rs`):
+    /// it is `rect` itself, except for a card drawn at the corner of a box that is on its way (`zoom`, `split_motion`).
     pub(super) fn render_pane(
         &self,
         id: PaneId,
         rect: Rect,
+        placed: Rect,
         focused: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -1857,9 +1860,13 @@ impl Workspace {
         let ground = self.card_ground(id, cx);
         let head_keeps_card = ground.is_some_and(|colour| !crate::ground::head_reads_on(&theme, colour));
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
+        // Which sides of the card have a line and which corners are round (`one_surface.rs`): all four of each on a ground, but the top that is the row above it; in the Glass
+        // the sides that go on to the window's edge, or into a panel that has the one line between them, have none, and a corner is round only where both of its sides have one.
+        let joined = in_row.is_some() && self.row_joins_card();
+        let sides = self.surface.get().pane(placed, joined);
         let header = probe::named(
             controls::key_stop(
-                header.when(head_keeps_card && in_row.is_none(), |header| header.bg(theme.card).rounded_t(px(CARD_RADIUS))).id(("pane-head", id)),
+                header.when(head_keeps_card && in_row.is_none(), |header| sides.rounded_top(header.bg(theme.card), CARD_RADIUS)).id(("pane-head", id)),
                 &head_focus,
                 SharedString::from(format!("pane-head-{id}")),
                 &theme,
@@ -1877,25 +1884,14 @@ impl Workspace {
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
         // The row above a card whose head stands in it is the card's top (`render_row_fills`, laid under the bar): the card meets the row square, with no line across it, so row and card
         // are one surface. The point that the line took stays as padding, so that what the card holds stands where it stood.
-        let joined = in_row.is_some() && self.row_joins_card();
-        let card = div()
-            .flex()
-            .flex_col()
-            .when(joined, |card| card.rounded_b(px(CARD_RADIUS)).pt(px(super::one_row::PANE_EDGE)))
-            .when(!joined, |card| card.rounded(px(CARD_RADIUS)))
+        let card = sides.bordered(sides.rounded(div().flex().flex_col(), CARD_RADIUS))
             .bg(ground.unwrap_or(theme.card).opacity(clear))
-            .border_1()
-            .when(joined, |card| card.border_t_0())
             // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
             .border_color(self.card_edge(focused).opacity(clear))
             .shadow(pane_fade::lift(&theme, fade.surface))
             .when_some(pane.flash, |this, flash| {
-                let glow = div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .rounded(px(CARD_RADIUS))
+                let glow = sides
+                    .rounded(div().absolute().top_0().left_0().size_full(), CARD_RADIUS)
                     .border_2()
                     // accent: transient — the edge of the flash or drop zone over a pane
                     .border_color(theme.accent)

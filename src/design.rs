@@ -262,6 +262,22 @@ pub trait Surface: Styled + Sized {
         self.shadow(shadows)
     }
 
+    /// The edge on the sides of a box that have one (top, right, bottom, left): the whole ring where every side has it (`edged`), else one line of a point on each side that has
+    /// one. A line is the same inside shadow moved a point the other way, so that the box's own side is the only strip it leaves uncovered. A side with none goes on to the window's
+    /// edge or into the box beside it, which has the one line between them.
+    fn edged_sides(mut self, color: Hsla, top: bool, right: bool, bottom: bool, left: bool) -> Self {
+        if top && right && bottom && left {
+            return self.edged(color);
+        }
+        let mut shadows = self.style().box_shadow.take().unwrap_or_default();
+        for (has, across, down) in [(top, 0.0, EDGE_WIDTH), (right, -EDGE_WIDTH, 0.0), (bottom, 0.0, -EDGE_WIDTH), (left, EDGE_WIDTH, 0.0)] {
+            if has {
+                shadows.push(BoxShadow { color, offset: point(px(across), px(down)), blur_radius: px(0.0), spread_radius: px(0.0), inset: true });
+            }
+        }
+        self.shadow(shadows)
+    }
+
     /// Filled with the tone it takes when the pointer is on it: `wash` laid over `tone`, which is the tone the thing is filled with or
     /// stands on (`hover`, one solid colour). A thing with a fill of its own needs the solid one, because the fill of a hover replaces
     /// its fill; a thing that is bare at rest takes the see-through wash itself (`controls::hover_fill`).

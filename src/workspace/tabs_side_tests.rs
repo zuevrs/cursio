@@ -7,6 +7,7 @@
 use super::door_tests::{quiet_workspace, tab_of};
 use super::focus_areas::Area;
 use super::popover_kit::spots;
+use super::one_surface::{GROUND, Margins};
 use super::tabs_side::room;
 use super::*;
 use crate::config::{SidebarSwipe, TabsHide, TabsLayout, TabsSide};
@@ -42,7 +43,7 @@ fn a_list_at_the_left_lays_the_window_out_as_it_did_before_the_list_had_a_side()
     for width in [410.0, 700.0, 1440.0] {
         for list in [0.0, model::LEAST, model::WIDTH, model::MOST] {
             for docks in [(0.0, 0.0), (SESSIONS_WIDTH, 0.0), (0.0, FILES_WIDTH), (SESSIONS_WIDTH, FILES_WIDTH), (300.5, 410.25)] {
-                let cards = room((width, 900.0), model::edges(list, TabsSide::Left), BAR_HEIGHT, docks);
+                let cards = room((width, 900.0), model::edges(list, TabsSide::Left), BAR_HEIGHT, docks, GROUND);
                 let (panes, sessions, files) = before((width, 900.0), list, BAR_HEIGHT, docks);
                 let said = format!("{width} wide, list {list}, panels {docks:?}");
                 assert_eq!(cards.panes, panes, "the panes: {said}");
@@ -57,7 +58,7 @@ fn a_list_at_the_left_lays_the_window_out_as_it_did_before_the_list_had_a_side()
 fn a_list_at_the_right_stands_from_the_windows_edge_with_the_panel_beside_it_and_the_panes_the_rest() {
     let (window, list) = ((1440.0, 900.0), 240.0);
     let (sessions, files) = (SESSIONS_WIDTH, FILES_WIDTH);
-    let cards = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, (sessions, files));
+    let cards = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, (sessions, files), GROUND);
     let (sessions_rect, files_rect) = (cards.sessions.expect("the Sessions panel is drawn"), cards.files.expect("the Files panel is drawn"));
     // From the window's left edge: the Sessions panel, the panes, the Files panel, and then the list, which ends at the window's right edge.
     assert_eq!(sessions_rect.x, INSET, "the Sessions panel keeps the margin at the window's own left edge, with no list there");
@@ -69,7 +70,7 @@ fn a_list_at_the_right_stands_from_the_windows_edge_with_the_panel_beside_it_and
         assert_eq!((rect.y, rect.h), (BAR_HEIGHT, window.1 - BAR_HEIGHT - INSET), "every card is as tall as the others: {rect:?}");
     }
     // With no panel the panes take the room between the margin and the list.
-    let bare = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, (0.0, 0.0));
+    let bare = room(window, model::edges(list, TabsSide::Right), BAR_HEIGHT, (0.0, 0.0), GROUND);
     assert_eq!((bare.sessions, bare.files), (None, None));
     assert_eq!((bare.panes.x, bare.panes.right()), (INSET, window.0 - list - INSET));
 }
@@ -83,7 +84,7 @@ fn nothing_overlaps_and_nothing_leaves_the_window_at_410_700_and_1440_points_wit
         for side in [TabsSide::Left, TabsSide::Right] {
             let taken = model::edges(list, side);
             let docks = files_panel::fit_docks(width - taken.list(), Some(SESSIONS_WIDTH), Some(FILES_WIDTH));
-            let cards = room((width, 900.0), taken, BAR_HEIGHT, docks);
+            let cards = room((width, 900.0), taken, BAR_HEIGHT, docks, GROUND);
             let mut spans = vec![("panes", cards.panes.x, cards.panes.right())];
             spans.extend(cards.sessions.map(|rect| ("sessions", rect.x, rect.right())));
             spans.extend(cards.files.map(|rect| ("files", rect.x, rect.right())));
@@ -122,8 +123,71 @@ fn the_files_panel_gives_way_before_the_sessions_panel_and_the_list_never_does_a
             let taken = model::edges(model::width(width, true, None), side);
             let (sessions, files) = files_panel::fit_docks(width - taken.list(), Some(SESSIONS_WIDTH), Some(FILES_WIDTH));
             assert_eq!((sessions > 0.0, files > 0.0), want, "{side:?} at {width}: sessions {sessions}, files {files}");
-            let cards = room((width, 900.0), taken, BAR_HEIGHT, (sessions, files));
+            let cards = room((width, 900.0), taken, BAR_HEIGHT, (sessions, files), GROUND);
             assert!(cards.panes.w >= PANES_LEAST - 0.001, "{side:?} at {width}: the panes keep {PANES_LEAST} points at the least, they have {}", cards.panes.w);
+        }
+    }
+}
+
+/// The Glass is ONE surface (`one_surface.rs`): the cards go on to the window's right edge and its foot, the 12 points stay only beside a list, a panel lies against the
+/// panes with no ground between, and a window with its list put away is one card from edge to edge.
+#[test]
+fn in_the_glass_the_cards_go_on_to_the_window_and_lie_against_a_panel() {
+    let window = (1440.0, 900.0);
+    let docks = (SESSIONS_WIDTH, FILES_WIDTH);
+    let list = 240.0;
+    let at_left = model::edges(list, TabsSide::Left);
+    let cards = room(window, at_left, BAR_HEIGHT, docks, Margins::of(true, at_left));
+    let (sessions, files) = (cards.sessions.expect("the Sessions panel is drawn"), cards.files.expect("the Files panel is drawn"));
+    assert_eq!(sessions.x, list + INSET, "the 12 points beside the list stay: they are the list's ground, and the card's line is the one that ends it");
+    assert_eq!(cards.panes.x, sessions.right(), "no ground between the Sessions panel and the panes");
+    assert_eq!(files.x, cards.panes.right(), "no ground between the panes and the Files panel");
+    assert_eq!(files.right(), window.0, "the Files panel goes on to the window's right edge");
+    for rect in [sessions, cards.panes, files] {
+        assert_eq!((rect.y, rect.bottom()), (BAR_HEIGHT, window.1), "every card goes on to the foot: {rect:?}");
+    }
+    // A list at the right is the same seen in a mirror: the card is flush at the window's left edge and the 12 points stand beside the list.
+    let at_right = model::edges(list, TabsSide::Right);
+    let mirrored = room(window, at_right, BAR_HEIGHT, docks, Margins::of(true, at_right));
+    let (sessions, files) = (mirrored.sessions.expect("drawn"), mirrored.files.expect("drawn"));
+    assert_eq!(sessions.x, 0.0, "the Sessions panel goes on to the window's left edge, where no list stands");
+    assert_eq!(files.right(), window.0 - list - INSET, "the Files panel stands the 12 points short of the list");
+    assert_eq!(mirrored.panes.x, sessions.right());
+    assert_eq!(files.x, mirrored.panes.right());
+    // A list that is put away leaves the card the whole window, from the top edge too when the window is in one row.
+    let away = model::edges(0.0, TabsSide::Left);
+    let whole = room(window, away, 0.0, (0.0, 0.0), Margins::of(true, away));
+    assert_eq!(whole.panes, Rect::new(0.0, 0.0, window.0, window.1));
+    // The same window on a ground (Classic) is what it always was.
+    let ground = room(window, at_left, BAR_HEIGHT, docks, Margins::of(false, at_left));
+    assert_eq!(ground, room(window, at_left, BAR_HEIGHT, docks, GROUND));
+    assert_eq!(ground.panes.x, list + INSET + SESSIONS_WIDTH + GAP);
+}
+
+#[test]
+fn in_the_glass_nothing_overlaps_and_nothing_leaves_the_window_with_either_side() {
+    for width in [410.0, 700.0, 960.0, 1440.0] {
+        let list = model::width(width, true, None);
+        for side in [TabsSide::Left, TabsSide::Right] {
+            let taken = model::edges(list, side);
+            let margins = Margins::of(true, taken);
+            let docks = files_panel::fit_docks_with(width - taken.list(), margins, Some(SESSIONS_WIDTH), Some(FILES_WIDTH));
+            let cards = room((width, 900.0), taken, BAR_HEIGHT, docks, margins);
+            let mut spans = vec![("panes", cards.panes.x, cards.panes.right())];
+            spans.extend(cards.sessions.map(|rect| ("sessions", rect.x, rect.right())));
+            spans.extend(cards.files.map(|rect| ("files", rect.x, rect.right())));
+            spans.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let (from, to) = if taken.left > 0.0 { (taken.left, width) } else { (0.0, width - taken.right) };
+            for (name, left, right) in &spans {
+                assert!(*left >= from - 0.001 && *right <= to + 0.001, "{width} {side:?}: {name} {left}..{right} is inside {from}..{to}");
+            }
+            for pair in spans.windows(2) {
+                assert!(pair[1].1 >= pair[0].2 - 0.001, "{width} {side:?}: {} overlaps {}", pair[0].0, pair[1].0);
+            }
+            assert!(cards.panes.w >= PANES_LEAST - 0.001, "{side:?} at {width}: the panes keep {PANES_LEAST} points at the least, they have {}", cards.panes.w);
+            // A panel that is drawn lies against the panes: the panels and the panes fill what the list and its rim leave, to the point.
+            let used = cards.panes.w + docks.0 + docks.1;
+            assert!((used - (width - taken.list() - margins.across())).abs() < 0.001, "{width} {side:?}: {used} of the room is used with no ground between");
         }
     }
 }

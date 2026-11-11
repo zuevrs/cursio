@@ -1,3 +1,4 @@
+use super::one_surface::{self, Margins};
 use super::*;
 use crate::watch;
 
@@ -124,10 +125,13 @@ const ROOM_SLACK: f32 = 0.001;
 /// (`Side::least`), before it goes. What the person opened stays opened: a panel that has no room comes back when the window is
 /// wide enough. `avail` is the window less the column of the tabs, which is not asked to give way: in a narrow window it is the
 /// files at the right that are made narrower, and then go, and the column stays (`sidebar::width`).
-pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
-    let room = (avail - 2.0 * INSET).max(0.0);
+///
+/// `margins` is the ground the cards leave at the window's edges and beside a panel (`one_surface.rs`): 12 points at each side and 8 beside a panel on a ground, none beside a
+/// panel and none at a side with no list in the Glass, where the cards are one surface.
+pub(super) fn fit_docks_with(avail: f32, margins: Margins, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
+    let room = (avail - margins.across()).max(0.0);
     let mut sizes = [left, right];
-    let spare = |sizes: &[Option<f32>; 2]| room - sizes.iter().flatten().map(|width| width + GAP).sum::<f32>();
+    let spare = |sizes: &[Option<f32>; 2]| room - sizes.iter().flatten().map(|width| width + margins.between).sum::<f32>();
     for (gives_way, side) in [(1, Side::Right), (0, Side::Left)] {
         let short = PANES_LEAST - spare(&sizes);
         if short <= ROOM_SLACK {
@@ -140,13 +144,25 @@ pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f
     (sizes[0].unwrap_or(0.0), sizes[1].unwrap_or(0.0))
 }
 
+/// The widths of the panels on a ground (what every look but the Glass has), for the tests that pin Classic's numbers.
+#[cfg(test)]
+pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
+    fit_docks_with(avail, one_surface::GROUND, left, right)
+}
+
 /// How wide a panel is made when its edge is taken to `edge` (how far the pointer is from the side of the window it is on,
 /// less the margin), in a window with `avail` of width, and `other` of it taken by the panel on the other side (0 when it is
 /// not drawn): the panes keep what they are given least, and the panel is never half the window nor narrower than its least.
-fn dragged_width(edge: f32, avail: f32, other: f32, side: Side) -> f32 {
+fn dragged_width_with(edge: f32, avail: f32, margins: Margins, other: f32, side: Side) -> f32 {
     let least = side.least();
-    let by_room = avail - 2.0 * INSET - PANES_LEAST - GAP - if other > 0.0 { other + GAP } else { 0.0 };
+    let by_room = avail - margins.across() - PANES_LEAST - margins.between - if other > 0.0 { other + margins.between } else { 0.0 };
     edge.clamp(least, (avail * FILES_MOST).min(by_room).max(least))
+}
+
+/// How wide a panel is made on a ground, for the tests that pin Classic's numbers.
+#[cfg(test)]
+fn dragged_width(edge: f32, avail: f32, other: f32, side: Side) -> f32 {
+    dragged_width_with(edge, avail, one_surface::GROUND, other, side)
 }
 
 /// The panels as a layout kept them: the sessions at the left, and the files and the changes at the right. A layout from
@@ -171,13 +187,16 @@ impl Workspace {
     // ---- the panels --------------------------------------------------------
 
     /// How wide the panel at the left (the sessions) and the one at the right (the files and the changes) are drawn in a
-    /// window that has `avail` of width less its sidebar: 0 for one that is not open, or has no room (see `fit_docks`).
+    /// window `window_width` wide: 0 for one that is not open, or has no room (see `fit_docks_with`). What they have to share with the panes is the window less its
+    /// sidebar, and less the ground the cards leave at its sides (`margins`: the Glass leaves none beside a panel).
     /// The sessions have their panel beside the panes whether the tabs are in the sidebar or along the top: the list of the tabs ends with
     /// its own few of them (`Earlier`), and this is the whole of them, with the filter.
-    pub(super) fn docks(&self, avail: f32) -> (f32, f32) {
+    pub(super) fn docks(&self, window_width: f32) -> (f32, f32) {
+        let avail = window_width - self.list_edges(window_width).list();
         let wanted = |side: Side, open: bool, made, begins| open.then(|| wanted_width(made, begins, avail, side));
-        fit_docks(
+        fit_docks_with(
             avail,
+            self.margins(window_width),
             wanted(Side::Left, self.files.sessions.open, self.files.sessions.width, SESSIONS_WIDTH),
             wanted(Side::Right, self.files.open, self.files.width, FILES_WIDTH),
         )
@@ -203,9 +222,7 @@ impl Workspace {
 
     /// Whether a panel is open and is drawn, in the window as it is now.
     pub(super) fn dock_drawn(&self, side: Side, window: &Window) -> bool {
-        let width = f32::from(crate::scale::viewport(window).width);
-        let left = self.side_width(width);
-        let (sessions, files) = self.docks(width - left);
+        let (sessions, files) = self.docks(f32::from(crate::scale::viewport(window).width));
         match side {
             Side::Left => sessions > 0.0,
             Side::Right => files > 0.0,
@@ -885,11 +902,14 @@ impl Workspace {
         // the right (`tabs_side`) the files' panel is, so the list stands between the panel and the window's edge.
         let edges = self.list_edges(window_width);
         let avail = window_width - edges.list();
-        let (sessions, files) = self.docks(avail);
+        let (sessions, files) = self.docks(window_width);
+        let margins = self.margins(window_width);
         let pointer = crate::scale::design(f32::from(event.position.x));
         match side {
-            Side::Left => self.files.sessions.width = Some(dragged_width(pointer - edges.left - INSET, avail, files, Side::Left)),
-            Side::Right => self.files.width = Some(dragged_width(window_width - edges.right - INSET - pointer, avail, sessions, Side::Right)),
+            Side::Left => self.files.sessions.width = Some(dragged_width_with(pointer - edges.left - margins.left, avail, margins, files, Side::Left)),
+            Side::Right => {
+                self.files.width = Some(dragged_width_with(window_width - edges.right - margins.right - pointer, avail, margins, sessions, Side::Right))
+            }
         }
         cx.notify();
     }

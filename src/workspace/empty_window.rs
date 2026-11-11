@@ -140,6 +140,8 @@ impl Workspace {
     /// it just did (b341: `say_here` has no pane to speak in the corner of here, and it was silent).
     pub(super) fn render_empty(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
+        // No card is drawn here, and the line at the foot stands where it always stood over the ground of the window (`one_surface.rs`).
+        self.surface.set(one_surface::Surface::GROUND);
         let (viewport, bar_h) = (window.viewport_size(), self.bar_height());
         let area = Rect::new(
             INSET,

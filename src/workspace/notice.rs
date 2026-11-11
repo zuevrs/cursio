@@ -421,9 +421,12 @@ impl Workspace {
         let own = notice.action.as_ref().map(Action::probe);
         Action::PROBES.iter().filter(|name| Some(**name) != own).for_each(|name| probe::forget_exact(name));
         let id = notice.id;
+        // The line stands over the foot of the panes by what it always stood: where they go on to the window's foot (the Glass) it is raised by the strip they no longer leave.
+        let rise = INSET - self.surface.get().margins.bottom;
         Some(line(
             notice,
             area,
+            rise,
             self.theme,
             cx.listener(|this, _: &ClickEvent, _, cx| this.notice_press(cx)),
             cx.listener(|this, _: &ClickEvent, _, cx| this.notice_away(cx)),
@@ -461,13 +464,15 @@ fn frame(theme: &Theme, button: bool) -> gpui_kit::Div {
 }
 
 /// The line as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words, and the button when there is one, at the foot of the middle of
-/// `area`. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard: nothing in it can be focused.
+/// `area`, `rise` points higher than the foot of the window's own `FOOT`. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard:
+/// nothing in it can be focused.
 /// The words are not selectable. It comes in over `widgets::FADE`, and a line that goes by itself fades out over `Motion::SLOW` before it
 /// does, where motion is wanted; where it is not, the line is there and then it is not. A line that has a button and goes by itself is told
 /// when the pointer is on it (`pointed`) and is drawn as it is for as long as it is kept: clear, and not fading under the hand.
 fn line(
     notice: &Notice,
     area: Rect,
+    rise: f32,
     theme: Theme,
     press: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     away: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
@@ -512,7 +517,7 @@ fn line(
         _ => widgets::eased(widgets::moves(), body, ("window-notice-in", id), widgets::FADE, |body, done| body.opacity(widgets::settle(done)))
             .into_any_element(),
     };
-    div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(FOOT)).flex().justify_center().child(body).into_any_element()
+    div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(FOOT + rise)).flex().justify_center().child(body).into_any_element()
 }
 
 #[cfg(test)]
@@ -847,6 +852,7 @@ mod window_tests {
                     line(
                         notice,
                         self.area,
+                        0.0,
                         kit::theme(),
                         move |_, _, _| pressed.set(pressed.get() + 1),
                         move |_, _, _| away.set(away.get() + 1),

@@ -289,7 +289,7 @@ impl Workspace {
         let (sessions_width, files_width) = self.files.drawn.get();
         // The cards begin under the bar, or at the window's top edge in a window in one row (`one_row.rs`).
         let top = self.cards_top(width);
-        let cards = super::tabs_side::room((width, height), edges, top, (sessions_width, files_width));
+        let cards = super::tabs_side::room((width, height), edges, top, (sessions_width, files_width), self.margins(width));
         // The list's first row is the bar's, as tall as the bar in the look now (`bar_row`, design22).
         let column = (height - bar_row() - sidebar::FOOT).max(0.0);
         let list = self.list_width(width);
@@ -306,14 +306,17 @@ impl Workspace {
         }
         let theme = self.theme;
         let radius = if ring.area == Area::Panes || sessions_width > 0.0 || ring.area == Area::Files { CARD_RADIUS } else { design::R_CONTROL };
+        // The ring is as round as the card it is round: a card that goes on to the window's edge (the Glass, `one_surface.rs`) is square there.
+        let seen = self.surface.get();
+        let sides = match ring.area {
+            Area::Panes => seen.pane(rect, self.row_joins_card() && rect.y <= seen.panes.y + 0.5),
+            Area::Sessions => seen.dock(true),
+            Area::Files => seen.dock(false),
+            _ => one_surface::Sides::ALL,
+        };
         let boxed = probe::named(
-            div()
-                .absolute()
-                .left(px(rect.x))
-                .top(px(rect.y))
-                .w(px(rect.w))
-                .h(px(rect.h))
-                .rounded(px(radius))
+            sides
+                .rounded(div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)), radius)
                 .shadow(design::focus_ring(&theme)),
             move || format!("focus-ring-{}", ring.area.slug()),
         );

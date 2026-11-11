@@ -207,7 +207,7 @@ impl Workspace {
         let mut layer = Vec::with_capacity(panes.len());
         for (id, rect) in panes {
             if moving.iter().all(|(moves, ..)| moves != id) && sliding.iter().all(|slide| slide.pane != *id) {
-                layer.push(self.render_pane(*id, *rect, *id == focused, cx).into_any_element());
+                layer.push(self.render_pane(*id, *rect, *rect, *id == focused, cx).into_any_element());
             }
         }
         for slide in &sliding {
@@ -223,7 +223,9 @@ impl Workspace {
         for (id, from, to, run) in moving {
             // The card is laid out at the size it will have, at the corner of the box: a box that shrinks or grows round
             // it shows more or less of it, and the program in it is asked to be one size.
-            let card = self.render_pane(id, Rect::new(0.0, 0.0, to.w, to.h), id == focused, cx);
+            let card = self.render_pane(id, Rect::new(0.0, 0.0, to.w, to.h), to, id == focused, cx);
+            // The box's corners go from what they are where it was to what they are where it ends: a card that goes on to the window's edge is square there at the end.
+            let surface = self.surface.get();
             layer.push(
                 div()
                     .absolute()
@@ -237,7 +239,8 @@ impl Workspace {
                     .child(card)
                     .with_animation(("pane-zooms", (run << 16) | u64::from(id)), Animation::new(ZOOM_TIME), move |boxed, done| {
                         let at = eased_rect(from, to, done);
-                        boxed.left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h))
+                        let boxed = boxed.left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h));
+                        one_surface::with_radii(boxed, surface.corners_between(from, to, done, CARD_RADIUS))
                     })
                     .into_any_element(),
             );
