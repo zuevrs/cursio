@@ -554,9 +554,18 @@ fn chips_row(chips: &Chips, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
+/// What every tile of one frame is drawn against: the cut of the page for the pane, the colours, and whether a menu of the pane is open (no tip comes then).
+#[derive(Clone, Copy)]
+struct Setting {
+    form: Form,
+    theme: Theme,
+    menu_open: bool,
+}
+
 /// One tile in the form of the page: its mark and its words as the form says, the fill of a chosen choice for the lit one, the ring of the keyboard for the one that has
 /// it, the pointer's wash for the others. Each is a stop of the Tab key, and says in its tip what it is not told by its words.
-fn tile_element(ix: usize, tile: &Tile, form: Form, ringed: bool, menu_open: bool, theme: Theme, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
+fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
+    let Setting { form, theme, menu_open } = setting;
     let probe = format!("{TILE_PREFIX}{}", tile.id);
     let shows_name = true;
     let ink = if tile.lit { theme.text } else { dim(theme) };
@@ -658,7 +667,7 @@ impl Render for StartPage {
         let tiles: Vec<AnyElement> = current
             .iter()
             .flat_map(|current| current.tiles.iter().enumerate())
-            .map(|(ix, tile)| tile_element(ix, tile, form, ringed == Some(ix), menu_open, theme, &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
+            .map(|(ix, tile)| tile_element(ix, tile, Setting { form, theme, menu_open }, ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
             .collect();
         let tiles_el = match form {
             Form::Grid { per_row } => {
