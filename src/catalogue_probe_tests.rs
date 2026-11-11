@@ -28,7 +28,7 @@ fn a_program_that_has_ended_and_has_not_been_waited_for_is_told_as_ended_by_its_
     let pid = program.id() as crate::os_process::Pid;
     assert!(!has_exited_unreaped(pid), "a program that runs has not ended");
     program.kill().unwrap();
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(20));
     while !has_exited_unreaped(pid) {
         assert!(Instant::now() < until, "a program that was ended is still told as one that runs: every program that is asked for its version waits out its time");
         std::thread::sleep(Duration::from_millis(10));
