@@ -384,3 +384,185 @@ fn edges_table(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// Scenes in which a card with a ring of ground open to the window at one side and none at the opposite one is wanted, and why. A float is a card laid over a pane: what
+/// lies round it is the pane, not the window's own ground.
+const ONE_SIDED_WANTED: &[(&str, &str)] = &[("float-", "a float lies over a tiled pane, so what is round it is the pane and not the window's ground")];
+
+/// The faults in the cards of one scene: a ring of ground that is open to the window's edge on one side of a card and none on the opposite side. The ground beside a list
+/// and the bar's band above a card are the window's furniture and not a ring (`Edges::open_rings`).
+fn one_sided(rows: &[Edges]) -> Vec<String> {
+    let mut faults = Vec::new();
+    for row in rows {
+        if ONE_SIDED_WANTED.iter().any(|(prefix, _)| row.card.starts_with(prefix)) {
+            continue;
+        }
+        let open = row.open_rings();
+        for (axis, one, other) in [("top and foot", 0, 2), ("left and right", 3, 1)] {
+            if (open[one] > 0.0) != (open[other] > 0.0) {
+                let at = row.rect;
+                faults.push(format!(
+                    "{} ({:.0} x {:.0} at {:.0}, {:.0}): a ring of {:.0} points at one of {axis} of the window and none at the other: {}",
+                    row.card,
+                    at.w,
+                    at.h,
+                    at.x,
+                    at.y,
+                    open[one].max(open[other]),
+                    row.line_of()
+                ));
+            }
+        }
+    }
+    faults
+}
+
+fn card(name: &str, ring: [f32; 4]) -> Edges {
+    Edges {
+        card: name.to_string(),
+        rect: Rect::new(0.0, 0.0, 100.0, 100.0),
+        ring,
+        to_window: ring.map(|ring| ring > 0.0),
+        corners: [0.0; 4],
+        line: [0.0; 4],
+        shade: 0,
+        owed: [0.0; 4],
+    }
+}
+
+#[test]
+fn the_lint_fails_on_a_ring_at_the_foot_and_the_right_with_none_at_the_top_and_the_left_and_passes_on_the_same_ring_all_round() {
+    let today = card("pane 1", [0.0, 12.0, 12.0, 0.0]);
+    assert_eq!(one_sided(&[today]).len(), 2, "a ring at the right and the foot with none at the left and the top is two faults");
+    assert!(one_sided(&[card("pane 1", [12.0, 12.0, 12.0, 12.0])]).is_empty(), "the same ring on every side is one surface that floats");
+    assert!(one_sided(&[card("pane 1", [0.0; 4])]).is_empty(), "no ring on any side is one surface that goes on to the edges");
+    assert!(one_sided(&[card("float-2", [0.0, 12.0, 12.0, 0.0])]).is_empty(), "a float is wanted to have a ring on some sides and not on others");
+    let mut beside_a_list = card("pane 1", [0.0, 0.0, 0.0, 12.0]);
+    beside_a_list.owed = [0.0, 0.0, 0.0, 12.0];
+    assert!(one_sided(&[beside_a_list]).is_empty(), "the 12 points beside a list are the list's ground, not a ring");
+    let mut under_the_bar = card("files", [44.0, 0.0, 0.0, 0.0]);
+    under_the_bar.owed = [44.0, 0.0, 0.0, 0.0];
+    assert!(one_sided(&[under_the_bar]).is_empty(), "the bar's band above a card is the window's, not a ring");
+}
+
+/// The sizes the scenes of the Glass are read at: his picture's and a wide window's.
+const SIZES: [(f32, f32); 2] = [(1024.0, 660.0), (1440.0, 900.0)];
+
+#[gpui_kit::test]
+fn in_the_glass_no_card_has_a_ring_of_ground_at_one_side_of_the_window_and_none_at_the_opposite_side(cx: &mut TestAppContext) {
+    if !crate::theme::glass_supported() {
+        return;
+    }
+    let mut faults = Vec::new();
+    for size in SIZES {
+        for light in [false, true] {
+            for scene in SCENES {
+                let (_guard, handle, view) = open_scene(cx, *scene, InterfaceStyle::Glass, light, size);
+                let rows = measure(cx, handle, &view, size);
+                assert!(!rows.is_empty(), "{}: no card was read", scene.name);
+                for fault in one_sided(&rows) {
+                    faults.push(format!("{} {}x{} {}: {fault}", scene.name, size.0, size.1, if light { "Light" } else { "Dark" }));
+                }
+                cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+            }
+        }
+    }
+    assert!(faults.is_empty(), "a card has a ring of ground at one side of the window and none at the other:\n{}", faults.join("\n"));
+}
+
+/// Where the first card of a window stands, read from the layout: in the Glass it goes on to the window's right edge and foot, to its left edge where no list stands, and to its
+/// top where the list is put away; in Classic it keeps the ground of `INSET` on every side that it always had.
+#[gpui_kit::test]
+fn the_glass_card_goes_on_to_the_windows_edges_and_classics_keeps_its_ground(cx: &mut TestAppContext) {
+    let size = (1024.0, 660.0);
+    for (look, style) in LOOKS {
+        let glass = style == InterfaceStyle::Glass;
+        if glass && !crate::theme::glass_supported() {
+            continue;
+        }
+        for scene in SCENES.iter().filter(|scene| scene.panes == Panes::One && !scene.sessions && scene.files.is_none() && !scene.float) {
+            let (_guard, handle, view) = open_scene(cx, *scene, style, false, size);
+            let (rect, edges, top) = cx.update(|cx| {
+                let ws = view.read(cx);
+                (ws.layout.panes[0].1, ws.list_edges(size.0), ws.cards_top(size.0))
+            });
+            let beside = |list: f32| if list > 0.0 || !glass { INSET } else { 0.0 };
+            let (left, right) = (edges.left + beside(edges.left), edges.right + beside(edges.right));
+            let (want_x, want_right) = (left, size.0 - right);
+            let (want_bottom, want_top) = (if glass { size.1 } else { size.1 - INSET }, if scene.list == List::Away && !glass { INSET } else { top });
+            let what = format!("{look}, {}", scene.name);
+            assert!((rect.x - want_x).abs() <= SAME, "{what}: the card begins at x={} and should at {want_x}", rect.x);
+            assert!((rect.right() - want_right).abs() <= SAME, "{what}: the card ends at x={} and should at {want_right}", rect.right());
+            assert!((rect.bottom() - want_bottom).abs() <= SAME, "{what}: the card ends at y={} and should at {want_bottom}", rect.bottom());
+            assert!((rect.y - want_top).abs() <= SAME, "{what}: the card begins at y={} and should at {want_top}", rect.y);
+            if glass && scene.list == List::Away {
+                assert!(rect.y.abs() <= SAME, "{what}: with the list put away the card is the whole window and begins at its top, at y={}", rect.y);
+            }
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+    }
+}
+
+/// The panels: in the Glass a panel and the panes beside it touch (the panel's line is the one between them) and the panel goes on to the window's edge; in Classic there is the
+/// gap of `GAP` between them and the ground of `INSET` round them, as there always was. Two panes of a tab keep the gap between them in both looks.
+#[gpui_kit::test]
+fn in_the_glass_a_panel_lies_against_the_panes_and_two_panes_keep_their_gap(cx: &mut TestAppContext) {
+    let size = (1440.0, 900.0);
+    for (look, style) in LOOKS {
+        let glass = style == InterfaceStyle::Glass;
+        if glass && !crate::theme::glass_supported() {
+            continue;
+        }
+        let between = if glass { 0.0 } else { GAP };
+        for scene in SCENES.iter().filter(|scene| scene.files.is_some() || scene.sessions) {
+            let (_guard, handle, view) = open_scene(cx, *scene, style, false, size);
+            let (room, panes, edges) = cx.update(|cx| {
+                let ws = view.read(cx);
+                (ws.card_room(size), ws.layout.panes.clone(), ws.list_edges(size.0))
+            });
+            let what = format!("{look}, {}", scene.name);
+            let rect = panes[0].1;
+            if let Some(files) = room.files {
+                assert!((files.x - rect.right() - between).abs() <= SAME, "{what}: the panes end at {} and the panel begins at {}: the gap should be {between}", rect.right(), files.x);
+                let edge = size.0 - edges.right - if glass && edges.right <= 0.0 { 0.0 } else { INSET };
+                assert!((files.right() - edge).abs() <= SAME, "{what}: the panel ends at {} and should at {edge}", files.right());
+                assert!((files.bottom() - if glass { size.1 } else { size.1 - INSET }).abs() <= SAME, "{what}: the panel's foot is at {}", files.bottom());
+            }
+            if let Some(sessions) = room.sessions {
+                assert!((rect.x - sessions.right() - between).abs() <= SAME, "{what}: the panel ends at {} and the panes begin at {}: the gap should be {between}", sessions.right(), rect.x);
+            }
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+        for name in ["two panes side by side, list at left", "two panes stacked, list at left"] {
+            let scene = SCENES.iter().find(|scene| scene.name == name).expect("the scene is in the table");
+            let (_guard, handle, view) = open_scene(cx, *scene, style, false, size);
+            let panes = cx.update(|cx| view.read(cx).layout.panes.clone());
+            let (first, second) = (panes[0].1, panes[1].1);
+            let gap = if scene.panes == Panes::Beside { second.x - first.right() } else { second.y - first.bottom() };
+            assert!((gap - GAP).abs() <= SAME, "{look}, {name}: the gap between the two panes is {gap} and should stay {GAP}");
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+    }
+}
+
+/// What the Glass draws at the card's sides and corners (one hairline, no ring, no round corner at the window's edge), read from the quads of the frame: with the list at the
+/// left the card has ONE line, at its left, where the list's ground ends, and its corners are square; the row of its head above it has the same line down its side.
+#[gpui_kit::test]
+fn in_the_glass_the_card_has_one_hairline_where_the_list_ends_and_square_corners(cx: &mut TestAppContext) {
+    if !crate::theme::glass_supported() {
+        return;
+    }
+    let size = (1024.0, 660.0);
+    for light in [false, true] {
+        let scene = SCENES.iter().find(|scene| scene.name == "one pane, list at left").expect("the scene is in the table");
+        let (_guard, handle, view) = open_scene(cx, *scene, InterfaceStyle::Glass, light, size);
+        let rows = measure(cx, handle, &view, size);
+        let (pane, row) = (rows.iter().find(|row| row.card == "pane 1").expect("the card"), rows.iter().find(|row| row.card == "row 1").expect("the row of its head"));
+        assert_eq!(pane.line, [0.0, 0.0, 0.0, 1.0], "the card's line is one hairline, at its left, where the list's ground ends: {}", pane.line_of());
+        assert_eq!(row.line, [0.0, 0.0, 0.0, 1.0], "the row of its head has the same line down its side: {}", row.line_of());
+        assert_eq!(pane.corners, [0.0; 4], "no corner of the card is round: the window's own mask is the one round corner there: {}", pane.line_of());
+        assert_eq!(pane.open_rings(), [0.0; 4], "no ring of ground is left round the card: {}", pane.line_of());
+        assert!(pane.shade >= 3, "the hairline can be seen: it is {} levels from the card's colour", pane.shade);
+        cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+    }
+}

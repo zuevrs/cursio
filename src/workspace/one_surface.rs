@@ -100,12 +100,9 @@ impl Sides {
     }
 
     /// `element` rounded by `radius` at the corners that are round, and square at the others.
-    pub(super) fn rounded<E: Styled>(self, element: E, radius: f32) -> E {
+    pub(super) fn rounded<E: Styled>(self, radius: f32, element: E) -> E {
         let round = self.round();
         let radius = px(radius);
-        if round.top_left && round.top_right && round.bottom_right && round.bottom_left {
-            return element.rounded(radius);
-        }
         let mut element = element;
         if round.top_left {
             element = element.rounded_tl(radius);
@@ -123,7 +120,7 @@ impl Sides {
     }
 
     /// `element` rounded by `radius` at the top corners that are round, and square at the others: a head that is the top of its card.
-    pub(super) fn rounded_top<E: Styled>(self, element: E, radius: f32) -> E {
+    pub(super) fn rounded_top<E: Styled>(self, radius: f32, element: E) -> E {
         let round = self.round();
         let radius = px(radius);
         let element = if round.top_left { element.rounded_tl(radius) } else { element };

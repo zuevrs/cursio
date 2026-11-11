@@ -102,15 +102,20 @@ fn side_fill(theme: &Theme) -> Hsla {
     if theme.glass { theme.glass_fills.side } else { gpui_kit::transparent_black() }
 }
 
+/// Where a part is drawn. The Glass of a Mac is ONE surface (`workspace/one_surface.rs`): its pane goes on to the window's top, right edge and foot and has the ground of the
+/// list at its left only, so the miniature of it does the same and does not show a ring that the window no longer has; Classic keeps the ground all round.
+fn drawn(block: &Block, flush: bool) -> Block {
+    if flush && block.piece == Piece::Pane { Block { y: 0.0, w: 1.0 - block.x, h: 1.0, ..*block } } else { *block }
+}
+
 /// One part of a miniature, drawn in the colours of a theme.
 fn piece(block: &Block, theme: &Theme) -> Div {
-    let part = div()
-        .absolute()
-        .left(relative(block.x))
-        .top(relative(block.y))
-        .w(relative(block.w))
-        .h(relative(block.h))
-        .rounded(px(radius(block.piece)));
+    let flush = theme.glass && !windows_here();
+    let block = drawn(block, flush);
+    let corner = px(radius(block.piece));
+    let part = div().absolute().left(relative(block.x)).top(relative(block.y)).w(relative(block.w)).h(relative(block.h));
+    // A pane that goes on to the window's edge is square there: only its left corners, beside the list, are round.
+    let part = if flush && block.piece == Piece::Pane { part.rounded_tl(corner).rounded_bl(corner) } else { part.rounded(corner) };
     match block.piece {
         Piece::Side => part.bg(side_fill(theme)),
         Piece::Picked => part.picked_pill(theme),
@@ -275,6 +280,20 @@ mod tests {
         assert_eq!(in_the_side(Piece::Picked), 1, "one row of the sidebar is picked");
         assert_eq!(in_the_side(Piece::Title), 1, "and it has its title in the pill");
         assert_eq!(in_the_side(Piece::Line), 2, "the two rows that are not picked are two lines of words");
+    }
+
+    #[test]
+    fn in_the_glass_the_miniatures_pane_goes_on_to_the_window_and_in_classic_it_keeps_its_ground() {
+        let pane = blocks().into_iter().find(|block| block.piece == Piece::Pane).expect("the miniature has a pane");
+        let flush = drawn(&pane, true);
+        assert_eq!(flush.y, 0.0, "the Glass pane goes on to the window's top");
+        assert!((flush.x + flush.w - 1.0).abs() < 1e-6, "and to its right edge: {flush:?}");
+        assert!((flush.y + flush.h - 1.0).abs() < 1e-6, "and to its foot: {flush:?}");
+        assert_eq!(flush.x, pane.x, "the list's ground stays at its left");
+        assert_eq!(drawn(&pane, false), pane, "Classic keeps the ground all round");
+        for block in blocks().iter().filter(|block| block.piece != Piece::Pane) {
+            assert_eq!(drawn(block, true), *block, "nothing but the pane moves: {block:?}");
+        }
     }
 
     #[test]

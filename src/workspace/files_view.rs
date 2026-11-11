@@ -95,6 +95,7 @@ impl Workspace {
         let line = |edge: one_surface::Edge| edge == one_surface::Edge::Line;
         sides
             .rounded(
+                CARD_RADIUS,
                 div()
                     .id(id)
                     // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
@@ -107,7 +108,6 @@ impl Workspace {
                     .overflow_hidden()
                     .flex()
                     .flex_col(),
-                CARD_RADIUS,
             )
             .tone(&theme, Tone::Panel)
             // On the Glass a panel is see-through (the raised tone with the alpha the glass gives it) and has the hairline that tells where it ends.

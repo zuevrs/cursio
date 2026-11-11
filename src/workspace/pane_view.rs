@@ -1866,7 +1866,7 @@ impl Workspace {
         let sides = self.surface.get().pane(placed, joined);
         let header = probe::named(
             controls::key_stop(
-                header.when(head_keeps_card && in_row.is_none(), |header| sides.rounded_top(header.bg(theme.card), CARD_RADIUS)).id(("pane-head", id)),
+                header.when(head_keeps_card && in_row.is_none(), |header| sides.rounded_top(CARD_RADIUS, header.bg(theme.card))).id(("pane-head", id)),
                 &head_focus,
                 SharedString::from(format!("pane-head-{id}")),
                 &theme,
@@ -1884,14 +1884,14 @@ impl Workspace {
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
         // The row above a card whose head stands in it is the card's top (`render_row_fills`, laid under the bar): the card meets the row square, with no line across it, so row and card
         // are one surface. The point that the line took stays as padding, so that what the card holds stands where it stood.
-        let card = sides.bordered(sides.rounded(div().flex().flex_col(), CARD_RADIUS))
+        let card = sides.bordered(sides.rounded(CARD_RADIUS, div().flex().flex_col()))
             .bg(ground.unwrap_or(theme.card).opacity(clear))
             // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
             .border_color(self.card_edge(focused).opacity(clear))
             .shadow(pane_fade::lift(&theme, fade.surface))
             .when_some(pane.flash, |this, flash| {
                 let glow = sides
-                    .rounded(div().absolute().top_0().left_0().size_full(), CARD_RADIUS)
+                    .rounded(CARD_RADIUS, div().absolute().top_0().left_0().size_full())
                     .border_2()
                     // accent: transient — the edge of the flash or drop zone over a pane
                     .border_color(theme.accent)
