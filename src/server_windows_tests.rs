@@ -456,6 +456,8 @@ fn a_command_that_starts_a_program_to_stay_leaves_the_pipe_that_ran_it_open_no_l
     let Some(report) = told.lines().find(|line| line.starts_with("REPORT ")) else {
         panic!("the shell ended with {status:?} and did not say what it saw of the pipe:\n{told}");
     };
+    // What the shell saw, for a run that is looked at (`--nocapture`), and the seconds that the pipe took to its end after the command's.
+    println!("{report}");
     let field = |name: &str| report.split_whitespace().find_map(|word| word.strip_prefix(name)?.strip_prefix('=')).unwrap_or_default();
     assert_eq!(field("command_ok"), "true", "the command of the test did not end well:\n{told}");
     assert_eq!(field("stays_alive"), "Some(true)", "the program that the command started to stay was gone when the pipe was looked at, which shows nothing:\n{told}");

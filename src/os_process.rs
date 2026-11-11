@@ -147,6 +147,9 @@ mod windows_process {
         fn CloseHandle(object: *mut c_void) -> i32;
         fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
         fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn GetHandleInformation(object: *mut c_void, flags: *mut u32) -> i32;
+        fn SetHandleInformation(object: *mut c_void, mask: u32, flags: u32) -> i32;
         #[cfg(test)]
         fn IsProcessInJob(process: *mut c_void, job: *mut c_void, result: *mut i32) -> i32;
     }
@@ -172,6 +175,11 @@ mod windows_process {
     const ACCESS_DENIED: i32 = 5;
     /// `ERROR_INVALID_PARAMETER`: what `OpenProcess` says of a number that no program has.
     const INVALID_PARAMETER: i32 = 87;
+    /// What `GetStdHandle` is asked for the standard input, output and error output (minus 10, 11 and 12 as the unsigned number that a call takes).
+    const STANDARD: [u32; 3] = [-10i32 as u32, -11i32 as u32, -12i32 as u32];
+    /// `HANDLE_FLAG_INHERIT`: a program that is started with the handles of this one inherited (which `Command::spawn` always asks for) gets a copy of
+    /// this handle, at the number that it has here.
+    const HANDLE_FLAG_INHERIT: u32 = 1;
 
     /// Whether the program with this number runs, or none when the system gave no answer. A program that ended is still there for as long as someone
     /// holds it open, and says that it has ended.
@@ -526,6 +534,52 @@ mod windows_process {
     pub fn any_runs(root: u32) -> bool {
         members(root).into_iter().any(|(pid, began)| Opened::to_end(pid).is_ok_and(|program| program.began_at(began) && program.runs()))
     }
+
+    /// Held by the one that has the standard handles out of what a started program inherits, so that two starts at once, in two threads, do not find each
+    /// other's change and put back what is not theirs to put back.
+    static WITHHELD: Mutex<()> = Mutex::new(());
+
+    /// The standard handles that `withhold_standard_handles` took out of what a program that this one starts inherits. Dropping it puts them back.
+    pub struct Withheld {
+        handles: Vec<*mut c_void>,
+        _alone: MutexGuard<'static, ()>,
+    }
+
+    /// Makes the standard input, output and error output of this program not inheritable until the result is dropped. `Command::spawn` starts a program with
+    /// every inheritable handle that this one has, whatever the program is given as its own, and what a shell makes for a command that it runs (the write end
+    /// of the pipe of `$(...)`, the pipes of the tool of an agent) is inheritable: a program that stays, as the server does, would hold it for as long as it
+    /// lives, and what reads the other end of the pipe would not see the end of the file until then. The handles that a program is given as its own (`Stdio`)
+    /// are copies that are made for it, and are not these. A standard handle that this program has none of (a window that no console started), or one that
+    /// is not inheritable already, is left as it is.
+    pub fn withhold_standard_handles() -> Withheld {
+        let alone = WITHHELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut handles = Vec::new();
+        for which in STANDARD {
+            // SAFETY: a plain call that is given a number and no memory of this program's.
+            let handle = unsafe { GetStdHandle(which) };
+            // None, or `INVALID_HANDLE_VALUE` (minus one): this program has no such handle.
+            if handle.is_null() || handle as isize == -1 {
+                continue;
+            }
+            let mut flags = 0_u32;
+            // SAFETY: `flags` can be written, and the handle is only asked about.
+            let inheritable = unsafe { GetHandleInformation(handle, &mut flags) } != 0 && flags & HANDLE_FLAG_INHERIT != 0;
+            // SAFETY: one flag of the handle is changed, which closes nothing and moves nothing.
+            if inheritable && unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } != 0 {
+                handles.push(handle);
+            }
+        }
+        Withheld { handles, _alone: alone }
+    }
+
+    impl Drop for Withheld {
+        fn drop(&mut self) {
+            for handle in &self.handles {
+                // SAFETY: as above; a handle that was closed meanwhile is refused, and nothing comes of that.
+                unsafe { SetHandleInformation(*handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+            }
+        }
+    }
 }
 
 /// `seen`, for a caller to whom a program that cannot be asked after is not there.
@@ -668,10 +722,15 @@ pub fn detached(command: &mut Command) -> &mut Command {
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS)
 }
 
-/// Starts the program of `command` detached (`detached`): what `server::start_daemon` starts the standalone server by, and the one call that starts
-/// a program to stay, so that a test starts one by the very call that the product does.
+/// Starts the program of `command` detached (`detached`) and holding nothing of what started this program: what `server::start_daemon` starts the standalone
+/// server by, and the one call that starts a program to stay, so that a test starts one by the very call that the product does. A shell that runs a command
+/// to read what it says (`x=$(cursio plugin enable ...)`, the tool of an agent) reads until the last holder of its pipe lets go, and the pipe is the
+/// standard output of the command, which `Command::spawn` hands on to what it starts with every other inheritable handle: the standard handles of this
+/// program are not inheritable while the program starts (`withhold_standard_handles`) and are as they were after, so that the program that stays has
+/// the ones that `command` gives it and the command is over when its work is.
 #[cfg(windows)]
 pub fn spawn_detached(command: &mut Command) -> io::Result<Child> {
+    let _withheld = windows_process::withhold_standard_handles();
     detached(command).spawn()
 }
 

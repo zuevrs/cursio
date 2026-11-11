@@ -6781,7 +6781,9 @@ fn start_daemon() -> std::io::Result<()> {
     }
     // Windows: the same two things by the two flags of `CreateProcess` that say them. A process group of its own, so that a Ctrl+C typed in the
     // console that the window was started from does not reach the server; and no console at all, so that closing that console does not end it.
-    // The server writes its own pid beside its key file once it holds the socket (`note_pid`).
+    // The server writes its own pid beside its key file once it holds the socket (`note_pid`). And it holds none of the standard handles of this program:
+    // a shell that reads what `cursio ...` says through a pipe (`x=$(cursio ...)`, the tool of an agent) would else wait for the end of the pipe for as
+    // long as the server lives, which is what `os_process::spawn_detached` keeps from it.
     #[cfg(windows)]
     crate::os_process::spawn_detached(&mut command)?;
     #[cfg(not(windows))]
