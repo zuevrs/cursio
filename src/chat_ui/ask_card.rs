@@ -45,6 +45,13 @@ pub(super) const ROW_HEIGHT: f32 = controls::ROW;
 pub(super) const LINE_HEIGHT: f32 = ROW_HEIGHT - 10.0;
 /// What a card that asks for a secret says under its question: where the value goes, and that it goes nowhere else.
 pub(crate) const SECRET_NOTE: &str = "What you type goes to the agent and is kept nowhere else.";
+
+/// The words of the card that asks to sign in (`Shape::sign_in`, `build240`): the line under `NAME is not signed in` and the one button that goes. There is no
+/// button that lets it be: leaving is Escape (his word, A710: the Thread keeps the sentence and the one `Sign in`). The agent's own words are not these; what it
+/// said of why is behind `Details`.
+pub(crate) const SIGN_IN_NOTE: &str = "Sign in to use it here.";
+pub(crate) const SIGN_IN: &str = "Sign in";
+const DETAILS: &str = "Details";
 /// How many lines the words of the last row grow to before they scroll in it.
 pub(super) const FIELD_LINES: usize = 5;
 /// What the text area keeps of its own at the left and the right of its words; the row lets it out by as much, so that the words begin where
@@ -197,6 +204,11 @@ pub(crate) struct Spec {
     /// The line to write takes a secret (`Shape::secret`, `build151` t2): the card hides what is typed (`AskField::set_secret`), says in a note that it goes to the agent
     /// and is kept nowhere else, and takes no words that were kept before (`typed`): a secret is never drawn, seeded or paged.
     pub secret: bool,
+    /// The card asks to sign in (`Shape::sign_in`, `build240`): the agent is not signed in, one way is one button `Sign in` and several are rows, Escape lets it
+    /// go (there is no button for it), and what the agent said of why (`code`) is behind `Details`, in plain words and never in a block.
+    pub sign_in: bool,
+    /// What the agent says of the one way of a sign-in, for the tip of its button.
+    pub sign_tip: Option<String>,
 }
 
 impl Spec {
@@ -524,6 +536,9 @@ impl Draft {
 /// What the button that sends says: `Next` on every question of a set but the last, `Submit` on the last, and `Continue` on a question
 /// that is asked alone.
 pub(crate) fn send_label(spec: &Spec) -> &'static str {
+    if spec.sign_in {
+        return SIGN_IN;
+    }
     match spec.pager() {
         Some((at, of)) if at + 1 < of => "Next",
         Some(_) => "Submit",
@@ -777,6 +792,8 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         foot: Foot::Pick,
         permission_list: false,
         secret: false,
+        sign_in: false,
+        sign_tip: None,
     };
     let rows_of = |spec: &mut Spec, leave: Option<usize>| {
         spec.rows = ask
@@ -850,6 +867,22 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                 _ => rows_of(&mut spec, None),
             }
         }
+        // The agent is not signed in (build240, his A712): the fact, the one thing to do about it, and what the agent said of why behind `Details`.
+        // One way is one button (its name is only a tip, for the agent's name for it may be a command); several are rows to choose from.
+        AskKind::Question if shape.sign_in => {
+            spec.question = first_line(&question_of(&ask.title).0).to_string();
+            spec.notes = vec![SIGN_IN_NOTE.to_string()];
+            spec.sign_in = true;
+            spec.code = ask.details.clone();
+            spec.other = None;
+            rows_of(&mut spec, None);
+            if let [way] = spec.rows.as_slice() {
+                let offer = way.offer;
+                spec.sign_tip = way.note.clone();
+                spec.rows.clear();
+                spec.foot = Foot::Permit { allow: Verb { label: SIGN_IN.to_string(), offer }, reject: None, always: None };
+            }
+        }
         AskKind::Question => {
             let (question, notes) = question_of(&ask.title);
             spec.question = question;
@@ -883,6 +916,7 @@ fn plain_spec(spec: &mut Spec) {
     spec.badge.iter_mut().for_each(clean);
     spec.title.iter_mut().for_each(clean);
     spec.notes.iter_mut().for_each(clean);
+    spec.sign_tip.iter_mut().for_each(clean);
     spec.other.iter_mut().for_each(clean);
     for detail in &mut spec.code {
         if let Detail::Output(text) | Detail::File(text) | Detail::Added(text) | Detail::Removed(text) | Detail::Same(text) = detail {
@@ -1479,7 +1513,9 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     // A command or a change, as lines in a sunken block, cut until it is asked for whole.
     let total = code_lines(&spec.code);
     let cut_code = total > CODE_LINES && !draft.whole_code;
-    let code = (!spec.code.is_empty()).then(|| {
+    // A sign-in has no block: what the agent said of why is behind `Details`, in plain words (`details_of`).
+    let details = details_of(spec, draft, theme, &on);
+    let code = (!spec.code.is_empty() && !spec.sign_in).then(|| {
         let shown = if cut_code { CODE_LINES + usize::from(matches!(spec.code.first(), Some(Detail::File(_)))) } else { usize::MAX };
         let on = on.clone();
         let whole = draft.whole_code;
@@ -1537,12 +1573,16 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         Foot::Pick => {
             let (skip, send) = (on.clone(), on.clone());
             let sendable = draft.can_send(spec, words);
-            let mut buttons = vec![foot_button(
-                Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Ghost, tip: None, off },
-                theme,
-                cx,
-                move |window, cx| skip(Act::Skip, window, cx),
-            )];
+            // The card that asks to sign in has no button that gives it up: its rows are the ways, and leaving is Escape.
+            let mut buttons = Vec::new();
+            if !spec.sign_in {
+                buttons.push(foot_button(
+                    Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Ghost, tip: None, off },
+                    theme,
+                    cx,
+                    move |window, cx| skip(Act::Skip, window, cx),
+                ));
+            }
             // A question that a pick answers has no button to send it: the press is the answer. The row for words keeps its `Continue` while
             // that row is the one that is open, since words are sent when the person says they are done.
             if !spec.answers_by_pick() || draft.other {
@@ -1581,7 +1621,15 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             }
             let tap = on.clone();
             buttons.push(foot_button(
-                Btn { id: ("ask-allow", id as usize).into(), name: format!("chat-ask-{id}-{}", allow.offer), label: allow.label.clone(), weight: Weight::Primary, tip: None, off },
+                Btn {
+                    id: ("ask-allow", id as usize).into(),
+                    name: format!("chat-ask-{id}-{}", allow.offer),
+                    label: allow.label.clone(),
+                    weight: Weight::Primary,
+                    // The one way of a sign-in has what the agent says of it for its tip (its name for it may be a command).
+                    tip: spec.sign_tip.clone(),
+                    off,
+                },
                 theme,
                 cx,
                 move |window, cx| tap(Act::Allow, window, cx),
@@ -1620,7 +1668,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     // middle holds the others.
     // The plan that is asked to be approved, set as the Thread sets an answer, where there is one (`plan_body`).
     let plan = spec.plan.as_deref().map(|plan| plan_body::block(spec, draft, &look, plan));
-    let has_body = pictures.is_some() || plan.is_some() || code.is_some() || list.is_some();
+    let has_body = pictures.is_some() || plan.is_some() || code.is_some() || details.is_some() || list.is_some();
     let card = if has_body {
         let most = if pictures.is_some() { look.room } else { look.cap };
         card.max_h(px(most)).child(
@@ -1635,12 +1683,70 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 .children(pictures)
                 .children(plan)
                 .children(code)
+                .children(details)
                 .children(list),
         )
     } else {
         card
     };
-    named(card.child(foot), move || format!("chat-ask-{id}")).into_any_element()
+    // The rows of a sign-in answer by a press and the card has no button to give it up: its foot would be an empty strip.
+    let bare = spec.sign_in && matches!(spec.foot, Foot::Pick) && spec.answers_by_pick() && !draft.other;
+    named(card.when(!bare, |card| card.child(foot)), move || format!("chat-ask-{id}")).into_any_element()
+}
+
+/// How many lines of what the agent said of why it wants signing in are shown when `Details` is open: what is longer is the agent's own screen's.
+const DETAIL_LINES: usize = 8;
+
+/// What the agent said of why it wants signing in (`Spec::code` of a sign-in), behind `Details`: a quiet word at the left that opens its lines
+/// as small plain words under it, and `Hide` that shuts them. It is never the sunken block that a command is (the words are the agent's, said to be read once,
+/// and a black box made them look like something to run). `None` where the card is not a sign-in or the agent said nothing.
+fn details_of(spec: &Spec, draft: &Draft, theme: Theme, on: &On) -> Option<AnyElement> {
+    if !spec.sign_in {
+        return None;
+    }
+    let lines: Vec<String> = spec
+        .code
+        .iter()
+        .filter_map(|detail| match detail {
+            Detail::Output(text) | Detail::File(text) | Detail::Added(text) | Detail::Removed(text) | Detail::Same(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .flat_map(str::lines)
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(DETAIL_LINES)
+        .map(str::to_string)
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let (id, whole, on) = (spec.id, draft.whole_code, on.clone());
+    let toggle = named(
+        div()
+            .id(("ask-details", id as usize))
+            .w_full()
+            .cursor_pointer()
+            .text_size(px(THREAD_META))
+            .text_color(dim(theme))
+            .hover(move |style| style.text_color(theme.text))
+            .child(if whole { HIDE } else { DETAILS })
+            .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeCode(!whole), window, cx)),
+        move || format!("chat-ask-{id}-details"),
+    );
+    let said = whole.then(|| {
+        named(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .text_size(px(THREAD_META))
+                .line_height(relative(1.4))
+                .text_color(dim(theme))
+                .children(lines.into_iter().map(|line| div().child(SharedString::from(line)))),
+            move || format!("chat-ask-{id}-details-lines"),
+        )
+    });
+    Some(div().w_full().flex().flex_col().gap(px(design::XS)).child(toggle).children(said).into_any_element())
 }
 
 /// How tall a card may be in a window of this height (both in points) before the middle of a card with pictures scrolls: what is left of
@@ -1780,6 +1886,8 @@ mod said_once_tests;
 #[cfg(test)]
 mod secret_card_tests;
 #[cfg(test)]
+mod sign_in_words_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1805,6 +1913,8 @@ mod tests {
             foot: Foot::Pick,
             permission_list: false,
             secret: false,
+            sign_in: false,
+            sign_tip: None,
         }
     }
 

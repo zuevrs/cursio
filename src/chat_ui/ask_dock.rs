@@ -698,9 +698,10 @@ impl ChatView {
             Act::Send => self.ask_send(&ask, &spec, cx),
             // Let go of: a permission is refused when the agent offers a refusal, and else it is left unanswered.
             Act::Skip | Act::Reject => {
+                // Leaving a sign-in (Escape: the card has no button for it) chooses no way, and the engine ends the sign-in on none.
                 let offer = match &spec.foot {
-                    Foot::Permit { reject, .. } => reject.as_ref().map(|reject| reject.offer),
-                    Foot::Pick => None,
+                    Foot::Permit { reject, .. } if !spec.sign_in => reject.as_ref().map(|reject| reject.offer),
+                    Foot::Permit { .. } | Foot::Pick => None,
                 };
                 self.ask_tell(place, chat::Input::Answer { ask: ask.id, choice: offer }, cx);
             }

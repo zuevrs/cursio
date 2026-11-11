@@ -196,6 +196,11 @@ pub struct Shape {
     /// the words (`build151`, t2). A window that does not know the field draws the card as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret: bool,
+    /// What is asked is whether to sign in to the agent (`ask_to_sign_in`): its offers are the ways to do it, and the card says so in plain
+    /// words (the agent is not signed in; one way is one button `Sign in`, and Escape leaves) and keeps what the agent said of why
+    /// behind `Details`. A window that does not know the field draws the question and its list as before (`build240`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sign_in: bool,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -3030,6 +3035,14 @@ impl ChatLog {
         }
     }
 
+    /// Whether the agent is on its way up: it is not ready, the Thread is not over, no sign-in is to be gone through first (that card is the person's own to
+    /// answer, `login`) and it is a Thread that has an agent at all (`agentless` is the room that offers the list of agents). A person is never refused for the time
+    /// that it takes (`chat_states::takes_words_while_starting`), a start that has gone on for `live_line::START_AFTER` is told by a line, and the flip of this
+    /// from false to true is where a start begins (`Terminal::hear_chat` reads it).
+    pub fn is_starting(&self) -> bool {
+        !self.ready && !self.over && !self.login && !self.agentless
+    }
+
     /// The question that waits for an answer, if there is one.
     pub fn asked(&self) -> Option<&Ask> {
         self.items.iter().rev().find_map(|item| match item {
@@ -3902,6 +3915,7 @@ mod tests {
                     path: Some("/w/src/a.rs".into()),
                     plan: Some("# Plan\n\n1. Look\n2. Change".into()),
                     secret: true,
+                    sign_in: true,
                 },
             },
             Event::Over,

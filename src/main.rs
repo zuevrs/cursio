@@ -216,6 +216,8 @@ mod chat_msgs;
 #[cfg(feature = "gui")]
 mod chat_states;
 #[cfg(feature = "gui")]
+mod quiet_start;
+#[cfg(feature = "gui")]
 mod chat_tools;
 #[cfg(feature = "gui")]
 mod chat_ui;

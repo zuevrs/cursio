@@ -1,12 +1,13 @@
 //! The quiet line that says the agent is on its way up, in a window (build81_thread_ready_start, `b3`; the owner's answer A471): over a Thread that has
-//! rows it stands under the last row in the room of the working line, it comes 300 ms after the first frame and not before, it is no row of the list,
-//! it goes in the very frame in which the agent says that it is up, and it is not said beside the Thread's own note of a wake. What it says in each
-//! moment, as data, is in `tests/start_line.rs`. No agent runs: the Thread is told by hand, and the time is the window's motion clock, pinned and
-//! moved by the test.
+//! rows it stands under the last row in the room of the working line, it comes two seconds after the start began and not before (build240, his A709:
+//! it was 300 ms), it is no row of the list, it goes in the very frame in which the agent says that it is up, and it is not said beside the Thread's own
+//! note of a wake. What it says in each moment, as data, is in `tests/start_line.rs`. No agent runs: the Thread is told by hand, and the time is the
+//! window's motion clock, pinned and moved by the test.
 
 use super::edit_and_revert::Boxes;
 use super::*;
 use crate::chat::{Event, How};
+use crate::chat_ui::live_line::START_AFTER;
 use std::time::Duration;
 
 const WHO: &str = "Claude Code";
@@ -80,13 +81,16 @@ fn says(boxes: &Boxes) -> Option<&str> {
 }
 
 #[gpui_kit::test]
-fn the_line_is_not_there_at_the_first_frame_and_comes_three_hundred_milliseconds_after_it_under_the_last_row(cx: &mut TestAppContext) {
+fn the_line_is_not_there_at_the_first_frame_and_comes_two_seconds_after_it_under_the_last_row(cx: &mut TestAppContext) {
+    // Mended by build240 (his A709): the line of a start comes `START_AFTER` (two seconds) after the start began; it came at 300 ms.
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, with_one_row_and_no_agent());
     let first = drawn(cx, handle, &view, 860.0, 900.0);
-    assert!(!first.keys().any(|name| name.starts_with("chat-live")), "an agent that is up in less than 300 ms shows nothing: {:?}", names(&first));
-    pass(299);
-    assert!(!drawn(cx, handle, &view, 860.0, 900.0).contains_key("chat-live-line"), "not yet at 299 ms");
+    assert!(!first.keys().any(|name| name.starts_with("chat-live")), "an agent that is up in less than two seconds shows nothing: {:?}", names(&first));
+    pass(300);
+    assert!(!drawn(cx, handle, &view, 860.0, 900.0).contains_key("chat-live-line"), "not at 300 ms, where it used to come");
+    pass(START_AFTER.as_millis() as u64 - 301);
+    assert!(!drawn(cx, handle, &view, 860.0, 900.0).contains_key("chat-live-line"), "not yet a millisecond before the two seconds");
     pass(1);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     let line = boxes["chat-live-line"];
@@ -104,7 +108,7 @@ fn the_line_goes_in_the_very_frame_in_which_the_agent_is_up(cx: &mut TestAppCont
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, with_rows_and_no_agent());
     drawn(cx, handle, &view, 860.0, 900.0);
-    pass(500);
+    pass(2500);
     assert!(drawn(cx, handle, &view, 860.0, 900.0).contains_key("chat-live-line"), "it was there");
     let over = hear(cx, handle, &terminal, &view, vec![up()]);
     assert!(!over.keys().any(|name| name.starts_with("chat-live")), "and it went in the frame that heard the hello: {:?}", names(&over));
@@ -118,7 +122,8 @@ fn an_agent_that_is_up_before_the_line_has_come_shows_no_line_at_all(cx: &mut Te
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, with_rows_and_no_agent());
     drawn(cx, handle, &view, 860.0, 900.0);
-    pass(200);
+    // Mended by build240: 1500 ms (it was 200): an agent that is up within the two seconds has no line to tell about.
+    pass(1500);
     assert!(!drawn(cx, handle, &view, 860.0, 900.0).keys().any(|name| name.starts_with("chat-live")));
     hear(cx, handle, &terminal, &view, vec![up()]);
     for ms in [100, 300, 1000] {
@@ -135,7 +140,7 @@ fn the_line_is_no_row_of_the_list_and_the_conversation_does_not_know_it(cx: &mut
     drawn(cx, handle, &view, 860.0, 900.0);
     let rows = cx.update(|cx| view.read(cx).rows.len());
     let items = cx.update(|cx| terminal.read(cx).chat().map_or(0, |log| log.items.len()));
-    pass(400);
+    pass(2100);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert!(boxes.contains_key("chat-live-line"), "the line is there: {:?}", names(&boxes));
     assert_eq!(cx.update(|cx| view.read(cx).rows.len()), rows, "the list has no row for it, so the find and the selection do not know it");
@@ -148,7 +153,7 @@ fn the_field_takes_a_message_under_the_line_and_the_message_waits_in_the_strip_i
     let (_guard, handle, _terminal, view) = chat_window(cx, true, with_rows_and_no_agent());
     forget_told();
     drawn(cx, handle, &view, 860.0, 900.0);
-    pass(400);
+    pass(2100);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.composer.update(cx, |input, cx| input.set_value("while you start", window, cx));

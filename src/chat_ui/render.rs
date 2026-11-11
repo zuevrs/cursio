@@ -178,10 +178,19 @@ impl ChatView {
         }
         // The line after the last row that says what the agent does now, and the room that it keeps under the row where the rest keeps none (see
         // `live_line`). A frame is asked for while it comes, changes its words or moves the room, unless the clock is stepped by hand.
+        // The card of the wait for a session says nothing for its first `quiet_start::LOADING_AFTER` (build240): the frame that draws it is asked for when that
+        // is over. The line of a start has its own wait (`live_line::START_AFTER`), counted from the beginning of the start (`began_ago`), and the room and the
+        // pill that need that line to have come (`line_up`) come with it.
+        if self.loading_is_young(cx) {
+            self.wake_for_loading(window, cx);
+        }
         let laid = {
             let term = terminal.read(cx);
             // The agent at work, or the agent on its way up: one line for both, under the last row (`live_line::start_facts`).
-            let facts = term.chat().and_then(|log| live_line::facts_for_frame(log, term.reconnecting || term.lost, covered, term.chat_command()));
+            let facts = term
+                .chat()
+                .and_then(|log| live_line::facts_for_frame(log, term.reconnecting || term.lost, covered, term.chat_command()))
+                .map(|facts| facts.began_ago(term.start_age()));
             // A turn that failed and is sent again by itself says so in the line (`build53_retry_after_failure`).
             let tries = term.chat().and_then(|log| log.retrying);
             self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())
@@ -323,7 +332,9 @@ impl ChatView {
                 .is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { queued: true, .. })));
         let sending = (!self.empty || !self.files.is_empty() || has_waiting_queue) && usable;
         // While the agent works or waits to be answered and there is nothing to send, the button is the way to stop it, as Escape is.
-        let busy = working || terminal.read(cx).chat().is_some_and(|log| log.asked().is_some());
+        // The question to sign in is no turn of the agent's to stop: nothing runs while it waits, and a stop square there asked what it would stop
+        // (build240, his A712); the arrow is the muted one, as in a Thread that has nothing written.
+        let busy = working || terminal.read(cx).chat().is_some_and(|log| log.asked().is_some_and(|ask| !ask.shape.sign_in));
         let as_stop = busy && !sending;
         // A stop that this window asked for is over with the turn it stopped.
         if !busy {
@@ -734,7 +745,10 @@ impl ChatView {
         } else if agentless {
             (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
         } else {
-            (starting && !covered && middle && line_up).then(|| starting_view(&who, self.terminal.read(cx).chat_command(), self.local, theme, preparing, self.silent_bad.words()))
+            (starting && !covered && middle && line_up).then(|| {
+                let terminal = self.terminal.read(cx);
+                starting_view(&who, terminal.chat_command(), self.local, theme, preparing, self.silent_bad.words(), terminal.start_age())
+            })
         };
         // The creature of the corner: only in a plain empty Thread with its field in the middle, its agent up and no sheet over it.
         let (composer, hang, creature) = mascot::paint::room(self, plain_fresh && middle && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), composer, hang, window, cx);

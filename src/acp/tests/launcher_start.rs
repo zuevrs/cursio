@@ -73,12 +73,12 @@ fn a_launcher_that_says_nothing_is_told_by_its_name_and_by_what_usually_holds_it
     // first sentence, at 84 characters), then what the launcher does, then the one thing to press.
     assert_eq!(
         told_wrong(&silent_for(launched("npx"), 125)),
-        ["`npx` did not start the agent in 2m: a slow or missing network is the usual cause. It asks the npm registry when it starts and downloads a new release first. Resume Thread tries again."]
+        ["`npx` did not start the agent in 2m: a slow or missing network is the usual cause. It asks the npm registry when it starts and downloads a new release first. Try again starts it once more."]
     );
     // A launcher of Python's packages asks Python's index.
     assert_eq!(
         told_wrong(&silent_for(launched("uvx"), 125)),
-        ["`uvx` did not start the agent in 2m: a slow or missing network is the usual cause. It asks PyPI when it starts and downloads a new release first. Resume Thread tries again."]
+        ["`uvx` did not start the agent in 2m: a slow or missing network is the usual cause. It asks PyPI when it starts and downloads a new release first. Try again starts it once more."]
     );
     // The others, and a path, which is told by the name of the program at its end.
     for (program, name, registry) in [("bunx", "bunx", "the npm registry"), ("pnpx", "pnpx", "the npm registry"), ("pipx", "pipx", "PyPI"), ("/opt/homebrew/bin/npx", "npx", "the npm registry")] {
@@ -95,8 +95,9 @@ fn a_launcher_that_says_nothing_is_told_by_its_name_and_by_what_usually_holds_it
 
 #[test]
 fn the_words_name_the_button_that_the_thread_has_for_how_it_ended_and_a_terminal_names_none() {
-    // A Thread that goes back to a session fails into a card whose button is `Try again`; a new one, into a band whose button is `Resume Thread`
-    // (`chat_states::ended`). The program stays for the window to let go of when a session was asked for, so there is no exit here.
+    // A Thread that goes back to a session fails into a card whose button is `Try again`; a new one, since `build240`, into a band whose button
+    // is `Try again` too when its start was given up on (`chat_states::ended`: `Resume Thread` is for a program that stopped after it was up),
+    // so the words are the same for both. The program stays for the window to let go of when a session was asked for, so there is no exit here.
     let resumed = silent_for(Options { resume: Some("sess-1".into()), ..launched("npx") }, 125);
     assert_eq!(resumed.exit, None, "{}", resumed.plain());
     assert_eq!(
@@ -104,7 +105,8 @@ fn the_words_name_the_button_that_the_thread_has_for_how_it_ended_and_a_terminal
         ["`npx` did not start the agent in 2m: a slow or missing network is the usual cause. It asks the npm registry when it starts and downloads a new release first. Try again starts it once more."]
     );
     let new = silent_for(launched("npx"), 125);
-    assert!(told_wrong(&new)[0].ends_with(" Resume Thread tries again."), "{:?}", told_wrong(&new));
+    assert!(told_wrong(&new)[0].ends_with(" Try again starts it once more."), "{:?}", told_wrong(&new));
+    assert_eq!(told_wrong(&new), told_wrong(&resumed), "one sentence for a new Thread and for one that goes back to a session");
     // `cursio acp` run by hand has no window and no button, and a Thread that forks a session has its own way out: they say no more.
     let by_hand = silent_for(Options { chat: false, ..launched("npx") }, 125);
     assert_eq!(by_hand.exit, Some(1), "{}", by_hand.plain());
@@ -187,19 +189,20 @@ fn a_program_that_is_on_disk_keeps_its_thirty_seconds_and_the_old_question() {
     }
 }
 
-/// The card of a Thread that did not open reads the words through `plain_error` and keeps the first sentence of them as its one line (cut
-/// at 84 characters, and with the keyword rules of a classifier that turns some words into others): the line must be the cause, whole.
+/// The card of a Thread that did not open reads the words through `plain_error`. Mended by build240 (his A710): the engine still says which launcher
+/// gave up, and the usual cause, on the screen of the Terminal, but the card of the Thread says ONE sentence of its own and guesses no cause: the
+/// launcher printed nothing that could stand behind `Details`, and a slow network is something that the engine does not know.
 #[cfg(feature = "gui")]
 #[test]
-fn the_card_of_a_thread_that_did_not_open_says_the_launcher_and_the_usual_cause_in_its_one_line() {
+fn the_card_of_a_thread_that_a_launcher_did_not_start_says_so_in_one_sentence_and_guesses_no_cause() {
     for program in ["npx", "bunx", "pnpx", "uvx", "pipx"] {
         let resumed = silent_for(Options { resume: Some("sess-1".into()), ..launched(program) }, 125);
         let words = told_wrong(&resumed).pop().expect("the words of the failure");
+        assert!(words.contains(&format!("`{program}` did not start the agent in 2m")), "{program}: the engine's own words are as they were: {words}");
         let plain = crate::chat_states::plain_error(&words);
-        assert_eq!(plain.line, format!("`{program}` did not start the agent in 2m: a slow or missing network is the usual cause"), "{program}");
-        assert!(plain.line.chars().count() <= 84, "{program}: {}", plain.line);
-        // The rest is what `Details` holds, as it was said.
-        assert_eq!(plain.details, words, "{program}");
+        assert_eq!(plain.line, crate::chat_states::words::DID_NOT_START, "{program}");
+        assert!(!plain.line.contains("network"), "{program}: {}", plain.line);
+        assert_eq!(plain.details, "", "{program}: the launcher printed nothing, and the engine's guess is not the agent's words");
     }
 }
 

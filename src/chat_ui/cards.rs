@@ -71,8 +71,8 @@ pub(super) fn short(value: &str, most: usize) -> String {
 /// (`starting_words_at`: `Starting omp… 14s`). When the agent has said nothing for `silent_after` (what its card calls a typical start), one more quiet
 /// line stands under that one with what is known of why (`silent_words`); the spinner stays, and the line goes with the first word of the agent, as the
 /// first line does. It is not a state of the Thread: nothing in it gives up on the agent.
-pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme, preparing: Option<u32>, bad: Option<&'static str>) -> AnyElement {
-    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme, preparing, bad }.into_any_element()
+pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme, preparing: Option<u32>, bad: Option<&'static str>, already: Duration) -> AnyElement {
+    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme, preparing, bad, already }.into_any_element()
 }
 
 /// What is known of the version of the program that a Thread's agent starts, for the line of a silent start (`known_bad`, A3): not asked yet,
@@ -295,6 +295,9 @@ struct Starting {
     preparing: Option<u32>,
     /// The row of the agent's card that covers the version of its program, when the card has one and the program is in its window.
     bad: Option<&'static str>,
+    /// How long the start had gone on before this line was first drawn: the line does not come for the first `live_line::START_AFTER` (build240), and
+    /// its count and its wait for a word are of the start, not of the line, so they begin where the start is and not at the moment the line comes.
+    already: Duration,
 }
 
 /// A run of frames that the line of the start was drawn in (a keyed state lasts as long as the frames follow each other, and the line is not
@@ -324,7 +327,8 @@ impl RenderOnce for Starting {
             return first(starting_words_for(&self.who, self.preparing)).into_any_element();
         }
         let now = widgets::now();
-        let state = window.use_keyed_state("chat-starting-silent", cx, |_, _| Silent { since: now, looked: Duration::ZERO });
+        let already = self.already;
+        let state = window.use_keyed_state("chat-starting-silent", cx, move |_, _| Silent { since: now.checked_sub(already).unwrap_or(now), looked: Duration::ZERO });
         // While the agent's adapter is put on this computer for the first time the line above says so, with the seconds, and the agent has not been started: it is
         // not silent, and the install's own time is not counted against it (b865). Its wait for a word begins when the install is over.
         if self.preparing.is_some() {
@@ -377,6 +381,35 @@ impl ChatView {
         let log = self.terminal.read(cx).chat()?;
         let starting = !log.ready && !log.over && log.asked().is_none();
         starting.then(|| starting_words_for(&log.who, log.preparing.as_ref().map(|(_, secs)| *secs)))
+    }
+
+    /// Whether the room of this Thread says nothing of the wait for a session yet (`quiet_start::loading_is_young`): the agent is on its way up and the pane
+    /// was asked for it less than `LOADING_AFTER` ago, so that a session that comes at once shows nothing at all.
+    pub(super) fn loading_is_young(&self, cx: &App) -> bool {
+        let terminal = self.terminal.read(cx);
+        terminal.chat().is_some_and(|log| crate::quiet_start::loading_is_young(crate::chat_states::takes_words_while_starting(log), terminal.start_age()))
+    }
+
+    /// Asks for the frame that draws what the quiet kept back, once for each start: at the moment the quiet is over (`quiet_start::until_loading`), and a
+    /// little after it, so that the clock has gone past it when the frame is drawn. A start that says nothing draws no frame by itself, and the quiet
+    /// would end for nobody to see until something else moved. The Thread and the room that its states draw are asked, as the line of a silent
+    /// start asks for its own (`Starting`).
+    pub(super) fn wake_for_loading(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let woken = window.use_keyed_state("chat-quiet-wake", cx, |_, _| false);
+        if *woken.read(cx) {
+            return;
+        }
+        woken.update(cx, |woken, _| *woken = true);
+        let left = crate::quiet_start::until_loading(self.terminal.read(cx).start_age()) + Duration::from_millis(50);
+        let states = self.states.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(left).await;
+            let _ = this.update(cx, |_, cx| {
+                states.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 

@@ -45,7 +45,8 @@ fn an_agent_that_wants_signing_in_offers_the_ways_to_a_person_who_is_there() {
     let told = talk.heard();
     let (ask, what, title, offers) = ask_of(&told);
     assert_eq!(what, chat::AskKind::Question);
-    assert!(title.starts_with("Sign in to Gemini CLI"), "{title}");
+    // Said as the fact it is, in the words of a person, and not as a question that the agent asks (build240, his A712).
+    assert_eq!(title, "Gemini CLI is not signed in");
     assert_eq!(offers, ["Log in with Google", "API key"]);
     assert!(
         told.iter().any(|event| matches!(event, chat::Event::Ask { details, .. } if details == &vec![Detail::Output("API key is missing".into())])),
@@ -154,8 +155,9 @@ fn every_way_is_offered_as_the_agent_names_it_with_what_it_says_of_it() {
     let told = talk.heard();
     let (_, what, title, offers) = ask_of(&told);
     assert_eq!(what, chat::AskKind::Question);
-    assert!(title.starts_with("Sign in to pi"), "{title}");
-    assert_eq!(offers, ["Launch pi in the terminal", "API key"]);
+    assert_eq!(title, "pi is not signed in");
+    // The way that is a command to run is offered as what the person does (build240); the screen's list below keeps the agent's own name for it.
+    assert_eq!(offers, ["Sign in in a terminal", "API key"]);
     // What it says is under the name in a window (the way that says nothing has nothing), and after it on the screen.
     let notes = told.iter().rev().find_map(|event| match event {
         chat::Event::Ask { shape, .. } => Some(shape.notes.clone()),
@@ -207,8 +209,9 @@ fn choosing_the_terminal_way_runs_the_agents_program_there_and_begins_again_once
     assert_eq!(talk.logins, [(vec!["--terminal-login".to_string()], vec![("PI_X".to_string(), "1".to_string())])]);
     let told = talk.heard();
     let at = |wanted: &chat::Event| told.iter().position(|event| event == wanted);
-    assert!(at(&chat::Event::Login { on: true }) > at(&chat::Event::Answered { id: ask, label: Some("Launch pi in the terminal".into()), ok: true }), "{told:?}");
-    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: false } if text.contains("Signing in with Launch pi in the terminal"))), "{told:?}");
+    assert!(at(&chat::Event::Login { on: true }) > at(&chat::Event::Answered { id: ask, label: Some("Sign in in a terminal".into()), ok: true }), "{told:?}");
+    // The way was chosen a moment ago, so its name (a command, in pi's words) is not said again (build240).
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: false } if text == "Signing in at the terminal of this pane (Ctrl-C there gives it up)")), "{told:?}");
     assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
     // While it goes on nothing is written to the terminal, and nothing is said to the window: not even a beat.
     let written = talk.screen.len();
@@ -253,7 +256,7 @@ fn a_terminal_sign_in_that_does_not_end_well_is_said_with_how_to_do_it_by_hand_a
     // The ways are asked again, what went wrong with them, and the agent is not begun again.
     let (again, _, _, offers) = ask_of(&told);
     assert_ne!(again, ask);
-    assert_eq!(offers, ["Launch pi in the terminal", "API key"]);
+    assert_eq!(offers, ["Sign in in a terminal", "API key"]);
     assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
     assert_eq!(talk.told.last().unwrap().state, Some(AgentState::Waiting));
     // Another way is the agent's own, and goes the way it did before: it is asked to sign itself in.
@@ -439,6 +442,6 @@ fn a_terminal_sign_in_that_was_given_up_on_is_said_with_how_to_do_it_by_hand_and
     );
     let (again, _, _, offers) = ask_of(&told);
     assert_ne!(again, ask);
-    assert_eq!(offers, ["Launch pi in the terminal", "API key"]);
+    assert_eq!(offers, ["Sign in in a terminal", "API key"]);
     assert_eq!(talk.exit, None);
 }

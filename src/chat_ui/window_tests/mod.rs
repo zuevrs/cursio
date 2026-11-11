@@ -363,6 +363,8 @@ mod govern_folder;
 mod foot_undo;
 mod running_card;
 mod secret_card;
+mod sign_in_card;
+mod quiet_start;
 mod rows_whole;
 mod follow_calm;
 mod foot_height;

@@ -441,13 +441,15 @@ fn pi_played(cassette: &Cassette) -> Result<(), String> {
         _ => None,
     });
     let (id, title, details, offers, shape) = ask.ok_or_else(|| format!("the Thread is left with no question of how to sign in: {told:?}"))?;
-    // fix176 (t6), the new fact: the question says the name of pi's card. It said the adapter's own words, `Sign in to pi ACP adapter 0.0.34?`.
-    need(title == "Sign in to pi?", || format!("the question is Sign in to pi?, in the name of pi's card and not of the adapter (pi ACP adapter 0.0.34); the Thread asks {title:?}"))?;
+    // fix176 (t6), the new fact: the card says the name of pi's card. It said the adapter's own words, `Sign in to pi ACP adapter 0.0.34?`. Turned to the new fact
+    // by build240 (his A712, «смущают сообщения как у pi»): it is said as the fact it is, `pi is not signed in`, with no question mark, still in the name of pi's card.
+    need(title == "pi is not signed in", || format!("the card says pi is not signed in, in the name of pi's card and not of the adapter (pi ACP adapter 0.0.34); the Thread says {title:?}"))?;
     need(
         details == [chat::Detail::Output("Authentication required: Configure an API key or log in with an OAuth provider.".to_string())],
         || format!("the Thread says why in the agent's words, Authentication required: Configure an API key or log in with an OAuth provider.; it says {details:?}"),
     )?;
-    need(offers == ["Launch pi in the terminal"], || format!("the one way is Launch pi in the terminal; the Thread offers {offers:?}"))?;
+    // The one way is a command that the adapter names (`Launch pi in the terminal`): the Thread offers what the person does, `Sign in in a terminal` (build240).
+    need(offers == ["Sign in in a terminal"], || format!("the one way is Sign in in a terminal (the adapter's Launch pi in the terminal); the Thread offers {offers:?}"))?;
     need(shape.notes == ["Start pi in an interactive terminal to configure API keys or login"], || format!("the agent says of the way: Start pi in an interactive terminal to configure API keys or login; the Thread has {:?}", shape.notes))?;
     // The person says yes: the agent's own screen is run, with the arguments the agent gave, and the Thread says so.
     talk.says(chat::Input::Answer { ask: id, choice: Some(0) });

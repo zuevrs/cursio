@@ -291,10 +291,10 @@ fn while_the_agent_starts_there_is_no_creature_and_it_comes_when_the_agent_is_up
     key_to_the_field(cx, handle, &view);
     cx.update_window(handle, |_, window, cx| {
         assert!(sized(&view, window, cx, 1440.0, 900.0).is_none(), "the corner is the start's: there is no creature in it");
-        // Mended by build81 b3: the line of the start comes 300 ms after the first frame (`live_line`), so the first frame says nothing and the
-        // corner is still the start's; the line is there once it has come.
+        // Mended by build81 b3 and again by build240 (his A709): the line of the start comes two seconds after the start began (`live_line::START_AFTER`),
+        // so the first frame says nothing and the corner is still the start's; the line is there once it has come.
         assert!(box_of("chat-starting").is_none(), "the first frame of the start has no line yet");
-        widgets::advance_clock(Duration::from_millis(300));
+        widgets::advance_clock(crate::chat_ui::live_line::START_AFTER);
         assert!(sized(&view, window, cx, 1440.0, 900.0).is_none(), "and the corner is still the start's when the line has come");
         assert!(box_of("chat-starting").is_some(), "this is the start: its line is drawn");
         terminal.update(cx, |terminal, cx| terminal.hears(&[hello()], cx));

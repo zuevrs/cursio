@@ -60,7 +60,7 @@ impl Kind {
         match what {
             AskKind::Permission => Kind::Permission,
             AskKind::Plan => Kind::Plan,
-            AskKind::Question if is_sign_in(&title.trim().to_lowercase()) => Kind::SignIn,
+            AskKind::Question if says_sign_in(&title.trim().to_lowercase()) => Kind::SignIn,
             AskKind::Question => Kind::Question,
         }
     }
@@ -86,6 +86,12 @@ impl Kind {
 
 fn is_sign_in(lower: &str) -> bool {
     ["sign in", "sign-in", "signing in", "log in", "login"].iter().any(|word| lower.starts_with(word))
+}
+
+/// The title of a chat's question that asks to sign in: the verb first, as the engine put it until `build240`, or the plain fact that its card
+/// now begins with (`pi is not signed in`).
+fn says_sign_in(lower: &str) -> bool {
+    is_sign_in(lower) || lower.ends_with(" is not signed in")
 }
 
 /// How much an offer of a list costs to say yes to: what it is drawn in.
@@ -779,6 +785,9 @@ mod tests {
         assert_eq!(Kind::of_chat(AskKind::Plan, "Tidy"), Kind::Plan);
         assert_eq!(Kind::of_chat(AskKind::Question, "Which mode?"), Kind::Question);
         assert_eq!(Kind::of_chat(AskKind::Question, "Sign in to Cursor"), Kind::SignIn);
+        // build240: the question of the engine is the fact now (`ask_to_sign_in`), and it is still the kind of a sign-in.
+        assert_eq!(Kind::of_chat(AskKind::Question, "pi is not signed in"), Kind::SignIn);
+        assert_eq!(Kind::of_chat(AskKind::Question, "Which folder is not signed in the list?"), Kind::Question);
         assert_eq!(Kind::of_words("Permission: Run cargo test"), Kind::Permission);
         assert_eq!(Kind::of_words("Question: Which mode?"), Kind::Question);
         assert_eq!(Kind::of_words("Plan: Refactor tabs layout"), Kind::Plan);
