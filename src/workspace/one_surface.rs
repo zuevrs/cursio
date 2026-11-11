@@ -76,7 +76,8 @@ impl Sides {
     /// A card with a line on every side: what a card was everywhere before.
     pub(super) const ALL: Sides = Sides { top: Edge::Line, right: Edge::Line, bottom: Edge::Line, left: Edge::Line };
 
-    /// The same card with its top gone into a row above it.
+    /// The same card with its top gone into a row above it (the tests build the pane that `Surface::pane` gives with a row this way).
+    #[cfg(test)]
     pub(super) fn joined_on_top(self) -> Sides {
         Sides { top: Edge::Flush, ..self }
     }
@@ -93,7 +94,8 @@ impl Sides {
         }
     }
 
-    /// Whether any corner is round.
+    /// Whether any corner is round (the tests ask it of a card that is a rectangle with one line).
+    #[cfg(test)]
     pub(super) fn any_round(self) -> bool {
         let round = self.round();
         round.top_left || round.top_right || round.bottom_right || round.bottom_left

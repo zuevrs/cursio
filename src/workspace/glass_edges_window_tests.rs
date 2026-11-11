@@ -176,9 +176,9 @@ impl Edges {
     /// The ring of ground that is open to the window's edge at each side and is not the furniture's: what the eye reads as a margin that the card keeps from the window.
     pub(super) fn open_rings(&self) -> [f32; 4] {
         let mut open = [0.0; 4];
-        for ix in 0..4 {
+        for (ix, open) in open.iter_mut().enumerate() {
             if self.to_window[ix] && self.ring[ix] - self.owed[ix] > SAME {
-                open[ix] = self.ring[ix] - self.owed[ix];
+                *open = self.ring[ix] - self.owed[ix];
             }
         }
         open
@@ -238,7 +238,7 @@ fn ground_run(seen: &Picture, ground: [f32; 4], from: (f32, f32), toward: (f32, 
 }
 
 /// The quad that is a card's own box: the biggest solid one with the card's left edge, width and foot, that starts at or above the card's top.
-fn card_quad<'a>(seen: &'a Picture, rect: Rect, top: f32) -> Option<&'a gpui_kit::Quad> {
+fn card_quad(seen: &Picture, rect: Rect, top: f32) -> Option<&gpui_kit::Quad> {
     seen.quads
         .iter()
         .filter(|quad| {
