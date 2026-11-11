@@ -5,6 +5,7 @@ use super::composer_and_bar::boxes_drawn;
 use super::edit_and_revert::{click_named, Boxes};
 use super::menus_and_slash::slash_window;
 use super::*;
+use crate::chat_ui::agent_list::{AgentList, AgentRow};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -265,4 +266,49 @@ fn while_the_worktree_is_made_the_line_under_the_field_says_so_and_cancel_and_es
     .unwrap();
     cx.run_until_parked();
     assert!(heard.borrow().iter().all(|choice| *choice != IsolationChoice::Cancel), "a Cancel that was asked is not asked again: {:?}", heard.borrow());
+}
+
+/// The new tab's page (`start_page`) is not the room: while the Thread is the page it draws no row, so no chip, and asks nobody to look at its folder; when the lit tile takes
+/// the page away the room is behind it, with the chip, and the window is asked once.
+#[gpui_kit::test]
+fn the_new_tabs_page_has_no_chip_and_asks_for_no_look_and_the_room_behind_it_has_both(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view, _said) = thread_with(cx, Some(a_project(false)));
+    let (heard, _listening) = listen(&view, cx);
+    let row = |name: &str, in_use: bool| AgentRow {
+        id: name.to_lowercase().replace(' ', "-"),
+        name: name.into(),
+        word: String::new(),
+        command: name.to_lowercase(),
+        note: String::new(),
+        lacks: String::new(),
+        in_use,
+        open: 0,
+    };
+    let list = AgentList { rows: vec![row("Claude Code", true), row("Codex", false)], current: "Claude Code".into(), terminal: true, ..AgentList::default() };
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| view.set_start_source(Rc::new(move |_: &App| Some(list.clone()))));
+        let page = view.update(cx, |view, cx| {
+            let list = view.start_source().and_then(|source| source(cx));
+            list.is_some_and(|list| view.set_page(&list, window, cx))
+        });
+        assert!(page, "the Thread is the page");
+        for _ in 0..3 {
+            let boxes = drawn(window, cx, 900.0, 700.0);
+            assert!(boxes.contains_key("chat-start-page") && boxes.contains_key("chat-start-tile-claude-code"), "the page is drawn");
+            assert!(!boxes.contains_key("chat-isolation") && !boxes.contains_key("chat-field"), "no chip and no field on the page: {:?}", boxes.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
+        }
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(heard.borrow().is_empty(), "the page asks for no look at the folder: {:?}", heard.borrow());
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-start-tile-claude-code")).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn(window, cx, 900.0, 700.0);
+        assert!(!boxes.contains_key("chat-start-page"), "the lit tile took the page away");
+        assert!(boxes.contains_key("chat-isolation"), "and the room behind it has the chip: {:?}", boxes.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
+        let _ = drawn(window, cx, 900.0, 700.0);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(heard.borrow().as_slice(), [IsolationChoice::Look], "the room is on screen now: the window is asked to look at the folder, once");
 }
