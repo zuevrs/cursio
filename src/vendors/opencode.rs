@@ -261,6 +261,18 @@ impl VendorAcpQuirks for OpenCodeQuirks {
         Some(std::time::Duration::from_millis(2500))
     }
 
+    /// OpenCode 2 takes a message into the turn that runs (PR #54394; `service.ts` and `turn.ts` of its `packages/cli/src/acp`, read at 2.2.7): `_session/steering`
+    /// with the session and the prompt answers `injected`, or `promptRequired` with the reason `noRunningTurn` when no turn is at work, and it needs no opt-in to say
+    /// that, so the request has no `_meta` (Claude Code's adapter wants one). It says so at the top of its `initialize` answer (`_meta.steering.supported`) and the
+    /// engine asks only an agent that did, so OpenCode 1.19.0, which says nothing, keeps stopping the turn and sending the message. Read in the source and never
+    /// run against a real OpenCode 2.
+    fn steer_into_turn_request(&self, session_id: &str, prompt: &Value) -> Option<(&'static str, Value)> {
+        if session_id.trim().is_empty() || prompt.as_array().is_none_or(|blocks| blocks.is_empty()) {
+            return None;
+        }
+        Some(("_session/steering", serde_json::json!({"sessionId": session_id, "prompt": prompt})))
+    }
+
     fn extract_task_subagent(&self, update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
         subagent_from_task(update, raw)
     }

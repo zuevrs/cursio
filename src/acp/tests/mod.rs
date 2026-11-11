@@ -754,6 +754,7 @@ mod strict_modes;
 mod strict_suite;
 mod strict_wires;
 mod steer_claude;
+mod steer_opencode;
 mod omp_note_by_name;
 mod vendor_names;
 mod omp_unworded_events;

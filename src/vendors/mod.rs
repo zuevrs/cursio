@@ -726,7 +726,7 @@ pub trait VendorAcpQuirks: Send + Sync {
     }
 
     /// Returns a JSON-RPC `(method, params)` request that puts a message into the turn that is at work, by the steering request that
-    /// some agents have for it (`_session/steering` of Claude Code's adapter). `prompt` is the content blocks that a `session/prompt` of
+    /// some agents have for it (`_session/steering` of Claude Code's adapter and of OpenCode 2). `prompt` is the content blocks that a `session/prompt` of
     /// the same message would carry. The engine asks it only of an agent that said in `initialize` that it takes it (`_meta.steering.supported`),
     /// so that an agent that does not say so keeps the stop-and-send way whatever its card says; `None` is the default.
     fn steer_into_turn_request(&self, _session_id: &str, _prompt: &serde_json::Value) -> Option<(&'static str, serde_json::Value)> {
@@ -1384,7 +1384,7 @@ pub fn by_name(name: &str) -> Option<VendorId> {
 pub enum SendNow {
     /// Codex and omp: the agent takes it into the turn.
     IntoTurn,
-    /// Claude Code: the card has the request, and the agent takes it only where it said so (`_meta.steering.supported`).
+    /// Claude Code and OpenCode 2: the card has the request, and the agent takes it only where it said so (`_meta.steering.supported`).
     IntoTurnWhenAgentSays,
     /// The others: the turn is stopped and the message is its own turn.
     StopsAndSends,

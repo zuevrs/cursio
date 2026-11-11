@@ -71,7 +71,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
         &["permission_ask_shape", "pre_turn_notify", "should_retry_without_mcp_servers", "modes_repeat_thinking", "adapter_line", "startup_info"],
     ),
     (VendorId::Cursor, &["handle_custom_rpc", "failure_in_answer", "kindless_title_words"]),
-    (VendorId::OpenCode, &["extract_task_subagent", "silent_start_note", "own_log", "warm_initialize"]),
+    (VendorId::OpenCode, &["steer_into_turn_request", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
     (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "stop_ends_commands"]),

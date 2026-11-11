@@ -70,14 +70,16 @@ fn each_card_of_the_document_says_what_the_card_in_the_code_says() {
 }
 
 /// What each card says Send now does, written by hand from what the engine does with a waiting message (`Engine::steer_in_agent`): Codex and omp
-/// take it into the turn, Claude Code does when its adapter says it can, and the other six stop the turn and send the message as a turn of its own.
+/// take it into the turn, Claude Code and OpenCode do when the agent says it can (OpenCode 2's `_session/steering`; 1.19.0 says nothing, so it is asked to
+/// stop), and the other five stop the turn and send the message as a turn of its own.
 const SEND_NOW: [(&str, &str, &str); 9] = [
     ("claude", "into_turn_when_agent_says", "takes the message into the turn, only when the agent says it can"),
     ("codex", "into_turn", "takes the message into the turn"),
     ("omp", "into_turn", "takes the message into the turn"),
     ("pi", "stops_and_sends", "stops the turn and sends the message"),
     ("cursor", "stops_and_sends", "stops the turn and sends the message"),
-    ("opencode", "stops_and_sends", "stops the turn and sends the message"),
+    // Mended to the new fact: the card of OpenCode has the request for a message into the turn, so it says what Claude Code's card says.
+    ("opencode", "into_turn_when_agent_says", "takes the message into the turn, only when the agent says it can"),
     ("gemini", "stops_and_sends", "stops the turn and sends the message"),
     ("grok", "stops_and_sends", "stops the turn and sends the message"),
     ("dsh", "stops_and_sends", "stops the turn and sends the message"),
@@ -93,12 +95,13 @@ fn each_card_says_in_words_what_send_now_does_with_a_message_that_waits() {
         assert_eq!(id.spec().key, key);
         assert_eq!(agent["send_now"], json!({"way": way, "words": words}), "{key}");
     }
-    // The same words for Codex and omp, and the ones that every other card has: only Claude Code's carry the condition.
+    // The same words for Codex and omp, and the ones that every other card has: only the cards of Claude Code and OpenCode carry the condition.
     let by = |key: &str| found.iter().find(|agent| agent["key"] == key).map(|agent| agent["send_now"]["words"].clone()).unwrap();
     assert_eq!(by("codex"), by("omp"));
     assert_ne!(by("claude"), by("codex"));
     assert!(by("claude").as_str().unwrap().contains("only when the agent says it can"));
-    for other in ["pi", "cursor", "opencode", "gemini", "grok", "dsh"] {
+    assert_eq!(by("opencode"), by("claude"));
+    for other in ["pi", "cursor", "gemini", "grok", "dsh"] {
         assert_eq!(by(other), "stops the turn and sends the message", "{other}");
     }
 }
@@ -121,12 +124,15 @@ fn a_card_that_has_the_request_for_it_is_the_way_the_doctor_says_and_one_that_do
     assert_eq!(VendorId::Claude.spec().send_now(), SendNow::IntoTurnWhenAgentSays);
     assert_eq!(VendorId::Codex.spec().send_now(), SendNow::IntoTurn);
     assert_eq!(VendorId::Omp.spec().send_now(), SendNow::IntoTurn);
-    for id in [VendorId::Pi, VendorId::Cursor, VendorId::OpenCode, VendorId::Gemini, VendorId::Grok, VendorId::Dsh] {
+    // Mended to the new fact: OpenCode has the request now, and is asked of the agent first, as Claude Code is.
+    assert_eq!(VendorId::OpenCode.spec().send_now(), SendNow::IntoTurnWhenAgentSays);
+    for id in [VendorId::Pi, VendorId::Cursor, VendorId::Gemini, VendorId::Grok, VendorId::Dsh] {
         assert_eq!(id.spec().send_now(), SendNow::StopsAndSends, "{}", id.spec().key);
     }
     // The three that `Thread`s of Cursio tell a person of Send now by name: the tip is quiet where the agent takes the message into the turn.
     assert!(crate::vendors::steers_in_turn("Codex 0.43.0") && crate::vendors::steers_in_turn("omp 18.13.3"));
     assert!(!crate::vendors::steers_in_turn("Claude Agent 0.99.0"), "Claude Code is asked of the agent first (`Event::TakesInTurn`), not told by its name");
+    assert!(!crate::vendors::steers_in_turn("OpenCode 2.2.7"), "OpenCode is asked of the agent first too: 1.19.0 does not take a message into the turn");
     assert!(!crate::vendors::steers_in_turn("Cursor Agent") && !crate::vendors::steers_in_turn(""));
 }
 
