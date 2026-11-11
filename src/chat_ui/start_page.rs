@@ -711,7 +711,6 @@ impl Render for StartPage {
                 .flex_col()
                 .items_center()
                 .track_focus(&self.focus)
-                // words-allow: A key context of the keymap, never read as words; no key is bound in it
                 .key_context("StartPage")
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.key_down(event, cx)))
                 // A press on the page that is on no tile takes the keyboard to it, so that the arrows and the letters are its own again.
