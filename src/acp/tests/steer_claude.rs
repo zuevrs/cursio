@@ -181,15 +181,15 @@ impl Adapter {
     }
 }
 
-fn cancels(talk: &Talk) -> usize {
+pub(super) fn cancels(talk: &Talk) -> usize {
     talk.sent_methods().iter().filter(|method| *method == "session/cancel").count()
 }
 
-fn steers(talk: &Talk) -> Vec<Value> {
+pub(super) fn steers(talk: &Talk) -> Vec<Value> {
     talk.sent.iter().filter(|line| line["method"] == "_session/steering").cloned().collect()
 }
 
-fn notes_of(events: &[chat::Event]) -> Vec<(String, bool)> {
+pub(super) fn notes_of(events: &[chat::Event]) -> Vec<(String, bool)> {
     events
         .iter()
         .filter_map(|event| match event {
@@ -199,7 +199,7 @@ fn notes_of(events: &[chat::Event]) -> Vec<(String, bool)> {
         .collect()
 }
 
-fn users_in(log: &chat::ChatLog, queued: bool) -> Vec<String> {
+pub(super) fn users_in(log: &chat::ChatLog, queued: bool) -> Vec<String> {
     log.items
         .iter()
         .filter_map(|item| match item {
@@ -209,7 +209,7 @@ fn users_in(log: &chat::ChatLog, queued: bool) -> Vec<String> {
         .collect()
 }
 
-fn log_of(events: Vec<chat::Event>, log: &mut chat::ChatLog) {
+pub(super) fn log_of(events: Vec<chat::Event>, log: &mut chat::ChatLog) {
     for event in events {
         log.apply(event);
     }
@@ -436,11 +436,13 @@ fn a_word_of_steering_from_an_agent_whose_card_has_no_such_request_changes_nothi
 }
 
 #[test]
-fn only_the_card_of_claude_has_the_request_and_a_blank_one_is_never_made() {
+fn only_the_cards_of_claude_and_opencode_have_the_request_and_a_blank_one_is_never_made() {
     let blocks = json!([{"type": "text", "text": "x"}]);
     for id in crate::vendors::all().iter().copied() {
         let made = id.spec().acp_quirks.steer_into_turn_request("s1", &blocks);
-        assert_eq!(made.is_some(), id == crate::vendors::VendorId::Claude, "{}", id.spec().key);
+        // Mended to the new fact: OpenCode's card has the request too (`steer_opencode.rs`); no other card does.
+        let has_it = id == crate::vendors::VendorId::Claude || id == crate::vendors::VendorId::OpenCode;
+        assert_eq!(made.is_some(), has_it, "{}", id.spec().key);
     }
     let card = crate::vendors::VendorId::Claude.spec().acp_quirks;
     assert!(card.steer_into_turn_request("", &blocks).is_none(), "no session");

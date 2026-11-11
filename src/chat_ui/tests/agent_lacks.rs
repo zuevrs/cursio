@@ -14,7 +14,8 @@ const TABLE: [(VendorId, &str); 9] = [
     (VendorId::Omp, "no usage numbers"),
     (VendorId::Pi, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
     (VendorId::Cursor, "stops to send \u{b7} no usage numbers"),
-    (VendorId::OpenCode, "stops to send \u{b7} no usage numbers"),
+    // Mended to the new fact: the card of OpenCode has the request for a message into the turn (as Claude Code's card has), so it no longer stops to send.
+    (VendorId::OpenCode, "no usage numbers"),
     (VendorId::Gemini, "stops to send \u{b7} no usage numbers"),
     (VendorId::Grok, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
     (VendorId::Dsh, "stops to send \u{b7} no usage numbers"),
