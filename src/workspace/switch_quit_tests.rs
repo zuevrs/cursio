@@ -169,3 +169,51 @@ fn the_words_kept_for_the_pane_that_a_restart_made_again_are_in_the_field_of_the
     });
     assert_eq!(words, "look at this before you begin", "the words that were kept for the pane it was made again from are in the field");
 }
+
+#[gpui_kit::test]
+fn a_screen_that_wears_the_name_of_its_thread_is_saved_with_it_and_one_that_wears_none_writes_none(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = claude_screen(cx, 101, Form::Terminal, "saved-name", false);
+    with(cx, handle, &workspace, |ws, _, cx| screen_is_up(ws, 101, "claude", Path::new("/tmp/project"), cx));
+    let none = saved_agent_of(&workspace, 101, cx);
+    assert!(none.is_object() && none.get("worn").is_none(), "a pane that never took the place of the other form of its session wears no name, and the layout says none: {none}");
+    with(cx, handle, &workspace, |ws, _, cx| ws.panes[&101].terminal.update(cx, |terminal, _| terminal.wears("Arithmetic".to_string())));
+    let saved = saved_agent_of(&workspace, 101, cx);
+    assert_eq!(saved["worn"], "Arithmetic", "the layout keeps the name that the screen wears, as the Thread of the session was called by it: {saved}");
+}
+
+#[gpui_kit::test]
+fn a_screen_that_wore_the_name_of_its_thread_is_still_called_by_it_when_the_layout_is_restored(cx: &mut TestAppContext) {
+    let dir = folder("quit-worn");
+    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let (_guard, _handle, workspace) = restored(cx, saved_screen("quit-worn-1", serde_json::json!({ "worn": "Arithmetic" })));
+    let terminal = first_terminal(&workspace, cx);
+    // The program says what Claude Code says of every session (`tabs::is_default_title`), as the new screen of a restart does until it has a word of its own.
+    let path = "/tmp/project".to_string();
+    let called = |titles: &[&str], cx: &mut TestAppContext| -> Vec<String> {
+        cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.info_is("claude", Some(&path), None, cx)));
+        titles
+            .iter()
+            .map(|title| {
+                cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.title_is(title, cx)));
+                cx.update(|cx| terminal.read(cx).heading())
+            })
+            .collect()
+    };
+    assert_eq!(called(&["✳ Claude Code", "◐ Claude Code"], cx), vec!["Arithmetic"; 2], "the name the person last saw stays through the restart: the mark and the spinner are not a name");
+    assert_eq!(called(&["✳ Fix the build"], cx), vec!["✳ Fix the build"], "a title that is a name takes its place");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn a_layout_that_names_no_worn_name_restores_a_screen_that_is_called_by_its_program(cx: &mut TestAppContext) {
+    let dir = folder("quit-worn-none");
+    let _homes = sessions::homes_for_test(homes_in(&dir));
+    let (_guard, _handle, workspace) = restored(cx, saved_screen("quit-worn-2", serde_json::json!({})));
+    let terminal = first_terminal(&workspace, cx);
+    let path = "/tmp/project".to_string();
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.info_is("claude", Some(&path), None, cx)));
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.title_is("✳ Claude Code", cx)));
+    let called = cx.update(|cx| terminal.read(cx).heading());
+    assert_eq!(called, "✳ Claude Code", "a layout of an older build wears no name: the screen says what its program says, as it did");
+    let _ = std::fs::remove_dir_all(&dir);
+}
