@@ -317,15 +317,15 @@ impl Workspace {
         self.open_customize_level(Level::Top, at, window, cx);
     }
 
-    /// Where a menu opens when no pointer says: under the right end of the bar, by the `...`.
-    fn customize_default_at(window: &Window) -> gpui_kit::Point<gpui_kit::Pixels> {
+    /// Where a menu opens when no pointer says: under the right end of the bar, by the `...` (`top` is where a menu of the bar begins, `bar_menu_top`).
+    fn customize_default_at(window: &Window, top: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
         let width = crate::scale::viewport(window).width;
-        gpui_kit::point(width - crate::scale::px(40.0), crate::scale::px(bar_row() - 6.0))
+        gpui_kit::point(width - crate::scale::px(40.0), crate::scale::px(top))
     }
 
     /// Opens it at the right end of the bar, where there is no pointer to say (the View menu, the palette).
     pub(super) fn open_customize_default(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let at = Self::customize_default_at(window);
+        let at = Self::customize_default_at(window, self.bar_menu_top());
         self.open_customize_view(at, window, cx);
     }
 
@@ -337,7 +337,7 @@ impl Workspace {
     /// One of the two lists of buttons, for the row `Buttons` of Settings (the shell puts the settings away first): the list of the bar's
     /// buttons or of the pane head's, where Customize View would have opened it.
     pub(crate) fn open_customize_buttons(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
-        let at = Self::customize_default_at(window);
+        let at = Self::customize_default_at(window, self.bar_menu_top());
         self.open_customize_level(if place == Place::Bar { Level::TabButtons } else { Level::PaneButtons }, at, window, cx);
     }
 
