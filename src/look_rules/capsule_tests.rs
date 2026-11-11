@@ -44,6 +44,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/render.rs", "state 1, icon 1", "the jump pill (Back to the latest, N new) says a state, and the Send button is round with an icon only"),
     ("src/chat_ui/rich.rs", "dot 1", "the ring of a pending step, 7 points"),
     ("src/chat_ui/rows.rs", "dot 1", "the ring of a pending step, 7 points"),
+    ("src/chat_ui/side/card.rs", "icon 1", "the round Send and Stop button at the end of the side's field (one button that is the one or the other), icon only, as the Thread's"),
     ("src/chat_ui/slots.rs", "icon 1", "the round overflow button of the composer's bar, icon only"),
     ("src/chat_ui/view_draft.rs", "icon 1", "the round Stop button, icon only"),
     ("src/chat_ui/view_hunks.rs", "count 1", "the plan-left figure is a count that is read and not pressed; the two chips of the composer's bar are rectangles since build16_form_calm"),

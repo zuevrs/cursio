@@ -7,9 +7,9 @@ use super::*;
 use crate::assets;
 use crate::controls;
 use crate::design::card as anatomy;
-use crate::design::{R_CONTROL, R_SMALL, Tone};
+use crate::design::{R_SMALL, Tone};
 use crate::scale;
-use gpui_kit::{ClickEvent, EventEmitter, FocusHandle, KeyDownEvent, Task, canvas};
+use gpui_kit::{ClickEvent, EventEmitter, FocusHandle, KeyDownEvent, Stateful, Task, canvas};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -56,6 +56,16 @@ pub(in crate::chat_ui) struct SideCard {
     /// Whether Return was pressed on a question while the side was still opening: the field keeps it, and it goes by itself when the side is up
     /// (`send_held`). Cleared when it goes, when the side fails and when the card is gone.
     waiting: bool,
+    /// A question has gone to the side and its answer is not over: when it went and how many items the log had then (`says::ended_since`). It is kept
+    /// from the press, so that the card answers (the field empties, the arrow becomes the square, the head's mark breathes) before the program has
+    /// said that it works.
+    sent: Option<(Instant, usize)>,
+    /// What the line that says what the side does now remembers from frame to frame: when it comes, and what it said (`live`).
+    live: live_line::Live,
+    /// The next second of that line's time, asked for while an answer is on its way.
+    tick: Option<Task<()>>,
+    /// What the field's placeholder says now: it is told to the field only when it changes.
+    pub(super) placeholder: &'static str,
     /// The pane's size as the last frame measured it, shared with the Thread that holds the card.
     room: Rc<Cell<(f32, f32)>>,
     /// What the paint saw of the list's height, which the card's own height follows once there are rows (`fit`).
@@ -74,7 +84,7 @@ impl SideCard {
     pub(super) fn new(made: Made, plan: &Plan, parent: Entity<Terminal>, theme: Theme, mono: SharedString, room: Rc<Cell<(f32, f32)>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let Made { terminal, mark } = made;
         let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono.clone(), true, window, cx));
-        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder("Ask on the side"));
+        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder(says::ASK));
         let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
         let listening = vec![
             // What the side's program tells: the phase moves, a question of the agent's is answered with no, and the rows are drawn again. A
@@ -136,6 +146,10 @@ impl SideCard {
             refused: HashSet::new(),
             said: None,
             waiting: false,
+            sent: None,
+            live: live_line::Live::default(),
+            tick: None,
+            placeholder: says::ASK,
             room,
             fit,
             mark,
@@ -195,7 +209,28 @@ impl SideCard {
             self.waiting = false;
             self.end_pane(cx);
         }
+        self.settle_sent(&before, cx);
         cx.notify();
+    }
+
+    /// The question that went is over when the side said that it worked and now does not, or a turn has ended since the press (the footer that a
+    /// turn leaves: a card that never saw the side work, because the turn was over between two looks, is told so), or the side failed. A question
+    /// that waits for its turn keeps the card busy by itself (`says::queued`), so a clear here never makes it look idle between two turns.
+    fn settle_sent(&mut self, before: &Phase, cx: &mut Context<Self>) {
+        let (queued, ended) = {
+            let log = self.terminal.read(cx).chat();
+            let queued = log.is_some_and(|log| says::queued(&log.items));
+            let ended = self.sent.zip(log).is_some_and(|((_, since), log)| says::ended_since(&log.items, since));
+            (queued, ended)
+        };
+        let finished = matches!(before, Phase::Asking) && matches!(self.phase, Phase::Ready);
+        if matches!(self.phase, Phase::Failed(_)) || finished || (ended && matches!(self.phase, Phase::Ready) && !queued) {
+            self.sent = None;
+        }
+        // A stop that this card asked for is over with the answer it stopped (the Thread's view is told the same where it draws).
+        if !says::busy(&self.phase, self.sent.is_some(), queued) {
+            self.view.update(cx, |view, _| view.stop_asked = false);
+        }
     }
 
     /// Return in the field: the question goes to the side's agent, and the field is empty again. A line that begins with a slash is no question, in
@@ -224,8 +259,11 @@ impl SideCard {
         }
         self.waiting = false;
         self.said = None;
+        let items = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
         let sent = self.view.update(cx, |view, cx| view.tell(&chat::Input::Say { text, files: Vec::new() }, cx));
         if sent {
+            // The card answers from the press: the field says that it waits and the arrow is the square, before the program says that it works.
+            self.sent = Some((live_line::clock(), items));
             self.field.update(cx, |field, cx| field.set_value("", window, cx));
             self.view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_end(cx)));
         }
@@ -245,6 +283,13 @@ impl SideCard {
     /// The card asks the Thread to take it away.
     fn close(&mut self, cx: &mut Context<Self>) {
         cx.emit(Closed);
+    }
+
+    /// The square at the end of the field: it ends the question that is on its way, as Control and C do, and asks once (`ChatView::press_stop`: from the
+    /// press until the answer is over the square is the quieter one, and a second press sends nothing).
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        self.view.update(cx, |view, cx| view.press_stop(cx));
+        cx.notify();
     }
 
     /// The side's pane is closed on the server, once.
@@ -289,7 +334,7 @@ impl SideCard {
             }
             // Control and C stop the side's answer, as they stop the Thread's, and are not the Thread's.
             "c" if keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.alt => {
-                self.view.update(cx, |view, cx| view.stop(cx));
+                self.stop(cx);
                 cx.stop_propagation();
             }
             _ => {}
@@ -297,9 +342,133 @@ impl SideCard {
     }
 }
 
+/// How big the agent's mark in the head is: a line of the head's name (`anatomy::HEAD_LINE`).
+const MARK: f32 = anatomy::HEAD_LINE;
+
+impl SideCard {
+    /// The field of the card, which is the Thread's own field in small (`build245_side_ask_states`, s1): the same fill and rim (`field_ground`, the
+    /// outline and the ring of `composer_border_colors`), the corner that the ladder gives what stands inside a card, the same type (`PROSE` on `field::LINE`),
+    /// and at its right end the round button of the Thread's field (`SEND`): the arrow, dim while nothing is written and lit with words, or the square while
+    /// an answer is on its way and the field is empty. Return sends and Shift and Return begin another line; a press on the button sends or stops, and the
+    /// keyboard stays in the field.
+    fn ask_field(&mut self, button: says::Button, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let ringed = field::ring_shown(self.field_focus.is_focused(window), window.last_input_was_keyboard());
+        let (rest, ring) = composer_border_colors(ModeTone::Quiet, theme);
+        // The edge is the ring that every edge of the design is (`Surface::edged`): the outline of the field at rest and the focus ring while the keyboard has it.
+        let edge = if ringed { ring } else { rest };
+        // What is pressed on a button never takes the keyboard from the field, and never starts a selection of the words round it.
+        let keeps_field = |button: Stateful<Div>| {
+            button.on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+            })
+        };
+        let round = |id: &'static str, fill| keeps_field(div().id(id).relative().size(px(SEND)).flex_none().flex().items_center().justify_center().rounded_full().bg(fill));
+        let button = match button {
+            says::Button::Send { lit } => {
+                let colours = send_colours(theme, lit, false);
+                let tip = widgets::tip("Send", None, Some("Return".to_string()), theme);
+                named(
+                    round("chat-side-send", colours.fill)
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(colours.hover))
+                        .active(move |style| style.bg(colours.press))
+                        .tooltip(tip)
+                        .role(gpui_kit::Role::Button)
+                        .aria_label("Send")
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ask(window, cx)))
+                        .child(glyph(assets::SEND, controls::ICON, colours.text)),
+                    || "side-send".to_string(),
+                )
+            }
+            says::Button::Stop { stopping } => {
+                let colours = send_colours(theme, false, true);
+                // From the press until the answer is over the square is the quieter ink, with no wash under the pointer, no hand and no press: a stop that
+                // takes seconds must look as if it had been heard.
+                let ink = if stopping { dim(theme) } else { colours.text };
+                let mark = if stopping { "side-stopping-mark" } else { "side-stop-mark" };
+                let base = round(if stopping { "chat-side-stopping" } else { "chat-side-stop" }, colours.fill)
+                    .child(named(div().flex_none().child(controls::stop_mark(ink)), || mark.to_string()));
+                let base = if stopping {
+                    base.cursor_default().tooltip(widgets::tip(view_draft::stop_words(true), None, None, theme))
+                } else {
+                    base.cursor_pointer()
+                        .hover(move |style| style.bg(colours.hover))
+                        .active(move |style| style.bg(colours.press))
+                        .tooltip(widgets::tip(view_draft::stop_words(false), None, cfg!(target_os = "macos").then(|| "\u{2303}C".to_string()), theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
+                };
+                named(base.role(gpui_kit::Role::Button).aria_label(view_draft::stop_words(stopping)), || "side-stop".to_string())
+            }
+        };
+        // The text stands `field::SIDE` from the edge of the field, as the Thread's does: what the kit leaves at the side of its smallest textarea is part
+        // of that. The button stands as far from the edge as the Thread's controls do, and at the foot of the box where the text grows to more lines.
+        let text = div()
+            .flex_1()
+            .min_w_0()
+            .py(px((field::CONTROLS - field::LINE) / 2.0))
+            .child(Textarea::new(&self.field).xsmall().appearance(false).bordered(false).text_size(px(PROSE)).line_height(px(field::LINE)));
+        let inside = div()
+            .id("chat-side-field-box")
+            .w_full()
+            .min_w_0()
+            .relative()
+            .flex()
+            .items_end()
+            .gap(px(S2))
+            .rounded(px(anatomy::CORNER_IN))
+            .bg(field_ground(theme))
+            .edged(edge)
+            .pl(px(field::text_inset(field::Shape::Stacked)))
+            .pr(px(field::SIDE_CONTROLS))
+            .py(px(field::SIDE_CONTROLS))
+            // A click on what is round the text gives the field the keyboard, as it does in the Thread's card.
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| window.focus(&this.field_focus, cx)))
+            .child(text)
+            .child(button);
+        named(div().flex_none().px(px(anatomy::PAD)).pb(px(anatomy::PAD)).child(inside), || "chat-side-field".to_string()).into_any_element()
+    }
+}
+
 impl Render for SideCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        // What the card says of its state (`says`): the field's words and its button, from what the side is at and what is written. A question that went
+        // makes the card busy from the press, before the program says anything (`sent`).
+        let queued = self.terminal.read(cx).chat().is_some_and(|log| says::queued(&log.items));
+        let went = self.sent.is_some();
+        let busy = says::busy(&self.phase, went, queued);
+        let words = !self.field.read(cx).value().trim().is_empty();
+        let stopping = busy && self.view.read(cx).stopping(cx);
+        let say = says::say(&self.phase, says::Facts { went, queued, words, stopping });
+        if self.placeholder != say.placeholder {
+            self.placeholder = say.placeholder;
+            self.field.update(cx, |field, cx| field.set_placeholder(say.placeholder, window, cx));
+        }
+        // The line that says what the side does now: the Thread's own words and time, under the question, until the answer's first word.
+        let laid = {
+            let term = self.terminal.read(cx);
+            let facts = term.chat().filter(|log| !says::answering(&log.items)).and_then(|log| live_line::facts(log, false, term.chat_command()));
+            self.live.lay_with(facts.as_ref(), None, live_line::clock(), widgets::moves())
+        };
+        if laid.frames && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        // The line's time counts seconds: while an answer is on its way the card is drawn again each second, and not when none is.
+        if busy && self.tick.is_none() {
+            self.tick = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                this.update(cx, |this, cx| {
+                    this.tick = None;
+                    cx.notify();
+                })
+                .ok();
+            }));
+        } else if !busy {
+            self.tick = None;
+        }
         // A side that failed has no field any more, and a keyboard left on a field that is not drawn reaches nothing of the card (Escape would go
         // to the Thread under it): it goes to the close button, only if it was in the card's field.
         if matches!(self.phase, Phase::Failed(_)) && self.field_focus.is_focused(window) {
@@ -355,6 +524,12 @@ impl Render for SideCard {
             ));
         let uses = named(anatomy::sub(theme.text_dim).child(USES), || "chat-side-uses".to_string());
         let title = named(anatomy::head(&theme, "Ask on the side", [uses]), || "chat-side-title".to_string());
+        // The agent's own mark, while an answer is on its way: it breathes as a working dot does (and sits still where motion is not wanted), so that the
+        // head of the card says who works. At rest the head has the two lines and the close button, as it had.
+        let mark = busy.then(|| {
+            let tile = crate::mark::tile(MARK, crate::mark::auto_rgb(&self.who), rows::face_of(&self.who), None, theme, "chat-side-mark-tile");
+            named(div().flex_none().child(widgets::breathing(tile, "chat-side-mark-pulse")), || "chat-side-mark".to_string())
+        });
         let header = div()
             .flex_none()
             .flex()
@@ -364,6 +539,7 @@ impl Render for SideCard {
             .pt(px(anatomy::PAD))
             .pb(px(anatomy::GAP))
             .child(div().flex_1().min_w_0().child(title))
+            .children(mark)
             .child(close);
 
         let definite = !matches!(place, layout::Place::Card { height: None, .. });
@@ -375,7 +551,14 @@ impl Render for SideCard {
             named(anatomy::sub(ink).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(words), move || name.to_string())
         };
         let state = match &self.phase {
-            Phase::Starting => Some(padded("Opening the side\u{2026}", theme.text_dim, "chat-side-starting")),
+            // The row breathes while the side opens, as the head's mark does while it answers: the card is alive and has not stopped.
+            Phase::Starting => Some(named(
+                div().flex_none().child(widgets::breathing(
+                    anatomy::sub(theme.text_dim).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child("Opening the side\u{2026}"),
+                    "chat-side-opening-pulse",
+                )),
+                || "chat-side-starting".to_string(),
+            )),
             Phase::Failed(why) => {
                 // One plain sentence for a failure that is known, and the agent's own words one press away (`words`); any other is said as it was.
                 let said = words::said(&self.who, why);
@@ -423,16 +606,8 @@ impl Render for SideCard {
         // was not sent.
         let holding = self.waiting && matches!(self.phase, Phase::Starting) && !self.field.read(cx).value().trim().is_empty();
         let note = if holding { Some(WAITS) } else { self.said }.map(|words| padded(words, theme.text_dim, "chat-side-note"));
-        let field = (!matches!(self.phase, Phase::Failed(_))).then(|| {
-            named(
-                div().flex_none().px(px(anatomy::PAD)).pb(px(anatomy::PAD)).child(
-                    div().w_full().min_w_0().rounded(px(R_CONTROL)).bg(theme.chip).px(px(S2)).py(px(S1)).child(
-                        Textarea::new(&self.field).xsmall().appearance(false).bordered(false).text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)),
-                    ),
-                ),
-                || "chat-side-field".to_string(),
-            )
-        });
+        let field = (!matches!(self.phase, Phase::Failed(_))).then(|| self.ask_field(say.button, window, cx));
+        let live = laid.line.as_ref().map(|shown| live::line(shown, theme));
 
         let frame = anatomy::frame(&theme, Tone::Floating).occlude().overflow_hidden().absolute();
         let frame = match place {
@@ -448,7 +623,7 @@ impl Render for SideCard {
         let sheet = matches!(place, layout::Place::Sheet { .. });
         // With a height of its own and nothing to list, what is under the head still goes to the foot of the card: the field is at the bottom.
         let spacer = (definite && !has_rows).then(|| div().flex_1().into_any_element());
-        let frame = named(frame.child(header).children(rows).children(spacer).children(state).children(note).children(field), || "chat-side-card".to_string());
+        let frame = named(frame.child(header).children(rows).children(spacer).children(live).children(state).children(note).children(field), || "chat-side-card".to_string());
         // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched.
         let root = named(
             div()

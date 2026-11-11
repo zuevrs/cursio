@@ -1609,6 +1609,29 @@ pub(super) const SEND: f32 = 28.0;
 /// How much of that size it is at the moment that it becomes the other.
 pub(super) const SEND_FROM: f32 = 0.92;
 
+/// What the round Send and Stop button is made of in `theme`: the colours of its fill and of the arrow or the square, at rest, under the pointer and pressed.
+/// `lit` is a Send with words to send (the colour of the text, with the ground of the pane for its arrow), not lit is the muted one that a field with nothing
+/// written has; `as_stop` is the Stop, which keeps the surface that Send has at rest and takes the ink of the theme. The Thread's field and the field of a
+/// side's card both ask this, so that the one button is one look.
+pub(super) fn send_colours(theme: Theme, lit: bool, as_stop: bool) -> widgets::Colours {
+    // The surface that the button has at rest: a step from the card towards the ink, which is seen in Dark and in Light.
+    let at_rest = mix(theme.chip, theme.text, 0.07);
+    if as_stop {
+        // Stop keeps the surface that Send has at rest (the card's own tone would show no button in Light) and takes the ink of the
+        // theme: nothing in the window is heavier than the answer it stops.
+        return widgets::Colours { fill: at_rest, text: theme.text, hover: theme.pill_hover, press: crate::design::press(&theme) };
+    }
+    // A lit button is the colour of the words with the ground of the pane for its arrow; pointed at and pressed it goes away from the
+    // arrow, not towards it, so that the arrow is read on every fill it has.
+    let (lit_hover, lit_press) = crate::controls::deep_states(theme.text, pane(theme));
+    widgets::Colours {
+        fill: if lit { theme.text } else { at_rest },
+        text: if lit { pane(theme) } else { dim(theme) },
+        hover: if lit { lit_hover } else { theme.pill_hover },
+        press: if lit { lit_press } else { crate::design::press(&theme) },
+    }
+}
+
 /// The place of the footer that ends the turn which the message at `ix` is the last answer of: the first footer after it, with no
 /// other answer and no message that was sent in between. None for what is not an answer, for an answer that the agent goes on from, and
 /// for one whose turn is not over.
