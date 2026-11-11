@@ -1926,6 +1926,40 @@ pub(crate) fn head_lines(path: &Path, limit: u64) -> Option<Vec<String>> {
     Some(lines)
 }
 
+/// How much of the end of a file is read for the lines that name a session (`tail_lines`): Claude Code writes them again near the end of its file,
+/// so the last of them stands there, past the head of a file that is long.
+pub(crate) const TAIL: u64 = 64 * 1024;
+
+/// The last lines of a file that goes on past `after` bytes: the ones in its last `window` bytes. None for a file that ends within `after`, whose lines
+/// `head_lines` has given all, and for one that cannot be read. The first line of the window may be the end of a longer line, so it is let go of
+/// unless the window begins where the file does. A last line that has no end is kept: a line of JSON is the same line with or without its end, and
+/// one that is cut short is not JSON, which is for the reader of the line to tell.
+pub(crate) fn tail_lines(path: &Path, after: u64, window: u64) -> Option<Vec<String>> {
+    let mut file = open_regular(path)?;
+    let len = file.metadata().ok()?.len();
+    if len <= after {
+        return None;
+    }
+    let start = len.saturating_sub(window);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    // One byte more than was counted would be a file that grew while it was read: it is not waited for.
+    let mut reader = BufReader::new(file.take(len - start));
+    let mut lines = Vec::new();
+    let mut cut = start > 0;
+    loop {
+        let mut line = Vec::new();
+        if reader.read_until(b'\n', &mut line).ok()? == 0 {
+            break;
+        }
+        if std::mem::take(&mut cut) {
+            continue;
+        }
+        crate::os_fs::drop_mark(&mut line);
+        lines.push(String::from_utf8_lossy(&line).into_owned());
+    }
+    Some(lines)
+}
+
 #[cfg(test)]
 thread_local! {
     /// What the listings said of a folder that they could not list, as the person is told it: the tests read it here.
