@@ -153,6 +153,22 @@ impl ChatView {
         )
     }
 
+    /// What a script reads of the row (the line `start row:` of the Thread's report): how it is cut for the pane (`names`, `marks` or `gone`) and then the tiles in
+    /// order, each by the end of its probe name, the lit one and a dim one said. None where no row is offered: no source, no agent, a Thread that has said something.
+    pub fn start_describe(&self, cx: &App) -> Option<String> {
+        let tiles = tiles(&self.start_tiles(cx)?);
+        if tiles.is_empty() {
+            return None;
+        }
+        let shape = match shape_of(self.thread_width().map(|width| width + AROUND)) {
+            Shape::Named => "names",
+            Shape::Marks => "marks",
+            Shape::Gone => "gone",
+        };
+        let words: Vec<String> = tiles.iter().map(|tile| format!("{}{}{}", tile.id, if tile.lit { " lit" } else { "" }, if tile.dim { " dim" } else { "" })).collect();
+        Some(format!("{shape} | {}", words.join(" | ")))
+    }
+
     /// One tile: its mark and, in a pane with room or for the lit one, its name. The lit one has the fill of a chosen choice; the others have none at rest and the
     /// pointer's wash. A press asks the window for the choice of the row `Agent` (`ChatEvent::PickAgent`, ⌥ for a new tab); the lit one is the choice that is
     /// made already, so a press on it does nothing and its pointer says so. Each is a stop of the Tab key, as the door in the row over the field is.
@@ -189,8 +205,11 @@ impl ChatView {
             .when(!tile.lit, |this| this.cursor_pointer().hover(move |style| style.bg(wash)).active(move |style| style.bg(press)))
             .child(mark)
             .when(shows_name, |this| this.child(div().min_w_0().truncate().child(SharedString::from(tile.name.clone()))))
-            .on_click(move |event, _, cx| {
-                me.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: id.clone(), alt: event.modifiers().alt })).ok();
+            // The lit tile is the choice that is made: a press, or Return on it with the keyboard on it, is no choice of anything.
+            .when(!tile.lit, |this| {
+                this.on_click(move |event, _, cx| {
+                    me.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: id.clone(), alt: event.modifiers().alt })).ok();
+                })
             });
         // A tip that was on its way when a menu of the pane opened is not taken back by GPUI, so the tip is not on the tile in the frames while one is open.
         let element = crate::controls::key_stop(element, &handle, probe.clone(), &theme)
