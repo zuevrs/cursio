@@ -41,7 +41,8 @@ pub(in crate::chat_ui) const ROW_GAPS: &[Allowed] = &[
     allowed(
         list_slots::STRIP_GAP,
         "STRIP_GAP",
-        "the room above a row that follows an older answer: the line's `STRIP_HANG` and `STRIP_AIR` of air (`list_slots::STRIP_GAP`)",
+        "the room above a row that follows an older answer: the line's `STRIP_HANG` and `STRIP_AIR` of air (`list_slots::STRIP_GAP`); more than 4 points from \
+         every window that was measured (Cursor 14, bb, Synara and T3 Code 8 to 16), chosen so that nothing moves when a row comes after the last answer",
     ),
 ];
 
@@ -51,7 +52,7 @@ pub(in crate::chat_ui) const BLOCK_GAPS: &[Allowed] = &[
     Allowed {
         pt: BLOCK_GAP + S2,
         name: "BLOCK_GAP + S2",
-        why: "a heading has `S2` of its own above it, so that it stands nearer the words that it heads than the words that it follows",
+        why: "a heading has `S2` of its own above it, so that it stands nearer the words that it heads than the words that it follows (Cursor has none: 16 over it)",
         before: Some("chat-heading-"),
     },
 ];
