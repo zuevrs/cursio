@@ -228,3 +228,52 @@ fn before_the_first_question_the_head_keeps_its_two_lines_and_the_close_button_a
     }
     assert!(!boxes.keys().any(|name| name.starts_with("chat-side-hint") || name.starts_with("chat-side-example")), "{:?}", names(&boxes));
 }
+#[gpui_kit::test]
+fn the_answer_streams_into_its_row_under_its_thought_with_its_copy_button_after_it_and_the_working_line_goes_at_its_first_word(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, view, standing, _) = up(cx, 860.0, 700.0);
+    ask(cx, handle, &view, QUESTION);
+    side_hears(cx, &standing, works(QUESTION));
+    side_hears(cx, &standing, vec![Event::Thought { text: "Looking at the entry point.".into() }]);
+    drawn(cx, handle, &view, 860.0, 700.0);
+    crate::widgets::advance_clock(Duration::from_millis(400));
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("chat-thought-1"), "the Thread's own row of a thought keeps its place in the card: {:?}", names(&boxes));
+    assert!(boxes.contains_key("chat-side-live"), "a side that only thinks has the line: {:?}", names(&boxes));
+    // The first piece of the answer: its row, and no line.
+    side_hears(cx, &standing, vec![Event::Said { text: "src/main".into(), fresh: true }]);
+    let first = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(first.contains_key("chat-said-2") && !first.contains_key("chat-side-live"), "{:?}", names(&first));
+    assert!(first["chat-said-2"].1 >= first["chat-thought-1"].1 + first["chat-thought-1"].3 - 0.5, "the answer is under the thought");
+    // The rest comes into the same row; there is no second one.
+    side_hears(cx, &standing, vec![Event::Said { text: ".rs starts it, and `run` calls it.".into(), fresh: false }]);
+    let more = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(more.contains_key("chat-said-2") && !more.contains_key("chat-said-3"), "one row: {:?}", names(&more));
+    assert!(more["chat-said-2"].3 >= first["chat-said-2"].3 - 0.5, "and it does not shrink as it is written");
+    side_hears(cx, &standing, vec![Event::Done { how: How::Fine, words: String::new(), secs: 4 }]);
+    let done = drawn(cx, handle, &view, 860.0, 700.0);
+    let (said, copy, card, field) = (done["chat-said-2"], done.get("chat-copy-2").copied().unwrap_or_else(|| panic!("the copy button: {:?}", names(&done))), done["chat-side-card"], done["chat-side-field"]);
+    assert!(copy.1 >= said.1 + said.3 - 0.5, "the copy button is under the answer: {copy:?} under {said:?}");
+    assert!(copy.1 + copy.3 <= field.1 + 0.5 && copy.0 >= card.0 && copy.0 + copy.2 <= card.0 + card.2 + 0.5, "inside the card, over the field: {copy:?} in {card:?}");
+    assert!(!done.contains_key("chat-side-live") && done.contains_key("side-send"), "{:?}", names(&done));
+}
+
+#[gpui_kit::test]
+fn the_card_with_an_answer_stays_inside_its_pane_from_300_to_1200_points(cx: &mut TestAppContext) {
+    for (width, height) in [(300.0, 500.0), (410.0, 600.0), (700.0, 700.0), (1200.0, 800.0)] {
+        let (_guard, handle, view, standing, _) = up(cx, width, height);
+        ask(cx, handle, &view, QUESTION);
+        side_hears(cx, &standing, works(QUESTION));
+        side_hears(cx, &standing, vec![Event::Said { text: "src/main.rs starts it, and `run` calls it. ".repeat(12), fresh: true }]);
+        let boxes = drawn(cx, handle, &view, width, height);
+        let card = boxes.get("chat-side-card").copied().unwrap_or_else(|| panic!("a card at {width}: {:?}", names(&boxes)));
+        assert!(card.0 >= -0.5 && card.0 + card.2 <= width + 0.5 && card.1 >= -0.5 && card.1 + card.3 <= height + 0.5, "{width}: the card {card:?} is inside the pane");
+        for name in ["chat-side-answer", "chat-side-field", "side-stop"] {
+            let one = boxes.get(name).copied().unwrap_or_else(|| panic!("{name} at {width}: {:?}", names(&boxes)));
+            assert!(one.0 >= card.0 - 0.5 && one.0 + one.2 <= card.0 + card.2 + 0.5 && one.1 >= card.1 - 0.5 && one.1 + one.3 <= card.1 + card.3 + 0.5, "{width}: {name} {one:?} in {card:?}");
+        }
+        let (answer, field) = (boxes["chat-side-answer"], boxes["chat-side-field"]);
+        assert!(answer.1 + answer.3 <= field.1 + 0.5, "{width}: the rows end where the field begins");
+    }
+}
+
