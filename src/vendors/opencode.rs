@@ -2,7 +2,7 @@
 
 use super::{McpConfigShape, TerminalStop, VendorAcpQuirks, VendorAskedStore, VendorHooks, VendorId, VendorSpec};
 use super::own_log::{OwnLog, Shape};
-use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file, word};
+use super::settings_sheet::{FileFormat, KeyKind, Rule, RuleBase, SettingKey, SettingsFile, Skip, folder_file, project_file};
 use super::SettingsSheet;
 use crate::acp::plan;
 use crate::hooks::{Verdict, warp};
@@ -223,7 +223,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 /// person's keys are spaced by in `press_keys` was never tried against it. Read through `VendorSpec::terminal_stop`.
 pub const TERMINAL_STOP: TerminalStop = TerminalStop { presses: 2, gap_ms: 400 };
 
-/// What the settings sheet says of OpenCode (`agent_sheet`). `model`, `small_model` and `share` are keys of its documented config schema,
+/// What the settings sheet says of OpenCode (`agent_sheet`). `model` and `small_model` are keys of its documented config schema,
 /// from memory; its file may be `opencode.jsonc` with comments, which the sheet reads and never writes. Its Claude Code fallback,
 /// `CLAUDE.md`, is read only where there is no `AGENTS.md` (its rules page).
 const SHEET: SettingsSheet = SettingsSheet {
@@ -232,13 +232,6 @@ const SHEET: SettingsSheet = SettingsSheet {
     keys: &[
         SettingKey { id: "model", label: "Model", about: "What a new Thread starts with", paths: &[&["model"]], kind: KeyKind::Text },
         SettingKey { id: "small", label: "Small model", about: "For titles and other small jobs", paths: &[&["small_model"]], kind: KeyKind::Text },
-        SettingKey {
-            id: "share",
-            label: "Sharing",
-            about: "Whether a Thread gets a public link",
-            paths: &[&["share"]],
-            kind: KeyKind::Choice(&[word("manual", "Manual"), word("auto", "Auto"), word("disabled", "Off")]),
-        },
     ],
     counted: &[],
     rules: &[
