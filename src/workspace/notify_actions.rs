@@ -119,7 +119,7 @@ pub(crate) fn allows_line(permission: &Permission<'_>) -> Option<String> {
     }
     let command = command.filter(|command| !command.is_empty());
     // A question that says nothing of what is asked, over a block that says nothing either, has nothing to say yes to.
-    if command.is_none() && files.is_empty() && said == "Allow this tool call" {
+    if command.is_none() && files.is_empty() && said == crate::chat_ui::UNNAMED_CALL.trim_end_matches('?') {
         return None;
     }
     let mut more: Vec<String> = Vec::new();
@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(line("Run `a`?", &[out("not a command")]), None, "lines that are not a command");
         assert_eq!(line("Run `a`?", &[Detail::File("x".into()), out("$ a")]), None, "a command that is not the first line of the block");
         // Nothing to say yes to: the card asks in no words and its block is empty.
-        assert_eq!(line("Allow this tool call?", &[]), None);
+        assert_eq!(line("Allow this action?", &[]), None);
         assert_eq!(line("", &[out("$ ls")]).as_deref(), None);
         // The card's own question that was cut, with its ellipsis, is not what was asked.
         assert_eq!(line("Run `a very long command\u{2026}`?", &[out("$ a very long command that goes on")]), None);

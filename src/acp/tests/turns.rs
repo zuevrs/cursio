@@ -1177,7 +1177,7 @@ fn codex_send_now_when_steering_is_refused_or_unanswered_returns_the_message_to_
         .collect();
     assert_eq!(in_turn_users, ["inspect src/main.rs"]);
     assert!(
-        told.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: true } if text.contains("could not steer the turn") && text.contains("no active turn to steer") && text.contains("back in the queue"))),
+        told.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: true } if text.contains("did not take it while it works") && text.contains("no active turn to steer") && text.starts_with("Your message is back in the queue."))),
         "expected refusal note in {told:?}"
     );
 

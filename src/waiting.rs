@@ -404,7 +404,7 @@ impl Refused {
         match self {
             Refused::Already { by, label } => format!("Already answered from {}: {label}", by.words()),
             Refused::Gone => "That is not asked any more".to_string(),
-            Refused::NoSuchOffer => "That is not one of the offers".to_string(),
+            Refused::NoSuchOffer => "That is not one of the choices".to_string(),
             Refused::NoWords => "Nothing to say".to_string(),
         }
     }

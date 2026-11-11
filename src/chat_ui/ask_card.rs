@@ -645,7 +645,7 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
     if title.is_empty() || title == "a tool call" || (command.is_some() && is_tool_name(title)) {
         return match command {
             Some(command) => format!("Run `{command}`?"),
-            None => "Allow this tool call?".to_string(),
+            None => UNNAMED_CALL.to_string(),
         };
     }
     match (kind, command) {
@@ -656,6 +656,10 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
 
 /// What the question over the block of a command says: `Run this command?`.
 const COMMAND_QUESTION: &str = "Run this command?";
+
+/// What a permission asks when the agent gave the call no words and no command (`Allow this action?`, build240's sweep of the words an adapter leaves to us: it said
+/// `Allow this tool call?`, and a person never meets a tool call). The banner that would carry the same question drops it (`notify_actions::banner_line`).
+pub(crate) const UNNAMED_CALL: &str = "Allow this action?";
 
 /// The words an agent gives for its tool that runs a command, alone as a title or in front of the command: Claude Code's `Terminal`, OpenCode's
 /// `bash`, the `Run` of Codex's and of a call that has not been told what it runs yet.
@@ -2182,7 +2186,7 @@ mod tests {
         assert_eq!(permission_question("execute", "Run cargo test", Some("cargo test")), "Run cargo test?");
         assert_eq!(permission_question("execute", "`cargo test --release`", Some("cargo test --release")), "Run `cargo test --release`?");
         assert_eq!(permission_question("execute", "a tool call", Some("ls -la")), "Run `ls -la`?");
-        assert_eq!(permission_question("other", "a tool call", None), "Allow this tool call?");
+        assert_eq!(permission_question("other", "a tool call", None), "Allow this action?");
         assert_eq!(permission_question("read", "Read Cargo.toml?", None), "Read Cargo.toml?");
         // Mended with `b223`, on purpose: this line said `< 100` (a title was cut at 90 letters). What a card asks is said whole now, as a
         // command is, and the card clamps a long question to three lines with a press for the rest.

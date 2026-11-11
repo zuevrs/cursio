@@ -107,7 +107,7 @@ fn a_compaction_that_codex_does_not_let_steer_gives_the_message_back_with_the_re
     let told = talk.heard();
     let notes = notes_in(&told);
     assert!(
-        notes.iter().any(|(text, bad)| *bad && text.contains("could not steer the turn") && text.contains("cannot steer a compact turn") && text.contains("back in the queue")),
+        notes.iter().any(|(text, bad)| *bad && text.contains("did not take it while it works") && text.contains("cannot steer a compact turn") && text.starts_with("Your message is back in the queue.")),
         "the press says what became of it: {notes:?}"
     );
     assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, queued: true, .. } if text == "second")), "its row is in the strip again: {told:?}");

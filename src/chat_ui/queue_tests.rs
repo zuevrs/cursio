@@ -329,7 +329,7 @@ fn codex_send_now_in_window_moves_queued_message_into_live_turn_and_keeps_runnin
                 &[
                     waiting("also check Cargo.toml", &[]),
                     Event::Note {
-                        text: "Codex could not steer the turn (no active turn to steer). Your message is back in the queue.".into(),
+                        text: "Your message is back in the queue.\nCodex did not take it while it works: no active turn to steer".into(),
                         bad: true,
                     },
                 ],
