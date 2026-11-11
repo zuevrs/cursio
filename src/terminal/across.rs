@@ -56,6 +56,9 @@ pub(super) struct Across {
     /// What the person had picked in the Thread that this pane took the place of (or that the Thread of this pane took the place of a screen with): the agent
     /// they were picked in, and the options as they stood (`carries_picks`, `build176_switch_keeps_the_picks`).
     picks: Option<(String, Vec<Setting>)>,
+    /// The options that the person changed in this Thread themselves, by the id the agent gives them (`picked_by_hand`): what the window carries into a Thread from the
+    /// one before it (`fork_carry`) leaves these alone from then on, or it would ask the old value over the person's own.
+    by_hand: Vec<String>,
     /// What the head and the tab of the pane that this one took the place of said when the form of the session was switched (`wears`, build225 item 3):
     /// the session goes on wearing it, whichever form it is in, until a title comes that is a name (`worn_name`).
     worn: Option<String>,
@@ -455,6 +458,19 @@ impl Terminal {
     /// What `carries_picks` holds: the agent they were picked in (its key) and the options as they stood.
     pub fn picks(&self) -> Option<(&str, &[Setting])> {
         self.across.picks.as_ref().map(|(agent, settings)| (agent.as_str(), settings.as_slice()))
+    }
+
+    /// The person asked this Thread's agent for the option `id` themselves (a chip, the slider, a typed command: `ChatView::tell` says it once the agent was told). The window's
+    /// own asks, which carry the options of the Thread before this one (`fork_carry`), are not said here.
+    pub fn picked_by_hand(&mut self, id: &str) {
+        if !self.across.by_hand.iter().any(|seen| seen == id) {
+            self.across.by_hand.push(id.to_string());
+        }
+    }
+
+    /// The options that the person changed in this Thread themselves (`picked_by_hand`).
+    pub fn picks_by_hand(&self) -> &[String] {
+        &self.across.by_hand
     }
 
     // ---- what the tests of the window feed ------------------------------------------------------------------------------------------
