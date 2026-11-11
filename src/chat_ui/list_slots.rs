@@ -246,15 +246,16 @@ pub(super) fn is_one_row(first: usize, end: usize, has_row: impl Fn(usize) -> bo
     (first..end).filter(|&at| has_row(at)).count() < 2
 }
 
-/// The room between the things of a turn, Cursor's numbers (`fix7_thread_look`, option A of `design5_thread_look`, measured there
-/// from Cursor itself): every step is 14 points, round what the user said (it was 16 under it and 24 over the next) and between an
-/// answer and the work before it (12).
+/// The room between the things of a turn, Cursor's numbers (measured from Cursor itself): every step is 14 points, round what the user said (it was
+/// 16 under it and 24 over the next) and between an answer and the work before it (12). The numbers of this file that are a room between rows
+/// (`STEP`, `NOTE`, `STRIP_HANG`, `STRIP_GAP` and the S1 of `gap_above`) are the set `ROW_GAPS` of `tests/thread_set.rs`, which a test there reads
+/// `gap_above` against: a room that is new has a row there with its reason.
 pub(super) const STEP: f32 = 14.0;
 /// The room round a note, a line of the window's own words: a little less than a step (it was 8).
 pub(super) const NOTE: f32 = 6.0;
 
-/// The room above a row: a step, but for what the agent did, which is a tight list (4 between calls: a row of a call is 22 high, so calls
-/// are 26 apart), a note, which is nearer, and the end of a turn, which is close to what it ends. `starts`: it is the first row of the
+/// The room above a row: a step, but for what the agent did, which is a tight list (4 between calls: a row of a call is 24 in the list, its box
+/// of 26 stands a point out of it on each side, so calls are 28 apart; Cursor's are 26), a note, which is nearer, and the end of a turn, which is close to what it ends. `starts`: it is the first row of the
 /// agent's turn.
 pub(super) fn gap_above(before: Option<Kind>, kind: Kind, starts: bool) -> f32 {
     match (before, kind) {
