@@ -1,5 +1,5 @@
 //! The shadow and the ring of what floats (`build166` s3, `halo_and_line`, from the study of surfaces `research39`): what floats casts the tight shadow of a step
-//! (`SHADOW_POP`) and has the ring of 12 per cent, and the five sheets (the palette, the agent sheet, New Task, the settings sheet of omp, the picker sheet of omp)
+//! (`SHADOW_POP`) and has the ring of 12 per cent, and the five sheets (the palette, the agent sheet, the question of an Archive Task, the settings sheet of omp, the picker sheet of omp)
 //! keep the far shadow they always had (`SHADOW_SHEET`), so they do not move.
 //!
 //! The halo of a shadow is READ here and not guessed: `fs_shadow` of `gpui-pre-wgpu`'s `shaders.wgsl` is written out below step for step (four samples of the gaussian

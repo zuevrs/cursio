@@ -39,7 +39,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("peek-title-*", "the file and the folders before it in the head of a change (`name_and_rest`, b42): words"),
     ("preview-title-*", "the file and the folders before it in the head of a file (`name_and_rest`, b42): words"),
     ("change-name-*", "the name of a changed file in the Changes list, named so that the window test of the file icons can hold it whole (`file_icons_window_tests.rs`): words, and the row (`change-N`) takes the press"),
-    ("overview-hint", "the line over the trays (what waits for you): words that are drawn whole in the room the New task button leaves, in the first of two forms that fits, and never pressed (`fix3_timeline_cuts2`)"),
+    ("overview-hint", "the line over the trays (what waits for you): words that are drawn whole in the room the New Thread button leaves, in the first of two forms that fits, and never pressed (`fix3_timeline_cuts2`)"),
     ("state-*", "the title of an empty or loading block of a panel: words"),
     ("session-title-*", "the title of a session in the list of Sessions: words, which the row takes the press for"),
     ("session-back-*", "the quiet mark that stands for the time on a session that came back (a dot and a word): shown, not pressed; the row takes the press"),

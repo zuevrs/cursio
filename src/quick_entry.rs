@@ -47,7 +47,7 @@ pub enum Target {
     Waiting { pane: Key, name: String, place: Option<String>, ask: String, choices: Vec<String>, words: bool },
     /// A chat that starts in the project, with the words as its first message.
     NewChat { project: Option<String> },
-    /// The New Task form, with the words as the task.
+    /// A task: a new Thread with the chip on `New worktree`, with the words as its first message.
     NewTask,
 }
 

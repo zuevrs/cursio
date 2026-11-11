@@ -42,7 +42,7 @@ pub(in crate::workspace::overview) use closed::Backs;
 
 // ---- the sizes ----------------------------------------------------------------------------------------------------------
 
-/// The line over the trays: "New task", a few words, and the choice of how the tabs are told.
+/// The line over the trays: "New Thread", a few words, and the choice of how the tabs are told.
 pub(super) const HEADER_H: f32 = 56.0;
 /// How wide a lane is let be, and the room between lanes and between the cards in one: three lanes are wider than the four trays were,
 /// and a lane is let be wide enough for an ask's buttons to stand side by side.
@@ -76,7 +76,7 @@ const HEAD_GAP: f32 = 6.0;
 const TRAY_HEAD_H: f32 = TRAY_PAD + HEAD_H - design::XS;
 
 /// The line over the trays, holding `row`: in a container that is at most as wide as the row of lanes and centred as it is. In a very wide
-/// window "New task" is then over the first lane, and not at the edge of the window, hundreds of points from what it belongs to.
+/// window "New Thread" is then over the first lane, and not at the edge of the window, hundreds of points from what it belongs to.
 pub(super) fn head_line(width: f32, row: Div) -> Div {
     div()
         .w_full()
@@ -1521,7 +1521,7 @@ mod window_tests {
         // What a name marks is inside the padding of the control that has it (14 pt of the button): the line over the trays begins at the edge of
         // the first tray, and not at the edge of the window, which is hundreds of points away.
         let gap = new_task[0] - first[0];
-        assert!((0.0..=16.0).contains(&gap), "New task is over the first tray: {new_task:?} and {first:?}");
+        assert!((0.0..=16.0).contains(&gap), "the blue button is over the first tray: {new_task:?} and {first:?}");
     }
 
     /// Where the word of a head and the pill beside it are drawn, in the boxes of `drawn`.
