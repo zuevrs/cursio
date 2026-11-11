@@ -165,8 +165,6 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell("This tab is not in a task that Cursio made.".to_string()));
             return;
         };
-        // The sheet takes the place of one that is open: what was typed in it is kept for the next one.
-        self.keep_draft(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let work = self.merge_look(here.root.clone(), cx);

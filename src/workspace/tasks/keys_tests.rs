@@ -1,6 +1,6 @@
-//! Tab in the sheets of a task (`render_task`): it walks the stops of the sheet and goes round, and the stops of the window behind it, which
-//! nobody can see through the scrim, are never reached (before, Tab went on to the tab in front and to the head of the pane, and Return
-//! pressed what it found there). A window of GPUI's test platform holds a workspace with one stand-in tab behind the sheet.
+//! Tab in the question of a task (`render_task`): it walks the stops of the question and goes round, and the stops of the window behind it,
+//! which nobody can see through the scrim, are never reached (before, Tab went on to the tab in front and to the head of the pane, and Return
+//! pressed what it found there). A window of GPUI's test platform holds a workspace with one stand-in tab behind the question.
 
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -10,7 +10,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
-/// A window with one tab, `work`, behind whatever sheet the test opens: its tab chip and the head of its pane are stops.
+/// A window with one tab, `work`, behind whatever question the test opens: its tab chip and the head of its pane are stops.
 fn scene(cx: &mut TestAppContext) -> Scene {
     let scene = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -51,29 +51,6 @@ fn walked(cx: &mut TestAppContext, handle: AnyWindowHandle, held: &FocusHandle, 
             cx.update_window(handle, |_, window, cx| (held.contains_focused(window, cx), window.focused(cx))).expect("the window is open")
         })
         .collect()
-}
-
-#[gpui_kit::test]
-fn tab_in_the_sheet_of_a_new_task_goes_round_it_and_never_to_the_tab_or_the_pane_behind(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = scene(cx);
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_new_task(window, cx))).expect("the window is open");
-    cx.run_until_parked();
-    drawn(cx, handle);
-    let held = cx.update(|cx| match &workspace.read(cx).task {
-        Some(Dialog::New(form)) => form.stops.sheet.clone(),
-        _ => panic!("the sheet of a new task is not open"),
-    });
-    let forward = walked(cx, handle, &held, "tab", 24);
-    assert!(forward.iter().all(|(inside, _)| *inside), "Tab left the sheet: {forward:?}");
-    let mut stops: Vec<FocusHandle> = Vec::new();
-    for focus in forward.iter().filter_map(|(_, focus)| focus.as_ref()) {
-        if !stops.contains(focus) {
-            stops.push(focus.clone());
-        }
-    }
-    assert!(stops.len() >= 3, "the sheet has stops of its own, and 24 presses went round them more than once: {stops:?}");
-    let backward = walked(cx, handle, &held, "shift-tab", 24);
-    assert!(backward.iter().all(|(inside, _)| *inside), "Shift-Tab left the sheet: {backward:?}");
 }
 
 #[gpui_kit::test]

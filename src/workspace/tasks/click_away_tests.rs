@@ -1,4 +1,4 @@
-//! A click beside the sheet of a task puts the sheet away and leaves the keyboard in the window, not in the sheet that is gone.
+//! A click beside the question of a task puts the question away and leaves the keyboard in the window, not in the sheet that is gone.
 //!
 //! The root of a sheet holds the keyboard (`focus_trap` tracks the sheet's handle), and GPUI gives the focus to a tracked element at every
 //! mouse down inside it, in a step that comes AFTER the element's own listeners. So the click that put the sheet away first moved the
@@ -66,20 +66,6 @@ fn assert_put_away_and_keyboard_not_in(cx: &mut TestAppContext, handle: AnyWindo
     assert!(cx.update(|cx| workspace.read(cx).task.is_none()), "{what}: the click beside the card did not put the sheet away");
     let (focused, inside) = cx.update_window(handle, |_, window, cx| (held.is_focused(window), held.contains_focused(window, cx))).expect("the window is open");
     assert!(!focused && !inside, "{what}: the keyboard went back into the sheet that was put away (focused {focused}, inside {inside}): every shortcut is dead until the next click on a pane");
-}
-
-#[gpui_kit::test]
-fn a_click_beside_the_sheet_of_a_new_task_leaves_the_keyboard_in_the_window(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = scene(cx);
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_new_task(window, cx))).expect("the window is open");
-    cx.run_until_parked();
-    drawn(cx, handle);
-    let held = cx.update(|cx| match &workspace.read(cx).task {
-        Some(Dialog::New(form)) => form.stops.sheet.clone(),
-        _ => panic!("the sheet of a new task is not open"),
-    });
-    click_beside_the_card(cx, handle);
-    assert_put_away_and_keyboard_not_in(cx, handle, &workspace, &held, "the sheet of a new task");
 }
 
 #[gpui_kit::test]

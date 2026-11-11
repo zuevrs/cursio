@@ -122,7 +122,7 @@ fn the_five_sheets_ask_for_the_far_shadow_by_name() {
     for (what, source) in [
         ("the palette", include_str!("../palette.rs")),
         ("the agent sheet", include_str!("../chat_ui/agent_sheet.rs")),
-        ("New Task and Archive Task", include_str!("../workspace/tasks/sheet.rs")),
+        ("Archive Task", include_str!("../workspace/tasks/sheet.rs")),
         ("the settings sheet of omp", include_str!("../chat_ui/omp_settings/sheet.rs")),
         ("the picker sheet of omp", include_str!("../chat_ui/omp_sheets/view.rs")),
     ] {

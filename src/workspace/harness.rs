@@ -52,10 +52,6 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
-        // What a new task is to do (or its name, when Details has the keyboard).
-        if self.task_type(text, window, cx) {
-            return;
-        }
         // The place a file is looked for in, when the keyboard is there.
         if let Some(field) = self.files.search.clone()
             && field.read(cx).focus.is_focused(window)

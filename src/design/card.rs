@@ -40,8 +40,8 @@ pub const CORNER: f32 = R_PANEL;
 pub const CORNER_IN: f32 = super::R_CONTROL;
 /// The padding of a card on all four sides (`design::MD`).
 pub const PAD: f32 = MD;
-/// The padding of a sheet, the card that comes down over the window and holds a form (`design::LG`): the New Task sheet and the question
-/// of an archive.
+/// The padding of a sheet, the card that comes down over the window and holds a question (`design::LG`): the question of an archive, a merge
+/// or a cleanup.
 pub const SHEET_PAD: f32 = super::LG;
 /// The room between the parts of a card, the head, a list, the facts and the foot (`design::SM`).
 pub const GAP: f32 = SM;

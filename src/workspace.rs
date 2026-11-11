@@ -1353,8 +1353,6 @@ struct Projects {
     scanned: Vec<PathBuf>,
     scanned_at: Option<Instant>,
     scanning: Option<Task<()>>,
-    /// What a sheet of a new task had in it when it was put away without making the task, for each project (`tasks.rs`).
-    drafts: tasks::Drafts,
 }
 
 /// What one of the two panels beside the panes keeps of itself: whether it is open, how wide it was made once its edge

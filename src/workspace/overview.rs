@@ -581,40 +581,6 @@ impl Workspace {
         true
     }
 
-    /// The tab that the overview is open over, while it is open: by its number, which does not change when tabs are put in.
-    pub(super) fn overview_front(&self) -> Option<u64> {
-        self.overview.as_ref()?;
-        self.tabs.get(self.active).map(|tab| tab.id)
-    }
-
-    /// A tab was opened (`open_tab`, which takes the front) while the overview is open, and the person is not to be taken to it: the tab that was
-    /// in front (`front`, from `overview_front` before the opening) is brought back, whatever place it has now, the keys are on the card of the
-    /// new tab, which is how it is found (the Board grows the card the keys are on), and the keyboard is the overview's again. False, and
-    /// nothing changed, when there is no new tab, or the overview or the tab that was in front is gone.
-    pub(super) fn stay_in_overview(&mut self, front: u64, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(opened) = self.tabs.get(self.active).map(|tab| tab.id).filter(|opened| *opened != front) else {
-            return false;
-        };
-        let (Some(was), Some(at)) = (self.tabs.iter().position(|tab| tab.id == front), self.tabs.iter().position(|tab| tab.id == opened)) else {
-            return false;
-        };
-        let Some(overview) = self.overview.as_mut() else {
-            return false;
-        };
-        self.active = was;
-        overview.front = was;
-        overview.cursor = at;
-        overview.inbox.keyed.set(true);
-        let focus = overview.focus.clone();
-        window.focus(&focus, cx);
-        // What `open_tab` did for a tab that is in front, undone for the one that is: the visited order, the strip, the history it holds.
-        self.goto.visit(front);
-        self.scroll_to_tab(was);
-        self.tune_history(cx);
-        cx.notify();
-        true
-    }
-
     /// A card is taken: its tab comes to the front, and the overview is over.
     fn pick_card(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.end_overview();

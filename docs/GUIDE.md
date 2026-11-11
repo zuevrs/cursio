@@ -60,13 +60,7 @@ A Thread can go on with another agent from the list of agents, in the same pane:
 
 ## Tasks and Worktrees
 
-A Task is a git Worktree with an agent started in it. New Task (the palette, or the button of that name in the bar and on the Board, where the tab in front is in a git repository: in any other folder the Board's blue button says New Thread and does what the New Tab key does) makes the Worktree on a branch called `cursio/NAME` next to the project (`~/Projects/app-worktrees/NAME` for a project called app, unless `worktree_dir` says another place), copies the files a project keeps out of git (`.env` and the like), and starts the agent in it. *A new worktree* or *This folder* is the choice: This folder starts the agent in the folder itself. A project can say more in `.cursio/worktree.toml`: `copy`, files to copy as `.env` is, and `setup`, what to run in the new folder once before the agent starts. Archive Task takes a Task away when nothing would be lost, and its branch with it when it is merged. `cursio worktree` does the same from the command line.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="img/new-task-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="img/new-task-light.png">
-  <img alt="The New task sheet: a line that says Add retry backoff to the HTTP client, the agent Codex, the choice between A new worktree and This folder, and a Start task button." src="img/new-task-light.png">
-</picture>
+A Task is a git Worktree with an agent working in it. New Task (the palette, and the button of that name in the bar when the bar shows it) opens a new Thread in the folder in front with the chip over its field on *New worktree*; in a git folder every new Thread has that chip before its first message, on *This folder* until you choose the other. The first message makes the Worktree on a branch called `cursio/NAME` (NAME is made from the words, and *from* names the branch to start from) next to the project (`~/Projects/app-worktrees/NAME` for a project called app, unless `worktree_dir` says another place), copies the files a project keeps out of git (`.env` and the like), runs the project's setup, and the Thread goes on in the Worktree, in the same tab, with that message. A Worktree that cannot be made says why in the Thread and leaves your words in the field; Cancel (or Escape) stops the making and keeps what git had made. A project can say more in `.cursio/worktree.toml`: `copy`, files to copy as `.env` is, and `setup`, what to run in the new folder once before the agent starts. Archive Task takes a Task away when nothing would be lost, and its branch with it when it is merged. The Board's blue button says New Thread and does what the New Tab key does. `cursio worktree` does the same from the command line.
 
 ## Changes, the Branch view and pull requests
 
