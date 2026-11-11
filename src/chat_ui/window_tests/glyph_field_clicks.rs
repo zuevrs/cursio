@@ -18,6 +18,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+/// A control's box: left, top, width, height, in the window's points.
+type Rect = (f32, f32, f32, f32);
+
 /// The window the tests give the pane: wide enough that the margins of the room are bare.
 const WIDE: (f32, f32) = (1440.0, 900.0);
 
@@ -159,7 +162,7 @@ fn a_press_that_a_control_took_or_a_drag_or_half_a_click_sends_no_ring_and_a_sli
         "chat-state-starter-tests",
         "chat-new-agent",
     ];
-    let found: Vec<(&str, (f32, f32, f32, f32))> = TAKERS.iter().filter_map(|name| box_of(name).map(|found| (*name, found))).collect();
+    let found: Vec<(&str, Rect)> = TAKERS.iter().filter_map(|name| box_of(name).map(|found| (*name, found))).collect();
     assert!(found.iter().any(|(name, _)| *name == "chat-field"), "the field is in the window: {found:?}");
     for (name, (x, y, w, h)) in &found {
         cx.update_window(handle, |_, window, cx| click_at(window, cx, x + w / 2.0, y + h / 2.0)).unwrap();
