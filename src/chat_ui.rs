@@ -190,6 +190,10 @@ mod hit_tests;
 // The creature of the icon in the corner of the empty Thread (`design12_mascot_empty_thread`): its cells and its life as arithmetic, the layer
 // that paints it and what moves it (`build18_mascot_paint`).
 mod mascot;
+// The field of letters and digits behind the room of an empty Thread, in the quietest ink, with soft patches that light and travel while the person is
+// at the window (`design30_thread_glyph_field`): its life as arithmetic, the layer that paints it and what moves it. The key is `thread_background`.
+mod glyph_field;
+pub use glyph_field::set_background as set_thread_background;
 // The block under the rows of the model's menu, in the same panel: a track of the agent's levels whose top stop plays a show of the agent's own look
 // (`design16_effort_slider`; it stood in a card beside the menu's lit `Effort` row until `build43_effort_in_menu`).
 mod effort_card;
@@ -1182,6 +1186,9 @@ pub struct ChatView {
     stars: model_stars::Book,
     /// The creature in the corner of the empty Thread: what it has heard, when it came on the screen and the task that wakes it (see `mascot`).
     mascot: mascot::rhythm::Mascot,
+    /// The field of glyphs behind the room of the empty Thread: what it has heard, when it came on the screen, the task that wakes it and what its
+    /// layer keeps from one frame to the next (see `glyph_field`).
+    glyphs: glyph_field::rhythm::Glyphs,
     /// The line after the last row that says what the agent does now, and the room that it keeps (see `live_line`).
     live: live_line::Live,
     /// The message that a search of the words took this Thread to, and its light (see `view_hit`).
@@ -1719,6 +1726,7 @@ impl ChatView {
             new_page: config_of_the_thread().new_page(),
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
             mascot: Default::default(),
+            glyphs: Default::default(),
             live: Default::default(),
             seek: Default::default(),
             side: Default::default(),

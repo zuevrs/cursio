@@ -1631,6 +1631,7 @@ impl SettingsView {
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
         out.push_str(&format!("  this mac name: {:?} (shown as {})\n", self.config.this_mac_name, self.this_mac_shown()));
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
+        out.push_str(&format!("  thread background: {}\n", self.config.thread_background.word()));
         if !self.expanded_advanced.is_empty() {
             let mut open: Vec<&str> = self.expanded_advanced.iter().copied().collect();
             open.sort_unstable();
@@ -3814,6 +3815,8 @@ impl SettingsView {
                 ("Buttons", terminal_page::BUTTONS_ABOUT.to_string(), terminal_page::BUTTONS_WORDS, None),
                 // After `Buttons`, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
                 ("Scheme editor", scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
+                // After the scheme editor and before the import (the page's order, `terminal_page.rs`).
+                ("Thread background", terminal_page::THREAD_BACKGROUND_ABOUT.to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
                 (
                     "Import from another terminal",
                     String::new(),
