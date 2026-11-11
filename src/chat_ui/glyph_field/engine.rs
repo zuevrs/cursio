@@ -493,7 +493,7 @@ mod tests {
                 most = most.max(field.rings());
             }
         }
-        assert!(most >= 2 && most <= MAX_LIVE, "most rings at once {most}");
+        assert!((2..=MAX_LIVE).contains(&most), "most rings at once {most}");
         // The slots are what the bound is counted from: a ring lives at most LIFE.1 s and a slot comes every SLOT.
         assert!(((LIFE.1 + 2.0 * JITTER) / SLOT).ceil() as usize <= MAX_LIVE);
     }
@@ -567,7 +567,7 @@ mod tests {
             let after = picture(seed, Moment { tick: 1_000 + TICKS_A_SECOND, lit: 0.0 }, SIZE);
             assert_eq!(before.len(), (cols * rows) as usize);
             for (a, b) in before.iter().zip(&after) {
-                assert!(a.glyph.map_or(true, |glyph| (glyph as usize) < CHARS.len()));
+                assert!(a.glyph.is_none_or(|glyph| (glyph as usize) < CHARS.len()));
                 if a.glyph.is_some() && b.glyph.is_some() {
                     stood += 1;
                     changed += usize::from(a.glyph != b.glyph);
