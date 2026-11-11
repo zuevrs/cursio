@@ -41,6 +41,11 @@ impl ChatView {
         forget_named("chat-block-lines-");
         forget_named("chat-call-");
         forget_named("chat-rule-");
+        forget_named("chat-prose-");
+        forget_named("chat-heading-");
+        forget_named("chat-quote-");
+        forget_named("chat-list-");
+        forget_named("chat-bullet-");
         forget_named("chat-web-place-");
         forget_named("chat-tool-");
         forget_named("chat-verb-");
