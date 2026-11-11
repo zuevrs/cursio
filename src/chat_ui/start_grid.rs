@@ -397,8 +397,9 @@ impl ChatView {
             }
         };
         let (me, id, lit, handle) = (cx.entity().downgrade(), tile.id.clone(), tile.lit, self.stop_handle(&probe, cx));
-        // A tile of the grid is a card on the tone of the field's own; the tile of the quiet row is bare and has the wash of what is pointed at.
-        let (card, lit_fill) = (design::fill(&theme, Tone::Panel), design::selected(&theme, Tone::Panel));
+        // A tile of the grid is a card on the tone of the field's own, with the one hairline edge that every surface of the ladder has (a tile at rest is still a tile on a
+        // pane that is nearly its own colour); the lit one has the quiet fill of a chosen choice. The tile of the quiet row is bare and has the wash of what is pointed at.
+        let lit_fill = design::selected(&theme, Tone::Panel);
         let (over, down) = if quiet { (design::wash(&theme), design::press(&theme)) } else { (design::hover(&theme, Tone::Panel), design::pressed(&theme, Tone::Panel)) };
         let rows: Vec<widgets::TipRow> = tile.tip_rows(shows_name).into_iter().map(|(line, key)| (SharedString::from(line), key.map(SharedString::from))).collect();
         let note = (!tile.note.is_empty()).then(|| SharedString::from(tile.note.clone()));
@@ -452,7 +453,7 @@ impl ChatView {
         };
         let element = body
             .when(tile.dim, |this| this.opacity(DIM))
-            .when(!quiet, |this| this.bg(card))
+            .when(!quiet, |this| this.tone(&theme, Tone::Panel).edge(&theme, Tone::Panel))
             .when(tile.lit, |this| this.bg(lit_fill).cursor_default())
             .when(!tile.lit, |this| this.cursor_pointer().hover(move |style| style.bg(over)).active(move |style| style.bg(down)))
             .when(ringed, |this| this.shadow(design::focus_ring(&theme)))
