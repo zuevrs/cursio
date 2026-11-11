@@ -68,7 +68,8 @@ fn a_short_answer_gives_a_card_as_tall_as_its_rows_and_a_long_one_the_room_it_ha
         assert!(field.1 >= card.1 && field.1 + field.3 <= card.1 + card.3 + 0.5, "{pane:?}: the field is inside the card: {field:?} in {card:?}");
         assert!(card.1 + card.3 <= pane.1 - layout::MARGIN + 0.5, "{pane:?}: the card is inside the pane: {card:?}");
         if pane.0 < layout::SHEET_BELOW {
-            assert!((card.1 + card.3 - (pane.1 - layout::MARGIN)).abs() < 1.0, "{pane:?}: a sheet stands on the foot of the pane, less the margin: {card:?}");
+            // The new fact: a sheet stands above the 140 points that the Thread's own field keeps (it stood on the foot of the pane, less the margin).
+            assert!((card.1 + card.3 - (pane.1 - 140.0)).abs() < 1.0, "{pane:?}: a sheet stands above the room of the Thread's field: {card:?}");
         } else {
             assert!((card.1 - layout::MARGIN).abs() < 1.0, "{pane:?}: a card hangs from the top margin: {card:?}");
         }

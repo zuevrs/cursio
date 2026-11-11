@@ -203,9 +203,9 @@ fn the_button_and_the_field_stay_inside_the_card_and_inside_the_sheet(cx: &mut T
         let (stop, close) = (boxes["side-stop"], boxes["chat-side-close"]);
         assert!((stop.2 - 28.0).abs() < 0.5, "{width}: the square keeps its size: {stop:?}");
         assert!(boxes["chat-side-mark"].0 + boxes["chat-side-mark"].2 <= close.0 + 0.5, "{width}: the mark stands beside the close button and not over it");
-        // The Thread's own send button is not under the card. A pane under 480 points has a sheet over its lower half in place of a card, which
-        // covers the Thread's field as it always did (`layout::SHEET_BELOW`): the rule is for the card.
-        if let Some(thread) = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).filter(|_| !boxes.contains_key("chat-side-sheet")) {
+        // The Thread's own send button is not under the card, nor under the sheet that a pane under 480 points has in place of a card (`layout::SHEET_BELOW`:
+        // the sheet used to cover the Thread's field, and its rule is the card's now).
+        if let Some(thread) = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")) {
             let over = thread.0 < card.0 + card.2 && thread.0 + thread.2 > card.0 && thread.1 < card.1 + card.3 && thread.1 + thread.3 > card.1;
             assert!(!over, "{width}: the card covers the Thread's own button {thread:?}: {card:?}");
         }
@@ -274,12 +274,10 @@ fn the_card_with_an_answer_stays_inside_its_pane_from_300_to_1200_points(cx: &mu
         }
         let (answer, field) = (boxes["chat-side-answer"], boxes["chat-side-field"]);
         assert!(answer.1 + answer.3 <= field.1 + 0.5, "{width}: the rows end where the field begins");
-        // A pane that has the room for a card (not a sheet, which is over the lower half of a narrow pane by design) leaves the Thread's own field and its
-        // send button in view under the card, however long the answer is.
-        if width >= crate::chat_ui::side::layout::SHEET_BELOW {
-            let send = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the Thread's send at {width}: {:?}", names(&boxes)));
-            assert!(card.1 + card.3 <= send.1 + 0.5, "{width}: the card {card:?} ends above the Thread's own send button {send:?}");
-        }
+        // The Thread's own field and its send button stay in view under the card, however long the answer is: under the sheet of a narrow pane too, which is
+        // held above them as a card is (`layout::sheet_foot`).
+        let send = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the Thread's send at {width}: {:?}", names(&boxes)));
+        assert!(card.1 + card.3 <= send.1 + 0.5, "{width}: the card {card:?} ends above the Thread's own send button {send:?}");
     }
 }
 
