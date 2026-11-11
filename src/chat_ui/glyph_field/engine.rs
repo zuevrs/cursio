@@ -36,9 +36,10 @@ const REGION_COLS: f32 = 20.0;
 const REGION_ROWS: f32 = 8.0;
 const REGION_SHARE: f32 = 0.65;
 
-/// The noise (0 to 1) that a cell needs to stand with no light on it: about one cell in eight of the neutral layer stands, in the regions where the noise is
-/// highest, because a letter costs the window a sprite and a texture that is most of the pane would cost more than a frame of the Thread (the study's budget).
-const PRESENT_AT: f32 = 0.68;
+/// The noise (0 to 1) that a cell needs to stand with no light on it: about one cell in three of the neutral layer stands, in the regions where the noise is
+/// highest. A letter costs the window a sprite (measured at a third of a microsecond, 0.45 ms for the field awake at 1,024 x 700 when one cell in eight stood),
+/// so two thousand and a half of them are about a millisecond, under the study's budget of a frame and a half; a layer that was most of the pane would not be.
+const PRESENT_AT: f32 = 0.58;
 
 /// How much of a cell's light counts as noise when it is asked whether the cell stands: a lit cell stands more readily than a cell that is not, and at the most
 /// light about four in five of the cells of a region stand, a ring being a patch of letters and not a solid block.
@@ -499,7 +500,7 @@ mod tests {
 
     #[test]
     fn the_neutral_layer_gathers_in_regions_and_a_lit_cell_stands_far_oftener() {
-        // One cell in eight or so stands with no light on it, and they are not spread evenly: some regions of the pane (`REGION_COLS` by `REGION_ROWS` cells)
+        // One cell in three or so stands with no light on it, and they are not spread evenly: some regions of the pane (`REGION_COLS` by `REGION_ROWS` cells)
         // hold runs of letters and others are bare.
         let (cols, rows) = grid(SIZE.0, SIZE.1);
         let (mut shares, mut bare, mut busy) = (Vec::new(), 0, 0);
@@ -517,9 +518,9 @@ mod tests {
             }
         }
         let mean = shares.iter().sum::<f32>() / shares.len() as f32;
-        assert!((0.06..0.22).contains(&mean), "the neutral layer fills {mean} of the cells: {shares:?}");
+        assert!((0.25..0.45).contains(&mean), "the neutral layer fills {mean} of the cells: {shares:?}");
         assert!(bare >= 10 && busy >= 6, "{bare} regions are bare and {busy} are busy: the layer is spread evenly");
-        // Where a ring is bright, most of the cells stand: far above the neutral layer's one in eight.
+        // Where a ring is bright, most of the cells stand: well above the neutral layer's one in three.
         let (mut lit, mut stood) = (0usize, 0usize);
         for tick in (0..1_200).step_by(9) {
             for cell in picture(11, Moment { tick, lit: 1.0 }, SIZE) {
@@ -530,7 +531,7 @@ mod tests {
             }
         }
         assert!(lit > 500, "too little light was seen: {lit} cells");
-        assert!(stood as f32 / lit as f32 > 0.4, "{stood} of {lit} brightly lit cells stand");
+        assert!(stood as f32 / lit as f32 > 0.6, "{stood} of {lit} brightly lit cells stand");
     }
 
     #[test]
