@@ -623,7 +623,7 @@ pub const POP: Elevation = Elevation { radius: R_CONTROL, edge_mix: EDGE_POP, sh
 pub const CARD: Elevation =
     Elevation { radius: card::CORNER, edge_mix: EDGE_POP, shadow: SHADOW_POP, pad: Pad::all(card::PAD), gap: card::GAP };
 
-/// Step 3, what comes down over a scrim: the palette, the agent sheet, New Task, the sheets of omp. A card with the room of a sheet and the shadow that keeps it apart from
+/// Step 3, what comes down over a scrim: the palette, the agent sheet, the questions of a task, the sheets of omp. A card with the room of a sheet and the shadow that keeps it apart from
 /// the window.
 pub const SHEET: Elevation =
     Elevation { radius: card::CORNER, edge_mix: EDGE_POP, shadow: SHADOW_SHEET, pad: Pad::all(card::SHEET_PAD), gap: card::GAP };

@@ -290,8 +290,8 @@ pub enum Command {
     AskReview,
     AskFixComments,
     AskConflicts,
-    /// Asks for the number or the GitHub address of an issue or a pull request, reads it, and opens the sheet of a new task with what
-    /// it says as the request: the person reads it there and presses the button.
+    /// Asks for the number or the GitHub address of an issue or a pull request, reads it, and opens a new Thread with the chip on `New worktree`
+    /// and what it says in its field: the person reads it there and sends it.
     HandOffIssue,
     /// The same, and what it says goes on the line of the agent in this pane instead.
     HandOffIssueHere,
