@@ -874,6 +874,11 @@ fn parse_dsh_usage(u: &Value) -> Option<(crate::sessions::Usage, u64)> {
     Some((crate::sessions::Usage { fresh, out, cached }, cost_nanos))
 }
 
+/// The largest log, in bytes on disk, that the readers of a log for the window take: the picks of the Thread's model and level (`session_picks_dsh`), the head that names a
+/// session in the list (`dsh_head_info`) and the digest of what a session used (`sessions::digest_file_from`). A log is held whole to be decoded, so each looks at the file
+/// first and lets go of one over this, as of a log that cannot be decoded. What a log may decode to is `crate::acp::dsh_history::MOST_TEXT`, which every reader of a dsh log shares.
+pub const MOST_LOG: u64 = 32 << 20;
+
 /// Scans `sessions_dir` (`<dsh_home>/sessions`) for `dsh` sessions belonging to `roots`.
 pub(crate) fn dsh_past_sessions(
     roots: &[PathBuf],
@@ -970,12 +975,13 @@ fn best_dsh_session_file(entry: &Path) -> Option<PathBuf> {
 }
 
 /// The id and the title that the first lines of a log say, and whether nothing was said in it (`dsh_log_has_no_turn`; a log that cannot be read
-/// is not said to be that, and is kept as it was). A log whose text is over `dsh_history::MOST_TEXT` is read as one that cannot be: the list holds no more than a session's text for
-/// it, and the row is there, with the name of its folder for an id and `dsh session` for a title.
+/// is not said to be that, and is kept as it was). A log whose file is over `MOST_LOG`, or whose text is over `dsh_history::MOST_TEXT`, is read as one that cannot be: the
+/// list holds no more than a session's text for it, the file is looked at (`stat`) before it is read and a big one is not, and the row is there, with the name of its folder
+/// for an id and `dsh session` for a title.
 fn dsh_head_info(path: &Path, fallback_id: &str) -> (String, String, bool) {
     let mut id = fallback_id.to_string();
     let mut title = String::from("dsh session");
-    let Ok(bytes) = std::fs::read(path) else {
+    let Some(bytes) = std::fs::metadata(path).ok().filter(|meta| meta.len() <= MOST_LOG).and_then(|_| std::fs::read(path).ok()) else {
         return (id, title, false);
     };
     let Some(decoded) = crate::acp::dsh_history::decode_bytes_within(&bytes, crate::acp::dsh_history::MOST_TEXT) else {

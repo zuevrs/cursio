@@ -1280,6 +1280,11 @@ fn digest_file_from(
     len: u64,
     previous: Option<&KnownUsage>,
 ) -> Option<KnownUsage> {
+    // A log that is held whole to be decoded is let go of unopened when its file (`len`, from the `stat` of the caller) is over the size that every reader of one takes
+    // (`MOST_LOG`): it has no digest, as one that cannot be decoded has none.
+    if is_zstd_session(product, path) && len > crate::vendors::dsh::MOST_LOG {
+        return None;
+    }
     let mut file = Counted(open_regular(path)?);
     #[cfg(test)]
     DIGEST_OPENS.with(|opens| opens.set(opens.get().saturating_add(1)));
@@ -1355,9 +1360,12 @@ fn digest_file(product: Product, path: &Path) -> Option<Digest> {
     #[cfg(test)]
     DIGEST_OPENS.with(|opens| opens.set(opens.get().saturating_add(1)));
     if is_zstd_session(product, path) {
+        // The same bounds as `digest_file_from`, which this is the plain way to read what that reads by pieces: the file's size first, and what it decodes to.
+        if file.0.metadata().ok()?.len() > crate::vendors::dsh::MOST_LOG {
+            return None;
+        }
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).ok()?;
-        // The same bound as `digest_file_from`, which this is the plain way to read what that reads by pieces.
         let decoded = crate::acp::dsh_history::decode_bytes_within(&bytes, crate::acp::dsh_history::MOST_TEXT)?;
         return digest_lines(product, std::io::Cursor::new(decoded.into_bytes()), MOST_LINE).map(|(digest, _)| digest);
     }

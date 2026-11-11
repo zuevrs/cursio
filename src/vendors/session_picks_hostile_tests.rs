@@ -555,6 +555,55 @@ fn the_replay_of_a_log_that_is_let_go_of_is_none_and_a_small_one_has_its_message
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A dsh log of `lines` as plain text (a reader decodes a log that is not compressed as it decodes one that is), laid out as `dsh_log` lays it, and made `size` bytes long by a hole after
+/// the lines: no byte of the hole is written, so a log over the size that every reader takes costs the test nothing.
+fn dsh_log_of_size(dir: &Path, lines: &[String], size: u64) -> (PathBuf, PathBuf) {
+    let sessions_dir = dir.join("sessions");
+    let file = sessions_dir.join(crate::asked::dsh_project_key(LOG_CWD)).join(crate::asked::dsh_segment(SESSION)).join("session.v3.jsonl.zstd");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    assert!((text.len() as u64) < size, "the lines are the head of the log: {} of {size}", text.len());
+    std::fs::write(&file, &text).unwrap();
+    std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_len(size).unwrap();
+    (sessions_dir, file)
+}
+
+#[test]
+fn a_log_over_the_size_that_a_reader_takes_is_let_go_of_unread_by_the_list_and_the_digest_and_one_of_that_size_is_read() {
+    let dir = place("hostile-big-log");
+    let said = r#"{"type":"user/message","seq":1,"time":1790110894100,"data":{"id":"u1","source":{"kind":"user"},"content":[{"type":"text","text":"Hello from dsh"}]}}"#.to_string();
+    let title = r#"{"type":"session/title","seq":3,"time":1790110894102,"data":{"title":"What the log says of itself"}}"#.to_string();
+    let used = r#"{"type":"usage","seq":9,"time":1790110894200,"data":{"input_tokens":1200,"output_tokens":340}}"#.to_string();
+    let lines = [log_header("named-in-the-log"), said, title, used];
+    let listed = |sessions_dir: &Path| dsh_past_sessions(&[PathBuf::from(LOG_CWD)], sessions_dir, SystemTime::now());
+    let used_by = |file: PathBuf| {
+        let past = sessions::Past { product: Product::Dsh, id: SESSION.to_string(), title: String::new(), cwd: PathBuf::from(LOG_CWD), at: SystemTime::now(), file: Some(file), archived: false, named: false };
+        sessions::digest(&past).map(|digest| digest.usage.map(|usage| usage.total()))
+    };
+    let most = crate::vendors::dsh::MOST_LOG;
+    // A log of exactly the size is read by both: the row says what the log says of itself, and the digest has what it used.
+    let (at, at_file) = dsh_log_of_size(&dir.join("at"), &lines, most);
+    let rows = listed(&at);
+    assert_eq!(rows.len(), 1, "a log of the size is listed");
+    assert_eq!((rows[0].id.as_str(), rows[0].title.as_str()), ("named-in-the-log", "What the log says of itself"), "a log of the size is read by the list");
+    assert_eq!(used_by(at_file), Some(Some(1540)), "a log of the size is read by the digest");
+    // One byte more is let go of by both, in well under a second: the row is still listed, with the name of its folder for an id and `dsh session` for a title, as for a log that cannot be
+    // read, and the log has no digest.
+    let (over, over_file) = dsh_log_of_size(&dir.join("over"), &lines, most + 1);
+    let started = Instant::now();
+    let rows = listed(&over);
+    let listing = started.elapsed();
+    assert_eq!(rows.len(), 1, "a log that is let go of is a session that is listed, and not dropped");
+    assert_eq!((rows[0].id.as_str(), rows[0].title.as_str()), (crate::asked::dsh_segment(SESSION).as_str(), "dsh session"), "the list did not read a log over the size");
+    let started = Instant::now();
+    let digest = used_by(over_file);
+    let digesting = started.elapsed();
+    assert_eq!(digest, None, "the digest did not read a log over the size");
+    assert!(listing < crate::testkit::slack_for(Duration::from_secs(1)), "the list took {listing:?}");
+    assert!(digesting < crate::testkit::slack_for(Duration::from_secs(1)), "the digest took {digesting:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ---- the databases of OpenCode and Cursor Agent: a file that sqlite3 is given and that is no database ---------------------------------------------------------------------------
 
 /// How a database is broken: cut in the middle, as a copy that did not end leaves it; its first sixteen bytes other words; or a header that says the file has two billion pages and that
