@@ -29,7 +29,7 @@ pub const MIN_WIDTH: f32 = 300.0;
 
 /// The size of the field's letters, in points: the advance of a monospace face at this size is a little under a cell (`engine::CELL_W`), so the letters
 /// stand apart as the video's do.
-pub const FONT_SIZE: f32 = 12.0;
+pub const FONT_SIZE: f32 = 10.5;
 
 /// The alpha of the neutral layer, from the faintest cell to the strongest, in a dark look and in a light one.
 const NEUTRAL_DARK: (f32, f32) = (0.03, 0.05);
