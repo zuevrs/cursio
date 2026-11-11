@@ -291,7 +291,9 @@ mod tests {
     #[test]
     fn the_files_head_keeps_its_margins_its_switch_and_its_close_inside_the_cards_line() {
         assert_eq!(DOCK_HEAD_LEAST, card::HEAD_BARE + 2.0 * one_row::PANE_EDGE);
-        assert!(DOCK_HEAD_LEAST > 150.0, "the head's real need is above the number it was first laid to: {DOCK_HEAD_LEAST}");
-        assert!(files_panel::CHANGES_LEAST > DOCK_HEAD_LEAST + design::rhythm::CONTROL, "a card at its least has room over for the one menu's button");
+        // The head's real need is above the number it was first laid to.
+        const { assert!(DOCK_HEAD_LEAST > 150.0) };
+        // A card at its least has room over for the one menu's button.
+        const { assert!(files_panel::CHANGES_LEAST > DOCK_HEAD_LEAST + design::rhythm::CONTROL) };
     }
 }
