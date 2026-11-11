@@ -221,6 +221,10 @@ pub(super) const BUTTONS_WORDS: &str = "buttons top bar head pane hide show cust
 pub(super) const DENSITY_ABOUT: &str = "Compact makes list and palette rows lower";
 pub(super) const PANE_STYLE_ABOUT: &str = "Compact: a lower pane head and less room";
 pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
+/// What the row `Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`): the page's row and the
+/// search's table share them. The line says what the one look is that the row switches off, in the page's one sentence: no full stop, no more than 72 letters.
+pub(super) const THREAD_BACKGROUND_ABOUT: &str = "Glyphs: a quiet field of letters behind an empty Thread";
+pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background glyphs letters characters field texture pattern ripple rings matrix empty new thread room backdrop wallpaper animation motion off plain";
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = "Colour tints the icon of a file by its type and puts one before each name in Changes";
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
@@ -274,6 +278,14 @@ impl SettingsView {
             &[("Calm", config::FileIcons::Calm), ("Colour", config::FileIcons::Colour)],
             config.file_icons,
             Pick::FileIcons,
+            cx,
+        );
+        // What stands behind the room of an empty Thread: a quiet field of letters that moves while the person is there, or the plain ground.
+        let thread_background = self.segments(
+            "thread-background",
+            &[("Glyphs", config::ThreadBackground::Glyphs), ("Off", config::ThreadBackground::Off)],
+            config.thread_background,
+            Pick::ThreadBackground,
             cx,
         );
         let ui_scale = self.stepper(
@@ -437,6 +449,9 @@ impl SettingsView {
             // The editor of a colour scheme opens over the window the same way, the settings put away to let the window be its preview
             // (`build185_rex_theme_editor`): it stands beside `Buttons`, after every row that a script clicks without scrolling.
             self.scheme_editor_item(cx),
+            // What an empty Thread has behind its room (`design30_thread_glyph_field`): after every row that a script clicks without scrolling, as the
+            // rows of this group are.
+            self.row("Thread background", THREAD_BACKGROUND_ABOUT, THREAD_BACKGROUND_WORDS, thread_background),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(

@@ -317,6 +317,10 @@ impl Workspace {
             self.sidebar.bounces.clear();
             cx.notify();
         }
+        if new.thread_background != old.thread_background {
+            // An empty Thread has the field behind its room, or has not, from the next frame (`chat_ui::glyph_field`; the shell has set it).
+            cx.notify();
+        }
         if new.shell_icons != old.shell_icons {
             // The panes that have no agent are drawn as their program, or as one quiet prompt (`mark::head_tile`; the shell has set it).
             cx.notify();

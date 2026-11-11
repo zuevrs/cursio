@@ -1685,6 +1685,28 @@ impl ShellIcons {
     }
 }
 
+/// What stands behind the room of an empty Thread, before its first message (`thread_background`): `glyphs` is a field of letters and digits in the
+/// quietest ink, re-rolled over time, in which soft patches light and travel while the person is at the window (`chat_ui::glyph_field`), and `off` is
+/// the plain ground. A file that says nothing gets `glyphs`; a Thread with messages in it never has either, and a run that does not move (reduced
+/// motion) draws neither.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ThreadBackground {
+    #[default]
+    Glyphs,
+    Off,
+}
+
+impl ThreadBackground {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ThreadBackground::Glyphs => "glyphs",
+            ThreadBackground::Off => "off",
+        }
+    }
+}
+
 /// How big the interface is, in per cent of what it was drawn at before there was a choice: 85 to 140, in steps of 5. The
 /// text of the panes has a size of its own (`font.size`) and does not follow it.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -3415,6 +3437,8 @@ pub struct Config {
     /// How a pane with no agent in it is drawn on its tab and at the head of the pane (`build117`, t5; `mark::head_tile`): `drawn` unless the file
     /// says `plain`, which is one quiet prompt for every pane that has no agent.
     pub shell_icons: ShellIcons,
+    /// What stands behind the room of an empty Thread (`chat_ui::glyph_field`): `glyphs` unless the file says `off`, which is the plain ground.
+    pub thread_background: ThreadBackground,
     /// How the icon of a file is drawn in the Files tree and in the Changes list (`build148`; `file_icon_colour.rs`): `calm` unless the file says
     /// `colour`. Nothing about either list moves in `calm`.
     pub file_icons: FileIcons,
@@ -3632,6 +3656,7 @@ impl Default for Config {
             tab_icon_colour: TabIconColour::default(),
             tabs_fill: false,
             shell_icons: ShellIcons::default(),
+            thread_background: ThreadBackground::default(),
             file_icons: FileIcons::default(),
             tab_numbers: false,
             tab_bounce: false,
@@ -4225,6 +4250,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # it: cargo, node, git, an editor ...) or "plain" (one quiet prompt for all of them). An agent's own icon, and a picture or a
 # colour that was chosen for a pane, are left as they are.
 # shell_icons = "drawn"
+
+# What stands behind the room of an empty Thread, before its first message: "glyphs" (a field of letters and digits in the
+# quietest ink, re-rolled over time, in which soft patches light and travel while you are at the window; they take the
+# agent's own colour when agent_icons is "colour" and a brighter grey when it is "plain") or "off" (the plain ground). It
+# rests after twenty seconds without a key, the pointer or a scroll, and a window asked for less motion draws none.
+# thread_background = "glyphs"
 
 # How the icon of a file is drawn in the Files tree and in the Changes list: "calm" (the quiet grey of the row, as it always
 # was) or "colour" (tinted by what the file is: Rust, Python, Markdown, a lock file ..., and a folder called src, docs, tests
