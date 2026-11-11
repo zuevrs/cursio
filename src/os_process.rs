@@ -659,13 +659,20 @@ pub fn own_group(command: &mut Command) -> &mut Command {
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
 }
 
-/// Starts the program of `command` so that it outlives the console and the window that started it: no console at all (`DETACHED_PROCESS`), so that
+/// Makes the program that `command` starts outlive the console and the window that started it: no console at all (`DETACHED_PROCESS`), so that
 /// closing the console it was started from does not end it, and a process group of its own, so that a Ctrl+C typed there does not reach it. It is
-/// what the standalone server is started with (`server::start_daemon`), and a test starts one the same way.
+/// the flags of what the standalone server is started with, by `spawn_detached`.
 #[cfg(windows)]
 pub fn detached(command: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt as _;
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS)
+}
+
+/// Starts the program of `command` detached (`detached`): what `server::start_daemon` starts the standalone server by, and the one call that starts
+/// a program to stay, so that a test starts one by the very call that the product does.
+#[cfg(windows)]
+pub fn spawn_detached(command: &mut Command) -> io::Result<Child> {
+    detached(command).spawn()
 }
 
 /// Makes the program that `command` starts the leader of a session and of a group of its own, with the signal mask of a program that is run from a

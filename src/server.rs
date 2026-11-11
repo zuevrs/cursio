@@ -6783,7 +6783,8 @@ fn start_daemon() -> std::io::Result<()> {
     // console that the window was started from does not reach the server; and no console at all, so that closing that console does not end it.
     // The server writes its own pid beside its key file once it holds the socket (`note_pid`).
     #[cfg(windows)]
-    crate::os_process::detached(&mut command);
+    crate::os_process::spawn_detached(&mut command)?;
+    #[cfg(not(windows))]
     command.spawn()?;
     Ok(())
 }
