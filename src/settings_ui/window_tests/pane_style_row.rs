@@ -27,7 +27,13 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     // import, for the same reason: so the pin is mended to that one new fact and `Interface style` is still the last of the rows of the page's own.
     // Since build185 the row `Scheme editor` (two buttons that open the sheet that edits a colour scheme) stands after `Buttons`, in the same card and
     // before the import, for the same reason: the pin is mended to that one new fact and the import is still the last row of the page.
-    assert_eq!(rows[rows.len() - 4..], ["Interface style", "Buttons", "Scheme editor", "Import from another terminal"], "{rows:?}");
+    // Since design30 the row `Thread background` (Glyphs or Off: what an empty Thread has behind its room) stands after `Scheme editor`, in the same card
+    // and before the import, for the same reason: the pin is mended to that one new fact and the import is still the last row of the page.
+    assert_eq!(
+        rows[rows.len() - 5..],
+        ["Interface style", "Buttons", "Scheme editor", "Thread background", "Import from another terminal"],
+        "{rows:?}"
+    );
     let (picked, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "pane-style-compact");
     touch(cx, handle, &view, "pane-style-comfortable");
