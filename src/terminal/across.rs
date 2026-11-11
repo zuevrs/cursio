@@ -96,6 +96,11 @@ impl Terminal {
         self.across.worn = Some(name.trim().to_string()).filter(|name| !name.is_empty());
     }
 
+    /// The name that the pane wears through a switch of its form, if it wears one (what a layout keeps of it: `SavedAgent::worn`).
+    pub fn worn(&self) -> Option<&str> {
+        self.across.worn.as_deref()
+    }
+
     /// The name that the pane wears through a switch of its form, if it still does: while it holds an agent (a program that is no shell, or a
     /// conversation) and the title that the program or the agent says now is none, or is only what an agent says of every session
     /// (`tabs::is_default_title`). A title that is a name takes the place of it, and a shell that is in front again is its own program's word.

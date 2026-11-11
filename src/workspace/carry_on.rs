@@ -595,10 +595,14 @@ fn held_settings(saved: &SavedAgent) -> Vec<crate::chat::Setting> {
         .collect()
 }
 
-/// What a pane that was restored holds again from the agent the layout saved for it: for a screen, when its program began; for a screen and for a Thread, the options that were
-/// picked (held for the agent the layout names, so that a pane whose agent was changed holds none). A screen holds the picks of the Thread it came from, for the Thread that is to come back;
-/// a Thread holds the picks that it was still being asked for, and `Workspace::ask_restored_thread` asks for them.
+/// What a pane that was restored holds again from the agent the layout saved for it: for a screen and for a Thread, the name that the pane wore; for a screen, when its program began;
+/// for a screen and for a Thread, the options that were picked (held for the agent the layout names, so that a pane whose agent was changed holds none). A screen holds the picks of the
+/// Thread it came from, for the Thread that is to come back; a Thread holds the picks that it was still being asked for, and `Workspace::ask_restored_thread` asks for them.
 pub(super) fn restore_held(terminal: &mut crate::terminal::Terminal, saved: &SavedAgent) {
+    // The name that the pane wore (`SavedAgent::worn`) is put back for a Thread as for a screen: the session goes on wearing it, in whichever form it comes up, until a title that is a name.
+    if let Some(name) = saved.worn.as_deref() {
+        terminal.wears(name.to_string());
+    }
     if !saved.chat
         && let Some(at) = saved.began_at
     {
@@ -661,6 +665,7 @@ impl Workspace {
                 seam: crate::chat_ui::carried::seam_of(&chat.items),
                 // What a Thread that came back from the agent's own screen is to be asked for once its agent is up.
                 picks: thread_picks(pane, terminal),
+                worn: terminal.worn().map(str::to_string),
                 ..SavedAgent::default()
             });
         }
@@ -710,6 +715,7 @@ impl Workspace {
                     seam: None,
                     began_at: screen.then(|| began_secs(terminal)).flatten(),
                     picks: if screen { saved_picks(terminal) } else { thread_picks(pane, terminal) },
+                    worn: terminal.worn().map(str::to_string),
                 });
             }
             if let Some(kept) = self.pending_carry_on.get(&id) {
@@ -745,6 +751,7 @@ impl Workspace {
             seam: None,
             began_at: began_secs(terminal),
             picks: saved_picks(terminal),
+            worn: terminal.worn().map(str::to_string),
         })
     }
 

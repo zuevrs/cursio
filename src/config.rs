@@ -5376,6 +5376,11 @@ pub struct SavedAgent {
     /// so that a window that is closed in the middle of that asks again. Empty for a Thread that is up, for a screen that holds none, and for what a build before this one saved.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub picks: Vec<SavedPick>,
+    /// The name that the pane wore through a switch of its form (`Terminal::wears`): what its head and its tab said, which the session goes on wearing in either form until its program
+    /// or its agent says a name of its own. A window that is opened again puts it back, or the screen that comes up would be called by what its program says of every session and the
+    /// name would change at the next press. None for a pane that wears no name, and for what a build before this one saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worn: Option<String>,
 }
 
 /// One option that a screen holds for its Thread (`SavedAgent::picks`): the option, the value it stands at, and the first of its choices (the agent's own first mode is the one it
@@ -8009,6 +8014,7 @@ mod tests {
                 seam: None,
                 began_at: Some(1_759_999_000),
                 picks: vec![SavedPick { id: "model".to_string(), category: "model".to_string(), current: "opus".to_string(), first: "sonnet".to_string() }],
+                worn: Some("Arithmetic".to_string()),
             },
         );
         state.tabs[0].agents.insert(
@@ -8018,6 +8024,7 @@ mod tests {
         let json = serde_json::to_string(&state).unwrap();
         assert!(!json.contains("\"seam\":null"), "a Thread that was never switched writes no seam: {json}");
         assert!(!json.contains("\"began_at\":null") && !json.contains("\"picks\":[]"), "a Thread that holds no picks writes no start time and no picks: {json}");
+        assert!(json.matches("\"worn\"").count() == 1 && !json.contains("\"worn\":null"), "only the pane that wears a name writes one: {json}");
         let back: State = serde_json::from_str(&json).unwrap();
         assert_eq!(back.tabs[0].agents, state.tabs[0].agents);
     }
