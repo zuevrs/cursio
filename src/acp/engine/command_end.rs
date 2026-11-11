@@ -93,9 +93,9 @@ impl Engine {
         }
     }
 
-    /// The program has ended what it found for the oldest end that was told, and says how many it asked to end (none where it could not look, as on
-    /// Windows, or where the agent was gone). The Thread says what became of the commands under the Stop: that the command was ended where something
-    /// was, and else the card's own note, if it had one, for the command is where it was.
+    /// The program has ended what it found for the oldest end that was told, and says how many it asked to end (none where it could not look, as where
+    /// the agent was gone). The Thread says what became of the commands under the Stop: that the command was ended where something was, and else the
+    /// card's own note, if it had one, for the command is where it was.
     pub(super) fn command_end_ended(&mut self, found: usize, out: &mut Vec<Out>) {
         let Some(held) = self.command_end.asked.pop_front() else {
             return;

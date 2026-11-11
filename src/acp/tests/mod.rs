@@ -813,6 +813,7 @@ mod busy_turns;
 mod failed_turn_queue;
 mod gentle_end;
 mod tree_snapshot;
+mod tree_windows;
 mod stop_ends_commands;
 mod start_again;
 mod first_task_sender;

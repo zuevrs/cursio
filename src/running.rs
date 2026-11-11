@@ -423,9 +423,10 @@ fn is_gone(error: &std::io::Error) -> bool {
     error.raw_os_error() == Some(libc::ESRCH)
 }
 
+/// Windows says that the program is not there as `os_process` says it of a number that no program has: `NotFound`.
 #[cfg(not(unix))]
-fn is_gone(_error: &std::io::Error) -> bool {
-    false
+fn is_gone(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
 }
 
 #[cfg(test)]
