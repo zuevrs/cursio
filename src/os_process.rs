@@ -1,10 +1,14 @@
 //! Ending, asking after and grouping the programs that Cursio starts, in one place so that the rest of the code does not say `kill(2)`.
 //!
 //! macOS and Linux number a process, put the programs of a tree into a group that is signalled by one number, and end them by a signal. Windows has
-//! a process number too (a `DWORD`), but no signals to send by it and no groups to signal: the programs under one are found by the parent that the
-//! system lists for each, and each is ended by itself (`kill_hard_group`, `is_group_alive`). Each function here that cannot do its work on Windows
-//! yet (a program ended by its number alone, a group asked to end, a group hung up) says so with the words of `os_pty::not_yet`, or, where the caller
-//! holds the `Child`, ends that child with `Child::kill`, which is the one thing `std` can do there.
+//! a process number too (a `DWORD`), but no signals to send by it and no groups to signal. A program is ended there by `TerminateProcess` (`kill_hard`), after
+//! a Ctrl-Break where one can be sent to it (`terminate`: a program that leads a group of its own and shares this program's console, which a program that
+//! `own_group` starts does not, for it has a console of its own). A group is a job object where a caller holds it to itself (`guard_group`): ending the job
+//! ends every program in it, and closing it does too, so they go with this program however it went. A group that nobody holds is found by the parent that
+//! the system lists for each program under its leader, and each is ended by itself (`kill_hard_group`, `is_group_alive`). Windows has no word to say to a
+//! program that shares no console with this one, so asking a group to end (`terminate_group`) and hanging it up (`hang_up_group`) are the same as ending it,
+//! unless Ctrl-Break can be sent; what a caller does after its grace (`kill_hard_group`) finds nobody left. Where the caller holds the `Child`,
+//! `terminate_child` ends that child with `Child::kill`, which is the one thing `std` can do for it there.
 //!
 //! The Unix bodies are the `libc` calls that were written out at each place before, with one addition: a number that is not a process (zero or
 //! less) is refused, because `kill(2)` takes zero for the caller's own group and `-1` for every process it may signal, and a group number of
@@ -50,6 +54,12 @@ fn no_such_process() -> io::Error {
     io::Error::from_raw_os_error(libc::ESRCH)
 }
 
+/// What a number that is no process is told: nothing is done. `io_words::why` says of it what it says of a program that is not there.
+#[cfg(windows)]
+fn no_such_process() -> io::Error {
+    io::Error::from(io::ErrorKind::NotFound)
+}
+
 /// Asks the process `pid` to end (`SIGTERM`); a program may take its time or ignore it.
 #[cfg(unix)]
 pub fn terminate(pid: Pid) -> io::Result<()> {
@@ -57,12 +67,16 @@ pub fn terminate(pid: Pid) -> io::Result<()> {
     signal_to(pid, libc::SIGTERM)
 }
 
-/// Ending a program by its number needs `OpenProcess` and `TerminateProcess` (M4): until then it says so. Where the caller holds the `Child`,
-/// `terminate_child` ends it.
+/// Asks the program `pid` to end: it is sent Ctrl-Break where one can be sent to it (it leads a group of its own and shares this program's console), and
+/// otherwise it is ended at once, for Windows has no word to ask a program that shares no console with this one (see `kill_hard`). A number that is no
+/// program (zero or less, one that no program has, one that has ended) is `NotFound`, as `ESRCH` is on a Unix, and a program that this one is not let to end
+/// (a protected one, one of another user, this program itself) is refused with `PermissionDenied`, which `io_words::why` words as a Unix words `EPERM`.
 #[cfg(windows)]
 pub fn terminate(pid: Pid) -> io::Result<()> {
-    let _ = pid;
-    Err(crate::os_pty::not_yet("ending a program by its number"))
+    if pid <= 0 {
+        return Err(no_such_process());
+    }
+    windows_process::ask_to_end(pid as u32)
 }
 
 /// Ends the process `pid` with no asking (`SIGKILL`).
@@ -72,11 +86,15 @@ pub fn kill_hard(pid: Pid) -> io::Result<()> {
     signal_to(pid, libc::SIGKILL)
 }
 
-/// The same as `terminate` on Windows: by its number alone, it needs the real one (M4).
+/// Ends the program `pid` at once, with `TerminateProcess` and with no asking: the program is opened for the right to end it and nothing more, and one
+/// that has ended already (a number that is held open still, for its exit code) is not there. It ends with the code 1, which `Child::kill` gives. What the
+/// program started goes on (`kill_hard_group` ends those too). The errors are those of `terminate`.
 #[cfg(windows)]
 pub fn kill_hard(pid: Pid) -> io::Result<()> {
-    let _ = pid;
-    Err(crate::os_pty::not_yet("ending a program by its number"))
+    if pid <= 0 {
+        return Err(no_such_process());
+    }
+    windows_process::end_one(pid as u32)
 }
 
 /// Whether the process `pid` is there: signal 0, which only asks. It says no too for a process that is there and that this program may not
@@ -113,10 +131,13 @@ pub fn seen(pid: Pid) -> Option<bool> {
     windows_process::seen(pid as u32)
 }
 
-/// What the system is asked to know whether a program runs, by the number it has, and to end one.
+/// What the system is asked to know whether a program runs, by the number it has, to end one, to send a console event to a group and to hold a group in a job.
 #[cfg(windows)]
 mod windows_process {
     use std::ffi::c_void;
+    use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+    use std::sync::{Arc, Mutex, MutexGuard};
+    use std::time::{Duration, Instant};
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -124,6 +145,10 @@ mod windows_process {
         fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
         fn TerminateProcess(process: *mut c_void, code: u32) -> i32;
         fn CloseHandle(object: *mut c_void) -> i32;
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+        fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+        #[cfg(test)]
+        fn IsProcessInJob(process: *mut c_void, job: *mut c_void, result: *mut i32) -> i32;
     }
 
     /// `PROCESS_QUERY_LIMITED_INFORMATION`: the right to ask whether a program runs and how it ended, which the system gives for a program of another
@@ -131,6 +156,11 @@ mod windows_process {
     const QUERY_LIMITED: u32 = 0x0000_1000;
     /// `PROCESS_TERMINATE`: the right to end a program.
     const TERMINATE: u32 = 0x0000_0001;
+    /// `PROCESS_SET_QUOTA`: the right to put a program in a job, which is the one more right that holding it takes.
+    const SET_QUOTA: u32 = 0x0000_0100;
+    /// `CTRL_BREAK_EVENT`: what a console sends to a group that was started with `CREATE_NEW_PROCESS_GROUP`, and the programs in it can take or end on (Ctrl-C
+    /// is not sent to a group, and is ignored by one that was started so).
+    const CTRL_BREAK_EVENT: u32 = 1;
     /// The exit code of a program that is ended here: the one that `Child::kill` gives.
     const ENDED_WITH: u32 = 1;
     /// How many times what runs under a program is looked at again while it is being ended: a program that started another between the look and its end
@@ -173,59 +203,303 @@ mod windows_process {
         Refused(std::io::Error),
     }
 
-    /// A program opened to be ended: with the right to end it and to ask whether it still runs. It is closed when this is dropped.
-    struct Opened(*mut c_void);
+    /// A program opened for what is to be done to it: the least rights that the call takes. It is closed when this is dropped.
+    struct Opened(OwnedHandle);
 
     impl Opened {
-        /// The program `pid`, or what the system said: `INVALID_PARAMETER` for a number that is no program's, `ACCESS_DENIED` for one that it protects.
-        fn to_end(pid: u32) -> std::io::Result<Opened> {
+        /// The program `pid` with these rights, or what the system said: `INVALID_PARAMETER` for a number that is no program's, `ACCESS_DENIED` for one that
+        /// it protects.
+        fn with(access: u32, pid: u32) -> std::io::Result<Opened> {
             // SAFETY: a plain call that is given numbers and no memory of this program's.
-            let handle = unsafe { OpenProcess(TERMINATE | QUERY_LIMITED, 0, pid) };
-            if handle.is_null() { Err(std::io::Error::last_os_error()) } else { Ok(Opened(handle)) }
+            let handle = unsafe { OpenProcess(access, 0, pid) };
+            if handle.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            // SAFETY: the handle was just opened, is the caller's alone, and is closed once, by the `OwnedHandle`.
+            Ok(Opened(unsafe { OwnedHandle::from_raw_handle(handle) }))
+        }
+
+        /// The program `pid` with the right to end it and to ask whether it still runs, and no more.
+        fn to_end(pid: u32) -> std::io::Result<Opened> {
+            Opened::with(TERMINATE | QUERY_LIMITED, pid)
+        }
+
+        /// The program `pid` with what putting it in a job takes (`PROCESS_SET_QUOTA` and `PROCESS_TERMINATE`), and the right to ask whether it still runs.
+        fn to_hold(pid: u32) -> std::io::Result<Opened> {
+            Opened::with(SET_QUOTA | TERMINATE | QUERY_LIMITED, pid)
         }
 
         /// Whether it has not ended. One that has, and that someone holds open, says so by its exit code.
         fn runs(&self) -> bool {
             let mut code = 0_u32;
             // SAFETY: the handle is open and `code` can be written.
-            let asked = unsafe { GetExitCodeProcess(self.0, &mut code) } != 0;
+            let asked = unsafe { GetExitCodeProcess(self.0.as_raw_handle(), &mut code) } != 0;
             asked && code == STILL_ACTIVE
+        }
+
+        /// Whether it is the program that began at `began`, where that is told (`procinfo::descendants`): a number is given to another program once the one that
+        /// had it has ended, and a number that was listed a moment ago may open a program that is not the one that was listed. Nothing told is the number of the
+        /// program that a caller names, which is whatever has it. The handle is what makes the answer sure: a program that is open is not given to another.
+        fn began_at(&self, began: Option<u64>) -> bool {
+            began.is_none_or(|began| crate::procinfo::began_by_handle(self.0.as_raw_handle()) == Some(began))
         }
 
         /// Ends it, and what the system said.
         fn end(&self) -> std::io::Result<()> {
             // SAFETY: the handle is open, and it was opened with the right to end the program.
-            if unsafe { TerminateProcess(self.0, ENDED_WITH) } != 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+            if unsafe { TerminateProcess(self.0.as_raw_handle(), ENDED_WITH) } != 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
         }
     }
 
-    impl Drop for Opened {
-        fn drop(&mut self) {
-            // SAFETY: the handle is closed once, here, and is not used again.
-            unsafe { CloseHandle(self.0) };
-        }
-    }
-
-    /// Ends the program `pid` if it runs.
-    fn end(pid: u32) -> Ended {
+    /// Ends the program `pid` if it runs, and, where `began` says when the program that was listed under this number began, if it is that one (`Opened::began_at`).
+    fn end(pid: u32, began: Option<u64>) -> Ended {
         match Opened::to_end(pid) {
             Err(error) if error.raw_os_error() == Some(INVALID_PARAMETER) => Ended::NotThere,
             Err(error) => Ended::Refused(error),
-            Ok(program) if !program.runs() => Ended::NotThere,
+            Ok(program) if !program.began_at(began) || !program.runs() => Ended::NotThere,
             Ok(program) => program.end().map_or_else(Ended::Refused, |()| Ended::Yes),
         }
+    }
+
+    /// Ends the one program `pid`, and says what a caller by number is told: `NotFound` for a program that is not there, the system's refusal for one that this
+    /// program may not end, and a refusal for this program itself, which no caller by number means to end.
+    pub fn end_one(pid: u32) -> std::io::Result<()> {
+        if pid == std::process::id() {
+            return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        }
+        match end(pid, None) {
+            Ended::Yes => Ok(()),
+            Ended::NotThere => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+            Ended::Refused(error) => Err(error),
+        }
+    }
+
+    /// The leaders of the groups that were asked after by the number of the program that leads each, each held open for a while from the first look at it. A group
+    /// is ended by the number of its leader, and a number is given to another program once the one that had it has ended and no handle to it is open: the thread
+    /// that waits for an agent's program closes its handle the moment it has ended, and a program that began since would be taken for the leader and ended in its
+    /// place, and what the leader left running would be skipped as the children of a program that began after them. A handle that stays open keeps the number the
+    /// leader's, ended or not, as a group's number is a leader's on a Unix for as long as anyone of the group is left.
+    static LEADERS: Mutex<Vec<(u32, OwnedHandle, Instant)>> = Mutex::new(Vec::new());
+    /// How many leaders are held: the oldest is let go of for another.
+    const LEADERS_MOST: usize = 64;
+    /// How long a leader is held: a group is ended within a few seconds of its first look.
+    const LEADER_HELD: Duration = Duration::from_secs(60);
+
+    /// The table of the leaders. It is a list of numbers and handles that a panic cannot leave half made.
+    fn leaders_table() -> MutexGuard<'static, Vec<(u32, OwnedHandle, Instant)>> {
+        LEADERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Holds the program that has the number `root` open for `LEADER_HELD`, if it is not held already: the first look at a group is when the leader is there,
+    /// since a caller asks after a group before it ends the leader.
+    fn hold_leader(root: u32) {
+        let mut table = leaders_table();
+        table.retain(|(_, _, at)| at.elapsed() < LEADER_HELD);
+        if table.iter().any(|(number, ..)| *number == root) {
+            return;
+        }
+        if let Ok(program) = Opened::with(QUERY_LIMITED, root) {
+            if table.len() >= LEADERS_MOST {
+                table.remove(0);
+            }
+            table.push((root, program.0, Instant::now()));
+        }
+    }
+
+    /// The programs of the group `root` that a look finds: the one that leads, by the number that the caller gives, and what runs under it with the tick at which
+    /// each began (`procinfo::descendants`). The number is held open by the first look (`hold_leader`). This program is never one of them.
+    fn members(root: u32) -> Vec<(u32, Option<u64>)> {
+        hold_leader(root);
+        let own = std::process::id();
+        let under = crate::procinfo::descendants(root).into_iter().map(|(pid, began)| (pid, Some(began)));
+        std::iter::once((root, None)).chain(under).filter(|(pid, _)| *pid != own).collect()
+    }
+
+    /// Whether the number `root` is held open as a leader's: what a test asks of a group that was looked at.
+    #[cfg(test)]
+    pub fn leader_is_held(root: u32) -> bool {
+        leaders_table().iter().any(|(number, ..)| *number == root)
+    }
+
+    /// Whether the program `pid` shares the console of this one, which is a list of the numbers of the programs that are attached to it (empty where this program
+    /// has no console: a window with no console, a service). A console event reaches only the programs of such a list.
+    pub fn shares_console(pid: u32) -> bool {
+        let mut list = vec![0_u32; 32];
+        loop {
+            // SAFETY: `list` has room for the count that is given, and the call writes no more.
+            let count = unsafe { GetConsoleProcessList(list.as_mut_ptr(), list.len() as u32) } as usize;
+            if count == 0 {
+                return false;
+            }
+            if count <= list.len() {
+                return list[..count].contains(&pid);
+            }
+            // More programs than there was room for: the count that the system gave is what room there is to make (and a few more may have come meanwhile).
+            list.resize(count + 8, 0);
+        }
+    }
+
+    /// Sends Ctrl-Break to the group whose leader is `leader`, and says whether it was sent. It is sent only where it can be heard: the leader is attached
+    /// to the console of this program (a program that `own_group` starts has a console of its own, and is not). Whether the leader began a group of its own, which
+    /// is what makes the event reach it and not every program of this console, is for the caller to know (`own_group` is what makes it so), and that it
+    /// was sent is no sign that the group took it: it is asked, as a Unix asks with `SIGTERM`.
+    fn breaks_to(leader: u32) -> bool {
+        // SAFETY: a plain call that is given numbers and no memory of this program's.
+        leader != std::process::id() && shares_console(leader) && unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, leader) } != 0
+    }
+
+    /// Asks the program `pid` to end: Ctrl-Break where it can be sent (`breaks_to`), and otherwise it is ended at once, as a program that shares no console with
+    /// this one cannot be told anything else.
+    pub fn ask_to_end(pid: u32) -> std::io::Result<()> {
+        if breaks_to(pid) { Ok(()) } else { end_one(pid) }
+    }
+
+    /// Asks every program of the group `leader` to end, as `ask_to_end` asks the one.
+    pub fn ask_group(leader: u32) -> std::io::Result<()> {
+        if breaks_to(leader) { Ok(()) } else { end_group(leader) }
+    }
+
+    /// A group of programs held in one job: the job ends every program in it when it is ended, and when its last handle is closed, which is when the program
+    /// that holds it is gone, however it went.
+    pub struct Job(OwnedHandle);
+
+    impl Job {
+        /// Whether any program is left in it.
+        fn runs(&self) -> bool {
+            crate::os_conpty::job_runs(&self.0).is_some_and(|runs| runs > 0)
+        }
+
+        /// Ends every program that is in it, and what they start in the meantime goes in it too, so that none is left.
+        fn ends(&self) -> std::io::Result<()> {
+            crate::os_conpty::terminate_job(&self.0, ENDED_WITH)
+        }
+
+        /// Takes off what makes it end its programs when it is closed.
+        fn lets_go(&self) -> std::io::Result<()> {
+            crate::os_conpty::let_go_of_job(&self.0)
+        }
+    }
+
+    /// The groups that are held, by the number of the program that leads each, for what ends a group by that number (`kill_hard_group`).
+    static HELD: Mutex<Vec<(u32, Arc<Job>)>> = Mutex::new(Vec::new());
+
+    /// The table of the groups that are held. It is a list of numbers and handles that a panic cannot leave half made.
+    fn held_table() -> MutexGuard<'static, Vec<(u32, Arc<Job>)>> {
+        HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The job that holds the group `leader`, if one does.
+    fn held(leader: u32) -> Option<Arc<Job>> {
+        held_table().iter().find(|(number, _)| *number == leader).map(|(_, job)| Arc::clone(job))
+    }
+
+    /// Holds the group of the program `leader` to this program: one job that has the leader and, at once, every program that runs under it, and that every
+    /// one of them starts from then on joins by itself. An error says that there is nothing to hold (nobody of the group is left, which is what a group that
+    /// has ended is), or what the system said of the one that it would not put in.
+    pub fn hold(leader: u32) -> std::io::Result<Arc<Job>> {
+        let job = Arc::new(Job(crate::os_conpty::make_job()?));
+        let (mut tried, mut refused) = (Vec::<u32>::new(), None);
+        for _ in 0..LOOKS {
+            // The leader first, so that what it starts from now on joins the job by itself, and what it started before is put in by its number. A look
+            // that finds a program that was not tried is followed by another, for what that program started while this one went on.
+            let pass: Vec<(u32, Option<u64>)> = members(leader).into_iter().filter(|(pid, _)| !tried.contains(pid)).collect();
+            if pass.is_empty() {
+                break;
+            }
+            for (pid, began) in pass {
+                tried.push(pid);
+                match Opened::to_hold(pid) {
+                    Ok(program) if !program.began_at(began) || !program.runs() => {}
+                    Ok(program) => {
+                        if let Err(error) = crate::os_conpty::assign_to_job(&job.0, &program.0) {
+                            refused.get_or_insert(error);
+                        }
+                    }
+                    Err(error) if error.raw_os_error() == Some(INVALID_PARAMETER) => {}
+                    Err(error) => {
+                        refused.get_or_insert(error);
+                    }
+                }
+            }
+        }
+        if !job.runs() {
+            return Err(refused.unwrap_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound)));
+        }
+        let mut table = held_table();
+        table.retain(|(number, _)| *number != leader);
+        table.push((leader, Arc::clone(&job)));
+        Ok(job)
+    }
+
+    /// Lets the job go from the table of the groups that are held, if it is the one of this leader.
+    fn unhold(leader: u32, job: &Arc<Job>) {
+        held_table().retain(|(number, held)| *number != leader || !Arc::ptr_eq(held, job));
+    }
+
+    /// What a holder that is dropped does: the group is no longer held, and every program of it is ended.
+    pub fn release(leader: u32, job: &Arc<Job>) {
+        unhold(leader, job);
+        let _ = job.ends();
+    }
+
+    /// What a holder that stands down does: the group is no longer held, and what is in it goes on, with nothing that ends it with this program.
+    pub fn let_go(leader: u32, job: &Arc<Job>) {
+        unhold(leader, job);
+        let _ = job.lets_go();
+    }
+
+    /// Ends every program of the group `leader`: those of the job that holds it, where one does (a group that was held is ended whole by the system, and
+    /// what a program of it started a moment ago is not missed), and then each of what runs under the leader, which is how a group that nobody holds is ended.
+    pub fn end_group(leader: u32) -> std::io::Result<()> {
+        let by_job = held(leader).is_some_and(|job| job.runs() && job.ends().is_ok());
+        match end_tree(leader) {
+            Err(_) if by_job => Ok(()),
+            ended => ended,
+        }
+    }
+
+    /// Whether a program of the group `leader` is left: one that the job that holds it still has, and else any that runs under the leader (`any_runs`).
+    pub fn group_runs(leader: u32) -> bool {
+        held(leader).is_some_and(|job| job.runs()) || any_runs(leader)
+    }
+
+    /// When the program `pid` began, as `procinfo::descendants` tells it: what a test asks to know that a number is still the program that it was.
+    #[cfg(test)]
+    pub fn began(pid: u32) -> Option<u64> {
+        Opened::with(QUERY_LIMITED, pid).ok().and_then(|program| crate::procinfo::began_by_handle(program.0.as_raw_handle()))
+    }
+
+    /// Ends the program `pid` as `end_one` does, if it is the one that began at `began`: what a test asks of a number that another program has.
+    #[cfg(test)]
+    pub fn end_one_that_began(pid: u32, began: u64) -> Option<bool> {
+        match end(pid, Some(began)) {
+            Ended::Yes => Some(true),
+            Ended::NotThere => Some(false),
+            Ended::Refused(_) => None,
+        }
+    }
+
+    /// Whether the job that holds the group `leader` has the program `pid` in it: what a test asks of a program that was started after the group was held.
+    #[cfg(test)]
+    pub fn holds(leader: u32, pid: u32) -> bool {
+        let (Some(job), Ok(program)) = (held(leader), Opened::with(QUERY_LIMITED, pid)) else {
+            return false;
+        };
+        let mut inside = 0_i32;
+        // SAFETY: two handles that are open for the call, and a flag that can be written.
+        let asked = unsafe { IsProcessInJob(program.0.as_raw_handle(), job.0.as_raw_handle(), &mut inside) } != 0;
+        asked && inside != 0
     }
 
     /// Ends the program `root` and every program that runs under it, the one that leads first, so that none starts more as the others go. What a program
     /// started between the look at what runs and its end is found by looking again. This program is never one of them. It is an error where none was
     /// there to end (nobody of the group is left), and where the system would end none of what is there.
     pub fn end_tree(root: u32) -> std::io::Result<()> {
-        let own = std::process::id();
         let (mut ended, mut refused) = (0_usize, None);
         for _ in 0..LOOKS {
             let mut found_one = false;
-            for pid in std::iter::once(root).chain(crate::procinfo::descendants(root)).filter(|pid| *pid != own) {
-                match end(pid) {
+            for (pid, began) in members(root) {
+                match end(pid, began) {
                     Ended::Yes => {
                         ended += 1;
                         found_one = true;
@@ -250,7 +524,7 @@ mod windows_process {
     /// Whether the program `root` or any program that runs under it is there to be ended: one that the system does not let this program end is not, as a
     /// signal to a program of another user is refused on a Unix, and a caller that waits for a group to go would wait for one that it can do nothing about.
     pub fn any_runs(root: u32) -> bool {
-        std::iter::once(root).chain(crate::procinfo::descendants(root)).any(|pid| Opened::to_end(pid).is_ok_and(|program| program.runs()))
+        members(root).into_iter().any(|(pid, began)| Opened::to_end(pid).is_ok_and(|program| program.began_at(began) && program.runs()))
     }
 }
 
@@ -280,12 +554,16 @@ pub fn terminate_group(pgid: Pid) -> io::Result<()> {
     signal_to(-pgid, libc::SIGTERM)
 }
 
-/// Windows has nothing to ask a group with (a console event reaches the programs that share a console, and these have none of their own), so it says so,
-/// and a caller that has given its grace goes on to `kill_hard_group`, which does end the group there.
+/// Asks every program of the group `pgid` to end. The only word that Windows has for a group is Ctrl-Break, which a console sends to the group that began
+/// with `own_group` and shares this program's console (`CREATE_NO_WINDOW` gives a program a console of its own, and the event does not reach it); a group that
+/// cannot be told so is ended at once, the job that holds it (`guard_group`) first and then each program under the leader (`kill_hard_group`). A caller
+/// that has given its grace goes on to `kill_hard_group` all the same and finds nobody left. The numbers that are no group are `NotFound`, as they are for `kill_hard_group`.
 #[cfg(windows)]
 pub fn terminate_group(pgid: Pid) -> io::Result<()> {
-    let _ = pgid;
-    Err(crate::os_pty::not_yet("asking a group of programs to end"))
+    if pgid <= SYSTEM_PROCESSES {
+        return Err(no_such_process());
+    }
+    windows_process::ask_group(pgid as u32)
 }
 
 /// Ends every program of the group `pgid` with no asking (`SIGKILL`).
@@ -296,18 +574,20 @@ pub fn kill_hard_group(pgid: Pid) -> io::Result<()> {
 }
 
 /// Ends the program that leads the group `pgid` (`own_group` and `lead_session` make a program the root of a group of its own, and its number is the group's)
-/// and every program that runs under it, with no asking. Windows has no group to signal, so what runs under a program is found by the parent that the system
-/// lists for each (which it keeps when the parent has ended: a leader that is gone leaves its programs to be ended all the same), and each is ended by
-/// `TerminateProcess`, as `taskkill /T /F` does it, with no program started. A job object would hold a group in the system's own way, but only a program that
-/// was put in one as it began, and what calls this has started its program with `Command`, which puts it in none. As on a Unix, the number is to be of a
-/// program that has not been waited for yet, or another program may have it by now. The numbers of the system's own programs (the idle process and the system
-/// itself) are no group, and this program is never ended. An error says that nobody of the group was there to end, or that the system would end none of them.
+/// and every program that runs under it, with no asking. A group that a caller holds to itself (`guard_group`) is a job, and ending the job ends every program
+/// in it, those that started a moment ago too; every group is also ended by what runs under the leader, which is found by the parent that the system lists for
+/// each program (and keeps when the parent has ended: a leader that is gone leaves its programs to be ended all the same), each by `TerminateProcess` once it is
+/// opened and found to be the one that was listed, as `taskkill /T /F` does it, with no program started. The first look at a group by its number holds the leader
+/// open for a minute, so that the number is not given to another program while the group is asked after and ended, as a group's number is not on a Unix while
+/// anyone of it is left; a leader that has been waited for before that look may have its number given already, as it may have it on a Unix once its group is
+/// empty. The numbers of the system's own programs (the idle process and the system itself) are no group, and this program is never ended. An error says that
+/// nobody of the group was there to end, or that the system would end none of them.
 #[cfg(windows)]
 pub fn kill_hard_group(pgid: Pid) -> io::Result<()> {
     if pgid <= SYSTEM_PROCESSES {
-        return Err(io::Error::from(io::ErrorKind::NotFound));
+        return Err(no_such_process());
     }
-    windows_process::end_tree(pgid as u32)
+    windows_process::end_group(pgid as u32)
 }
 
 /// The numbers up to this one are the system's own on Windows (the idle process is 0 and the system itself is 4), and no group.
@@ -323,11 +603,13 @@ pub fn hang_up_group(pgid: Pid) -> io::Result<()> {
     hung.and(went_on)
 }
 
-/// Windows has no hang-up: the programs of a console hear that it is closed when it is (`ClosePseudoConsole`, M4).
+/// Says to every program of the group `pgid` that the terminal it was started for is gone. Windows has no hang-up to send: the programs of a console hear that
+/// it is closed when it is (`ClosePseudoConsole`, which a pane does), and a group that is started with no console of its own to close is told what is told a
+/// group that is asked to end (`terminate_group`): Ctrl-Break where it can be sent, and else it is ended. What a program of it does with the word is its own;
+/// what a Unix program that hears `SIGHUP` does is to end, which is what happens here to one that does not take Ctrl-Break.
 #[cfg(windows)]
 pub fn hang_up_group(pgid: Pid) -> io::Result<()> {
-    let _ = pgid;
-    Err(crate::os_pty::not_yet("hanging up a group of programs"))
+    terminate_group(pgid)
 }
 
 /// Whether anyone of the group `pgid` is left: signal 0 to the group, which only asks.
@@ -336,12 +618,12 @@ pub fn is_group_alive(pgid: Pid) -> bool {
     pgid > 1 && signal_to(-pgid, 0).is_ok()
 }
 
-/// Whether the program that leads the group, or one that runs under it, is there to be ended (`kill_hard_group` says how what runs under a program is found).
-/// The number of a program that no longer runs and has none under it is nobody's, as it is on a Unix, and so is the number of one that the system does not let
-/// this program end, as a Unix says no for a group that it may not signal.
+/// Whether the group is there: the job that holds it (`guard_group`) has a program left in it, or the program that leads it, or one that runs under it, is there
+/// to be ended (`kill_hard_group` says how what runs under a program is found). The number of a program that no longer runs and has none under it is nobody's, as
+/// it is on a Unix, and so is the number of one that the system does not let this program end, as a Unix says no for a group that it may not signal.
 #[cfg(windows)]
 pub fn is_group_alive(pgid: Pid) -> bool {
-    pgid > SYSTEM_PROCESSES && windows_process::any_runs(pgid as u32)
+    pgid > SYSTEM_PROCESSES && windows_process::group_runs(pgid as u32)
 }
 
 /// Asks the program that `child` is to end (`SIGTERM`).
@@ -350,7 +632,9 @@ pub fn terminate_child(child: &mut Child) -> io::Result<()> {
     terminate(child.id() as Pid)
 }
 
-/// There is no asking on Windows: the child is ended at once, which is what `Child::kill` does and the one thing `std` can do there.
+/// There is no asking on Windows that a child can be relied on to take (a child that shares this program's console is told with Ctrl-Break only if it began a group
+/// of its own, and one that did not would keep running for the grace that the caller gives): the child is ended at once, which is what `Child::kill` does
+/// and the one thing `std` can do there. A caller that holds only a number asks with `terminate`.
 #[cfg(windows)]
 pub fn terminate_child(child: &mut Child) -> io::Result<()> {
     child.kill()
@@ -364,9 +648,10 @@ pub fn own_group(command: &mut Command) -> &mut Command {
     command.process_group(0)
 }
 
-/// On Windows the program is the root of a new process group (`CREATE_NEW_PROCESS_GROUP`): a console event can then be sent to it alone. It is
-/// not in a job object, so what it starts is not ended when it ends, but by `kill_hard_group`, which is given its number. It has a console with no
-/// window (`CREATE_NO_WINDOW`) too: it is a helper of a program with no console of its own, and a console program that is started from one opens a
+/// On Windows the program is the root of a new process group (`CREATE_NEW_PROCESS_GROUP`): a console event can then be sent to it alone, where it shares a
+/// console with this program. It is in no job when it begins (`Command` puts it in none), so what it starts is not ended when it ends, but by `kill_hard_group`,
+/// which is given its number, and a caller that wants all of it to go with this program holds it (`guard_group`), which puts it in a job. It has a console with
+/// no window (`CREATE_NO_WINDOW`) too: it is a helper of a program with no console of its own, and a console program that is started from one opens a
 /// window on the screen for as long as it lives.
 #[cfg(windows)]
 pub fn own_group(command: &mut Command) -> &mut Command {
@@ -401,8 +686,8 @@ pub fn lead_session(command: &mut Command) -> &mut Command {
 }
 
 /// On Windows the program is the root of a group of its own and has a console with no window (`CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW`): nothing
-/// that it starts opens a window, and none can ask a person on a console. It is not in a job object, so what it starts is not ended when it ends, but by
-/// `kill_hard_group`, which is given its number.
+/// that it starts opens a window, and none can ask a person on a console. It is in no job when it begins, so what it starts is not ended when it ends, but by
+/// `kill_hard_group`, which is given its number, and by the job of `guard_group` where the caller holds it.
 #[cfg(windows)]
 pub fn lead_session(command: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt as _;
@@ -485,21 +770,51 @@ impl Drop for GroupGuard {
     }
 }
 
-/// There is no holder on Windows: a group is ended through a job object (M4), which ends its programs when the last handle to it is closed, and that
-/// is the way to do this there.
+/// What holds a group to the program that started it on Windows: the job that has the programs of the group (`guard_group`). The system ends every program of
+/// a job when its last handle is closed, which this program's is when it is gone, however it went (an end by `TerminateProcess` included, which no code of this
+/// program can answer). There is no holder to start, as there is on a Unix: the job is the holder.
 #[cfg(windows)]
-pub struct GroupGuard;
+pub struct GroupGuard {
+    /// The number of the program that leads the group, which is how the group is found for `kill_hard_group` and `is_group_alive`.
+    leader: u32,
+    /// The job. None once the guard has stood down, or has ended the group.
+    job: Option<std::sync::Arc<windows_process::Job>>,
+}
+
+/// Holds the group `pgid` to this program, so that its programs do not outlive it whatever happens to it: one job has the leader and every program that runs
+/// under it now, and everything that any of them starts from then on joins it by itself, so a command that starts a build that starts a server has all three
+/// held. The same job is what ends the group by its number (`terminate_group` when no console event can be sent, `kill_hard_group`), at once and with what a
+/// program of it started a moment ago. It is an error where there is no group to hold (the leader is gone and nobody else is in it, or the number is no
+/// program's), or what the system said of the one that it would not hold: the caller goes on without one, as it does on a Unix.
+#[cfg(windows)]
+pub fn guard_group(pgid: Pid) -> io::Result<GroupGuard> {
+    if pgid <= SYSTEM_PROCESSES {
+        return Err(no_such_process());
+    }
+    let leader = pgid as u32;
+    let job = windows_process::hold(leader)?;
+    Ok(GroupGuard { leader, job: Some(job) })
+}
 
 #[cfg(windows)]
 impl GroupGuard {
-    pub fn stand_down(self) {}
+    /// Lets go of the group: the job is told not to end what is in it when it is closed, and is closed, and what is left of the group is as it was. For a
+    /// command whose leader has ended: what it left running is no longer held to anything.
+    pub fn stand_down(mut self) {
+        if let Some(job) = self.job.take() {
+            windows_process::let_go(self.leader, &job);
+        }
+    }
 }
 
-/// Holding a group to the program that started it needs the job object (M4); until then it says so, and the caller goes on without one.
 #[cfg(windows)]
-pub fn guard_group(pgid: Pid) -> io::Result<GroupGuard> {
-    let _ = pgid;
-    Err(crate::os_pty::not_yet("holding a group of programs to the one that started it"))
+impl Drop for GroupGuard {
+    /// A guard that is dropped while its group runs ends it: every program of the job is ended, as closing the job would do.
+    fn drop(&mut self) {
+        if let Some(job) = self.job.take() {
+            windows_process::release(self.leader, &job);
+        }
+    }
 }
 
 /// The signal that ended a program, if one did and it did not end by itself with a code.
@@ -702,14 +1017,381 @@ mod windows_tests {
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
-    #[test]
-    fn what_cannot_be_done_by_a_number_says_so_in_the_words_of_the_port() {
-        for result in [terminate(4242), kill_hard(4242), terminate_group(4242), hang_up_group(4242)] {
-            let error = result.unwrap_err();
-            assert_eq!(error.kind(), io::ErrorKind::Unsupported, "{error}");
-            assert!(error.to_string().ends_with("is not available on Windows yet"), "{error}");
+    /// A small tree under a shell, as a person's long command makes one: the shell (it leads a group of its own, as `own_group` makes it), a shell that it
+    /// started, and `ping` under that, which runs for half a minute and says nothing. It is ended when this is dropped, so a test that fails leaves nothing.
+    struct Tree {
+        shell: Child,
+    }
+
+    impl Tree {
+        /// A shell that runs `line`, with this for its standard input.
+        fn of(line: &str, stdin: Stdio) -> Tree {
+            let mut command = Command::new("cmd.exe");
+            command.args(["/d", "/c", line]).stdin(stdin).stdout(Stdio::null()).stderr(Stdio::null());
+            Tree { shell: own_group(&mut command).spawn().expect("cmd starts") }
         }
-        assert!(!is_group_alive(NOBODY));
+
+        /// The shell, the shell under it and `ping` under that, once all three are there and have been for a while. A console program that is still starting
+        /// when the program that started it is ended ends itself a few milliseconds after (a program that has run for 30 ms does not), so what a test ends
+        /// one of and expects the others to go on is given the time that it takes to start, which a loaded machine makes long.
+        fn standard() -> (Tree, [Pid; 3]) {
+            let tree = Tree::of("cmd /d /c ping -n 30 127.0.0.1 > nul", Stdio::null());
+            let numbers = [tree.shell.id() as Pid, tree.wait_for("cmd", &[]), tree.wait_for("ping", &[])];
+            std::thread::sleep(crate::testkit::slack_for(Duration::from_millis(400)));
+            (tree, numbers)
+        }
+
+        /// A program of this name that runs under the shell and is none of `but`, once there is one.
+        fn wait_for(&self, name: &str, but: &[Pid]) -> Pid {
+            wait_under(self.shell.id(), name, but)
+        }
+    }
+
+    /// A program of this name that runs under the program `leader` and is none of `but`, once there is one.
+    fn wait_under(leader: u32, name: &str, but: &[Pid]) -> Pid {
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
+        loop {
+            let found = crate::procinfo::descendants(leader)
+                .into_iter()
+                .map(|(pid, _)| pid as Pid)
+                .find(|pid| !but.contains(pid) && crate::procinfo::comm_of(*pid).as_deref() == Some(name));
+            if let Some(found) = found {
+                return found;
+            }
+            assert!(Instant::now() < until, "no {name} runs under {leader}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Ends the group of the number that it is given by that number when it is dropped, whatever the test that has it came to.
+    struct EndsGroup(Pid);
+
+    impl Drop for EndsGroup {
+        fn drop(&mut self) {
+            let _ = kill_hard_group(self.0);
+        }
+    }
+
+    impl Drop for Tree {
+        fn drop(&mut self) {
+            let _ = kill_hard_group(self.shell.id() as Pid);
+            let _ = self.shell.kill();
+            let _ = self.shell.wait();
+        }
+    }
+
+    fn all_gone(numbers: &[Pid]) {
+        for number in numbers {
+            assert!(gone_within(*number, Duration::from_secs(5)), "{number} was not ended");
+        }
+    }
+
+    #[test]
+    fn a_program_is_ended_by_its_number_with_no_asking_and_what_is_not_there_or_not_ours_is_told_as_a_unix_tells_it() {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "ping -n 30 127.0.0.1 > NUL"]);
+        let mut child = own_group(&mut command).spawn().expect("cmd starts");
+        let pid = child.id() as Pid;
+        assert_eq!(seen(pid), Some(true));
+
+        kill_hard(pid).expect("a program that runs is ended by its number");
+
+        assert_eq!(child.wait().unwrap().code(), Some(1), "it was ended, and did not end by itself: with the code that Child::kill gives");
+        // Its number is held open here, so the system still has it and says that it has ended: it is not there to end.
+        for result in [kill_hard(pid), terminate(pid)] {
+            let error = result.unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::NotFound, "{error}");
+            assert_eq!(crate::io_words::why(&error), "it is not there");
+        }
+        // A number that no program has, and numbers that are no program's.
+        for number in [0, -1, -4242, NOBODY] {
+            for result in [kill_hard(number), terminate(number)] {
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound, "{number}");
+            }
+        }
+        // A program that this one may not end: the system itself, which nobody can end, and this program, which no caller by number means to end.
+        for number in [SYSTEM_PROCESSES, std::process::id() as Pid] {
+            for result in [kill_hard(number), terminate(number)] {
+                let error = result.unwrap_err();
+                assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{number}: {error}");
+                assert_eq!(crate::io_words::why(&error), "permission was denied", "the words of a Unix for the same");
+            }
+        }
+        assert!(exists(std::process::id() as Pid), "and this program was not ended");
+    }
+
+    #[test]
+    fn a_program_that_shares_no_console_with_this_one_is_ended_at_once_when_it_is_asked_to_end() {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "ping -n 30 127.0.0.1 > NUL"]);
+        let mut child = own_group(&mut command).spawn().expect("cmd starts");
+        let pid = child.id() as Pid;
+        assert!(!windows_process::shares_console(pid as u32), "a program that own_group starts has a console of its own");
+
+        terminate(pid).expect("it is asked");
+
+        assert_eq!(child.wait().unwrap().code(), Some(1), "no console event can reach it, and what is asked of it is done");
+    }
+
+    /// The name of a test of this module as `--exact` takes it (the path from the crate's root), for the tests that run the test program again.
+    fn path_of(test: &str) -> String {
+        let here = module_path!();
+        format!("{}::{test}", here.split_once("::").map_or(here, |(_, path)| path))
+    }
+
+    /// Ctrl-Break is the one polite word of Windows: a program that began a group of its own and shares the console of the one that asks hears it, and a program
+    /// that does nothing about it ends (with `STATUS_CONTROL_C_EXIT`). A program that has no console cannot send it, and the test program may have none (a
+    /// harness that runs it with pipes gives it none), so the test makes the console: it runs the test program again with a console of its own that has no window
+    /// (`own_group` gives one), and that program is the one that asks (`the_asker_with_a_console_that_the_test_that_starts_it_looks_at`).
+    #[test]
+    fn a_program_that_began_a_group_of_its_own_on_the_console_of_the_one_that_asks_is_sent_ctrl_break_and_is_not_ended_at_once() {
+        let mut command = Command::new(std::env::current_exe().expect("the test program is there"));
+        command
+            .args(["--exact", &path_of("the_asker_with_a_console_that_the_test_that_starts_it_looks_at"), "--nocapture", "--test-threads=1"])
+            .env("CURSIO_TEST_ASKS_BY_CTRL_BREAK", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let asker = own_group(&mut command).spawn().expect("the test program starts");
+
+        let done = asker.wait_with_output().expect("the asker ends");
+
+        let (said, failed) = (String::from_utf8_lossy(&done.stdout).into_owned(), String::from_utf8_lossy(&done.stderr).into_owned());
+        assert!(done.status.success(), "the asker failed:\n{said}\n{failed}");
+        assert!(said.contains("ctrl-break checked"), "the asker did not get as far as the check:\n{said}\n{failed}");
+    }
+
+    /// Not a test of its own: where the test program is run by the test above (the variable is set) it has a console, starts a program in a group of its own
+    /// that shares it, asks it to end, and looks at how it ended. Everywhere else it has nothing to do. `findstr` with a standard input that nobody writes to
+    /// waits for ever and does nothing about a console event.
+    #[test]
+    fn the_asker_with_a_console_that_the_test_that_starts_it_looks_at() {
+        use std::os::windows::process::CommandExt as _;
+        if std::env::var_os("CURSIO_TEST_ASKS_BY_CTRL_BREAK").is_none() {
+            return;
+        }
+        assert!(windows_process::shares_console(std::process::id()), "the asker was started with a console of its own");
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+        for by_group in [false, true] {
+            let mut command = Command::new(format!(r"{system}\System32\findstr.exe"));
+            command.arg("^").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NEW_PROCESS_GROUP);
+            let mut child = command.spawn().expect("findstr starts");
+            let pid = child.id() as Pid;
+            // A program joins the console a moment after it has started, and Ctrl-Break is sent to what has joined.
+            let joined_by = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+            while !windows_process::shares_console(pid as u32) {
+                assert!(
+                    Instant::now() < joined_by,
+                    "a program that is started with no console of its own shares the one of the program that started it"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+
+            let asked = if by_group { terminate_group(pid) } else { terminate(pid) };
+            asked.expect("Ctrl-Break is sent");
+
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+            let status = loop {
+                match child.try_wait().unwrap() {
+                    Some(status) => break status,
+                    None if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+                    None => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        panic!("findstr did not end when it was sent Ctrl-Break (by_group {by_group})");
+                    }
+                }
+            };
+            assert_eq!(status.code(), Some(0xC000_013A_u32 as i32), "ended by the console event (STATUS_CONTROL_C_EXIT), and not by TerminateProcess, whose code is 1 (by_group {by_group})");
+        }
+        println!("ctrl-break checked");
+    }
+
+    #[test]
+    fn each_program_of_a_tree_is_ended_by_its_own_number_and_ending_one_leaves_the_others() {
+        let (_tree, [shell, inner, ping]) = Tree::standard();
+
+        kill_hard(shell).expect("the shell is ended");
+
+        all_gone(&[shell]);
+        assert_eq!((seen(inner), seen(ping)), (Some(true), Some(true)), "ending one program ends one program: what it started goes on");
+        kill_hard(inner).expect("the shell under it is ended");
+        all_gone(&[inner]);
+        assert_eq!(seen(ping), Some(true));
+        kill_hard(ping).expect("and ping");
+        all_gone(&[shell, inner, ping]);
+    }
+
+    #[test]
+    fn a_number_that_another_program_has_than_the_one_that_was_listed_under_it_is_not_ended() {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "ping -n 30 127.0.0.1 > NUL"]);
+        let mut child = own_group(&mut command).spawn().expect("cmd starts");
+        let pid = child.id();
+        let began = windows_process::began(pid).expect("a program that runs says when it began");
+
+        assert_eq!(windows_process::end_one_that_began(pid, began + 1), Some(false), "a program that began at another moment has the number now");
+        assert_eq!(windows_process::end_one_that_began(pid, began.saturating_sub(1)), Some(false));
+        assert_eq!(seen(pid as Pid), Some(true), "and it was not ended");
+
+        assert_eq!(windows_process::end_one_that_began(pid, began), Some(true), "the one that was listed is ended");
+        assert_eq!(child.wait().unwrap().code(), Some(1));
+    }
+
+    #[test]
+    fn a_leader_that_was_looked_at_keeps_its_number_after_it_is_waited_for_and_what_it_left_is_ended_by_that_number() {
+        // A thread waits for an agent's program and is done with it the moment it has ended, so that nothing holds its number but the look at its group.
+        let mut command = Command::new("cmd.exe");
+        command.args(["/d", "/c", "cmd /d /c ping -n 30 127.0.0.1 > nul"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let mut leader = own_group(&mut command).spawn().expect("cmd starts");
+        let pid = leader.id() as Pid;
+        let _ends = EndsGroup(pid);
+        let numbers = [wait_under(pid as u32, "cmd", &[]), wait_under(pid as u32, "ping", &[])];
+        std::thread::sleep(crate::testkit::slack_for(Duration::from_millis(400)));
+        assert!(!windows_process::leader_is_held(pid as u32), "nothing was asked after the group");
+
+        assert!(is_group_alive(pid), "the group runs");
+        assert!(windows_process::leader_is_held(pid as u32), "the first look at a group holds the number of its leader");
+
+        kill_hard(pid).expect("the leader is ended on its own");
+        leader.wait().unwrap();
+        drop(leader);
+        std::thread::sleep(Duration::from_millis(100));
+
+        assert!(windows_process::began(pid as u32).is_some(), "the number is not given to another program: it is the leader's still, and it has ended");
+        assert_eq!(seen(pid), Some(false));
+        assert_eq!((seen(numbers[0]), seen(numbers[1])), (Some(true), Some(true)), "what the leader started goes on");
+        assert!(is_group_alive(pid), "and it is found by the number of the leader that has gone");
+        kill_hard_group(pid).expect("and is ended by it");
+        all_gone(&numbers);
+        assert!(!is_group_alive(pid));
+    }
+
+    #[test]
+    fn a_tree_that_nobody_holds_is_ended_by_the_number_of_its_group_and_every_number_is_gone() {
+        let (tree, numbers) = Tree::standard();
+        assert!(is_group_alive(numbers[0]));
+
+        kill_hard_group(numbers[0]).expect("a group that is there is ended");
+
+        all_gone(&numbers);
+        assert!(!is_group_alive(numbers[0]));
+        assert_eq!(kill_hard_group(numbers[0]).unwrap_err().kind(), io::ErrorKind::NotFound, "nobody is left to end");
+        drop(tree);
+    }
+
+    #[test]
+    fn a_group_that_is_held_is_ended_whole_by_its_job_with_every_program_in_it() {
+        let (tree, numbers) = Tree::standard();
+        let group = numbers[0];
+        let guard = guard_group(group).expect("a group that is there is held");
+        assert!(is_group_alive(group));
+        for number in numbers {
+            assert!(windows_process::holds(group as u32, number as u32), "{number} is held by the job, with what was running when it was made");
+        }
+
+        kill_hard_group(group).expect("a group that is held is ended");
+
+        all_gone(&numbers);
+        assert!(!is_group_alive(group), "nobody of the group is left");
+        drop(guard);
+        drop(tree);
+    }
+
+    #[test]
+    fn a_group_that_is_asked_to_end_or_hung_up_with_no_console_event_to_send_is_ended_at_once_held_or_not() {
+        type Ask = fn(Pid) -> io::Result<()>;
+        let asks: [(&str, Ask); 2] = [("terminate_group", terminate_group), ("hang_up_group", hang_up_group)];
+        for (name, ask) in asks {
+            for held in [true, false] {
+                let (tree, numbers) = Tree::standard();
+                let guard = held.then(|| guard_group(numbers[0]).expect("a group that is there is held"));
+
+                ask(numbers[0]).unwrap_or_else(|error| panic!("{name} (held {held}): {error}"));
+
+                all_gone(&numbers);
+                assert!(!is_group_alive(numbers[0]), "{name} (held {held})");
+                drop(guard);
+                drop(tree);
+            }
+        }
+    }
+
+    #[test]
+    fn a_guard_that_is_dropped_ends_its_group_and_one_that_stands_down_leaves_it_as_it_was() {
+        let (tree, numbers) = Tree::standard();
+        drop(guard_group(numbers[0]).expect("a group that is there is held"));
+        all_gone(&numbers);
+        assert!(!is_group_alive(numbers[0]));
+        drop(tree);
+
+        let (tree, numbers) = Tree::standard();
+        guard_group(numbers[0]).expect("a group that is there is held").stand_down();
+        assert!(numbers.iter().all(|number| seen(*number) == Some(true)), "what was held goes on once it is let go of");
+        assert!(is_group_alive(numbers[0]));
+        kill_hard_group(numbers[0]).expect("a group that is let go of is ended like any group that nobody holds");
+        all_gone(&numbers);
+        drop(tree);
+    }
+
+    #[test]
+    fn a_program_that_a_held_group_starts_later_joins_its_job_by_itself() {
+        // The shell waits for a line before it starts `ping`, so that `ping` begins after the group is held.
+        let mut tree = Tree::of("set /p line=& ping -n 30 127.0.0.1 > nul", Stdio::piped());
+        let group = tree.shell.id() as Pid;
+        let guard = guard_group(group).expect("a group that is there is held");
+        let mut line = tree.shell.stdin.take().expect("the shell reads from a pipe");
+        std::io::Write::write_all(&mut line, b"go\r\n").expect("the shell is told to go on");
+        drop(line);
+
+        let ping = tree.wait_for("ping", &[]);
+
+        assert!(windows_process::holds(group as u32, ping as u32), "a program that began after the group was held is in its job");
+        kill_hard_group(group).expect("the group is ended");
+        all_gone(&[group, ping]);
+        drop(guard);
+    }
+
+    /// Not a test of its own: where the test program is run by `a_group_that_is_held_goes_with_the_program_that_holds_it_even_when_that_one_is_ended_outright`
+    /// (the variable is set) it holds the group that it is given, says so, and waits to be ended. Everywhere else it has nothing to do.
+    #[test]
+    fn a_holder_of_a_group_that_the_test_that_starts_it_ends() {
+        let Some(group) = std::env::var("CURSIO_TEST_HOLD_GROUP").ok().and_then(|text| text.parse::<Pid>().ok()) else {
+            return;
+        };
+        let guard = guard_group(group).expect("the group is there to be held");
+        println!("held");
+        // Its end is the test's to give: not a drop of the guard, which ends the group itself, and is not what is looked at.
+        std::mem::forget(guard);
+        std::thread::sleep(Duration::from_secs(60));
+    }
+
+    #[test]
+    fn a_group_that_is_held_goes_with_the_program_that_holds_it_even_when_that_one_is_ended_outright() {
+        use std::io::BufRead as _;
+        let (tree, numbers) = Tree::standard();
+        let mut holder = Command::new(std::env::current_exe().expect("the test program is there"))
+            .args(["--exact", &path_of("a_holder_of_a_group_that_the_test_that_starts_it_ends"), "--nocapture", "--test-threads=1"])
+            .env("CURSIO_TEST_HOLD_GROUP", numbers[0].to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the test program starts");
+        // The harness writes `test <name> ... ` and the holder's word follows it on the same line.
+        let said = std::io::BufReader::new(holder.stdout.take().unwrap()).lines().map_while(Result::ok).any(|line| line.trim_end().ends_with(" held"));
+        if !said {
+            let _ = holder.kill();
+            let _ = holder.wait();
+            panic!("the holder did not hold the group");
+        }
+        assert!(numbers.iter().all(|number| seen(*number) == Some(true)), "the group runs while its holder does");
+
+        holder.kill().expect("the holder is ended outright: nothing of its own can answer that");
+        let _ = holder.wait();
+
+        all_gone(&numbers);
+        drop(tree);
     }
 
     /// The parent of this program is told by the list of the programs that the system gives (`procinfo::program_list`), as the parent of any other is: it was `0` (no program has
@@ -820,12 +1502,13 @@ mod windows_tests {
 
     #[test]
     fn a_number_that_is_no_group_is_refused_and_is_not_alive() {
-        for number in [-5, 0, 1, 4] {
-            assert_eq!(kill_hard_group(number).unwrap_err().kind(), io::ErrorKind::NotFound, "{number}");
+        for number in [-5, 0, 1, 4, NOBODY] {
+            for result in [kill_hard_group(number), terminate_group(number), hang_up_group(number)] {
+                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound, "{number}");
+            }
+            assert!(guard_group(number).is_err(), "{number} is no group to hold");
             assert!(!is_group_alive(number), "{number}");
         }
-        assert_eq!(kill_hard_group(NOBODY).unwrap_err().kind(), io::ErrorKind::NotFound);
-        assert!(!is_group_alive(NOBODY));
     }
 
     #[test]

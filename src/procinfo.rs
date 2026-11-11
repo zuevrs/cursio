@@ -619,6 +619,15 @@ mod windows_list {
         fn Process32NextW(snapshot: *mut c_void, entry: *mut Entry) -> i32;
         fn OpenProcess(access: u32, inherit: i32, id: u32) -> *mut c_void;
         fn GetProcessTimes(process: *mut c_void, created: *mut Time, ended: *mut Time, kernel: *mut Time, user: *mut Time) -> i32;
+        fn GetSystemTimeAsFileTime(time: *mut Time);
+    }
+
+    /// What the system's clock says now, in the ticks that `started` gives (100 ns since 1601-01-01), which is the clock that says when a program began.
+    pub fn now() -> u64 {
+        let mut time = Time::default();
+        // SAFETY: a value of ours that the call writes.
+        unsafe { GetSystemTimeAsFileTime(&mut time) };
+        (u64::from(time.high) << 32) | u64::from(time.low)
     }
 
     /// Every program that runs, as the system lists them now: none where the list cannot be had.
@@ -654,11 +663,24 @@ mod windows_list {
         }
         // SAFETY: the handle was just opened and nothing else owns it.
         let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+        began(handle.as_raw_handle())
+    }
+
+    /// When the program that `handle` is open on began, in the ticks of `started`: none where the system will not say. The handle is the caller's, open for the call.
+    pub fn began(handle: *mut c_void) -> Option<u64> {
         let (mut created, mut ended, mut kernel, mut user) = (Time::default(), Time::default(), Time::default(), Time::default());
         // SAFETY: the handle is open for the call and the four times are values of ours.
-        let told = unsafe { GetProcessTimes(handle.as_raw_handle(), &mut created, &mut ended, &mut kernel, &mut user) };
+        let told = unsafe { GetProcessTimes(handle, &mut created, &mut ended, &mut kernel, &mut user) };
         (told != 0).then(|| (u64::from(created.high) << 32) | u64::from(created.low))
     }
+}
+
+/// When the program that `handle` (open with the right to ask after it, and open for the call) is open on began, in the ticks of 100 ns that `windows_list::started`
+/// gives by number. A number can be given to another program the moment after it is looked at, and a handle cannot: what is told of the one is told of the
+/// program that the handle is open on.
+#[cfg(windows)]
+pub(crate) fn began_by_handle(handle: std::os::windows::io::RawHandle) -> Option<u64> {
+    windows_list::began(handle)
 }
 
 // ---- what runs under a program, for the list of what an agent left running (`running`) -------------------------------------
@@ -765,11 +787,50 @@ pub fn parent_of(pid: Pid) -> Option<Pid> {
     None
 }
 
-/// A Windows console has no process to ask after here (M4): none.
+/// When the process `pid` began, in whole seconds since 1970, as the system counts it (`GetProcessTimes`, which `windows_list::started` asks): none for a
+/// process that is gone, for one that this program may not ask and for a number that is no process. With its number it names a process, as it does on a Unix,
+/// since a number is given to another program when one ends. A program that has ended and is still held open by the one that started it has a time all the
+/// same (`is_zombie` says so).
 #[cfg(windows)]
 pub fn started_secs(pid: Pid) -> Option<u64> {
-    let _ = pid;
-    None
+    if pid <= 0 {
+        return None;
+    }
+    windows_list::started(pid as u32).map(seconds_since_1970)
+}
+
+/// When the process `pid` began, in the ticks of 100 ns that Windows counts: what a test uses to tell a program from another that was given its number within the
+/// same second, which `started_secs` cannot.
+#[cfg(all(windows, test))]
+pub fn started_ticks(pid: Pid) -> Option<u64> {
+    u32::try_from(pid).ok().filter(|pid| *pid > 0).and_then(windows_list::started)
+}
+
+/// The seconds between the dates that Windows and the other systems count from: 1601-01-01 and 1970-01-01.
+#[cfg(any(windows, test))]
+const SECONDS_FROM_1601_TO_1970: u64 = 11_644_473_600;
+
+/// A time as Windows gives it (a `FILETIME`: ticks of 100 ns since 1601-01-01) in whole seconds since 1970-01-01, which is what the other systems say; a time
+/// before 1970 is 0.
+#[cfg(any(windows, test))]
+fn seconds_since_1970(ticks: u64) -> u64 {
+    (ticks / 10_000_000).saturating_sub(SECONDS_FROM_1601_TO_1970)
+}
+
+/// Whether the process `pid` has ended and is still there to be asked after: a program that ended is in the system's list for as long as the one that started
+/// it holds it open, and says that it has ended (its exit code is no longer `STILL_ACTIVE`). It runs nothing, so a look at whether a program was ended does not
+/// wait for it.
+#[cfg(windows)]
+pub fn is_zombie(pid: Pid) -> bool {
+    started_secs(pid).is_some() && crate::os_process::seen(pid) == Some(false)
+}
+
+/// What the system calls the program that the process `pid` runs, as a person says it (`program_name`: `cmd`, `ping`, `node`): the name of its file and never its
+/// command line, which can hold what a person typed. None for a process that is not in the system's list, and for a number that is no process.
+#[cfg(windows)]
+pub fn comm_of(pid: Pid) -> Option<String> {
+    let pid = u32::try_from(pid).ok().filter(|pid| *pid > 0)?;
+    windows_list::processes().into_iter().find(|row| row.pid == pid).map(|row| program_name(&row.exe))
 }
 
 /// The processes that are in the process group `group`, the leader's own number among them while it is there. A job whose parent ended is
@@ -923,10 +984,25 @@ fn descendants_in(root: u32, rows: &[Row], started: impl Fn(u32) -> Option<u64>)
     found
 }
 
-/// Every program that runs under the program `root`, as the system lists them now (`descendants_in`).
+/// What `started` says of a program, except that one that began at or after `asked_at` is said to have begun at the first moment, which is what `descendants_in`
+/// takes for a program that was given its number again. A list names the programs that were there when it was asked for, so a number in it that belongs to a
+/// program that began later is another one's: the one that had the number ended after the list was had, and the number went on to a new program. `root` is the
+/// number that the caller names, and is what it says.
+#[cfg(any(windows, test))]
+fn began_before(asked_at: u64, root: u32, started: impl Fn(u32) -> Option<u64>) -> impl Fn(u32) -> Option<u64> {
+    move |pid| started(pid).map(|ticks| if pid != root && ticks >= asked_at { 0 } else { ticks })
+}
+
+/// Every program that runs under the program `root`, as the system lists them now (`descendants_in`), each with the tick at which it began (`windows_list::started`),
+/// which is what makes a number one program's: what ends a program by its number opens it and asks (`began_by_handle`) whether it is the one that was listed. A
+/// program that began at or after the moment the list was asked for is not in what is given (`began_before`): it may be one that has the number of a program that
+/// was in the list, and one that is under `root` and began so late is found by the next look. A program that this one may not ask after is not in it either.
 #[cfg(windows)]
-pub fn descendants(root: u32) -> Vec<u32> {
-    descendants_in(root, &windows_list::processes(), windows_list::started)
+pub fn descendants(root: u32) -> Vec<(u32, u64)> {
+    let asked_at = windows_list::now();
+    let rows = windows_list::processes();
+    let began = began_before(asked_at, root, windows_list::started);
+    descendants_in(root, &rows, &began).into_iter().filter_map(|pid| began(pid).filter(|ticks| *ticks > 0).map(|ticks| (pid, ticks))).collect()
 }
 
 /// The descendant process IDs running under `root` (excluding `root` itself), nearest first.
@@ -1506,6 +1582,28 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_began_after_the_list_was_asked_for_is_not_the_one_that_the_list_names() {
+        let rows = [row(10, 1, "node.exe"), row(11, 10, "cmd.exe"), row(12, 10, "git.exe"), row(13, 11, "npm.exe"), row(14, 12, "node.exe")];
+        // The list was asked for at 1000. Program 12 says that 10 started it and has the start of one that began at 1500: the number 12 was given to a new program
+        // after the list was had, and 14, which the list says 12 started, goes with the one that ended and is not told of here.
+        let began = |id: u32| Some(match id {
+            10 => 900,
+            11 => 910,
+            12 => 1500,
+            13 => 920,
+            _ => 930,
+        });
+        let before = began_before(1000, 10, began);
+        assert_eq!(descendants_in(10, &rows, &before), [11, 13], "a program that began after the list was asked for is not under anyone");
+        assert_eq!((before(12), before(11), before(10)), (Some(0), Some(910), Some(900)));
+        // At the very moment of the ask is after it, and a start that cannot be told is no reason to leave a program out.
+        assert_eq!(began_before(910, 10, began)(11), Some(0));
+        assert_eq!(began_before(1000, 10, |_| None)(11), None);
+        // The program that the caller names is what it is, even when it began a moment before the list was asked for.
+        assert_eq!(began_before(900, 10, began)(10), Some(900));
+    }
+
+    #[test]
     fn a_program_of_windows_is_called_by_the_name_of_its_file_without_the_ending_that_makes_it_a_program() {
         for (file, name) in [
             ("ping.exe", "ping"),
@@ -1538,5 +1636,68 @@ mod tests {
             assert_eq!(is_shell(name), cfg!(windows), "{name}");
         }
         assert!(is_shell("bash") && is_shell("-zsh") && !is_shell("ping") && !is_shell("cmder") && !is_shell(""));
+    }
+
+    #[test]
+    fn a_time_of_windows_is_told_in_the_seconds_since_1970_that_every_other_system_counts() {
+        // 1970-01-01 is 116,444,736,000,000,000 ticks of 100 ns after 1601-01-01; a tick short of a second more is still the same second.
+        for (ticks, secs) in [
+            (116_444_736_000_000_000_u64, 0),
+            (116_444_736_009_999_999, 0),
+            (116_444_736_010_000_000, 1),
+            (131_000_000_000_000_000, 1_455_526_400),
+            (0, 0),
+            (116_444_735_999_999_999, 0),
+            (u64::MAX, u64::MAX / 10_000_000 - SECONDS_FROM_1601_TO_1970),
+        ] {
+            assert_eq!(seconds_since_1970(ticks), secs, "{ticks}");
+        }
+    }
+
+    /// A program that stays for a minute, a program of the system's that is not a shell and does nothing else.
+    #[cfg(windows)]
+    fn ping() -> std::process::Child {
+        use std::process::{Command, Stdio};
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+        Command::new(format!(r"{system}\System32\PING.EXE"))
+            .args(["-n", "60", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("ping starts")
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_runs_has_the_second_it_began_and_the_name_of_its_file_and_one_that_ended_is_a_zombie_that_is_still_held() {
+        let own = Pid::try_from(std::process::id()).unwrap();
+        let began = started_secs(own).expect("this program has a time");
+        assert_eq!(started_ticks(own).map(seconds_since_1970), Some(began), "the second is the tick, told in seconds since 1970");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert!(began > 1_700_000_000 && began <= now, "began {began}, now {now}: a second since 1970 that is after 2023 and not to come, by the clock of the system");
+        assert!(comm_of(own).is_some_and(|name| !name.is_empty() && !name.to_lowercase().ends_with(".exe")), "{:?}", comm_of(own));
+        assert!(!is_zombie(own), "this program runs");
+
+        let mut child = ping();
+        let pid = Pid::try_from(child.id()).unwrap();
+        assert_eq!(comm_of(pid).as_deref(), Some("ping"), "the file's name, as a person says it, and no command line");
+        let first = started_secs(pid).expect("it runs, so it has a time");
+        assert!(first >= began && first <= now + 5, "{first}");
+        assert!(!is_zombie(pid));
+
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // The child is still held here: the system still lists it, with its time, and says that it has ended.
+        assert_eq!(started_secs(pid), Some(first), "the same second as when it ran");
+        assert!(is_zombie(pid), "it ended and is held, which is what a zombie is");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_number_that_is_no_program_has_no_time_no_name_and_is_not_a_zombie() {
+        for number in [0, -1, -4242, 0x7fff_fff0] {
+            assert_eq!((started_secs(number), comm_of(number), is_zombie(number)), (None, None, false), "{number}");
+        }
     }
 }

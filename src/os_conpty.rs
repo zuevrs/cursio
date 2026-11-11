@@ -64,6 +64,9 @@ use std::time::{Duration, Instant};
 mod win;
 #[cfg(windows)]
 pub use win::{probe, probe_job, spawn, Process, WinPtyHandle};
+/// The job that holds a pane's programs is the one that holds any group of programs that a caller keeps to itself (`os_process::guard_group`).
+#[cfg(windows)]
+pub(crate) use win::{assign_to_job, job_runs, let_go_of_job, make_job, terminate_job};
 #[cfg(any(windows, test))]
 pub(crate) mod frames;
 
