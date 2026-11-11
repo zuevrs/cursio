@@ -151,10 +151,10 @@ impl ChatView {
         if let Some(old) = old {
             old.card.update(cx, |card, cx| card.end(cx));
         }
-        if !question.is_empty() {
-            if let Some(open) = &self.side.open {
-                open.card.update(cx, |card, cx| card.hold(question, window, cx));
-            }
+        if !question.is_empty()
+            && let Some(open) = &self.side.open
+        {
+            open.card.update(cx, |card, cx| card.hold(question, window, cx));
         }
         cx.notify();
     }
