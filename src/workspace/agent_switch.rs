@@ -1,5 +1,5 @@
-//! The Thread comes first (`build77_thread_first`). A new tab is a Thread unless the config says `new_tab = "terminal"`, and the agent is
-//! chosen in the Thread, not typed in a shell before it.
+//! The Thread comes first (`build77_thread_first`). A new tab is the page of tiles (`start_tab.rs`) over a Thread unless the config says `new_tab = "terminal"`, and the
+//! agent is chosen on the page, not typed in a shell before it.
 //!
 //! This file has what a new tab opens and which agent a new Thread takes (the first item): the agent that was used last in the project, else
 //! the one used last anywhere (`design28_new_tab_choice`: a folder with no memory of its own takes what the person used last in any window), else
@@ -22,9 +22,9 @@ use crate::sessions::Product;
 /// How many projects the memory of the last agent keeps.
 pub(super) const MOST: usize = 40;
 
-/// How long the row of tiles under the field of an empty Thread trusts what it found of the agents (`StartKept`). The quick look at one agent
+/// How long the tiles of the page trust what they found of the agents (`StartKept`). The quick look at one agent
 /// (`catalogue::standing`) is a few `stat` calls for each of its programs in each folder of the path, about two milliseconds for the whole
-/// catalogue, and the row is asked for at every frame. A program that was installed, or a sign-in that was checked, shows in the row within this time.
+/// catalogue, and the tiles are asked for at every frame. A program that was installed, or a sign-in that was checked, shows in the tiles within this time.
 const START_KEEPS: Duration = Duration::from_millis(1000);
 
 /// Which tile of the page is lit (`Workspace::start_rows`).
