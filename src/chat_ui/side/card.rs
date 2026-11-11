@@ -739,10 +739,13 @@ impl Render for SideCard {
                 }
             }
             layout::Place::Sheet { height } => {
-                let frame = frame.left(px(layout::MARGIN)).right(px(layout::MARGIN)).bottom(px(layout::MARGIN));
-                // A side that failed has no rows and no field: its sheet is as tall as what it says, up to the pane, so that the program's words under `Details` are
-                // never cut off by the half of a short pane (the sentence, `Try again` and the words come to more than a half of 500 points at 300 wide).
-                if failed && !has_rows { frame.max_h(px(layout::most_height(self.room.get()))) } else { frame.h(px(height)) }
+                // A side that failed has no rows and no field: its sheet is as tall as what it says, up to the room over the Thread's field, so that the program's
+                // words under `Details` are never cut off by the half of a short pane (the sentence, `Try again` and the words come to more than a half of 500
+                // points at 300 wide). Its foot stands over the Thread's own field and its send button, as the foot of a card does (`layout::sheet_foot`).
+                let says = failed && !has_rows;
+                let high = if says { layout::most_height(self.room.get()) } else { height };
+                let frame = frame.left(px(layout::MARGIN)).right(px(layout::MARGIN)).bottom(px(layout::sheet_foot(self.room.get(), high)));
+                if says { frame.max_h(px(high)) } else { frame.h(px(high)) }
             }
         };
         let sheet = matches!(place, layout::Place::Sheet { .. });

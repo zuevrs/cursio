@@ -17,6 +17,7 @@ mod failed_words;
 mod omp_side;
 mod held_question;
 mod keyboard_back;
+mod sheet_above_field;
 
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 
@@ -417,7 +418,9 @@ fn a_narrow_pane_has_a_sheet_over_its_lower_half_and_the_card_follows_a_resize(c
         let card = boxes["chat-side-card"];
         assert!((card.2 - (width - 24.0)).abs() < 1.0, "the card is the pane less its margins at {width}: {card:?}");
         assert!((card.3 - height * 0.5).abs() < 1.0, "over the lower half at {width}: {card:?}");
-        assert!((card.1 + card.3 - (height - 12.0)).abs() < 1.0, "to the foot less the margin: {card:?}");
+        // The new fact: its foot stands above the 140 points that the Thread's own field and its send button keep (it stood on the pane's foot less the
+        // margin, 12, and covered them).
+        assert!((card.1 + card.3 - (height - 140.0)).abs() < 1.0, "to the foot less the room of the Thread's field: {card:?}");
         assert!(boxes.contains_key("chat-side-field") && boxes.contains_key("chat-side-close"));
     }
     // And back to a card when the pane is wide again.
