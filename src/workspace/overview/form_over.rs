@@ -200,7 +200,9 @@ fn form_over_board(cx: &mut TestAppContext) -> Opened {
     board_on(cx, &opened, 1);
     let before = seen(cx, &opened);
     assert!(before.overview && !before.form && before.cursor == Some(1), "the Board is up with the keys on the second card: {before:?}");
-    click(cx, &opened, "overview-", "overview-new-task");
+    // The Board's button makes a new Thread now (its chip says where the work runs), so the sheet is asked for as the doors that are left ask for it.
+    let (_, handle, workspace) = &opened;
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_new_task(window, cx))).expect("the window is open");
     frames(cx, &opened);
     opened
 }
@@ -320,8 +322,8 @@ fn a_form_put_away_over_no_overview_gives_the_keyboard_to_the_pane_in_front_as_i
 }
 
 #[gpui_kit::test]
-fn the_blue_button_is_new_task_in_a_repository_and_says_what_it_makes_in_every_other_place(cx: &mut TestAppContext) {
-    // The tabs of this window are in /tmp/project, which no project was found for: a Task is a Worktree of a git repository and there is none.
+fn the_blue_button_is_new_thread_in_every_place_and_new_terminal_where_a_new_tab_is_one(cx: &mut TestAppContext) {
+    // The tabs of this window are in /tmp/project, which no project was found for.
     let opened = window_of(cx, 3);
     board_on(cx, &opened, 1);
     assert_eq!(button_word(cx, &opened), "New Thread", "no project: the button makes a new tab, a Thread");
@@ -329,10 +331,10 @@ fn the_blue_button_is_new_task_in_a_repository_and_says_what_it_makes_in_every_o
     put_in(cx, &opened, Some(crate::projects::Found { root: "/tmp/project".into(), branch: None, kind: crate::projects::Kind::Folder, copy: None }));
     frames(cx, &opened);
     assert_eq!(button_word(cx, &opened), "New Thread", "a folder that is no repository: {}", button_word(cx, &opened));
-    // A repository: the button is the New task of the Board, as it was.
+    // A repository: the same word. The Board has no button of its own for a Task any more: where the work of a new Thread runs is the chip of its field.
     in_a_repository(cx, &opened);
     frames(cx, &opened);
-    assert_eq!(button_word(cx, &opened), "New task");
+    assert_eq!(button_word(cx, &opened), "New Thread", "a repository");
     // A window of another computer has no folder here to make a Task from, whatever its tabs are in: the button makes a new tab there.
     let (_, handle, workspace) = &opened;
     handle.update(cx, |_, _, cx| workspace.update(cx, |ws, _| ws.machine = Some("devbox".to_string()))).expect("the window is open");
@@ -365,14 +367,15 @@ fn in_a_folder_that_is_no_repository_the_blue_button_opens_a_new_tab_as_the_key_
 }
 
 #[gpui_kit::test]
-fn in_a_repository_the_blue_button_still_opens_the_form_of_a_task_and_makes_no_tab(cx: &mut TestAppContext) {
+fn in_a_repository_the_blue_button_opens_a_new_tab_as_the_key_does_and_no_form(cx: &mut TestAppContext) {
     let opened = window_of(cx, 3);
     in_a_repository(cx, &opened);
     board_on(cx, &opened, 1);
-    assert_eq!(button_word(cx, &opened), "New task");
+    assert_eq!(button_word(cx, &opened), "New Thread");
     click(cx, &opened, "overview-", "overview-new-task");
     frames(cx, &opened);
     let after = seen(cx, &opened);
-    assert!(after.form && after.overview, "the form is up over the Board: {after:?}");
-    assert_eq!((after.tabs, after.active), (3, 0), "no tab was made: {after:?}");
+    assert!(!after.form, "no form comes up over the Board: the Thread that opened has the chip for a worktree: {after:?}");
+    assert_eq!((after.tabs, after.active), (4, 3), "a new tab opened and is in front, as the New Tab key makes it: {after:?}");
+    assert!(!after.overview, "the Board goes by itself when the tab in front is another, as it does for the key: {after:?}");
 }

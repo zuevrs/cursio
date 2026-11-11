@@ -463,7 +463,7 @@ impl Shell {
         let carry = quick_entry::carry(Lands::Words, far, who, chips)?;
         // Where the task will work is not known yet: the paths are written whole.
         let words = quick_entry::typed_words(text, &carry.typed, std::path::Path::new(""));
-        workspace.update(cx, |workspace, cx| workspace.open_new_task_with(&words, window, cx))
+        workspace.update(cx, |workspace, cx| workspace.open_task_thread(Some(&words), None, window, cx))
     }
 
     /// A digit, or a numbered button of the amber line: this choice of what the waiting agent asks. What is asked is read again first, as

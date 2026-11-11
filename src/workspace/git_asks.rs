@@ -529,7 +529,7 @@ impl Workspace {
         let request = hand_off_request(&item, &nonce());
         if to_the_pane {
             self.send_to_agent(Send::Ask(request), window, cx);
-        } else if let Err(why) = self.open_new_task_named(&request, &branch_for(&item), window, cx) {
+        } else if let Err(why) = self.open_task_thread(Some(&request), Some(&branch_for(&item)), window, cx) {
             self.say_here(why, true, cx);
         }
     }

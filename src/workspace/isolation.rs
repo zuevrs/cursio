@@ -408,5 +408,7 @@ impl Workspace {
     }
 }
 
+mod doors;
+
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;

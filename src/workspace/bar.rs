@@ -1192,7 +1192,7 @@ impl Workspace {
         let new_task = controls::bar_button("bar-new-task", NEW_TASK_ICON, theme)
             // The click says why when it is on another computer: a task is made on this Mac.
             .disabled(remote)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_task(window, cx)))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_task_thread(window, cx)))
             .on_mouse_down(MouseButton::Right, self.hide_on_right_press("bar-new-task", cx));
         let new_task = if remote {
             new_task.tooltip(widgets::tip("New task", Some("Tasks are made on this Mac"), None, theme))
