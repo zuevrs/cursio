@@ -196,8 +196,8 @@ pub(super) fn making(words: &str, stopping: bool) -> Isolation {
 }
 
 #[gpui_kit::test]
-fn the_room_asks_the_window_to_look_once_and_a_thread_that_has_begun_never_asks(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view, _said) = thread_with(cx, None);
+fn the_room_asks_the_window_to_look_once(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view, _said) = thread_with(cx, None);
     let (heard, _listening) = listen(&view, cx);
     cx.update_window(handle, |_, window, cx| {
         for _ in 0..3 {
@@ -207,17 +207,21 @@ fn the_room_asks_the_window_to_look_once_and_a_thread_that_has_begun_never_asks(
     .unwrap();
     cx.run_until_parked();
     assert_eq!(heard.borrow().as_slice(), [IsolationChoice::Look], "the room is on screen: the window is asked to look at the folder, once, however many frames");
-    // A Thread that was restored with its history is not in its room: it asks for nothing, so that no git runs for it.
-    let (_guard, handle, terminal2, view2, _said) = thread_with(cx, None);
-    terminal2.update(cx, |terminal, cx| terminal.hears(&[Event::User { text: "fix the build".into(), queued: false, files: Vec::new() }, Event::Started], cx));
-    let (heard2, _listening2) = listen(&view2, cx);
+}
+
+/// A Thread that was restored with its history is not in its room: it asks for nothing, so that no git runs for it. (A window is held by one guard at a
+/// time, so this is a test of its own: a second Thread made in the first one's test would wait for the guard that the first holds.)
+#[gpui_kit::test]
+fn a_thread_that_has_begun_never_asks_the_window_to_look(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _said) = thread_with(cx, None);
+    terminal.update(cx, |terminal, cx| terminal.hears(&[Event::User { text: "fix the build".into(), queued: false, files: Vec::new() }, Event::Started], cx));
+    let (heard, _listening) = listen(&view, cx);
     cx.update_window(handle, |_, window, cx| {
         let _ = drawn(window, cx, 900.0, 700.0);
     })
     .unwrap();
     cx.run_until_parked();
-    assert!(heard2.borrow().is_empty(), "a Thread with its history asks for nothing: {:?}", heard2.borrow());
-    let _ = terminal;
+    assert!(heard.borrow().is_empty(), "a Thread with its history asks for nothing: {:?}", heard.borrow());
 }
 
 #[gpui_kit::test]
