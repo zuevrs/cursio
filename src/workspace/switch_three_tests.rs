@@ -7,12 +7,13 @@
 //! would say of a session, its own defaults, which is the worst it can say, and the one turn of the session, which each Thread has once (the window keeps no copy of the rows of the
 //! Thread before: `switch_rows_tests`). What the window would have asked of each is read from `fork_carry::asked_in_test`. No agent runs.
 //!
-//! The agents here keep their picks in lines of the session file, each line with its time (Claude Code, Codex, omp); the readers of the agents that keep them in a file of the whole
-//! machine, or in a store, are pinned one by one against `since` in their own tests (`session_picks_tests`, `session_picks_cursor_tests`, `session_picks_dsh_tests`).
+//! The agents here keep their picks in lines of a session file or a log, each line with its time (Claude Code, Codex, omp, pi, and dsh, whose log is in the project's own `.dsh` folder);
+//! the readers of the agents that keep them in a file of the whole machine, or in a store, are pinned one by one against `since` in their own tests (`session_picks_tests`,
+//! `session_picks_cursor_tests`, `session_picks_dsh_tests`).
 
 use super::fork_carry::asked_in_test;
 use super::switch_picks_tests::{asked_for, comes_up, option, pair};
-use super::switch_unwritten_tests::{folder, homes_in, let_card_in, scene, screen_is_up, session_of, stand_in_wrote, with};
+use super::switch_unwritten_tests::{folder, homes_in, json_in, let_card_in, scene, screen_is_up, session_of, stand_in_wrote, with};
 use super::*;
 use crate::chat::{Event, Item};
 use crate::sessions::{self, Product};
@@ -50,6 +51,33 @@ fn codex_line(at: u64, model: &str, level: &str) -> String {
 
 fn omp_line(at: u64, model: &str, _level: &str) -> String {
     format!(r#"{{"type":"model_change","id":"m1","timestamp":"{}","model":"{model}","role":"default"}}"#, iso_of(at))
+}
+
+/// pi names the model of a `model_change` by its provider and its id, not by the one word that omp writes.
+fn pi_line(at: u64, model: &str, _level: &str) -> String {
+    let (provider, id) = model.split_once('/').expect("a model of pi is a provider and an id");
+    format!(r#"{{"type":"model_change","id":"m1","timestamp":"{}","provider":"{provider}","modelId":"{id}"}}"#, iso_of(at))
+}
+
+/// What dsh writes when the person picks a model on its screen: a `request/header` with the provider, the model and how much it reasons. The model of a Thread of dsh is the
+/// two of them as a JSON list (`["provider","model"]`).
+fn dsh_line(at: u64, model: &str, level: &str) -> String {
+    let [provider, model]: [String; 2] = serde_json::from_str(model).expect("a model of dsh is a provider and a model");
+    format!(
+        r#"{{"type":"request/header","seq":11,"time":{},"data":{{"header":{{"config":{{"provider":"{provider}","model":"{model}","maxTokens":256000,"reasoningEffort":"{level}"}},"adapterDefaults":{{"reasoningEffort":false,"maxTokens":true}}}},"reason":"initial"}}}}"#,
+        at * 1000 + 327
+    )
+}
+
+/// The log that dsh keeps of the session, as plain lines in the `.dsh/sessions` of the project (the place its reader looks in after dsh's own home): its header, and no more. dsh keeps no
+/// file that `stand_in_wrote` could make.
+fn dsh_wrote(root: &Path, session: &str) -> std::path::PathBuf {
+    let file = root.join(".dsh/sessions").join(crate::asked::dsh_project_key(&root.to_string_lossy())).join(crate::asked::dsh_segment(session)).join("session.v3.jsonl");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let cwd = json_in(&root.to_string_lossy());
+    let header = format!(r#"{{"type":"session","version":3,"id":"{session}","createdAt":1790110894082,"cwd":"{cwd}","isSeeded":false,"delegationDepth":0}}"#);
+    std::fs::write(&file, header + "\n").unwrap();
+    file
 }
 
 fn secs_ago(by: u64) -> u64 {
@@ -107,7 +135,14 @@ fn three_switches(cx: &mut TestAppContext, label: &str, agent: &Agent) {
     let [screens_pick, threads_pick, then_pick, agents_own] = agent.models;
     let dir = folder(&format!("three-{label}"));
     let (root, session) = (dir.join("project"), session_of(agent.product));
-    let file = stand_in_wrote(&homes_in(&dir), &root, agent.product, &session, 1).expect("the agent wrote its session");
+    // dsh has its screen as a profile in its home, and its log is looked for under the home as well: a home made for the test, never the person's.
+    let _dsh = (agent.product == Product::Dsh).then(|| {
+        let home = crate::vendors::dsh::TestHome::new(label);
+        home.make_the_screen();
+        home
+    });
+    let _home = (agent.product == Product::Dsh).then(|| crate::procinfo::pin_home_in_test(dir.join("home")));
+    let file = if agent.product == Product::Dsh { dsh_wrote(&root, &session) } else { stand_in_wrote(&homes_in(&dir), &root, agent.product, &session, 1).expect("the agent wrote its session") };
     // Half an hour ago the person picked another model on the first screen, which began an hour ago.
     let mut text = std::fs::read_to_string(&file).unwrap();
     text.push_str(&(agent.line)(secs_ago(1800), screens_pick, agent.picked_level));
@@ -212,4 +247,34 @@ fn three_switches_of_omp_keep_the_last_choice_in_every_direction(cx: &mut TestAp
         line: omp_line,
     };
     three_switches(cx, "three-omp", &agent);
+}
+
+#[gpui_kit::test]
+fn three_switches_of_pi_keep_the_last_choice_in_every_direction(cx: &mut TestAppContext) {
+    let agent = Agent {
+        product: Product::Pi,
+        model: "model",
+        level: "thinking",
+        models: ["anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-5", "anthropic/claude-opus-4-5", "openai/gpt-5.2"],
+        levels: &["off", "minimal", "low", "medium", "high", "xhigh"],
+        picked_level: "low",
+        default_level: "medium",
+        line: pi_line,
+    };
+    three_switches(cx, "three-pi", &agent);
+}
+
+#[gpui_kit::test]
+fn three_switches_of_dsh_keep_the_last_choice_in_every_direction(cx: &mut TestAppContext) {
+    let agent = Agent {
+        product: Product::Dsh,
+        model: "model",
+        level: "reasoning",
+        models: [r#"["deepseek-official","glm-5.1"]"#, r#"["deepseek-official","glm-5.2"]"#, r#"["deepseek-official","glm-5.3"]"#, r#"["deepseek-official","glm-5"]"#],
+        levels: &["off", "low", "medium", "high", "max"],
+        picked_level: "max",
+        default_level: "high",
+        line: dsh_line,
+    };
+    three_switches(cx, "three-dsh", &agent);
 }
