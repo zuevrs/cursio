@@ -568,6 +568,9 @@ mod glass_tint_tests;
 // The Glass sidebar is the window's ground: the rim round the cards is the list's colour, and Classic is clear there (`fix308`).
 #[cfg(all(test, feature = "offscreen"))]
 mod glass_ground_window_tests;
+// Where the cards of every scene end, read from what the window paints: the ring of ground, the corners, the hairline (`design31`).
+#[cfg(all(test, feature = "offscreen"))]
+mod glass_edges_window_tests;
 
 // The list of the vertical tabs that hides until the pointer is at the left edge (`tabs_hide`, `build124`).
 #[cfg(all(test, feature = "offscreen"))]
@@ -734,6 +737,8 @@ mod recent_paths_window_tests;
 mod head_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod head_row_tests;
+// The cards of the Glass as ONE surface: how much ground they leave at the window's edges and what each side of a card meets (`design31_glass_one_surface`).
+mod one_surface;
 // The list of the vertical tabs at the right edge as well as the left (`tabs_side`, `build187`, b673): where it stands, from one place, and what a change of the side lets go of.
 mod tabs_side;
 // Where the cards stand for a list at either edge, and a window with the list at the right (`tabs_side`, `build187`, b673).
@@ -1643,6 +1648,9 @@ pub struct Workspace {
     reported_attention: usize,
     /// Where the current tab's panes were last put.
     layout: Layout,
+    /// What the cards were laid out in at the last frame: the margins, the panels and whether the Glass makes them one surface (`one_surface.rs`). Written by `render`
+    /// before the panes are drawn, read by what draws a card, so that its lines and corners come from the one place that knows where the window's edges are.
+    surface: std::cell::Cell<one_surface::Surface>,
     drag: Option<Drag>,
     tab_scroll: ScrollHandle,
     /// The projects whose tabs are folded into one chip in the strip (their root folders).
@@ -2225,15 +2233,18 @@ impl Render for Workspace {
         // The sessions take the left of what is left (beside the sidebar when there is one), the files and the changes
         // its right (beside the sidebar when it is at the right: from the window's edge, the list, then the panel), and the panes what is between them:
         // a panel that is open and has no room is not drawn (see `fit_docks`).
-        let (sessions_width, files_width) = self.docks(f32::from(viewport.width) - edges.list());
+        let (sessions_width, files_width) = self.docks(f32::from(viewport.width));
         self.files.drawn.set((sessions_width, files_width));
         let bar_h = self.bar_height();
         // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin the rim's `INSET` below the
-        // window's top edge, as they keep it at the other three, so the heads of the panes are the row (`one_row.rs`).
+        // window's top edge, as they keep it at the other three (in the Glass at the window's top edge, as at the other three), so the heads of the panes are the row (`one_row.rs`).
         let one_row = self.one_row(f32::from(viewport.width));
         let top = self.cards_top(f32::from(viewport.width));
-        let cards = tabs_side::room((f32::from(viewport.width), f32::from(viewport.height)), edges, top, (sessions_width, files_width));
+        // The ground the cards leave: the rim all round on a ground, and in the Glass none where no list stands, none at the foot and none beside a panel (`one_surface.rs`).
+        let margins = self.margins(f32::from(viewport.width));
+        let cards = tabs_side::room((f32::from(viewport.width), f32::from(viewport.height)), edges, top, (sessions_width, files_width), margins);
         let area = cards.panes;
+        self.surface.set(one_surface::Surface { flush: self.flush(), panes: area, margins, docks: (sessions_width, files_width), top_flush: top <= 0.0 });
         self.know_panes_for_autobalance();
         if self.sync_focus(window, cx) {
             self.touch(cx);

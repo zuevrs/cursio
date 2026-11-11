@@ -89,22 +89,32 @@ impl Workspace {
     /// The frame of a panel: a raised tone on the ground, where `rect` is, to be given its head and what it shows.
     fn dock_card(&self, id: &'static str, rect: Rect) -> Stateful<gpui_kit::Div> {
         let theme = self.theme;
-        div()
-            .id(id)
-            // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
-            .key_context(if id == "sessions" { "SessionsPanel" } else { "FilesPanel" })
-            .absolute()
-            .left(px(rect.x))
-            .top(px(rect.y))
-            .w(px(rect.w))
-            .h(px(rect.h))
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .rounded(px(CARD_RADIUS))
+        // Which sides have a line and which corners are round (`one_surface.rs`): on a ground all four, in the Glass the sides that go on to the window's edge have none, and the
+        // side that faces the panes has the one line between the panel and them.
+        let sides = self.surface.get().dock(id == "sessions");
+        let line = |edge: one_surface::Edge| edge == one_surface::Edge::Line;
+        sides
+            .rounded(
+                div()
+                    .id(id)
+                    // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
+                    .key_context(if id == "sessions" { "SessionsPanel" } else { "FilesPanel" })
+                    .absolute()
+                    .left(px(rect.x))
+                    .top(px(rect.y))
+                    .w(px(rect.w))
+                    .h(px(rect.h))
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col(),
+                CARD_RADIUS,
+            )
             .tone(&theme, Tone::Panel)
             // On the Glass a panel is see-through (the raised tone with the alpha the glass gives it) and has the hairline that tells where it ends.
-            .when(theme.glass, |card| card.edged(crate::design::panel_edge(&theme, gpui_kit::Hsla { a: 1.0, ..theme.glass_fills.panel })))
+            .when(theme.glass, |card| {
+                let edge = crate::design::panel_edge(&theme, gpui_kit::Hsla { a: 1.0, ..theme.glass_fills.panel });
+                card.edged_sides(edge, line(sides.top), line(sides.right), line(sides.bottom), line(sides.left))
+            })
     }
 
     /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is two rows: the
@@ -554,10 +564,14 @@ impl Workspace {
             files_panel::Side::Left => ("sessions-edge", self.files.sessions.resizing),
             files_panel::Side::Right => ("files-edge", self.files.resizing),
         };
-        // The right of the panel at the left, the left of the one at the right.
-        let at = match side {
-            files_panel::Side::Left => rect.x + rect.w - 5.0,
-            files_panel::Side::Right => rect.x - 5.0,
+        // The right of the panel at the left, the left of the one at the right: across the gap that is between the panel and the panes. Where the panel lies against the panes
+        // (the Glass, `one_surface.rs`) there is no gap to stand in and the pane is painted over the strip, so it stands inside the panel, its line against the panel's edge.
+        let against = self.surface.get().margins.between <= 0.0;
+        let at = match (side, against) {
+            (files_panel::Side::Left, false) => rect.x + rect.w - 5.0,
+            (files_panel::Side::Left, true) => rect.x + rect.w - 10.0,
+            (files_panel::Side::Right, false) => rect.x - 5.0,
+            (files_panel::Side::Right, true) => rect.x,
         };
         let group = SharedString::from(name);
         probe::named(
@@ -571,7 +585,11 @@ impl Workspace {
                 .h(px(rect.h))
                 .flex()
                 .items_center()
-                .justify_center()
+                .map(|strip| match (side, against) {
+                    (files_panel::Side::Left, true) => strip.justify_end(),
+                    (files_panel::Side::Right, true) => strip.justify_start(),
+                    _ => strip.justify_center(),
+                })
                 .cursor_col_resize()
                 .on_mouse_down(
                     MouseButton::Left,

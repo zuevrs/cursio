@@ -6,6 +6,7 @@
 //! pointer, the swipe, the drag of the list's own edge) are fed a mirrored x (`sidebar::from_edge`), so a list at the right is the same rules seen in a
 //! mirror and none of them is written twice. A list at the left lays out as it always did, to the point.
 
+use super::one_surface::Margins;
 use super::*;
 use crate::layout::Rect;
 use crate::sidebar::{self as model, Edges};
@@ -23,18 +24,24 @@ pub(super) struct Room {
 }
 
 /// The cards for a window `window` (width, height) with the list at `edges`, the cards beginning `top` down, and the panels drawn at the widths `docks`
-/// (sessions, files; 0 for one that is not drawn: `Workspace::docks` of the window less the list). The panes keep the margin `INSET` at the window's edge
-/// and beside the list, and the `GAP` beside a panel. A list at the left lays out as the window did before the list had a side.
-pub(super) fn room(window: (f32, f32), edges: Edges, top: f32, docks: (f32, f32)) -> Room {
+/// (sessions, files; 0 for one that is not drawn: `Workspace::docks` of the window). The panes keep the ground that `margins` says at the window's edge, beside the list
+/// and at the foot, and what it says beside a panel: 12 points and 8 on a ground (a list at the left lays out as the window did before the list had a side), and in the
+/// Glass none at a side where no list stands, none at the foot and none beside a panel, where the cards are one surface (`one_surface.rs`).
+pub(super) fn room(window: (f32, f32), edges: Edges, top: f32, docks: (f32, f32), margins: Margins) -> Room {
     let (width, height) = window;
     let (sessions, files) = docks;
-    let beside_left = if sessions > 0.0 { sessions + GAP } else { 0.0 };
-    let beside_right = if files > 0.0 { files + GAP } else { 0.0 };
-    let tall = (height - top - INSET).max(0.0);
+    let beside_left = if sessions > 0.0 { sessions + margins.between } else { 0.0 };
+    let beside_right = if files > 0.0 { files + margins.between } else { 0.0 };
+    let tall = (height - top - margins.bottom).max(0.0);
     Room {
-        panes: Rect::new(edges.left + INSET + beside_left, top, (width - edges.list() - 2.0 * INSET - beside_left - beside_right).max(0.0), tall),
-        sessions: (sessions > 0.0).then(|| Rect::new(edges.left + INSET, top, sessions, tall)),
-        files: (files > 0.0).then(|| Rect::new(width - edges.right - INSET - files, top, files, tall)),
+        panes: Rect::new(
+            edges.left + margins.left + beside_left,
+            top,
+            (width - edges.list() - margins.across() - beside_left - beside_right).max(0.0),
+            tall,
+        ),
+        sessions: (sessions > 0.0).then(|| Rect::new(edges.left + margins.left, top, sessions, tall)),
+        files: (files > 0.0).then(|| Rect::new(width - edges.right - margins.right - files, top, files, tall)),
     }
 }
 
@@ -57,6 +64,23 @@ impl Workspace {
     /// How much of the window the list takes at each edge now: nothing where it is put away, hides in a drawer or the tabs are along the top.
     pub(super) fn list_edges(&self, window_width: f32) -> Edges {
         model::edges(self.side_width(window_width), self.tabs_side())
+    }
+
+    /// Whether the cards are ONE surface (`one_surface.rs`): the Glass, which goes on to the window's right and bottom edge. A window of Windows keeps its cards on a ground,
+    /// as its caption lays a ground of its own under everything (`caption.rs`).
+    pub(super) fn flush(&self) -> bool {
+        self.theme.glass && !crate::caption::windows_window()
+    }
+
+    /// How much ground the cards leave at the window's sides and foot and beside a panel, in a window this wide (`Margins::of`): the one place that says it.
+    pub(super) fn margins(&self, window_width: f32) -> Margins {
+        Margins::of(self.flush(), self.list_edges(window_width))
+    }
+
+    /// Where the cards stand in a window of this size, the panels at the widths they are drawn at: what `render` lays out, asked for by what must know it between frames.
+    pub(super) fn card_room(&self, window: (f32, f32)) -> Room {
+        let width = window.0;
+        room(window, self.list_edges(width), self.cards_top(width), self.docks(width), self.margins(width))
     }
 
     /// Whether the list stands at the right edge, shown or in its drawer (the bar keeps the lights and Sessions at the left then, and the head of the

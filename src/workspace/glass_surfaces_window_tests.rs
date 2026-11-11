@@ -60,7 +60,7 @@ fn a_window_in_glass_wears_the_fills_of_the_table_and_one_in_classic_wears_none(
 }
 
 #[gpui_kit::test]
-fn a_window_in_glass_with_the_tabs_down_the_side_draws_at_every_width_and_the_style_moves_nothing(cx: &mut TestAppContext) {
+fn a_window_in_glass_with_the_tabs_down_the_side_draws_at_every_width_and_the_style_moves_nothing_in_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.tabs = crate::config::TabsLayout::Vertical;
@@ -68,24 +68,45 @@ fn a_window_in_glass_with_the_tabs_down_the_side_draws_at_every_width_and_the_st
         ws.active = 0;
         ws
     });
-    // The boxes of the sidebar and of the panes at each width, in each style: the Glass is a fill and a line, and takes no room.
-    let mut seen: Vec<(f32, InterfaceStyle, Boxes)> = Vec::new();
+    // The boxes of the sidebar at each width, in each style, and the first card's: the Glass is a fill and a line and takes no room from the list. Mended to the new fact of
+    // `one_surface.rs` (his words of 2026-11-11, «внизу оно раунд обрезано, а сверху упирается прям в шапку»): the Glass is ONE surface, so its card goes on to the window's right
+    // edge and to its foot, and to its left edge where no list stands, where Classic's keeps the ground of `INSET` round it. The pane's own boxes were compared whole before.
+    let mut seen: Vec<(f32, InterfaceStyle, Boxes, Rect)> = Vec::new();
     for width in [1440.0, 860.0, 560.0, 480.0, 410.0, 300.0, 200.0] {
         for style in [InterfaceStyle::Classic, InterfaceStyle::Glass, InterfaceStyle::Classic, InterfaceStyle::Glass] {
             wear(cx, handle, &workspace, style);
             size_to(cx, handle, width);
-            let mut boxes: Vec<_> = spots(cx, handle, "side").into_iter().chain(spots(cx, handle, "pane")).collect();
+            let mut boxes: Vec<_> = spots(cx, handle, "side").into_iter().collect();
             boxes.sort_by(|a, b| a.0.cmp(&b.0));
             // The column is there from `sidebar::WINDOW_LEAST` (480) and the tabs go along the top under it, in either style.
             let drawn = boxes.iter().any(|(name, _)| name == "sidebar");
             assert_eq!(drawn, width >= crate::sidebar::WINDOW_LEAST, "{style:?} at {width}: the sidebar is drawn where the window has room for it: {boxes:?}");
-            seen.push((width, style, boxes));
+            let card = cx.update(|cx| workspace.read(cx).layout.panes[0].1);
+            seen.push((width, style, boxes, card));
         }
     }
     for pair in seen.windows(2) {
         let (before, after) = (&pair[0], &pair[1]);
         if before.0 == after.0 && before.1 != after.1 {
-            assert_eq!(before.2, after.2, "at {}: {:?} and {:?} are laid out the same", before.0, before.1, after.1);
+            assert_eq!(before.2, after.2, "at {}: the list is laid out the same in {:?} and in {:?}", before.0, before.1, after.1);
+        }
+    }
+    for (width, style, boxes, card) in &seen {
+        let list = boxes.iter().any(|(name, _)| name == "sidebar");
+        let (right, foot) = (width - (card.x + card.w), 700.0 - (card.y + card.h));
+        match style {
+            InterfaceStyle::Glass => {
+                assert!(right.abs() <= 0.5 && foot.abs() <= 0.5, "Glass at {width}: the card goes on to the window's right edge and foot, and it is {right} and {foot} short of them");
+                if !list {
+                    assert!(card.x.abs() <= 0.5, "Glass at {width}: no list stands at the left, so the card goes on to the edge there too, and it is {} short of it", card.x);
+                }
+            }
+            _ => {
+                assert!((right - INSET).abs() <= 0.5 && (foot - INSET).abs() <= 0.5, "Classic at {width}: the card keeps its ground of {INSET} at the right and the foot: {right} and {foot}");
+                if !list {
+                    assert!((card.x - INSET).abs() <= 0.5, "Classic at {width}: the card keeps its ground at the left too: {}", card.x);
+                }
+            }
         }
     }
 }

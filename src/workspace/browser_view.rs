@@ -3682,6 +3682,7 @@ mod tests {
                     },
                     reported_attention: 0,
                     layout: Layout::default(),
+                    surface: std::cell::Cell::new(crate::workspace::one_surface::Surface::GROUND),
                     drag: None,
                     tab_scroll: ScrollHandle::new(),
                     folded: HashSet::new(),

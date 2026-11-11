@@ -47,10 +47,7 @@ impl Workspace {
     /// which may be a tab behind.
     pub(super) fn panes_area(&self, window: &Window) -> Rect {
         let viewport = crate::scale::viewport(window);
-        let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
-        let edges = self.list_edges(width);
-        let (sessions, files) = self.docks(width - edges.list());
-        super::tabs_side::room((width, height), edges, self.cards_top(width), (sessions, files)).panes
+        self.card_room((f32::from(viewport.width), f32::from(viewport.height))).panes
     }
 
     /// What a pane is called by the name it was started with (`cursio agent start --name`) when it stands in a tab that other panes share:

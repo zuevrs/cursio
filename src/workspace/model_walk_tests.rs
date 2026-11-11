@@ -2266,7 +2266,8 @@ pub(super) fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
     let width = width / scale;
     let left = ws.side_width(width);
     let avail = width - left;
-    let (sessions, files) = ws.docks(avail);
+    let (sessions, files) = ws.docks(width);
+    let margins = ws.margins(width);
     let wants_left = ws.files.sessions.open;
     let wants_right = ws.files.open;
     if !wants_left && sessions != 0.0 {
@@ -2280,8 +2281,8 @@ pub(super) fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
             faults.push(format!("the panel at the {name} is drawn {drawn} wide, and its least is {least}"));
         }
     }
-    let taken = [sessions, files].iter().filter(|w| **w > 0.0).map(|w| w + GAP).sum::<f32>();
-    let panes = avail - 2.0 * INSET - taken;
+    let taken = [sessions, files].iter().filter(|w| **w > 0.0).map(|w| w + margins.between).sum::<f32>();
+    let panes = avail - margins.across() - taken;
     if (sessions > 0.0 || files > 0.0) && panes < PANES_LEAST - 0.01 {
         faults.push(format!("at {avail} wide the panels take {taken} and the panes keep {panes}, under the {PANES_LEAST} they are promised"));
     }

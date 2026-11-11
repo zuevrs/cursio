@@ -294,9 +294,12 @@ impl Workspace {
             return None;
         };
         let lift = TOAST_LIFT * self.plugin_state.toasts.shown().len() as f32;
+        // The note stands `ABOVE_PANES` over the foot of the panes: the strip that the panes leave at the window's foot on a ground, and nothing in the Glass, where they go on to it.
+        let foot = self.surface.get().margins.bottom;
         Some(note(
             pill,
             area,
+            foot,
             lift,
             self.theme,
             cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -337,11 +340,12 @@ fn frame(theme: &Theme) -> gpui_kit::Div {
 }
 
 /// The note as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words and a Go button, at the foot of the middle of `area`, `lift`
-/// points higher than that where the messages of plugins stand. It takes the pointer where it is (what is under it is not clicked
-/// through it) and no keyboard: nothing in it can be focused. It comes in over `widgets::FADE` where motion is wanted.
+/// points higher than that where the messages of plugins stand, and `foot` points from the window's foot, which is the ground the panes leave there. It takes the pointer
+/// where it is (what is under it is not clicked through it) and no keyboard: nothing in it can be focused. It comes in over `widgets::FADE` where motion is wanted.
 fn note(
     pill: &Pill,
     area: Rect,
+    foot: f32,
     lift: f32,
     theme: Theme,
     go: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
@@ -359,7 +363,7 @@ fn note(
         .child(button);
     let body = probe::named(body, || "tab-pill".to_string());
     let body = widgets::eased(widgets::moves(), body, ("tab-pill-in", pill.id), widgets::FADE, |body, done| body.opacity(widgets::settle(done)));
-    div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(INSET + ABOVE_PANES + lift)).flex().justify_center().child(body).into_any_element()
+    div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(foot + ABOVE_PANES + lift)).flex().justify_center().child(body).into_any_element()
 }
 
 #[cfg(test)]
@@ -605,6 +609,7 @@ mod window_tests {
                     note(
                         pill,
                         self.area,
+                        INSET,
                         self.lift,
                         kit::theme(),
                         move |_, _, _| went.set(went.get() + 1),

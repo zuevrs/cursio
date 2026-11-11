@@ -22,23 +22,23 @@ const HEIGHT: f32 = 700.0;
 
 /// What the window painted in its last frame, as the screen shows it: the colour at a point (red, green, blue, each times the alpha, and the alpha) from the solid quads
 /// laid one over another in the order they were painted, where the box of a quad and the mask it was clipped to both hold the point.
-struct Picture {
-    scale: f32,
-    quads: Vec<gpui_kit::Quad>,
+pub(super) struct Picture {
+    pub(super) scale: f32,
+    pub(super) quads: Vec<gpui_kit::Quad>,
 }
 
 impl Picture {
     /// A length of the painted scene (scaled pixels) in points.
-    fn points(&self, pixels: impl Into<f64>) -> f32 {
+    pub(super) fn points(&self, pixels: impl Into<f64>) -> f32 {
         pixels.into() as f32 / self.scale
     }
 
     /// The box `(left, top, width, height)` in points.
-    fn within(&self, bounds: Bounds<gpui_kit::ScaledPixels>) -> (f32, f32, f32, f32) {
+    pub(super) fn within(&self, bounds: Bounds<gpui_kit::ScaledPixels>) -> (f32, f32, f32, f32) {
         (self.points(bounds.origin.x), self.points(bounds.origin.y), self.points(bounds.size.width), self.points(bounds.size.height))
     }
 
-    fn colour_at(&self, x: f32, y: f32) -> [f32; 4] {
+    pub(super) fn colour_at(&self, x: f32, y: f32) -> [f32; 4] {
         let mut under = [0.0f32; 4];
         for quad in &self.quads {
             let holds = |(left, top, width, height): (f32, f32, f32, f32)| x >= left && x < left + width && y >= top && y < top + height;
@@ -57,13 +57,13 @@ impl Picture {
 }
 
 /// What a point is when it is one colour of the look, as `Picture::colour_at` gives it.
-fn colour(of: gpui_kit::Hsla) -> [f32; 4] {
+pub(super) fn colour(of: gpui_kit::Hsla) -> [f32; 4] {
     let gpui_kit::Rgba { r, g, b, a } = of.to_rgb();
     [r * a, g * a, b * a, a]
 }
 
 /// Whether two colours of `Picture::colour_at` are one colour to a level of 255.
-fn within_a_level(a: [f32; 4], b: [f32; 4]) -> bool {
+pub(super) fn within_a_level(a: [f32; 4], b: [f32; 4]) -> bool {
     a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1.0 / 255.0)
 }
 
@@ -110,7 +110,7 @@ fn size_to(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, width: f3
 }
 
 /// The window as it stands, drawn until it is settled, and its picture.
-fn picture(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) -> Picture {
+pub(super) fn picture(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) -> Picture {
     cx.update_window(handle, |_, window, cx| {
         for _ in 0..3 {
             window.render_frame(cx);
@@ -144,13 +144,15 @@ fn the_rim_round_the_cards_of_a_window_is_the_colour_of_the_list_in_glass_and_in
         let seen = picture(cx, handle);
         let inside = seen.colour_at(100.0, middle);
         assert!(within_a_level(inside, colour(theme.glass_fills.side)), "inside the list is the sidebar's own fill {:?}, and it is {inside:?}", colour(theme.glass_fills.side));
-        for (what, x, y) in [
-            ("between the list and the first card", list_right + INSET / 2.0, middle),
-            ("under the card", list_right + 200.0, HEIGHT - INSET / 2.0),
-            ("at the window's right edge", width - INSET / 2.0, middle),
-        ] {
-            let rim = seen.colour_at(x, y);
-            assert!(within_a_level(rim, inside), "Glass: the rim {what} ({x:.0}, {y:.0}) is {rim:?} and the list is {inside:?}: the raw glass shows between them");
+        let rim = seen.colour_at(list_right + INSET / 2.0, middle);
+        assert!(within_a_level(rim, inside), "Glass: the rim between the list and the first card is {rim:?} and the list is {inside:?}: the raw glass shows between them");
+        // Since the Glass is ONE surface (`one_surface.rs`, his words of 2026-11-11: «внизу оно раунд обрезано, а сверху упирается прям в шапку») the card goes on to the window's right
+        // edge and its foot and there is no rim there: the two places that were rim are the card, and the ground that shows nowhere is the list's colour.
+        let card = seen.colour_at(list_right + 200.0, 300.0);
+        assert!(!within_a_level(card, inside), "Glass: the card is the colour of the list, so nothing tells them apart: {card:?}");
+        for (what, x, y) in [("under the card", list_right + 200.0, HEIGHT - INSET / 2.0), ("at the window's right edge", width - INSET / 2.0, middle)] {
+            let there = seen.colour_at(x, y);
+            assert!(within_a_level(there, card), "Glass: the place {what} ({x:.0}, {y:.0}) is {there:?} and the card is {card:?}: the card goes on to the window's edge, no ground shows there");
         }
     }
     // Classic: the list is the window's ground and so is the rim, and both are the sidebar's tone, solid (`fix314`): they were where the system's glass shows through, a

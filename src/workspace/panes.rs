@@ -121,6 +121,7 @@ impl Workspace {
             extras,
             reported_attention: 0,
             layout: Layout::default(),
+            surface: std::cell::Cell::new(one_surface::Surface::GROUND),
             drag: None,
             tab_scroll: ScrollHandle::new(),
             folded: state.folded.iter().cloned().collect(),
