@@ -848,7 +848,8 @@ mod elsewhere {
 
     pub(crate) fn offer(_socket: PathBuf) {}
     pub(crate) fn arm(_options: &Options) {}
-    pub(crate) fn claim(_built: &Built, _start: &Start) -> Option<Taken> {
+    /// Takes nothing. It is seen from `acp` only, as the one that does take is, because the types of a start (`Built`, `Start`) are seen from no wider than that.
+    pub(in crate::acp) fn claim(_built: &Built, _start: &Start) -> Option<Taken> {
         None
     }
     pub(crate) fn hold(_options: Options) -> i32 {

@@ -56,6 +56,9 @@ fn initialize_params(card: Option<&'static crate::vendors::VendorSpec>, interact
 /// is started with these words says exactly it, which is how an adapter that was started and asked ahead (`acp::warm`) can be handed to a Thread whose own first
 /// line would have been the same: the holder says it, and the Thread that takes the adapter does not say it again. A test starts a real engine and compares
 /// (`first_request_is_the_line_a_started_engine_says`), so a change to what `initialize` carries that is made in one place only fails there.
+///
+/// Built only where an adapter is held ahead of a Thread, which is a Unix system: nothing else asks for this line, and elsewhere it would be dead code.
+#[cfg(unix)]
 pub(crate) fn first_request(command: &[String], name: Option<&str>, omp_rpc: bool, interactive: bool, client_terminal: bool) -> String {
     let who = name.map(str::to_string).or_else(|| command.first().map(|program| base_name(program))).unwrap_or_default();
     let card = crate::vendors::acp_vendor(command, &who, omp_rpc);
