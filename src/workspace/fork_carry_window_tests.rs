@@ -40,6 +40,11 @@ fn defaults() -> Vec<Setting> {
 /// A window with one tab whose pane is a Thread of Claude Code in the project folder of a made home: the person asked, the agent answered and the turn ended
 /// well, the agent named the session `title` (an OSC 2) and the Thread has the options `chosen` says. The agent cannot fork, so `Fork from here` seeds a new tab.
 fn after_a_turn(cx: &mut TestAppContext, name: &str, title: &str, forkable: bool) -> Scene {
+    after_a_turn_with(cx, name, title, forkable, chosen())
+}
+
+/// The same, with the options that the Thread has as the test says.
+fn after_a_turn_with(cx: &mut TestAppContext, name: &str, title: &str, forkable: bool, options: Vec<Setting>) -> Scene {
     let home = TestHome::new(name);
     let project = home.project();
     let entries: Vec<AcpAgentConfig> = [("Claude Code", crate::testkit::PROGRAM_HERE), ("Codex", crate::testkit::PROGRAM_HERE)].iter().map(|(agent, command)| own(agent, command)).collect();
@@ -58,7 +63,7 @@ fn after_a_turn(cx: &mut TestAppContext, name: &str, title: &str, forkable: bool
     });
     let said = [
         Event::Reset,
-        Event::Settings { items: chosen() },
+        Event::Settings { items: options },
         Event::Forkable { can: forkable },
         Event::Hello { who: "Claude Code".into(), cwd: project.to_string_lossy().into_owned(), ready: true, session: Some(format!("{name}-claude")) },
         Event::User { text: "17 times 23".into(), queued: false, files: Vec::new() },
@@ -224,5 +229,46 @@ fn the_fork_that_the_agent_makes_of_the_whole_session_is_called_and_set_as_its_p
         asked_in_test(),
         [(fork, "model".to_string(), "sol".to_string()), (fork, "effort".to_string(), "low".to_string())],
         "the agent's own fork is asked for them too: what it keeps of a session is its own"
+    );
+}
+
+/// What the person picks in the chip of a fork is theirs. The window carries the parent's options into the fork for a few seconds after it is up, and a value of the fork
+/// that is not the parent's looked like a lag to be mended: the pick went out, and a moment later the parent's value was asked over it, so the chip said the old mode
+/// (`walk_found_06`, seeds 206, 225, 266 and 279 of the random walks). The options that the person did not touch are carried as before.
+#[gpui_kit::test]
+fn what_the_person_picks_in_a_fork_is_not_asked_back_to_the_parents_value_and_the_other_options_are_still_carried(cx: &mut TestAppContext) {
+    let _store = no_accounts("fork-carry-hand");
+    let _link = crate::terminal::pretend_link_up();
+    let mode = |current: &str| option("mode", "mode", current, &["default", "plan"]);
+    let scene = after_a_turn_with(cx, "fork-carry-hand", "Arithmetic", false, [chosen(), vec![mode("default")]].concat());
+    asked_in_test();
+    let fork = fork_the_answer(cx, &scene);
+    // The fork is up with what a new session has, and its mode is the parent's already. No look at it has come yet: the person is quicker than the first one.
+    let project = scene._home.project().to_string_lossy().into_owned();
+    let up = [
+        Event::Reset,
+        Event::Settings { items: [defaults(), vec![mode("default")]].concat() },
+        Event::Hello { who: "Claude Code".into(), cwd: project, ready: true, session: Some("fork-carry-hand-fork".into()) },
+    ];
+    cx.update(|cx| {
+        let terminal = scene.ws.read(cx).panes[&fork].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(&up, cx));
+    });
+    // The pick is made as a hand makes it, in the chip of the model: its menu, the row of the mode, the value.
+    for name in ["chat-setting-model", "chat-model-row-mode", "chat-setting-mode-plan"] {
+        super::popover_kit::click(cx, scene.handle, "chat-", name);
+    }
+    // The agent takes it, and says its options as they are now.
+    hear(cx, &scene, fork, &[Event::Settings { items: [defaults(), vec![mode("plan")]].concat() }]);
+    for _ in 0..3 {
+        settle(cx, scene.handle);
+    }
+    let by_hand = cx.update(|cx| scene.ws.read(cx).panes[&fork].terminal.read(cx).picks_by_hand().to_vec());
+    assert_eq!(by_hand, ["mode".to_string()], "the press went to the agent as the person's own ({})", log_state(cx, &scene, fork));
+    assert_eq!(
+        asked_in_test(),
+        [(fork, "model".to_string(), "sol".to_string()), (fork, "effort".to_string(), "low".to_string())],
+        "the options the person left are carried, and their mode is not asked back to the parent's ({})",
+        log_state(cx, &scene, fork)
     );
 }

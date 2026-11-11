@@ -1175,6 +1175,11 @@ impl ChatView {
             return false;
         }
         if self.terminal.read(cx).send_chat(input) {
+            // Every road of a person's pick (a chip, the slider, `/plan`, omp's sheet) comes through here, and the window's own asks for what a Thread carries do not: what the
+            // person set is theirs, and the Thread is not asked for the old value over it (`Workspace::carry_options_into`).
+            if let chat::Input::Set { id, .. } = input {
+                self.terminal.update(cx, |terminal, _| terminal.picked_by_hand(id));
+            }
             return true;
         }
         let why = if self.terminal.read(cx).signing_in() { NOT_SENT_SIGNING_IN } else { NOT_SENT_RECONNECTING };
