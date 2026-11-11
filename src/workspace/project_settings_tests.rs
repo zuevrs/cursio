@@ -169,14 +169,23 @@ fn a_new_thread_starts_with_the_agent_the_project_names_in_its_folder_and_with_t
     let program = crate::testkit::PROGRAM_HERE;
     let general = format!("default_chat_agent = \"Mine\"\n\n[[acp_agent]]\nname = \"Mine\"\ncommand = \"{program}\"\n\n[[acp_agent]]\nname = \"Other\"\ncommand = \"{program}\"\n");
     let (_guard, handle, workspace) = scene(cx, at.config(&general, "default_chat_agent = \"Other\""));
+    // Mended to the rule of `design28_new_tab_choice`: the agent a Thread starts with is remembered where it starts, and what was used wins over what the settings name (the
+    // project's last agent, then the one used last anywhere, and only then `default_chat_agent`). So each step that asks what the SETTINGS name begins with nothing used.
+    let nothing_used = |cx: &mut TestAppContext| with(cx, handle, &workspace, |ws, _, _| ws.projects.agents = Default::default());
+    nothing_used(cx);
     let in_project = new_thread_from(cx, handle, &workspace, &at.careful.join("src"));
     assert!(in_project.contains("--name \"Other\""), "the project's agent: {in_project}");
+    // The new fact: a folder that has no memory of its own takes the agent that was used last anywhere, here the project's.
+    let remembered = new_thread_from(cx, handle, &workspace, &at.other);
+    assert!(remembered.contains("--name \"Other\""), "the agent used last anywhere: {remembered}");
+    nothing_used(cx);
     let elsewhere = new_thread_from(cx, handle, &workspace, &at.other);
     assert!(elsewhere.contains("--name \"Mine\""), "the general one: {elsewhere}");
     // A project that names an agent that is not here is as one that names none, as the general setting is when it names a missing agent:
     // the first agent that is ready (here the first of the two found).
     let missing = at.config(&general.replace("\"Mine\"\n\n[[", "\"Other\"\n\n[["), "default_chat_agent = \"Nobody\"");
     reconfigure(cx, handle, &workspace, missing);
+    nothing_used(cx);
     let fallback = new_thread_from(cx, handle, &workspace, &at.careful);
     assert!(fallback.contains("--name \"Mine\""), "an agent that is not here is no default: {fallback}");
 }
