@@ -223,6 +223,7 @@ impl Workspace {
             pending_carry_on: HashMap::new(),
             tab_pill: pill::Pills::default(),
             notices: notice::Notices::default(),
+            notices_list: Default::default(),
             last_window_title: String::new(),
             update: update_notice::Notice::default(),
             secure_on: false,
@@ -754,6 +755,8 @@ impl Workspace {
                     }
                     TerminalEvent::CommandDone { failed, text } => {
                         let kind = if *failed { Kind::Failed } else { Kind::Finished };
+                        // A job that ended where nobody was looking is kept in the list of the notices, so that it is not lost with the banner.
+                        this.job_noted(id, text, window, cx);
                         this.attend(id, kind, None, Some(text.clone()), window, cx)
                     }
                     TerminalEvent::Asked => {
@@ -768,6 +771,8 @@ impl Workspace {
                     TerminalEvent::Password => cx.notify(),
                     // A command that ended is heard above by the row that follows this tab; nothing else of the window needs it.
                     TerminalEvent::CommandEnded => {}
+                    // What the agent said of its tool servers is a notice of the window and no row of the Thread (`notices_list.rs`).
+                    TerminalEvent::Aside(aside) => this.aside_told(id, aside.clone(), cx),
                 }
             }),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {

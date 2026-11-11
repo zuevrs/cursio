@@ -68,6 +68,8 @@ mod chain_hint;
 mod key_mode_chip;
 mod key_run;
 mod notice;
+/// The list of the notices that the pane head's `...`, the palette and the View menu open (build240, item 4).
+mod notices_list;
 mod tab_drop;
 mod tab_hook;
 mod proc_rows;
@@ -192,6 +194,9 @@ mod update_card_tests;
 mod update_agents_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_rows_tests;
+// The list of the notices, in a window (`build240`, item 4).
+#[cfg(all(test, feature = "offscreen"))]
+mod notices_list_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod start_in_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1800,6 +1805,8 @@ pub struct Workspace {
     tab_pill: pill::Pills,
     /// The line at the foot of the window that says what the window just did (`notice.rs`).
     notices: notice::Notices,
+    /// What the window keeps of the notices that the foot line, the agents and the commands told, and the list that shows them (`notices_list.rs`).
+    notices_list: notices_list::State,
     /// The window title last sent to the platform (`window.set_window_title`), so it is updated only when it changes.
     last_window_title: String,
     /// What the window knows of a newer Cursio being out, and the card, the mark and the list that say so (`update_notice.rs`).
@@ -2197,6 +2204,7 @@ impl Render for Workspace {
         probe::forget_named("tab-menu-");
         probe::forget_named("schedules-pop-");
         update_notice::forget_names();
+        notices_list::forget_names();
         if self.task.is_none() {
             probe::forget_named("task-");
         }
@@ -2370,6 +2378,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_projects))
             .on_action(cx.listener(Self::on_open_tabs))
             .on_action(cx.listener(Self::on_open_sessions))
+            .on_action(cx.listener(Self::on_open_notices))
             .on_action(cx.listener(Self::on_pin_tab))
             .on_action(cx.listener(Self::on_reopen_closed_tab))
             .on_action(cx.listener(Self::on_new_thread))
@@ -2495,6 +2504,10 @@ impl Render for Workspace {
         // The card that a newer Cursio is out, or the list that its mark opened: under the sheets of the shell, over the panes.
         if let Some(notice) = self.render_update_overlay((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
             root = root.child(notice);
+        }
+        // The list of the notices, from the `...` of a pane's head, the palette or the View menu: over the panes as the update list is.
+        if let Some(list) = self.render_notices_overlay((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(list);
         }
         // The question that the first run of a line of a key that runs a program asks (`key_run.rs`): over the panes, under the menus.
         if let Some(ask) = self.render_key_run_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {

@@ -183,6 +183,10 @@ impl Workspace {
             _ => (None, None),
         };
         let listed = self.update.list;
+        // What the end of the update came to is one of the notices too (`notices_list.rs`): the row of the list says it while the list is open, and this keeps it.
+        if let Stage::Over(ending) = &stage {
+            self.agent_update_noted(key, ending, cx);
+        }
         let follow = &mut self.update.follows[at];
         follow.seen = stage.is_over() && listed;
         follow.stage = stage;

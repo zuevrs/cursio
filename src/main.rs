@@ -290,6 +290,9 @@ mod memory;
 mod mouse;
 #[cfg(feature = "gui")]
 mod notify;
+// The list of the notices of a window: what the foot line, the agents and the commands told (`workspace/notices_list.rs`, build240).
+#[cfg(feature = "gui")]
+mod notices;
 // The sound service of Windows, which plays the tones of `notify::tone` from memory (`build209`, n3).
 #[cfg(all(windows, feature = "gui"))]
 mod os_sound;

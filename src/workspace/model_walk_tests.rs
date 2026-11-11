@@ -151,6 +151,7 @@ const A_WEB_VIEW: &str = "opens the browser card, whose page is a real web view 
 const ONLY_DRAWN: &str = "draws the sheet of the design's parts over the window: nothing of the model moves, and a frame of it costs more than a hundred steps";
 const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (what is chosen is the OpenFolder event of the walk)";
 const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
+const A_LIST: &str = "opens the list of the notices over the window, as the update mark opens its list: a list is no part of the model";
 const THE_OVERVIEW: &str = "opens the Board: the steps of Show the Board open it already, and the Board needs the Managers' own state";
 const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
 const NEEDS_TWO_STOPPED: &str = "needs two Threads that a limit stopped and whose limit has reset; the walk has none, so the command only says that nothing waits at a limit";
@@ -264,6 +265,7 @@ fn part_of(command: Command) -> Part {
         // The rows that stand in for the Mac's menu bar on Windows (`build177`, t4).
         About | Minimize | ZoomWindow | NextComputer | PreviousComputer | OpenConfigFile => Part::Out(THE_MENU_BAR),
         OpenBoard => Part::Out(THE_OVERVIEW),
+        Notices => Part::Out(A_LIST),
         // The door to the archived sessions (`build201_tabs_calm` t4): left out so that the walk's draws, which are counted over the commands that are in, stay what they were.
         ArchivedSessions => Part::Out(THE_SAME_PANEL),
         OpenFolder => Part::Out(A_DIALOG),

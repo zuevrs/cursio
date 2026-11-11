@@ -62,6 +62,8 @@ actions!(
         AskAgent,
         OpenTabs,
         OpenSessions,
+        // The list of the notices (`workspace/notices_list.rs`, build240).
+        OpenNotices,
         // The composer of a conversation, while it offers commands or files.
         OfferUp,
         OfferDown,

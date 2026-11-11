@@ -259,6 +259,7 @@ fn head_line_icon(key: &str) -> Option<&'static str> {
     Some(match key {
         "find-in-thread" => assets::SEARCH,
         "copy-session-id" | "copy-pane-number" => assets::COPY,
+        "notices" => assets::BELL,
         "services" => assets::PLUG,
         "agent-settings" | "omp-settings" => assets::SETTINGS,
         "processes" => assets::LIST,
