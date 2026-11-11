@@ -138,7 +138,9 @@
 //! active no           pretend the window is in front (`yes`), away (`no`),
 //!                     or leave it to the system (`auto`)
 //! warm yes            let the window hold an adapter ahead of a switch to a Thread (`yes`), as a person's window does, or not (`no`, what a
-//!                     scripted run does unless it says): a script that measures a switch says it first, and gives the screen two quiet seconds
+//!                     scripted run does unless it says): a script that measures a switch says it first, and gives the screen two quiet seconds.
+//!                     An adapter is started only while the window is in front (`workspace/warm.rs`), which a scripted window is not unless
+//!                     it says `active yes` too: `warm yes` alone starts none
 //! notified /tmp/n.txt    what was said to the system, and what waits for a look
 //! reveal              click the last notification
 //! banner allow        press a button of the last banner that was told with buttons (an ask's, or a limit's reset): `allow`, `deny`,
