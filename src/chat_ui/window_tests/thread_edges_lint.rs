@@ -69,7 +69,26 @@ const EXTRA: &[Family] = &[
 ];
 
 /// Offenders that are known and not mended.
-const KNOWN: &[Known] = &[];
+const KNOWN: &[Known] = &[
+    Known {
+        scene: "*",
+        width: 0.0,
+        level: "left",
+        above: "chat-input",
+        below: "",
+        pt: 40.0,
+        why: "the words of a field of one row follow the attach button (8 in, 28 wide, and 4 of air), so they begin 28 points in from where the words of the Thread begin: the layout of the field, in every Thread",
+    },
+    Known {
+        scene: "switched_agent",
+        width: 410.0,
+        level: "left",
+        above: "chat-input",
+        below: "",
+        pt: 0.0,
+        why: "the field is of two rows here (the strip of the history takes 24 points of a pane of 410): the input is the first row, over the attach button",
+    },
+];
 
 fn families() -> Vec<Family> {
     ROWS.iter().chain(BLOCKS).chain(BULLETS).chain(EXTRA).copied().collect()

@@ -248,7 +248,7 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
         .items_center()
         .gap(px(S2))
         .child(cell.child(named(words(0, &look.line), move || format!("chat-note-{ix}"))))
-        .children(toggle);
+        .children(toggle.map(out_of_the_line));
     let more = look.more.as_deref().filter(|_| expanded).map(|more| named(words(1, more), move || format!("chat-note-{ix}-more")));
     // The line that ends the rows of an earlier session (`carry_summary::EARLIER_SESSION`) has a hairline across the column over its words:
     // where one session stops and the next begins. Any other note is its words alone.
@@ -301,6 +301,13 @@ fn width_mark(seen: &std::rc::Rc<std::cell::Cell<f32>>, view: &WeakEntity<ChatVi
     .left_0()
     .size_full()
     .into_any_element()
+}
+
+/// The button stands out of the line that it ends, as the box of a row of work stands out of its words: it is as high as the other small buttons of a
+/// row and the line is not made higher by it, so that a note is as high with `Details` as without (in a narrow pane, where the line is cut and the button
+/// comes, the note was 5.5 points taller, the rows under it that much lower, and its words 2.5 under the top of its row).
+fn out_of_the_line(button: AnyElement) -> Div {
+    div().flex_none().h(px(0.0)).flex().items_center().child(button)
 }
 
 /// The button at the end of a note's line that opens what the note said besides, and shuts it (`chat-note-more-N`): as high as the
