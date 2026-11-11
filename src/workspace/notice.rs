@@ -421,7 +421,8 @@ impl Workspace {
         let own = notice.action.as_ref().map(Action::probe);
         Action::PROBES.iter().filter(|name| Some(**name) != own).for_each(|name| probe::forget_exact(name));
         let id = notice.id;
-        // The line stands over the foot of the panes by what it always stood: where they go on to the window's foot (the Glass) it is raised by the strip they no longer leave.
+        // The line stands over the foot of the panes by what it always stood: where the cards leave the gutter of 8 at the window's foot (a Mac, in either style, since design34) it is raised
+        // by the 4 points they no longer leave of the rim of 12.
         let rise = INSET - self.surface.get().margins.bottom;
         Some(line(
             notice,

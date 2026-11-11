@@ -294,7 +294,8 @@ impl Workspace {
             return None;
         };
         let lift = TOAST_LIFT * self.plugin_state.toasts.shown().len() as f32;
-        // The note stands `ABOVE_PANES` over the foot of the panes: the strip that the panes leave at the window's foot on a ground, and nothing in the Glass, where they go on to it.
+        // The note stands `ABOVE_PANES` over the foot of the panes: the strip that the panes leave at the window's foot, the gutter of 8 in a window of a Mac in either style (design34) and
+        // the rim of 12 on the ground of a window of Windows.
         let foot = self.surface.get().margins.bottom;
         Some(note(
             pill,

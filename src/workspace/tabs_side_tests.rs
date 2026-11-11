@@ -3,6 +3,9 @@
 //! as it did before the list had a side. The second half is a window of GPUI's test platform: where the column, the bar, the panes and the panels stand, the palette
 //! command, the drawer and the swipe that came from the left edge and come from the right one now, the width that each side keeps, the order of F6, and that a pane has its
 //! head with the list on either side.
+//!
+//! Since design34 the margins of a window are the window's own and not the style's: a window of a Mac (every window of a test is one) lays its cards with the gutter of 8 in the
+//! Glass and in the Classic alike, and `GROUND` (the rim of 12) is the layout of a window of Windows, which the first test and the ones that name `GROUND` still pin.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::focus_areas::Area;
@@ -132,10 +135,10 @@ fn the_files_panel_gives_way_before_the_sessions_panel_and_the_list_never_does_a
     }
 }
 
-/// The Glass lays its cards as Rex Beta's window does (`one_surface.rs`): the gutter of 8 at the right edge and the foot, between a panel and the panes, and at the left edge where no
+/// A window of a Mac, in the Glass and in the Classic (design34), lays its cards as Rex Beta's window does (`one_surface.rs`): the gutter of 8 at the right edge and the foot, between a panel and the panes, and at the left edge where no
 /// list stands; where a list stands the card touches its edge (the column is the ground); a window with its list put away is one card with 8 on all four sides.
 #[test]
-fn in_the_glass_the_cards_keep_the_gutter_of_8_and_touch_the_list() {
+fn on_a_mac_the_cards_keep_the_gutter_of_8_and_touch_the_list() {
     let window = (1440.0, 900.0);
     let docks = (SESSIONS_WIDTH, FILES_WIDTH);
     let list = 240.0;
@@ -161,14 +164,14 @@ fn in_the_glass_the_cards_keep_the_gutter_of_8_and_touch_the_list() {
     let away = model::edges(0.0, TabsSide::Left);
     let whole = room(window, away, GUTTER, (0.0, 0.0), Margins::of(true, away));
     assert_eq!(whole.panes, Rect::new(GUTTER, GUTTER, window.0 - 2.0 * GUTTER, window.1 - 2.0 * GUTTER));
-    // The same window on a ground (Classic) is what it always was.
+    // The same window on a ground (a window of Windows, since design34) is what it always was.
     let ground = room(window, at_left, BAR_HEIGHT, docks, Margins::of(false, at_left));
     assert_eq!(ground, room(window, at_left, BAR_HEIGHT, docks, GROUND));
     assert_eq!(ground.panes.x, list + INSET + SESSIONS_WIDTH + GAP);
 }
 
 #[test]
-fn in_the_glass_nothing_overlaps_and_nothing_leaves_the_window_with_either_side() {
+fn on_a_mac_nothing_overlaps_and_nothing_leaves_the_window_with_either_side() {
     for width in [410.0, 700.0, 960.0, 1440.0] {
         let list = model::width(width, true, None);
         for side in [TabsSide::Left, TabsSide::Right] {
@@ -437,7 +440,9 @@ fn a_list_at_the_right_stands_at_the_windows_right_edge_and_the_panes_have_the_r
     let seen = spots(cx, handle, "");
     assert_eq!(seen["sidebar"], [860.0 - list, 0.0, list, 700.0], "the column is as tall as the window, from its right edge in: {:?}", names(&seen));
     let pane = first_pane(cx, &workspace);
-    assert_eq!((pane.x, pane.right()), (INSET, 860.0 - list - INSET), "the panes keep the margin at the left and stop the margin short of the list");
+    // Mended to the new fact by design34 (rule 8): a Mac's window lays its cards as one gutter of 8 all round and none beside the list in either style (it was the rim of 12
+    // in the Classic, which kept it beside the list too), so the panes keep the gutter at the left and the card touches the list's edge.
+    assert_eq!((pane.x, pane.right()), (GUTTER, 860.0 - list), "the panes keep the gutter at the left and touch the list's edge");
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(860.0)), list, "the layout's column is the list's width, as at the left");
     // The head of the list is the same head in a mirror: the button that puts the list away stands at the window's edge, the layout button before it.
     let (hide, layout) = (seen["side-hide"], seen["tabs-layout"]);
@@ -459,7 +464,8 @@ fn a_list_at_the_left_is_where_it_always_was(cx: &mut TestAppContext) {
     let seen = spots(cx, handle, "");
     assert_eq!(seen["sidebar"], [0.0, 0.0, list, 700.0]);
     let pane = first_pane(cx, &workspace);
-    assert_eq!((pane.x, pane.right()), (list + INSET, 860.0 - INSET));
+    // Mended to the new fact by design34 (rule 8; see the test above): the card touches the list's edge and keeps the gutter of 8 at the right (it was the rim of 12 at both).
+    assert_eq!((pane.x, pane.right()), (list, 860.0 - GUTTER));
     let (hide, layout, sessions) = (seen["side-hide"], seen["tabs-layout"], seen["sessions"]);
     assert!(hide[0] < layout[0], "the hide button is the first of the head: {hide:?} {layout:?}");
     assert!(sessions[0] < list, "and Sessions is in the head, as it was: {sessions:?}");
@@ -473,7 +479,8 @@ fn with_the_tabs_along_the_top_the_side_means_nothing(cx: &mut TestAppContext) {
     draw(cx, handle);
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(860.0)), 0.0, "there is no column");
     assert!(!read(cx, &workspace, |ws| ws.list_at_right()), "and nothing is at the right");
-    assert_eq!(first_pane(cx, &workspace).x, INSET, "the panes have the room of the window");
+    // Mended to the new fact by design34 (rule 8): the gutter of 8, not the rim of 12.
+    assert_eq!(first_pane(cx, &workspace).x, GUTTER, "the panes have the room of the window");
     let seen = spots(cx, handle, "");
     assert!(!seen.contains_key("sidebar") && !seen.contains_key("side-list"), "no list is drawn: {:?}", names(&seen));
     assert_eq!(offered(cx, &workspace, Command::TabsSide), None, "the palette does not offer the side of a list that is not there");
@@ -528,7 +535,8 @@ fn the_pointer_at_the_right_edge_brings_the_drawer_of_a_list_at_the_right_and_th
     draw(cx, handle);
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(width)), 0.0, "the layout has no column while the list hides");
     let begin = first_pane(cx, &workspace);
-    assert_eq!((begin.x, begin.right()), (INSET, width - INSET), "the panes have the whole window");
+    // Mended to the new fact by design34 (rule 8): the gutter of 8 at both sides, not the rim of 12.
+    assert_eq!((begin.x, begin.right()), (GUTTER, width - GUTTER), "the panes have the whole window");
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     assert!(!up(cx, &workspace), "the left edge is the edge of nothing: the list stands at the right");
     point_at(cx, handle, width - AT_THE_EDGE, MIDDLE);
@@ -588,8 +596,9 @@ fn the_files_panel_stands_between_the_panes_and_a_list_at_the_right_and_gives_wa
     let (sessions, files) = read(cx, &workspace, |ws| ws.files.drawn.get());
     assert!(sessions > 0.0 && files > 0.0, "both panels have room at 1440 with the list: {sessions} {files}");
     let pane = first_pane(cx, &workspace);
-    assert_eq!(pane.x, INSET + sessions + GAP, "the Sessions panel is the first thing at the window's left edge");
-    assert_eq!(pane.right(), 1440.0 - model::WIDTH - INSET - files - GAP, "and the Files panel stands between the panes and the list, from the list in");
+    // Mended to the new fact by design34 (rule 8): the gutter of 8 at the window's left edge, and the Files panel touches the list (it was the rim of 12 at both).
+    assert_eq!(pane.x, GUTTER + sessions + GAP, "the Sessions panel is the first thing at the window's left edge");
+    assert_eq!(pane.right(), 1440.0 - model::WIDTH - files - GAP, "and the Files panel stands between the panes and the list, from the list in");
     let area = cx.update_window(handle, |_, window, cx| workspace.read(cx).panes_area(window)).expect("the window is open");
     assert_eq!((area.x, area.right()), (pane.x, pane.right()), "what a pane that is to join the tab is told is the room of the panes, from the same place");
     // At 960 the panes have 720 points for them and the panels: the Files panel goes first, the Sessions panel stays.
@@ -622,9 +631,9 @@ fn the_keyboard_goes_over_the_areas_in_the_order_they_are_on_the_screen_for_eith
     }
 }
 
-/// Pane heads are shown whatever side the list is at (Rex's `Right Side` has them always, and ours is the one window that has no setting for it). The place of the head at the
-/// LEFT is design22's now (`head_row.rs`, fix275: the pin said "at the card's top", which was true before the head moved up into the bar's row): there it stands in the row,
-/// from the window's top edge to where the card begins; at the right it is inside its card, as it was.
+/// Pane heads are shown whatever side the list is at (Rex's `Right Side` has them always, and ours is the one window that has no setting for it). Mended to the new fact by
+/// design34 (rule 8): on a Mac the head stands INSIDE its card at the top with the list at either side, in either style (the pin said "in the bar's row over its card" for the
+/// left, which was design22's place for it and is now the place of a window of Windows, `head_row_tests`); the bar's buttons stand over the right end of the head instead.
 #[gpui_kit::test]
 fn a_pane_has_its_head_with_the_list_at_either_side(cx: &mut TestAppContext) {
     for side in [TabsSide::Left, TabsSide::Right] {
@@ -634,16 +643,14 @@ fn a_pane_has_its_head_with_the_list_at_either_side(cx: &mut TestAppContext) {
         let pane = first_pane(cx, &workspace);
         let head = seen.get("pane-head-100").copied().unwrap_or_else(|| panic!("{side:?}: the pane has its head; drawn: {:?}", names(&seen)));
         assert!(head[0] >= pane.x - 0.01 && head[0] + head[2] <= pane.right() + 0.01, "{side:?}: the head is inside the pane's width: {head:?} in {pane:?}");
-        match side {
-            TabsSide::Left => assert!(head[1] >= -0.01 && head[1] + head[3] <= pane.y + 0.01, "{side:?}: and in the bar's row over its card: {head:?} in {pane:?}"),
-            TabsSide::Right => assert!(head[1] >= pane.y - 0.01 && head[1] < pane.y + 60.0, "{side:?}: and at its top: {head:?} in {pane:?}"),
-        }
+        assert!(head[1] >= pane.y - 0.01 && head[1] < pane.y + 60.0, "{side:?}: and at its top: {head:?} in {pane:?}");
         drop(guard);
     }
 }
 
-/// Where design22 (the head of a pane in the bar's row, `head_row.rs`) and the list at the right meet (fix275, the owner's to change by a word): the head of the pane at the top
-/// stays INSIDE its card, under the bar, as it does with the tabs along the top, and no head stands in the bar's row, so the right edge keeps the look of its own pictures.
+/// Where the bar's row and the list at the right meet (fix275, the owner's to change by a word): the head of the pane at the top stays INSIDE its card, under the bar, as it does with
+/// the tabs along the top, and no head stands in the bar's row, so the right edge keeps the look of its own pictures. Since design34 this is so on a Mac in either style, which has no
+/// head in the bar's row at all (the bar's buttons stand over the head of the card at the window's right edge); only a window of Windows lays a head there (`head_row.rs`).
 #[gpui_kit::test]
 fn with_the_list_at_the_right_the_head_of_the_pane_at_the_top_stays_in_its_card(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = plain(cx, TabsSide::Right);

@@ -1,13 +1,13 @@
 //! One row at the top while the list of the tabs is put away (`build149_one_row_chrome`, the owner's A570: «в рексе если табы вертикальные - есть кнопка скрыть
 //! и тогда шапки вообще нет»). With the tabs in a list at the side and the list put away the window had two rows over the panes: the bar (44 points that held
-//! almost nothing) and the heads of the panes. Now the bar is not drawn: the heads are the one row, the panes rise by the bar's height less the rim of `INSET` that
-//! stays above them as it stays at the left, the right and the bottom (the owner's A592, «криво окно лежит внутри приложения»: a rim of 12 and a card's corner of
-//! `R_PANEL` 14 make the system window's own corner of 26, so the four outer corners of a card are alike), and the head of the pane
+//! almost nothing) and the heads of the panes. Now the bar is not drawn: the heads are the one row, and the cards begin the gutter of 8 (`design::GLASS_GUTTER`) below the window's top
+//! edge, as they keep it at the left, the right and the bottom (the owner's A592, «криво окно лежит внутри приложения»: the gutter and a card's corner of `R_CONTROL` 10 make the
+//! system window's own corner of 18, so the four outer corners of a card are concentric with it; since design34 this is so in the Classic as in the Glass), and the head of the pane
 //! at the top left wears what the bar had first: the room of the window's buttons, the way back for the list (`side-show`) and Sessions. What else the bar held
 //! stays reachable: the search, a new tab and the files have their keys and lines in the menus, the folder and the branch are in the head's words, and the lines of
 //! the bar's one menu (the browser, the automations, the computers, Customize View, the settings, and the buttons that the calm set or the person hid) are lines of
-//! the `...` of that first head. A list that is shown, tabs along the top, a window under 480 points (which has no list to put away) and the browser's window keep
-//! the bar as it was (with the list shown the bar is drawn, and the heads of the panes at the top stand in its row: `head_row.rs`).
+//! the `...` of that first head. Tabs along the top, a window under 480 points (which has no list to put away) and the browser's window keep the bar's row over the cards; a list
+//! that is shown has no row of the bar on a Mac (its buttons stand over the heads, `head_row.rs`), so the cards' top does not move when the list goes.
 
 use super::bar_menu::{MoreLine, more_lines};
 use super::menus::{LineDo, MenuLine};
@@ -74,7 +74,7 @@ impl Default for OneRowState {
 pub(super) const PANE_EDGE: f32 = 1.0;
 
 /// How far from the left edge of its head the first control of the corner stands: clear of the window's buttons, so that it is where the bar's first control stood
-/// (the bar's own room, less the `margin` that the card has at the left, which is `INSET` on a ground and the gutter of 8 in the Glass (`one_surface.rs`), and
+/// (the bar's own room, less the `margin` that the card has at the left, which is the gutter of 8 on a Mac and `INSET` on the ground of a window of Windows (`one_surface.rs`), and
 /// the border `edge` that the head stands inside), or the head's own padding `own` in full screen, where there are none.
 pub(super) fn corner_padding(fullscreen: bool, scale: f32, own: f32, margin: f32, edge: f32) -> f32 {
     // One row is a window of a Mac's or a Linux's (`one_row_allowed`), whose buttons are at the left: the room is theirs.
@@ -178,8 +178,8 @@ impl Workspace {
         let window_width = f32::from(crate::scale::viewport(window).width);
         if !one_row {
             self.sidebar.one_row.frame.replace(None);
-            // The Glass of a Mac with the list at the left has no bar row: the window's buttons stand in the list's first row, on the middle of the heads of the cards
-            // (`one_surface::head_middle`), where the bar's own middle was.
+            // A window of a Mac with the list at the left has no bar row, in either style: the window's buttons stand in the list's first row, on the middle of the heads of the
+            // cards (`one_surface::head_middle`), where the bar's own middle was.
             let middle = if self.bar_goes_over_the_heads(window_width) { one_surface::head_middle() } else { bar_row() / 2.0 };
             self.put_the_lights(middle, window);
             return;
@@ -192,7 +192,7 @@ impl Workspace {
         let first = in_top_row.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| *id);
         let head = design::pane_head();
         let fullscreen = window.is_fullscreen();
-        // The card's own margin at the left: the list is away in a window in one row, so it is the rim's `INSET`, or the gutter of 8 in the Glass (`Margins::of`).
+        // The card's own margin at the left: the list is away in a window in one row, so it is the gutter of 8 (`Margins::of`; a window of Windows has no one row).
         let margin = self.margins(window_width).left;
         let frame = OneRow {
             first,
@@ -204,7 +204,7 @@ impl Workspace {
         };
         self.sidebar.one_row.frame.replace(Some(frame));
         self.bar_away.replace(self.one_row_away());
-        // The row begins where the cards do (`top`: the rim's `INSET` below the window's edge), so its middle is that far lower than the bar's was.
+        // The row begins where the cards do (`top`: the gutter of 8 below the window's edge), so its middle is that far lower than the window first put the buttons.
         let row = if sessions_at_left { HEADER_HEIGHT } else { head.height };
         self.put_the_lights(top + row / 2.0, window);
     }

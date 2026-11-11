@@ -18,6 +18,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+/// The one gutter of a Mac's window (`design::GLASS_GUTTER`): since design34 the window's margins are the window's own and not the style's, so the panes of these windows (every
+/// window of a test is a Mac's) begin the gutter of 8 from the window's edge in the Classic as they did in the Glass, where they used to begin the rim of 12.
+const GUTTER: f32 = crate::design::GLASS_GUTTER;
+
 /// The window lock of a test of this file. `open` turns the process's flag for motion to "asked for less" (nothing glides unless a test asks for it),
 /// and the flag outlives the test's app: the next window test in the same process that does not ask, the hop of a tab or the glide of a split,
 /// would find motion gone. So the lock puts the flag back when the test ends, well or not, before it lets the window go.
@@ -359,7 +363,8 @@ fn the_setting_takes_the_list_out_of_the_layout_and_the_bar_gives_a_button_for_t
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Auto);
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(860.0)), 0.0, "the layout has no column");
     draw(cx, handle);
-    assert_eq!(panes_begin(cx, &workspace), INSET, "the panes have the room that the list had");
+    // Mended to the new fact by design34 (rule 8): the panes begin the gutter of 8 from the window's edge, where they began the rim of 12 (and the card touches the list below).
+    assert_eq!(panes_begin(cx, &workspace), GUTTER, "the panes have the room that the list had");
     let seen = spots(cx, handle, "");
     for gone in ["sidebar", "side-list", "tab-strip", "tabs-layout", "tabs-drawer", "tabs-hide-mark"] {
         assert!(!seen.contains_key(gone), "{gone} is not drawn while the list is hidden and nothing waits: {:?}", names(&seen));
@@ -371,7 +376,7 @@ fn the_setting_takes_the_list_out_of_the_layout_and_the_bar_gives_a_button_for_t
     set_config(cx, &workspace, TabsLayout::Vertical, TabsHide::Never);
     let seen = spots(cx, handle, "");
     assert!(seen.contains_key("side-list") && seen.contains_key("tabs-layout") && !seen.contains_key("tabs-list"), "{:?}", names(&seen));
-    assert_eq!(panes_begin(cx, &workspace), model::WIDTH + INSET);
+    assert_eq!(panes_begin(cx, &workspace), model::WIDTH, "the card touches the list's edge: the column is the ground");
 }
 
 #[gpui_kit::test]
@@ -710,11 +715,12 @@ fn the_drawer_is_as_wide_as_the_list_was_dragged_and_lies_over_the_sessions_pane
     let (sessions_width, _) = read(cx, &workspace, |ws| ws.files.drawn.get());
     assert!(sessions_width > 0.0, "the Sessions panel is open at the left of the panes, and stays a panel: the list is hidden");
     let begin = panes_begin(cx, &workspace);
-    assert_eq!(begin, INSET + sessions_width + GAP);
+    // Mended to the new fact by design34 (rule 8): the gutter of 8 at the window's edge, not the rim of 12.
+    assert_eq!(begin, GUTTER + sessions_width + GAP);
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     let seen = spots(cx, handle, "");
     assert_eq!(seen["tabs-drawer"][2], 310.0, "as wide as the person dragged the list");
-    const { assert!(INSET >= EDGE, "the hot edge is the window's margin: the panel at its right begins after it") };
+    const { assert!(GUTTER >= EDGE, "the hot edge is the window's margin: the panel at its right begins after it") };
     assert_eq!(panes_begin(cx, &workspace), begin, "the panes and the panel did not move for the drawer");
 }
 

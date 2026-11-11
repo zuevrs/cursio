@@ -121,7 +121,8 @@ fn a_file_asked_for_by_a_thread_is_read_beside_it_and_closing_it_gives_the_pane_
     assert!(before.seen.is_none() && !before.previewing);
     assert!(opened.2.read_with(cx, |ws, _| ws.panes[&2].shows_chat()), "pane 2 is a Thread");
     let (shell, thread) = (before.pane(1), before.pane(2));
-    assert_eq!(thread.w, 1296.0, "the Thread is as wide as the window less its margins");
+    // The margins are the gutter of 8 at each side of a window of a Mac in either style (design34: Classic's were `INSET`, 12, and this said 1296).
+    assert_eq!(thread.w, 1320.0 - 2.0 * crate::design::GLASS_GUTTER, "the Thread is as wide as the window less its margins");
 
     let beside = ask(cx, &opened, 2, "a.rs");
     let seen = beside.seen.expect("a Thread that has the room reads the file beside it");
@@ -152,8 +153,8 @@ fn a_file_asked_for_with_the_keys_in_a_terminal_covers_the_panes_as_it_always_di
 
 #[gpui_kit::test]
 fn the_pane_gives_room_from_the_two_least_widths_and_the_gap_and_not_a_point_less(cx: &mut TestAppContext) {
-    // No panel is open: the panes are the window less the margins at each side.
-    let margins = 2.0 * INSET;
+    // No panel is open: the panes are the window less the margins at each side, the gutter of 8 (design34: Classic's were `INSET`, 12).
+    let margins = 2.0 * crate::design::GLASS_GUTTER;
     for (window, beside) in [(BESIDE_LEAST + margins, true), (BESIDE_LEAST + margins - 1.0, false), (640.0, false)] {
         let opened = open(cx, (window, 900.0), &[1, 2], &[2]);
         let shown = ask(cx, &opened, 2, "a.rs");

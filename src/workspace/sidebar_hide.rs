@@ -240,7 +240,7 @@ impl Workspace {
         // The rule is written for a list at the left: a list at the right is fed the pointer as a mirror shows it (`sidebar::from_edge`).
         let side = self.tabs_side();
         let place = at.map(|at| (model::from_edge(side, view.width, crate::scale::design(f32::from(at.x))), crate::scale::design(f32::from(at.y))));
-        // The edge is the window's own margin (`INSET`), which no pane covers; a program that has the mouse is asked all the same, for a
+        // The edge is the window's own margin (the gutter of 8 on a Mac, the rim of `INSET` on Windows; both are wider than `hide::EDGE`), which no pane covers; a program that has the mouse is asked all the same, for a
         // layout in which a pane would reach it.
         let free = match at {
             Some(at) if hide::at_edge(place, bar_row()) => !self.program_has_the_mouse(at, cx),

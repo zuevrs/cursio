@@ -2,6 +2,11 @@
 //! pane at the top are drawn IN the bar's row (one row of 44 points, 38 in the compact look) and none of them inside the card, which begins right under the row, so a
 //! Thread has the head's 36 points back. Every probe name is kept. With the list put away, the tabs along the top or a pane that is not at the top the head stays in its card.
 //! The windows are GPUI's test platform.
+//!
+//! This is the layout of a WINDOW OF WINDOWS now (`design34_classic_the_same_rounds`): a Mac has no row of the bar over its cards in either style, its heads stay in their cards and the
+//! bar's buttons stand over the right end of the head of the card at the window's right edge (`head_row.rs`, `glass_head_window_tests.rs` reads it in both looks). These tests used to
+//! read a Mac's Classic, which had the row; a test window is a Mac's on every system (`caption::windows_window`), so each of them asks `caption::pretend_windows` for the window as
+//! Windows lays it out, and says so in its name. Nothing of the layout changed for Windows.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::one_row::PANE_EDGE;
@@ -85,7 +90,8 @@ fn parts(id: PaneId) -> Vec<String> {
 }
 
 #[gpui_kit::test]
-fn with_the_list_open_the_head_is_in_the_bars_row_and_the_card_has_none(cx: &mut TestAppContext) {
+fn on_windows_with_the_list_open_the_head_is_in_the_bars_row_and_the_card_has_none(cx: &mut TestAppContext) {
+    let _windows = crate::caption::pretend_windows();
     let _restore = Restore;
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, PaneStyle::Comfortable, &[100], false);
     let seen = boxes(cx, handle);
@@ -110,7 +116,8 @@ fn with_the_list_open_the_head_is_in_the_bars_row_and_the_card_has_none(cx: &mut
 }
 
 #[gpui_kit::test]
-fn the_compact_look_lowers_the_row_with_the_head_and_the_lights_follow(cx: &mut TestAppContext) {
+fn on_windows_the_compact_look_lowers_the_row_with_the_head_and_the_lights_follow(cx: &mut TestAppContext) {
+    let _windows = crate::caption::pretend_windows();
     let _restore = Restore;
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, PaneStyle::Compact, &[100], false);
     let seen = boxes(cx, handle);
@@ -123,7 +130,8 @@ fn the_compact_look_lowers_the_row_with_the_head_and_the_lights_follow(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn with_the_tabs_along_the_top_the_head_stays_in_its_card(cx: &mut TestAppContext) {
+fn on_windows_with_the_tabs_along_the_top_the_head_stays_in_its_card(cx: &mut TestAppContext) {
+    let _windows = crate::caption::pretend_windows();
     let _restore = Restore;
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, PaneStyle::Comfortable, &[100], false);
     let seen = boxes(cx, handle);
@@ -134,7 +142,8 @@ fn with_the_tabs_along_the_top_the_head_stays_in_its_card(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn two_panes_side_by_side_have_two_heads_in_the_row_and_the_last_stops_short_of_the_bars_buttons(cx: &mut TestAppContext) {
+fn on_windows_two_panes_side_by_side_have_two_heads_in_the_row_and_the_last_stops_short_of_the_bars_buttons(cx: &mut TestAppContext) {
+    let _windows = crate::caption::pretend_windows();
     let _restore = Restore;
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, PaneStyle::Comfortable, &[100, 101], false);
     let seen = boxes(cx, handle);
@@ -151,7 +160,8 @@ fn two_panes_side_by_side_have_two_heads_in_the_row_and_the_last_stops_short_of_
 }
 
 #[gpui_kit::test]
-fn a_pane_that_is_not_at_the_top_keeps_its_head_in_its_card(cx: &mut TestAppContext) {
+fn on_windows_a_pane_that_is_not_at_the_top_keeps_its_head_in_its_card(cx: &mut TestAppContext) {
+    let _windows = crate::caption::pretend_windows();
     let _restore = Restore;
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, PaneStyle::Comfortable, &[100, 101], true);
     let seen = boxes(cx, handle);
@@ -164,8 +174,9 @@ fn a_pane_that_is_not_at_the_top_keeps_its_head_in_its_card(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-fn with_the_eye_on_and_the_list_drawn_the_head_in_the_row_names_the_pane_and_the_bar_names_no_tab(cx: &mut TestAppContext) {
+fn on_windows_with_the_eye_on_and_the_list_drawn_the_head_in_the_row_names_the_pane_and_the_bar_names_no_tab(cx: &mut TestAppContext) {
     // `name_line_tests` read the bar's name of the tab in front at 1100 points, with the list drawn; the head that stands in the bar's row says the name now, so the bar does not.
+    let _windows = crate::caption::pretend_windows();
     let _restore = Restore;
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, PaneStyle::Comfortable, &[100], false);
     workspace.update(cx, |ws, cx| {

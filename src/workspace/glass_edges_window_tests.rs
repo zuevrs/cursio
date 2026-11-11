@@ -3,10 +3,13 @@
 //! it and the next thing (the window's edge, another card, the list), in points; the radius of each corner; the hairline it draws, and how far that is from the colour inside.
 //! A scene is a window of a size, in a look, in a light, with its list at the left, at the right, put away or along the top, with panes and panels.
 //!
-//! What the Glass is held to is Rex Beta's (`design33_glass_like_rex`, his word «посмотри как у рекса сделано», measured on a real window): EVERY card has the one gutter of 8 points
-//! on each side that has a window's edge or another card, and none where it meets the list's own column (the column is the ground and the card's edge is its edge) or the foot of a
-//! bar's row; every corner of every card is 10; in Light no line is seen round a card and in Dark one hairline is. design31 held it to "no ring at one side and none at the opposite",
-//! which a card flush on every side passed; that lint is mended to this one (`gutter_faults`), and no number was loosened to pass.
+//! What the cards are held to is Rex Beta's (`design33_glass_like_rex`, his word «посмотри как у рекса сделано», measured on a real window), in EITHER interface style
+//! (`design34_classic_the_same_rounds`, his words of 2026-11-11 about the picture of Classic: «видно проблемы что были в глассе с раундами»; where the cards stand is not a property of the
+//! style, what they are made of is): EVERY card has the one gutter of 8 points on each side that has a window's edge or another card, and none where it meets the list's own column (the
+//! column is the ground and the card's edge is its edge) or the foot of a bar's row; every corner of every card is 10. The line round a card is the material: in the Glass's Light none is
+//! seen, in its Dark one hairline is, and Classic keeps its own hairline in both lights. design31 held it to "no ring at one side and none at the opposite", which a card flush on every
+//! side passed; that lint is mended to this one (`gutter_faults`), and no number was loosened to pass. The Classic rows of this table used to be the ground of 12 and a row of the bar over
+//! the card (design31's "0 rows differ" was only about the Glass), and are now the Glass's, row for row.
 //!
 //! The test platform draws no picture, so the ground is read as `glass_ground_window_tests` reads it: from the solid quads the window painted, laid one over another over nothing.
 
@@ -268,8 +271,8 @@ fn card_quad(seen: &Picture, rect: Rect, top: f32) -> Option<&gpui_kit::Quad> {
         })
 }
 
-/// What the window itself has round its cards: the list's width at the left and at the right, and the height of the bar's row above the cards that stand under it (none in the
-/// Glass with the list at the left or put away: the cards begin the gutter under the top of the window).
+/// What the window itself has round its cards: the list's width at the left and at the right, and the height of the bar's row above the cards that stand under it (none on a Mac,
+/// in either style, with the list at the left or put away: the cards begin the gutter under the top of the window).
 #[derive(Clone, Copy)]
 struct Furniture {
     list: (f32, f32),
@@ -320,33 +323,23 @@ fn read_card(seen: &Picture, ground: [f32; 4], card: &str, rect: Rect, top: f32,
     Edges { card: card.to_string(), rect, ring, to_window, corners, line, shade, owed, meets }
 }
 
-/// Every card of the window as it stands, read: the panes, the panels, the float and the row of a head that stands in the bar.
+/// Every card of the window as it stands, read: the panes, the panels and the float (a Mac has no row of a head over its cards in either style, so none is read).
 pub(super) fn measure(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, view: &Entity<Workspace>, window: (f32, f32)) -> Vec<Edges> {
     let seen = picture(cx, handle);
-    let (theme, panes, cards, list, in_the_bar, band) = cx.update(|cx| {
+    let (theme, panes, cards, list, band) = cx.update(|cx| {
         let ws = view.read(cx);
         let edges = ws.list_edges(window.0);
-        // The Glass has no row over its cards with the list at the left (the bar stands over the heads) or put away: the cards begin the gutter under the top of the window.
-        let gutter_on_top = ws.glass_cards() && (ws.one_row(window.0) || ws.bar_over_the_heads());
+        // On a Mac, in either style, no row stands over the cards with the list at the left (the bar stands over the heads) or put away: the cards begin the gutter under the top of
+        // the window (design34: Classic had a row and a rim of 12 here, and now lays its cards as the Glass does).
+        let gutter_on_top = ws.one_row(window.0) || ws.bar_over_the_heads();
         let cards = ws.card_room(window);
-        (ws.theme, ws.layout.panes.clone(), cards, (edges.left, edges.right), ws.row_joins_card(), if gutter_on_top { 0.0 } else { cards.panes.y })
+        (ws.theme, ws.layout.panes.clone(), cards, (edges.left, edges.right), if gutter_on_top { 0.0 } else { cards.panes.y })
     });
     let ground = colour(theme.window_ground());
     let mut rows = Vec::new();
     for (id, rect) in &panes {
-        // The row of a head that stands in the bar is a quad of its own above the card's, so the card's begins at its own top in every case.
+        // The head is in the card (no row of its own on a Mac), so the card's quad begins at its own top in every case.
         rows.push(read_card(&seen, ground, &format!("pane {id}"), *rect, rect.y, Furniture { list, band }, window));
-        // The head that stands in the bar is one box with the card under it: the row's own quad begins at the top of the window (Classic only: the Glass has no such row).
-        if in_the_bar && (rect.y - cards.panes.y).abs() <= SAME {
-            let row = seen.quads.iter().find(|quad| {
-                let (left, up, width, _) = seen.within(quad.bounds);
-                quad.background.as_solid().is_some() && up.abs() <= SAME && (left - rect.x).abs() <= SAME && (width - rect.w).abs() <= SAME
-            });
-            if let Some(quad) = row {
-                let (_, _, _, height) = seen.within(quad.bounds);
-                rows.push(read_card(&seen, ground, &format!("row {id}"), Rect::new(rect.x, 0.0, rect.w, height), 0.0, Furniture { list, band: 0.0 }, window));
-            }
-        }
     }
     if let Some(rect) = cards.sessions {
         rows.push(read_card(&seen, ground, "sessions", rect, rect.y, Furniture { list, band }, window));
@@ -422,10 +415,10 @@ fn edges_table(cx: &mut TestAppContext) {
 /// Cards that are not held to the gutter, and why. A float is a card laid over a pane: what lies round it is the pane, not the ground of the window.
 const NOT_TILED: &[(&str, &str)] = &[("float-", "a float lies over a tiled pane, so what is round it is the pane and not the ground of the window")];
 
-/// The one gutter of the Glass, in points: Rex Beta's, measured on a real window (`design::GLASS_GUTTER`).
+/// The one gutter of a Mac's window, in either style, in points: Rex Beta's, measured on a real window (`design::GLASS_GUTTER`).
 const GUTTER: f32 = crate::design::GLASS_GUTTER;
 
-/// The radius of every corner of every card of the Glass, in points: Rex Beta's, and the window's own corner of about 18 less the gutter (`design::R_CONTROL`).
+/// The radius of every corner of every card of a Mac's window, in points: Rex Beta's, and the window's own corner of about 18 less the gutter (`design::R_CONTROL`).
 const RADIUS: f32 = crate::design::R_CONTROL;
 
 /// The faults in the cards of one scene: a side that has not the gutter of 8 where it has an edge of the window or another card, or has some where it meets the list's own column or the
@@ -490,42 +483,46 @@ fn the_lint_fails_on_a_card_that_is_flush_where_it_has_a_neighbour_or_an_edge_an
     assert_eq!(gutter_faults(&[square]).len(), 1, "a corner that is square is a fault");
 }
 
-/// The sizes the scenes of the Glass are read at: his picture's and a wide window's.
+/// The sizes the scenes are read at: his picture's and a wide window's.
 const SIZES: [(f32, f32); 2] = [(1024.0, 660.0), (1440.0, 900.0)];
 
-/// The lint of the Glass, in every scene, at both sizes and both lights: every card has the one gutter of 8 on every side that has a neighbour or an edge of the window, none where
-/// it meets the list's column or the foot of the bar's row, and four round corners of 10.
+/// The lint, in every scene, in both looks (Glass and Classic), at both sizes and both lights: every card has the one gutter of 8 on every side that has a neighbour or an edge of the
+/// window, none where it meets the list's column or the foot of the bar's row, and four round corners of 10. Classic was held out of this (design31 and design33 said "Classic is
+/// unchanged, 0 rows differ"): its cards lay where the Glass's do since `design34_classic_the_same_rounds`, so it is read by the same lint, and no number was loosened.
 #[gpui_kit::test]
-fn in_the_glass_every_card_has_the_gutter_of_8_on_every_side_that_has_a_neighbour_or_an_edge(cx: &mut TestAppContext) {
-    if !crate::theme::glass_supported() {
-        return;
-    }
+fn in_both_looks_every_card_has_the_gutter_of_8_on_every_side_that_has_a_neighbour_or_an_edge(cx: &mut TestAppContext) {
     let mut faults = Vec::new();
-    for size in SIZES {
-        for light in [false, true] {
-            for scene in SCENES {
-                let (_guard, handle, view) = open_scene(cx, *scene, InterfaceStyle::Glass, light, size);
-                let rows = measure(cx, handle, &view, size);
-                assert!(!rows.is_empty(), "{}: no card was read", scene.name);
-                for fault in gutter_faults(&rows) {
-                    faults.push(format!("{} {}x{} {}: {fault}", scene.name, size.0, size.1, if light { "Light" } else { "Dark" }));
+    for (look, style) in LOOKS {
+        // The Glass is read only where a build can wear it (`theme::glass_supported`); Classic on every system.
+        if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
+            continue;
+        }
+        for size in SIZES {
+            for light in [false, true] {
+                for scene in SCENES {
+                    let (_guard, handle, view) = open_scene(cx, *scene, style, light, size);
+                    let rows = measure(cx, handle, &view, size);
+                    assert!(!rows.is_empty(), "{look}, {}: no card was read", scene.name);
+                    for fault in gutter_faults(&rows) {
+                        faults.push(format!("{look}, {} {}x{} {}: {fault}", scene.name, size.0, size.1, if light { "Light" } else { "Dark" }));
+                    }
+                    cx.update_window(handle, |_, window, _| window.remove_window()).ok();
                 }
-                cx.update_window(handle, |_, window, _| window.remove_window()).ok();
             }
         }
     }
     assert!(faults.is_empty(), "a card has not the one gutter of {GUTTER} on every side with a neighbour or an edge, or a corner of {RADIUS}:\n{}", faults.join("\n"));
 }
 
-/// Where the first card of a window stands, read from the layout: in the Glass the gutter of 8 from the edges of the window and from its foot, none beside the list (its column is
-/// the ground and its edge is the card's), and 8 under the top of the window where no row of the bar stands over the cards (the list at the left or put away); in Classic the ground of
-/// `INSET` on every side that it always had.
+/// Where the first card of a window stands, read from the layout, in BOTH looks (design34: Classic stood the ground of `INSET` in on every side and had a row of the bar over its card
+/// with the list at the left, and this test said so; it is mended to the new fact and says what the Glass's said): the gutter of 8 from the edges of the window and from its foot, none
+/// beside the list (its column is the ground and its edge is the card's), and 8 under the top of the window where no row of the bar stands over the cards (the list at the left or put
+/// away).
 #[gpui_kit::test]
-fn the_glass_card_stands_the_gutter_in_from_the_edges_and_touches_the_list_and_classics_keeps_its_ground(cx: &mut TestAppContext) {
+fn a_card_stands_the_gutter_in_from_the_edges_and_touches_the_list_in_both_looks(cx: &mut TestAppContext) {
     let size = (1024.0, 660.0);
     for (look, style) in LOOKS {
-        let glass = style == InterfaceStyle::Glass;
-        if glass && !crate::theme::glass_supported() {
+        if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
             continue;
         }
         for scene in SCENES.iter().filter(|scene| scene.panes == Panes::One && !scene.sessions && scene.files.is_none() && !scene.float) {
@@ -534,15 +531,15 @@ fn the_glass_card_stands_the_gutter_in_from_the_edges_and_touches_the_list_and_c
                 let ws = view.read(cx);
                 (ws.layout.panes[0].1, ws.list_edges(size.0), ws.cards_top(size.0))
             });
-            let gutter = |list: f32| if !glass { INSET } else if list > 0.0 { 0.0 } else { GUTTER };
+            let gutter = |list: f32| if list > 0.0 { 0.0 } else { GUTTER };
             let (want_x, want_right) = (edges.left + gutter(edges.left), size.0 - edges.right - gutter(edges.right));
-            let (want_bottom, want_top) = (size.1 - if glass { GUTTER } else { INSET }, if scene.list == List::Away && !glass { INSET } else { top });
+            let want_bottom = size.1 - GUTTER;
             let what = format!("{look}, {}", scene.name);
             assert!((rect.x - want_x).abs() <= SAME, "{what}: the card begins at x={} and should at {want_x}", rect.x);
             assert!((rect.right() - want_right).abs() <= SAME, "{what}: the card ends at x={} and should at {want_right}", rect.right());
             assert!((rect.bottom() - want_bottom).abs() <= SAME, "{what}: the card ends at y={} and should at {want_bottom}", rect.bottom());
-            assert!((rect.y - want_top).abs() <= SAME, "{what}: the card begins at y={} and should at {want_top}", rect.y);
-            if glass && matches!(scene.list, List::Away | List::Left) {
+            assert!((rect.y - top).abs() <= SAME, "{what}: the card begins at y={} and should at {top}", rect.y);
+            if matches!(scene.list, List::Away | List::Left) {
                 assert!((rect.y - GUTTER).abs() <= SAME, "{what}: with no row of the bar over the card it begins the gutter of {GUTTER} under the top of the window, at y={}", rect.y);
             }
             cx.update_window(handle, |_, window, _| window.remove_window()).ok();
@@ -550,16 +547,15 @@ fn the_glass_card_stands_the_gutter_in_from_the_edges_and_touches_the_list_and_c
     }
 }
 
-/// The panels: in the Glass a panel and the panes beside it have the gutter of 8 between them and the panel stands 8 from the edge of the window and from its foot (none beside a list
-/// at the right, where its column is the ground); in Classic there is the gap of `GAP` between them and the ground of `INSET` round them, as there always was. Two panes of a tab
-/// keep the gap between them in both looks, and the two numbers are one: Rex Beta's gutter is the gap that the window has always had between two cards.
+/// The panels, in both looks (design34: Classic kept the ground of `INSET` round them, and this test said so): a panel and the panes beside it have the gutter of 8 between them and the
+/// panel stands 8 from the edge of the window and from its foot (none beside a list at the right, where its column is the ground). Two panes of a tab keep the gap between them, and the
+/// two numbers are one: Rex Beta's gutter is the gap that the window has always had between two cards.
 #[gpui_kit::test]
 fn a_panel_and_the_panes_beside_it_and_two_panes_have_the_gap_of_8_in_both_looks(cx: &mut TestAppContext) {
-    assert_eq!(GUTTER, GAP, "the gutter of the Glass is the gap between two cards");
+    assert_eq!(GUTTER, GAP, "the gutter of a Mac's window is the gap between two cards");
     let size = (1440.0, 900.0);
     for (look, style) in LOOKS {
-        let glass = style == InterfaceStyle::Glass;
-        if glass && !crate::theme::glass_supported() {
+        if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
             continue;
         }
         let between = GAP;
@@ -573,9 +569,9 @@ fn a_panel_and_the_panes_beside_it_and_two_panes_have_the_gap_of_8_in_both_looks
             let rect = panes[0].1;
             if let Some(files) = room.files {
                 assert!((files.x - rect.right() - between).abs() <= SAME, "{what}: the panes end at {} and the panel begins at {}: the gap should be {between}", rect.right(), files.x);
-                let edge = size.0 - edges.right - if !glass { INSET } else if edges.right > 0.0 { 0.0 } else { GUTTER };
+                let edge = size.0 - edges.right - if edges.right > 0.0 { 0.0 } else { GUTTER };
                 assert!((files.right() - edge).abs() <= SAME, "{what}: the panel ends at {} and should at {edge}", files.right());
-                assert!((files.bottom() - (size.1 - if glass { GUTTER } else { INSET })).abs() <= SAME, "{what}: the panel's foot is at {}", files.bottom());
+                assert!((files.bottom() - (size.1 - GUTTER)).abs() <= SAME, "{what}: the panel's foot is at {}", files.bottom());
             }
             if let Some(sessions) = room.sessions {
                 assert!((rect.x - sessions.right() - between).abs() <= SAME, "{what}: the panel ends at {} and the panes begin at {}: the gap should be {between}", sessions.right(), rect.x);
@@ -618,6 +614,27 @@ fn in_the_glass_a_card_has_four_round_corners_of_10_a_hairline_in_dark_and_none_
             assert_eq!(pane.line, [1.0; 4], "Dark: one hairline all round the card: {}", pane.line_of());
             assert!(pane.shade >= 3, "Dark: the hairline can be seen: it is {} levels from the card's colour", pane.shade);
         }
+        cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+    }
+}
+
+/// What Classic draws at the sides and corners of a card, read the same way (one pane, the list at the left), beside the Glass's: the same gutter of 8 on three sides and none at the
+/// list, the same four round corners of 10 and no row of a head above the card (design34; it had the ground of 12, one square corner at the top and a row), and the line that is its own
+/// material: one hairline all round the card in BOTH lights that can be seen against the card's colour (the Glass's Light has none), and the window's own ground between the cards.
+#[gpui_kit::test]
+fn in_classic_a_card_has_four_round_corners_of_10_and_keeps_its_hairline_in_both_lights(cx: &mut TestAppContext) {
+    let size = (1024.0, 660.0);
+    for light in [false, true] {
+        let scene = SCENES.iter().find(|scene| scene.name == "one pane, list at left").expect("the scene is in the table");
+        let (_guard, handle, view) = open_scene(cx, *scene, InterfaceStyle::Classic, light, size);
+        let rows = measure(cx, handle, &view, size);
+        let look = if light { "Light" } else { "Dark" };
+        let pane = rows.iter().find(|row| row.card == "pane 1").expect("the card");
+        assert!(rows.iter().all(|row| !row.card.starts_with("row")), "Classic {look}: no row of a head stands over the card, the head is in it");
+        assert_eq!(pane.corners, [RADIUS; 4], "Classic {look}: every corner of the card is round by {RADIUS}: {}", pane.line_of());
+        assert_eq!(pane.gutters(), [GUTTER, GUTTER, GUTTER, 0.0], "Classic {look}: the gutter at the top, right and foot and none where the card touches the list: {}", pane.line_of());
+        assert_eq!(pane.line, [1.0; 4], "Classic {look}: one hairline all round the card, its own material: {}", pane.line_of());
+        assert!(pane.shade >= 3, "Classic {look}: the hairline can be seen: it is {} levels from the card's colour", pane.shade);
         cx.update_window(handle, |_, window, _| window.remove_window()).ok();
     }
 }

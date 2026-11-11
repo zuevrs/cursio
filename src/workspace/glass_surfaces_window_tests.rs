@@ -70,9 +70,12 @@ fn a_window_in_glass_with_the_tabs_down_the_side_draws_at_every_width_and_the_st
     });
     // The boxes of the sidebar at each width, in each style, and the first card's: the Glass is a fill and a line and takes no room from the list. Mended to the new fact of
     // `one_surface.rs` (`design33_glass_like_rex`: his word «посмотри как у рекса сделано»): the Glass card keeps the gutter of 8 at the window's right edge and foot, touches the list's
-    // edge at the left and keeps the gutter there where no list stands, where Classic's keeps the ground of `INSET` round it. And the Glass lowers the list's top row, the two buttons
-    // `side-hide` and `side-eye`, by what puts their middle on the middle of the head of the card (the bar's buttons are over that head, there is no row of the bar): nothing else of
-    // the list moves. The pane's own boxes were compared whole before. The last two of a row are whether the bar stands over the heads and how wide the list is at the left.
+    // edge at the left and keeps the gutter there where no list stands, and the Glass lowers the list's top row, the two buttons `side-hide` and `side-eye`, by what puts their middle on
+    // the middle of the head of the card (the bar's buttons are over that head, there is no row of the bar): nothing else of the list moves. Mended again to the new fact of
+    // `design34_classic_the_same_rounds` (his words of 2026-11-11 about the picture of Classic: «видно проблемы что были в глассе с раундами»): Classic lays its cards as the Glass does, so it
+    // keeps no ground of `INSET` and no row of the bar either, and the STYLE MOVES NOTHING of the list or of the first card at any width: the boxes of both are the same in the two styles
+    // (this said "but for the top row, which the Glass lowers" and "Classic keeps the ground of `INSET`"). The last two of a row are whether the bar stands over the heads and how wide
+    // the list is at the left.
     let mut seen: Vec<(f32, InterfaceStyle, Boxes, Rect, bool, f32)> = Vec::new();
     for width in [1440.0, 860.0, 560.0, 480.0, 410.0, 300.0, 200.0] {
         for style in [InterfaceStyle::Classic, InterfaceStyle::Glass, InterfaceStyle::Classic, InterfaceStyle::Glass] {
@@ -90,43 +93,19 @@ fn a_window_in_glass_with_the_tabs_down_the_side_draws_at_every_width_and_the_st
             seen.push((width, style, boxes, card, over, list_left));
         }
     }
-    // What the Glass does to the list: its top row stands on the middle of the head of the card (the gutter under the top of the window, the card's line and half the head), where
-    // the bar's row had its own middle.
-    let lowered = crate::design::GLASS_GUTTER + crate::workspace::one_row::PANE_EDGE + crate::design::pane_head().height / 2.0 - bar_row() / 2.0;
     for pair in seen.windows(2) {
         let (before, after) = (&pair[0], &pair[1]);
         if before.0 == after.0 && before.1 != after.1 {
-            let (classic, glass) = if before.1 == InterfaceStyle::Classic { (before, after) } else { (after, before) };
-            let in_classic_words: Boxes = glass
-                .2
-                .iter()
-                .map(|(name, at)| {
-                    let mut at = *at;
-                    if glass.4 && (name == "side-hide" || name == "side-eye") {
-                        at[1] -= lowered;
-                    }
-                    (name.clone(), at)
-                })
-                .collect();
-            assert_eq!(classic.2, in_classic_words, "at {}: the list is laid out the same in Classic and in Glass, but for its top row, which the Glass lowers by {lowered} where the bar is over the heads", before.0);
+            assert_eq!(before.2, after.2, "at {}: the list is laid out the same in Classic and in Glass, the style moves nothing in it", before.0);
+            assert_eq!(before.3, after.3, "at {}: the first card stands in the same place in Classic and in Glass", before.0);
+            assert_eq!(before.4, after.4, "at {}: the bar stands over the heads in both styles or in neither", before.0);
         }
     }
-    for (width, style, boxes, card, _, list_left) in &seen {
-        let list = boxes.iter().any(|(name, _)| name == "sidebar");
+    for (width, style, _, card, _, list_left) in &seen {
         let (right, foot) = (width - (card.x + card.w), 700.0 - (card.y + card.h));
-        match style {
-            InterfaceStyle::Glass => {
-                let gutter = crate::design::GLASS_GUTTER;
-                assert!((right - gutter).abs() <= 0.5 && (foot - gutter).abs() <= 0.5, "Glass at {width}: the card keeps the gutter of {gutter} at the right edge and the foot, and it is {right} and {foot} short of them");
-                let at_left = if *list_left > 0.0 { *list_left } else { gutter };
-                assert!((card.x - at_left).abs() <= 0.5, "Glass at {width}: the card begins at x={}, which is {at_left} (the edge of the list where one stands, else the gutter)", card.x);
-            }
-            _ => {
-                assert!((right - INSET).abs() <= 0.5 && (foot - INSET).abs() <= 0.5, "Classic at {width}: the card keeps its ground of {INSET} at the right and the foot: {right} and {foot}");
-                if !list {
-                    assert!((card.x - INSET).abs() <= 0.5, "Classic at {width}: the card keeps its ground at the left too: {}", card.x);
-                }
-            }
-        }
+        let gutter = crate::design::GLASS_GUTTER;
+        assert!((right - gutter).abs() <= 0.5 && (foot - gutter).abs() <= 0.5, "{style:?} at {width}: the card keeps the gutter of {gutter} at the right edge and the foot, and it is {right} and {foot} short of them");
+        let at_left = if *list_left > 0.0 { *list_left } else { gutter };
+        assert!((card.x - at_left).abs() <= 0.5, "{style:?} at {width}: the card begins at x={}, which is {at_left} (the edge of the list where one stands, else the gutter)", card.x);
     }
 }

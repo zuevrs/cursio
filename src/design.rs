@@ -61,10 +61,11 @@ pub const R_PANEL: f32 = 14.0;
 /// The corners of a pill: more than half of any height there is. A pill says a state or a count; it holds no choice and no label that is a control.
 pub const R_FULL: f32 = 999.0;
 
-/// The ground that the Glass leaves round every card of the window, in one number (`design33_glass_like_rex`; measured on a Rex Beta window, 8 points): at the window's top,
+/// The ground that a window of a Mac leaves round every card, in one number (`design33_glass_like_rex`; measured on a Rex Beta window, 8 points): at the window's top,
 /// right and foot, at the left where no list stands, and between two cards (two panes, a panel and the panes). Where a list stands its own column is the ground and the card
-/// touches its edge. A card's corner is `R_CONTROL`, so the card is concentric with the window's own corner of about 18 (10 + 8). Classic keeps the rim of 12 and the gap of 8
-/// it always had.
+/// touches its edge. A card's corner is `R_CONTROL`, so the card is concentric with the window's own corner of about 18 (10 + 8). The geometry is the window's and not the style's
+/// (`design34_classic_the_same_rounds`): the Classic lays its cards so too, and only what they are made of differs; a window of Windows keeps the rim of 12 and the gap of 8 it
+/// always had (`one_surface::GROUND`).
 pub const GLASS_GUTTER: f32 = SM;
 
 // ---- the rhythm of the frame -------------------------------------------------------------------------------------------

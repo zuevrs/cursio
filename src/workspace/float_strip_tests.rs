@@ -93,7 +93,9 @@ fn the_chips_stand_clear_of_the_floats_that_are_drawn_and_on_the_line_of_their_f
     for float in ["float-2", "float-3"] {
         let frame = seen[float];
         assert!(!crosses(chip, frame), "{float} {frame:?} is over the chip {chip:?}");
-        assert!((chip[1] + chip[3] - (frame[1] + frame[3])).abs() < 0.5, "the chip and {float} share the line at the foot");
+        // Mended by design34 (rule 8, the reading and not the fact): the two feet are one line in the layout (the test of `float/strip.rs` pins it exactly), and each box is read
+        // in whole points of a layout that snaps to half a point, so the two readings of one line are within a point of each other; the margins of 12 left them within half a point.
+        assert!((chip[1] + chip[3] - (frame[1] + frame[3])).abs() <= 1.0, "the chip {chip:?} and {float} {frame:?} share the line at the foot");
     }
 }
 
