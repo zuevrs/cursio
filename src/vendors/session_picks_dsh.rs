@@ -9,16 +9,13 @@
 //! session ran with, and a level that is only the adapter's default is not read: the Thread's own pick is then still the person's. The log is decoded only when it was written after the
 //! screen began, within a size that an ordinary session never reaches (on disk and decoded), and a log that cannot be read finds nothing.
 
+use super::dsh::MOST_LOG;
 use super::session_picks::{Found, Look, Pick};
 use super::session_picks_read::text;
 use crate::acp::dsh_history::MOST_TEXT;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
-
-/// A log whose file is larger than this is let go of, since it is decoded whole. What it may decode to is `MOST_TEXT` (`dsh_history`, which every reader of a dsh log shares): past
-/// it nothing is read and the Thread keeps what it had.
-const MOST_LOG: u64 = 32 << 20;
 
 /// What the session's log says that its newest request ran with, when the request was made at or after `since` (Unix seconds): the log is looked for in dsh's own sessions folder, then in
 /// the `.dsh/sessions` of each folder above the session's, as dsh itself finds it.
