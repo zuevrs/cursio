@@ -126,6 +126,9 @@ mod windows_facts_tests;
 // What Claude Code's hook says of the level that its last turn ran at (build203, item 1).
 #[cfg(test)]
 mod claude_level_tests;
+// The name that a row of Claude Code wears: the one a person gave the session, else the short title that Claude Code wrote, else the first words (build243, rows 1.1 and 1.2).
+#[cfg(test)]
+mod claude_names_tests;
 // What a session's own record says its picks are, laid over what a switch held, and the flag that starts the screen in the Thread's mode.
 pub mod session_picks;
 mod session_picks_read;
