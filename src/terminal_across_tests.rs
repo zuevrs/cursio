@@ -534,3 +534,7 @@ mod heads_tests;
 /// The window's own notes of a Thread come back in a pane that is made again (`b987`).
 #[path = "terminal_across_tests/kept_notes_tests.rs"]
 mod kept_notes_tests;
+
+/// The session that a Thread says and the one that the hooks of a screen name are noted as said, for the guess of a screen's session to leave out (`fix333`, item 2).
+#[path = "terminal_across_tests/said_tests.rs"]
+mod said_tests;

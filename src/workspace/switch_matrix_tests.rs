@@ -100,10 +100,13 @@ const THREAD_CASES: [Setup; 11] = [
 
 /// The cases of an agent's own screen that is switched to a Thread (t7). `said` is whether the pane knows its session: the agent said it by its
 /// hooks, or the pane was begun to go back to it (`Terminal::resumes`, which `Terminal::session` reads the same).
-const SCREEN_CASES: [Setup; 8] = [
+const SCREEN_CASES: [Setup; 9] = [
     case("i_screen_resumed_and_written_in_the_folder", Filed::ThreadsFolder, true, false, Expect::Back),
     case("i2_screen_resumed_and_filed_in_another_folder", Filed::Another, true, false, Expect::Back),
-    case("i3_screen_knows_nothing_and_one_was_written_here", Filed::ThreadsFolder, false, false, Expect::Back),
+    // A file in the folder is the screen's own only where a line was sent into it (i3): an agent writes its file with the first message, so a screen that nothing was
+    // sent into has none, and the newest file of the folder is another conversation's (i3b, `fix333`: the walks' rows 4 and 5 took it for the screen's and showed it in the Thread).
+    Setup { sent: true, ..case("i3_screen_knows_nothing_a_line_was_sent_and_one_was_written_here", Filed::ThreadsFolder, false, false, Expect::Back) },
+    case("i3b_screen_knows_nothing_no_line_was_sent_and_one_was_written_here", Filed::ThreadsFolder, false, false, Expect::Plain),
     // The pair i4 and i4b is his picture of 2026-11-07 (A619, `fix231`): OpenCode opened, nothing typed, the Thread icon pressed, and the Thread said it
     // "could not find the earlier session" when there was none. The line is for a screen that was used (i4: a line was sent, so the agent may have filed a
     // session that its files do not show); a screen that sent none, with words typed in its box or nothing at all, goes to a plain new Thread (i4b). Cursor Agent
