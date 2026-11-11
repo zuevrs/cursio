@@ -979,7 +979,7 @@ mod tests {
                 for row in 0..rows {
                     for col in 0..cols {
                         let light = field.light((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
-                        assert!(light >= 0.0 && light <= LIGHT_MAX, "light {light} at col {col} row {row}");
+                        assert!((0.0..=LIGHT_MAX).contains(&light), "light {light} at col {col} row {row}");
                         assert!(row >= band_rows || light == 0.0, "col {col} row {row} is in the band and has light {light}");
                         most = most.max(light);
                     }
@@ -1067,7 +1067,7 @@ mod tests {
         assert_eq!(wake.rings()[0].x, 100.0);
         // The calm rings at their most and the clicks' at their most: the room is the sum, and nothing is dropped from under it.
         let most = (0..60).map(|seed| Field::new(seed, Moment { tick: 600, lit: 1.0 }, SIZE).with_wake(&wake).rings()).max().unwrap();
-        assert!(most <= MAX_RINGS && most >= CLICK_ROOM, "{most} rings");
+        assert!((CLICK_ROOM..=MAX_RINGS).contains(&most), "{most} rings");
         assert_eq!(Field::new(3, QUIET, SIZE).with_wake(&wake).clicks(), CLICK_ROOM);
     }
 
