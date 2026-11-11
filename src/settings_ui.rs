@@ -349,8 +349,10 @@ impl Page {
         Page::ALL.into_iter().filter(|page| page.listed()).collect()
     }
 
-    /// The group a page is listed in: the pages of a group are side by side, and the list leaves room between one group and the
-    /// next. (The group has no word of its own: the name of a page says what it is, and the room says which belong together.)
+    /// The group a page is listed in: the pages of a group are side by side, and the list shows the group's name over its first page (`group_name`).
+    /// (Until build242 the group had no word drawn: the name of a page says what it is and the room said which belong together. Six of the ten
+    /// settings lists that were looked at name their groups, and a person who looks for a page by its kind of thing, a `Work` page or an `Agents` one,
+    /// finds it by that word faster than by the room, so the word is drawn and the room between groups is the name's own height.)
     fn group(self) -> &'static str {
         match self {
             Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
@@ -360,6 +362,12 @@ impl Page {
             Page::Schedules | Page::Plugins => "Automation",
             Page::About => "About",
         }
+    }
+
+    /// The word drawn over the first page of this page's group, where the group has one. About stands alone and its group is named as its page is, so
+    /// a word over it would say `About` twice: it keeps the room of a group and no name.
+    fn group_name(self) -> Option<&'static str> {
+        (self != Page::About).then(|| self.group())
     }
 
     /// The picture of the page in the list: one line icon of the set (`assets`), drawn at `controls::ICON` in the ink of its row's words, so
@@ -4459,8 +4467,8 @@ impl SettingsView {
     }
 
     /// The side of the card: what is looked for, the pages, and the file. It stands on the Ground, and the page that is open is
-    /// lit on it; a group of pages is told from the next by room, not by a word. When the window is narrow it is a strip over
-    /// the page instead, with the pages as chips that wrap.
+    /// lit on it; a group of pages has its name over its first page (`group_head`). When the window is narrow it is a strip over
+    /// the page instead, with the pages as chips that wrap, and no names.
     fn sidebar(&self, shape: Shape, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let searching = !self.search.read(cx).text().is_empty();
@@ -4587,6 +4595,8 @@ impl SettingsView {
         }
         // A page is a row of its own: the one that is open is lit as a row of a list is, the one that is pointed at a little less.
         // While a search runs each says how many of its settings were found, and a page with none is the faintest.
+        let listed = Page::listed_pages();
+        let overs = over_each(&listed);
         let pages = Page::ALL.into_iter().enumerate().filter(|(_, page)| page.listed()).flat_map(|(ix, page)| {
             let active = page == self.page && !searching;
             let count = self.counts[ix];
@@ -4599,14 +4609,13 @@ impl SettingsView {
             } else {
                 theme.text_dim
             };
-            let room = (ix > 0 && Page::ALL[ix - 1].group() != page.group())
-                .then(|| div().h(px(controls::SM)).flex_none().into_any_element());
+            let head = listed.iter().position(|known| *known == page).and_then(|at| overs[at]).map(|over| group_head(over, &theme));
             let line = named(
                 div()
                     .id(("page-item", ix))
                     .relative()
                     .w_full()
-                    .h(px(32.0))
+                    .h(px(PAGE_ROW))
                     .flex_none()
                     .px(px(controls::MD))
                     .flex()
@@ -4642,7 +4651,7 @@ impl SettingsView {
                 move || format!("page-{}", page.name()),
             )
             .into_any_element();
-            room.into_iter().chain(std::iter::once(line))
+            head.into_iter().chain(std::iter::once(line))
         });
         div()
             .w(px(SIDEBAR))
@@ -4666,7 +4675,7 @@ impl SettingsView {
                         .min_h_0()
                         .flex()
                         .flex_col()
-                        .gap(px(controls::XS))
+                        .gap(px(PAGE_GAP))
                         .overflow_y_scroll()
                         .track_scroll(&self.pages_scroll)
                         .track_focus(&group.tab_stop(true))
@@ -4720,12 +4729,59 @@ fn page_list_fades(scroll: ScrollHandle, ground: Hsla) -> AnyElement {
 /// How tall the fade at the edge of the list of pages is: a little under one row, so that the row it cuts still reads.
 const PAGE_LIST_FADE: f32 = 24.0;
 
-/// Where a page is among the children of the list of pages: its place, and one more for each group before it, which has a gap of its own
-/// over its first page.
+/// What the list of pages puts over the first page of a group: the group's name, or, for a group with no name (About), the room that tells it from the
+/// group before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Over {
+    Name(&'static str),
+    Room,
+}
+
+/// What stands over each of the `listed` pages, in the order of the list: something over the first page of every group (the first group included, so
+/// the list begins with a name), nothing over the pages that follow it in its group.
+fn over_each(listed: &[Page]) -> Vec<Option<Over>> {
+    let first_of_its_group = |at: usize| at == 0 || listed[at - 1].group() != listed[at].group();
+    (0..listed.len()).map(|at| first_of_its_group(at).then(|| listed[at].group_name().map_or(Over::Room, Over::Name))).collect()
+}
+
+/// How tall a row of the list of pages is and how far one is from the next. They are tighter than the lists of the window (`controls::ROW`, 32) so
+/// that the whole list, with the names of its groups, stands in the biggest card (`WIDTH` by 680) with no scroll; in a lower window it scrolls.
+const PAGE_ROW: f32 = 30.0;
+const PAGE_GAP: f32 = 2.0;
+/// How tall the name over a group is, how big its words are (in the faint ink), and the room over a group that has no name.
+const GROUP_NAME_HEIGHT: f32 = 20.0;
+const GROUP_NAME_SIZE: f32 = 11.0;
+const GROUP_ROOM: f32 = 8.0;
+
+/// What stands over the first page of a group, as a child of the list. A name is a line of its own, as far in as the words of the rows, and no
+/// row: nothing in it is pressed, pointed at or walked to by the arrows.
+fn group_head(over: Over, theme: &Theme) -> AnyElement {
+    match over {
+        Over::Room => div().h(px(GROUP_ROOM)).flex_none().into_any_element(),
+        Over::Name(name) => named(
+            div()
+                .w_full()
+                .h(px(GROUP_NAME_HEIGHT))
+                .flex_none()
+                .px(px(controls::MD))
+                .flex()
+                .items_center()
+                .text_size(px(GROUP_NAME_SIZE))
+                .text_color(theme.text_faint)
+                .child(name),
+            move || format!("settings-group-{}", name.to_lowercase()),
+        )
+        .into_any_element(),
+    }
+}
+
+/// Where a page is among the children of the list of pages: its place, and one more for what stands over the first page of each group up to its own.
+/// The first page of a group is brought in with what stands over it, so that its name is in view when that page is the one that is open.
 fn page_child_index(page: Page) -> usize {
     let listed = Page::listed_pages();
+    let overs = over_each(&listed);
     let at = listed.iter().position(|known| *known == page).unwrap_or(0);
-    at + (1..=at).filter(|&ix| listed[ix - 1].group() != listed[ix].group()).count()
+    at + overs[..=at].iter().flatten().count() - usize::from(overs[at].is_some())
 }
 
 /// What a shortcut is called: the title of its row, and what the message says when another shortcut has its keys. One list, so
