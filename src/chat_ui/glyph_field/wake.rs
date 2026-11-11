@@ -72,7 +72,7 @@ impl Track {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::engine::{CLICK_LIFE, CULL_FADE};
+    use super::super::engine::{CLICK_LIFE, CLICK_STRENGTH, CULL_FADE};
 
     const SIZE: (f32, f32) = (1024.0, 700.0);
 
@@ -83,7 +83,7 @@ mod tests {
         let wake = track.wake(4.0, SIZE);
         assert_eq!(wake.rings().len(), 1);
         let ring = wake.rings()[0];
-        assert_eq!((ring.x, ring.y, ring.born, ring.strength), (300.0, 250.0, 4.0, 1.0));
+        assert_eq!((ring.x, ring.y, ring.born, ring.strength), (300.0, 250.0, 4.0, CLICK_STRENGTH));
         assert_eq!(track.wake(5.0, SIZE).rings().len(), 1, "alive a second on");
         assert!(track.wake(4.0 + CLICK_LIFE + 0.01, SIZE).rings().is_empty(), "gone when its life is over");
         assert!(track.wake(30.0, SIZE).rings().is_empty(), "and nothing came after it");
