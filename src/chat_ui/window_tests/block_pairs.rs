@@ -20,7 +20,7 @@ fn pairs(drawn: &Dump) -> Vec<(String, String, f32)> {
 
 pub(super) fn said_in(name: &'static str, text: &str) -> Scene {
     let said = vec![super::thought_line::message("what does it do?"), Event::Started, Event::Said { text: text.into(), fresh: true }, Event::Done { how: chat::How::Fine, words: "done".into(), secs: 3 }];
-    Scene { name, said, grouped: false, put: Vec::new(), later: Vec::new(), ask: false }
+    Scene::new(name, said)
 }
 
 fn pair(above: &str, below: &str, pt: f32) -> (String, String, f32) {

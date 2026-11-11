@@ -4,7 +4,11 @@
 //! and a gap read from two of them is a point out.
 
 use super::strip_narrow::{Boxes, Square, boxes, settle, size_to};
-use super::thread_scenes::{Scene, scenes};
+use super::message_time::{pass, tell};
+use super::review_run::{resized, review_with, reviewer_hears, thread as review_thread};
+use super::side::hello;
+use super::thought_line::message;
+use super::thread_scenes::{Scene, Setup, scenes};
 use crate::chat_ui::tests::thread_set::OVERHANG;
 use super::*;
 use std::collections::BTreeMap;
@@ -19,9 +23,16 @@ pub(super) const WIDTHS: [f32; 3] = [410.0, 700.0, 1100.0];
 
 /// A window over the state `scene`, with the Thread told as the scene says, and a card open over the field where the scene has one.
 pub(super) fn open(cx: &mut TestAppContext, scene: &Scene) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    match scene.setup {
+        Setup::Review => return open_review(cx),
+        Setup::NextDay => return open_next_day(cx, scene),
+        Setup::Plain | Setup::Away => {}
+    }
     let said = scene.said.clone();
     let (guard, handle, terminal, view) = if scene.grouped { grouped_window(cx, true, said) } else { chat_window(cx, true, said) };
-    if !scene.put.is_empty() || !scene.later.is_empty() {
+    if scene.setup == Setup::Away {
+        reader_above_the_end(cx, handle, &terminal, &view, &scene.later);
+    } else if !scene.put.is_empty() || !scene.later.is_empty() {
         cx.update(|cx| {
             terminal.update(cx, |terminal, cx| {
                 for item in &scene.put {
@@ -33,9 +44,74 @@ pub(super) fn open(cx: &mut TestAppContext, scene: &Scene) -> (WindowGuard, AnyW
             })
         });
     }
+    if !scene.open.is_empty() {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            for &ix in &scene.open {
+                view.update(cx, |view, cx| view.toggle(&format!("tool-{ix}"), ix, cx));
+            }
+            window.render_frame(cx);
+        })
+        .unwrap();
+    }
     if scene.ask {
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_sync(window, cx))).unwrap();
     }
+    (guard, handle, terminal, view)
+}
+
+/// The reader is above the end of a long Thread while `later` comes, and then reads down to the end: the New line stays over the first thing that came
+/// (`thread_look`, which draws the same, in a window that is 860 by 640).
+fn reader_above_the_end(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, later: &[Event]) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(640.0)));
+        window.render_frame(cx);
+        let list = view.read(cx).list.clone();
+        list.update(cx, |list, cx| list.scroll_to_item(6, cx));
+        window.render_frame(cx);
+        window.render_frame(cx);
+        terminal.update(cx, |terminal, cx| terminal.hears(later, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        window.render_frame(cx);
+        list.update(cx, |list, cx| list.scroll_to_end(cx));
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// A Thread whose messages are timed (a message that was there when the view began has no time, and no line of a day is drawn over the one after it): the
+/// window is empty, its first moments go by, `said` is told, a night goes by with the window open (a day and an hour of its clock), and `later` is told after it.
+/// The first message of it has the line of its day over it (`day_line`, which draws the same).
+fn open_next_day(cx: &mut TestAppContext, scene: &Scene) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let (guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    size_to(cx, handle, 860.0, 760.0);
+    pass(cx, handle, &view, 2_000);
+    tell(cx, handle, &terminal, &view, scene.said.clone());
+    pass(cx, handle, &view, 1_000);
+    pass(cx, handle, &view, 25 * 3_600 * 1_000);
+    tell(cx, handle, &terminal, &view, scene.later.clone());
+    pass(cx, handle, &view, 1_000);
+    (guard, handle, terminal, view)
+}
+
+/// A Thread whose turn changed a file, and a review of it that Codex has done: its card stands under the answer (`review_card`, which draws the same). The pane that
+/// the stand-in way of starting one made is kept for as long as the window is read, and never given back.
+fn open_review(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let (guard, handle, terminal, view, standing) = review_thread(cx);
+    review_with(cx, handle, &view, "codex");
+    reviewer_hears(cx, &standing, hello("rev-1"));
+    reviewer_hears(
+        cx,
+        &standing,
+        vec![
+            message("What the person asked:\nfix the build"),
+            Event::Started,
+            Event::Said { text: "The change drops a check in src/app.rs.\n\nA second paragraph that only Open shows.".into(), fresh: true },
+            Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 4 },
+        ],
+    );
+    resized(cx, handle, &view);
+    std::mem::forget(standing);
     (guard, handle, terminal, view)
 }
 
@@ -342,5 +418,26 @@ fn the_dump_of_a_long_answer_has_each_of_its_forty_blocks_in_its_row_in_order(cx
         }
         let said = drawn.square("chat-said-1").expect("the first block of the answer is its `chat-said`");
         assert!((said.1 - blocks[0].top).abs() < 0.01, "{width}: the answer begins where its first block does");
+    }
+}
+
+/// The four states that were added for what the lints had not read draw it: a state that stops doing so is a lint that reads nothing.
+#[gpui_kit::test]
+fn the_states_that_were_not_measured_draw_what_they_are_for(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    for (name, wanted) in [("new_line", "chat-new-line"), ("day_line", "chat-day-line-"), ("review_card", "chat-review-card-"), ("browser_card", "chat-tool-")] {
+        let scene = scenes().into_iter().find(|scene| scene.name == name).expect("the state is in the list");
+        let (_guard, handle, _terminal, view) = open(cx, &scene);
+        for width in WIDTHS {
+            let drawn = dump(cx, handle, &view, width);
+            let found = drawn.all.keys().filter(|key| key.starts_with(wanted)).count();
+            assert!(found >= 1, "{name} @ {width}: draws {wanted}: {:?}", drawn.all.keys().filter(|key| key.starts_with("chat-")).collect::<Vec<_>>());
+            if name == "browser_card" {
+                let rows = drawn.all.keys().filter(|key| numbered(key, "chat-tool-")).count();
+                assert_eq!(rows, 2, "{name} @ {width}: the search and the page are a row each");
+                let cards = drawn.all.keys().filter(|key| numbered(key, "chat-tool-body-")).count();
+                assert_eq!(cards, 2, "{name} @ {width}: each of them is open to its card");
+            }
+        }
     }
 }
