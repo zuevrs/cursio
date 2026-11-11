@@ -2531,7 +2531,7 @@ impl SettingsView {
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
             let slug = probe::slug(&label, || ix.to_string());
             let name = move || format!("{id}-{slug}");
-            if id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" || id == "settings-file-icons" {
+            if id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" || id == "settings-file-icons" || id == "thread-background" {
                 Tab::new().label(label).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
             } else {
                 named(Tab::new().label(label), name)
