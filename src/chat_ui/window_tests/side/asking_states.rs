@@ -211,3 +211,20 @@ fn the_button_and_the_field_stay_inside_the_card_and_inside_the_sheet(cx: &mut T
         }
     }
 }
+#[gpui_kit::test]
+fn before_the_first_question_the_head_keeps_its_two_lines_and_the_close_button_and_nothing_else_is_added(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view, _standing) = thread(cx, true);
+    assert!(open(cx, handle, &view));
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    assert_eq!(phase(cx, &view), Some(("starting", None)));
+    let (card, title, uses, close, opening, field) =
+        (boxes["chat-side-card"], boxes["chat-side-title"], boxes["chat-side-uses"], boxes["chat-side-close"], boxes["chat-side-starting"], boxes["chat-side-field"]);
+    assert!(uses.1 >= title.1 && uses.1 + uses.3 <= title.1 + title.3 + 0.5, "the second line is in the head's own box: {uses:?} in {title:?}");
+    assert!(close.0 + close.2 <= card.0 + card.2 + 0.5 && close.1 < title.1 + title.3, "the close button is at the right of the head: {close:?}");
+    assert!(opening.1 >= title.1 + title.3 - 0.5 && opening.1 + opening.3 <= field.1 + 0.5, "the one row says that the side opens, between the head and the field: {opening:?}");
+    // Nothing else is added: no mark of an agent that works, no hint, no example, no sign of a question.
+    for name in ["chat-side-mark", "chat-side-note", "chat-side-live", "chat-side-no-answer", "chat-side-failed", "chat-side-answer", "side-stop"] {
+        assert!(!boxes.contains_key(name), "{name} is not in a card that has not been asked anything: {:?}", names(&boxes));
+    }
+    assert!(!boxes.keys().any(|name| name.starts_with("chat-side-hint") || name.starts_with("chat-side-example")), "{:?}", names(&boxes));
+}
