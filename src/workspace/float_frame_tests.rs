@@ -57,9 +57,11 @@ fn a_float_is_drawn_in_its_corner_over_the_panes_with_a_slim_head_and_the_pane_h
     let want = float_rect(area, Corner::BottomRight, None);
     let seen = spots(cx, handle, "float-");
     let [x, y, w, h] = seen["float-2"];
-    // The box a script knows is the room inside the hairline of the frame (a name is a child of the element that carries it).
+    // The box a script knows is the room inside the hairline of the frame (a name is a child of the element that carries it). Mended by design34 (rule 8, the reading and not the
+    // fact): a box is read in whole points of a layout that snaps to half a point (the test window's scale is 2, and `{:.0}` rounds a half to the even), so a box is known to within
+    // one point and no nearer; the margins of 12 happened to leave the fractions of this float inside half a point, the gutter of 8 leaves its top at 460.68 and reads 460.
     assert!(
-        near(x, want.x + 1.0, 0.5) && near(y, want.y + 1.0, 0.5) && near(w, want.w - 2.0, 0.5) && near(h, want.h - 2.0, 0.5),
+        near(x, want.x + 1.0, 1.0) && near(y, want.y + 1.0, 1.0) && near(w, want.w - 2.0, 1.0) && near(h, want.h - 2.0, 1.0),
         "{:?}, wanted {want:?} inside a hairline",
         seen["float-2"]
     );

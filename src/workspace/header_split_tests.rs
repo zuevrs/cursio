@@ -76,13 +76,18 @@ fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [
 #[gpui_kit::test]
 fn the_bar_has_no_button_to_split_at_any_width_in_the_strip_or_in_the_list(cx: &mut TestAppContext) {
     for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
-        let (_guard, handle, _workspace) = open(cx, 1000.0, layout, &[1]);
+        let (_guard, handle, workspace) = open(cx, 1000.0, layout, &[1]);
         for width in [1000.0, 700.0, 579.0, 578.0, 560.0, 481.0, 480.0, 479.0, 420.0, 360.0] {
             resize_to(cx, handle, width);
             let all = boxes(cx, handle);
             let drawn: Vec<&String> = all.keys().filter(|name| name.starts_with("bar-split")).collect();
             assert!(drawn.is_empty(), "{layout:?} at {width}: the bar draws {drawn:?}");
-            assert!(all.contains_key("palette") && all.contains_key("bar-more"), "{layout:?} at {width}: the search and the menu are the bar's own");
+            // The menu is always the bar's own. The search is too, or a line of that menu where the buttons stand over the head of a card that has no room for it: a window of a Mac,
+            // in either style, with the list at the left from 480 points up to 560 (MENDED to the new fact of design34: Classic had a row of its own for the bar there and drew the
+            // search at every width; `glass_head_window_tests` reads the same rule in both looks).
+            let away = cx.update(|cx| workspace.read(cx).bar_away.borrow().clone());
+            assert!(all.contains_key("bar-more"), "{layout:?} at {width}: the menu is the bar's own");
+            assert!(all.contains_key("palette") || away.contains(&"palette"), "{layout:?} at {width}: the search is the bar's own or a line of its menu: {away:?}");
         }
     }
 }

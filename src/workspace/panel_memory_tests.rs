@@ -262,7 +262,8 @@ fn the_width_of_a_tab_comes_back_from_the_layout_and_one_that_is_wider_than_the_
         let narrow = shown(cx, &scene);
         let room = cx.update_window(scene.handle, |_, window, _| f32::from(crate::scale::viewport(window).width)).expect("the window is open");
         assert!(room < wide, "the window was made narrower: {wide} to {room}");
-        assert!(narrow == 0.0 || room - 2.0 * INSET - narrow - GAP >= PANES_LEAST - 0.01, "{saved:?}: {narrow} of {room} leaves the panes too little");
+        // Mended to the new fact by design34 (rule 8): the window keeps the gutter of 8 at each side, in the Classic too, and not the rim of 12.
+        assert!(narrow == 0.0 || room - 2.0 * crate::design::GLASS_GUTTER - narrow - GAP >= PANES_LEAST - 0.01, "{saved:?}: {narrow} of {room} leaves the panes too little");
     }
     let _ = fs::remove_dir_all(&dir);
 }

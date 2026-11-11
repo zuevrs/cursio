@@ -32,9 +32,53 @@ use rules::{BUTTON_WIDTH, Button, COVER_HEIGHT, Look, Pointer};
 
 /// Whether the window is drawn as a Windows one: in the program on Windows. The tests of the window itself are the Mac's on every system (the gate reads a Mac's numbers, and a
 /// Windows or a Linux machine that runs them reads the same ones: `keymap::windows::windows_keys` is the same rule for the keys), so a window that a test draws is a Mac's one
-/// there too. What is Windows' is read through the `_as` forms below, `rules::room`, `one_row_allowed` and `left_room_for`, which take the choice as an argument.
+/// there too. What is Windows' is read through the `_as` forms below, `rules::room`, `one_row_allowed` and `left_room_for`, which take the choice as an argument; and a test of the whole
+/// window that is to read how Windows lays it out (the ground of 12 and the head in the bar's row, which a Mac has in neither style since `design34_classic_the_same_rounds`) asks
+/// `pretend_windows` for as long as it holds the guard it gets.
 pub(crate) fn windows_window() -> bool {
+    #[cfg(test)]
+    if pretending::on() {
+        return true;
+    }
     cfg!(windows) && !cfg!(test)
+}
+
+/// A test window drawn as Windows draws it, for as long as the guard lives (this thread only: a window is one thread's, and so is the answer).
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn pretend_windows() -> pretending::AsWindows {
+    pretending::AsWindows::new()
+}
+
+#[cfg(test)]
+mod pretending {
+    use std::cell::Cell;
+
+    thread_local! {
+        static WINDOWS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(super) fn on() -> bool {
+        WINDOWS.get()
+    }
+
+    /// Puts the answer back where a thread starts it, whether the test ends or an assertion fails.
+    #[cfg(feature = "offscreen")]
+    pub(crate) struct AsWindows;
+
+    #[cfg(feature = "offscreen")]
+    impl AsWindows {
+        pub(super) fn new() -> Self {
+            WINDOWS.set(true);
+            Self
+        }
+    }
+
+    #[cfg(feature = "offscreen")]
+    impl Drop for AsWindows {
+        fn drop(&mut self) {
+            WINDOWS.set(false);
+        }
+    }
 }
 
 /// The window's content, with the three buttons over it where the window is a Windows one: the content takes the whole window, and the buttons are drawn over everything

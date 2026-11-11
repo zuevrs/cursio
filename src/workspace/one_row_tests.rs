@@ -1,7 +1,10 @@
 //! A list that is put away leaves one row (`build149_one_row_chrome`, t2, his A570 «в рексе если табы вертикальные - есть кнопка скрыть и тогда шапки вообще нет»): the
-//! bar is not drawn, the heads of the panes are the one row at the top, the panes rise by the bar's height less the rim (`fix211b`), and the head of the pane at the top left wears the room of the
-//! window's buttons, the way back for the list and Sessions. The lines of the bar's one menu are lines of the `...` of that head. A list that is shown, tabs along the
-//! top, a window under 480 points and the browser's window keep the bar. The windows are GPUI's test platform.
+//! bar is not drawn, the heads of the panes are the one row at the top, the cards begin the gutter below the window's top edge (`fix211b`, design34), and the head of the pane at the top left wears the room of the
+//! window's buttons, the way back for the list and Sessions. The lines of the bar's one menu are lines of the `...` of that head. Tabs along the top, a window under 480 points
+//! and the browser's window keep the bar's row over the cards; a list that is shown has no row of the bar over them on a Mac, in either style (design34: its buttons stand over the heads), so
+//! the cards' top is the same with the list shown and away. The windows are GPUI's test platform, a Mac's.
+//!
+//! The gutter is `design::GLASS_GUTTER` (8): since design34 the Classic lays its cards as the Glass does, and the tests that said "the rim `INSET`" (12, the Classic's own) say the gutter.
 
 use super::bar_menu::MoreDo;
 use super::door_tests::{quiet_workspace, tab_of};
@@ -16,6 +19,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
+
+/// The one gutter of a Mac's window, which is also the first card's distance from the window's top edge in one row (`design::GLASS_GUTTER`).
+const GUTTER: f32 = crate::design::GLASS_GUTTER;
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -104,50 +110,52 @@ fn names(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&str> {
 const THE_BAR: [&str; 6] = ["palette", "files", "bar-more", "new-tab", "tab-strip", "strip-free"];
 
 #[gpui_kit::test]
-fn a_list_that_is_put_away_leaves_one_row_and_the_panes_rise_by_the_bars_height_less_the_rim(cx: &mut TestAppContext) {
+fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_the_top_as_it_was_with_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
     let listed = boxes(cx, handle);
     let before = laid(cx, &workspace)[0].1;
-    assert_eq!(before.y, BAR_HEIGHT, "the list stands: the panes are under the bar");
+    // Mended to the new fact by design34 (rule 8; his A731, the Classic lays its cards as the Glass does): on a Mac a list that stands has no row of the bar over the cards, its buttons stand over the
+    // head, so the card is the gutter of 8 below the window's top edge with the list shown as with the list away (the Classic had it under the bar's row of 44, and the panes rose by the bar's height
+    // less the rim when the list went: they rose by 32 points, they now stay).
+    assert_eq!(before.y, GUTTER, "the list stands: the card is the gutter below the window's top edge, no bar's row is over it");
     assert!(THE_BAR.iter().any(|name| listed.contains_key(*name)), "and the bar is drawn: {:?}", names(&listed));
     run(cx, handle, &workspace, Command::HideTabList);
     let gone = boxes(cx, handle);
     let after = laid(cx, &workspace)[0].1;
-    // Mended to the new fact by `fix211b` (rule 8; his A592, «криво окно лежит внутри приложения»): the cards keep the rim at the top as they keep it at the other three
-    // sides, so the first head is the row `INSET` below the window's top edge (it was at the edge), and the panes rose by the bar's height less that rim (they rose by all of it).
-    assert_eq!(after.y, INSET, "the first card is the rim below the window's top edge");
-    assert_eq!(after.h - before.h, BAR_HEIGHT - INSET, "the panes rose by the bar's height less the rim and took it as room: {before:?} {after:?}");
-    assert_eq!(gone["pane-head-100"][1], INSET + PANE_EDGE, "the head is the row, inside the pane's border of one point: {:?}", gone["pane-head-100"]);
+    assert_eq!(after.y, GUTTER, "the first card is the gutter below the window's top edge");
+    assert_eq!(after.h, before.h, "the card is as tall as it was: only the list's width went, and the card took it as room: {before:?} {after:?}");
+    assert_eq!(gone["pane-head-100"][1], GUTTER + PANE_EDGE, "the head is the row, inside the pane's border of one point: {:?}", gone["pane-head-100"]);
     for name in THE_BAR {
         assert!(!gone.contains_key(name), "{name} is the bar's and the bar is not drawn: {:?}", names(&gone));
     }
     // What the bar named is the head's: the tab in front is the pane's name, and the list that brings the other tabs is a button away.
     assert!(gone.contains_key("side-show") && gone.contains_key("sessions"), "{:?}", names(&gone));
-    // The Files panel at the right rises with the panes: it is a card of the row too, so its head is in the row (the rim and the head's height down, `fix211b`) and not 44 points down.
+    // The Files panel at the right is a card of the row too, so its head is in the row (the gutter and the head's height down) and not 44 points down.
     cx.update(|cx| workspace.update(cx, |ws, _| ws.files.open = true));
     let with_files = boxes(cx, handle);
     let close = with_files.get("files-close").unwrap_or_else(|| panic!("the Files panel is drawn: {:?}", names(&with_files)));
-    assert!(close[1] + close[3] <= INSET + crate::design::pane_head().height + 1.0, "its head is in the one row: {close:?}");
+    assert!(close[1] + close[3] <= GUTTER + crate::design::pane_head().height + 1.0, "its head is in the one row: {close:?}");
 }
 
-/// His A592 (picture 20, «криво окно лежит внутри приложения»): in one row the cards touched the window's top edge and kept the rim of `INSET` at the left, the right and
-/// the bottom, so the window lay crooked inside the app. Now the first card is the window less the same rim on all four sides, what a tab asks the room of its panes of
-/// begins at the same top, and the window's buttons stand as much lower, in the middle of the first head's row; the middle of the bar's row is theirs again when it is back.
+/// His A592 (picture 20, «криво окно лежит внутри приложения»): in one row the cards touched the window's top edge and kept the rim at the left, the right and
+/// the bottom, so the window lay crooked inside the app. Now the first card is the window less the same gutter on all four sides, what a tab asks the room of its panes of
+/// begins at the same top, and the window's buttons stand as much lower, in the middle of the first head's row; with the list back they stand on the middle of the heads, where the bar's
+/// buttons are over them (design34: the Classic's bar row of 44, whose middle was theirs, is gone on a Mac, as the Glass's was).
 #[gpui_kit::test]
-fn in_one_row_the_first_card_is_the_window_less_the_same_rim_on_all_four_sides_and_the_windows_buttons_stand_that_much_lower(cx: &mut TestAppContext) {
+fn in_one_row_the_first_card_is_the_window_less_the_same_gutter_on_all_four_sides_and_the_windows_buttons_stand_that_much_lower(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
     let lights = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).sidebar.one_row.lights.get());
     boxes(cx, handle);
-    assert_eq!(lights(cx), BAR_HEIGHT / 2.0, "the bar: the window's buttons are where the window first put them");
+    assert_eq!(lights(cx), super::one_surface::head_middle(), "the list stands: the window's buttons are on the middle of the heads, where the bar's buttons are over them");
     run(cx, handle, &workspace, Command::HideTabList);
     boxes(cx, handle);
-    assert_eq!(laid(cx, &workspace)[0].1, Rect::new(INSET, INSET, 1000.0 - 2.0 * INSET, 700.0 - 2.0 * INSET), "one row: the same rim on all four sides");
+    assert_eq!(laid(cx, &workspace)[0].1, Rect::new(GUTTER, GUTTER, 1000.0 - 2.0 * GUTTER, 700.0 - 2.0 * GUTTER), "one row: the same gutter on all four sides");
     let area = cx.update_window(handle, |_, window, cx| workspace.read(cx).panes_area(window)).expect("the window is open");
-    assert_eq!(area.y, INSET, "the room that a tab is asked for (`panes_area`) begins at the same top");
-    assert_eq!(lights(cx), INSET + crate::design::pane_head().height / 2.0, "the window's buttons stand the rim lower: in the middle of the first head's row");
+    assert_eq!(area.y, GUTTER, "the room that a tab is asked for (`panes_area`) begins at the same top");
+    assert_eq!(lights(cx), GUTTER + crate::design::pane_head().height / 2.0, "the window's buttons stand the gutter lower: in the middle of the first head's row");
     press(cx, handle, "side-show");
     boxes(cx, handle);
-    assert_eq!(lights(cx), BAR_HEIGHT / 2.0, "the bar is back, and so is the middle of its row");
+    assert_eq!(lights(cx), super::one_surface::head_middle(), "the list is back, and so is the middle of the heads");
 }
 
 /// b1010 (fix226's report: «read in code, not seen»): the system does not scale the window's buttons and the bar does, so where they go is told in REAL points, and a change of
@@ -161,18 +169,21 @@ fn the_windows_buttons_follow_the_middle_of_the_bar_when_the_interface_scale_cha
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
     let told = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).sidebar.one_row.lights.get());
     boxes(cx, handle);
-    assert_eq!(told(cx), BAR_HEIGHT / 2.0, "at 100 per cent the bar's middle is 22 points down, where the window first put its buttons");
+    // Mended to the new fact by design34 (rule 8): on a Mac the list at the left has no bar's row, so the row they follow is the heads' (`head_middle`: 27 points down, the gutter, the
+    // card's line and half a head), where it was the bar's (22); the scale moves it all the same, and that is what this pins.
+    let row = super::one_surface::head_middle();
+    assert_eq!(told(cx), row, "at 100 per cent the middle of the heads is where the window's buttons stand");
     crate::scale::set(UiScale(125), Density::Comfortable);
     cx.update(|cx| workspace.update(cx, |_, cx| cx.notify()));
     boxes(cx, handle);
-    let middle = crate::scale::lens(BAR_HEIGHT / 2.0);
-    assert_eq!(middle, 27.5, "the bar is 55 real points high at 125 per cent, so its middle is 27.5 down");
-    assert_eq!(told(cx), middle, "the window's buttons were told to follow the middle of the bar when the scale changed");
-    assert_eq!(crate::scale::lens_for(BAR_HEIGHT / 2.0, UiScale(125)), middle, "and the first placing of a window, before the scale is set, asks for the same middle");
+    let middle = crate::scale::lens(row);
+    assert_eq!(middle, 33.75, "the middle of the heads is 27 design points, so 33.75 real points down at 125 per cent");
+    assert_eq!(told(cx), middle, "the window's buttons were told to follow the middle of the heads when the scale changed");
+    assert_eq!(crate::scale::lens_for(row, UiScale(125)), middle, "and the first placing of a window, before the scale is set, asks for the same middle");
     crate::scale::set(UiScale(100), Density::Comfortable);
     cx.update(|cx| workspace.update(cx, |_, cx| cx.notify()));
     boxes(cx, handle);
-    assert_eq!(told(cx), BAR_HEIGHT / 2.0, "and back to the bar's middle at 100 per cent");
+    assert_eq!(told(cx), row, "and back to the middle of the heads at 100 per cent");
 }
 
 #[gpui_kit::test]
@@ -181,8 +192,8 @@ fn the_first_head_wears_the_room_of_the_windows_buttons_and_the_two_buttons_befo
     run(cx, handle, &workspace, Command::HideTabList);
     let seen = boxes(cx, handle);
     let (first, second) = (seen["pane-head-100"], seen["pane-head-101"]);
-    // Mended to the new fact by `fix211b` (rule 8): the row begins at the rim, `INSET` below the window's top edge, and not at the edge.
-    assert_eq!((first[1], second[1]), (INSET + PANE_EDGE, INSET + PANE_EDGE), "both heads are in the one row, the rim below the window's top edge inside the panes' borders");
+    // Mended to the new fact by `fix211b` and design34 (rule 8): the row begins at the gutter, 8 below the window's top edge, and not at the edge.
+    assert_eq!((first[1], second[1]), (GUTTER + PANE_EDGE, GUTTER + PANE_EDGE), "both heads are in the one row, the gutter below the window's top edge inside the panes' borders");
     let (show, sessions, tile, other_tile) = (seen["side-show"], seen["sessions"], seen["pane-head-tile-100"], seen["pane-head-tile-101"]);
     assert_eq!(show[0], BAR_LEFT, "the first control stands clear of the window's buttons where the bar's first stood: {show:?}");
     assert!(show[0] + show[2] <= sessions[0] && sessions[0] + sessions[2] <= tile[0], "the way back, then Sessions, then the pane's own mark: {show:?} {sessions:?} {tile:?}");
@@ -195,35 +206,37 @@ fn the_first_head_wears_the_room_of_the_windows_buttons_and_the_two_buttons_befo
 }
 
 #[gpui_kit::test]
-fn the_way_back_brings_the_list_and_the_bar_and_the_panes_go_down_again(cx: &mut TestAppContext) {
+fn the_way_back_brings_the_list_and_the_bar_over_the_heads_and_the_card_stays_the_gutter_below_the_top(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
     let before = laid(cx, &workspace)[0].1;
     run(cx, handle, &workspace, Command::HideTabList);
     boxes(cx, handle);
-    assert_eq!(laid(cx, &workspace)[0].1.y, INSET, "one row: the rim below the window's top edge (`fix211b`; it was the edge)");
+    // Mended to the new fact by design34 (rule 8): with the list back the bar's buttons are over the heads and no row of the bar is over the cards, so the card's top is the gutter,
+    // as it is in one row (the panes were under the bar's row of 44 with the list shown, and went down 32 points when it came back).
+    assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER, "one row: the gutter below the window's top edge (`fix211b`; it was the edge)");
     press(cx, handle, "side-show");
     let back = boxes(cx, handle);
     assert!(!cx.update(|cx| workspace.read(cx).sidebar.away), "the button brings the list back");
-    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "and the bar with it: the panes are under it again");
+    assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER, "and the bar with it, over the heads: the card has not moved");
     assert!(THE_BAR.iter().any(|name| back.contains_key(*name)) && back.contains_key("side-hide") && !back.contains_key("side-show") && !back.contains_key("one-row-drag"), "{:?}", names(&back));
     assert_eq!(laid(cx, &workspace)[0].1.h, before.h, "the panes are as tall as they were");
     // The palette's command and a swipe bring it back as well: the one thing they do is `bring_back_the_list`.
     run(cx, handle, &workspace, Command::HideTabList);
     run(cx, handle, &workspace, Command::ShowTabList);
-    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT);
+    assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER);
     run(cx, handle, &workspace, Command::HideTabList);
     boxes(cx, handle);
     cx.update(|cx| workspace.update(cx, |ws, cx| assert!(ws.bring_back_the_list(cx))));
     boxes(cx, handle);
-    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "what a swipe does brings the bar back too");
+    assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER, "what a swipe does brings the bar back too");
 }
 
 #[gpui_kit::test]
-fn the_bar_stays_for_a_shown_list_tabs_along_the_top_a_narrow_window_and_the_browsers_window(cx: &mut TestAppContext) {
-    // A list that is shown: the bar.
+fn the_bar_stays_over_the_heads_of_a_shown_list_and_keeps_its_row_for_tabs_along_the_top_a_narrow_window_and_the_browsers_window(cx: &mut TestAppContext) {
+    // A list that is shown: the bar, its buttons over the heads (design34, rule 8: on a Mac it has no row of its own over the cards, in either style, so the card is the gutter below the top).
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
     boxes(cx, handle);
-    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT);
+    assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER);
     drop(_guard);
     // Tabs along the top have no list to put away, whatever the window's memory says.
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, None, &[100], |ws| ws.sidebar.away = true);
@@ -240,7 +253,7 @@ fn the_bar_stays_for_a_shown_list_tabs_along_the_top_a_narrow_window_and_the_bro
     // The browser's window has the room of the panes and a head of its own: the bar stays while it is open.
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.sidebar.away = true);
     boxes(cx, handle);
-    assert_eq!(laid(cx, &workspace)[0].1.y, INSET, "the list is away: one row, the rim below the window's top edge (`fix211b`; it was the edge)");
+    assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER, "the list is away: one row, the gutter below the window's top edge (`fix211b`; it was the edge)");
     cx.update(|cx| workspace.update(cx, |ws, cx| {
         ws.browser.window_open = true;
         cx.notify();
@@ -305,11 +318,11 @@ fn the_sessions_panel_wears_the_corner_when_it_is_open_at_the_left_and_the_first
     let seen = boxes(cx, handle);
     let (show, sessions, project, head, tile) = (seen["side-show"], seen["sessions"], seen["sessions-project"], seen["pane-head-100"], seen["pane-head-tile-100"]);
     assert_eq!(show[0], BAR_LEFT, "the corner is the panel's head: {show:?}");
-    // Mended to the new fact by `fix211b` (rule 8): the one row is the rim and the head's height down from the window's top edge, not the head's height.
-    assert!(show[1] >= INSET && show[1] + show[3] <= INSET + crate::design::pane_head().height + 1.0, "in the one row: {show:?}");
+    // Mended to the new fact by `fix211b` and design34 (rule 8): the one row is the gutter and the head's height down from the window's top edge, not the head's height.
+    assert!(show[1] >= GUTTER && show[1] + show[3] <= GUTTER + crate::design::pane_head().height + 1.0, "in the one row: {show:?}");
     assert!(show[0] + show[2] <= sessions[0] && sessions[0] + sessions[2] <= project[0], "the way back, Sessions, then the project of the panel: {show:?} {sessions:?} {project:?}");
     assert!(head[0] > show[0] + show[2] && tile[0] - head[0] == crate::design::pane_head().left, "the pane's head is beside the panel and has only its own padding: {head:?} {tile:?}");
-    assert_eq!(laid(cx, &workspace)[0].1.y, INSET);
+    assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER);
 }
 
 #[gpui_kit::test]

@@ -92,9 +92,9 @@ mod tests {
         Node::Split { axis: Axis::Rows, ratio: 0.5, first: Box::new(first), second: Box::new(second) }
     }
 
-    /// Panes `width` x `height` wide where the window puts them (at 12 points from the left, under a bar of 44).
+    /// Panes `width` x `height` wide where the window puts them (the gutter of 8 points from the left, under a bar of 44: design34 took Classic's rim of 12 to the Glass's 8).
     fn room(width: f32, height: f32) -> Rect {
-        Rect::new(INSET, BAR_HEIGHT, width, height)
+        Rect::new(crate::design::GLASS_GUTTER, BAR_HEIGHT, width, height)
     }
 
     #[test]
@@ -137,13 +137,15 @@ mod tests {
     }
 
     #[test]
-    fn a_window_of_900_points_holds_a_manager_and_two_children_with_the_tabs_along_the_top_and_not_with_the_sidebar() {
-        // The pane area is the window less the margins: 900 - 2 x 12 along the top, and the sidebar (240) takes its column as well.
-        let (strip, sidebar) = (900.0 - 2.0 * INSET, 900.0 - 240.0 - 2.0 * INSET);
+    fn a_window_of_890_points_holds_a_manager_and_two_children_with_the_tabs_along_the_top_and_not_with_the_sidebar() {
+        // The pane area is the window less the margins: 890 - 2 x 8 along the top, and the sidebar (240) takes its column as well, which the card touches (so only the gutter at the
+        // right is taken from what is left). MENDED to the new fact (design34: Classic's margins were 12 at each side and the list had a rim of 12 beside it, and the window of
+        // 900 points was the one that held two and not with the sidebar; it is 890 now, the rule is the same).
+        let (strip, sidebar) = (890.0 - 2.0 * crate::design::GLASS_GUTTER, 890.0 - 240.0 - crate::design::GLASS_GUTTER);
         let pair = columns(Node::Leaf(M), Node::Leaf(K1));
         assert!(beside(&Node::Leaf(M), M, K1, manager_began, room(strip, 700.0)).is_some());
         assert!(beside(&pair, M, K2, manager_began, room(strip, 700.0)).is_some());
-        // 636 is 314 for each of two: under the 320 that a pane keeps, so neither child is beside, and a tab is made.
+        // 642 is 317 for each of two: under the 320 that a pane keeps, so neither child is beside, and a tab is made.
         assert!(beside(&Node::Leaf(M), M, K1, manager_began, room(sidebar, 700.0)).is_none());
     }
 
@@ -266,8 +268,11 @@ mod window_tests {
             assert!(ws.tab_pill.shown().is_none(), "nothing is announced: there is no tab to tell of");
             // The Manager keeps the left half; the child has the right one, as high as the Manager.
             let (manager, kid) = (ws.layout.rect_of(7101).expect("drawn"), ws.layout.rect_of(7102).expect("drawn"));
-            assert_eq!((manager.x, manager.w, manager.h), (INSET, 644.0, kid.h));
-            assert_eq!((kid.x, kid.w), (INSET + 644.0 + GAP, 644.0));
+            // The panes of 1320 are the window less the gutter of 8 at each side, 1304: two of 648 and the gap (MENDED to the new fact: Classic's margins were 12, the panes 1296 and two
+            // of 644).
+            let gutter = crate::design::GLASS_GUTTER;
+            assert_eq!((manager.x, manager.w, manager.h), (gutter, 648.0, kid.h));
+            assert_eq!((kid.x, kid.w), (gutter + 648.0 + GAP, 648.0));
         });
     }
 
@@ -283,7 +288,7 @@ mod window_tests {
                 (ws.layout.rect_of(7201).unwrap(), ws.layout.rect_of(7202).unwrap(), ws.layout.rect_of(7203).unwrap());
             assert_eq!((first.x, first.w), (second.x, second.w), "one column");
             assert!(first.bottom() < second.y, "the first above the second");
-            assert_eq!((manager.w, manager.h), (644.0, first.h + GAP + second.h), "the Manager keeps the left half, as high as the column");
+            assert_eq!((manager.w, manager.h), (648.0, first.h + GAP + second.h), "the Manager keeps the left half, as high as the column");
             assert!(has_the_keys(ws, 7201, window, cx));
             assert!(ws.tab_pill.shown().is_none());
         });
@@ -308,8 +313,9 @@ mod window_tests {
 
     #[gpui_kit::test]
     fn a_window_too_narrow_for_two_panes_of_320_makes_a_tab_and_one_that_is_just_wide_enough_does_not(cx: &mut TestAppContext) {
-        // 671 is 647 of panes (the window less 2 x 12): the second of two columns is 319. 672 is 648: 320 each.
-        for (width, beside, base) in [(640.0, false, 7400), (671.0, false, 7410), (672.0, true, 7420)] {
+        // 663 is 647 of panes (the window less 2 x 8): the second of two columns is 319. 664 is 648: 320 each. (MENDED to the new fact of design34: the gutter is 8 in Classic too, the
+        // window was 671 and 672 with the margins of 12.)
+        for (width, beside, base) in [(640.0, false, 7400), (663.0, false, 7410), (664.0, true, 7420)] {
             let opened = open(cx, (width, 700.0), &[&[base + 1]]);
             appears(cx, &opened, started_by(Some(base + 1), base + 2));
             read(cx, &opened, |ws, window, cx| {
@@ -324,12 +330,13 @@ mod window_tests {
 
     #[gpui_kit::test]
     fn the_sidebar_takes_its_column_before_the_rule_asks_for_the_room(cx: &mut TestAppContext) {
-        // The sidebar (240) is the column of the tabs: 900 - 240 - 24 is 636 of panes, which is 314 for each of two.
-        let opened = open(cx, (900.0, 700.0), &[&[7501]]);
+        // The sidebar (240) is the column of the tabs and the card touches it: 890 - 240 - 8 is 642 of panes, which is 317 for each of two. (MENDED to the new fact of design34: the
+        // window was 900 points with the margins of 12 and a rim beside the list, 636 of panes and 314 each; 900 now gives 652 and 322, which are beside.)
+        let opened = open(cx, (890.0, 700.0), &[&[7501]]);
         cx.update_window(opened.1, |_, _, cx| opened.2.update(cx, |ws, _| ws.config.tabs = crate::config::TabsLayout::Vertical)).unwrap();
         appears(cx, &opened, started_by(Some(7501), 7502));
         read(cx, &opened, |ws, window, cx| {
-            assert_eq!((ws.tabs.len(), ws.tabs[0].root.leaves().len()), (2, 1), "with the sidebar, 900 points is a tab");
+            assert_eq!((ws.tabs.len(), ws.tabs[0].root.leaves().len()), (2, 1), "with the sidebar, 890 points is a tab");
             assert_eq!(ws.tabs[1].root.leaves(), vec![7502]);
             assert!(has_the_keys(ws, 7501, window, cx));
         });
@@ -337,7 +344,7 @@ mod window_tests {
 
     #[gpui_kit::test]
     fn with_the_tabs_along_the_top_900_points_hold_the_manager_and_two_children(cx: &mut TestAppContext) {
-        // 900 - 24 is 876 of panes: 434 for each of two columns, and the second child goes under the first.
+        // 900 - 16 is 884 of panes: 438 for each of two columns, and the second child goes under the first.
         let opened = open(cx, (900.0, 700.0), &[&[7511]]);
         appears(cx, &opened, started_by(Some(7511), 7512));
         appears(cx, &opened, started_by(Some(7511), 7513));
