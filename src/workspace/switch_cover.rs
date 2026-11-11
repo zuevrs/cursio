@@ -47,6 +47,10 @@ pub(super) const REPEAT_HOLD: Duration = Duration::from_millis(700);
 const WATCH: Duration = Duration::from_millis(33);
 /// How long the note stays that says a form did not come up.
 const NOTE_LASTS: Duration = Duration::from_secs(8);
+/// The size of the words that stand under the failure of a card (`Switching::then_says`): the quiet size of the Thread's own states (`chat_states`), under a failure that is
+/// said in the size of a row.
+const FAILURE_SIZE: f32 = crate::chat_ui::THREAD_ROW;
+const SAYS_SIZE: f32 = crate::chat_ui::THREAD_META;
 
 /// What a pane keeps of itself from the press that switched it until the other form has drawn.
 #[derive(Clone)]
@@ -70,8 +74,10 @@ pub(super) struct Switching {
     /// What opens the form it came from: the way out when the other one does not come up.
     pub(super) back: Option<WayBack>,
     /// What the pane says once the other form has drawn, said once: that the agent began a new session because the one the form came
-    /// from had nothing written to go back to. Said then, and not at the press, because the card is what the pane shows until that
-    /// moment, and a form that never comes up has its own words (`failure`).
+    /// from had nothing written to go back to, that the folder is gone, what a Thread keeps of a screen on another Computer. Said then,
+    /// and not at the press, because the card is what the pane shows until that moment. A form that never comes up has its own words
+    /// (`failure`, `gave_up`), and these stand with them: under the failure on the card of a pane that ended, after the note of a card
+    /// that gave the wait up (`Cover`).
     pub(super) then_says: Option<String>,
     /// What the window saw of the start at the last look, and when it last saw it change: the patience of the card is counted from there.
     pub(super) seen: Progress,
@@ -151,12 +157,17 @@ impl Switching {
         }
     }
 
-    /// The quiet note that says why the card gave way to what is there, and how long it had waited.
+    /// The quiet note that says why the card gave way to what is there, and how long it had waited. What the switch knew of how the form began follows in the same note: a
+    /// pane has one note, and a second would put this one away.
     fn gave_up(&self, waited: Duration) -> String {
         let after = crate::elapsed::span(waited.as_secs());
-        match self.to {
+        let said = match self.to {
             Form::Terminal => format!("{} did not open in Terminal after {after}. This is the pane as it is.", self.agent),
             Form::Chat => format!("The Thread did not open after {after}. This is the pane as it is."),
+        };
+        match &self.then_says {
+            Some(then) => format!("{said} {then}"),
+            None => said,
         }
     }
 
@@ -189,10 +200,11 @@ pub(super) enum Cover {
     None,
     /// The card, with the words it says.
     Card { words: String },
-    /// The pane ended before the other form was up: what went wrong. The way to the other form is `Switching::way_back_label`.
-    Failed { why: String },
+    /// The pane ended before the other form was up: what went wrong, and under it what the switch knew of how the form began (`Switching::then_says`: the folder that
+    /// is gone), which the form would have said once it had drawn. The way to the other form is `Switching::way_back_label`.
+    Failed { why: String, then: Option<String> },
     /// The other form was not up and nothing moved for `GIVES_UP_AFTER` (or it took `GIVES_UP_AT_MOST`): the card gives way to what is there,
-    /// and this is the quiet note that says why.
+    /// and this is the quiet note that says why, with what the switch knew of how the form began after it.
     GaveUp { note: String },
 }
 
@@ -206,7 +218,7 @@ pub(super) fn switch_cover(switching: Option<&Switching>, own_form_drawn: bool, 
         return Cover::None;
     }
     if failed {
-        return Cover::Failed { why: switching.failure() };
+        return Cover::Failed { why: switching.failure(), then: switching.then_says.clone() };
     }
     let waited = now.saturating_duration_since(switching.since);
     if now.saturating_duration_since(switching.moved) >= GIVES_UP_AFTER || waited >= GIVES_UP_AT_MOST {
@@ -445,6 +457,8 @@ impl Workspace {
                 held.left = Some(now);
                 held.wearing = false;
                 held.old = None;
+                // What the switch knew of how the form began is in the note (`gave_up`), and is not said again with the way back that is kept.
+                held.then_says = None;
                 // What opened the form is kept with the pane, so that it can still be opened again: a program that never started leaves a shell with
                 // its error, which has no switch of its own to go back by (`switch_offer`).
                 pane.given_up = held.back.is_some().then(|| held.clone());
@@ -525,9 +539,14 @@ impl Workspace {
                 });
                 Layer { live: Live::Hidden, card: Some(card), under: self.picture_under(id, held, false) }
             }
-            Cover::Failed { why } => {
+            Cover::Failed { why, then } => {
                 let button = widgets::button(("switch-cover-back", id), held.way_back_label(), widgets::Kind::Secondary, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.switch_back(id, window, cx)));
+                // What the switch knew of how the form began, in the quiet size and no wider than the Thread's own states are (`chat_states`).
+                let says = then.map(|words| {
+                    let line = div().max_w(px(420.0)).text_center().text_size(px(SAYS_SIZE)).text_color(look.dim).child(SharedString::from(words));
+                    probe::named(line, || "switch-cover-says".to_string())
+                });
                 let room = div()
                     .absolute()
                     .inset_0()
@@ -539,7 +558,8 @@ impl Workspace {
                     .px(px(24.0))
                     .text_center()
                     .child(tile())
-                    .child(div().text_size(px(14.0)).text_color(theme.text).child(SharedString::from(why)))
+                    .child(div().text_size(px(FAILURE_SIZE)).text_color(theme.text).child(SharedString::from(why)))
+                    .children(says)
                     .children(held.back.as_ref().map(|_| probe::named(div().pt(px(4.0)).child(button), || "switch-cover-back".to_string())));
                 Layer { live: Live::Hidden, card: Some(probe::named(room, || "switch-cover-failed".to_string()).into_any_element()), under: None }
             }
@@ -598,7 +618,8 @@ impl Workspace {
             Cover::None if held.left.is_some() => "going out".to_string(),
             Cover::None => "none".to_string(),
             Cover::Card { words } => format!("card {words:?}"),
-            Cover::Failed { why } => format!("failed {why:?}"),
+            Cover::Failed { why, then: None } => format!("failed {why:?}"),
+            Cover::Failed { why, then: Some(then) } => format!("failed {why:?} says {then:?}"),
             Cover::GaveUp { .. } => "gave up".to_string(),
         };
         Some(format!(
@@ -745,7 +766,7 @@ mod tests {
         let screen = held(Form::Terminal, began);
         assert_eq!(
             switch_cover(Some(&screen), false, true, began + Duration::from_millis(300)),
-            Cover::Failed { why: "omp did not open in Terminal".to_string() }
+            Cover::Failed { why: "omp did not open in Terminal".to_string(), then: None }
         );
         // It stays what it is, with no giving up: the person is to choose.
         assert!(matches!(switch_cover(Some(&screen), false, true, began + Duration::from_secs(60)), Cover::Failed { .. }));
@@ -771,7 +792,7 @@ mod tests {
         let began = Instant::now();
         let screen = held(Form::Terminal, began);
         let failed = ended_before_up(screen.to, false, true);
-        assert_eq!(switch_cover(Some(&screen), false, failed, began), Cover::Failed { why: "omp did not open in Terminal".to_string() });
+        assert_eq!(switch_cover(Some(&screen), false, failed, began), Cover::Failed { why: "omp did not open in Terminal".to_string(), then: None });
     }
 
     #[test]
@@ -782,6 +803,28 @@ mod tests {
         // The card is what is shown until the form has drawn, and the words are not in it.
         assert_eq!(switch_cover(Some(&switching), false, false, Instant::now()), Cover::Card { words: "Opening omp in Terminal...".to_string() });
         assert_eq!(switching.then_says.as_deref(), Some("omp began a new session"));
+    }
+
+    #[test]
+    fn a_form_that_never_comes_up_says_what_the_switch_knew_after_its_own_words() {
+        let began = Instant::now();
+        let mut screen = held(Form::Terminal, began);
+        screen.then_says = Some("~/old is not there any more, so this pane started somewhere else".to_string());
+        // The card of a pane that ended has it under the failure, as its own line.
+        assert_eq!(
+            switch_cover(Some(&screen), false, true, began),
+            Cover::Failed { why: "omp did not open in Terminal".to_string(), then: screen.then_says.clone() }
+        );
+        // The card that gave the wait up has it after the words that say so, in the same note (a pane has one note).
+        match switch_cover(Some(&screen), false, false, began + GIVES_UP_AFTER) {
+            Cover::GaveUp { note } => assert_eq!(
+                note,
+                "omp did not open in Terminal after 8s. This is the pane as it is. ~/old is not there any more, so this pane started somewhere else"
+            ),
+            other => panic!("{other:?}"),
+        }
+        // The words under a failure are the quiet size, under the failure's own.
+        const { assert!(SAYS_SIZE < FAILURE_SIZE) };
     }
 
     #[test]

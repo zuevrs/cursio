@@ -1347,6 +1347,10 @@ mod switch_three_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_remote_tests.rs"]
 mod switch_remote_tests;
+// What a switch knew of how its form began, said by the card of a form that never came up (a failure, or a wait that was given up).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_cover_says_tests.rs"]
+mod switch_cover_says_tests;
 
 #[cfg(test)]
 mod tests {

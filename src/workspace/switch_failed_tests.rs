@@ -92,7 +92,9 @@ fn a_screen_that_never_comes_up_is_given_up_on_and_the_pane_keeps_a_way_back_to_
         quiet_for(ws, opening, Duration::from_secs(10));
         ws.watch_switch(opening, cx);
         let note = note_of(ws, opening).expect("the card gives way and says why");
-        assert!(note.starts_with("Claude Code did not open in Terminal after ") && note.ends_with("This is the pane as it is."), "{note}");
+        // The stand-in's folder (`/tmp/project`) is not on this Mac, and the switch knows it: the note that gives the wait up says that too, after its own words (it used to end with them).
+        assert!(note.starts_with("Claude Code did not open in Terminal after "), "{note}");
+        assert!(note.contains("This is the pane as it is. /tmp/project is not there any more, so this pane started somewhere else"), "{note}");
         // The card has gone out, and a look a moment later lets go of the switch.
         assert!(ws.panes[&opening].switching.is_some(), "the switch is held while the card fades");
         gone_for(ws, opening, Duration::from_secs(10));
