@@ -7,22 +7,22 @@ use super::super::edit_and_revert::click_named;
 use super::*;
 use std::time::Duration;
 
-const QUESTION: &str = "which file starts it?";
+pub(super) const QUESTION: &str = "which file starts it?";
 
-fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     cx.update_window(handle, |_, window, cx| click_named(window, cx, name)).expect("the window is open");
 }
 
-fn names(boxes: &Boxes) -> Vec<&String> {
+pub(super) fn names(boxes: &Boxes) -> Vec<&String> {
     boxes.keys().filter(|name| name.starts_with("chat-side") || name.starts_with("side-")).collect()
 }
 
-fn says(cx: &mut TestAppContext, view: &Entity<ChatView>) -> &'static str {
+pub(super) fn says(cx: &mut TestAppContext, view: &Entity<ChatView>) -> &'static str {
     cx.update(|cx| view.read(cx).side_says(cx)).expect("the card is open")
 }
 
 /// A side that is up and has been drawn at `width` by `height`.
-fn up(cx: &mut TestAppContext, width: f32, height: f32) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>, Rc<RefCell<Standing>>, Boxes) {
+pub(super) fn up(cx: &mut TestAppContext, width: f32, height: f32) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>, Rc<RefCell<Standing>>, Boxes) {
     let (guard, handle, _terminal, view, standing) = thread(cx, true);
     assert!(open(cx, handle, &view));
     side_hears(cx, &standing, hello("s2"));
@@ -31,12 +31,12 @@ fn up(cx: &mut TestAppContext, width: f32, height: f32) -> (WindowGuard, AnyWind
 }
 
 /// What the side's program tells when it takes `question` and works on it.
-fn works(question: &str) -> Vec<Event> {
+pub(super) fn works(question: &str) -> Vec<Event> {
     vec![message(question), Event::Started, Event::Working { doing: None, secs: 0 }]
 }
 
 /// The question goes by Return, as a person sends it.
-fn ask(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
+pub(super) fn ask(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
     type_in_the_side(cx, handle, view, words);
     press(cx, handle, "enter");
 }

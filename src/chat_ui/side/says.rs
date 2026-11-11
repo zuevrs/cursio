@@ -35,8 +35,12 @@ pub(super) struct Say {
 /// What the card knows when it says it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Facts {
-    /// A question has gone to the side and its turn is not over (kept from the press, so that the card answers before the program has said a word).
+    /// A question has gone to the side from the card's own field and its turn is not over (kept from the press, so that the card answers before the
+    /// program has said a word).
     pub went: bool,
+    /// A question is in the side's log and its turn has no end yet (`turn_open`): it went by another door than the field (the `Try again` of a failed
+    /// turn), and the program has not yet said that it works.
+    pub open: bool,
     /// A second question waits for its turn.
     pub queued: bool,
     /// There are words in the field.
@@ -45,12 +49,12 @@ pub(super) struct Facts {
     pub stopping: bool,
 }
 
-/// Whether an answer is on its way: the side says so, or a question has gone to it (`went`) or waits for its turn (`queued`) that it has not yet
+/// Whether an answer is on its way: the side says so, or a question has gone to it (`went`, `open`) or waits for its turn (`queued`) that it has not yet
 /// answered or failed. A side that is opening or has failed has no answer on its way, whatever the card remembers.
-pub(super) fn busy(phase: &Phase, went: bool, queued: bool) -> bool {
+pub(super) fn busy(phase: &Phase, facts: &Facts) -> bool {
     match phase {
         Phase::Asking => true,
-        Phase::Ready => went || queued,
+        Phase::Ready => facts.went || facts.open || facts.queued,
         Phase::Starting | Phase::Failed(_) => false,
     }
 }
@@ -58,7 +62,7 @@ pub(super) fn busy(phase: &Phase, went: bool, queued: bool) -> bool {
 /// What the field and the button say. While an answer is on its way a field with nothing in it has the square (it is the one thing to do), and a
 /// field with words keeps the arrow: that question waits its turn.
 pub(super) fn say(phase: &Phase, facts: Facts) -> Say {
-    let on_its_way = busy(phase, facts.went, facts.queued);
+    let on_its_way = busy(phase, &facts);
     let placeholder = match (on_its_way, facts.queued) {
         (false, _) => ASK,
         (true, false) => WAITING,
@@ -73,6 +77,33 @@ pub(super) fn say(phase: &Phase, facts: Facts) -> Say {
 pub(super) fn answering(items: &[Item]) -> bool {
     items.iter().rev().take_while(|item| !matches!(item, Item::User { queued: false, .. })).any(|item| matches!(item, Item::Said(_)))
 }
+
+/// Whether the last question that is not waiting has been taken into the log and its turn has not ended: the footer that a turn leaves is what ends it.
+/// A log with no question, or whose last question has its footer, has no turn that is open.
+pub(super) fn turn_open(items: &[Item]) -> bool {
+    for item in items.iter().rev() {
+        match item {
+            Item::Footer { .. } => return false,
+            Item::User { queued: false, .. } => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The words of the last question that was asked in the side, whether or not it has begun: what `Try again` asks once more.
+pub(super) fn last_question(items: &[Item]) -> Option<&str> {
+    items.iter().rev().find_map(|item| match item {
+        Item::User { text, .. } if !text.trim().is_empty() => Some(text.as_str()),
+        _ => None,
+    })
+}
+
+/// How long a question may go with no answer before the card says so.
+pub(super) const NO_ANSWER_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// What the card says under the question once `NO_ANSWER_AFTER` has gone by with no word of the answer.
+pub(super) const NO_ANSWER: &str = "No answer yet";
 
 /// Whether a question of the person waits for its turn behind the one that is on its way.
 pub(super) fn queued(items: &[Item]) -> bool {

@@ -35,6 +35,13 @@ pub(in crate::chat_ui) enum Place {
     Sheet { height: f32 },
 }
 
+/// The room that the card may be as tall as in a pane of `room` points: the pane less the margin over and under it. It is what a sheet that is as tall as
+/// what it says (a side that failed has no rows and no field, and its `Details` may be long) is held to, instead of the half of the pane.
+pub(in crate::chat_ui) fn most_height(room: (f32, f32)) -> f32 {
+    let (_, height) = if room.0 > 0.0 && room.1 > 0.0 { room } else { UNMEASURED };
+    (height - 2.0 * MARGIN).max(1.0)
+}
+
 /// Where the card stands in a pane of `room` (width, height) points, which is `(0, 0)` until a frame has measured it.
 pub(in crate::chat_ui) fn place(room: (f32, f32), has_rows: bool) -> Place {
     let (width, height) = if room.0 > 0.0 && room.1 > 0.0 { room } else { UNMEASURED };
