@@ -735,8 +735,12 @@ impl Engine {
     pub(super) fn fail_pending_steer(&mut self, steer: PendingSteer, why: &str, out: &mut Vec<Out>) {
         self.give_back_steer(steer, out);
         let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
-        let words = format!("{who} could not steer the turn ({why}). Your message is back in the queue.");
-        let shown = self.look.red(&format!("  {words}"));
+        // What became of the message first, and in the words of a person (`steer` is the protocol's, not a thing that a person does); what the agent said of why is
+        // the second line, which the Thread keeps behind `Details` (build240's sweep: it was a raw reason in brackets in the middle of the first line).
+        let why = why.trim();
+        let reason = if why.is_empty() { ".".to_string() } else { format!(": {why}") };
+        let words = format!("Your message is back in the queue.\n{who} did not take it while it works{reason}");
+        let shown = self.look.red(&format!("  {}", words.replace('\n', " ")));
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words, bad: true });
     }

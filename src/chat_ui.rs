@@ -58,6 +58,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 mod ask_card;
+// What a permission with no words of the agent's own asks: the banner of a permission drops the same question (`workspace/notify_actions.rs`).
+pub(crate) use ask_card::UNNAMED_CALL;
 mod ask_dock;
 // What the bar under the field has at rest and where the rest of it is (`build16_form_calm`): the rule as data, and its rows in the menu of the model.
 mod calm;

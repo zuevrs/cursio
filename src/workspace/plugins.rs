@@ -149,6 +149,8 @@ pub(crate) fn failure_words(plugin: &str, command: &str, message: &str) -> Strin
         _ => {
             let said = message.split_once(": ").map_or(message, |(_, said)| said);
             let said = cut(said, 120);
+            // The plugin's own words stand after a full stop of ours: a capital in front, as the sentences of the other reasons have (build240's sweep).
+            let said = said.chars().next().map_or(String::new(), |first| first.to_uppercase().chain(said.chars().skip(1)).collect());
             if said.is_empty() { format!("{plugin} could not do it.") } else { format!("{said}.").replace("..", ".") }
         }
     };
@@ -1350,7 +1352,7 @@ mod tests {
             }
         }
         // What is not known is the plugin's own sentence, without its code.
-        assert_eq!(failure_words("R", "Go", "weird: it broke"), "\u{201c}Go\u{201d} did not run. it broke.");
+        assert_eq!(failure_words("R", "Go", "weird: it broke"), "\u{201c}Go\u{201d} did not run. It broke.");
     }
 
     #[test]

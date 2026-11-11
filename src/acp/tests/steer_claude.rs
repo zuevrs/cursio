@@ -552,7 +552,7 @@ fn a_steer_that_the_agent_refuses_gives_the_message_back_with_a_note_and_the_nex
     let notes = notes_of(&told);
     assert_eq!(notes.len(), 1, "{told:?}");
     assert!(notes[0].1, "a fault is red: {notes:?}");
-    assert!(notes[0].0.contains("could not steer the turn") && notes[0].0.contains("the session ended") && notes[0].0.contains("back in the queue"), "{notes:?}");
+    assert!(notes[0].0.contains("did not take it while it works") && notes[0].0.contains("the session ended") && notes[0].0.starts_with("Your message is back in the queue."), "{notes:?}");
     log_of(told, &mut log);
     // It is first in the strip again, in the turn no more, and the turn is not stopped for it.
     assert_eq!(talk.engine.waiting(), ["also check Cargo.toml", "later"]);
