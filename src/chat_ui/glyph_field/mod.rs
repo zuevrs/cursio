@@ -5,9 +5,9 @@
 //!
 //! It is built in four slices that mirror the corner creature's (`mascot`): `engine` is the field's life as arithmetic of a seed and a time (a cell and an
 //! instant in, the letter it shows and how lit it is out), `rhythm` decides WHICH moment is shown and what asks the window for a frame (it moves only while the
-//! window is in front and the pane has the keyboard, rests after twenty seconds of quiet and then asks for nothing), `wake` keeps what the pointer has done
-//! (the field answers it: a ring begins at the pointer's place and travels out, as in the owner's video, `build246_glyph_field_pointer`), and `paint` is
-//! the one canvas under everything that draws it, with the inks.
+//! window is in front and the pane has the keyboard, rests after twenty seconds of quiet and then asks for nothing), `wake` keeps what the clicks have done
+//! (the field answers a click on the room: a ring begins at the place of the click and travels out, as in the owner's video, `build246_glyph_field_pointer`),
+//! and `paint` is the one canvas under everything that draws it, with the inks.
 
 use crate::config::ThreadBackground;
 
@@ -17,7 +17,7 @@ pub(super) mod engine;
 pub(super) mod paint;
 /// When the field moves and when it rests, and what asks the window for a frame.
 pub(super) mod rhythm;
-/// What the pointer has done over the pane: the rings it sends out and how much of the field it holds.
+/// What the clicks have done over the pane: the rings they send out.
 pub(super) mod wake;
 
 /// What the process draws behind an empty Thread: the setting `thread_background`, which the window sets when it starts and again when the file changes
