@@ -222,3 +222,26 @@ fn what_is_kept_is_bounded_and_the_newest_answer_stays() {
     assert_eq!(asked, 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_slow_shim_on_windows_is_given_ten_seconds_for_its_version_and_any_other_program_what_the_list_gave_it() {
+    let plain = Duration::from_secs(3);
+    // What npm and an agent's own installer put on a Windows PATH is a script that starts a shell and then the agent under it: its ending says so, in any case.
+    for shim in ["bin/agent.cmd", "bin/AGENT.CMD", "bin/claude.bat", "bin/cursor-agent.ps1", "cursor-agent.Cmd"] {
+        assert_eq!(version_within_for(Path::new(shim), true, plain), Duration::from_secs(10), "{shim} on Windows");
+    }
+    // A program of any other kind, a name that only has `cmd` somewhere in it, and a file with no ending keep what they were given.
+    for program in ["bin/claude.exe", "bin/claude", "bin/agent.cmd.exe", "bin/cmd", "bin/.cmd", "bin/agent.js", "bin/agent.cmdx"] {
+        assert_eq!(version_within_for(Path::new(program), true, plain), plain, "{program} on Windows");
+    }
+    // A Mac and a Linux run a script as the program it is, with nothing started before it: the same names are given no more there.
+    for shim in ["bin/agent.cmd", "bin/claude.bat", "bin/cursor-agent.ps1"] {
+        assert_eq!(version_within_for(Path::new(shim), false, plain), plain, "{shim} on a Mac");
+    }
+    // What the list was given is a time for a program and the least for a shim: a longer one is never cut (a test hands a minute to every program).
+    let long = Duration::from_secs(60);
+    assert_eq!(version_within_for(Path::new("bin/agent.cmd"), true, long), long);
+    // And the list that a person's window and the verb ask for is given `VERSION_WITHIN`, so a shim of theirs has the ten seconds.
+    assert_eq!(version_within_for(Path::new("bin/agent.cmd"), true, VERSION_WITHIN), Duration::from_secs(10));
+    assert_eq!(version_within_for(Path::new("bin/agent.exe"), true, VERSION_WITHIN), VERSION_WITHIN);
+}
