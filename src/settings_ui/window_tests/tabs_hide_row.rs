@@ -49,10 +49,12 @@ fn the_row_stands_after_the_swipe_in_the_group_of_the_tabs_and_moves_no_row_that
     let (body, density) = (first.at("settings-body"), first.at("density-compact"));
     assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
     let boxes = into_view(cx, handle, &view, "hide-tab-list");
-    let (new_tab, swipe, hide, import) =
-        (boxes.at("settings-row-new-tab-opens"), boxes.at("settings-row-sidebar-swipe"), boxes.at("settings-row-hide-the-tab-list"), boxes.at("import-terminal"));
+    // Mended to the new fact (build242, item 3): `New tab opens` is a row of General now, so the swipe is the row that the gesture follows, Tab details.
+    assert!(!boxes.has("settings-row-new-tab-opens"), "New tab opens is a row of General, not of this page");
+    let (details, swipe, hide, import) =
+        (boxes.at("settings-row-tab-details"), boxes.at("settings-row-sidebar-swipe"), boxes.at("settings-row-hide-the-tab-list"), boxes.at("import-terminal"));
     assert!(hide.y > swipe.bottom() - 1.0, "the row is under Sidebar swipe, the other way the list is shown: {swipe:?} {hide:?}");
-    assert!(swipe.y > new_tab.bottom() - 1.0 && swipe.y < hide.y, "after New tab opens, with the swipe between: {new_tab:?} {swipe:?} {hide:?}");
+    assert!(swipe.y > details.bottom() - 1.0 && swipe.y < hide.y, "after Tab details, with the swipe between: {details:?} {swipe:?} {hide:?}");
     assert!(hide.bottom() < import.y, "and before the import, which is last on the page: {hide:?} {import:?}");
 }
 

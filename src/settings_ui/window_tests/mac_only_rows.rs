@@ -47,7 +47,8 @@ const THEM: [(Page, MacOnly, &[&str]); 10] = [
     (Page::Shortcuts, MacOnly::RegionKey, &["shortcut-3", "region-talk"]),
     (Page::Shortcuts, MacOnly::NextWaitingKey, &["shortcut-4"]),
     (Page::Dictation, MacOnly::Dictation, &["dictation", "voice-mode-hold", "voice-mode-toggle", "voice-send", "voice-device", "voice-language-system", "shortcut-1"]),
-    (Page::Appearance, MacOnly::MenuBarIcon, &["menubar-icon"]),
+    // Mended to the new fact (build242, item 3): the row of the icon is on General, which stands first.
+    (Page::General, MacOnly::MenuBarIcon, &["menubar-icon"]),
     (Page::Terminal, MacOnly::SecureKeyboardEntry, &["secure-keyboard-entry"]),
     (Page::Terminal, MacOnly::PasswordPrompts, &["auto-secure-input"]),
 ];

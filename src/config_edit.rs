@@ -460,7 +460,7 @@ pub enum Pick {
     FocusBorderAnimation(crate::config::FocusBorderAnimation),
     /// Whether a pane gets the keyboard when the pointer moves over it (`focus_follows_mouse`).
     FocusFollowsMouse(bool),
-    /// What a new tab opens (`new_tab`: a Thread unless the file says `terminal`; the row `New tab opens` of the Appearance page).
+    /// What a new tab opens (`new_tab`: a Thread unless the file says `terminal`; the row `New tab opens` of the General page).
     NewTab(config::NewTabOpens),
     /// How the work of a turn is set in a Thread (`thread_calls`: `grouped` unless the file says `every`; the row `Calls in a Thread` of the Agents page).
     ThreadCalls(config::ThreadCalls),

@@ -3364,7 +3364,7 @@ pub struct Config {
     /// `0` is off: no index is built and the one that was is taken away.
     pub search_threads_mb: Option<u32>,
     /// Whether the Mac may go to sleep by itself while an agent works in the window (`keep_awake`: `off` unless the file says
-    /// `while_working`). The window's own hold is `workspace/awake.rs`; Settings, Appearance has the choice.
+    /// `while_working`). The window's own hold is `workspace/awake.rs`; Settings, General has the choice.
     pub keep_awake: KeepAwake,
     /// What may differ for one project (`[projects."/path/to/folder"]`, `config/project.rs`; `for_folder` is what the places of the
     /// window read). It is read from the text of the file by itself, key by key, so that a table that is wrong is told and never takes

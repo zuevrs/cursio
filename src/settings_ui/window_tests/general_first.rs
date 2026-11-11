@@ -1,0 +1,134 @@
+//! The General page, which stands first in the list (`build242_settings_names_icons_general`, item 3): the settings open on it, it holds the four rows that
+//! stood at the end of Appearance (`New tab opens`, and under `Startup` the menu bar icon, the login item and the sleep of the Mac), Appearance has none of
+//! them any more, the search finds each on General, and the controls of the four are where the scripts of the suite look for them once they go to General.
+
+use super::welcome_settings::narrow;
+use super::*;
+
+/// The four rows, in the order General draws them.
+const THE_FOUR: [&str; 4] = ["New tab opens", "Menu bar icon", "Open Cursio at login", "Keep the Mac awake"];
+
+/// What a script presses for each of them, and none is a name that Appearance still draws.
+const THEIR_CONTROLS: [&str; 4] = ["settings-new-tab", "menubar-icon", "login-item", "keep-awake-off"];
+
+/// The titles of the rows of a page, as `items` draws them, and whether a word stands first.
+fn rows_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, page: Page) -> (Vec<&'static str>, Option<&'static str>) {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let items = view.items(page, window, cx);
+            let head = items.first().and_then(|item| if let Item::Heading(word) = item { Some(*word) } else { None });
+            let titles = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
+            (titles, head)
+        })
+    })
+    .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_settings_open_on_general_so_that_going_there_is_no_visit_and_going_to_appearance_is_one(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    assert!(said(cx, &view).contains("page: general\n"), "{}", said(cx, &view));
+    // The window opened on slot 0 (`set_last_page_idx(0)` in `settings_window`), and a press on the page that is open adds nothing to Back.
+    let visits = cx.update(|cx| view.read(cx).visits.len());
+    assert_eq!(visits, 1, "a window that opens on General has one page behind it, and going to General again is no new one");
+    drawn(cx, handle);
+    click(cx, handle, "page-appearance");
+    drawn(cx, handle);
+    assert!(said(cx, &view).contains("page: appearance\n"), "{}", said(cx, &view));
+    assert_eq!(cx.update(|cx| view.read(cx).visits.len()), 2, "Appearance is a visit of its own");
+}
+
+#[gpui_kit::test]
+fn general_has_the_four_rows_in_one_group_under_startup_and_nothing_else(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    let (titles, head) = rows_of(cx, handle, &view, Page::General);
+    assert_eq!(head, Some("Startup"), "the word over the rows is the one they had on Appearance");
+    assert_eq!(titles, THE_FOUR, "the rows of General, in the order they were read on Appearance");
+    // Each control is drawn and named as it was, so that a script presses what it pressed.
+    let boxes = drawn(cx, handle);
+    for name in THEIR_CONTROLS {
+        assert!(boxes.has(name), "{name} is drawn on General: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
+    assert!(boxes.has("settings-row-new-tab-opens") && boxes.has("settings-row-keep-the-mac-awake"), "the titles of the rows keep their names");
+}
+
+#[gpui_kit::test]
+fn appearance_has_none_of_the_four_and_its_search_is_not_given_them_and_general_is(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (titles, _) = rows_of(cx, handle, &view, Page::Appearance);
+    for title in THE_FOUR {
+        assert!(!titles.contains(&title), "{title} is a row of General, not of Appearance: {titles:?}");
+    }
+    let (planned_appearance, planned_general): (Vec<&str>, Vec<&str>) = cx.update(|cx| {
+        view.read_with(cx, |view, _| {
+            (view.searchable_of(Page::Appearance).iter().map(|row| row.0).collect(), view.searchable_of(Page::General).iter().map(|row| row.0).collect())
+        })
+    });
+    for title in THE_FOUR {
+        assert!(!planned_appearance.contains(&title), "the search is not given {title} under Appearance");
+    }
+    assert_eq!(planned_general, THE_FOUR, "the search is given the four under General, in the order the page has them");
+    // Appearance is shorter by what left it, and has no `Startup` word.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let items = view.items(Page::Appearance, window, cx);
+            assert!(!items.iter().any(|item| matches!(item, Item::Heading("Startup"))), "the Startup block went with its rows");
+        })
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn a_search_finds_each_of_the_four_on_general_by_what_a_person_types_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    drawn(cx, handle);
+    for (typed, title) in [
+        ("new tab", "New tab opens"),
+        ("shell", "New tab opens"),
+        ("menu bar", "Menu bar icon"),
+        ("tray", "Menu bar icon"),
+        ("login", "Open Cursio at login"),
+        ("startup", "Open Cursio at login"),
+        ("awake", "Keep the Mac awake"),
+        ("caffeinate", "Keep the Mac awake"),
+    ] {
+        let found = cx.update(|cx| view.read(cx).found_rows(typed));
+        assert!(
+            found.iter().any(|hit| hit.page == Page::General && hit.title == title),
+            "{typed:?} finds `{title}` on General; what it finds: {:?}",
+            found.iter().map(|hit| format!("{}/{}", hit.page.name(), hit.title)).collect::<Vec<_>>()
+        );
+        assert!(
+            !found.iter().any(|hit| hit.page == Page::Appearance && THE_FOUR.contains(&hit.title)),
+            "{typed:?} finds no row of the four under Appearance: {:?}",
+            found.iter().map(|hit| format!("{}/{}", hit.page.name(), hit.title)).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// What a script that goes to `page-general` and presses one of the four finds: each is in the first screen of the window the scripts run in (700 high, where
+/// the page is 543), as they were on the first screen of Appearance, so that no script needs to scroll for them.
+#[gpui_kit::test]
+fn the_four_controls_are_in_the_first_screen_of_general_in_a_window_700_high(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::Terminal, &Config::default());
+    drawn(cx, handle);
+    click(cx, handle, "page-general");
+    let boxes = narrow(cx, handle, 1000.0, 700.0);
+    let body = boxes.at("settings-body");
+    for name in THEIR_CONTROLS {
+        let seen = boxes.at(name).bottom() - body.y;
+        assert!(seen <= 543.0, "{name} ends {seen} down the page; a page of 543 shows no more");
+        assert!(boxes.at(name).y >= body.y, "{name} is not above the page");
+    }
+}
+
+#[gpui_kit::test]
+fn under_760_points_general_is_the_first_chip_of_the_strip_and_no_name_is_drawn(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
+    let boxes = narrow(cx, handle, 700.0, 800.0);
+    let chips: Vec<(Page, Spot)> = Page::listed_pages().into_iter().map(|page| (page, boxes.at(&format!("page-{}", page.name())))).collect();
+    let first = chips[0];
+    assert_eq!(first.0, Page::General);
+    assert!(chips.iter().all(|(_, chip)| chip.y > first.1.y - 0.5 && (chip.y > first.1.y + 0.5 || chip.x >= first.1.x - 0.5)), "General is where the strip begins: {chips:?}");
+    assert!(!boxes.0.keys().any(|name| name.starts_with("settings-group-")), "the strip names no group: it stays as it was");
+}

@@ -336,13 +336,6 @@ impl SettingsView {
             cx,
         );
         let model_rows = self.switch("model-under-threads", config.list_rows.shows_model(), model_rows_pick, cx);
-        let keep_awake = self.segments(
-            "keep-awake",
-            &[("Off", config::KeepAwake::Off), ("While agents work", config::KeepAwake::WhileWorking)],
-            config.keep_awake,
-            Pick::KeepAwake,
-            cx,
-        );
         // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
         let shown = config.tab_facts;
         let details = div().flex().items_center().gap(px(controls::LG)).children(
@@ -397,8 +390,9 @@ impl SettingsView {
             ),
             // Beside Density, and like it a choice of two: how tall the head of a pane is. Below the controls that the scripts click unscrolled.
             self.row("Pane style", PANE_STYLE_ABOUT, PANE_STYLE_WORDS, pane_style),
-            // What was one card of twelve rows (`Tabs and menu bar`) is three, each under the word that says what its rows are for (build170 p1):
-            // the icons, the list of the tabs, and what happens when Cursio starts. Light and Dark go before the icons while Auto is the theme.
+            // What was one card of twelve rows (`Tabs and menu bar`) is two, each under the word that says what its rows are for (build170 p1): the
+            // icons and the list of the tabs. What happens when Cursio starts is the first card of General (build242). Light and Dark go before the
+            // icons while Auto is the theme.
             Item::Heading("Icons"),
             self.row("Agent icons", AGENT_ICONS_ABOUT, AGENT_ICONS_WORDS, agent_icons),
             self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),
@@ -412,7 +406,6 @@ impl SettingsView {
                 "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                 details,
             ),
-            self.new_tab_item(cx),
             // The gesture of the list of the tabs, after what a tab says of itself: it does nothing with the tabs along the top, and the row says so.
             self.row(
                 "Sidebar swipe",
@@ -429,17 +422,6 @@ impl SettingsView {
             self.row("Hide the tab list", tabs_hide_words_on(config.tabs == config::TabsLayout::Vertical, config.tabs_side), TABS_HIDE_WORDS, hide_list),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
             self.row("Model under Threads", MODEL_ROWS_ABOUT, MODEL_ROWS_WORDS, model_rows),
-            // What Cursio does when the Mac starts it or while it runs, as three rows of their own and no longer among the icons of the tabs.
-            Item::Heading("Startup"),
-            // The icon is the Mac's menu bar's: on Windows the row keeps its title and says that it is not here, in place of a switch that does nothing (`mac_only`).
-            self.row_mac_only(
-                mac_only::MacOnly::MenuBarIcon,
-                Some((SharedString::from(menu_bar_about()), self.theme.text_dim)),
-                "tray status bar menu list",
-                || self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx),
-            ),
-            self.login_item_item(cx),
-            self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
             Item::Heading("Window style"),

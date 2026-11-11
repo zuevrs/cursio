@@ -118,8 +118,8 @@ fn the_pages_are_listed_in_groups_that_stay_together_and_each_page_is_in_the_lis
     }
     // Mended to the new fact (build33_update_notices, u4): the About page stands last and alone, in a group of its own.
     assert_eq!(groups, ["Personal", "Work", "Agents", "Integrations", "Automation", "About"]);
-    // The settings open on Appearance, and a search lists the pages in this order.
-    assert_eq!(Page::ALL[0], Page::Appearance);
+    // Mended to the new fact (build242, item 3): the settings open on General, which stands first, and a search lists the pages in this order.
+    assert_eq!(Page::ALL[0], Page::General);
     // The arrows walk the list as it is shown, and come round again at its ends.
     let count = Page::ALL.len();
     for at in 1..count {

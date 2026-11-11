@@ -1,0 +1,161 @@
+//! The names over the groups of the list of pages (`build242_settings_names_icons_general`, item 2): the word of a group stands over its first page, it is
+//! a line and no row (a press on it does nothing), the rows are 30 high and 2 apart, and the whole list of fourteen pages stands in the biggest card, which
+//! is 680 high, with nothing to scroll. A lower window scrolls it, and brings the first page of a group in with its name.
+
+use super::welcome_settings::narrow;
+use super::*;
+use super::super::{GROUP_NAME_HEIGHT, GROUP_ROOM, PAGE_GAP, PAGE_ROW};
+
+/// Two lengths that are the same to the eye: the boxes are read to a whole point (`probe::all`), so two edges may be a point apart without a fault.
+/// (`same` allows two, which would let a gap of 2 points be none.)
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 1.01
+}
+
+/// The row of a page as the last frame drew it.
+fn row(boxes: &Drawn, page: Page) -> Spot {
+    boxes.at(&format!("page-{}", page.name()))
+}
+
+/// The probe name of the name of a group.
+fn name_of(group: &str) -> String {
+    format!("settings-group-{}", group.to_lowercase())
+}
+
+#[gpui_kit::test]
+fn each_group_but_about_has_its_name_over_its_first_page_as_wide_as_the_rows_and_20_high(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
+    let boxes = drawn(cx, handle);
+    let listed = Page::listed_pages();
+    let mut names = Vec::new();
+    for (at, page) in listed.iter().enumerate() {
+        let first_of_its_group = at == 0 || listed[at - 1].group() != page.group();
+        // A group's name is one box, over the first page of the group; About stands alone and is named as its page is.
+        if first_of_its_group && page.group_name().is_some() {
+            let (word, line) = (boxes.at(&name_of(page.group())), row(&boxes, *page));
+            assert!(near(word.h, GROUP_NAME_HEIGHT), "the name of {} is {GROUP_NAME_HEIGHT} high: {word:?}", page.group());
+            assert!(near(word.bottom() + PAGE_GAP, line.y), "{} stands right over {page:?}: {word:?} {line:?}", page.group());
+            assert!(near(word.x, line.x) && near(word.w, line.w), "and is as wide as the rows: {word:?} {line:?}");
+            names.push(page.group());
+        }
+    }
+    assert_eq!(names, ["Personal", "Work", "Agents", "Integrations", "Automation"], "in the order of the list, the first group first");
+    // And over no other page: five names are drawn in all, one for each group that has one.
+    let mut drawn_names: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("settings-group-")).collect();
+    drawn_names.sort();
+    assert_eq!(drawn_names.len(), 5, "one name for each group, over its first page: {drawn_names:?}");
+    assert!(!boxes.has("settings-group-about"), "About has no name over it");
+}
+
+#[gpui_kit::test]
+fn the_rows_are_30_high_and_2_apart_and_a_name_takes_the_place_of_the_room_between_two_groups(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
+    let boxes = drawn(cx, handle);
+    let listed = Page::listed_pages();
+    for page in &listed {
+        assert!(near(row(&boxes, *page).h, PAGE_ROW), "{page:?} is a row of {PAGE_ROW}: {:?}", row(&boxes, *page));
+    }
+    for pair in listed.windows(2) {
+        let between = row(&boxes, pair[1]).y - row(&boxes, pair[0]).bottom();
+        let wanted = if pair[0].group() == pair[1].group() {
+            PAGE_GAP
+        } else if pair[1].group_name().is_some() {
+            // The last row of a group, the gap, the name, the gap, the first row of the next.
+            PAGE_GAP + GROUP_NAME_HEIGHT + PAGE_GAP
+        } else {
+            // About has no name, and the room of the old list is all that stands over it.
+            PAGE_GAP + GROUP_ROOM + PAGE_GAP
+        };
+        assert!(near(between, wanted), "{:?} to {:?}: {between} apart, wanted {wanted}", pair[0], pair[1]);
+    }
+}
+
+/// The pin of the item: the whole list, with the five names, stands in the biggest card that the settings have (680 points, as the
+/// window of a test gives it) and has nothing to scroll. If a row or a name is made taller, or one is added, this is where it says that the list no longer fits.
+#[gpui_kit::test]
+fn the_whole_list_stands_in_the_biggest_card_with_nothing_to_scroll(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    let boxes = drawn(cx, handle);
+    let body = boxes.at("settings-body");
+    // The page under the head is 624 high in the biggest card, which is 680 high (the doc of `settings_window` says 606, which the head has not taken since it was
+    // slimmed): this says that the window is the biggest card and not one that a low window shrank.
+    assert!(near(body.h, 624.0), "the card of this window is the biggest one, 680 high with its page 624 under the head: {body:?}");
+    let (first, about, link, search) = (boxes.at(&name_of("Personal")), row(&boxes, Page::About), boxes.at("open-config"), boxes.at("search"));
+    assert!(about.bottom() <= link.y + 0.5, "About stands over the file link: {about:?} {link:?}");
+    assert!(first.y >= search.bottom() - 0.5, "the first name stands under the search: {first:?} {search:?}");
+    let (offset, longer) = cx.update(|cx| {
+        let scroll = &view.read(cx).pages_scroll;
+        (f32::from(scroll.offset().y), f32::from(scroll.max_offset().y))
+    });
+    assert!(longer <= 0.5, "the list is {longer} points longer than its place in the card");
+    assert_eq!(page_list_edges(offset, longer), (false, false), "a list that fits has nothing to say at its edges");
+}
+
+#[gpui_kit::test]
+fn a_press_on_a_name_changes_no_page_and_picks_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let before = said(cx, &view);
+    assert!(before.contains("page: terminal\n"), "{before}");
+    for name in ["settings-group-personal", "settings-group-work", "settings-group-agents", "settings-group-integrations", "settings-group-automation"] {
+        click(cx, handle, name);
+        assert_eq!(said(cx, &view), before, "a press on {name} changes nothing of the window");
+    }
+    assert!(picked.borrow().is_empty(), "and tells it nothing: {:?}", picked.borrow());
+    let after = drawn(cx, handle);
+    assert!(after.has("settings-group-work") && after.has("page-terminal"), "the list is as it was");
+}
+
+#[gpui_kit::test]
+fn in_a_low_window_the_first_page_of_a_group_is_brought_in_with_its_name(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    narrow(cx, handle, 900.0, 420.0);
+    let go = |cx: &mut TestAppContext, page: Page| {
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(page, window, cx))).expect("the window is open");
+        // One frame knows where each row stands, the next is the one that is brought to the page.
+        drawn(cx, handle);
+        drawn(cx, handle);
+        drawn(cx, handle)
+    };
+    // The first page of each of the groups that have a name, and the group's name with it: both are in the list's own window, between the search and the file link.
+    for (page, group) in [(Page::Projects, "Work"), (Page::Agents, "Agents"), (Page::Tools, "Integrations"), (Page::Schedules, "Automation")] {
+        let after = go(cx, page);
+        let (word, line, search, link) = (after.at(&name_of(group)), row(&after, page), after.at("search"), after.at("open-config"));
+        assert!(word.y >= search.bottom() - 0.5 && line.bottom() <= link.y + 0.5, "{page:?} and the name {group} are in the list: {word:?} {line:?} between {search:?} and {link:?}");
+    }
+    // The last page has no name, and its row is in the list.
+    let after = go(cx, Page::About);
+    assert!(row(&after, Page::About).bottom() <= after.at("open-config").y + 0.5, "About is in the list: {:?}", row(&after, Page::About));
+    // And back to the first page: the name of the first group is at the top.
+    let back = go(cx, Page::General);
+    assert!(back.at(&name_of("Personal")).y >= back.at("search").bottom() - 0.5, "the first name is at the top of the list: {:?}", back.at(&name_of("Personal")));
+}
+
+#[test]
+fn the_group_names_and_the_places_of_the_children_of_the_list_are_what_the_list_draws() {
+    use super::super::{Over, over_each, page_child_span};
+    let listed = Page::listed_pages();
+    let overs = over_each(&listed);
+    assert_eq!(overs.len(), listed.len());
+    // One over the first page of each group, a name for every group but About, which has the room and no word.
+    let names: Vec<&str> = overs.iter().flatten().filter_map(|over| if let Over::Name(name) = over { Some(*name) } else { None }).collect();
+    assert_eq!(names, ["Personal", "Work", "Agents", "Integrations", "Automation"]);
+    let rooms = overs.iter().flatten().filter(|over| **over == Over::Room).count();
+    assert_eq!(rooms, 1, "the room is the one over About");
+    assert_eq!(Page::About.group_name(), None);
+    assert!(listed.iter().filter(|page| **page != Page::About).all(|page| page.group_name() == Some(page.group())));
+    // The children of the list, as the renderer lays them out: what is over a page, then the page.
+    let mut children: Vec<Result<Over, Page>> = Vec::new();
+    for (at, page) in listed.iter().enumerate() {
+        children.extend(overs[at].map(Ok));
+        children.push(Err(*page));
+    }
+    assert_eq!(children.len(), listed.len() + overs.iter().flatten().count());
+    for (at, page) in listed.iter().enumerate() {
+        let row = children.iter().position(|child| *child == Err(*page)).unwrap();
+        // The block of the first page of a group begins at what stands over it, and that of any other page at the row itself.
+        let first = if overs[at].is_some() { row - 1 } else { row };
+        assert_eq!(page_child_span(*page), (first, row), "{page:?}");
+    }
+    assert_eq!(page_child_span(Page::General), (0, 1), "the first page is brought in with the first name, at the top of the list");
+}

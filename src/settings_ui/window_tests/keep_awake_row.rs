@@ -1,4 +1,4 @@
-//! The row `Keep the Mac awake` of the Appearance page, under `Startup` and after `Open Cursio at login`: one row, one line under
+//! The row `Keep the Mac awake` of the General page (Appearance until build242), under `Startup` and after `Open Cursio at login`: one row, one line under
 //! it that says what is held and what is not, and a choice of two (`Off` and `While agents work`) that is `Off` until the file says
 //! `while_working` and that writes its key (`Pick::KeepAwake`) and nothing else. What the window does with the key is in
 //! `workspace/awake.rs`; that the search and the page agree on the row is the lock-step test of `searchable_of` (`perf.rs`), and the
@@ -27,11 +27,11 @@ fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 }
 
 #[gpui_kit::test]
-fn the_appearance_page_has_one_row_after_the_login_item_with_the_one_line_that_says_what_it_holds_and_what_it_does_not(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+fn the_general_page_has_one_row_after_the_login_item_with_the_one_line_that_says_what_it_holds_and_what_it_does_not(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            let items = view.items(Page::Appearance, window, cx);
+            let items = view.items(Page::General, window, cx);
             let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Keep the Mac awake").map(|(at, _)| at).collect();
@@ -52,7 +52,7 @@ fn the_appearance_page_has_one_row_after_the_login_item_with_the_one_line_that_s
 
 #[gpui_kit::test]
 fn the_row_offers_two_words_and_off_is_the_one_that_is_chosen_until_the_file_says_otherwise(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let boxes = page_down_to(cx, handle, &view, "keep-awake-off");
     let body = boxes.at("settings-body");
     let (off, working) = (boxes.at("keep-awake-off"), boxes.at("keep-awake-while-agents-work"));
@@ -68,7 +68,7 @@ fn the_row_offers_two_words_and_off_is_the_one_that_is_chosen_until_the_file_say
 
 #[gpui_kit::test]
 fn a_press_picks_that_word_and_writes_nothing_but_its_key(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     page_down_to(cx, handle, &view, "keep-awake-off");
     click(cx, handle, "keep-awake-while-agents-work");
@@ -88,7 +88,7 @@ fn a_press_picks_that_word_and_writes_nothing_but_its_key(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn the_search_finds_the_row_by_what_a_person_types_for_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     for query in ["awake", "sleep", "caffeinate", "lid"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
@@ -100,7 +100,7 @@ fn the_search_finds_the_row_by_what_a_person_types_for_it(cx: &mut TestAppContex
         drawn(cx, handle);
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
         assert!(
-            found.iter().any(|(page, title, _)| *page == Page::Appearance && *title == "Keep the Mac awake"),
+            found.iter().any(|(page, title, _)| *page == Page::General && *title == "Keep the Mac awake"),
             "{query:?} finds the row, and found {:?}",
             found.iter().map(|(page, title, _)| format!("{}/{title}", page.name())).collect::<Vec<_>>()
         );

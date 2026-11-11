@@ -74,10 +74,11 @@ fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_th
         // The act at the end of the page stands alone with no word over it (`LATER_CARDS` names it): nothing else does.
         assert!(card.head.is_some() || card.first == "Import from another terminal", "a card with no head: {}", named(card));
     }
-    // What was one card of twelve rows is three, each under the word that says what its rows are for. The `Tab list` card has SIX rows since the choice
-    // `Tab list side` (`tabs_side`, build187) stands after `Sidebar swipe`: five before it, mended to the new fact (the cap of eight above is as it was).
+    // What was one card of twelve rows is two, each under the word that says what its rows are for: the third, `Startup`, is a card of General since build242.
+    // The `Tab list` card has FIVE rows since `New tab opens` went to General with it (it had six since the choice `Tab list side`, `tabs_side`, build187, after
+    // `Sidebar swipe`): mended to the new fact (the cap of eight above is as it was).
     let rows_of = |head: &str| cards.iter().find(|card| card.head.as_deref() == Some(head)).map(|card| card.rows);
-    assert_eq!((rows_of("Startup"), rows_of("Icons"), rows_of("Tab list")), (Some(3), Some(4), Some(6)), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
+    assert_eq!((rows_of("Startup"), rows_of("Icons"), rows_of("Tab list")), (None, Some(4), Some(5)), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
     assert_eq!(rows_of("Tabs and menu bar"), None, "the card of twelve is gone");
 }
 

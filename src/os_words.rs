@@ -68,7 +68,7 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         // The click on the icon of the menu bar is a Mac's (the row says that it is not here), and so is the key that shows the window then: the line says what a click does.
         (true, "Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window") => "Opens the Quick Entry bar, or the menu. A right click always opens the menu",
         (true, "The number on the Dock icon, for the states ticked under Badge") => "The number on the icon of the app, for the states ticked under Badge",
-        // The row of Appearance that keeps the computer awake while an agent works does it on a PC too (`prevent_idle_sleep`), and says PC where it said Mac.
+        // The row of General that keeps the computer awake while an agent works does it on a PC too (`prevent_idle_sleep`), and says PC where it said Mac.
         (true, "Keep the Mac awake") => "Keep this PC awake",
         (true, "Stops the Mac\u{2019}s idle sleep while any agent is working. Closing the lid still sleeps it.") => {
             "Stops the PC\u{2019}s idle sleep while any agent is working. Closing the lid may still sleep it."
@@ -194,7 +194,7 @@ mod tests {
             "Opens the Quick Entry bar, or the menu. A right click always opens the menu",
         ),
         ("The number on the Dock icon, for the states ticked under Badge", "The number on the icon of the app, for the states ticked under Badge"),
-        // The row of Appearance that keeps the computer awake while an agent works does it on a PC too (`prevent_idle_sleep`), and says PC where it said Mac.
+        // The row of General that keeps the computer awake while an agent works does it on a PC too (`prevent_idle_sleep`), and says PC where it said Mac.
         ("Keep the Mac awake", "Keep this PC awake"),
         (
             "Stops the Mac’s idle sleep while any agent is working. Closing the lid still sleeps it.",

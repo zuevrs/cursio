@@ -19,6 +19,7 @@ impl Render for Over {
 fn settings_that_are_opened_and_put_away_again_and_again_are_let_go_of(cx: &mut TestAppContext) {
     let guard = lock_window();
     let _ = &guard;
+    // Mended to the new fact (build242, item 3): slot 0 is General and was Appearance. The test draws the page that stands first, whichever it is.
     set_last_page_idx(0);
     tools_page::set_test_limits(Some(false));
     let config = Config::default();
