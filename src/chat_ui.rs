@@ -97,6 +97,8 @@ mod model_stars;
 mod motion;
 mod nested_scroll;
 mod newroom;
+// The row of agents under the field of an empty Thread: a tile for each agent that is here and `Terminal`, the Thread's own lit (`design28_new_tab_choice`).
+mod start_row;
 mod notes;
 mod agent_sheet;
 // The sheet of the settings of the other agents (Claude Code, Codex ...) over the screen that a pane shows (`workspace::omp_door`), held by the pane.

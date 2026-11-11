@@ -202,6 +202,9 @@ pub(super) struct Placing {
     menu_open: Option<DoorSource>,
     /// Where the list of agents comes from, where the window can switch the agent of this Thread (`agent_list`); none until the window has said.
     agents: Option<super::agent_list::AgentsSource>,
+    /// Where the tiles of the row under the field come from (`start_row`): the same list in an order that stays, none where the Thread is not to be switched;
+    /// none until the window has said, and then there is no row.
+    start: Option<super::agent_list::AgentsSource>,
     /// Where the agent a Thread stopped at a limit can go on with comes from (`chat_states::continue_with`); none until the window has said.
     next: Option<crate::chat_states::continue_with::NextSource>,
     /// How the words that send a person to the agent's own screen name the way (`ScreenWaySource`); none until the window has said: the button.
@@ -339,6 +342,22 @@ impl ChatView {
     /// The same, for the menu of the model to be given.
     pub(super) fn agents_source(&self) -> Option<super::agent_list::AgentsSource> {
         self.placing.agents.clone()
+    }
+
+    /// The window tells where the tiles of the row under the field of the empty Thread come from (`start_row`): the agents that are here in an order that does
+    /// not follow the choice, so that a tile never moves under the pointer when it is pressed.
+    pub fn set_start_source(&mut self, source: super::agent_list::AgentsSource) {
+        self.placing.start = Some(source);
+    }
+
+    /// The tiles of the row under the field as the window gives them; none where there is no source or the Thread is not to be switched.
+    pub(super) fn start_tiles(&self, cx: &App) -> Option<super::agent_list::AgentList> {
+        self.placing.start.as_ref().and_then(|source| source(cx))
+    }
+
+    /// Whether a menu of the pane is open: a tip that is on its way is not taken back by GPUI, so what has a tip leaves it off while one is.
+    pub(super) fn pane_menu_open(&self, cx: &App) -> bool {
+        self.placing.menu_open.as_ref().is_some_and(|open| open(cx))
     }
 
     /// The window tells where the agent that a Thread stopped at its limit can go on with comes from: the limit line has its button where there is one.

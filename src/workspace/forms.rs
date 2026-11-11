@@ -32,6 +32,8 @@ impl Workspace {
             // The agents this Thread can be switched to (`chat_ui::agent_list`): the row `Agent` of the model's menu and the door at the name of the
             // agent both open it, and the window is the one that knows who is ready.
             let agents = workspace.clone();
+            // The same agents as the row of tiles under the field of the empty Thread (`chat_ui::start_row`), in an order that stays when one is chosen.
+            let start = workspace.clone();
             // The agent that a Thread stopped at a limit can go on with (`chat_states::continue_with`): the same list, read for one answer.
             let next = workspace.clone();
             // What the chip over the field says of the branch of the folder this pane is in (the window asks GitHub and git for it).
@@ -67,6 +69,7 @@ impl Workspace {
                 chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_head_door(id, cx))));
                 chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));
                 chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));
+                chat.set_start_source(std::rc::Rc::new(move |cx: &gpui_kit::App| start.upgrade()?.read(cx).start_list_for(id, cx)));
                 chat.set_next_agent_source(std::rc::Rc::new(move |cx: &gpui_kit::App| next.upgrade()?.read(cx).continue_choice_for(id, cx)));
                 chat.set_branch_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branch.upgrade()?.read(cx).branch_chip_of(id)));
                 chat.set_git_source(std::rc::Rc::new(move |cx: &gpui_kit::App, said: &[String]| {
