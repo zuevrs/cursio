@@ -1,5 +1,6 @@
 //! The new tab's page (`start_page`, `design32_new_tab_start_page`) in a window: one centred column a little above the middle (title, the two chips, the tiles, the hint),
-//! how it is cut at which width (a grid, two columns, a list of rows, rows without their quiet line), that a low pane scrolls the column under a title that stays, that it
+//! how it is cut at which width (a grid, two columns, a list of rows, rows without their quiet line) and, in a pane too low for that, how the smaller tiles stand in rows instead
+//! (`dense`) and nothing of the page is cut, that a pane too low for any of them scrolls the column under a title that stays, that it
 //! takes the place of everything the Thread draws and is the first screen's only, and what a press, the arrows, Return, a digit and a letter ask of the Thread's owner. The
 //! window of these tests is the Thread alone, so its width is the Thread's and the pane is `narrow::AROUND` wider. The agents are a list told by hand; the window's own
 //! list is `workspace::start_page_tests`.
@@ -34,6 +35,15 @@ fn a_long_list() -> AgentList {
     let rows = ["Claude Code", "Codex", "OpenCode", "Gemini CLI", "Cursor Agent", "omp"].iter().enumerate().map(|(at, name)| agent(name, "", at == 0)).collect();
     AgentList { rows, current: "Claude Code".into(), terminal: true, ..AgentList::default() }
 }
+
+/// Seven agents and the Terminal, which is eight tiles: two rows of four in the grid, and the page that was cut at its foot in a low pane.
+fn eight_tiles() -> AgentList {
+    let rows = ["Claude Code", "Codex", "OpenCode", "Gemini CLI", "omp", "pi", "Cursor Agent"].iter().enumerate().map(|(at, name)| agent(name, "", at == 0)).collect();
+    AgentList { rows, current: "Claude Code".into(), terminal: true, ..AgentList::default() }
+}
+
+/// The ends of the probe names of the tiles of `eight_tiles`, in the order they are drawn.
+const EIGHT: [&str; 8] = ["claude-code", "codex", "opencode", "gemini-cli", "omp", "pi", "cursor-agent", "terminal"];
 
 /// Tells the Thread where its tiles come from: this list, as the window would give it.
 fn tell(view: &Entity<ChatView>, cx: &mut App, list: Option<AgentList>) {
@@ -85,7 +95,7 @@ fn report(view: &Entity<ChatView>, cx: &App) -> Option<String> {
     view.read(cx).page_describe(cx)
 }
 
-/// The form of the report: `grid`, `two`, `list` or `bare`.
+/// The form of the report: `grid`, `dense`, `two`, `list` or `bare`.
 fn form(view: &Entity<ChatView>, cx: &App) -> String {
     report(view, cx).unwrap().split(" | ").next().unwrap().to_string()
 }
@@ -211,12 +221,16 @@ fn the_page_is_cut_for_each_width_of_the_pane(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_low_pane_scrolls_the_column_under_a_title_that_stays(cx: &mut TestAppContext) {
+fn a_page_too_low_for_every_form_scrolls_the_column_under_a_title_that_stays(cx: &mut TestAppContext) {
     let (_guard, handle, view, _) = page_window(cx, a_long_list(), 1024.0, 760.0);
-    let low = cx.update_window(handle, |_, window, cx| drawn(window, cx, 1024.0, 300.0)).unwrap();
+    // Seven tiles stand whole in a page of 364 points as the grid, 276 as the smaller tiles in rows, 396 as the two columns and 492 as the rows (`start_page::form_of`): at 300 the
+    // smaller tiles do (`a_pane_too_low_for_the_grid_...`, which this test said scrolled before the page took the next form that fits), so at 200 none does, the grid of the width is
+    // kept, and the column scrolls.
+    let low = cx.update_window(handle, |_, window, cx| drawn(window, cx, 1024.0, 200.0)).unwrap();
     let (title, first, last, hint) = (at(&low, "chat-start-title"), at(&low, "chat-start-tile-claude-code"), at(&low, "chat-start-tile-terminal"), at(&low, "chat-start-hint"));
+    assert_eq!(cx.update(|cx| form(&view, cx)), "grid", "no form stands whole in it: the width's own is kept");
     assert!(title.1 >= 0.0 && title.1 <= 40.0, "the title is a step from the top: {title:?}");
-    assert!(bottom(hint) > 300.0 || bottom(last) > 300.0, "the column is taller than the pane: {last:?} {hint:?}");
+    assert!(bottom(hint) > 200.0 || bottom(last) > 200.0, "the column is taller than the pane: {last:?} {hint:?}");
     assert!(first.1 > bottom(title), "the tiles are under the title");
     cx.update_window(handle, |_, window, cx| {
         let (x, y) = (512.0, first.1 + 40.0);
@@ -231,7 +245,7 @@ fn a_low_pane_scrolls_the_column_under_a_title_that_stays(cx: &mut TestAppContex
         window.render_frame(cx);
     })
     .unwrap();
-    let scrolled = cx.update_window(handle, |_, window, cx| drawn(window, cx, 1024.0, 300.0)).unwrap();
+    let scrolled = cx.update_window(handle, |_, window, cx| drawn(window, cx, 1024.0, 200.0)).unwrap();
     let (title_after, first_after) = (at(&scrolled, "chat-start-title"), at(&scrolled, "chat-start-tile-claude-code"));
     assert_eq!(title_after, title, "the title stays where it was");
     assert!(first_after.1 < first.1 - 20.0, "the tiles moved up under it: {first:?} {first_after:?}");
@@ -239,6 +253,27 @@ fn a_low_pane_scrolls_the_column_under_a_title_that_stays(cx: &mut TestAppContex
     // The same pane with room for all of it does not scroll: the column is in the middle with the title as high as the column's middle puts it.
     let room = cx.update_window(handle, |_, window, cx| drawn(window, cx, 1024.0, 900.0)).unwrap();
     assert!(bottom(at(&room, "chat-start-hint")) < 900.0 && at(&room, "chat-start-title").1 > title.1, "{:?}", at(&room, "chat-start-title"));
+}
+
+#[gpui_kit::test]
+fn a_pane_too_low_for_the_grid_has_the_smaller_tiles_in_fewer_rows_and_nothing_of_the_page_is_cut(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _) = page_window(cx, eight_tiles(), 1024.0, 760.0);
+    cx.update_window(handle, |_, window, cx| {
+        // The lower pane of a split (about 800 by 290: the owner's picture of 2026-11-11), a narrow pane that is a little low (440 by 390), and a pane with room for the grid.
+        for (width, tall, want) in [(800.0f32, 290.0f32, "dense"), (440.0, 390.0, "dense"), (800.0, 700.0, "grid")] {
+            let boxes = drawn(window, cx, width, tall);
+            let (page, hint) = (at(&boxes, "chat-start-page"), at(&boxes, "chat-start-hint"));
+            let lowest = EIGHT.iter().map(|id| bottom(at(&boxes, &format!("chat-start-tile-{id}")))).fold(0.0f32, f32::max);
+            assert_eq!(form(&view, cx), want, "eight tiles in a page of {width} by {tall}");
+            assert!(
+                lowest <= bottom(page) + 0.5 && bottom(hint) <= bottom(page) + 0.5,
+                "{width} by {tall}: the lowest tile ends at {lowest} and the hint at {} in a page that ends at {}",
+                bottom(hint),
+                bottom(page)
+            );
+        }
+    })
+    .unwrap();
 }
 
 /// What the Thread asked of its owner while a test ran: `PagePick` as `id alt`, and `PageDone`.
