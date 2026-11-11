@@ -3,12 +3,16 @@
 //! used to be a sheet of their own.
 
 use super::*;
+use crate::controls::{no_agent_found_line, AgentKind, Host};
 
 impl Workspace {
     /// `New task...` of the palette, the button of the bar and the line of its menu: a new Thread in the folder of the pane in front, with the chip on `New
-    /// worktree`. Where that cannot be done the window says why in a line.
-    pub(super) fn new_task_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Err(why) = self.open_task_thread(None, None, window, cx) {
+    /// worktree`. Where that cannot be done the window says why in a line: the door that looks for an agent (`open_thread_tab`) says it of a Thread that has
+    /// none, so only the refusal of a tab on another computer is said here.
+    pub(in crate::workspace) fn new_task_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(why) = self.open_task_thread(None, None, window, cx)
+            && self.machine.is_some()
+        {
             cx.emit(WorkspaceEvent::Tell(why));
         }
     }
@@ -22,7 +26,8 @@ impl Workspace {
             return Err("A task is made on this Mac, from a tab of this Mac: this tab is on another computer.".to_string());
         }
         let Some(pane) = self.open_thread_tab(false, window, cx) else {
-            return Err("There is no agent here to start a Thread with".to_string());
+            // `open_thread_tab` has said why in a line of the window; the caller that keeps what a person typed (the quick entry) is told the same words.
+            return Err(no_agent_found_line(AgentKind::Thread, Host::ThisMac));
         };
         let Some(folder) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).cwd.clone()) else { return Ok(()) };
         let mut held = Where::new(folder);
