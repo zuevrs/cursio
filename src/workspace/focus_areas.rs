@@ -306,15 +306,15 @@ impl Workspace {
         }
         let theme = self.theme;
         let radius = if ring.area == Area::Panes || sessions_width > 0.0 || ring.area == Area::Files { CARD_RADIUS } else { design::R_CONTROL };
-        // The ring is as round as the card it is round: a card in a row of its head (Classic's, `one_surface.rs`) is square on top, every other card is round at all four corners.
-        let seen = self.surface.get();
-        let sides = match ring.area {
-            Area::Panes => seen.pane(rect, self.row_joins_card() && rect.y <= seen.panes.y + 0.5),
-            _ => one_surface::Sides::ALL,
-        };
+        // The ring is as round as the card it is round: every card is round at all four corners (`one_surface.rs`).
         let boxed = probe::named(
-            sides
-                .rounded(radius, div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)))
+            div()
+                .absolute()
+                .left(px(rect.x))
+                .top(px(rect.y))
+                .w(px(rect.w))
+                .h(px(rect.h))
+                .rounded(px(radius))
                 .shadow(design::focus_ring(&theme)),
             move || format!("focus-ring-{}", ring.area.slug()),
         );

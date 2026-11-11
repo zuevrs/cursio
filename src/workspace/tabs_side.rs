@@ -25,8 +25,8 @@ pub(super) struct Room {
 
 /// The cards for a window `window` (width, height) with the list at `edges`, the cards beginning `top` down, and the panels drawn at the widths `docks`
 /// (sessions, files; 0 for one that is not drawn: `Workspace::docks` of the window). The panes keep the ground that `margins` says at the window's edge, beside the list
-/// and at the foot, and what it says beside a panel: 12 points and 8 on a ground (a list at the left lays out as the window did before the list had a side), and in the
-/// Glass the one gutter of 8 at the foot, between the cards and at each side where no list stands, and none beside a list (`one_surface.rs`).
+/// and at the foot, and what it says beside a panel: the one gutter of 8 at the foot, between the cards and at each side where no list stands, and none beside a list, in a window of
+/// a Mac in either style, and 12 points and 8 on a ground in a window of Windows (`one_surface.rs`).
 pub(super) fn room(window: (f32, f32), edges: Edges, top: f32, docks: (f32, f32), margins: Margins) -> Room {
     let (width, height) = window;
     let (sessions, files) = docks;
@@ -66,16 +66,24 @@ impl Workspace {
         model::edges(self.side_width(window_width), self.tabs_side())
     }
 
-    /// Whether the cards are laid as the Glass of a Mac lays them (`one_surface.rs`): one gutter of 8 round every card, a corner of 10 at each of its four corners, the list's column
-    /// as the ground, and no row of the window over the cards where the list stands at the left. A window of Windows keeps its cards on a ground, as its caption lays a ground of
-    /// its own under everything (`caption.rs`).
+    /// Whether the cards are LAID as Rex Beta lays them (`one_surface.rs`; `design33` gave the Glass these numbers and `design34` gave them to Classic, his words of 2026-11-11: "первая
+    /// картинка это гласс, тут все ок с раундами. вторая картинка классик, видно проблемы что были в глассе с раундами"): one gutter of 8 round every card, a corner of 10 at each of its
+    /// four corners, the list's column as the ground, and no row of the window over the cards where the list stands at the left. It is GEOMETRY, and the window of a Mac has it in either
+    /// interface style: what the style changes is the material of the cards (`glass_cards`). A window of Windows keeps its cards on a ground, as its caption lays a ground of its own
+    /// under everything (`caption.rs`). Where the geometry is asked for (the margins, where the cards begin, whether the bar's buttons stand over the heads) it asks this and never the style.
+    pub(super) fn rex_geometry(&self) -> bool {
+        !crate::caption::windows_window()
+    }
+
+    /// Whether the cards are the MATERIAL of the Glass of a Mac: a fill that is see-through and a card that has no outline in a Light look and no lift (Rex Beta's). This is the style's:
+    /// a card of Classic is solid, keeps its lift and its hairline, and lies at the same places (`rex_geometry`). Glass on Windows is not it either: its cards keep what Classic has.
     pub(super) fn glass_cards(&self) -> bool {
-        self.theme.glass && !crate::caption::windows_window()
+        self.theme.glass && self.rex_geometry()
     }
 
     /// How much ground the cards leave at the window's sides and foot and beside a panel, in a window this wide (`Margins::of`): the one place that says it.
     pub(super) fn margins(&self, window_width: f32) -> Margins {
-        Margins::of(self.glass_cards(), self.list_edges(window_width))
+        Margins::of(self.rex_geometry(), self.list_edges(window_width))
     }
 
     /// Where the cards stand in a window of this size, the panels at the widths they are drawn at: what `render` lays out, asked for by what must know it between frames.

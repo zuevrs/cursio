@@ -742,7 +742,7 @@ mod recent_paths_window_tests;
 mod head_row;
 #[cfg(all(test, feature = "offscreen"))]
 mod head_row_tests;
-// The cards of the Glass as ONE surface: how much ground they leave at the window's edges and what each side of a card meets (`design31_glass_one_surface`).
+// The cards of the window as ONE surface, in either interface style of a Mac: how much ground they leave at the window's edges and what each side of a card meets (`design31_glass_one_surface`).
 mod one_surface;
 // The list of the vertical tabs at the right edge as well as the left (`tabs_side`, `build187`, b673): where it stands, from one place, and what a change of the side lets go of.
 mod tabs_side;
@@ -2251,11 +2251,12 @@ impl Render for Workspace {
         let (sessions_width, files_width) = self.docks(f32::from(viewport.width));
         self.files.drawn.set((sessions_width, files_width));
         let bar_h = self.bar_height();
-        // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin the rim's `INSET` below the
-        // window's top edge, as they keep it at the other three (in the Glass the gutter of 8, as at the other three), so the heads of the panes are the row (`one_row.rs`).
+        // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin the gutter of 8 below the window's top edge, as they
+        // keep it at the other three, so the heads of the panes are the row (`one_row.rs`).
         let one_row = self.one_row(f32::from(viewport.width));
         let top = self.cards_top(f32::from(viewport.width));
-        // The ground the cards leave: the rim all round on a ground, and in the Glass the one gutter of 8 all round and between the cards, none beside a list (`one_surface.rs`).
+        // The ground the cards leave: the one gutter of 8 all round and between the cards, none beside a list, in a window of a Mac in either style; the rim of a ground in a window of
+        // Windows (`one_surface.rs`).
         let margins = self.margins(f32::from(viewport.width));
         let cards = tabs_side::room((f32::from(viewport.width), f32::from(viewport.height)), edges, top, (sessions_width, files_width), margins);
         let area = cards.panes;
@@ -2284,8 +2285,9 @@ impl Render for Workspace {
         self.files.beside_seen.set(beside);
         // What the row is, told to the heads and the panel that are drawn below: which card wears the window's corner, and which heads take the window by.
         self.note_one_row(one_row, sessions_width > 0.0, &self.layout.panes, top, window);
-        // With the list at the left the heads of the panes at the top stand in the bar's row and the cards begin under it (`head_row.rs`): one row, not two. In the Glass of a Mac the
-        // heads stay in their cards and the bar's buttons stand over the right end of the head of the card at the window's right edge: the pane, or Files and Changes (`HeadRow::over`).
+        // In a window of a Mac, in either style, the heads stay in their cards and the bar's buttons stand over the right end of the head of the card at the window's right edge: the
+        // pane, or Files and Changes (`HeadRow::over`). In a window of Windows, with the list at the left, the heads of the panes at the top stand in the bar's row and the cards
+        // begin under it (`head_row.rs`): one row, not two.
         let over = self.bar_goes_over_the_heads(f32::from(viewport.width));
         self.note_head_row(!one_row && self.heads_in_the_bar(f32::from(viewport.width)), over, &self.layout.panes, cards.files, top);
         // A tab that went by a way that does not know of the choice (parked, moved into another tab) is let go of.
@@ -2441,10 +2443,10 @@ impl Render for Workspace {
                     this.let_go_of_float(cx);
                 }),
             )
-            // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none, and nor has a row that is the top of the cards
-            // under their heads (`head_row.rs`: each card has its own, as wide as itself, in the layer below). The Glass of a Mac has none either: a row that is left over its cards
-            // (a list at the right, the tabs along the top, a narrow window, the browser's window) stands on the ground, as Rex's list column does.
-            .when(self.theme.glass && !one_row && !self.row_joins_card() && !self.glass_cards(), |root| {
+            // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none. A window of a Mac has none either, in either style:
+            // a row that is left over its cards (a list at the right, the tabs along the top, a narrow window, the browser's window) stands on the ground, as Rex's list column does.
+            // So it is the Glass in a window of Windows that has it.
+            .when(self.theme.glass && !one_row && !self.glass_cards(), |root| {
                 root.child(div().absolute().top_0().left(px(left)).right(px(edges.right)).h(px(bar_h)).bg(self.theme.bar))
             })
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
@@ -2453,9 +2455,8 @@ impl Render for Workspace {
             .children(self.hide_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(edges.list(), cx);
-        // The row above each card whose head stands in the bar's row is laid first, under the bar: the bar's buttons stand on it.
-        let mut layer: Vec<gpui_kit::AnyElement> = self.render_row_fills(focused, cx);
-        // The bar's buttons that stand OVER the heads of the cards (the Glass of a Mac) are laid after the cards, over them: see below.
+        // The bar's buttons that stand OVER the heads of the cards (a window of a Mac) are laid after the cards, over them: see below.
+        let mut layer: Vec<gpui_kit::AnyElement> = Vec::new();
         if !one_row && !over {
             layer.push(self.render_bar(edges, window, cx).into_any_element());
         }

@@ -102,10 +102,11 @@ fn side_fill(theme: &Theme) -> Hsla {
     if theme.glass { theme.glass_fills.side } else { gpui_kit::transparent_black() }
 }
 
-/// Where a part is drawn. The Glass of a Mac lays its cards as Rex Beta's window does (`workspace/one_surface.rs`): the pane touches the edge of the list (the list's column is the
-/// ground) and keeps the one gutter at its top, right edge and foot, so the miniature of it does the same and shows no rim beside the list; Classic keeps the ground all round.
-fn drawn(block: &Block, glass: bool) -> Block {
-    if glass && block.piece == Piece::Pane {
+/// Where a part is drawn. A window of a Mac lays its cards as Rex Beta's window does, in either style (`workspace/one_surface.rs`): the pane touches the edge of the list (the list's
+/// column is the ground) and keeps the one gutter at its top, right edge and foot, so the miniature of Glass and the miniature of Classic do the same and show no rim beside the list;
+/// a window of Windows (`windows`) keeps its cards on the ground all round.
+fn drawn(block: &Block, windows: bool) -> Block {
+    if !windows && block.piece == Piece::Pane {
         let edge = blocks().iter().find(|side| side.piece == Piece::Side).map_or(block.x, |side| side.x + side.w);
         Block { x: edge, w: block.x + block.w - edge, ..*block }
     } else {
@@ -115,9 +116,9 @@ fn drawn(block: &Block, glass: bool) -> Block {
 
 /// One part of a miniature, drawn in the colours of a theme.
 fn piece(block: &Block, theme: &Theme) -> Div {
-    let block = drawn(block, theme.glass && !windows_here());
+    let block = drawn(block, windows_here());
     let corner = px(radius(block.piece));
-    // Every corner of the pane is round, in the Glass too: the gutter is ground on three sides and the edge of the list on the fourth.
+    // Every corner of the pane is round, in both styles: the gutter is ground on three sides and the edge of the list on the fourth.
     let part = div().absolute().left(relative(block.x)).top(relative(block.y)).w(relative(block.w)).h(relative(block.h)).rounded(corner);
     match block.piece {
         Piece::Side => part.bg(side_fill(theme)),
@@ -286,20 +287,22 @@ mod tests {
     }
 
     #[test]
-    fn in_the_glass_the_miniatures_pane_touches_the_list_and_keeps_one_gutter_and_in_classic_it_keeps_its_ground() {
+    fn on_a_mac_the_miniatures_pane_touches_the_list_and_keeps_one_gutter_in_either_style_and_only_windows_keeps_the_ground() {
+        // design34: Classic's miniature kept the ground all round ("Classic keeps the ground all round") until Classic took the Glass's gutter; `drawn` has no style in it any more, so
+        // both cards of the row draw the pane as the window lays it.
         let pane = blocks().into_iter().find(|block| block.piece == Piece::Pane).expect("the miniature has a pane");
         let side = blocks().into_iter().find(|block| block.piece == Piece::Side).expect("the miniature has a list");
-        let glass = drawn(&pane, true);
-        assert!((glass.x - (side.x + side.w)).abs() < 1e-6, "the Glass pane touches the edge of the list: {glass:?}");
-        assert!((glass.x + glass.w - (pane.x + pane.w)).abs() < 1e-6, "and its right edge stays where it was: {glass:?}");
-        assert_eq!((glass.y, glass.h), (pane.y, pane.h), "and so do its top and its foot");
+        let mac = drawn(&pane, false);
+        assert!((mac.x - (side.x + side.w)).abs() < 1e-6, "the pane touches the edge of the list: {mac:?}");
+        assert!((mac.x + mac.w - (pane.x + pane.w)).abs() < 1e-6, "and its right edge stays where it was: {mac:?}");
+        assert_eq!((mac.y, mac.h), (pane.y, pane.h), "and so do its top and its foot");
         // The same ground at the top, the right edge and the foot, in the points of the window that the picture draws (one gutter, as small as the picture is).
         let (width, height) = (WINDOW.2 * CARD_PICTURE.0, WINDOW.3 * CARD_PICTURE.1);
-        let (top, right, foot) = (glass.y * height, (1.0 - glass.x - glass.w) * width, (1.0 - glass.y - glass.h) * height);
+        let (top, right, foot) = (mac.y * height, (1.0 - mac.x - mac.w) * width, (1.0 - mac.y - mac.h) * height);
         assert!((top - right).abs() < 0.5 && (top - foot).abs() < 0.5, "one gutter at the top, the right edge and the foot: {top} {right} {foot}");
-        assert_eq!(drawn(&pane, false), pane, "Classic keeps the ground all round");
+        assert_eq!(drawn(&pane, true), pane, "a window of Windows keeps the ground all round");
         for block in blocks().iter().filter(|block| block.piece != Piece::Pane) {
-            assert_eq!(drawn(block, true), *block, "nothing but the pane moves: {block:?}");
+            assert_eq!(drawn(block, false), *block, "nothing but the pane moves: {block:?}");
         }
     }
 
