@@ -5,8 +5,9 @@
 //! the agent that a new Thread takes (`workspace::agent_switch::agent_for_new_thread`), and a person who wants another reaches it with ONE press, in the
 //! first screen.
 //!
-//! It is what the window's list of agents says, as data (`AgentList`, from `Workspace::start_list_for`: the order of the row is the one of the catalogue and
-//! does not follow the choice, so that a tile never moves under the pointer when it is pressed), and it hangs with the starters under the field, so that the
+//! It is what the window's list of agents says, as data (`AgentList`, from `Workspace::start_list_for`: the order of the row is the one the catalogue gives, the
+//! default first where it can be started, then the agents that are ready, and it does not follow the choice, so that a tile never moves under the pointer when it
+//! is pressed), and it hangs with the starters under the field, so that the
 //! block in the middle of the pane keeps its place and the corner creature keeps its 24 points clear of the row (`mascot::paint`). An agent that lacks a
 //! sign-in is dim and says why in its tip; an agent that is not here is not shown (`Add an agent…` of the list is its way). In a pane under `NAMES_FROM`
 //! points the tiles are marks only and the lit one keeps its name; under `ROW_FROM` the row is not drawn.

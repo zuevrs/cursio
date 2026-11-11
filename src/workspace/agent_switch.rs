@@ -22,6 +22,29 @@ use crate::sessions::Product;
 /// How many projects the memory of the last agent keeps.
 pub(super) const MOST: usize = 40;
 
+/// How long the row of tiles under the field of an empty Thread trusts what it found of the agents (`StartKept`). The quick look at one agent
+/// (`catalogue::standing`) is a few `stat` calls for each of its programs in each folder of the path, about two milliseconds for the whole
+/// catalogue, and the row is asked for at every frame. A program that was installed, or a sign-in that was checked, shows in the row within this time.
+const START_KEEPS: Duration = Duration::from_millis(1000);
+
+/// The catalogue and how each agent of it stood when the row of tiles last looked (`Workspace::start_list_for`, `START_KEEPS`).
+#[derive(Default)]
+pub(super) struct StartKept {
+    /// When the look was made; none before the first one.
+    at: Option<Instant>,
+    merged: catalogue::Merged,
+    /// How each entry of `merged` stood, in its order.
+    states: Vec<catalogue::State>,
+}
+
+impl StartKept {
+    /// Makes the look `by` older, for a test that is not to wait a second for the row to look again.
+    #[cfg(test)]
+    pub(super) fn age(&mut self, by: Duration) {
+        self.at = self.at.and_then(|at| at.checked_sub(by));
+    }
+}
+
 /// The agent that a Thread was last started or switched to in each project, the latest first: a new Thread in a project takes it. A project
 /// is its root folder as the window knows it (`Found::root`), an agent is its id in the catalogue (`catalogue::Entry::id`). It is kept in
 /// the saved layout (`State::project_agents`).
@@ -371,15 +394,25 @@ impl Workspace {
         if said_something(log) {
             return None;
         }
-        let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
-        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        // The row is drawn at every frame of an empty Thread, so the quick look at the agents is not made at every one (`StartKept`).
+        let mut kept = self.start_kept.borrow_mut();
+        if kept.at.is_none_or(|at| at.elapsed() >= START_KEEPS) {
+            let merged = catalogue::merged(&self.config);
+            let dirs = agents::search_dirs();
+            let states = merged.entries.iter().map(|entry| catalogue::standing(entry, &dirs, &self.found)).collect();
+            *kept = StartKept { at: Some(Instant::now()), merged, states };
+        }
+        let kept = &*kept;
+        let state_of = |entry: &catalogue::Entry| {
+            let place = kept.merged.entries.iter().position(|one| one.id == entry.id && one.name == entry.name);
+            place.map_or(catalogue::State::NotFound, |place| kept.states[place].clone())
+        };
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
         let named = self.settings_of_pane(id, cx).default_chat_agent;
         // No agent is in use and none was used last for the order of the list: it is the order of the row and does not move with a press.
-        let mut list = agent_rows(&merged.entries, named.as_deref(), None, "", &state_of, &left_of, &|_| 0);
+        let mut list = agent_rows(&kept.merged.entries, named.as_deref(), None, "", &state_of, &left_of, &|_| 0);
         for row in &mut list.rows {
-            row.in_use = merged.entries.iter().find(|entry| entry.id == row.id).is_some_and(|entry| same_agent(entry, &log.who));
+            row.in_use = kept.merged.entries.iter().find(|entry| entry.id == row.id).is_some_and(|entry| same_agent(entry, &log.who));
         }
         list.current = list.rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
         list.terminal = true;
@@ -816,10 +849,10 @@ mod tests {
             Case { project: Some("codex"), anywhere: Some("codex"), takes: Some("codex"), ..CASE },
             // An agent that cannot be started is skipped at every step, and the rule goes on to the next one.
             Case { project: Some("gemini-cli"), anywhere: Some("codex"), ready: &["claude-code", "codex"], takes: Some("codex"), ..CASE },
-            Case { project: Some("gemini-cli"), anywhere: Some("codex"), config: Some("claude-code"), ready: &["claude-code"], takes: Some("claude-code"), ..CASE },
+            Case { project: Some("gemini-cli"), anywhere: Some("codex"), config: Some("claude-code"), ready: &["claude-code"], takes: Some("claude-code") },
             Case { anywhere: Some("codex"), config: Some("gemini-cli"), ready: &["claude-code", "gemini-cli"], takes: Some("gemini-cli"), ..CASE },
             Case { anywhere: Some("codex"), ready: &["gemini-cli", "claude-code"], takes: Some("claude-code"), ..CASE },
-            Case { project: Some("codex"), anywhere: Some("codex"), config: Some("gemini-cli"), ready: &["claude-code"], takes: Some("claude-code"), ..CASE },
+            Case { project: Some("codex"), anywhere: Some("codex"), config: Some("gemini-cli"), ready: &["claude-code"], takes: Some("claude-code") },
             // One that is not in the catalogue at all, or that has no Thread of its own (only its own screen), is no step of the rule.
             Case { project: Some("opencode"), anywhere: Some("opencode"), config: Some("gemini-cli"), takes: Some("gemini-cli"), ..CASE },
             Case { anywhere: Some("aider"), ready: &["aider", "codex"], takes: Some("codex"), ..CASE },

@@ -1839,6 +1839,8 @@ pub struct Workspace {
     /// Whether the foot of each agent's Thread had the row `Agent` the last time that agent was up, by the agent's name (`handoff_door.rs`): the head of a
     /// Thread that starts is drawn as that foot will be, and the foot has no chip while the agent is on its way.
     foot_menus: std::cell::RefCell<std::collections::HashMap<String, bool>>,
+    /// What the row of tiles under the field of an empty Thread found of the agents a moment ago, so that it does not look at every frame (`agent_switch.rs`).
+    start_kept: std::cell::RefCell<agent_switch::StartKept>,
     /// The clone that `Open repository...` is making, if one is going on (`open_repo.rs`).
     open_repo: open_repo::State,
     /// The look that cleans away the Worktree of a Task whose pull request was merged, when the setting is on (`auto_clean.rs`, b872).
