@@ -299,7 +299,8 @@ impl Engine {
                 self.signing = Some(Signing { name: way.name.clone(), before: self.phase });
                 // The screen of the pane is what the person goes through it on: a window shows it for that, and says so.
                 self.window(out, chat::Event::Login { on: true });
-                let said = format!("Signing in with {}, at the terminal of this pane (Ctrl-C there gives it up)", way.name);
+                // The way was chosen a moment ago: its name (which may be a command, `Launch pi in the terminal`) is not said again.
+                let said = "Signing in at the terminal of this pane (Ctrl-C there gives it up)".to_string();
                 self.window(out, chat::Event::Note { text: said, bad: false });
                 self.tell(Told { state: Some(AgentState::Waiting), message: Some(format!("Sign in: {}", way.name)), ..Told::default() }, out);
                 self.enter(Phase::Login);
@@ -380,12 +381,15 @@ impl Engine {
     /// agent's would be, and what the agent said of why it wants it goes with it. (Where nobody is there, it is said
     /// how to sign in, and that is the end.)
     pub(super) fn ask_to_sign_in(&mut self, why: &str, words: String, out: &mut Vec<Out>) {
-        let question = format!("Sign in to {}?", self.who);
+        // It is said as the fact it is, in the words of a person (`pi is not signed in`), and not as a question that the agent asks of the person
+        // (`Sign in to pi?`, build240, his A712): what is asked is under it, in the card's own words, and the ways are what is chosen from.
+        let question = sign_in_question(&self.who);
         let methods = self.ways.clone();
         let room = self.room();
-        // The list on the screen has what the agent says of each way after its name; a window has it under the name.
+        // The list on the screen has what the agent says of each way after its name; a window has it under the name. A way that the agent names as a
+        // command to run is offered to a window as what the person does (`plain_names`): the screen's list is read by someone at a terminal already.
         let rows = methods.iter().map(|way| cut(&elicit::worded(&way.name, &way.about), room.saturating_sub(12))).collect();
-        let names = methods.iter().map(|way| way.name.clone()).collect();
+        let names = plain_names(&methods);
         let notes = if methods.iter().any(|way| !way.about.is_empty()) { methods.iter().map(|way| way.about.clone()).collect() } else { Vec::new() };
         let mut ask = standing_in("sign-in", &question);
         ask.details = vec![Detail::Output(why.to_string())];
@@ -396,7 +400,7 @@ impl Engine {
             choice: Choice::new(question, rows),
             what: What::SignIn { methods, words },
             chat_id,
-            window: Some((names, chat::Shape { notes, ..chat::Shape::default() })),
+            window: Some((names, chat::Shape { notes, sign_in: true, ..chat::Shape::default() })),
         });
         if self.asks.len() == 1 {
             self.draw_ask(out);
@@ -415,7 +419,7 @@ impl Engine {
         match picked {
             Picked::Option(at) if at < methods.len() => {
                 let way = methods[at].clone();
-                self.window(out, chat::Event::Answered { id: chat_id, label: Some(way.name.clone()), ok: true });
+                self.window(out, chat::Event::Answered { id: chat_id, label: Some(plain_names(&methods).swap_remove(at)), ok: true });
                 let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&format!("signing in: {}", way.name)));
                 self.line(out, Block::Tool, &shown);
                 self.sign_in(&way, out);

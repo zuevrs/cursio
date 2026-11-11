@@ -98,6 +98,9 @@ pub(crate) mod words {
     // words-allow: The owner's held-session sentence (2026-10-20d) names the agent's conversation on disk, shared across apps
     pub(super) const HELD_OPEN_IN: &str = "This conversation is open in"; pub(super) const HELD_ANOTHER: &str = "Another program has this conversation open";
 
+    // The agent was given up on for taking too long to start (`is_start_timeout`, build240, his A710): "The agent" is the agent's name where the line is drawn.
+    pub const DID_NOT_START: &str = "The agent did not start in time";
+
     // A Thread that did not open: what the card says, and its buttons.
     pub const DID_NOT_OPEN: &str = "This Thread did not open";
     pub const CONTINUE_IN_COPY: &str = "Continue in a copy";
@@ -220,7 +223,7 @@ pub fn pill_says_start(covered: bool, wants_middle: bool) -> bool {
 /// is the room that offers the list of agents). What is said then waits in the window and goes the frame the agent is up (`held`); a person is
 /// never refused for the time the agent takes to start, and the field's grey words are the ordinary ones.
 pub fn takes_words_while_starting(log: &ChatLog) -> bool {
-    !log.ready && !log.over && !log.login && !log.agentless
+    log.is_starting()
 }
 
 /// Whether the Thread was asked to go back to a session and could not come up: its program is over and it was never ready (a Thread that was
@@ -494,11 +497,12 @@ pub fn anew_line(who: &str) -> String {
 }
 
 /// The reason that the card of a Thread that did not open gives: the plain line of `plain_error`, and where that line is the agent's of its own Thread
-/// (`SESSION_GONE`, `NOT_LOADED`) the agent's name in the place of "The agent", as every line of a switch names the agent it is about.
+/// (`SESSION_GONE`, `NOT_LOADED`) or of its start (`DID_NOT_START`) the agent's name in the place of "The agent", as every line of a switch names the agent
+/// it is about.
 fn reason_line(who: &str, words: &str) -> String {
     let line = plain_error(words).line;
     let who = who.trim();
-    if !who.is_empty() && (line == words::SESSION_GONE || line == words::NOT_LOADED) {
+    if !who.is_empty() && (line == words::SESSION_GONE || line == words::NOT_LOADED || line == words::DID_NOT_START) {
         return format!("{who}{}", &line["The agent".len()..]);
     }
     line
@@ -559,6 +563,9 @@ pub fn describe_with(state: &State, who: &str, holder_tab: Option<&str>) -> Stri
         State::Loading { waiting: Some(waiting) } => format!("loading: {}", loading_words_for(who, holder_tab, Some(waiting), 0, None)),
         State::Loading { waiting: None } => "loading".to_string(),
         State::Failed { words, details } => {
+            if is_start_timeout(words) {
+                return format!("failed: {} [{} lines]", did_not_start_line(who), detail_lines(words, details).len());
+            }
             let reason = if is_held_failure(words) {
                 held_words(who, holder_tab)
             } else {
@@ -932,7 +939,7 @@ impl States {
 
     /// Whether something is drawn here that is in the place of the greeting: a state, or the empty room that offers a start.
     pub fn covers(&self, cx: &App) -> bool {
-        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped, .. })) || self.fresh(cx)
+        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped | Why::TimedOut, .. })) || self.fresh(cx)
     }
 
     /// Whether the conversation is empty and nothing else is told of it (see `is_fresh`): the room that is drawn here then.
@@ -1075,6 +1082,13 @@ impl States {
 
     fn centred() -> Div {
         div().absolute().inset_0().flex().flex_col().items_center().justify_center().gap(px(S2)).px(px(S5))
+    }
+
+    /// Whether the agent of this Thread is on its way up and the pane is young (`quiet_start::loading_is_young`): the room says nothing of the wait for
+    /// a session yet.
+    fn loading_is_young(&self, cx: &App) -> bool {
+        let terminal = self.terminal.read(cx);
+        terminal.chat().is_some_and(|log| crate::quiet_start::loading_is_young(takes_words_while_starting(log), terminal.start_age()))
     }
 
     /// The mark that heads a room, and the room under it that every state keeps: twelve points from it to the first line, in the room
@@ -1280,6 +1294,10 @@ impl States {
             )
         });
         let held = kind == DeadEnd::DidNotOpen && is_held_failure(words);
+        // A start that was given up on for taking too long is told by one sentence that is the card's title (`Claude Code did not start in time`), with the
+        // same buttons and the agent's own words behind `Details` (build240, his A710): no second line says it again.
+        let timed_out = kind == DeadEnd::DidNotOpen && !held && is_start_timeout(words);
+        let title = if timed_out { did_not_start_line(who) } else { words::DID_NOT_OPEN.to_string() };
         let holder = held.then(|| self.holder_in_window(cx)).flatten();
         let reason_body: AnyElement = if held {
             self.held_sentence(who, holder.as_ref(), Tone::Sunken, false, cx)
@@ -1348,11 +1366,14 @@ impl States {
                     .items_center()
                     .gap(px(S2))
                     .child(Self::disc(who, 20.0, theme))
-                    .child(div().font_weight(FontWeight::MEDIUM).text_size(px(PROSE)).text_color(theme.text).child(words::DID_NOT_OPEN)),
+                    .child(named(
+                        div().font_weight(FontWeight::MEDIUM).text_size(px(PROSE)).text_color(theme.text).child(SharedString::from(title)),
+                        || "chat-state-title".to_string(),
+                    )),
             )
             // The reason has the mark of a failure, a dot in the danger tone, and is no louder than that: the words are the ordinary ones.
-            .child(
-                named(
+            .when(!timed_out, |card| {
+                card.child(named(
                     div()
                         .flex()
                         .items_center()
@@ -1362,8 +1383,8 @@ impl States {
                         .child(widgets::dot(red, 6.0))
                         .child(reason_body),
                     || "chat-state-reason".to_string(),
-                ),
-            )
+                ))
+            })
             .child(ways)
             .children(how.map(|how| {
                 named(
@@ -1629,6 +1650,8 @@ pub fn plain_error_for(raw: &str, next_profile: Option<&str>, next_agent: Option
     let mut also = None;
     let (line, action) = if says_nothing(&lower) {
         (words::NO_REASON.to_string(), again)
+    } else if is_start_timeout(said) {
+        (words::DID_NOT_START.to_string(), again)
     } else if crate::vendors::own_log::words_of(said).is_some() {
         // The agent's provider refused the request, and the agent said so only in its own log, which the engine read (`acp::engine::own_log`,
         // `fix182`, b721). The sentence is the agent's own, written for a person (OpenCode's says to subscribe, with the link), so it is the line
@@ -1668,8 +1691,15 @@ pub fn plain_error_for(raw: &str, next_profile: Option<&str>, next_agent: Option
     } else {
         (first_sentence(said), again)
     };
-    // The line says all of it when it is the program's own words as they were (a capital in front, a full stop gone): nothing is behind `more`.
-    let details = if line.eq_ignore_ascii_case(said.trim_end_matches('.')) { String::new() } else { said.to_string() };
+    // The line says all of it when it is the program's own words as they were (a capital in front, a full stop gone): nothing is behind `more`. A start
+    // that was given up on has only what the agent printed first behind it: the rest of the engine's words are its guess of the cause, and are not the agent's.
+    let details = if is_start_timeout(said) {
+        printed_first_of(said)
+    } else if line.eq_ignore_ascii_case(said.trim_end_matches('.')) {
+        String::new()
+    } else {
+        said.to_string()
+    };
     Plain { line, action, also, details }
 }
 
@@ -1688,6 +1718,27 @@ fn provider_line(said: &str) -> String {
 pub fn clean_error_words(raw: &str) -> &str {
     let trimmed = raw.trim();
     ["it failed:", "It failed:", "Failed:", "failed:"].into_iter().find_map(|prefix| trimmed.strip_prefix(prefix)).map_or(trimmed, str::trim)
+}
+
+/// Whether `text` is what the engine says when it gives up on an agent that took too long to start (`Engine::tick`: 30 seconds for a program on the disk, 120
+/// for a launcher that fetches what it runs): the words of what it printed first, of a launcher that printed nothing, or of the question that is true of every
+/// agent. The Thread says one sentence of its own for all three (`words::DID_NOT_START`: `Claude Code did not start in time`, build240, his A710) and keeps
+/// what the agent itself printed behind `Details`; what the engine guessed of the cause (a slow network) stays on the screen of the Terminal, where it was said.
+pub(crate) fn is_start_timeout(text: &str) -> bool {
+    let text = text.trim();
+    text.starts_with("the agent did not answer when Cursio started it") || (text.starts_with('`') && text.contains(" did not start the agent in "))
+}
+
+/// The first thing the agent printed, as the engine's words of a start that was given up on carry it (`the first it printed was: ...`): nothing where
+/// the words say none.
+fn printed_first_of(said: &str) -> String {
+    said.split_once("the first it printed was: ").map(|(_, first)| first.trim().to_string()).unwrap_or_default()
+}
+
+/// The sentence of a start that was given up on, with the agent's name in the place of "The agent".
+pub fn did_not_start_line(who: &str) -> String {
+    let who = who.trim();
+    if who.is_empty() { words::DID_NOT_START.to_string() } else { format!("{who}{}", &words::DID_NOT_START["The agent".len()..]) }
 }
 
 /// How long the one line of a failure may be, in characters: more than that is cut at a word, and the whole is behind `more`.
@@ -1956,6 +2007,11 @@ impl Render for States {
             // they are there in a few tens of milliseconds, and the card of the wait that goes in two frames is a flash. The field is where it
             // stands for the wait, and the list is hidden as for it (`hides_the_list`): only the card is held back (`Terminal::preview_pending`).
             State::Loading { waiting: None } if widgets::moves() && self.terminal.read(cx).preview_pending() => div().into_any_element(),
+            // The wait for a session says nothing for the first `quiet_start::LOADING_AFTER` of a start (build240, his A709): the room is the plain one, with
+            // the field ready, and the list is hidden as it was until the session is there. Past it the card comes as it always came, so that a quick open
+            // shows nothing at all (Orca's spinner waits 250 ms, Synara's 150, Zeron's 300). A session that another program holds is a problem from the first
+            // moment and has its card at once (`waiting: Some`).
+            State::Loading { waiting: None } if self.loading_is_young(cx) => div().into_any_element(),
             State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total, cx),
             State::Failed { words, details } => self.failed(DeadEnd::DidNotOpen, &who, &words, &details, cx),
             State::Ended(Ended { why: Why::NotInstalled, code }) => {
@@ -2719,6 +2775,8 @@ mod dsh_dead_end_tests;
 mod carry_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod install_terminal_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod start_timeout_tests;
 #[cfg(test)]
 mod switch_account_here_tests;
 #[cfg(test)]

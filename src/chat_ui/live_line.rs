@@ -17,8 +17,8 @@
 //!
 //! The same line says that the agent is on its way up (build81, `b3`: `Starting Claude Code...`, or `Getting Claude Code ready (first time only)...`
 //! while its adapter is put on the computer). It is the ONE place of those words while a Thread opens ready: the field's grey words are the ordinary
-//! ones, and the pill on the field's edge no longer says them over a conversation. It comes after the same `COME_AFTER` (an agent that is up in
-//! less than that shows nothing at all), it is told the time and reads no clock, it is no row, a run of pictures has it from its first frame
+//! ones, and the pill on the field's edge no longer says them over a conversation. It comes after its own `START_AFTER`, two seconds from the beginning
+//! of the start (an agent that is up in less than that shows nothing at all; build240), it is told the time and reads no clock, it is no row, a run of pictures has it from its first frame
 //! (`Facts::steady`), and it goes in the very frame in which the agent is up (`Standing::starts` is false from `Hello { ready: true }` on). It does not
 //! stand over the rows of a PREVIEW (a session read from its file while the agent comes up, build225): they are the Thread already, and the line would
 //! move them twice, up when it came and down when it went.
@@ -44,6 +44,11 @@ const WORKING: &str = "Working";
 /// call that is over in less than that does not make the line blink.
 const COME_AFTER: Duration = Duration::from_millis(300);
 const HOLD: Duration = Duration::from_millis(300);
+/// How long a START is quiet (build240, his A709: «может тогда не показывать что они грузятся при открытии?», and his answer after the study of ten
+/// apps, which show nothing at the open of a Thread): the line of the start comes this long after the start began, and the room and the pill that need
+/// that line to have come come with it. Two seconds is where a Thread that was opened and typed in has had its agent come up, for most agents, so the
+/// line only says what is not usual; the turn's own line keeps its `COME_AFTER`, for a call that is over in a third of a second is not a thing to hide.
+pub(super) const START_AFTER: Duration = Duration::from_secs(2);
 /// The most that the verb and what it is done to may be, in chars cut at a whole cluster (the box cuts a long path with an ellipsis).
 const VERB_MOST: usize = 24;
 const REST_MOST: usize = 200;
@@ -254,6 +259,21 @@ pub(super) struct Facts {
     /// The agent's last word is a thought that says that it waits for the person (`waits_in`, in the words of its card): the line says that it may
     /// be waiting for an answer once the agent has told nothing for `WAITS_FROM`, and for as long as that thought is its last word.
     pub waits: bool,
+    /// The line is the line of a START (`start_facts`): it comes `START_AFTER` after the start began, and not `COME_AFTER` after its first frame.
+    pub start: bool,
+    /// How long the start had gone on when the frame was drawn (`began_ago`, from `Terminal::start_age`): a Thread whose first frame comes late (a tab that was
+    /// not in front when it opened) has been starting for that long, and its line must not wait for the quiet once more. Zero for a turn.
+    pub began_ago: Duration,
+}
+
+impl Facts {
+    /// These facts of a start that has gone on for `age` when the frame is drawn; the facts of a turn are what they were.
+    pub(super) fn began_ago(mut self, age: Duration) -> Facts {
+        if self.start {
+            self.began_ago = age;
+        }
+        self
+    }
 }
 
 /// What the agent of a Thread is called in a sentence: the name of its card (`Claude Code`), found as the field's start line finds it, by the
@@ -290,6 +310,8 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         news: log.news,
         agent: card.map_or("", |card| card.display_name),
         waits,
+        start: false,
+        began_ago: Duration::ZERO,
     })
 }
 
@@ -320,7 +342,17 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
     let who = if log.who.trim().is_empty() { agent } else { log.who.as_str() };
     let (steady, stepped) = clock_modes();
     let steady = start_steady(steady, stepped, scripted());
-    Some(Facts { doing: Some(super::cards::starting_words_for(who, preparing)), secs: 0, steady, stepped, news: log.news, agent, waits: false })
+    Some(Facts {
+        doing: Some(super::cards::starting_words_for(who, preparing)),
+        secs: 0,
+        steady,
+        stepped,
+        news: log.news,
+        agent,
+        waits: false,
+        start: true,
+        began_ago: Duration::ZERO,
+    })
 }
 
 /// Whether a script drives this window (`CURSIO_SCRIPT`). Such a run draws only where a step looks, so nothing is drawn because time went by: a wait
@@ -415,7 +447,7 @@ pub(super) struct Live {
 
 impl Live {
     /// The line in the frame of `now`, from the facts of the Thread (none where the line may not stand). It comes `COME_AFTER` after the
-    /// first frame of a stretch of work and fades in; after that it takes new words only when they have stood for `HOLD`; and it goes in
+    /// first frame of a stretch of work (`START_AFTER` after the beginning of a start) and fades in; after that it takes new words only when they have stood for `HOLD`; and it goes in
     /// the frame in which the Thread says that it may not stand. `moves` is whether motion is wanted.
     #[cfg(test)]
     pub(super) fn lay(&mut self, facts: Option<&Facts>, now: Instant, moves: bool) -> Laid {
@@ -440,6 +472,13 @@ impl Live {
                 let line = words_with(true, facts.doing.as_deref(), secs, tries).expect("the agent is at work");
                 let said = Said { verb: line.verb.clone(), rest: line.rest.clone() };
                 let at_once = facts.steady || tries.is_some();
+                // A turn's line comes `COME_AFTER` after the first frame of the turn. The line of a start comes `START_AFTER` after the START, which is older
+                // than the first frame where the Thread was not in front when it opened (`began_ago`).
+                let (waited, come) = if facts.start {
+                    (now.saturating_duration_since(since).max(facts.began_ago), START_AFTER)
+                } else {
+                    (now.saturating_duration_since(since), COME_AFTER)
+                };
                 let heard_at = match self.heard {
                     Some((news, at)) if news == facts.news => at,
                     _ => {
@@ -463,7 +502,7 @@ impl Live {
                 }
                 let said_at = self.said.as_ref().map_or(now, |(_, at)| *at);
                 match self.up.as_mut() {
-                    None if at_once || now.saturating_duration_since(since) >= COME_AFTER => self.up = Some((said, now)),
+                    None if at_once || waited >= come => self.up = Some((said, now)),
                     None => frames = true,
                     Some((up, _)) if *up != said => {
                         if at_once || now.saturating_duration_since(said_at) >= HOLD {

@@ -11,7 +11,6 @@
 use super::edit_and_revert::Boxes;
 use super::*;
 use crate::chat::{Event, How, Item};
-use std::time::Duration;
 
 /// The window drawn ONCE at `width` by `height`: the first look at it. The list is made in that look (its rows are `view.rows`), and the frame
 /// names the controls that it drew (a list lays its rows out in the frames that follow, so their boxes are not asked for here).
@@ -95,7 +94,9 @@ fn a_message_said_in_the_first_frames_of_a_switch_waits_for_the_new_agent_and_go
         assert!(said_so().is_empty(), "and the new agent is told nothing before it is up");
     })
     .unwrap();
-    crate::widgets::advance_clock(Duration::from_millis(300));
+    // Mended by build240 (his A709): the line of a start comes two seconds after the start began, in a switch as in a new Thread; the chip of the queue
+    // is there from the first frame.
+    crate::widgets::advance_clock(crate::chat_ui::live_line::START_AFTER);
     let later = settled(cx, handle, &view, 860.0, 700.0);
     assert!(later.contains_key("chat-foot-chip-queue"), "the chip of the queue over the field has it: {:?}", later.keys().collect::<Vec<_>>());
     assert!(later.contains_key("chat-live-line"), "and the quiet line says that the agent starts, under the last row: {:?}", later.keys().collect::<Vec<_>>());

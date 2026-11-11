@@ -29,6 +29,8 @@ impl Terminal {
         let mut log = self.across.make_log(self.pending_seam.take());
         log.apply(hello);
         self.chat = Some(log);
+        // A pane that was a Terminal for an hour and becomes a Thread starts now: the quiet of a start is counted from here.
+        self.start_began = crate::widgets::now();
         self.launch();
         cx.emit(TerminalEvent::Chat);
         cx.notify();
@@ -75,6 +77,13 @@ impl Terminal {
     /// Whether the rows of the preview are being read and it is early enough to wait for them (`expect_preview`, `PREVIEW_HOLD`).
     pub fn preview_pending(&self) -> bool {
         self.preview_wait.is_some_and(|since| crate::widgets::now().saturating_duration_since(since) < PREVIEW_HOLD)
+    }
+
+    /// How long ago the start of the agent began, on the clock that the window's waits are counted on (`start_began`): the age of the start of a Thread whose
+    /// agent is not up yet (`live_line::START_AFTER` and `quiet_start::LOADING_AFTER` are counted on it). The pane is the start: a Thread is shown from its first frame (`begin_thread_view`) and asks
+    /// for its agent at once, so the age does not depend on whether anything has drawn the Thread (a tab in the background is as old as it is).
+    pub fn start_age(&self) -> std::time::Duration {
+        crate::widgets::now().saturating_duration_since(self.start_began)
     }
 }
 

@@ -453,6 +453,10 @@ pub struct Terminal {
     activity: Activity,
     /// When this terminal began to be watched.
     born: Instant,
+    /// When the start of the agent began, on the clock the window's animations and waits are counted on (`widgets::now`, which a script can move): the pane's
+    /// making, and again each time the Thread is begun anew in it (`hear_chat` reads `ChatLog::is_starting` flip on). It is the age of a start while the agent is
+    /// not up (`start_age`, `quiet_start`). `born` is the real clock's and is for the silence of a program.
+    start_began: Instant,
 
     cols: u16,
     rows: u16,
@@ -709,6 +713,7 @@ impl Terminal {
             preview_wait: None,
             activity: Activity::default(),
             born: Instant::now(),
+            start_began: crate::widgets::now(),
             cols,
             rows,
             cell_w: 8.0,
@@ -931,14 +936,21 @@ impl Terminal {
         if self.chat.is_none() {
             let log = self.across.make_log(self.pending_seam.take());
             self.chat = Some(log);
+            // The first thing a pane hears of a Thread begins its start, whatever the pane was before.
+            self.start_began = crate::widgets::now();
         }
         // A Thread that a window attached to is told `Reset`, `Hello` and only then its rows: the window's own notes of the session that a file holds wait for
         // them before the first one comes (`b987`).
         if let Some(session) = &ready_in {
             self.notes_for_hello(session);
         }
+        let was_starting = self.chat.as_ref().is_some_and(|chat| chat.is_starting());
         if let Some(log) = self.chat.as_mut() {
             log.apply(event);
+        }
+        // A start that begins again (a sign-in that was gone through, a switch of the agent, a Thread begun anew in the pane) is a start with a quiet of its own.
+        if !was_starting && self.chat.as_ref().is_some_and(|chat| chat.is_starting()) {
+            self.start_began = crate::widgets::now();
         }
         self.keep_thread_title(titled, cx);
         // The session is told from its beginning again: the rows above it are put in the log that was made new, and filed once the session is known.

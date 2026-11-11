@@ -76,6 +76,39 @@ pub(super) fn auth_methods_of(result: &Value) -> Vec<AuthMethod> {
         .unwrap_or_default()
 }
 
+/// What the card of a sign-in says it is, with the agent's name from its card (`pi`, `Gemini CLI`): the fact, in the words of a person, with no question mark
+/// and no full stop (build240, his A712: `Sign in to pi?` was asked of a person who had asked for nothing). An agent with no name is `The agent`.
+pub(super) fn sign_in_question(who: &str) -> String {
+    let who = who.trim();
+    format!("{} is not signed in", if who.is_empty() { "The agent" } else { who })
+}
+
+/// What a person is told when the only way to sign in is a terminal that the agent's own program runs: the words of the offer, in place of the
+/// agent's (`Launch pi in the terminal` is a command, and a person asked what to do is not asked to launch anything).
+pub(super) const SIGN_IN_AT_A_TERMINAL: &str = "Sign in in a terminal";
+
+/// Whether the agent's name for a way is a command to run and not the name of a way: it begins with a verb of one (`Launch pi in the terminal`,
+/// `Run claude /login`), or says outright that it is a terminal.
+fn names_a_command(name: &str) -> bool {
+    let lower = name.trim().to_lowercase();
+    ["launch ", "run ", "start ", "open ", "execute "].iter().any(|verb| lower.starts_with(verb)) || lower.contains("terminal")
+}
+
+/// What each way is called to a person, in step with `ways`: what the agent calls it, except where that is a command that a terminal way runs, which is
+/// said as `Sign in in a terminal`. Where that would give two ways the same name the agent's own names stay for all of them: a person is never
+/// offered two things that read alike.
+pub(super) fn plain_names(ways: &[AuthMethod]) -> Vec<String> {
+    let plain: Vec<String> = ways
+        .iter()
+        .map(|way| match way.login {
+            Login::Terminal { .. } if names_a_command(&way.name) => SIGN_IN_AT_A_TERMINAL.to_string(),
+            Login::Terminal { .. } | Login::Agent => way.name.clone(),
+        })
+        .collect();
+    let twice = plain.iter().enumerate().any(|(at, name)| plain[..at].contains(name));
+    if twice { ways.iter().map(|way| way.name.clone()).collect() } else { plain }
+}
+
 /// A word as a shell takes it, quoted where it has to be.
 fn quoted(word: &str) -> String {
     let plain = !word.is_empty() && word.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_./:=@%+,".contains(ch));
@@ -267,5 +300,49 @@ mod tests {
             how_to_sign_in(&ways, &command),
             "sign in with --auth: opencode-login (Login with OpenCode); or by hand: `opencode acp auth login`"
         );
+    }
+
+    fn way(name: &str, login: Login) -> AuthMethod {
+        AuthMethod { id: name.to_lowercase().replace(' ', "-"), name: name.to_string(), about: String::new(), login }
+    }
+
+    fn terminal() -> Login {
+        Login::Terminal { args: vec![], env: vec![] }
+    }
+
+    #[test]
+    fn a_way_that_is_a_command_is_offered_as_what_the_person_does_and_a_named_way_keeps_its_name() {
+        let table = [
+            ("Launch pi in the terminal", terminal(), "Sign in in a terminal"),
+            ("Run claude /login", terminal(), "Sign in in a terminal"),
+            ("Open the agent's own login screen", terminal(), "Sign in in a terminal"),
+            ("OpenCode Terminal Login", terminal(), "Sign in in a terminal"),
+            ("Login with OpenCode", terminal(), "Login with OpenCode"),
+            ("API key", Login::Agent, "API key"),
+            // The agent's own way is never renamed, whatever its name says.
+            ("Launch the browser", Login::Agent, "Launch the browser"),
+        ];
+        for (name, login, plain) in table {
+            assert_eq!(plain_names(&[way(name, login)]), [plain], "{name}");
+        }
+    }
+
+    #[test]
+    fn two_ways_that_would_read_alike_keep_the_agents_own_names() {
+        let ways = [way("Launch pi in the terminal", terminal()), way("Run pi login", terminal())];
+        assert_eq!(plain_names(&ways), ["Launch pi in the terminal", "Run pi login"], "a person is never offered two things that read alike");
+        let mixed = [way("Launch pi in the terminal", terminal()), way("API key", Login::Agent)];
+        assert_eq!(plain_names(&mixed), ["Sign in in a terminal", "API key"]);
+    }
+
+    #[test]
+    fn what_the_sign_in_card_says_is_a_fact_for_every_agent_with_no_mark_that_asks_or_ends() {
+        for vendor in crate::vendors::all() {
+            let name = vendor.spec().display_name;
+            let said = sign_in_question(name);
+            assert_eq!(said, format!("{name} is not signed in"));
+            assert!(!said.contains('?') && !said.ends_with('.') && !said.contains("Sign in to"), "{said}");
+        }
+        assert_eq!(sign_in_question("  "), "The agent is not signed in", "an agent with no name is not named by nothing");
     }
 }

@@ -1246,13 +1246,13 @@ impl Engine {
     }
 
     /// What a launcher that had its whole window and printed nothing is told by: its name, what usually holds it up, and the one thing to
-    /// press, which is the window's own button for how this Thread ended (`chat_states::state_buttons_of`: the card of a Thread that was
-    /// asked for a session says `Try again`, the band of one that was not says `Resume Thread`). A terminal has neither, and a Thread that
-    /// was to fork a session has its own way out (`stays`), so they say no more.
+    /// press, which is the window's own button for how this Thread ended (`chat_states::state_buttons_of`: since `build240` the card of a
+    /// Thread that was asked for a session and the band of one that was not both say `Try again` for a start that was given up on; the band
+    /// says `Resume Thread` only for a program that stopped after it was up). A terminal has neither, and a Thread that was to fork a session
+    /// has its own way out (`stays`), so they say no more.
     fn launcher_words(&self, program: &str) -> String {
         let press = match (self.chat.on, self.opts.resume.is_some(), self.opts.fork.is_some()) {
-            (true, true, _) => " Try again starts it once more.",
-            (true, false, false) => " Resume Thread tries again.",
+            (true, true, _) | (true, false, false) => " Try again starts it once more.",
             _ => "",
         };
         launcher_silent_words(program, press)

@@ -7,6 +7,7 @@ use super::composer_and_bar::boxes_drawn;
 use super::edit_and_revert::Boxes;
 use super::menus_and_slash::slash_window;
 use super::*;
+use crate::chat_ui::live_line::START_AFTER;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -36,13 +37,13 @@ fn drawn(window: &mut Window, cx: &mut App) -> Boxes {
     boxes_drawn()
 }
 
-/// The window after the line of the start has come: it comes 300 ms after the first frame (`live_line::COME_AFTER`, build81 b3), so this draws a
-/// first frame, lets 300 ms of the motion clock go by and returns the frame in which the line is there. The wait for the silent line is counted
-/// from that frame, since the line is only built then.
+/// The window after the line of the start has come: it comes `live_line::START_AFTER` after the start began (build240, his A709: two seconds; it came 300
+/// ms after the first frame, build81 b3), so this draws a first frame, lets that time of the motion clock go by and returns the frame in which the
+/// line is there. The count and the wait for the silent line are of the start (`Starting::already`), and the start began at the first frame here.
 fn drawn_with_the_line(window: &mut Window, cx: &mut App) -> Boxes {
     let first = drawn(window, cx);
     assert!(steady() || !first.contains_key("chat-starting"), "the first frame of a start has no line yet: {:?}", first.keys().collect::<Vec<_>>());
-    widgets::advance_clock(Duration::from_millis(300));
+    widgets::advance_clock(START_AFTER);
     drawn(window, cx)
 }
 
@@ -95,7 +96,8 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
             let first = drawn_with_the_line(window, cx);
             let (field, line) = (at(&first, "chat-field"), at(&first, "chat-starting"));
             assert!(!first.contains_key("chat-starting-silent"), "{who}: nothing more is said at first: {:?}", first.keys().collect::<Vec<_>>());
-            widgets::advance_clock(Duration::from_secs(wait - 1));
+            // Mended by build240: the wait is counted from the start, which began `START_AFTER` before the line came (it was counted from the line).
+            widgets::advance_clock(Duration::from_secs(wait - 1) - START_AFTER);
             assert!(!drawn(window, cx).contains_key("chat-starting-silent"), "{who}: nor before the wait of {wait} s is over");
             widgets::advance_clock(Duration::from_secs(2));
             let after = drawn(window, cx);
@@ -163,8 +165,8 @@ fn the_wait_counts_from_the_start_and_begins_again_for_a_start_that_follows(cx: 
         drawn_with_the_line(window, cx);
         widgets::advance_clock(Duration::from_secs(21));
         assert!(drawn(window, cx).contains_key("chat-starting-silent"));
-        // The agent comes up and its Thread is begun again: a new start is a new wait, with no line at its first frame (and, since build81 b3, none
-        // for the 300 ms that every start waits before its line comes).
+        // The agent comes up and its Thread is begun again: a new start is a new wait, with no line at its first frame (and, since build240, none
+        // for the two seconds that every start waits before its line comes).
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Hello { who: "pi".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }], cx));
         assert!(!drawn(window, cx).contains_key("chat-starting-silent"));
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Reset, Event::Hello { who: "pi".into(), cwd: "/w".into(), ready: false, session: None }], cx));
@@ -213,8 +215,8 @@ fn watched_start(cx: &mut TestAppContext, events: Vec<Event>, body: impl FnOnce(
         let seen = looks.clone();
         let _watch = cx.update(|cx| cx.observe(&view, move |_, _| seen.set(seen.get() + 1)));
         cx.update_window(handle, |_, window, cx| {
-            // Mended by build81 b3: the line of the start is built 300 ms after the first frame, and the look is asked for by the line, so the frame
-            // in which the line comes is drawn first.
+            // Mended by build81 b3 and again by build240: the line of the start is built two seconds after the start began, and the look is asked for by
+            // the line, so the frame in which the line comes is drawn first.
             drawn_with_the_line(window, cx);
         })
         .unwrap();
@@ -248,7 +250,8 @@ fn the_window_is_asked_for_a_frame_when_the_count_of_a_start_changes_and_not_bet
     }
     watched_start(cx, vec![Event::Reset, Event::Hello { who: "pi".into(), cwd: "/w".into(), ready: false, session: None }], |cx, looks, step| {
         let before = looks.get();
-        step(cx, Duration::from_secs(5));
+        // Mended by build240: the count is of the start (6 s into it) and the line comes at `START_AFTER`, so five seconds into the start are three more.
+        step(cx, Duration::from_secs(5) - START_AFTER);
         assert_eq!(looks.get(), before, "the window is left alone until the count begins");
         step(cx, Duration::from_millis(1100));
         assert_eq!(looks.get(), before + 1, "and is asked for one frame when it does");

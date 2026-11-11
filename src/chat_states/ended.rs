@@ -19,6 +19,9 @@ pub enum Why {
     Stopped,
     /// It was never there: its command was not found.
     NotInstalled,
+    /// It never came up: the engine gave up on its start for taking too long (`is_start_timeout`, build240, his A710). The band says that it did not start in
+    /// time, and its button is `Try again`: there is nothing of the person's to resume, for no word was said in it.
+    TimedOut,
 }
 
 /// How the program behind a Thread ended.
@@ -35,8 +38,9 @@ impl Ended {
     }
 }
 
-/// The one line of the band: `Claude Code stopped`, with ` (exit code N)` only where the code is known and is not 0, and
-/// `Claude Code is not installed` for a program that was not found. No command line, and no path.
+/// The one line of the band: `Claude Code stopped`, with ` (exit code N)` only where the code is known and is not 0,
+/// `Claude Code is not installed` for a program that was not found and `Claude Code did not start in time` for one that was given up on. No command line,
+/// and no path.
 pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
     let agent = match agent.trim() {
         "" => "The agent",
@@ -44,6 +48,7 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
     };
     match why {
         Why::NotInstalled => format!("{agent} is not installed"),
+        Why::TimedOut => did_not_start_line(agent),
         Why::Stopped => match code.filter(|code| *code != 0) {
             Some(code) => format!("{agent} stopped (exit code {code})"),
             None => format!("{agent} stopped"),
@@ -73,16 +78,21 @@ pub fn is_ended_note(text: &str) -> bool {
 /// does not say the same stop a second time.
 pub fn is_ended_item(items: &[Item], at: usize) -> bool {
     match items.get(at) {
-        Some(Item::Note { text, bad: true }) => is_ended_note(text),
+        Some(Item::Note { text, bad: true }) => says_the_end(text),
         Some(Item::Note { text, bad: false }) => {
             !super::is_refusal(text)
                 && at
                     .checked_sub(1)
                     .and_then(|prev| items.get(prev))
-                    .is_some_and(|prev| matches!(prev, Item::Note { text, bad: true } if is_ended_note(text)))
+                    .is_some_and(|prev| matches!(prev, Item::Note { text, bad: true } if says_the_end(text)))
         }
         _ => false,
     }
+}
+
+/// Whether the engine's note says the end that the band says: the program ended, or its start was given up on (`is_start_timeout`).
+fn says_the_end(text: &str) -> bool {
+    is_ended_note(text) || super::is_start_timeout(text)
 }
 
 /// The program's last words when an agent ended: the quiet technical note (`bad: false`) immediately after the last end-of-agent note
@@ -91,22 +101,27 @@ pub fn ended_details_in(log: &ChatLog) -> Vec<String> {
     let Some(at) = log
         .items
         .iter()
-        .rposition(|item| matches!(item, Item::Note { text, bad: true } if is_ended_note(text)))
+        .rposition(|item| matches!(item, Item::Note { text, bad: true } if says_the_end(text)))
     else {
         return Vec::new();
     };
-    let Some(Item::Note { text, bad: false }) = log.items.get(at + 1) else {
-        return Vec::new();
+    // What the agent printed first is in the engine's words of a start that was given up on, and may have rolled out of the last lines that it printed.
+    let first = match &log.items[at] {
+        Item::Note { text, .. } if super::is_start_timeout(text) => super::printed_first_of(text),
+        _ => String::new(),
     };
-    if super::is_refusal(text) {
-        return Vec::new();
+    let printed = match log.items.get(at + 1) {
+        Some(Item::Note { text, bad: false }) if !super::is_refusal(text) => text.as_str(),
+        _ => "",
+    };
+    let mut lines: Vec<String> = Vec::new();
+    for line in (!first.is_empty()).then_some(first.as_str()).into_iter().chain(printed.lines()).map(str::trim).filter(|line| !line.is_empty()) {
+        if !lines.iter().any(|seen| seen == line) {
+            lines.push(line.to_string());
+        }
     }
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .take(super::MOST_DETAILS)
-        .collect()
+    lines.truncate(super::MOST_DETAILS);
+    lines
 }
 
 /// The exit code of the agent's program, as the engine said it in the Thread: the last failure that was told and that carries one.
@@ -158,7 +173,18 @@ pub fn ended_from_log(log: &ChatLog, command: Option<&str>) -> Ended {
     let missing = !log.ready
         && ((code == Some(127) && (cannot_run_in(log) || command.is_some_and(program_missing)))
             || (code.is_none() && command.is_some_and(program_missing)));
-    if missing { Ended { code, why: Why::NotInstalled } } else { Ended::stopped(code) }
+    if missing {
+        Ended { code, why: Why::NotInstalled }
+    } else if timed_out_in(log) {
+        Ended { code, why: Why::TimedOut }
+    } else {
+        Ended::stopped(code)
+    }
+}
+
+/// Whether the engine gave up on the start of this Thread's agent for taking too long: it was never up, and the engine said so (`is_start_timeout`).
+fn timed_out_in(log: &ChatLog) -> bool {
+    !log.ready && log.items.iter().any(|item| matches!(item, Item::Note { text, bad: true } if super::is_start_timeout(text)))
 }
 
 /// What becomes of a Thread when its program is gone and the pane goes on: nothing that was said is taken from it. It is told that it is
@@ -175,7 +201,13 @@ pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, comma
     if !log.over {
         log.apply(crate::chat::Event::Over);
     }
-    if missing { Ended { code, why: Why::NotInstalled } } else { Ended::stopped(code) }
+    if missing {
+        Ended { code, why: Why::NotInstalled }
+    } else if timed_out_in(log) {
+        Ended { code, why: Why::TimedOut }
+    } else {
+        Ended::stopped(code)
+    }
 }
 
 /// Why a Thread cannot go on: it could not open a session, its program stopped after it was up, or its program was not found.
@@ -312,13 +344,15 @@ impl States {
         let details = terminal.chat().map(ended_details_in).unwrap_or_default();
         let Look { theme, red, dim, .. } = self.look;
         let line = ended_line(&who, ended.code, ended.why);
-        let alarming = ended.code.is_some_and(|code| code != 0);
+        let alarming = ended.code.is_some_and(|code| code != 0) || ended.why == Why::TimedOut;
         let missing = command.as_deref().is_some_and(program_missing);
         let mut buttons: Vec<AnyElement> = Vec::new();
         for button in state_buttons(DeadEnd::Stopped, &who, false, missing, self.local) {
             match button {
                 DeadEndButton::ResumeThread => {
-                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", "Resume Thread", Way::Resume(session.clone()), cx));
+                    // A start that was given up on has nothing to resume: it is tried again (the same press, the same probe).
+                    let label = if ended.why == Why::TimedOut { words::TRY_AGAIN } else { "Resume Thread" };
+                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", label, Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::OpenInTerminal => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
@@ -420,6 +454,9 @@ mod tests {
             ("Claude Code", None, Why::NotInstalled, "Claude Code is not installed"),
             ("Claude Code", Some(127), Why::NotInstalled, "Claude Code is not installed"),
             ("", Some(127), Why::NotInstalled, "The agent is not installed"),
+            ("Claude Code", None, Why::TimedOut, "Claude Code did not start in time"),
+            ("Codex", Some(1), Why::TimedOut, "Codex did not start in time"),
+            ("", None, Why::TimedOut, "The agent did not start in time"),
         ];
         for (agent, code, why, line) in table {
             assert_eq!(ended_line(agent, code, why), line, "{agent:?} {code:?} {why:?}");
@@ -427,8 +464,27 @@ mod tests {
     }
 
     #[test]
+    fn a_start_that_was_given_up_on_is_a_band_of_its_own_with_what_the_agent_printed_behind_details() {
+        use crate::chat::Event;
+        let said = |ready| {
+            told(vec![
+                Event::Hello { who: "Claude Code".into(), cwd: "~/work".into(), ready, session: None },
+                Event::Note { text: "the agent did not answer when Cursio started it; the first it printed was: npm WARN a".into(), bad: true },
+                Event::Note { text: "npm WARN a\nnpm WARN b".into(), bad: false },
+                Event::Over,
+            ])
+        };
+        let log = said(false);
+        assert_eq!(ended_from_log(&log, None).why, Why::TimedOut);
+        assert_eq!(ended_details_in(&log), ["npm WARN a", "npm WARN b"], "what the agent printed, and its first line once");
+        let at = log.items.iter().position(|item| matches!(item, Item::Note { bad: true, .. })).expect("the engine's note");
+        assert!(is_ended_item(&log.items, at) && is_ended_item(&log.items, at + 1), "the band says it, so the list does not say it again");
+        assert_eq!(ended_from_log(&said(true), None).why, Why::Stopped, "an agent that was up and ended is no start that was given up on");
+    }
+
+    #[test]
     fn the_line_has_no_command_line_in_it() {
-        for why in [Why::Stopped, Why::NotInstalled] {
+        for why in [Why::Stopped, Why::NotInstalled, Why::TimedOut] {
             let line = ended_line("Claude Code", Some(3), why);
             assert!(!line.contains("cursio") && !line.contains("--") && !line.contains('/') && !line.contains("npx"), "{line}");
         }
