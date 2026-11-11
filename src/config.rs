@@ -5372,7 +5372,8 @@ pub struct SavedAgent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub began_at: Option<u64>,
     /// What a screen holds for the Thread it came from (`Terminal::carries_picks`): the options that the Thread had picked, so that a window that is closed in between still asks the
-    /// Thread that comes back for them. Empty for a Thread, for a screen that holds none, and for what a build before this one saved.
+    /// Thread that comes back for them. A Thread holds the same while its agent is not up and the window still waits for it (a Thread that came back from a screen has not been asked yet),
+    /// so that a window that is closed in the middle of that asks again. Empty for a Thread that is up, for a screen that holds none, and for what a build before this one saved.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub picks: Vec<SavedPick>,
 }
@@ -8016,7 +8017,7 @@ mod tests {
         );
         let json = serde_json::to_string(&state).unwrap();
         assert!(!json.contains("\"seam\":null"), "a Thread that was never switched writes no seam: {json}");
-        assert!(!json.contains("\"began_at\":null") && !json.contains("\"picks\":[]"), "a Thread writes no start time and no picks: {json}");
+        assert!(!json.contains("\"began_at\":null") && !json.contains("\"picks\":[]"), "a Thread that holds no picks writes no start time and no picks: {json}");
         let back: State = serde_json::from_str(&json).unwrap();
         assert_eq!(back.tabs[0].agents, state.tabs[0].agents);
     }

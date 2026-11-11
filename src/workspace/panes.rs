@@ -307,10 +307,12 @@ impl Workspace {
                     shown.insert(pane);
                     let made = self.attach_pane(info, window, cx);
                     // The screen of an agent began when the layout says, and not when this window found it, and it holds what its Thread had picked (`carry_on::restore_held`).
+                    // A Thread that was saved while it was still being asked for its picks holds them again, and is asked once its agent says it is up.
                     if let Some(saved) = tab.agents.get(&pane).filter(|_| self.machine.is_none())
                         && let Some(attached) = self.panes.get(&made)
                     {
                         attached.terminal.update(cx, |terminal, _| carry_on::restore_held(terminal, saved));
+                        self.ask_restored_thread(made, saved, window, cx);
                     }
                     made
                 } else {
@@ -343,6 +345,7 @@ impl Workspace {
                         .map(Path::new)
                         .filter(|dir| self.machine.is_none() && !dir.is_dir())
                         .map(Self::folder_gone_words);
+                    let starts_a_line = input.is_some();
                     let made = self.spawn_pane(cwd.map(PathBuf::from), input, window, cx);
                     let held_agent = tab.agents.get(&pane).filter(|_| self.machine.is_none());
                     // What the pane that ended had on its screen is shown in the one that takes its place.
@@ -363,6 +366,10 @@ impl Workspace {
                     }
                     if let Some(saved) = keep_pending {
                         self.pending_carry_on.insert(made, saved);
+                    }
+                    // A Thread that was saved while it was still being asked for its picks begins again at its session, and is asked for them once its agent is up.
+                    if starts_a_line && let Some(saved) = held_agent {
+                        self.ask_restored_thread(made, saved, window, cx);
                     }
                     made
                 };
