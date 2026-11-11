@@ -1540,10 +1540,12 @@ impl ChatView {
                     if empty != this.empty {
                         this.empty = empty;
                         cx.notify();
-                        // The first letter of an empty new Thread starts it with the agent that the ring is on (`start_grid`).
-                        if !empty {
-                            this.start_typed(cx);
-                        }
+                    }
+                    // The first letter of an empty new Thread starts it with the agent that the ring is on (`start_grid`). The ring is moved only while the field is empty,
+                    // so a change that leaves words in the field with the ring still set is that first letter; it does not wait for `empty` to turn, which a caller that
+                    // fills the field (the harness's `type_text`) has kept itself before the change is told.
+                    if !empty {
+                        this.start_typed(cx);
                     }
                     this.draft_edited = true;
                     this.draft_touch(cx);
