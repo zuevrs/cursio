@@ -311,15 +311,16 @@ pub enum Page {
     Agents,
     Tools,
     Computers,
-    /// What the agents on this Mac can use, in one place (`customize.rs`). It stands where the Library page stood, so that the place that a
-    /// person kept (`last_page_idx`) of every page after it is where it was; the library's own things are its rows and its doors.
+    /// What the agents on this Mac can use, in one place (`customize.rs`). It stands where the Library page stood, so that the pages after it did not
+    /// move among themselves when it came; the library's own things are its rows and its doors.
     Customize,
     Schedules,
     Plugins,
     /// The rail that shows the agents at an edge of the window: it had a section of the Agents page, and has a page of its own.
     Rail,
     /// Which version runs, whether a newer one is out, and the switch of the daily look for one (`about_page.rs`). It is the last page, so
-    /// that the place that a person kept (`last_page_idx`) of every other page is where it was.
+    /// that a page put after the others moves none of them (General, put first, moved every slot by one: a place that a person kept, `last_page_idx`,
+    /// is a value of the running program only, so nobody's place was lost by it).
     About,
 }
 
@@ -344,8 +345,7 @@ impl Page {
     ];
 
     /// Whether the list of pages has a row for it. Customize has none: it is a sheet of its own (`Shell::open_customize`). The page stays in its
-    /// slot of `ALL`, so that the place a person kept (`last_page_idx`) of every page is where it was, and `page-library` is what an old script
-    /// presses to get to it.
+    /// slot of `ALL`, so that the slots of the other pages are not moved by it, and `page-library` is what an old script presses to get to it.
     fn listed(self) -> bool {
         self != Page::Customize
     }
