@@ -674,7 +674,7 @@ mod tests {
 
     #[test]
     fn the_guess_of_a_screens_session_leaves_out_every_session_that_a_thread_was_in_a_side_and_a_fork_and_the_tabs_earlier_one_among_them() {
-        // `fix333`, the walks' rows 4 and 5: a Thread was asked on the side and was switched to the agent's screen, and the guess took the newest file of the folder, which is the
+        // A Thread was asked on the side and was switched to the agent's screen, and the guess took the newest file of the folder, which is the
         // side's fork, for the screen's own; the same with the Thread's own earlier session, which the agent filed a moment late.
         let dir = folder("guess-said");
         let (now, root) = (SystemTime::now(), dir.join("proj"));
@@ -696,7 +696,7 @@ mod tests {
 
     #[test]
     fn the_guess_of_a_screens_session_leaves_out_a_file_that_was_made_before_the_program_began_though_it_was_written_to_since() {
-        // `fix333`, the walks' seed 21: another conversation of the same agent in the same folder, written to while the screen was open, is the newest and is none of the screen's.
+        // Another conversation of the same agent in the same folder, written to while the screen was open, is the newest and is none of the screen's.
         let dir = folder("guess-made");
         let root = dir.join("proj");
         std::fs::create_dir_all(&root).unwrap();

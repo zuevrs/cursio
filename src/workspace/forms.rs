@@ -716,7 +716,7 @@ impl Workspace {
 
     /// Whether the agent's own screen in pane `id` has no conversation of its own for the files to tell: nothing was sent into it (`screen_is_untouched`), so an agent that
     /// keeps its sessions in files has filed none (it writes its file with the first message), and the newest session in the folder is somebody else's: another tab's, an
-    /// earlier conversation of this tab's, one begun outside Cursio. That is the walks' rows 4 and 5, and the guess took each of them for the screen's own and showed it in the
+    /// earlier conversation of this tab's, one begun outside Cursio. The guess took each of them for the screen's own and showed it in the
     /// Thread. A Thread is never one of these, and neither is a screen of an agent that is asked what it has (Cursor Agent, OpenCode): a session that it lists for the folder
     /// since the screen began is taken as the screen's, as `switching_cursor_and_opencode_terminal_panes_...` pins.
     fn nothing_to_find(&self, id: PaneId, switch: &Switch, cx: &gpui_kit::App) -> bool {
@@ -1267,7 +1267,7 @@ mod forms_dsh_tests;
 #[path = "switch_unwritten_tests.rs"]
 mod switch_unwritten_tests;
 
-// The way back from the agent's own screen never takes a file that is not the Thread's: not a side's or a fork's, not the tab's earlier session (`fix333`, item 2).
+// The way back from the agent's own screen never takes a file that is not the Thread's: not a side's or a fork's, not the tab's earlier session.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_guess_tests.rs"]
 mod switch_guess_tests;

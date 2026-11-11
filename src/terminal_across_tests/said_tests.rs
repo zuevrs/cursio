@@ -1,4 +1,4 @@
-//! A session that a pane was told of is noted as said (`sessions::said`), for the guess of an agent's own screen to leave out (`fix333_walk_faults_and_wider_walks`, item 2).
+//! A session that a pane was told of is noted as said (`sessions::said`), for the guess of an agent's own screen to leave out.
 //!
 //! Two roads tell a pane its session: the `Hello` of a Thread that is ready (every Thread says it, a side's and a fork's among them: each is a Terminal of its own that no
 //! tab holds) and the hooks of an agent's own screen (`PaneStatus::session`). The guess of a screen's session (`Workspace::back_of`) is for the session that nobody said, so

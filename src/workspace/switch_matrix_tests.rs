@@ -104,7 +104,7 @@ const SCREEN_CASES: [Setup; 9] = [
     case("i_screen_resumed_and_written_in_the_folder", Filed::ThreadsFolder, true, false, Expect::Back),
     case("i2_screen_resumed_and_filed_in_another_folder", Filed::Another, true, false, Expect::Back),
     // A file in the folder is the screen's own only where a line was sent into it (i3): an agent writes its file with the first message, so a screen that nothing was
-    // sent into has none, and the newest file of the folder is another conversation's (i3b, `fix333`: the walks' rows 4 and 5 took it for the screen's and showed it in the Thread).
+    // sent into has none, and the newest file of the folder is another conversation's (i3b: the guess took it for the screen's and showed it in the Thread).
     Setup { sent: true, ..case("i3_screen_knows_nothing_a_line_was_sent_and_one_was_written_here", Filed::ThreadsFolder, false, false, Expect::Back) },
     case("i3b_screen_knows_nothing_no_line_was_sent_and_one_was_written_here", Filed::ThreadsFolder, false, false, Expect::Plain),
     // The pair i4 and i4b is his picture of 2026-11-07 (A619, `fix231`): OpenCode opened, nothing typed, the Thread icon pressed, and the Thread said it
