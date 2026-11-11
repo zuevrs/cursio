@@ -85,22 +85,30 @@ const STRENGTH: (f32, f32) = (0.62, 1.0);
 const WIDTH0: f32 = 36.0;
 const WIDTH_GROWTH: f32 = 0.08;
 
-/// The share of a ring's life in which it comes up from nothing.
+/// The share of a ring's life in which it comes up from nothing, and the power of the share that is left that a calm ring's light goes down by.
 const ATTACK: f32 = 0.08;
+const DECAY: f32 = 1.4;
 
 /// The most rings that can be alive at once: a ring lives `LIFE.1` seconds, a slot comes every `SLOT`, and each may begin `JITTER` early or late.
 pub const MAX_LIVE: usize = 8;
 
 /// The ring that a click sends out, read from the owner's video frame by frame (eight rings, each seen two or three times, half a second apart, each about
-/// the place where the pointer stood a moment before): its edge travels about 500 points a second (498 over the eight pairs, from 432 to 540), the light of
-/// its band is 3.6, 2.5 and 1.4 of the video's units at 0.35, 0.85 and 1.35 seconds after the click, which is the envelope `(1 - age / life) ^ 1.4` of a life
-/// of 2.2 seconds, and the band is about 80 points thick at half its light: sharp at the front (`CLICK_FRONT`, to nothing in 64 points, 32 to half) and drawn
-/// out behind it (`CLICK_TAIL`, 62 points to nothing when it begins and 11 more for each hundred it has travelled, 40 to half at 175 points out and 55 at 425).
+/// the place where the pointer stood a moment before): its edge travels about 500 points a second (498 over the eight pairs, from 432 to 540), and the light
+/// of its band is 3.6, 2.5 and 1.4 of the video's units at 0.35, 0.85 and 1.35 seconds after the click, which goes down more slowly than a calm ring's
+/// (`(1 - age) ^ 0.65` of a life of 2.2 seconds, and over its last fifth the rest of the way to nothing). The band is 80 points thick at half its light at
+/// the first sighting and wider after: sharp at the front (`CLICK_FRONT`, to nothing in 64 points) and drawn out behind it (`CLICK_TAIL`, 90 points to nothing
+/// when it begins and 16 more for each hundred it has travelled).
 pub const CLICK_LIFE: f32 = 2.2;
 pub const CLICK_SPEED: f32 = 500.0;
 const CLICK_FRONT: f32 = 64.0;
-const CLICK_TAIL: f32 = 62.0;
-const CLICK_TAIL_GROWTH: f32 = 0.11;
+const CLICK_TAIL: f32 = 90.0;
+const CLICK_TAIL_GROWTH: f32 = 0.16;
+const CLICK_DECAY: f32 = 0.65;
+const CLICK_CLOSE: f32 = 0.2;
+/// How bright a click's ring comes up, 0 to 1 (a calm ring's is `STRENGTH`). It is 1 here because the ring is drawn in the field's own inks and the inks are
+/// not a click's to change; the owner's video shows the same band at about 0.6 of it (the measured light of its first sighting against ours under the
+/// creature's colour, 3.1 against 9.7 units), so this is the one number to lower if the ring is too loud.
+pub const CLICK_STRENGTH: f32 = 1.0;
 
 /// The most rings of clicks that are alive at once: a fifth click takes the oldest away, which goes in `CULL_FADE` seconds and not at once.
 pub const MAX_CLICKS: usize = 4;
@@ -224,13 +232,31 @@ pub struct Ring {
     /// the same behind it as ahead of it.
     pub tail: f32,
     pub tail_growth: f32,
+    /// The power that the share of life that is left is raised to, for the light that is left: the higher, the quicker the ring goes down.
+    pub decay: f32,
+    /// The last share of its life over which the ring goes the rest of the way down to nothing (none for a calm ring, which does by its `decay`).
+    pub close: f32,
     /// When a newer ring began to take it away (`CULL_FADE`), or infinity where none has.
     pub culled: f32,
 }
 
 impl Ring {
     /// A ring that is nothing: the filling of the unused places of a `Wake`.
-    const NONE: Ring = Ring { x: 0.0, y: 0.0, born: 0.0, life: 1.0, speed: 0.0, strength: 0.0, width: WIDTH0, growth: 0.0, tail: WIDTH0, tail_growth: 0.0, culled: f32::INFINITY };
+    const NONE: Ring = Ring {
+        x: 0.0,
+        y: 0.0,
+        born: 0.0,
+        life: 1.0,
+        speed: 0.0,
+        strength: 0.0,
+        width: WIDTH0,
+        growth: 0.0,
+        tail: WIDTH0,
+        tail_growth: 0.0,
+        decay: DECAY,
+        close: 0.0,
+        culled: f32::INFINITY,
+    };
 
     /// The ring that a click at `x`, `y` sends out at `born`: whole, quick, sharp at its front and drawn out behind it (`CLICK_LIFE` and the rest).
     pub fn click(x: f32, y: f32, born: f32) -> Ring {
@@ -240,11 +266,13 @@ impl Ring {
             born,
             life: CLICK_LIFE,
             speed: CLICK_SPEED,
-            strength: 1.0,
+            strength: CLICK_STRENGTH,
             width: CLICK_FRONT,
             growth: 0.0,
             tail: CLICK_TAIL,
             tail_growth: CLICK_TAIL_GROWTH,
+            decay: CLICK_DECAY,
+            close: CLICK_CLOSE,
             culled: f32::INFINITY,
         }
     }
@@ -265,17 +293,20 @@ impl Ring {
     }
 
     /// 0 to 1, how much of its strength the ring has at `time`: nothing before and after its life, up from nothing in its first `ATTACK`, and down again
-    /// to nothing at its end, or in `CULL_FADE` seconds from the moment a newer ring began to take it away.
+    /// by its `decay` (and over its last `close` of life the rest of the way) to nothing at its end, or in `CULL_FADE` seconds from the moment a newer
+    /// ring began to take it away.
     pub fn envelope(&self, time: f32) -> f32 {
         let age = (time - self.born) / self.life;
         if !(0.0..1.0).contains(&age) {
             return 0.0;
         }
         let kept = if time > self.culled { 1.0 - (time - self.culled) / CULL_FADE } else { 1.0 };
-        if kept <= 0.0 {
+        // (`gone` says the same at the same sum: a rounded difference never leaves a ring a hair of light after it has been let go.)
+        if kept <= 0.0 || time >= self.culled + CULL_FADE {
             return 0.0;
         }
-        smooth(age / ATTACK) * (1.0 - age).powf(1.4) * kept
+        let closing = if self.close > 0.0 { smooth((1.0 - age) / self.close) } else { 1.0 };
+        smooth(age / ATTACK) * (1.0 - age).powf(self.decay) * closing * kept
     }
 
     /// Whether the ring has no light left to give at `time` in a pane of `size` points: its life is over, a newer ring has taken it away, or its band has
@@ -313,6 +344,8 @@ pub fn ring_of(seed: u64, slot: i64, size: (f32, f32)) -> Option<Ring> {
         growth: WIDTH_GROWTH,
         tail: WIDTH0,
         tail_growth: WIDTH_GROWTH,
+        decay: DECAY,
+        close: 0.0,
         culled: f32::INFINITY,
     })
 }
@@ -859,8 +892,9 @@ mod tests {
         let (cols, _) = grid(SIZE.0, SIZE.1);
         let middle = |col: u32, row: u32| cells[(row * cols + col) as usize];
         let (centre_col, centre_row) = ((500.0 / CELL_W) as u32, (350.0 / CELL_H) as u32);
-        for col in centre_col - 15..=centre_col + 15 {
-            for row in centre_row - 8..=centre_row + 8 {
+        // (130 points is how far behind its edge the band reaches at 250 points out; the box is 70 points from the click at its corners.)
+        for col in centre_col - 10..=centre_col + 10 {
+            for row in centre_row - 5..=centre_row + 5 {
                 assert_eq!(middle(col, row).light, 0.0, "col {col} row {row}");
             }
         }
@@ -875,13 +909,16 @@ mod tests {
         assert_eq!(ring.envelope(0.0), 0.0, "it comes up from nothing, in a sixth of a second or so");
         assert!(ring.envelope(0.2) > 0.7);
         assert!(ring.envelope(CLICK_LIFE) < 1e-6 && ring.envelope(CLICK_LIFE + 1.0) == 0.0);
-        // The light of the video's rings at 0.35, 0.85 and 1.35 seconds was 3.6, 2.5 and 1.4: 0.69 and 0.39 of the first.
+        // The light of the video's rings at 0.35, 0.85 and 1.35 seconds was 3.6, 2.5 and 1.4: 0.69 and 0.39 of the first. What is drawn goes down faster than
+        // the envelope (the orange of a letter goes with the light twice over and the share of cells that stand), so the envelope itself goes 1 : 0.82 : 0.61.
         let (first, second, third) = (ring.envelope(0.35), ring.envelope(0.85), ring.envelope(1.35));
-        assert!((0.58..0.78).contains(&(second / first)) && (0.3..0.5).contains(&(third / first)), "{} and {}", second / first, third / first);
-        // The band is sharp at its front, 64 points to nothing, and 81 behind it at 175 points out and 109 at 425.
+        assert!((0.75..0.9).contains(&(second / first)) && (0.5..0.7).contains(&(third / first)), "{} and {}", second / first, third / first);
+        // It goes to nothing over its last fifth, not at a stroke: with a tenth of the life left it has half of what the plain power of that would give.
+        assert!((ring.envelope(CLICK_LIFE * 0.9) / (0.1f32).powf(CLICK_DECAY) - 0.5).abs() < 1e-3, "{}", ring.envelope(CLICK_LIFE * 0.9));
+        // The band is sharp at its front, 64 points to nothing, and 118 behind it at 175 points out and 158 at 425.
         assert_eq!((ring.front(0.1), ring.front(1.0)), (CLICK_FRONT, CLICK_FRONT));
-        assert!((ring.behind(0.35) - 81.25).abs() < 0.01 && (ring.behind(0.85) - 108.75).abs() < 0.01, "{} and {}", ring.behind(0.35), ring.behind(0.85));
-        assert!(ring.behind(0.0) < ring.front(0.0) && ring.behind(0.85) > ring.front(0.85) * 1.5, "the tail is drawn out as the ring goes");
+        assert!((ring.behind(0.35) - 118.0).abs() < 0.01 && (ring.behind(0.85) - 158.0).abs() < 0.01, "{} and {}", ring.behind(0.35), ring.behind(0.85));
+        assert!(ring.behind(0.0) > ring.front(0.0) && ring.behind(0.85) > ring.behind(0.0) * 1.5, "the tail is longer than the front and is drawn out as the ring goes");
     }
 
     #[test]
@@ -914,8 +951,8 @@ mod tests {
     fn a_ring_is_gone_when_its_life_is_over_a_newer_one_took_it_or_its_band_has_left_the_pane() {
         let middle = Ring::click(512.0, 350.0, 5.0);
         assert!(!middle.gone(5.0, SIZE) && !middle.gone(5.0 + 1.5, SIZE), "a band that is still crossing the pane");
-        assert!(middle.gone(5.0 + 1.54, SIZE), "the tail has passed the farthest corner (620 points) at about 1.53 s: it has left the pane");
-        assert!(!middle.gone(5.0 + 1.54, (0.0, 0.0)) && !middle.gone(5.0 + 1.54, (1024.0, 0.0)), "a pane that is not known says nothing of it");
+        assert!(middle.gone(5.0 + 1.72, SIZE), "the tail has passed the farthest corner (620 points) at about 1.69 s: it has left the pane");
+        assert!(!middle.gone(5.0 + 1.72, (0.0, 0.0)) && !middle.gone(5.0 + 1.72, (1024.0, 0.0)), "a pane that is not known says nothing of it");
         assert!(middle.gone(5.0 + CLICK_LIFE, (0.0, 0.0)), "but a life is a life");
         // From a corner the band has 1,240 points to go to the corner opposite and would take about three seconds: its life ends first.
         let corner = Ring::click(0.0, 0.0, 5.0);

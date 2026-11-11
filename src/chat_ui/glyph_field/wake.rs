@@ -102,10 +102,10 @@ mod tests {
         let mut track = Track::default();
         track.clicked(512.0, 350.0, 5.0);
         assert_eq!(track.wake(6.5, SIZE).rings().len(), 1, "its band is still crossing the pane at 1.5 s");
-        assert!(track.wake(6.54, SIZE).rings().is_empty(), "and at 1.54 s the tail has passed the farthest corner");
+        assert!(track.wake(6.72, SIZE).rings().is_empty(), "and at 1.72 s the tail has passed the farthest corner");
         let mut unknown = Track::default();
         unknown.clicked(512.0, 350.0, 5.0);
-        assert_eq!(unknown.wake(6.54, (0.0, 0.0)).rings().len(), 1, "with no size the ring lives its life");
+        assert_eq!(unknown.wake(6.72, (0.0, 0.0)).rings().len(), 1, "with no size the ring lives its life");
         assert!(unknown.wake(5.0 + CLICK_LIFE + 0.01, (0.0, 0.0)).rings().is_empty());
     }
 
