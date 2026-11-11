@@ -30,7 +30,7 @@ use crate::chat_ui::ChatView;
 use crate::chat_ui::mascot::rhythm::keyboard_is_here;
 use crate::scale;
 use crate::widgets;
-use gpui_kit::{App, Bounds, Context, MouseExitEvent, MouseMoveEvent, Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window};
+use gpui_kit::{App, Bounds, Context, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -236,6 +236,13 @@ impl Heard {
         }
     }
 
+    /// A press at `x`, `y` points from the pane's corner at `now`: a ring, which the next frame of the field takes.
+    fn press(&self, x: f32, y: f32, now: Instant) {
+        if let Some(time) = self.time(now) {
+            self.track.borrow_mut().pressed(x, y, time);
+        }
+    }
+
     /// The pointer is not over the pane.
     fn away(&self) {
         self.track.borrow_mut().left();
@@ -286,7 +293,7 @@ struct Leaving {
 
 /// The pointer and the wheel over the pane count as input. Each is heard before anything below it can stop it, and neither asks for a frame unless the
 /// field is at rest. (The keys are `Glyphs::frame`'s.) The pointer's place is stored for the field's rings, in points from the pane's corner, whatever is
-/// under it; a pointer that is out of the pane, or out of the window, is told so and sends no more.
+/// under it; a pointer that is out of the pane, or out of the window, is told so and sends no more. A press that nothing took is a ring too (below).
 pub fn listen(window: &mut Window, pane: Bounds<Pixels>, heard: &Rc<Heard>, view: &WeakEntity<ChatView>) {
     let (moved, moved_view) = (heard.clone(), view.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
@@ -308,6 +315,21 @@ pub fn listen(window: &mut Window, pane: Bounds<Pixels>, heard: &Rc<Heard>, view
     window.on_mouse_event(move |_: &MouseExitEvent, phase, _, _| {
         if phase.capture() {
             gone.away();
+        }
+    });
+    // A press that nothing took sends one ring out. The layer is under everything, so its listener of the bubble phase is the last that the press
+    // reaches: a control that took the press (a button or a chip, which keep the keyboard where it is, `controls`) has said so by preventing the
+    // default, and one that stopped it (the field, a button of the library) is not asked.
+    let (pressed, pressed_view) = (heard.clone(), view.clone());
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+        if !phase.bubble() || event.button != MouseButton::Left || window.default_prevented() || !pane.contains(&event.position) {
+            return;
+        }
+        let now = clock(cx);
+        let resting = pressed.input(now);
+        pressed.press(scale::design(f32::from(event.position.x - pane.origin.x)), scale::design(f32::from(event.position.y - pane.origin.y)), now);
+        if resting {
+            let _ = pressed_view.update(cx, |_, cx| ask(cx));
         }
     });
     let (scrolled, scrolled_view) = (heard.clone(), view.clone());
@@ -613,5 +635,52 @@ mod tests {
         assert_eq!(tick_at(1.0 / 12.0 - 0.001), 1, "a timer that wakes a hair early is in the tick it was set for");
         assert_eq!(tick_at(1.0 / 12.0 - 0.01), 0, "but a frame ten milliseconds short of it is not");
         assert_eq!(tick_at(-1.0), 0);
+    }
+
+    #[test]
+    fn a_ring_that_lives_asks_for_the_next_fine_step_and_never_past_the_next_tick_or_the_rest() {
+        let mood = |quiet: f32| Mood { quiet, rising: quiet, from: 0.0 };
+        // At 3.05 s the next tick is at 3.0833 and the next fine step at 3.0667: the ring's step is the sooner.
+        let ring = beat(true, 3.05, mood(3.05), true);
+        assert!(matches!(ring.next, Next::At(at) if (at - 92.0 / 30.0).abs() < 1e-5), "{:?}", ring.next);
+        // At 3.07 the next fine step (3.1) is past the next tick (3.0833): the tick comes first, for the letters change there.
+        let letters = beat(true, 3.07, mood(3.07), true);
+        assert!(matches!(letters.next, Next::At(at) if (at - 37.0 / 12.0).abs() < 1e-5), "{:?}", letters.next);
+        // The rest is a change too, and nothing is asked for past it.
+        let near = beat(true, 19.98, mood(19.98), true);
+        assert!(matches!(near.next, Next::At(at) if (at - 20.0).abs() < 1e-3), "{:?}", near.next);
+        // What is drawn is the tick's whatever asked for it: a ring changes the frames, not the picture of the letters.
+        for time in [0.0, 1.0, 3.05, 3.07, 9.99, 19.5, 19.98] {
+            assert_eq!(beat(true, time, mood(time), true).moment, beat(true, time, mood(time), false).moment, "at {time} s");
+        }
+        // With no ring alive the next frame is the next tick alone, as it was.
+        assert_eq!(beat(true, 3.05, mood(3.05), false).next, Next::At(37.0 / 12.0));
+    }
+
+    #[test]
+    fn a_field_at_rest_or_that_may_not_move_asks_for_nothing_whatever_a_ring_does() {
+        let rested = |fine: bool| beat(true, 21.0, Mood { quiet: 21.0, rising: 21.0, from: 0.0 }, fine);
+        assert_eq!(rested(true), rested(false), "a ring has no say once the field has rested");
+        assert_eq!(rested(true).next, Next::OnInput);
+        for seconds in [0.0, 3.0, 19.0, 21.0, 500.0] {
+            let mood = Mood { quiet: seconds, rising: seconds, from: 0.0 };
+            assert_eq!(beat(false, seconds, mood, true), STILL, "no motion, at {seconds} s");
+        }
+    }
+
+    #[test]
+    fn the_fine_step_is_a_thirtieth_of_a_second_with_the_slack_of_a_timer_and_never_goes_back() {
+        assert_eq!(fine_at(0.0), 0.0);
+        assert!((fine_at(1.0 / 30.0 - 0.0005) - 1.0 / 30.0).abs() < 1e-6, "a timer that wakes a hair early is in the step it was set for");
+        assert_eq!(fine_at(1.0 / 30.0 - 0.002), 0.0, "but a frame two milliseconds short of it is not");
+        assert_eq!(fine_at(-1.0), 0.0);
+        let mut last = 0.0f32;
+        for ms in 0..2000u32 {
+            let seconds = ms as f32 / 1000.0;
+            let (at, end) = (fine_at(seconds), fine_end(seconds));
+            assert!(at >= last, "the wake's time went back at {seconds} s");
+            assert!(at <= seconds + 0.001 && end > seconds - 0.001 && end - at <= 1.0 / 30.0 + 1e-5, "{at} {end} at {seconds} s");
+            last = at;
+        }
     }
 }

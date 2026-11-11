@@ -151,6 +151,7 @@ mod suggested_files;
 mod perf_thread;
 mod mascot;
 mod glyph_field;
+mod glyph_field_pointer;
 mod dead_ends;
 mod undrawn;
 mod continue_where;

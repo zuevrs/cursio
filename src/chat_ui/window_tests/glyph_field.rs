@@ -24,10 +24,10 @@ use std::time::Duration;
 type Input = dyn Fn(&mut Window, &mut App);
 
 /// The steps that time goes by in: finer than a tick of the field's clock (a twelfth of a second).
-const STEP: Duration = Duration::from_millis(20);
+pub(super) const STEP: Duration = Duration::from_millis(20);
 
 /// What the field painted in the last frame: none where it painted nothing.
-fn painted() -> Option<Painted> {
+pub(super) fn painted() -> Option<Painted> {
     LAST.with(|last| last.borrow().clone())
 }
 
@@ -37,12 +37,12 @@ fn hello() -> Event {
 }
 
 /// The first message of a Thread, as the window hears it.
-fn first_message() -> Vec<Event> {
+pub(super) fn first_message() -> Vec<Event> {
     vec![Event::User { text: "fix the build".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: None, secs: 0 }]
 }
 
 /// The window at `width` by `height`, drawn until it settles, and what the field painted in the last of the frames.
-fn sized(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, width: f32, height: f32) -> Option<Painted> {
+pub(super) fn sized(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, width: f32, height: f32) -> Option<Painted> {
     window.resize(gpui_kit::size(px(width), px(height)));
     window.bounds_changed(cx);
     for _ in 0..4 {
@@ -53,7 +53,7 @@ fn sized(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, width: f32,
 }
 
 /// Time goes by on the executor's clock, which the field lives by, and on the window's own (its animations are pinned and move with it).
-fn pass(cx: &mut TestAppContext, by: Duration) {
+pub(super) fn pass(cx: &mut TestAppContext, by: Duration) {
     cx.executor().advance_clock(by);
     widgets::advance_clock(by);
     cx.run_until_parked();
@@ -61,7 +61,7 @@ fn pass(cx: &mut TestAppContext, by: Duration) {
 
 /// How many times the Thread has asked for a frame (`cx.notify`): a window draws a view that was told so, and none that was not. Keep the second half
 /// alive for as long as the count is read.
-fn asked_for_frames(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Rc<Cell<u32>>, gpui_kit::Subscription) {
+pub(super) fn asked_for_frames(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Rc<Cell<u32>>, gpui_kit::Subscription) {
     let asked = Rc::new(Cell::new(0));
     let count = asked.clone();
     let watching = cx.update(|cx| cx.observe(view, move |_, _| count.set(count.get() + 1)));
@@ -70,7 +70,7 @@ fn asked_for_frames(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Rc<Cel
 
 /// What the field painted while `span` went by in steps of `STEP`, for each frame that the Thread asked for (and no other is drawn, as a window that is not
 /// told to draw draws none): the time since the field came on the screen, `at`, and what it painted.
-fn live(cx: &mut TestAppContext, handle: AnyWindowHandle, asked: &Cell<u32>, at: &mut Duration, span: Duration) -> Vec<(Duration, Option<Painted>)> {
+pub(super) fn live(cx: &mut TestAppContext, handle: AnyWindowHandle, asked: &Cell<u32>, at: &mut Duration, span: Duration) -> Vec<(Duration, Option<Painted>)> {
     let end = *at + span;
     let mut frames = Vec::new();
     while *at < end {
@@ -86,7 +86,7 @@ fn live(cx: &mut TestAppContext, handle: AnyWindowHandle, asked: &Cell<u32>, at:
 }
 
 /// The window is in front and the keyboard is in the field, as it is for a person who has clicked it.
-fn key_to_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+pub(super) fn key_to_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
     cx.update_window(handle, |_, window, cx| {
         window.activate_window();
         let focus = view.read(cx).focus.clone();
@@ -98,33 +98,33 @@ fn key_to_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
 
 /// How many frames the field itself has asked the window for: the window has other reasons for frames (the corner creature's, the working line's), which
 /// these tests must not be blamed for.
-fn field_asks() -> u32 {
+pub(super) fn field_asks() -> u32 {
     ASKED.with(Cell::get)
 }
 
 /// Whether a task is asleep for the field.
-fn asleep(cx: &mut TestAppContext, view: &Entity<ChatView>) -> bool {
+pub(super) fn asleep(cx: &mut TestAppContext, view: &Entity<ChatView>) -> bool {
     cx.update(|cx| view.read(cx).glyphs.is_asleep())
 }
 
 /// Whether the field is on the screen or going from it.
-fn on(cx: &mut TestAppContext, view: &Entity<ChatView>) -> bool {
+pub(super) fn on(cx: &mut TestAppContext, view: &Entity<ChatView>) -> bool {
     cx.update(|cx| view.read(cx).glyphs.is_on())
 }
 
 /// How many inputs the field has been told of.
-fn inputs(cx: &mut TestAppContext, view: &Entity<ChatView>) -> u32 {
+pub(super) fn inputs(cx: &mut TestAppContext, view: &Entity<ChatView>) -> u32 {
     cx.update(|cx| view.read(cx).glyphs.inputs())
 }
 
 /// Where a named box was drawn in the last frame: x, y, width, height.
-fn box_of(name: &str) -> Option<(f32, f32, f32, f32)> {
+pub(super) fn box_of(name: &str) -> Option<(f32, f32, f32, f32)> {
     crate::probe::drawn_of(name).map(|(x, y, w, h, ..)| (x, y, w, h))
 }
 
 /// Motion is off for `body` (the system asked for less) and on again after it, also when it fails. The flag is the process's, so a test takes its window
 /// first (the lock that the window tests share) and only then turns motion off: another test that is running would lose its motion.
-fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext)) {
+pub(super) fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext)) {
     cx.update(|cx| {
         cx.set_reduce_motion(true);
         widgets::follow_the_system(cx);
@@ -537,7 +537,7 @@ fn a_pane_that_has_not_the_keyboard_stands_still_with_no_task_and_moves_when_it_
 }
 
 /// What a window that is not in front is: another window opened over it. It has nothing in it.
-struct Elsewhere;
+pub(super) struct Elsewhere;
 
 impl Render for Elsewhere {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
