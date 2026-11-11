@@ -96,6 +96,8 @@ impl ChatView {
         for name in ["chat-new-agent", "chat-new-folder", "chat-new-where", "chat-starting"] {
             forget_named(name);
         }
+        // The row of agents under the field of the empty Thread (`start_row`): the row and each tile are drawn only while the Thread hangs it there.
+        forget_named("chat-start-");
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -712,7 +714,15 @@ impl ChatView {
         }
         let agentless = self.terminal.read(cx).chat().is_some_and(|log| log.agentless);
         let hang = if hanging {
-            Some(self.states.clone().into_any_element())
+            // The row of agents over the starters (`start_row`): where it is drawn the starters hang one gap lower, and where it is not they hang as they did.
+            let starters = self.states.clone().into_any_element();
+            let told = hints.0;
+            Some(match self.start_row(cx) {
+                // An agent that told its commands has no starters (the slash lists what can be asked): the row stands alone, with no gap under it.
+                Some(tiles) if told => tiles,
+                Some(tiles) => div().w_full().flex().flex_col().gap(px(S2)).child(tiles).child(starters).into_any_element(),
+                None => starters,
+            })
         } else if agentless {
             (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
         } else {

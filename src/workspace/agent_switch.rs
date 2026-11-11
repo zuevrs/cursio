@@ -2,6 +2,7 @@
 //! chosen in the Thread, not typed in a shell before it.
 //!
 //! This file has what a new tab opens and which agent a new Thread takes (the first item): the agent that was used last in the project, else
+//! the one used last anywhere (`design28_new_tab_choice`: a folder with no memory of its own takes what the person used last in any window), else
 //! the one the config names, else the first that is ready. The Thread is a Thread from its first frame: the pane is given its conversation
 //! (`Terminal::seed_chat_meta`) in the same turn that makes it, so that the window never shows the pane's shell, or the start line typed in
 //! it, for a frame. Where no agent is found the Thread opens with no agent (`ChatLog::agentless`) and its room says so.
@@ -55,6 +56,13 @@ impl LastAgents {
         self.list.iter().find(|(kept, _)| *kept == key).map(|(_, agent)| agent.as_str())
     }
 
+    /// The agent that was used last anywhere, in any project or window, by its id: the list is kept latest first, so it is the first row. No new
+    /// state: a folder that has no memory of its own takes it (`agent_for_new_thread`), so that a person who chose Codex once does not meet the
+    /// first agent of the catalogue again in the next folder or the next window.
+    pub(super) fn latest(&self) -> Option<&str> {
+        self.list.first().map(|(_, agent)| agent.as_str())
+    }
+
     /// Notes that `agent` is the one used last in `project`. Whether anything changed is the answer: the same agent said again is no change.
     pub(super) fn note(&mut self, project: &Path, agent: &str) -> bool {
         let (key, agent) = (project.to_string_lossy().into_owned(), agent.trim());
@@ -71,19 +79,25 @@ impl LastAgents {
     }
 }
 
-/// The agent that a new Thread takes: the one used last in the project, when it is in the catalogue, speaks ACP and can still be started;
-/// else the one the config names (`default_chat_agent`); else the first that is ready, and else the first that is found
-/// (`catalogue::default_of`). None where no agent can be started.
+/// The agent that a new Thread takes: the one used last in the project (`last`), when it is in the catalogue, speaks ACP and can still be started;
+/// else the one used last anywhere (`anywhere`, `LastAgents::latest`: a project that has no memory takes what the person used last in any window,
+/// and not the first of the list, which was nowhere on the screen), under the same condition; else the one the config names (`default_chat_agent`);
+/// else the first that is ready, and else the first that is found (`catalogue::default_of`). An agent that cannot be started is skipped at every step,
+/// and the rule goes on to the next. None where no agent can be started.
 pub(super) fn agent_for_new_thread<'a>(
     entries: &'a [catalogue::Entry],
     named: Option<&str>,
     last: Option<&str>,
+    anywhere: Option<&str>,
     state_of: &dyn Fn(&catalogue::Entry) -> catalogue::State,
 ) -> Option<&'a catalogue::Entry> {
     let usable = |entry: &&catalogue::Entry| entry.kind == EntryKind::Acp && state_of(entry).can_start();
-    last.map(str::trim)
+    [last, anywhere]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
         .filter(|id| !id.is_empty())
-        .and_then(|id| entries.iter().filter(usable).find(|entry| entry.id == id))
+        .find_map(|id| entries.iter().filter(usable).find(|entry| entry.id == id))
         .or_else(|| catalogue::default_of(entries, named, state_of))
 }
 
@@ -224,11 +238,14 @@ impl Workspace {
         self.open_thread_tab(true, window, cx);
     }
 
-    /// The root of the project that a folder is in, as it is kept in the memory of the last agent: none on another computer (its folders are
-    /// not looked into from here) or where the folder is in no project.
-    fn project_root_of(&self, dir: Option<&Path>) -> Option<PathBuf> {
-        let dir = dir.filter(|_| self.machine.is_none())?;
-        self.find_project(dir, crate::procinfo::home().as_deref()).map(|found| found.root)
+    /// What a folder is kept under in the memory of the last agent (`LastAgents`): the root of the project it is in, and the folder itself where it
+    /// is in no project, so that a choice made there is kept as well. A person's own folder is often none (the home folder is never a project, and
+    /// a folder that was only `cd`-ed into is not made one), and before this a Thread started or switched there was noted nowhere: the next window
+    /// did not meet the agent that was chosen, and the first of the list won every time. None on another computer (its folders are not looked into
+    /// from here) and for a Thread that has no folder.
+    pub(super) fn memory_key_of(&self, dir: Option<&Path>) -> Option<PathBuf> {
+        let dir = dir.filter(|dir| self.machine.is_none() && !dir.as_os_str().is_empty())?;
+        Some(self.find_project(dir, crate::procinfo::home().as_deref()).map_or_else(|| dir.to_path_buf(), |found| found.root))
     }
 
     /// Opens a tab that is a Thread from its first frame, in the folder of the pane in front. `agentless_ok` is whether a Thread with no
@@ -242,14 +259,14 @@ impl Workspace {
 
     /// The same in the folder that is given (the menu bar's New Tab has the start folder, as its shell has).
     pub(super) fn open_thread_tab_in(&mut self, cwd: Option<PathBuf>, agentless_ok: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
-        let root = self.project_root_of(cwd.as_deref());
+        let root = self.memory_key_of(cwd.as_deref());
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
         let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
         let last = root.as_deref().and_then(|root| self.projects.agents.of(root));
         // The agent that the settings name is the one of the folder the Thread starts in: a project may say its own.
         let named = self.settings_in(cwd.as_deref()).default_chat_agent;
-        let chosen = agent_for_new_thread(&merged.entries, named.as_deref(), last, &state_of).cloned();
+        let chosen = agent_for_new_thread(&merged.entries, named.as_deref(), last, self.projects.agents.latest(), &state_of).cloned();
         let Some(entry) = chosen else {
             if !agentless_ok {
                 let on = self.machine.as_deref().map_or(Host::ThisMac, Host::Computer);
@@ -271,7 +288,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
-        let root = self.project_root_of(cwd.as_deref());
+        let root = self.memory_key_of(cwd.as_deref());
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
         let pane = self.tabs.get(self.active).map(|tab| tab.focused)?;
@@ -329,7 +346,7 @@ impl Workspace {
         let named = self.settings_of_pane(id, cx).default_chat_agent;
         // The agent that was used last in the folder of the Thread, which a new Thread there takes (`agent_for_new_thread`).
         let cwd = terminal.cwd.clone().or_else(|| log.folder());
-        let last = self.project_root_of(cwd.as_deref()).and_then(|root| self.projects.agents.of(&root).map(str::to_string));
+        let last = self.memory_key_of(cwd.as_deref()).and_then(|root| self.projects.agents.of(&root).map(str::to_string));
         // The panes of this window that run an agent now, by the names they tell (`agents`: a Thread's agent, a program's own name).
         let here = self.agents(cx);
         let open_of = |entry: &catalogue::Entry| here.iter().filter(|agent| agent.outside.is_none() && agent.gone.is_none() && same_agent(entry, &agent.name)).count();
@@ -338,6 +355,34 @@ impl Workspace {
         list.level = self.handoff_choice(id, cx).0;
         // A Thread that has said nothing can be a shell: the row `Terminal` heads its list (`pick_terminal`).
         list.terminal = !list.carries;
+        Some(list)
+    }
+
+    /// The tiles of the row under the field of an EMPTY Thread (`chat_ui::start_row`, `design28_new_tab_choice`): the agents that are here, as `agent_list_for` has them,
+    /// but in an order that STAYS when one is chosen (the default where it can be started, then the ones that are ready, those that wait for a sign-in and those that are
+    /// only found; what is equally good keeps the order of the catalogue), so that a tile is never under the pointer one moment and gone from it the next. The Thread's own
+    /// agent is the one marked, and `Terminal` is the last. None where the Thread is not to be switched from here (`is_switchable_thread`), where it is a Manager's (its
+    /// choice is only ever answered with a line) and where something was said in it: the row is the first screen's, and the head's list is the way after it.
+    pub(super) fn start_list_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<AgentList> {
+        if !self.is_switchable_thread(id, cx) || self.session.is_manager(id) {
+            return None;
+        }
+        let log = self.panes.get(&id)?.terminal.read(cx).chat()?;
+        if said_something(log) {
+            return None;
+        }
+        let merged = catalogue::merged(&self.config);
+        let dirs = agents::search_dirs();
+        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
+        let named = self.settings_of_pane(id, cx).default_chat_agent;
+        // No agent is in use and none was used last for the order of the list: it is the order of the row and does not move with a press.
+        let mut list = agent_rows(&merged.entries, named.as_deref(), None, "", &state_of, &left_of, &|_| 0);
+        for row in &mut list.rows {
+            row.in_use = merged.entries.iter().find(|entry| entry.id == row.id).is_some_and(|entry| same_agent(entry, &log.who));
+        }
+        list.current = list.rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
+        list.terminal = true;
         Some(list)
     }
 
@@ -401,9 +446,10 @@ impl Workspace {
         Some(PopupMenu::build(window, cx, move |menu, _, _| agent_list::fill_menu(menu, &list, pick, theme)))
     }
 
-    /// Notes that `agent` is the one used last in the project of `dir`: a new Thread there takes it.
+    /// Notes that `agent` is the one used last in the project of `dir` (or in `dir` itself where it is in none, `memory_key_of`): a new Thread there
+    /// takes it, and so does a Thread in a folder with no memory of its own, in this window or the next (`LastAgents::latest`).
     fn note_agent_used(&mut self, dir: Option<&Path>, agent: &str, cx: &mut Context<Self>) {
-        if let Some(root) = self.project_root_of(dir)
+        if let Some(root) = self.memory_key_of(dir)
             && self.projects.agents.note(&root, agent)
         {
             self.touch(cx);
@@ -726,17 +772,89 @@ mod tests {
         let named = Config { default_chat_agent: Some("Gemini-CLI".into()), ..Config::default() };
         let id = |chosen: Option<&catalogue::Entry>| chosen.map(|entry| entry.id.clone());
         // Nothing noted: the config's agent, else the one that is ready.
-        assert_eq!(id(agent_for_new_thread(&entries, named.default_chat_agent.as_deref(), None, &state_of)), Some("gemini-cli".to_string()));
-        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), None, &state_of)), Some("codex".to_string()), "the first that is ready");
+        assert_eq!(id(agent_for_new_thread(&entries, named.default_chat_agent.as_deref(), None, None, &state_of)), Some("gemini-cli".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), None, None, &state_of)), Some("codex".to_string()), "the first that is ready");
         // Noted in this project: it wins over the config's, and over the ready one.
-        assert_eq!(id(agent_for_new_thread(&entries, named.default_chat_agent.as_deref(), Some("claude-code"), &state_of)), Some("claude-code".to_string()));
-        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), Some("claude-code"), &state_of)), Some("claude-code".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, named.default_chat_agent.as_deref(), Some("claude-code"), None, &state_of)), Some("claude-code".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), Some("claude-code"), None, &state_of)), Some("claude-code".to_string()));
         // Noted, and gone since (not in the catalogue, or its program is not found any more): the rule goes on as if nothing was noted.
-        assert_eq!(id(agent_for_new_thread(&entries, named.default_chat_agent.as_deref(), Some("aider"), &state_of)), Some("gemini-cli".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, named.default_chat_agent.as_deref(), Some("aider"), None, &state_of)), Some("gemini-cli".to_string()));
         let gone = [("claude-code", Standing::NotFound), ("codex", Standing::Ready), ("gemini-cli", Standing::Found)];
-        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), Some("claude-code"), &standing_of(&gone))), Some("codex".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), Some("claude-code"), None, &standing_of(&gone))), Some("codex".to_string()));
         // An empty word is no word.
-        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), Some("  "), &state_of)), Some("codex".to_string()));
+        assert_eq!(id(agent_for_new_thread(&entries, plain.default_chat_agent.as_deref(), Some("  "), None, &state_of)), Some("codex".to_string()));
+    }
+
+    /// One row of the rule's table: what the project remembers, what the config names, what was used last anywhere, who can be started (the
+    /// catalogue is `claude-code`, `codex`, `gemini-cli` in that order, and an agent that is not listed is not found), and the agent that is taken.
+    struct Case {
+        project: Option<&'static str>,
+        config: Option<&'static str>,
+        anywhere: Option<&'static str>,
+        ready: &'static [&'static str],
+        takes: Option<&'static str>,
+    }
+
+    const CASE: Case = Case { project: None, config: None, anywhere: None, ready: &["claude-code", "codex", "gemini-cli"], takes: None };
+
+    #[test]
+    fn a_new_thread_in_a_project_with_no_memory_takes_what_was_used_last_anywhere_and_not_the_first_of_the_list() {
+        let entries = [entry("claude-code", EntryKind::Acp), entry("codex", EntryKind::Acp), entry("gemini-cli", EntryKind::Acp), entry("aider", EntryKind::TerminalOnly)];
+        let table = [
+            // Nothing remembered anywhere: the config's agent, else the first that is ready (the rule as it was).
+            Case { takes: Some("claude-code"), ..CASE },
+            Case { config: Some("gemini-cli"), takes: Some("gemini-cli"), ..CASE },
+            Case { config: Some("codex"), ready: &["claude-code", "gemini-cli"], takes: Some("claude-code"), ..CASE },
+            // The person's own case: his folder has no memory and Codex was used last in another window. Codex, not the first of the list.
+            Case { anywhere: Some("codex"), takes: Some("codex"), ..CASE },
+            Case { anywhere: Some("claude-code"), takes: Some("claude-code"), ..CASE },
+            // What was used last anywhere is above the config's agent...
+            Case { anywhere: Some("codex"), config: Some("gemini-cli"), takes: Some("codex"), ..CASE },
+            // ...and below the project's own memory.
+            Case { project: Some("gemini-cli"), anywhere: Some("codex"), takes: Some("gemini-cli"), ..CASE },
+            Case { project: Some("gemini-cli"), anywhere: Some("codex"), config: Some("claude-code"), takes: Some("gemini-cli"), ..CASE },
+            Case { project: Some("codex"), anywhere: Some("codex"), takes: Some("codex"), ..CASE },
+            // An agent that cannot be started is skipped at every step, and the rule goes on to the next one.
+            Case { project: Some("gemini-cli"), anywhere: Some("codex"), ready: &["claude-code", "codex"], takes: Some("codex"), ..CASE },
+            Case { project: Some("gemini-cli"), anywhere: Some("codex"), config: Some("claude-code"), ready: &["claude-code"], takes: Some("claude-code"), ..CASE },
+            Case { anywhere: Some("codex"), config: Some("gemini-cli"), ready: &["claude-code", "gemini-cli"], takes: Some("gemini-cli"), ..CASE },
+            Case { anywhere: Some("codex"), ready: &["gemini-cli", "claude-code"], takes: Some("claude-code"), ..CASE },
+            Case { project: Some("codex"), anywhere: Some("codex"), config: Some("gemini-cli"), ready: &["claude-code"], takes: Some("claude-code"), ..CASE },
+            // One that is not in the catalogue at all, or that has no Thread of its own (only its own screen), is no step of the rule.
+            Case { project: Some("opencode"), anywhere: Some("opencode"), config: Some("gemini-cli"), takes: Some("gemini-cli"), ..CASE },
+            Case { anywhere: Some("aider"), ready: &["aider", "codex"], takes: Some("codex"), ..CASE },
+            Case { project: Some("aider"), anywhere: Some("codex"), ready: &["aider", "codex"], takes: Some("codex"), ..CASE },
+            // An empty or blank word is no word.
+            Case { project: Some("  "), anywhere: Some("codex"), takes: Some("codex"), ..CASE },
+            Case { project: Some(""), anywhere: Some(" "), config: Some("gemini-cli"), takes: Some("gemini-cli"), ..CASE },
+            Case { anywhere: Some(" codex "), takes: Some("codex"), ..CASE },
+            // With none that can be started there is none, whatever was remembered.
+            Case { project: Some("codex"), anywhere: Some("claude-code"), config: Some("gemini-cli"), ready: &[], takes: None },
+        ];
+        for (n, case) in table.iter().enumerate() {
+            let states: Vec<(&str, Standing)> = ["claude-code", "codex", "gemini-cli", "aider"]
+                .into_iter()
+                .map(|id| (id, if case.ready.contains(&id) { Standing::Ready } else { Standing::NotFound }))
+                .collect();
+            let state_of = standing_of(&states);
+            let taken = agent_for_new_thread(&entries, case.config, case.project, case.anywhere, &state_of).map(|chosen| chosen.id.as_str());
+            assert_eq!(taken, case.takes, "row {n}: project {:?}, config {:?}, anywhere {:?}, ready {:?}", case.project, case.config, case.anywhere, case.ready);
+        }
+    }
+
+    #[test]
+    fn the_agent_used_last_anywhere_is_the_first_row_of_the_memory_and_moves_with_each_note() {
+        let mut last = LastAgents::default();
+        assert_eq!(last.latest(), None, "nothing was used yet");
+        assert!(last.note(Path::new("/work/a"), "codex"));
+        assert_eq!(last.latest(), Some("codex"));
+        assert!(last.note(Path::new("/work/b"), "gemini-cli"));
+        assert_eq!(last.latest(), Some("gemini-cli"), "the latest note, in whatever project it was made");
+        assert!(last.note(Path::new("/work/a"), "claude-code"));
+        assert_eq!(last.latest(), Some("claude-code"), "a project that is noted again goes to the front");
+        assert!(!last.note(Path::new("/work/a"), "claude-code"));
+        assert_eq!(last.latest(), Some("claude-code"), "the same word again changes nothing");
+        assert_eq!(LastAgents::from_saved(&last.saved()).latest(), Some("claude-code"), "and it is what a window saves and reads back for the next one");
     }
 
     #[test]
@@ -745,8 +863,8 @@ mod tests {
         let all = [("aider", Standing::Ready), ("codex", Standing::NotFound)];
         let state_of = standing_of(&all);
         let config = Config::default();
-        assert!(agent_for_new_thread(&entries, config.default_chat_agent.as_deref(), Some("aider"), &state_of).is_none(), "a screen-only agent is no Thread's, even if it was noted");
-        assert!(agent_for_new_thread(&entries, config.default_chat_agent.as_deref(), None, &state_of).is_none(), "and with none that can be started there is none");
-        assert!(agent_for_new_thread(&[], config.default_chat_agent.as_deref(), Some("codex"), &state_of).is_none(), "an empty catalogue has none");
+        assert!(agent_for_new_thread(&entries, config.default_chat_agent.as_deref(), Some("aider"), None, &state_of).is_none(), "a screen-only agent is no Thread's, even if it was noted");
+        assert!(agent_for_new_thread(&entries, config.default_chat_agent.as_deref(), None, None, &state_of).is_none(), "and with none that can be started there is none");
+        assert!(agent_for_new_thread(&[], config.default_chat_agent.as_deref(), Some("codex"), None, &state_of).is_none(), "an empty catalogue has none");
     }
 }

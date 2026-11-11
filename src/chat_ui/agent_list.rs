@@ -38,7 +38,7 @@ const ROW_MORE: f32 = 40.0;
 pub(crate) const TERMINAL: &str = "terminal";
 /// The key that the row `Terminal` says: New Terminal (a hint, as the menu of the plus has it; the window's own key does the work), as the key map says it: a Mac's as it always was,
 /// a PC's as the window binds it there, and nothing where a person took it away.
-fn terminal_keys() -> Option<&'static str> {
+pub(super) fn terminal_keys() -> Option<&'static str> {
     crate::keymap::live::keys_or("new-terminal", "\u{2325}\u{2318}T")
 }
 /// The second line of the row `Terminal`.
