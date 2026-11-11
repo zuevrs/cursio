@@ -1,0 +1,170 @@
+//! Where the things of a Thread begin and end, held to the few places that the type allows (`tests/thread_set.rs`, `LEFTS` and `RIGHTS`): each of the 24
+//! states of `thread_scenes` is drawn at 410, 700 and 1100 points and the left edge of every box, card, row and block of it is read from the dump
+//! (`thread_dump`) as its distance from the column's left edge, and the right edge of each that fills the column as its distance from the right one.
+//! The column's edges are what the rules say (the margin, the room that the strip of the history takes, what is left over in a wide pane), and not what
+//! the field drew, so that the field is held to them as the rest are.
+//!
+//! What each kind of thing is expected to be is `EXPECT`: his box, the card of a question and the field stand at the edge (`box`), the words of a row begin
+//! `TEXT_IN` in (`words`), and the box of a row of work hangs out of its words (`hang`, a step deeper inside a run). Every edge that is not where its kind
+//! says is printed with the state, the width and the thing; the lint is red while there is one that `KNOWN` does not name.
+
+use super::strip_narrow::Boxes;
+use super::thread_dump::{BLOCKS, BULLETS, Dump, Family, Piece, ROWS, WIDTHS, dump, open};
+use super::thread_lint::{Known, Offender, hold};
+use super::thread_scenes::scenes;
+use super::*;
+use crate::chat_ui::history_rail;
+use crate::chat_ui::tests::thread_set::{Allowed, LEFTS, RIGHTS, TOLERANCE, find, said};
+
+/// Where a kind of thing begins (the names of the places in `LEFTS` that it may begin at) and whether it fills the column to its right edge.
+struct Expect {
+    family: &'static str,
+    lefts: &'static [&'static str],
+    fills: bool,
+}
+
+const fn expect(family: &'static str, lefts: &'static [&'static str], fills: bool) -> Expect {
+    Expect { family, lefts, fills }
+}
+
+const EXPECT: &[Expect] = &[
+    expect("msg-box-", &["box"], true),
+    expect("chat-carried-", &["box"], true),
+    expect("chat-field", &["box"], true),
+    expect("chat-ask-", &["box"], true),
+    expect("chat-said-", &["words"], true),
+    expect("chat-prose-", &["words"], true),
+    expect("chat-heading-", &["words"], true),
+    expect("chat-quote-", &["words"], true),
+    expect("chat-list-", &["words"], true),
+    expect("chat-bullet-", &["words"], true),
+    expect("chat-rule-", &["words"], true),
+    expect("chat-code-", &["words"], true),
+    expect("chat-call-", &["words"], true),
+    expect("chat-details-", &["words"], true),
+    expect("chat-visual-preview-", &["words"], true),
+    expect("chat-visual-source-", &["words"], true),
+    expect("chat-plan-", &["words"], true),
+    expect("chat-footer-", &["words"], true),
+    // The words of a note that is cut stop short of the button that opens the rest.
+    expect("chat-note-", &["words"], false),
+    // A row of work is as long as its words, or fills the column when it has a body or a path to show.
+    expect("chat-thought-", &["hang"], false),
+    expect("chat-fold-", &["hang"], false),
+    expect("chat-tool-", &["hang", "hang in a run"], true),
+    expect("chat-tool-body-", &["hang"], true),
+    expect("chat-input", &["words"], false),
+    expect("chat-new-folder", &["box"], false),
+    expect("chat-state-starter-explain", &["words"], false),
+];
+
+/// What `EXPECT` looks at, besides what the rows, the blocks and the items of a list are.
+const EXTRA: &[Family] = &[
+    Family::once("chat-field"),
+    Family::plain("chat-ask-"),
+    Family::plain("chat-tool-body-"),
+    Family::once("chat-input"),
+    Family::once("chat-new-folder"),
+    Family::once("chat-state-starter-explain"),
+];
+
+/// Offenders that are known and not mended.
+const KNOWN: &[Known] = &[];
+
+fn families() -> Vec<Family> {
+    ROWS.iter().chain(BLOCKS).chain(BULLETS).chain(EXTRA).copied().collect()
+}
+
+/// The column's left and right edge in a pane `width` points wide where the strip of the history marks `messages` messages, from the rules and not from
+/// what was drawn: the margin of each side, the room that the strip takes at the left (`history_rail::gutter_for`: from two messages up and where the
+/// pane has no room for it beside the column), and what is left over when the pane is wider than the column, in halves.
+fn column(width: f32, messages: usize) -> (f32, f32) {
+    let margin = 16.0;
+    let gutter = history_rail::gutter_for(messages, Some(width));
+    let spare = ((width - 2.0 * margin - gutter - COLUMN) / 2.0).max(0.0);
+    (margin + gutter + spare, width - margin - spare)
+}
+
+/// Every edge of a Thread that was drawn at one width that `EXPECT` has a place for, and the ones among them that are not at it.
+fn edges(scene: &'static str, dump: &Dump) -> (usize, Vec<Offender>) {
+    let (left, right) = column(dump.width, dump.marks);
+    let (mut measured, mut found) = (0, Vec::new());
+    for piece in dump.pieces(&families()) {
+        let Some(expected) = EXPECT.iter().find(|row| row.family == piece.family) else { continue };
+        let places: Vec<Allowed> = LEFTS.iter().copied().filter(|one| expected.lefts.contains(&one.name)).collect();
+        measured += 1;
+        let at = piece.left - left;
+        if !places.iter().any(|one| (one.pt - at).abs() <= TOLERANCE) {
+            found.push(offender(scene, dump.width, "left", &piece, at, said(&places)));
+        }
+        if expected.fills {
+            measured += 1;
+            let short = right - piece.right;
+            if find(RIGHTS, short, "").is_none() {
+                found.push(offender(scene, dump.width, "right", &piece, short, said(RIGHTS)));
+            }
+        }
+    }
+    (measured, found)
+}
+
+fn offender(scene: &'static str, width: f32, level: &'static str, piece: &Piece, pt: f32, allowed: String) -> Offender {
+    Offender { scene, width, level, above: piece.name.clone(), below: String::new(), pt, allowed }
+}
+
+#[test]
+fn every_kind_that_is_measured_is_expected_somewhere_and_expects_places_that_the_set_has() {
+    for family in families() {
+        assert!(EXPECT.iter().any(|row| row.family == family.prefix), "{} is read from the drawing and has no place in `EXPECT`", family.prefix);
+    }
+    for row in EXPECT {
+        for name in row.lefts {
+            assert!(LEFTS.iter().any(|one| one.name == *name), "{} begins at `{name}`, which `LEFTS` has no place called", row.family);
+        }
+        assert!(families().iter().any(|family| family.prefix == row.family), "{} is expected and nothing reads it", row.family);
+    }
+    // From a pane's edge to the column: the margin, the strip's room where it has to be at the left, and the half of what the column leaves over.
+    assert_eq!(column(700.0, 1), (16.0, 684.0), "a pane that is narrower than the column has all of it, less the margins");
+    let (left, right) = column(1100.0, 1);
+    assert_eq!((left, right), (160.0, 940.0), "a wide pane keeps the column of 780 in its middle");
+}
+
+/// A drawing that is made by hand, in a pane of 700 (the column is 16 to 684): an edge that stands where the type puts it is not told, and one that is a
+/// point in from it is, at its left and at its right; a row of work is a step out of its words, and a row inside a run of work a step in.
+#[test]
+fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_it_is_not() {
+    let drawn: &[(&str, f32, f32, f32, f32)] = &[
+        ("msg-box-0", 16.0, 16.0, 668.0, 40.0),
+        ("chat-said-1", 28.0, 70.0, 656.0, 24.0),
+        ("chat-said-2", 29.0, 118.0, 655.0, 24.0),
+        ("chat-prose-17592186044416", 28.0, 70.0, 655.0, 24.0),
+        ("chat-tool-3", 20.0, 150.0, 664.0, 26.0),
+        ("chat-tool-4", 36.0, 178.0, 648.0, 26.0),
+        ("chat-fold-5", 20.0, 206.0, 120.0, 26.0),
+    ];
+    let all: Boxes = drawn.iter().map(|&(name, x, y, w, h)| (name.to_string(), (x, y, w, h))).collect();
+    let (measured, found) = edges("by hand", &Dump { width: 700.0, marks: 1, all, rows: Vec::new() });
+    let told: Vec<(&str, &str, f32)> = found.iter().map(|one| (one.level, one.above.as_str(), one.pt)).collect();
+    assert_eq!(told, [("right", "chat-prose-17592186044416", 1.0), ("left", "chat-said-2", 13.0)], "only the two that are off are told, from the top: {told:?}");
+    assert_eq!(measured, 13, "a left edge for each of the seven, and a right one for each that fills the column but the fold, which is as long as its words");
+}
+
+/// Every edge that the drawing of the 24 states has, at 410, 700 and 1100 points, is at a place that the type allows for what it is.
+#[gpui_kit::test]
+fn every_left_and_right_edge_of_the_thread_is_at_a_place_that_the_type_allows_for_what_it_is(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let mut found: Vec<Offender> = Vec::new();
+    let (mut states, mut measured) = (0, 0);
+    for scene in scenes() {
+        states += 1;
+        let (_guard, handle, _terminal, view) = open(cx, &scene);
+        for width in WIDTHS {
+            let drawn = dump(cx, handle, &view, width);
+            let (count, offenders) = edges(scene.name, &drawn);
+            measured += count;
+            found.extend(offenders);
+        }
+    }
+    eprintln!("edges: {states} states at {} widths, {measured} edges read", WIDTHS.len());
+    hold("edges", &found, KNOWN);
+}
