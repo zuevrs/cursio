@@ -271,6 +271,7 @@ impl Notices {
 impl Workspace {
     /// What the shell was told to say (`WorkspaceEvent::Tell`), said in the window as well as in the banner.
     pub fn tell(&mut self, text: String, cx: &mut Context<Self>) {
+        self.notice_of_the_foot(&text, false, cx);
         if let Some(timer) = self.notices.tell(&text) {
             self.notice_timer(timer, cx);
         }
@@ -279,6 +280,7 @@ impl Workspace {
 
     /// What the shell was told to say that takes a moment to read: the same line, for `READ`.
     pub fn tell_to_read(&mut self, text: String, cx: &mut Context<Self>) {
+        self.notice_of_the_foot(&text, false, cx);
         if let Some(timer) = self.notices.tell_to_read(&text) {
             self.notice_timer(timer, cx);
         }
@@ -287,6 +289,7 @@ impl Workspace {
 
     /// Words from the window's own code, for a moment (longer when something went wrong).
     pub(super) fn notice(&mut self, text: impl AsRef<str>, bad: bool, cx: &mut Context<Self>) {
+        self.notice_of_the_foot(text.as_ref(), bad, cx);
         if let Some(timer) = self.notices.say(text.as_ref(), bad) {
             self.notice_timer(timer, cx);
         }
@@ -303,6 +306,7 @@ impl Workspace {
     /// Words with a button that go by themselves and are held while the pointer is on them (`Notices::offer`): what the window did that
     /// the person may take back. There is no Esc for it, so it needs no window.
     pub(super) fn notice_offering(&mut self, text: impl AsRef<str>, action: Action, cx: &mut Context<Self>) {
+        self.notice_of_the_foot(text.as_ref(), false, cx);
         if let Some(timer) = self.notices.offer(text.as_ref(), action) {
             self.notice_timer(timer, cx);
         }
@@ -311,6 +315,7 @@ impl Workspace {
 
     /// `notice_offering` for words that are read: they stay for `READ`.
     pub(super) fn notice_offering_to_read(&mut self, text: impl AsRef<str>, action: Action, cx: &mut Context<Self>) {
+        self.notice_of_the_foot(text.as_ref(), false, cx);
         if let Some(timer) = self.notices.offer_to_read(text.as_ref(), action) {
             self.notice_timer(timer, cx);
         }

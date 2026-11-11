@@ -649,6 +649,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action("Go to a Project…", OpenProjects),
             MenuItem::action("Go to a Tab…", OpenTabs),
             MenuItem::action("Go to a Session…", OpenSessions),
+            MenuItem::action("Notices", OpenNotices),
             MenuItem::separator(),
             MenuItem::action("Bigger", IncreaseFontSize),
             MenuItem::action("Smaller", DecreaseFontSize),
@@ -1159,6 +1160,7 @@ mod tests {
         assert!(menu_action(cx, "View", "Show or Hide Sessions").partial_eq(&ToggleSessions));
         assert!(menu_action(cx, "View", "Vertical or Horizontal Tabs").partial_eq(&ToggleTabLayout));
         assert!(menu_action(cx, "View", "Show or Hide Tab List").partial_eq(&ToggleTabList));
+        assert!(menu_action(cx, "View", "Notices").partial_eq(&OpenNotices), "the list of what the foot line, the agents and the commands told");
     }
 
     #[gpui_kit::test]

@@ -80,6 +80,9 @@ pub enum TerminalEvent {
     /// foreground program is seen to change only when it lived longer than the server's look at it. A window that follows a line it typed
     /// into a tab (`workspace/agent_update.rs`) ends its wait with this, since a line that fails at once is over before anything else says so.
     CommandEnded,
+    /// The agent said of its tool servers what the window keeps as a notice and the Thread does not show (`chat::asides`, build240): the servers that are
+    /// there, or one that was left out.
+    Aside(chat::asides::Aside),
 }
 
 /// How long a command has to run to be news when it is over, until the window says otherwise (it gives the number of the
@@ -945,7 +948,10 @@ impl Terminal {
             self.notes_for_hello(session);
         }
         let was_starting = self.chat.as_ref().is_some_and(|chat| chat.is_starting());
-        if let Some(log) = self.chat.as_mut() {
+        // What the agent says of its tool servers is the window's notice and no row of the Thread (`chat::asides`, build240, his A710).
+        if let Some(aside) = chat::asides::of(&event) {
+            cx.emit(TerminalEvent::Aside(aside));
+        } else if let Some(log) = self.chat.as_mut() {
             log.apply(event);
         }
         // A start that begins again (a sign-in that was gone through, a switch of the agent, a Thread begun anew in the pane) is a start with a quiet of its own.

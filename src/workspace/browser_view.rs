@@ -3764,6 +3764,7 @@ mod tests {
                     pending_carry_on: HashMap::new(),
                     tab_pill: super::pill::Pills::default(),
                     notices: super::notice::Notices::default(),
+                    notices_list: Default::default(),
                     last_window_title: String::new(),
                     update: super::update_notice::Notice::default(),
                     secure_on: false,

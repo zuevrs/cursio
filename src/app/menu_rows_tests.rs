@@ -22,6 +22,7 @@ const NAMED_OTHERWISE: &[(&str, Command)] = &[
     ("OpenProjects", Command::Projects),
     ("OpenTabs", Command::GoToTab),
     ("OpenSessions", Command::GoToSession),
+    ("OpenNotices", Command::Notices),
     ("IncreaseFontSize", Command::Bigger),
     ("DecreaseFontSize", Command::Smaller),
     ("ResetFontSize", Command::ActualSize),

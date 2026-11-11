@@ -16,7 +16,7 @@ impl Workspace {
     // ---- telling the user ----------------------------------------------------
 
     /// Whether the user is looking at this pane right now.
-    fn watched(&self, id: PaneId, window: &Window) -> bool {
+    pub(super) fn watched(&self, id: PaneId, window: &Window) -> bool {
         notify::window_active(window)
             && self.in_front
             && self

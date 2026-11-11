@@ -421,6 +421,9 @@ pub enum Command {
     CustomizeView,
     /// The Board, the overview of the helpers of a Manager, from the palette: the calm top bar has no button for it until something waits.
     OpenBoard,
+    /// The list of the notices (`notices_list.rs`, build240): what the foot line said, what an agent said of its tool servers, what a command that ran long came
+    /// to, an agent's own update. It is also a line of the pane's `...` menu and of the View menu. Listed while the window has a tab to draw it over.
+    Notices,
     /// The whole list of the vertical tabs is put away, and the bar names the tab in front (the first button of the list's head does the same;
     /// the window's own memory, nothing is written; `build130_tab_list_one_list`). Listed while the tabs are vertical and the list stands.
     HideTabList,
@@ -672,6 +675,7 @@ impl Command {
         Command::AlwaysShowTabList,
         Command::CustomizeView,
         Command::OpenBoard,
+        Command::Notices,
         Command::HideTabList,
         Command::ShowTabList,
         Command::SplitBestFit,
@@ -867,6 +871,7 @@ impl Command {
             Command::AlwaysShowTabList => "Always show the tab list",
             Command::CustomizeView => "Customize view",
             Command::OpenBoard => "Open the board",
+            Command::Notices => "Notices",
             Command::HideTabList => "Hide the tab list",
             Command::ShowTabList => "Show the tab list",
             Command::SplitBestFit => "Split pane best fit",
@@ -1022,6 +1027,7 @@ impl Command {
             | Command::CheckForUpdates
             | Command::CustomizeView
             | Command::OpenBoard
+            | Command::Notices
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ToggleGlass
@@ -1387,6 +1393,7 @@ impl Command {
                 "customize customise view buttons bar head pane tab hide show toolbar icons clutter calm quiet colour color scheme interface style tab style pane style reset rex"
             }
             Command::OpenBoard => "open board kanban overview managers helpers tasks waiting cards columns who needs me hidden button bar",
+            Command::Notices => "notices notifications messages log history told said mcp servers did not start update finished command problems what happened missed bell",
             Command::HideTabList => "hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole",
             Command::ShowTabList => "show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole",
             Command::SplitBestFit => "split pane divide shape wide tall fit best auto automatic right down",

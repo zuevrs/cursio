@@ -3338,6 +3338,9 @@ mod mounts;
 #[cfg(test)]
 mod mounts_tests;
 
+/// What an agent says of the tool servers it was given at its start: the window keeps it as a notice and the Thread does not show it (`build240`, item 4).
+pub(crate) mod asides;
+
 #[cfg(test)]
 mod tests {
     use super::*;

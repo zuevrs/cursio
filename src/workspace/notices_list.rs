@@ -1,0 +1,335 @@
+//! The window's side of the notices (build240, item 4): the list that the pane head's `...`, the palette and the View menu open, and what puts a notice in it. The list
+//! itself, its limits and its counts are `crate::notices` (plain data); what is here is the card that draws it, the keyboard it takes while it is open, and the places
+//! where a notice is told (`Workspace::tell_notice`): the line at the foot, an agent's words about its tool servers, a command that ended where nobody looked, the end
+//! of an agent's own update. No popup is made for a notice: the foot line says what it said, and the list keeps the record.
+//!
+//! The card is the one the update mark opens (`update_notice.rs`): over the panes, at the right under the bar, a click anywhere else shuts it and so does Escape.
+//! Opening it sees every problem in it, so the dot on the `...` and the count in the menu's row go.
+
+use super::*;
+use crate::chat::asides::{Aside, Told};
+use crate::design::{self, Tone, card as anatomy};
+use crate::notices::{Kind, Notice, Notices};
+use crate::update_check::follow::Ending;
+use std::collections::{HashMap, HashSet};
+
+/// How wide the card is, at most.
+const LIST_WIDTH: f32 = 372.0;
+/// How tall the rows may stand before they scroll: the card is a list, never a page.
+const LIST_ROOM: f32 = 420.0;
+/// How many lines of a notice's details are drawn when they are opened: a notice's own words are one sentence, and the rest is what an agent or a program said, which
+/// the list shows as far as a person reads (what is longer is the agent's own screen's).
+const DETAIL_LINES: usize = 10;
+
+/// The name of the list in every menu and in the palette.
+pub(crate) const NOTICES: &str = "Notices";
+
+/// What the list says when there is nothing in it.
+const NOTHING: &str = "Nothing to tell.";
+
+/// What the window keeps of the notices: the list, whether its card is open, the keyboard it holds while it is, which rows have their `Details` open, and what each
+/// Thread has said of its tool servers so far (so that the words of the notice are of everything said, and a fact told again changes nothing).
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) list: Notices,
+    pub(super) open: bool,
+    pub(super) focus: Option<FocusHandle>,
+    pub(super) details: HashSet<u64>,
+    pub(super) told: HashMap<PaneId, Told>,
+}
+
+/// The names of what the card draws are known to a script only while it is drawn: each frame of the window says so first.
+pub(super) fn forget_names() {
+    probe::forget_named("notices-");
+}
+
+/// The row of a menu that opens the list: `Notices`, and for the problems that nobody has looked at yet their count, as `Notices (2)`. Facts never count
+/// (`Notices::unseen_problems`), so a window that only has facts has the plain word.
+pub(crate) fn menu_words(unseen: usize) -> String {
+    if unseen == 0 { NOTICES.to_string() } else { format!("{NOTICES} ({unseen})") }
+}
+
+impl Workspace {
+    /// How many problems nobody has looked at yet, in the whole list: the count of the menu's row.
+    pub(super) fn notices_unseen(&self) -> usize {
+        self.notices_list.list.unseen_problems()
+    }
+
+    /// How many of them the `...` of a pane is to wear a dot for: the ones that came from that pane, and the ones of the window itself on the pane in front.
+    pub(super) fn notices_unseen_at(&self, id: PaneId) -> usize {
+        let front = self.tabs.get(self.active).is_some_and(|tab| tab.focused == id);
+        self.notices_list.list.unseen_problems_at(id, front)
+    }
+
+    /// The Thread (the name of its tab) and the agent that a notice of a pane is from.
+    fn notice_source(&self, id: PaneId, cx: &gpui_kit::App) -> (String, String) {
+        let agent = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
+        (self.pane_name(id, cx), agent)
+    }
+
+    /// Puts a notice in the list, and gives its number. The time is the clock's, in seconds since 1970 (`update_check::now`, as the update list's ages are). A notice
+    /// that comes while the list is open is seen as it comes.
+    pub(super) fn tell_notice(&mut self, notice: Notice, cx: &mut Context<Self>) -> u64 {
+        let id = self.notices_list.list.tell(notice, crate::update_check::now());
+        if self.notices_list.open {
+            self.notices_list.list.see_all();
+        }
+        cx.notify();
+        id
+    }
+
+    /// What the line at the foot said (`notice.rs`): a fact, or a problem where it said that something went wrong. The same words told again are one row.
+    pub(super) fn notice_of_the_foot(&mut self, text: &str, bad: bool, cx: &mut Context<Self>) {
+        let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if words.is_empty() {
+            return;
+        }
+        let notice = if bad { Notice::problem(words.clone()) } else { Notice::fact(words.clone()) };
+        self.tell_notice(notice.keyed(format!("foot: {words}")), cx);
+    }
+
+    /// An agent said of its tool servers what the Thread does not show (`TerminalEvent::Aside`): it is put together with what that Thread said before, and told as the
+    /// Thread's one notice of the servers that are there and one of the servers that were left out.
+    pub(super) fn aside_told(&mut self, id: PaneId, aside: Aside, cx: &mut Context<Self>) {
+        let Some(said) = self.notices_list.told.entry(id).or_default().take(aside) else { return };
+        let (thread, agent) = self.notice_source(id, cx);
+        let notice = if said.problem { Notice::problem(said.words) } else { Notice::fact(said.words) };
+        let notice = notice.about(id, thread, agent).keyed(format!("{}-{id}", said.key));
+        self.tell_notice(notice.with_details(said.details.unwrap_or_default()), cx);
+    }
+
+    /// A command that ran long ended in a pane that nobody was looking at: what the pane would have said is kept, so that it is not lost with the banner.
+    pub(super) fn job_noted(&mut self, id: PaneId, text: &str, window: &Window, cx: &mut Context<Self>) {
+        if self.watched(id, window) {
+            return;
+        }
+        let (thread, agent) = self.notice_source(id, cx);
+        self.tell_notice(Notice::fact(text).about(id, thread, agent), cx);
+    }
+
+    /// What the end of an agent's own update came to (`agent_update.rs`): the agent is on its new version, or the update did not take. The tab that was closed is the
+    /// person's own act and says nothing.
+    pub(super) fn agent_update_noted(&mut self, key: &str, ending: &Ending, cx: &mut Context<Self>) {
+        let Some(name) = crate::vendors::by_key(key).map(|vendor| vendor.spec().display_name) else { return };
+        let (notice, details) = match ending {
+            Ending::Took { now } => (Notice::fact(format!("{name} is now on {now}")), None),
+            Ending::DidNotTake { still } => (Notice::problem(format!("{name} is still on {still}: the update did not take")), None),
+            Ending::Unread { why } => (Notice::problem(format!("The version of {name} could not be read after its update")), Some(why.clone())),
+            Ending::NotEnded => (Notice::problem(format!("The update of {name} did not end: look at its tab")), None),
+            Ending::NotRun => (Notice::fact(format!("The update line of {name} was not run")), None),
+            Ending::Closed => return,
+        };
+        let notice = notice.of_agent(name).keyed(format!("update-{key}"));
+        self.tell_notice(notice.with_details(details.unwrap_or_default()), cx);
+    }
+
+    /// The list opens, or shuts. Opening it sees everything in it.
+    pub(super) fn toggle_notices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.notices_list.open {
+            self.close_notices(window, cx);
+            return;
+        }
+        self.notices_list.open = true;
+        self.notices_list.list.see_all();
+        let focus = self.notices_list.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// The list is shut, and the keyboard goes back to the pane that had it.
+    pub(super) fn close_notices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.notices_list.open) {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// A row is pressed: the list is shut and the pane it is about comes to the front, if it is still there.
+    fn notice_go(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = self.notices_list.list.get(id).and_then(|notice| notice.pane).filter(|pane| self.panes.contains_key(pane));
+        self.close_notices(window, cx);
+        if let Some(pane) = pane {
+            self.focus_pane(pane, window, cx);
+        }
+    }
+
+    /// The card of the list, over the panes at the right under the bar, or nothing while it is shut. It is the update list's card in the way it stands, shuts and
+    /// takes the keyboard.
+    pub(super) fn render_notices_overlay(&mut self, size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let theme = self.theme;
+        // A list that was open when the switch went off is gone; the keyboard it held goes back to the pane.
+        if !self.notices_list.open && self.notices_list.focus.as_ref().is_some_and(|focus| focus.is_focused(window)) {
+            self.focus_current(window, cx);
+        }
+        if !self.notices_list.open {
+            return None;
+        }
+        let focus = self.notices_list.focus.clone()?;
+        let (width, _) = size;
+        let wide = (width - 2.0 * INSET).max(0.0);
+        let top = self.bar_height() + design::SM;
+        let now = crate::update_check::now();
+        let rows: Vec<Notice> = self.notices_list.list.newest_first().cloned().collect();
+        let mut head = div().flex().items_center().justify_between().child(anatomy::head(&theme, NOTICES, std::iter::empty()));
+        if !rows.is_empty() {
+            head = head.child(probe::named(
+                widgets::button("notices-clear", "Clear all", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.notices_list.list.clear();
+                    this.notices_list.details.clear();
+                    cx.notify();
+                })),
+                || "notices-clear".to_string(),
+            ));
+        }
+        let mut list = anatomy::frame(&theme, Tone::Floating)
+            .absolute()
+            .top(px(top))
+            .right(px(INSET))
+            .w(px(wide.min(LIST_WIDTH)))
+            .p(px(anatomy::PAD))
+            .gap(px(anatomy::GAP))
+            // What is inside is not "anywhere else".
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(head);
+        if rows.is_empty() {
+            list = list.child(probe::named(anatomy::sub(theme.text_dim).child(NOTHING), || "notices-empty".to_string()));
+        } else {
+            let mut body = div().id("notices-body").flex().flex_col().gap(px(anatomy::GAP)).max_h(px(LIST_ROOM)).overflow_y_scroll();
+            for (at, notice) in rows.iter().enumerate() {
+                if at > 0 {
+                    body = body.child(design::divider(&theme, Tone::Floating));
+                }
+                body = body.child(self.notice_row(notice, now, cx));
+            }
+            list = list.child(body);
+        }
+        let close = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_notices(window, cx));
+        let close_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_notices(window, cx));
+        Some(
+            div()
+                .id("notices-layer")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .track_focus(&focus)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        this.close_notices(window, cx);
+                    }
+                }))
+                .on_mouse_down(MouseButton::Left, close)
+                .on_mouse_down(MouseButton::Right, close_again)
+                .child(controls::mount(probe::named(list, || "notices-list".to_string()), "notices-list"))
+                .into_any_element(),
+        )
+    }
+
+    /// One row: a dot for a problem (a fact has none), its sentence, who it is from and how long ago, a `Details` that opens what was said raw, and the row's own X.
+    fn notice_row(&self, notice: &Notice, now: u64, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let id = notice.id;
+        let open = self.notices_list.details.contains(&id);
+        let whose = match (notice.thread.is_empty(), notice.agent.is_empty()) {
+            (false, false) if notice.thread != notice.agent => format!("{} \u{b7} {}", notice.agent, notice.thread),
+            (false, _) => notice.thread.clone(),
+            (true, false) => notice.agent.clone(),
+            (true, true) => String::new(),
+        };
+        let age = crate::elapsed::ago(now.saturating_sub(notice.when));
+        let sub = if whose.is_empty() { age } else { format!("{whose} \u{b7} {age}") };
+        let lines: Vec<String> = notice
+            .details
+            .iter()
+            .flat_map(|details| details.lines())
+            .map(str::trim_end)
+            .filter(|line| !line.is_empty())
+            .take(DETAIL_LINES)
+            .map(str::to_string)
+            .collect();
+        let go = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.notice_go(id, window, cx);
+        });
+        let toggle = (!lines.is_empty()).then(|| {
+            probe::named(
+                div()
+                    .id(("notice-details", id as usize))
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .text_color(theme.text_dim)
+                    .hover(move |style| style.text_color(theme.text))
+                    .child(if open { "Hide details" } else { "Details" })
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        if !this.notices_list.details.remove(&id) {
+                            this.notices_list.details.insert(id);
+                        }
+                        cx.notify();
+                    })),
+                move || format!("notices-details-{id}"),
+            )
+        });
+        let dismiss = probe::named(
+            controls::small_button(("notice-dismiss", id as usize), assets::CLOSE, theme).tip("Dismiss", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.notices_list.list.dismiss(id);
+                this.notices_list.details.remove(&id);
+                cx.notify();
+            })),
+            move || format!("notices-dismiss-{id}"),
+        );
+        let dot = (notice.kind == Kind::Problem).then(|| widgets::dot(theme.waiting, 7.0));
+        probe::named(
+            div()
+                .id(("notice-row", id as usize))
+                .flex()
+                .items_start()
+                .gap(px(design::SM))
+                .cursor_pointer()
+                .on_click(go)
+                .child(div().flex_none().w(px(7.0)).pt(px(6.0)).children(dot))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(div().text_size(px(13.0)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(notice.words.clone())))
+                        .child(anatomy::sub(theme.text_faint).child(SharedString::from(sub)))
+                        .children(toggle)
+                        .children(open.then(|| {
+                            probe::named(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .text_size(px(11.5))
+                                    .line_height(px(16.0))
+                                    .text_color(theme.text_dim)
+                                    .children(lines.iter().map(|line| div().child(SharedString::from(line.clone())))),
+                                move || format!("notices-details-lines-{id}"),
+                            )
+                        })),
+                )
+                .child(div().flex_none().child(dismiss)),
+            move || format!("notices-row-{id}"),
+        )
+        .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menus_row_counts_only_problems_that_nobody_has_seen() {
+        assert_eq!(menu_words(0), "Notices");
+        assert_eq!(menu_words(2), "Notices (2)");
+    }
+}

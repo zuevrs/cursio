@@ -165,6 +165,8 @@ pub(super) enum HeaderMenuDo {
     Wake,
     /// Puts the pane's number on the clipboard, as `cursio ps` prints it (`workspace/pane_number.rs`): a line every pane's menu has.
     CopyPaneNumber,
+    /// Opens the list of the notices (`workspace/notices_list.rs`, build240): a line every pane's menu has, with the count of the problems that nobody has looked at.
+    Notices,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the sheets that read the
@@ -877,6 +879,8 @@ impl Workspace {
         }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
         rows.push(("Copy pane number".to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
+        // What the foot line, the agents and the commands told, kept in a list: the row says how many problems in it nobody has looked at (facts never count).
+        rows.push((super::notices_list::menu_words(self.notices_unseen()), "notices".to_string(), HeaderMenuDo::Notices, true));
         // The door to the agent's in-window settings sheet, when the pane shows a Thread of an agent that has one (`vendors::settings_door`).
         if shows_chat
             && let Some(label) = pane.chat.as_ref().and_then(|chat| chat.read(cx).settings_door(cx))
@@ -959,6 +963,7 @@ impl Workspace {
             }
             HeaderMenuDo::Wake => self.wake_thread(id, cx),
             HeaderMenuDo::CopyPaneNumber => self.copy_pane_number(id, cx),
+            HeaderMenuDo::Notices => self.toggle_notices(window, cx),
         }
         cx.notify();
     }
@@ -1226,6 +1231,8 @@ impl Workspace {
         let door_words = if self.is_switchable_thread(id, cx) { "Switch agent\u{2026}" } else { "Hand off to\u{2026}" };
         // While a menu of this pane is open (its hand-off door or its head's menu) its tips would stand over the menu.
         let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
+        // The problems in the list of the notices that this pane's `...` wears a dot for (`notices_list.rs`).
+        let unseen_notices = self.notices_unseen_at(id);
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
         let zoom = self.zoom_state(id);
         // Picture in picture: the button stands where zoom's does (a pane with company), and is greyed with its reason where the pane cannot pop out.
@@ -1434,7 +1441,14 @@ impl Workspace {
             .child(probe::named(
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .chrome()
-                    .shown_with(group.clone())
+                    // The `...` of a pane that has a problem in the list of the notices stays where it is without the pointer, and wears a quiet dot (`notices_list.rs`).
+                    .when(unseen_notices == 0, |btn| btn.shown_with(group.clone()))
+                    .when(unseen_notices > 0, |btn| {
+                        btn.child(probe::named(
+                            div().absolute().top(px(4.0)).right(px(4.0)).child(widgets::dot(theme.waiting, 6.0)),
+                            move || format!("pane-move-dot-{id}"),
+                        ))
+                    })
                     .opens_list(menu_open)
                     .when(!menu_open, |btn| btn.tooltip(widgets::tip("More", None, None, theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {

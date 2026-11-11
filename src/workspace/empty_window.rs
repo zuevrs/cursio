@@ -73,6 +73,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("ToggleTabLayout", "no strip and no list of tabs is drawn in this window"),
     ("ToggleTabList", "no list of tabs is drawn in this window"),
     ("OpenTabs", "its list is the open tabs, and none is open: an empty box that could not say so without a new word"),
+    ("OpenNotices", "the list is drawn over the panes, as the list of newer versions is: this window draws neither, and the palette does not list it here"),
     ("FocusNextPane", "there is no pane to go to"),
     ("FocusPreviousPane", "there is no pane to go to"),
     ("EqualizePanes", "there is no pane to even out"),

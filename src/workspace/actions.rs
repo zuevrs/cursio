@@ -196,6 +196,8 @@ impl Workspace {
             // The two doors that the calm top bar leaves to the palette and the menus (`chrome_buttons`): the menu of Customize View, and the Board.
             Command::CustomizeView => self.open_customize_default(window, cx),
             Command::OpenBoard => self.toggle_overview(window, cx),
+            // What the foot line, the agents and the commands told, kept in a list over the panes (`notices_list.rs`).
+            Command::Notices => self.toggle_notices(window, cx),
             // The blocks of a shell that says where its commands are: the pane in front does it.
             Command::PreviousPrompt
             | Command::NextPrompt
@@ -596,6 +598,10 @@ impl Workspace {
 
     pub(super) fn on_open_sessions(&mut self, _: &OpenSessions, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::GoToSession, window, cx);
+    }
+
+    pub(super) fn on_open_notices(&mut self, _: &OpenNotices, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::Notices, window, cx);
     }
 
     pub(super) fn on_find_file(&mut self, _: &FindFile, window: &mut Window, cx: &mut Context<Self>) {

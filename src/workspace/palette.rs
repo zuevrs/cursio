@@ -611,6 +611,8 @@ impl Workspace {
                         .is_some_and(|pane| super::pane_view::pane_session_id(pane.shows_chat(), pane.terminal.read(cx)).is_some()),
                     // Any pane has a number: the one `cursio ps` prints for it. A window with no tab has no pane.
                     Command::CopyPaneNumber => front.is_some_and(|tab| self.panes.contains_key(&tab.focused)),
+                    // The list is drawn over the panes of a window that has a tab: the window with none draws no overlay (`empty_window::NOT_HEARD`).
+                    Command::Notices => front.is_some(),
                     // A manager is an agent that the person marked: the mark is offered for an agent that has none, and its taking away
                     // and its brief for one that has.
                     Command::MakeManager => front.is_some_and(|tab| self.can_make_manager(tab.focused, cx)),
