@@ -1,6 +1,8 @@
 //! What runs under the agent, looked at when a turn begins and again after a Stop of it (`engine::tree`, build230 item 1): a process that ran before
 //! the turn is not new, and a shell that the turn started and what that shell started are. Real processes (a shell and `sleep`s: no agent is run).
 
+// Everything below runs a shell and its `sleep`s, so it is for a Unix only, and so is what it reads from the parent: on Windows nothing here uses it.
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use engine::tree;
