@@ -3,7 +3,7 @@ use crate::escapes::Inked;
 
 mod change_cut;
 mod plan_document;
-pub(super) use plan_document::is_typed_plan;
+pub(super) use plan_document::{is_helpers_plan, is_typed_plan};
 
 // ---- what it says ---------------------------------------------------------------------
 
@@ -1350,8 +1350,9 @@ impl Transcript {
                 vec![Draw::Plan(steps)]
             }
             Some("plan_removed") => {
-                // The removal of a plan that was drawn as a document takes nothing out of the Thread and touches no steps (`plan_document`).
-                if self.document_removed(text(update, "planId")) || self.plan.is_empty() {
+                // The removal of a plan that was drawn as a document takes nothing out of the Thread and touches no steps (`plan_document`), and nor does
+                // the removal of a helper's checklist, which the Thread never drew as its list (`is_helpers_plan`).
+                if self.document_removed(text(update, "planId")) || is_helpers_plan(text(update, "planId")) || self.plan.is_empty() {
                     return Vec::new();
                 }
                 self.plan.clear();

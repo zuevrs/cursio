@@ -79,6 +79,14 @@ pub(in crate::acp) fn is_typed_plan(update: &Value) -> bool {
     text(update, "sessionUpdate") == Some("plan_update") && update.get("plan").is_some_and(|plan| text(plan, "type").is_some())
 }
 
+/// Whether a plan id is a helper's: from 0.103.0 Claude's adapter sends the checklist of a subagent as a typed `plan_update` of the kind `items` with the id
+/// `plan:<toolUseId>`, and takes it away with `plan_removed` for that id. The Thread has ONE list of steps, the agent's own, which keeps the id `plan` (and the
+/// plan that a person approved keeps `plan-mode`), so a helper's list is neither drawn in its place nor allowed to clear it. Only the word `plan` and a colon
+/// make an id a helper's: another id that looks like one (`plans:x`, `Plan:x`) is a list as it always was. Up to 0.102.0 every checklist shares the id `plan`.
+pub(in crate::acp) fn is_helpers_plan(id: Option<&str>) -> bool {
+    id.is_some_and(|id| id.starts_with("plan:"))
+}
+
 /// Whether what the agent said as its message ends with the words of the plan, whatever the blank lines and the spaces between them are: Codex says
 /// its plan as a message and may send it again as the document, set a little otherwise.
 fn same_words(said: &str, plan: &str) -> bool {
@@ -104,6 +112,8 @@ impl Transcript {
         };
         match text(plan, "type") {
             Some("markdown") => self.document(plan),
+            // A helper's checklist is not the Thread's list (`is_helpers_plan`): it draws nothing, and the list that the Thread has stays as it is.
+            Some("items") if is_helpers_plan(text(plan, "planId")) => Vec::new(),
             Some("items") => self.steps_update(plan),
             _ => Vec::new(),
         }
