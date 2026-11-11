@@ -1,6 +1,6 @@
 //! Vendor specification for DeepSeek CLI (`dsh`).
 
-use super::{VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, text};
 use crate::install::{Hooked, backup_path, change, read_for_status, shown};
@@ -327,12 +327,94 @@ impl VendorAcpQuirks for DshQuirks {
         crate::acp::dsh_history::load(session, cwd).map(|h| h.updates)
     }
 
-    /// Seen in row 20 of the first real sweep (2026-11-04): a command that dsh was running went on for 15 s after the Stop. Its `--help`
-    /// says nothing of how to end a command, so this card has no note about where to end it (`stop_leaves_commands_note`): the line of the Stop says that
-    /// the command may still be running, and a second line would say the same.
+    /// Seen in row 20 of the first real sweep (2026-11-04): a command that dsh was running went on for 15 s after the Stop; and on the real wire of
+    /// 2026-11-11, six times: a job that dsh's model ran in the background survives a Stop too (`stop_left_jobs`). Its `--help` says nothing of how to
+    /// end a command, so this card has no note about where to end it (`stop_leaves_commands_note`): the line of the Stop says that the command may
+    /// still be running, and what Cursio ended a moment later (`stop_ends_commands`) is said under it.
     fn stop_leaves_commands(&self) -> bool {
         true
     }
+
+    /// Seen on the real wire of 2026-11-11 (six turns): dsh's model now often runs a command as a background job. `bash` with `run_in_background` is over
+    /// as it starts the job (`completed`, `started background job bash-1`), and the model waits for it with `job_output` (`wait`), which stays open; the
+    /// Stop ended that call (`Error: wait aborted`) and not the job, a 30 s loop that ran on to its end, while the Thread said `cancelled`. A job is open
+    /// from the `bash` call that began it until the turn's calls show it over (`job_is_over`), and one open job is enough.
+    fn stop_left_jobs(&self, calls: &[StoppedCall<'_>]) -> bool {
+        a_job_is_open(calls)
+    }
+
+    /// Its Stop leaves the command and the job (`stop_leaves_commands`), so Cursio ends the shells that the turn started, a moment after the Stop (`engine/tree.rs`),
+    /// as it does for Codex.
+    fn stop_ends_commands(&self) -> bool {
+        true
+    }
+}
+
+/// How dsh's `bash` begins its result when the command was run in the background: `started background job bash-1`.
+const JOB_STARTED: &str = "started background job ";
+
+/// The id of the job that a call began: a call that was given `run_in_background` and says in its result that the job started. Both are needed, for a
+/// command that only prints those words (`echo started background job x`, `rg` over a file that holds them) is no job. The call's title is not read: that
+/// of a command is its first line (`StoppedCall::title`).
+fn job_started_by<'a>(call: &StoppedCall<'a>) -> Option<&'a str> {
+    if call.input.and_then(|input| input.get("run_in_background")).and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    call.results.iter().copied().find_map(|text| {
+        let rest = text.trim_start().strip_prefix(JOB_STARTED)?;
+        let end = rest.find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '-' | '_'))).unwrap_or(rest.len());
+        Some(&rest[..end]).filter(|id| !id.is_empty())
+    })
+}
+
+/// Whether a word that says how a job stands says that it is over: anything but `running`, as `completed`, `killed` or `failed` (a trailing comma or
+/// bracket is not part of the word).
+fn is_over(status: &str) -> bool {
+    let word = status.trim_matches(|ch: char| !ch.is_alphanumeric());
+    !word.is_empty() && !word.eq_ignore_ascii_case("running")
+}
+
+/// How the job stands at the end of what `job_output` gave back: `[status: completed, exit code: 0]` after the job's own output, `[status: running]` while it
+/// goes on. The last such mark counts, for the output may print the words itself.
+fn status_in_output(text: &str) -> Option<&str> {
+    const MARK: &str = "[status: ";
+    let rest = &text[text.rfind(MARK)? + MARK.len()..];
+    rest.split(|ch: char| matches!(ch, ',' | ']') || ch.is_whitespace()).next().filter(|word| !word.is_empty())
+}
+
+/// How job `id` stands in what `job_list` gave back: one line for each job, `bash-1 [bash] completed — sleep 4; echo finished-ok`. The id must end where
+/// the line says it does, so that `bash-1` is not `bash-10`.
+fn status_in_list<'a>(text: &'a str, id: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| {
+        let rest = line.trim_start().strip_prefix(id).filter(|rest| rest.starts_with(char::is_whitespace))?;
+        let (_, after_kind) = rest.trim_start().strip_prefix('[')?.split_once(']')?;
+        after_kind.split_whitespace().next()
+    })
+}
+
+/// Whether a call came back with a result that is no error: dsh words an error as `Error: ...` (`Error: wait aborted`, `Error: tool call aborted`), and a call
+/// that has not come back has no result.
+fn answered(call: &StoppedCall<'_>) -> bool {
+    !call.results.is_empty() && !call.results.iter().any(|text| text.trim_start().starts_with("Error"))
+}
+
+/// Whether the calls of the turn show job `id` over: a `job_kill` of it that was answered, a `job_output` of it that ends in a status that is not `running`, or a
+/// `job_list` that lists it with one. The calls are in no order, and need not be: a job's id is its own, and nothing that ended it can come before it began.
+fn job_is_over(calls: &[StoppedCall<'_>], id: &str) -> bool {
+    calls.iter().any(|call| {
+        let about_it = call.input.and_then(|input| input.get("job_id")).and_then(Value::as_str).map(str::trim) == Some(id);
+        match call.title.split_whitespace().next() {
+            Some("job_kill") => about_it && answered(call),
+            Some("job_output") => about_it && call.results.iter().any(|text| status_in_output(text).is_some_and(is_over)),
+            Some("job_list") => call.results.iter().any(|text| status_in_list(text, id).is_some_and(is_over)),
+            _ => false,
+        }
+    })
+}
+
+/// Whether the turn began a job that its calls do not show over. A job of an earlier turn is not seen: the calls of a turn are let go as the next begins.
+fn a_job_is_open(calls: &[StoppedCall<'_>]) -> bool {
+    calls.iter().filter_map(job_started_by).any(|id| !job_is_over(calls, id))
 }
 
 impl VendorHooks for DshHooks {
