@@ -29,7 +29,7 @@ pub const MIN_WIDTH: f32 = 300.0;
 
 /// The size of the field's letters, in points: the advance of a monospace face at this size is a little under a cell (`engine::CELL_W`), so the letters
 /// stand apart as the video's do.
-pub const FONT_SIZE: f32 = 10.0;
+pub const FONT_SIZE: f32 = 12.0;
 
 /// The alpha of the neutral layer, from the faintest cell to the strongest, in a dark look and in a light one.
 const NEUTRAL_DARK: (f32, f32) = (0.03, 0.05);
@@ -206,22 +206,23 @@ fn paint(shown: Shown, inks: &Inks, seed: u64, family: &SharedString, cache: &mu
     let statics = cache.statics.of(seed, cols, rows);
     let field = Field::new(seed, shown.moment, (width, height));
     let (mut stood, mut lit, mut peak) = (0usize, 0usize, 0.0f32);
+    // A field that has not begun to arrive (its first frame) or has gone has no ink: it is counted, for the tests, and no sprite is made of it.
+    let visible = shown.fade > 0.0;
     for row in 0..rows {
-        let top = bounds.origin.y + cell_h * row as f32;
-        let baseline = top + table.baseline(cell_h);
-        for col in 0..cols {
-            let cell = field.cell(col, row, &statics[(row * cols + col) as usize]);
-            let Some(letter) = cell.glyph else { continue };
+        let baseline = bounds.origin.y + cell_h * row as f32 + table.baseline(cell_h);
+        let first = (row * cols) as usize;
+        field.row(row, &statics[first..first + cols as usize], |col, cell| {
+            let Some(letter) = cell.glyph else { return };
             stood += 1;
             if cell.light > 0.0 {
                 lit += 1;
                 peak = peak.max(cell.light);
             }
-            if let Some(entry) = table.entries[letter as usize] {
+            if let Some(entry) = table.entries[letter as usize].filter(|_| visible) {
                 let at = point(bounds.origin.x + cell_w * col as f32 + entry.shift, baseline);
                 let _ = window.paint_glyph(at, entry.font, entry.glyph, size, ink(inks, cell.weight, cell.light, shown.fade));
             }
-        }
+        });
     }
     (stood, lit, peak)
 }

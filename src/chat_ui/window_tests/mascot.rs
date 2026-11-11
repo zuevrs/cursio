@@ -29,6 +29,15 @@ const SEED: u64 = 3;
 /// The steps that time goes by in: finer than a tick of the creature's clock (a fifteenth of a second).
 const STEP: Duration = Duration::from_millis(20);
 
+/// The creature alone. The tests of this file count the frames that the Thread asks for and say that each of them is the creature's, and the field of
+/// letters behind it (`glyph_field`, which asks for frames of its own at the same moments of rest and of wake) would be a second reason for them: it is
+/// turned off here, as a person can, and the field's own window tests are in `glyph_field.rs`. (A test is a thread of its own, so the setting needs no
+/// guard.)
+fn creature_alone() -> widgets::TestStepClockGuard {
+    crate::chat_ui::set_thread_background(crate::config::ThreadBackground::Off);
+    widgets::step_clock_in_test()
+}
+
 /// What the creature painted in the last frame: none where it painted nothing.
 fn painted() -> Option<Painted> {
     LAST.with(|last| last.borrow().clone())
@@ -143,7 +152,7 @@ fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext
 
 #[gpui_kit::test]
 fn a_plain_empty_thread_has_the_creature_in_its_lower_right_corner_under_everything_and_it_takes_no_room(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     cx.update_window(handle, |_, window, cx| {
         let creature = sized(&view, window, cx, 1440.0, 900.0).expect("a wide pane has the creature in its corner");
@@ -185,7 +194,7 @@ fn a_plain_empty_thread_has_the_creature_in_its_lower_right_corner_under_everyth
 
 #[gpui_kit::test]
 fn the_creature_is_the_themes_quiet_text_with_its_eyes_in_the_ground_for_cursio_dark_cursio_light_and_tokyo_night(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     let tokyo = Theme::from_scheme(crate::theme::schemes::find("tokyo-night").expect("a scheme of the list"));
     for (look, theme) in [("Cursio Dark", Theme::new(Appearance::Dark)), ("Cursio Light", Theme::new(Appearance::Light)), ("Tokyo Night", tokyo)] {
@@ -211,7 +220,7 @@ fn the_creature_is_the_themes_quiet_text_with_its_eyes_in_the_ground_for_cursio_
 
 #[gpui_kit::test]
 fn the_first_message_takes_the_creature_away_in_the_frame_that_it_comes_and_its_task_with_it(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_some(), "it is there before the message")).unwrap();
@@ -236,7 +245,7 @@ fn the_first_message_takes_the_creature_away_in_the_frame_that_it_comes_and_its_
 
 #[gpui_kit::test]
 fn an_omp_sheet_takes_the_creature_away_and_putting_it_away_brings_it_back(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
     as_omp(cx, handle, &terminal);
     key_to_the_field(cx, handle, &view);
@@ -256,7 +265,7 @@ fn an_omp_sheet_takes_the_creature_away_and_putting_it_away_brings_it_back(cx: &
 
 #[gpui_kit::test]
 fn the_sheet_of_another_agent_takes_the_creature_away_and_putting_it_away_brings_it_back(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let home = TestHome::new("creature-under-the-sheet");
     let (_guard, handle, _terminal, view) = thread_of(cx, "Codex", &home);
     key_to_the_field(cx, handle, &view);
@@ -275,7 +284,7 @@ fn the_sheet_of_another_agent_takes_the_creature_away_and_putting_it_away_brings
 
 #[gpui_kit::test]
 fn while_the_agent_starts_there_is_no_creature_and_it_comes_when_the_agent_is_up(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     // `Reset` and a `Hello` that is not ready: the program has been asked for and has not said it is up.
     let starting = vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: None }];
     let (_guard, handle, terminal, view) = slash_window(cx, starting);
@@ -296,7 +305,7 @@ fn while_the_agent_starts_there_is_no_creature_and_it_comes_when_the_agent_is_up
 
 #[gpui_kit::test]
 fn the_creature_stands_where_the_room_leaves_the_corner_free_and_not_where_it_would_meet_it(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     cx.update_window(handle, |_, window, cx| {
@@ -318,7 +327,7 @@ fn the_creature_stands_where_the_room_leaves_the_corner_free_and_not_where_it_wo
 
 #[gpui_kit::test]
 fn a_creature_that_the_room_hides_asks_for_no_frames_and_a_wake_that_finds_it_hidden_does_not_draw_it(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 410.0, 500.0).is_none())).unwrap();
@@ -345,7 +354,7 @@ fn a_creature_that_the_room_hides_asks_for_no_frames_and_a_wake_that_finds_it_hi
 
 #[gpui_kit::test]
 fn the_creature_lives_the_engines_schedule_while_the_window_is_in_front_and_the_field_has_the_keyboard(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     let first = cx.update_window(handle, |_, window, cx| sized(&view, window, cx, 1440.0, 900.0)).unwrap().expect("the creature is in the corner");
@@ -377,7 +386,7 @@ fn the_creature_lives_the_engines_schedule_while_the_window_is_in_front_and_the_
 
 #[gpui_kit::test]
 fn a_blink_that_is_at_its_middle_draws_each_eye_as_a_dash_of_three_points_or_less(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_some())).unwrap();
@@ -406,7 +415,7 @@ fn a_blink_that_is_at_its_middle_draws_each_eye_as_a_dash_of_three_points_or_les
 
 #[gpui_kit::test]
 fn after_twenty_seconds_without_input_it_rests_once_and_asks_for_no_more_frames_and_each_kind_of_input_wakes_it(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_some())).unwrap();
@@ -469,7 +478,7 @@ fn after_twenty_seconds_without_input_it_rests_once_and_asks_for_no_more_frames_
 
 #[gpui_kit::test]
 fn where_no_motion_is_wanted_the_creature_is_drawn_at_rest_and_no_timer_is_made(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     without_motion(cx, |cx| {
         key_to_the_field(cx, handle, &view);
@@ -510,7 +519,7 @@ fn where_no_motion_is_wanted_the_creature_is_drawn_at_rest_and_no_timer_is_made(
 
 #[gpui_kit::test]
 fn a_pane_that_has_not_the_keyboard_stands_at_rest_with_no_task_and_moves_when_it_has_it(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     // The window is in front and the keyboard is somewhere else: another control of the window has it.
     let elsewhere = cx.update(|cx| cx.focus_handle());
@@ -545,7 +554,7 @@ impl Render for Elsewhere {
 
 #[gpui_kit::test]
 fn a_window_that_is_not_in_front_stands_at_rest_and_moves_when_it_comes_to_the_front(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_some())).unwrap();
@@ -572,7 +581,7 @@ fn a_window_that_is_not_in_front_stands_at_rest_and_moves_when_it_comes_to_the_f
 
 #[gpui_kit::test]
 fn a_script_knows_the_creature_by_its_box_while_it_stands_and_by_nothing_in_the_frame_that_it_does_not(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     let k = crate::scale::factor();
@@ -609,7 +618,7 @@ fn a_script_that_pretends_the_window_is_in_front_or_behind_is_believed_and_one_t
         }
     }
     let _unpretend = Unpretend;
-    let _clock = widgets::step_clock_in_test();
+    let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     let (other, _view) = cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Elsewhere))).expect("a second window");

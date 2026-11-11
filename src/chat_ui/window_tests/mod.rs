@@ -150,6 +150,7 @@ mod edits_card_undo;
 mod suggested_files;
 mod perf_thread;
 mod mascot;
+mod glyph_field;
 mod dead_ends;
 mod undrawn;
 mod continue_where;

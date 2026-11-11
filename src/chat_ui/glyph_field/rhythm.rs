@@ -28,6 +28,20 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+std::thread_local! {
+    /// How many frames the field has asked the window for on this thread: the tests that say that the field asks for nothing read it, since a window
+    /// has other reasons for frames (the corner creature's) that they must not be blamed for.
+    pub static ASKED: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Asks the window for a frame, as the field's: the one place that the field does it from.
+fn ask(cx: &mut Context<ChatView>) {
+    #[cfg(test)]
+    ASKED.with(|asked| asked.set(asked.get() + 1));
+    cx.notify();
+}
+
 /// What time it is for the field: the executor's clock, or, in a run that steps motion by hand, the motion clock that `tick` steps.
 fn clock(cx: &App) -> Instant {
     if widgets::step_mode() { widgets::now() } else { cx.background_executor().now() }
@@ -229,13 +243,13 @@ pub fn listen(window: &mut Window, pane: Bounds<Pixels>, heard: &Rc<Heard>, view
     let (moved, moved_view) = (heard.clone(), view.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
         if phase.capture() && pane.contains(&event.position) && moved.input(clock(cx)) {
-            let _ = moved_view.update(cx, |_, cx| cx.notify());
+            let _ = moved_view.update(cx, |_, cx| ask(cx));
         }
     });
     let (scrolled, scrolled_view) = (heard.clone(), view.clone());
     window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
         if phase.capture() && pane.contains(&event.position) && scrolled.input(clock(cx)) {
-            let _ = scrolled_view.update(cx, |_, cx| cx.notify());
+            let _ = scrolled_view.update(cx, |_, cx| ask(cx));
         }
     });
 }
@@ -278,7 +292,7 @@ impl Glyphs {
             let heard = self.heard.clone();
             self.keys = Some(cx.observe_keystrokes(move |this, _, window, cx| {
                 if keyboard_is_here(this, window, cx) && heard.input(clock(cx)) {
-                    cx.notify();
+                    ask(cx);
                 }
             }));
         }
@@ -364,7 +378,7 @@ impl Glyphs {
     fn woke(&mut self, cx: &mut Context<ChatView>) {
         self.asleep = None;
         if self.heard.drawn.get() {
-            cx.notify();
+            ask(cx);
         }
     }
 

@@ -2,20 +2,22 @@
 //! asks (as in `mascot::engine`): a cell and an instant give the letter it shows and how lit it is, so a frame of a window and a picture of a script are the
 //! same function, and a test can walk a minute of the field in a blink.
 //!
-//! Two layers share one grid of cells (`CELL_W` by `CELL_H` points, one letter or digit in each). The NEUTRAL layer is every cell that the noise lets stand:
-//! it holds its letter for a few seconds (`RE_ROLL`) and then takes another, and it is told the quietest ink the Thread's own words can bear (`paint`). The
-//! LIGHT is a few rings that begin at a point of the pane, travel outwards and fade: a cell that one passes over stands even where the noise would leave it
-//! blank, shows a new letter several times a second and takes the lit ink. Which rings there are is a function of the seed and of fixed slots of time
+//! Two layers share one grid of cells (`CELL_W` by `CELL_H` points, one letter or digit in each). The NEUTRAL layer is the cells that the noise lets stand,
+//! in runs of letters that gather in a few regions of the pane and leave the rest bare: each holds its letter for a few seconds (`RE_ROLL`) and then takes
+//! another, and it is told the quietest ink the Thread's own words can bear (`paint`). The LIGHT is a few rings that begin at a point of the pane, travel
+//! outwards and fade: a cell that one passes over stands more readily than the noise alone would let it (`LIGHT_PULL`), shows a new letter several times a
+//! second and takes the lit ink. Which rings there are is a function of the seed and of fixed slots of time
 //! (`SLOT`), so the rings alive at any instant are found by looking at five slots, not by running the field forward from its birth.
 //!
 //! The light never reaches the top of the pane (`FIRST_ROW_BAND`): the first message of a Thread stands there, and a lit patch under a row that is being
 //! read is a stranger to it.
 
-/// The width of one cell, in points: the advance of the field's letters at `paint::FONT_SIZE`, rounded to what makes whole columns of a pane.
-pub const CELL_W: f32 = 6.4;
+/// The width of one cell, in points: a little over the advance of the field's letters at `paint::FONT_SIZE`, and a multiple of half a point so that a
+/// column of a pane on a screen of twice the points falls on whole pixels and a letter has one way to be drawn, not four.
+pub const CELL_W: f32 = 7.5;
 
 /// The height of one cell, in points.
-pub const CELL_H: f32 = 12.0;
+pub const CELL_H: f32 = 15.0;
 
 /// How many times a second the field's picture may change: the whole field is drawn at ticks, so a frame that the window draws for another reason, between
 /// two ticks, shows the picture of the tick it is in.
@@ -28,8 +30,19 @@ pub const CHARS: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvw
 /// what makes the field read as lines of text and not as snow.
 const RUN_CELLS: f32 = 9.0;
 
-/// The noise (0 to 1) that a cell needs to stand with no light on it: a little over half of the cells of the neutral layer are blank.
-const PRESENT_AT: f32 = 0.56;
+/// The regions in which the neutral layer gathers: the noise that decides which cells stand is the sum of a smooth value along the row (runs of letters, above)
+/// and a smooth value over a region of this many columns by rows (where the runs are), the region's share being `REGION_SHARE`.
+const REGION_COLS: f32 = 20.0;
+const REGION_ROWS: f32 = 8.0;
+const REGION_SHARE: f32 = 0.65;
+
+/// The noise (0 to 1) that a cell needs to stand with no light on it: about one cell in eight of the neutral layer stands, in the regions where the noise is
+/// highest, because a letter costs the window a sprite and a texture that is most of the pane would cost more than a frame of the Thread (the study's budget).
+const PRESENT_AT: f32 = 0.68;
+
+/// How much of a cell's light counts as noise when it is asked whether the cell stands: a lit cell stands more readily than a cell that is not, and at the most
+/// light about four in five of the cells of a region stand, a ring being a patch of letters and not a solid block.
+const LIGHT_PULL: f32 = 0.7;
 
 /// How long a cell of the neutral layer keeps its letter, in seconds, from the shortest to the longest: each cell has a period of its own and a phase, so
 /// the field is never re-rolled all at once.
@@ -50,9 +63,9 @@ const GUARD_RAMP: f32 = 64.0;
 
 /// How many seconds there are between the slots in which a ring may begin, how far from the slot's start it may begin, and the share of the slots that
 /// have no ring.
-const SLOT: f32 = 2.0;
+const SLOT: f32 = 3.0;
 const JITTER: f32 = 0.7;
-const SKIP_ODDS: f32 = 0.12;
+const SKIP_ODDS: f32 = 0.25;
 
 /// How long a ring lives, how fast its edge travels (points a second) and how strong it is, each from the least to the most.
 const LIFE: (f32, f32) = (5.5, 8.5);
@@ -60,8 +73,8 @@ const SPEED: (f32, f32) = (56.0, 96.0);
 const STRENGTH: (f32, f32) = (0.62, 1.0);
 
 /// A ring's soft edge is this many points to each side of its radius when it begins, and wider as it grows, by this share of the radius.
-const WIDTH0: f32 = 44.0;
-const WIDTH_GROWTH: f32 = 0.12;
+const WIDTH0: f32 = 36.0;
+const WIDTH_GROWTH: f32 = 0.08;
 
 /// The share of a ring's life in which it comes up from nothing.
 const ATTACK: f32 = 0.08;
@@ -135,7 +148,8 @@ pub struct Static {
 pub fn static_of(seed: u64, col: u32, row: u32) -> Static {
     let key = mix(mix(seed ^ 0xA5A5_1F1F_0D0D_7B7B) ^ ((u64::from(row) << 32) | u64::from(col)));
     let at = |stream: u64| (mix(key ^ stream.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 40) as f32 / 16_777_216.0;
-    Static { key, weight: at(1), period: between(RE_ROLL, at(2)), phase: at(3), noise: run_noise(seed, col, row) }
+    let noise = REGION_SHARE * region_noise(seed, col, row) + (1.0 - REGION_SHARE) * run_noise(seed, col, row);
+    Static { key, weight: at(1), period: between(RE_ROLL, at(2)), phase: at(3), noise }
 }
 
 /// The noise along a row: a value at every ninth cell or so, smoothly taken from one to the next, so that cells that stand come in runs.
@@ -146,6 +160,18 @@ fn run_noise(seed: u64, col: u32, row: u32) -> f32 {
     let at = |lattice: f32| unit(seed, 0x7001, (u64::from(row) << 32) | u64::from(lattice as u32));
     let (a, b) = (at(first), at(first + 1.0));
     a + (b - a) * share
+}
+
+/// The noise over the pane: a value at every corner of a lattice of `REGION_COLS` by `REGION_ROWS` cells, smoothly taken from one to the next both ways, so
+/// that the cells that stand gather in a few regions.
+fn region_noise(seed: u64, col: u32, row: u32) -> f32 {
+    let (across, down) = (col as f32 / REGION_COLS, row as f32 / REGION_ROWS);
+    let (left, top) = (across.floor(), down.floor());
+    let (along, below) = (smooth(across - left), smooth(down - top));
+    let at = |x: f32, y: f32| unit(seed, 0x7002, (u64::from(y as u32) << 32) | u64::from(x as u32));
+    let upper = at(left, top) + (at(left + 1.0, top) - at(left, top)) * along;
+    let lower = at(left, top + 1.0) + (at(left + 1.0, top + 1.0) - at(left, top + 1.0)) * along;
+    upper + (lower - upper) * below
 }
 
 /// A ring of light: where it begins, when, and how it travels.
@@ -217,6 +243,19 @@ struct Live {
     far_squared: f32,
 }
 
+/// The columns of one row that the rings reach, a span for each ring.
+#[derive(Clone, Copy, Debug)]
+struct Reach {
+    spans: [(i64, i64); MAX_LIVE],
+    count: usize,
+}
+
+impl Reach {
+    fn holds(&self, col: i64) -> bool {
+        self.spans[..self.count].iter().any(|&(first, last)| col >= first && col <= last)
+    }
+}
+
 /// The letter and the light of one cell at one moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell {
@@ -284,13 +323,51 @@ impl Field {
         ((1.0 - dark) * guard * self.calm).min(LIGHT_MAX)
     }
 
-    /// What the cell at `col`, `row` is at this moment.
+    /// What the cell at `col`, `row` is at this moment: it stands where its noise and a share of its light reach `PRESENT_AT`. The painter asks for a whole
+    /// row at a time (`row`); this is the rule written for one cell, which the tests hold the row to.
+    #[cfg(test)]
     pub fn cell(&self, col: u32, row: u32, own: &Static) -> Cell {
         let light = self.light((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
-        if own.noise + light < PRESENT_AT {
+        if own.noise + light * LIGHT_PULL < PRESENT_AT {
             return Cell { glyph: None, weight: own.weight, light: 0.0 };
         }
         Cell { glyph: Some(self.letter(own, light)), weight: own.weight, light }
+    }
+
+    /// Where along the row whose middle is at `y` a ring has any light: for each ring alive, the columns from its first to its last that its far edge reaches
+    /// (a column or two wider than it needs, since all that a cell outside the spans is spared is the arithmetic of a light that is none).
+    fn reach(&self, y: f32) -> Reach {
+        let mut reach = Reach { spans: [(0, 0); MAX_LIVE], count: 0 };
+        if self.calm <= 0.0 || smooth((y - FIRST_ROW_BAND) / GUARD_RAMP) <= 0.0 {
+            return reach;
+        }
+        for ring in &self.live[..self.count] {
+            let across = ring.far_squared - (y - ring.y) * (y - ring.y);
+            if across <= 0.0 {
+                continue;
+            }
+            let half = across.sqrt();
+            let first = ((ring.x - half) / CELL_W - 0.5).floor() as i64 - 1;
+            let last = ((ring.x + half) / CELL_W - 0.5).ceil() as i64 + 1;
+            reach.spans[reach.count] = (first, last);
+            reach.count += 1;
+        }
+        reach
+    }
+
+    /// Tells `each` the column and the cell of every cell of `row` that stands at this moment, in order of column, `own` being the statics of the row. They are
+    /// the cells that `cell` gives where it gives a letter, and the same values: a cell no ring reaches is left to its noise without asking for its light.
+    pub fn row(&self, row: u32, own: &[Static], mut each: impl FnMut(u32, Cell)) {
+        let y = (row as f32 + 0.5) * CELL_H;
+        let reach = self.reach(y);
+        for (col, own) in own.iter().enumerate() {
+            let col = col as u32;
+            let light = if reach.holds(i64::from(col)) { self.light((col as f32 + 0.5) * CELL_W, y) } else { 0.0 };
+            if own.noise + light * LIGHT_PULL < PRESENT_AT {
+                continue;
+            }
+            each(col, Cell { glyph: Some(self.letter(own, light)), weight: own.weight, light });
+        }
     }
 
     /// The letter a cell shows: it keeps one for its own period, or, lit, takes another `FLICKER_HZ` times a second.
@@ -394,7 +471,7 @@ mod tests {
         let ring = ring_of(9, 2, SIZE).or_else(|| ring_of(9, 3, SIZE)).expect("one of two slots has a ring");
         assert_eq!(ring.envelope(ring.born - 0.1), 0.0);
         assert_eq!(ring.envelope(ring.born), 0.0, "it comes up from nothing");
-        assert_eq!(ring.envelope(ring.born + ring.life), 0.0, "and goes down to nothing");
+        assert!(ring.envelope(ring.born + ring.life) < 1e-6, "and goes down to nothing (what is left is the rounding of a time that is a hair short of its end)");
         assert_eq!(ring.envelope(ring.born + ring.life + 3.0), 0.0);
         let mut last = ring.radius(ring.born);
         for step in 1..=20 {
@@ -421,14 +498,59 @@ mod tests {
     }
 
     #[test]
-    fn about_half_of_the_neutral_layer_stands_and_a_lit_cell_always_does() {
-        let cells = picture(11, Moment { tick: 600, lit: 0.0 }, SIZE);
-        let share = cells.iter().filter(|cell| cell.glyph.is_some()).count() as f32 / cells.len() as f32;
-        assert!((0.25..0.55).contains(&share), "the neutral layer fills {share} of the cells");
+    fn the_neutral_layer_gathers_in_regions_and_a_lit_cell_stands_far_oftener() {
+        // One cell in eight or so stands with no light on it, and they are not spread evenly: some regions of the pane (`REGION_COLS` by `REGION_ROWS` cells)
+        // hold runs of letters and others are bare.
+        let (cols, rows) = grid(SIZE.0, SIZE.1);
+        let (mut shares, mut bare, mut busy) = (Vec::new(), 0, 0);
+        for seed in 1..=6u64 {
+            let cells = picture(seed, Moment { tick: 600, lit: 0.0 }, SIZE);
+            shares.push(cells.iter().filter(|cell| cell.glyph.is_some()).count() as f32 / cells.len() as f32);
+            for (top, left) in (0..rows).step_by(REGION_ROWS as usize).flat_map(|top| (0..cols).step_by(REGION_COLS as usize).map(move |left| (top, left))) {
+                let block: Vec<&Cell> = (top..(top + REGION_ROWS as u32).min(rows))
+                    .flat_map(|row| (left..(left + REGION_COLS as u32).min(cols)).map(move |col| (row, col)))
+                    .map(|(row, col)| &cells[(row * cols + col) as usize])
+                    .collect();
+                let share = block.iter().filter(|cell| cell.glyph.is_some()).count() as f32 / block.len() as f32;
+                bare += usize::from(share == 0.0);
+                busy += usize::from(share >= 0.25);
+            }
+        }
+        let mean = shares.iter().sum::<f32>() / shares.len() as f32;
+        assert!((0.06..0.22).contains(&mean), "the neutral layer fills {mean} of the cells: {shares:?}");
+        assert!(bare >= 10 && busy >= 6, "{bare} regions are bare and {busy} are busy: the layer is spread evenly");
+        // Where a ring is bright, most of the cells stand: far above the neutral layer's one in eight.
+        let (mut lit, mut stood) = (0usize, 0usize);
         for tick in (0..1_200).step_by(9) {
             for cell in picture(11, Moment { tick, lit: 1.0 }, SIZE) {
-                if cell.light >= 0.25 {
-                    assert!(cell.glyph.is_some(), "a lit cell is blank at tick {tick}");
+                if cell.light >= 0.5 {
+                    lit += 1;
+                    stood += usize::from(cell.glyph.is_some());
+                }
+            }
+        }
+        assert!(lit > 500, "too little light was seen: {lit} cells");
+        assert!(stood as f32 / lit as f32 > 0.4, "{stood} of {lit} brightly lit cells stand");
+    }
+
+    #[test]
+    fn a_row_tells_the_cells_that_stand_as_cell_does() {
+        // `row` is the painter's way, which spares the cells that no ring reaches; its answer is `cell`'s, for every seed, moment and size.
+        for (seed, size) in [(1u64, SIZE), (7, (560.0, 700.0)), (13, (300.0, 400.0)), (0xBEEF, (1600.0, 900.0))] {
+            let (cols, rows) = grid(size.0, size.1);
+            let statics: Vec<Static> = (0..rows).flat_map(|row| (0..cols).map(move |col| static_of(seed, col, row))).collect();
+            for tick in (0..2_400).step_by(37).chain([24_000]) {
+                for lit in [0.0, 0.4, 1.0] {
+                    let field = Field::new(seed, Moment { tick, lit }, size);
+                    for row in 0..rows {
+                        let mut told = Vec::new();
+                        field.row(row, &statics[(row * cols) as usize..((row + 1) * cols) as usize], |col, cell| told.push((col, cell)));
+                        let wanted: Vec<(u32, Cell)> = (0..cols)
+                            .map(|col| (col, field.cell(col, row, &statics[(row * cols + col) as usize])))
+                            .filter(|(_, cell)| cell.glyph.is_some())
+                            .collect();
+                        assert_eq!(told, wanted, "seed {seed} tick {tick} lit {lit} row {row}");
+                    }
                 }
             }
         }
@@ -471,8 +593,8 @@ mod tests {
 
     #[test]
     fn the_grid_covers_the_pane() {
-        assert_eq!(grid(1024.0, 700.0), (160, 59));
-        assert_eq!(grid(300.0, 12.0), (47, 1));
+        assert_eq!(grid(1024.0, 700.0), (137, 47));
+        assert_eq!(grid(300.0, 15.0), (40, 1));
         assert_eq!(grid(0.0, 0.0), (0, 0));
         assert_eq!(grid(-5.0, 20.0), (0, 2));
     }
