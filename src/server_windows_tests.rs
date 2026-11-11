@@ -1,6 +1,7 @@
 //! The standalone server as Windows runs it (build182 t1): it is started with no console and in a process group of its own
-//! (`os_process::detached`, which `start_daemon` uses), one at a time for a folder, it answers what the command line asks (`cursio --list` is
-//! `Request::List`, `cursio --kill-server` is `Request::Shutdown`), and whatever ends it, the next one is not misled by what it left.
+//! (`os_process::spawn_detached`, which `start_daemon` uses), one at a time for a folder, it answers what the command line asks (`cursio --list` is
+//! `Request::List`, `cursio --kill-server` is `Request::Shutdown`), and whatever ends it, the next one is not misled by what it left. The command that
+//! starts it keeps nothing of the pipe of the shell that ran it (fix351): `x=$(cursio ...)` is over when the command is, not when the server is.
 //!
 //! The server that these start is THIS test program, started again with `--exact` and told by its environment what to be (`CURSIO_TEST_SERVER`),
 //! as the console test of `os_exec` does: a test has no `cursio` to start, and what the child runs is `run_daemon` itself. Its data folder is the
@@ -10,6 +11,7 @@
 use super::claim::{Claim, claim_within};
 use super::*;
 use crate::testkit::scratch::Scratch;
+use std::io::BufRead as _;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 
@@ -55,7 +57,7 @@ fn places(home: &Path) -> (PathBuf, PathBuf, PathBuf) {
     (data.clone(), data.join("server.json"), data.join("server.pid"))
 }
 
-/// Starts the server as `start_daemon` starts it (`os_process::detached`: no console, a group of its own, nothing to read from), with what it says
+/// Starts the server with the flags that `start_daemon` starts it with (`os_process::detached`: no console, a group of its own, nothing to read from), with what it says
 /// going to `home\NAME`, over the data folder of `places` and a profile that is `home` itself.
 fn start_server(home: &Path, log: &str) -> Started {
     start_server_with(home, log, &home.join("no-config.toml"), None)
@@ -329,4 +331,139 @@ fn a_moment_that_came_while_the_server_was_off_is_made_up_once_in_a_powershell_p
 #[test]
 fn a_moment_that_came_while_the_server_was_off_is_made_up_once_in_a_cmd_pane_and_its_run_is_written_whole() {
     catch_up_in("server-catch-up-cmd", &system_shell("cmd"));
+}
+
+// What the command that starts the server leaves of the pipe that ran it (fix351). A shell reads what a command says through a pipe (`x=$(cursio plugin
+// enable ...)`, and the tool of an agent that runs a command does the same), and it reads until the last copy of the write end of the pipe is closed. The
+// command's own copies go when it ends, and the server that it started to stay must have none. The test is three programs, each this test program started
+// again with `CURSIO_TEST_PIPE` to say which: the `shell` makes a pipe and times how long after the end of the command the pipe is at its end; the `command`
+// starts the program that `stays` by the call that `start_daemon` starts the server by, says its number and ends; the one that stays waits to be told to end.
+
+/// Which of the three a child that is this test program is (`shell`, `command` or `stays`), and the folder that the three share.
+const PIPE: &str = "CURSIO_TEST_PIPE";
+const PIPE_HOME: &str = "CURSIO_TEST_PIPE_HOME";
+const PIPE_TEST: &str = "server::windows_tests::a_child_is_the_shell_the_command_or_the_program_that_stays_when_the_test_that_started_it_asks";
+
+/// This test program again, to be the part `part` of the pipe test.
+fn part_of_the_pipe_test(part: &str) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", PIPE_TEST, "--nocapture", "--test-threads=1"]).env(PIPE, part);
+    command
+}
+
+/// What a child that is this test program says and does when `CURSIO_TEST_PIPE` is set. It does nothing in a plain run of the tests.
+#[test]
+fn a_child_is_the_shell_the_command_or_the_program_that_stays_when_the_test_that_started_it_asks() {
+    let Some(part) = std::env::var_os(PIPE) else { return };
+    let home = PathBuf::from(std::env::var_os(PIPE_HOME).expect("the folder of the pipe test"));
+    match part.to_str() {
+        Some("shell") => the_shell(&home),
+        Some("command") => the_command(&home),
+        Some("stays") => the_program_that_stays(&home),
+        other => panic!("there is no part of the pipe test called {other:?}"),
+    }
+}
+
+/// The shell: it makes a pipe, runs the command with the write end as the standard output and error of the command (which a shell does for `$(...)`) and
+/// keeps no copy of it, waits for the command to end, and then for the end of the pipe, for two seconds. It tells what it saw, tells the program that stays
+/// to end (it would wait for a minute) and waits for it to be gone, so that the folder can be taken away.
+fn the_shell(home: &Path) {
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    let mut command = part_of_the_pipe_test("command");
+    command.stdin(Stdio::null()).stdout(writer.try_clone().expect("the pipe is shared")).stderr(writer);
+    let mut running = command.spawn().expect("the command starts");
+    // What this program made for the command goes with the `Command`: the holders of the write end are the command and what it starts.
+    drop(command);
+    let (heard, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(reader).lines().map_while(Result::ok) {
+            if heard.send(Some(line)).is_err() {
+                return;
+            }
+        }
+        let _ = heard.send(None);
+    });
+    let command_ended = running.wait().expect("the command to be waited for");
+    let from = Instant::now();
+    let limit = crate::testkit::slack_for(Duration::from_secs(2));
+    let mut said = Vec::new();
+    let pipe_ended_after = loop {
+        match lines.recv_timeout(limit.saturating_sub(from.elapsed())) {
+            Ok(Some(line)) => said.push(line),
+            Ok(None) => break Some(from.elapsed()),
+            Err(_) => break None,
+        }
+    };
+    let stays: Option<crate::os_process::Pid> = said.iter().find_map(|line| line.strip_prefix("STAYS ")?.trim().parse().ok());
+    let alive = stays.map(crate::os_process::is_alive);
+    std::fs::write(home.join("end"), "").expect("the program that stays to be told to end");
+    let seconds = |time: Option<Duration>| time.map_or_else(|| "never".to_string(), |time| format!("{:.3}", time.as_secs_f64()));
+    // On a line of its own: the harness has printed the name of the test, without a line end, before it runs.
+    println!("\nREPORT command_ok={} pipe_ended_after={} limit={:.3} stays_alive={alive:?}", command_ended.success(), seconds(pipe_ended_after), limit.as_secs_f64());
+    for line in &said {
+        println!("HEARD {line}");
+    }
+    if let Some(number) = stays {
+        within(Duration::from_secs(10), "the program that stays to end", || (!crate::os_process::is_alive(number)).then_some(()));
+    }
+}
+
+/// The command: what `cursio plugin enable` is to the shell that ran it. It starts the program that stays by `os_process::spawn_detached`, which is how
+/// `start_daemon` starts the server, with nothing to read from and a log for its output as the server has, says its number, and ends.
+fn the_command(home: &Path) {
+    let log = std::fs::File::create(home.join("stays.log")).expect("the log of the program that stays");
+    let mut command = part_of_the_pipe_test("stays");
+    command.stdin(Stdio::null()).stdout(Stdio::from(log.try_clone().expect("the log is shared"))).stderr(Stdio::from(log));
+    let stays = crate::os_process::spawn_detached(&mut command).expect("the program that stays starts");
+    // On a line of its own: the harness has printed the name of the test, without a line end, before it runs.
+    println!("\nSTAYS {}", stays.id());
+    println!("OUTPUT_INHERITABLE {}", output_is_inheritable());
+}
+
+/// The program that stays, as the server does: it waits for the file `end` in the folder of the test, for a minute at the most.
+fn the_program_that_stays(home: &Path) {
+    let until = Instant::now() + Duration::from_secs(60);
+    while !home.join("end").exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Whether the standard output of this program can be inherited by a program that it starts (`HANDLE_FLAG_INHERIT`): a shell makes it so for the command.
+fn output_is_inheritable() -> bool {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn GetHandleInformation(object: *mut c_void, flags: *mut u32) -> i32;
+    }
+    let mut flags = 0u32;
+    // SAFETY: both calls only read: the standard output is asked for, and what the system knows of it is written to `flags`, which has the room.
+    let known = unsafe { GetHandleInformation(GetStdHandle(-11i32 as u32), &mut flags) } != 0;
+    known && flags & 1 != 0
+}
+
+#[test]
+fn a_command_that_starts_a_program_to_stay_leaves_the_pipe_that_ran_it_open_no_longer_than_it_runs() {
+    let scratch = Scratch::new("server-pipe");
+    let home = scratch.create();
+    let log = std::fs::File::create(home.join("shell.log")).unwrap();
+    let mut command = part_of_the_pipe_test("shell");
+    command.env(PIPE_HOME, home).stdin(Stdio::null()).stdout(Stdio::from(log.try_clone().unwrap())).stderr(Stdio::from(log));
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    let mut shell = Started(crate::catalogue::spawn_until(&mut command, until).expect("this test program starts again"));
+    let status = within(Duration::from_secs(60), "the shell to end", || shell.0.try_wait().unwrap());
+    let told = std::fs::read_to_string(home.join("shell.log")).unwrap_or_default();
+    let Some(report) = told.lines().find(|line| line.starts_with("REPORT ")) else {
+        panic!("the shell ended with {status:?} and did not say what it saw of the pipe:\n{told}");
+    };
+    let field = |name: &str| report.split_whitespace().find_map(|word| word.strip_prefix(name)?.strip_prefix('=')).unwrap_or_default();
+    assert_eq!(field("command_ok"), "true", "the command of the test did not end well:\n{told}");
+    assert_eq!(field("stays_alive"), "Some(true)", "the program that the command started to stay was gone when the pipe was looked at, which shows nothing:\n{told}");
+    let (ended, limit) = (field("pipe_ended_after"), field("limit"));
+    assert!(
+        ended != "never",
+        "the pipe of the shell was not at its end {limit} s after the command that ran had ended, and the program that the command started to stay is alive: \
+         it holds the write end that the command had as its standard output, and the shell reads until the last holder lets go\n{told}"
+    );
+    assert!(told.contains("HEARD OUTPUT_INHERITABLE true"), "the standard output of the command is put back as it was once the program is started:\n{told}");
 }
