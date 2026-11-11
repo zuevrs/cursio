@@ -3,7 +3,8 @@
 //!
 //! The engine never touches the system, so it does not call this: it says `Out::TurnBegins` and the program of the pane (`acp/cli.rs`) takes the
 //! `snapshot`; later it says `Out::EndCommands` and the program asks `new_since` which processes the turn added, and `end_new_since` ends the shells
-//! among them and what those shells started: SIGTERM, and SIGKILL 3 s later (`END_TIMES`). Never a process of the snapshot, never one outside the tree.
+//! among them and what those shells started: asked to end (SIGTERM on a Unix), and killed 3 s later (SIGKILL; `TerminateProcess` on Windows, `END_TIMES`).
+//! Never a process of the snapshot, never one outside the tree.
 //!
 //! Only NUMBERS, SECONDS and the NAME of a program (`zsh`, `sleep`, `node`) are read, kept or compared. A command line holds what a person typed (a key,
 //! a token, a path), so it is never read here, never kept and never printed; the name of a program is what the system calls the file that runs.
@@ -12,8 +13,9 @@
 //! is the same one only if both are the same. The walk is bounded (`MOST`, `DEEP`, and the system's own cut of a long list of children): a snapshot
 //! that was cut is one that cannot say what was NOT there, so nothing is called new from it, and a stop that cannot tell ends nothing.
 //!
-//! macOS and Linux only. Windows has no list of the programs under one that is read this way yet: `snapshot` says so in the words that every place
-//! of Windows that is not written yet uses (`os_pty::not_yet`), and nothing panics.
+//! What runs under a program is asked of the system its own way: a Unix is asked for the children of each process (`procinfo::children_of`), and Windows
+//! is given the list of every program that runs, once for a whole walk (`procinfo::program_list`), in which each program says which one started it.
+//! The numbers, the seconds and the names are the same on both, and so is everything below the walk.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -67,12 +69,26 @@ const MOST: usize = 4096;
 /// How many generations one walk goes down.
 const DEEP: usize = 64;
 
-/// The programs that a command of an agent is run in. A program of another name is not a shell, whatever it does.
+/// The programs that a command of an agent is run in. A program of another name is not a shell, whatever it does. (`bash` and `sh` are the shells of Git for
+/// Windows too, which some agents run their commands in there.)
 const ENDED_SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
 
-/// Whether the name of a program is one of the shells that a command is run in (a login shell's name may begin with a dash).
+/// The programs that a command of an agent is run in on Windows besides those: the command interpreter and the two PowerShells.
+#[cfg(windows)]
+const ENDED_SHELLS_OF_WINDOWS: [&str; 3] = ["cmd", "powershell", "pwsh"];
+
+/// Whether the name of a program is one of the shells that a command is run in (a login shell's name may begin with a dash). Windows does not tell the case
+/// of the name of a file apart (`PowerShell.exe` and `powershell.exe` are the one file), so a name there is compared as that.
 fn is_command_shell(name: &str) -> bool {
-    ENDED_SHELLS.contains(&name.trim_start_matches('-'))
+    let name = name.trim_start_matches('-');
+    #[cfg(windows)]
+    {
+        ENDED_SHELLS.iter().chain(&ENDED_SHELLS_OF_WINDOWS).any(|shell| shell.eq_ignore_ascii_case(name))
+    }
+    #[cfg(not(windows))]
+    {
+        ENDED_SHELLS.contains(&name)
+    }
 }
 
 /// What a walk asks of the system. A test gives it a tree of its own.
@@ -85,9 +101,16 @@ pub(in crate::acp) trait System {
     fn comm(&self, pid: i32) -> Option<String>;
 }
 
-/// The system that this computer is.
+/// The system that this computer is, as it is at the moment of the look.
 #[cfg(unix)]
 struct Here;
+
+#[cfg(unix)]
+impl Here {
+    fn now() -> Here {
+        Here
+    }
+}
 
 #[cfg(unix)]
 impl System for Here {
@@ -105,6 +128,48 @@ impl System for Here {
 
     fn comm(&self, pid: i32) -> Option<String> {
         crate::procinfo::comm_of(pid)
+    }
+}
+
+/// The system that this computer is, as it is at the moment of the look: Windows is not asked for the children of one program at a time, it gives the list of
+/// every program that runs, and that list is taken ONCE for a whole look, so that a walk reads one moment (and takes a few milliseconds, as it is made on the
+/// engine's own thread when a turn begins).
+#[cfg(windows)]
+struct Here {
+    /// Each program that ran when the list was taken: its number, the number of the program that started it, and its name as a person says it.
+    listed: Vec<(u32, u32, String)>,
+}
+
+#[cfg(windows)]
+impl Here {
+    fn now() -> Here {
+        Here { listed: crate::procinfo::program_list() }
+    }
+}
+
+#[cfg(windows)]
+impl System for Here {
+    /// The programs that the list says `pid` started. A program that has ended is listed under the number of the one that started it for as long as the system
+    /// keeps it, which the walk answers by when each began. A list that could not be had is empty, and says that it may be cut: it cannot say what was not there.
+    fn children(&self, pid: i32) -> (Vec<i32>, bool) {
+        let Ok(parent) = u32::try_from(pid) else { return (Vec::new(), true) };
+        let children =
+            self.listed.iter().filter(|(child, above, _)| *above == parent && *child != parent).filter_map(|(child, ..)| i32::try_from(*child).ok()).collect();
+        (children, self.listed.is_empty())
+    }
+
+    fn began(&self, pid: i32) -> Option<u64> {
+        crate::procinfo::started_secs(pid)
+    }
+
+    /// The name from the list of this look (every program that a walk met is in it). A program that is not in it began after the list was taken, and is asked
+    /// of the system now, as a Unix is asked for every one.
+    fn comm(&self, pid: i32) -> Option<String> {
+        let number = u32::try_from(pid).ok()?;
+        match self.listed.iter().find(|(listed, ..)| *listed == number) {
+            Some((_, _, name)) => Some(name.clone()),
+            None => crate::procinfo::comm_of(pid),
+        }
     }
 }
 
@@ -184,31 +249,14 @@ pub(in crate::acp) fn new_in(system: &impl System, snapshot: &Snapshot) -> Vec<N
         .collect()
 }
 
-/// Records what runs under the agent's program `pid`. An error where this cannot be done: a process that is gone (`NotFound`), and Windows, which
-/// says that it is not there yet.
-#[cfg(unix)]
+/// Records what runs under the agent's program `pid`. An error where this cannot be done: a process that is gone (`NotFound`).
 pub(in crate::acp) fn snapshot(pid: i32) -> std::io::Result<Snapshot> {
-    snapshot_in(&Here, pid).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
-}
-
-/// Windows: what runs under a program is not read this way yet.
-#[cfg(not(unix))]
-pub(in crate::acp) fn snapshot(pid: i32) -> std::io::Result<Snapshot> {
-    let _ = pid;
-    Err(crate::os_pty::not_yet("looking at what runs under an agent"))
+    snapshot_in(&Here::now(), pid).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
 }
 
 /// What is under the agent now that `snapshot` did not have (`new_in`).
-#[cfg(unix)]
 pub(in crate::acp) fn new_since(snapshot: &Snapshot) -> Vec<New> {
-    new_in(&Here, snapshot)
-}
-
-/// Windows: nothing is called new, since nothing could be recorded (`snapshot`).
-#[cfg(not(unix))]
-pub(in crate::acp) fn new_since(snapshot: &Snapshot) -> Vec<New> {
-    let _ = snapshot;
-    Vec::new()
+    new_in(&Here::now(), snapshot)
 }
 
 // ---- the end
@@ -249,16 +297,10 @@ fn is_under_a_shell(each: &New, by_pid: &BTreeMap<i32, &New>) -> bool {
 }
 
 /// Whether the process is still the one that was seen and still runs: the same number, and it began the same second (a number given to another program
-/// is not it), and it has not ended with its end still to be taken by its parent.
-#[cfg(unix)]
+/// is not it), and it has not ended with its end still to be taken by its parent (a Unix zombie; on Windows a program that ended and is held open by the one
+/// that started it).
 fn is_there(proc: &Proc) -> bool {
     crate::procinfo::started_secs(proc.pid) == Some(proc.began) && !crate::procinfo::is_zombie(proc.pid)
-}
-
-/// Windows lists no program this way yet (`snapshot`), so nothing is asked to end and nothing is looked for.
-#[cfg(not(unix))]
-fn is_there(proc: &Proc) -> bool {
-    crate::procinfo::started_secs(proc.pid) == Some(proc.began)
 }
 
 /// Asks each of `procs` to end (`hard` kills it), the processes that are not the ones that were seen being left alone (`running::end`). A signal that
@@ -392,6 +434,7 @@ mod tests {
         assert!(to_end(&[]).is_empty());
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn only_the_programs_that_run_a_command_are_shells() {
         for name in ["sh", "bash", "zsh", "dash", "fish", "-zsh", "-bash"] {
@@ -400,5 +443,79 @@ mod tests {
         for name in ["", "node", "login", "ksh", "python3", "sleep", "claude", "codex", "zshrc", "bashful", "Bash"] {
             assert!(!is_command_shell(name), "{name}");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_the_programs_that_run_a_command_are_shells_and_the_name_of_a_file_has_no_case_on_windows() {
+        for name in ["sh", "bash", "zsh", "dash", "fish", "-zsh", "-bash", "cmd", "powershell", "pwsh", "CMD", "PowerShell", "Bash", "PWSH", "-pwsh"] {
+            assert!(is_command_shell(name), "{name}");
+        }
+        for name in ["", "node", "login", "ksh", "python3", "ping", "claude", "codex", "zshrc", "bashful", "cmdkey", "cmder", "powershell_ise", "pwsh7", "conhost"] {
+            assert!(!is_command_shell(name), "{name}");
+        }
+    }
+
+    /// The list of the programs that this computer runs is read once for a walk, and the walk of a real tree finds it as the system has it: a shell (the root), the
+    /// shell that it started and the `ping` under that, each met once, nearest first, with the name that a person says and the second it began.
+    #[cfg(windows)]
+    #[test]
+    fn a_real_tree_is_walked_by_the_list_of_the_programs_nearest_first_with_the_names_a_person_says() {
+        use crate::os_process::{kill_hard_group, own_group};
+        use std::process::{Command, Stdio};
+        let mut command = Command::new("cmd.exe");
+        command.args(["/d", "/c", "cmd /d /c ping -n 30 127.0.0.1 > nul"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let mut shell = own_group(&mut command).spawn().expect("cmd starts");
+        let root = shell.id() as i32;
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
+        let walked = loop {
+            let here = Here::now();
+            let walked = walk(&here, root).expect("the shell is there");
+            let named = |name: &str| walked.found.iter().any(|(proc, _)| here.comm(proc.pid).as_deref() == Some(name));
+            if (named("cmd") && named("ping")) || Instant::now() > until {
+                break (here, walked);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let (here, walked) = walked;
+        let named = |name: &str| walked.found.iter().find(|(proc, _)| here.comm(proc.pid).as_deref() == Some(name)).copied();
+        let inner = named("cmd");
+        let ping = named("ping");
+        let snapshot = snapshot_in(&here, root).map(|snapshot| (snapshot.root(), snapshot.len()));
+        let ended = kill_hard_group(root);
+        let _ = shell.kill();
+        let _ = shell.wait();
+
+        let (inner, ping) = (inner.expect("the shell under the shell is found"), ping.expect("the ping under it is found"));
+        assert_eq!(walked.root.pid, root);
+        assert_eq!((inner.1, ping.1), (root, inner.0.pid), "each is under the one that started it");
+        assert!(walked.found.iter().position(|(proc, _)| *proc == inner.0) < walked.found.iter().position(|(proc, _)| *proc == ping.0), "nearest first");
+        assert!(!walked.cut, "a list that was had is not cut");
+        assert_eq!(here.comm(root).as_deref(), Some("cmd"));
+        assert!(inner.0.began >= walked.root.began && ping.0.began >= inner.0.began, "a program began no earlier than the one that started it");
+        assert_eq!(snapshot.map(|(taken, under)| (taken, under >= 2)), Some((walked.root, true)));
+        assert!(ended.is_ok(), "{ended:?}");
+        // A number that is no program: nothing to walk, and no name.
+        assert!(walk(&here, 0x7fff_fffc).is_none() && here.comm(0x7fff_fffc).is_none() && here.comm(-1).is_none());
+        assert_eq!(here.children(-1), (Vec::new(), true), "a number that is no program's cannot be listed");
+    }
+
+    /// A program that began after the list of a look was taken is not in it, and its name is asked of the system now.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_began_after_the_list_was_taken_is_named_by_asking_the_system_now() {
+        use std::process::{Command, Stdio};
+        let here = Here::now();
+        let mut command = Command::new("cmd.exe");
+        command.args(["/d", "/c", "ping -n 30 127.0.0.1 > nul"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let mut later = crate::os_process::own_group(&mut command).spawn().expect("cmd starts");
+        let number = later.id() as i32;
+        let named = here.comm(number);
+        let listed = here.listed.iter().any(|(listed, ..)| *listed == number as u32);
+        let _ = crate::os_process::kill_hard_group(number);
+        let _ = later.kill();
+        let _ = later.wait();
+        assert!(!listed, "the program began after the list was taken");
+        assert_eq!(named.as_deref(), Some("cmd"));
     }
 }

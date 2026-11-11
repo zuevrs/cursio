@@ -1447,7 +1447,7 @@ fn run(mut options: Options) -> i32 {
                     }
                 }
                 // A turn begins for an agent whose card ends the commands of a stopped turn: what runs under the agent now is what the turn did not
-                // start. Where it cannot be read (Windows, an agent that is gone) there is no record and the Stop ends nothing.
+                // start. Where it cannot be read (an agent that is gone) there is no record and the Stop ends nothing.
                 Out::TurnBegins => {
                     under_agent = agent.as_ref().and_then(|agent| super::engine::tree::snapshot(agent.pid).ok());
                 }
