@@ -26,6 +26,8 @@ const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
 const CREATE_SUSPENDED: u32 = 0x0000_0004;
 /// `JOBOBJECTINFOCLASS`: the limits of a job, with the ones that are about the memory of its programs.
 const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+/// `JOBOBJECTINFOCLASS`: what the job has counted, among it how many programs run in it.
+const JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION: i32 = 1;
 /// `LimitFlags`: the programs of a job are ended when the last handle to the job is closed, by whatever means (Cursio's own end among them: the
 /// system closes the handles of a program that has crashed).
 const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
@@ -102,6 +104,17 @@ struct JobBasicLimits {
     scheduling_class: u32,
 }
 
+/// `JOBOBJECT_BASIC_ACCOUNTING_INFORMATION`: only the number of programs that run is read.
+#[repr(C)]
+struct JobAccounting {
+    /// The four `LARGE_INTEGER` times (user and kernel, in all and in this period).
+    times: [i64; 4],
+    page_faults: u32,
+    total: u32,
+    active: u32,
+    terminated: u32,
+}
+
 /// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`.
 #[repr(C)]
 struct JobExtendedLimits {
@@ -122,6 +135,7 @@ const _: () = {
     assert!(std::mem::size_of::<ProcessInformation>() == 24);
     assert!(std::mem::size_of::<JobBasicLimits>() == 64);
     assert!(std::mem::size_of::<JobExtendedLimits>() == 144);
+    assert!(std::mem::size_of::<JobAccounting>() == 48);
 };
 
 #[link(name = "kernel32")]
@@ -153,6 +167,7 @@ unsafe extern "system" {
     fn DeleteProcThreadAttributeList(list: *mut c_void);
     fn CreateJobObjectW(attributes: *const c_void, name: *const u16) -> Handle;
     fn SetInformationJobObject(job: Handle, class: i32, information: *const c_void, length: u32) -> i32;
+    fn QueryInformationJobObject(job: Handle, class: i32, information: *mut c_void, length: u32, returned: *mut u32) -> i32;
     fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
     fn TerminateJobObject(job: Handle, code: u32) -> i32;
     fn ResumeThread(thread: Handle) -> u32;
@@ -391,7 +406,7 @@ impl Shared {
     /// is to end where no job could be had.
     fn kill(&self) {
         if let Some(job) = self.job.get() {
-            let _ = terminate_job(job);
+            let _ = terminate_job(job, KILLED);
         }
         if let Some(process) = self.process.get() {
             // A program that has gone already refuses, which is what was wanted.
@@ -415,10 +430,10 @@ fn terminate(process: &OwnedHandle) -> io::Result<()> {
     if unsafe { TerminateProcess(process.as_raw_handle(), KILLED) } == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
-/// A job for the programs of one pane: every program in it, and every one that those start, is ended when the last handle to the job is
-/// closed. (`TerminateProcess` ends one program: what it started goes on, with no parent, and a shell that is closed with a build in it would
-/// leave the build running.)
-pub(super) fn make_job() -> io::Result<OwnedHandle> {
+/// A job for the programs of one pane, or of a group that a caller holds to itself (`os_process::guard_group`): every program in it, and every one
+/// that those start, is ended when the last handle to the job is closed. (`TerminateProcess` ends one program: what it started goes on, with no parent,
+/// and a shell that is closed with a build in it would leave the build running.)
+pub(crate) fn make_job() -> io::Result<OwnedHandle> {
     // SAFETY: no attributes and no name: a job of this program's own, that no other can open.
     let job = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
     if job.is_null() {
@@ -441,16 +456,49 @@ pub(super) fn make_job() -> io::Result<OwnedHandle> {
     if set == 0 { Err(io::Error::last_os_error()) } else { Ok(job) }
 }
 
-/// Puts a program in a job, with everything that it starts from then on.
-pub(super) fn assign_to_job(job: &OwnedHandle, process: &OwnedHandle) -> io::Result<()> {
+/// Puts a program in a job, with everything that it starts from then on. The program's handle is to have the rights to end it and to set its quota.
+pub(crate) fn assign_to_job(job: &OwnedHandle, process: &OwnedHandle) -> io::Result<()> {
     // SAFETY: two handles that are open for the call.
     if unsafe { AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle()) } == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
-/// Ends every program that is in a job. A job with none left refuses, which is what was wanted.
-fn terminate_job(job: &OwnedHandle) -> io::Result<()> {
+/// Ends every program that is in a job, each with `code` for the way it ended. A job with none left refuses, which is what was wanted.
+pub(crate) fn terminate_job(job: &OwnedHandle, code: u32) -> io::Result<()> {
     // SAFETY: a job handle that is open for the call.
-    if unsafe { TerminateJobObject(job.as_raw_handle(), KILLED) } == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    if unsafe { TerminateJobObject(job.as_raw_handle(), code) } == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// How many programs of a job still run (the ones that began in it, and every one that those started, and have not ended): none when the system cannot say.
+pub(crate) fn job_runs(job: &OwnedHandle) -> Option<u32> {
+    // SAFETY: all-zero is a valid value of this struct of plain numbers.
+    let mut counts: JobAccounting = unsafe { std::mem::zeroed() };
+    // SAFETY: `counts` is a `JOBOBJECT_BASIC_ACCOUNTING_INFORMATION` of the size that is given; the job handle is open; no length is asked back.
+    let asked = unsafe {
+        QueryInformationJobObject(
+            job.as_raw_handle(),
+            JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION,
+            (&raw mut counts).cast(),
+            std::mem::size_of::<JobAccounting>() as u32,
+            ptr::null_mut(),
+        )
+    };
+    (asked != 0).then_some(counts.active)
+}
+
+/// Takes off the one limit of a job that ends its programs when its last handle is closed: the programs that are in it go on when the job is let go of.
+pub(crate) fn let_go_of_job(job: &OwnedHandle) -> io::Result<()> {
+    // SAFETY: all-zero is a valid value of this struct of plain numbers: no limit at all.
+    let limits: JobExtendedLimits = unsafe { std::mem::zeroed() };
+    // SAFETY: `limits` is a `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` of the size that is given; the job handle is open.
+    let set = unsafe {
+        SetInformationJobObject(
+            job.as_raw_handle(),
+            JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+            (&raw const limits).cast(),
+            std::mem::size_of::<JobExtendedLimits>() as u32,
+        )
+    };
+    if set == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 /// The master end of a pane's pseudo-console, as the rest of the program holds it: what a `File` is on a Unix. It reads (the screen), writes
