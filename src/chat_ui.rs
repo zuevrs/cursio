@@ -291,6 +291,14 @@ const PROSE_LINE_DRAWN: f32 = (PROSE * PROSE_LINE + 0.5) as i32 as f32;
 /// with the type. The library sets it between the blocks that it sets itself (`prose_style`), and the rows that Cursio cuts an answer into
 /// stand this far apart, so that a long answer is the same whether it is one row or many.
 const BLOCK_GAP: f32 = 16.0;
+/// The room under a heading, to the block that it heads: Cursor's `heading-after`, 4 px, a step of the S scale. A heading belongs to what stands under
+/// it, so the two stand nearer than two blocks do (`BLOCK_GAP`); a block under a heading is the first of its section, whatever it is (a heading under
+/// a heading is a subtitle under a title). One rule for an answer that is one row of the list, one that is cut into a row for each block, and the body
+/// of a fold (`code_blocks::gap_between`), because the library has no gap of its own for a heading and Cursio stacks the blocks itself.
+const HEADING_AFTER: f32 = S1;
+/// The room over a heading, from the block before it: the block gap and a step of the heading's own, `S2`, so that it stands nearer the words that it
+/// heads than the words that it follows (Cursor has none: 16 over it). A heading under a heading has `HEADING_AFTER`, as every block under one has.
+const HEADING_BEFORE: f32 = BLOCK_GAP + S2;
 /// The room between the items of a list that Cursio draws itself (the top-level lists of an answer): Cursor's list item gap, 8 px, a step of
 /// the S scale, as it was at r62 (it was S1, a tight list, before). On a line of 24 it is a third of a line, and still tighter than the blocks.
 const LIST_GAP: f32 = S2;

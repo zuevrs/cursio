@@ -94,6 +94,10 @@ fn forty_blocks() -> String {
         .collect()
 }
 
+/// An answer that has every pair of blocks that a heading makes, short enough to be one row of the list: a heading under a heading, a paragraph and a
+/// list under one, and a heading after a list (`block_pairs` reads the room of each pair, `thread_gaps_lint` holds it to the set).
+pub(super) const HEADINGS: &str = "## What it does\n\n### In short\n\nThe loader reads the file whole.\n\nThe steps:\n\n- open it\n- read it\n\n## What it needs\n\n- a path\n- a reader\n\n## The rest\n\nThat is all.";
+
 const NESTED: &str = "The steps:\n\n- build\n  - cargo build\n  - cargo test\n    - the unit tests\n    - the window tests\n- ship\n\n1. one\n   - a bullet in it\n   - another\n2. two\n\nThat is all of them.";
 
 const TABLE: &str = "What each part does:\n\n| part | what it does |\n|---|---|\n| lexer | cuts the text into words |\n| parser | builds the tree from the words |\n| printer | writes the tree back as text |\n\nThe printer is the one that was added last.";
@@ -141,6 +145,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             ],
         ),
         Scene::new("long_answer_40_blocks", vec![message("explain every part"), Event::Started, say(&forty_blocks()), done()]),
+        Scene::new("headings", vec![message("what does it do?"), Event::Started, say(HEADINGS), done()]),
         Scene::new("list_in_list", vec![message("what are the steps?"), Event::Started, say(NESTED), done()]),
         Scene::new("table", vec![message("what does each part do?"), Event::Started, say(TABLE), done()]),
         Scene::new("three_code_blocks", vec![message("show me the change"), Event::Started, say(CODE), done()]),

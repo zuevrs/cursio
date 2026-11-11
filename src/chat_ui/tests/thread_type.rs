@@ -3,7 +3,7 @@
 //! cannot move alone: the prose and its line, the field that is set on the same line, the room between blocks, what a row and a block of code
 //! share, the box of a row of a tool and the headings over the prose. What the window draws of them is in `window_tests/`, which reads these
 //! consts and does not paste their numbers. Where each number of the table may stand in the drawing, a gap or an edge, is `thread_set.rs`, with the
-//! reason of each, and the lints that read 24 states at three widths against it are `window_tests/thread_gaps_lint.rs` and `thread_edges_lint.rs`: a
+//! reason of each, and the lints that read the states of `thread_scenes` at three widths against it are `window_tests/thread_gaps_lint.rs` and `thread_edges_lint.rs`: a
 //! number that moves here moves the set, and a number that is new needs a row there.
 
 use super::*;
@@ -19,13 +19,18 @@ fn the_prose_is_15_on_a_line_of_24_and_the_field_is_set_on_the_same_line() {
 }
 
 #[test]
-fn a_block_of_what_is_said_is_a_block_gap_from_the_next_whoever_sets_the_room() {
+fn a_block_of_what_is_said_is_a_block_gap_from_the_next_except_at_a_heading_whoever_sets_the_room() {
     assert_eq!(BLOCK_GAP, 16.0, "Cursor's `--conversation-block-gap`, the same in its glass window as in its classic one");
     // The library sets the room between the blocks it sets itself, and Cursio sets it between the rows an answer is cut into: one number.
     let style = code_blocks::prose_style(Theme::new(Appearance::Dark));
     assert_eq!(style.paragraph_gap, gpui_kit::rems(BLOCK_GAP / 16.0), "the library's gap is the block gap");
     // A list that Cursio draws itself keeps its items a step of the S scale apart, and no further than a block is from the next.
     const { assert!(LIST_GAP >= S1 && LIST_GAP < BLOCK_GAP, "a list is tighter than the blocks round it") };
+    // Mended for build244 (t2): a heading is the pair that is not a block gap. The block under it is the first of its section and stands a step of the S scale under it (Cursor's
+    // `heading-after`, 4; the library has no gap that a heading can carry, so `code_blocks::gap_between` sets it for the answer that is one row, for the rows of a long one and for a fold),
+    // and it stands the room that it had over it before, the block gap and a step of its own, from what it follows.
+    assert_eq!((HEADING_AFTER, HEADING_BEFORE), (S1, BLOCK_GAP + S2), "a step under a heading, a block gap and a step over it");
+    const { assert!(HEADING_AFTER < BLOCK_GAP && BLOCK_GAP < HEADING_BEFORE, "a heading stands near what it heads and far from what it follows") };
 }
 
 #[test]

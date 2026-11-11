@@ -1078,7 +1078,8 @@ pub(super) fn shared_block_view(
     let narrow = view.read_with(cx, |this, _| this.narrow_class() <= narrow::Class::Small).unwrap_or(false);
     match block {
         // A block is known by the id of its place (`chat-prose-ID`, `chat-heading-ID`, `chat-quote-ID`, `chat-list-ID`, as `chat-code-ID` and `chat-rule-ID` are), on the box that
-        // stands in the answer's flow: a heading's own room above it (`mt`) is outside its box, so that the room between two blocks is read from the boxes (`thread_gaps_lint`).
+        // stands in the answer's flow: the room between two blocks is not in either of them (`gap_between`, put on by the column that holds them), so that it is read from the
+        // boxes (`thread_gaps_lint`).
         SharedBlock::Prose(words) => named(
             div().w_full().flex().flex_col().child(prose_view_moving(("said", id), words.clone(), theme, view, motion, narrow)),
             move || format!("chat-prose-{id}"),
@@ -1087,7 +1088,6 @@ pub(super) fn shared_block_view(
         SharedBlock::Heading(level, words) => named(
             div()
                 .w_full()
-                .when(at > 0, |this| this.mt(px(S2)))
                 .text_size(px(heading_size(*level)))
                 .font_weight(FontWeight::SEMIBOLD)
                 .line_height(relative(1.3))
@@ -1119,6 +1119,26 @@ pub(super) fn shared_block_view(
     }
 }
 
+/// The room between a block of an answer and the one under it: `HEADING_AFTER` under a heading, whatever stands under it (a heading too), `HEADING_BEFORE` over a heading
+/// that has something over it, and the block gap between every other pair. ONE rule, read by the answer that is one row (`said_row`), by the answer that is cut into a row for
+/// each block (`said_part_row`) and by what stands in a fold (`fold_view`): the library has a gap for the paragraphs that it sets itself (`prose_style`) and none that a heading
+/// could carry, so Cursio puts the room between its blocks, and a long answer is the same answer as a short one.
+pub(super) fn gap_between(above: &SharedBlock, below: &SharedBlock) -> f32 {
+    match (above, below) {
+        (SharedBlock::Heading(..), _) => HEADING_AFTER,
+        (_, SharedBlock::Heading(..)) => HEADING_BEFORE,
+        _ => BLOCK_GAP,
+    }
+}
+
+/// A block of an answer with the room that the block over it leaves, as the top of a box that holds it: none for the first block of a column.
+fn spaced(block: AnyElement, gap: Option<f32>) -> AnyElement {
+    match gap {
+        Some(gap) if gap > 0.0 => div().w_full().mt(px(gap)).child(block).into_any_element(),
+        _ => block,
+    }
+}
+
 /// What the agent says: Markdown, set in the parts that `blocks` cuts it into. What it said in a turn is copied from the end of the turn
 /// (see `footer_row`); a block of code has a way to copy itself, and a block of a diagram, a picture or a table is a card with the
 /// drawing of it (see `visual`). `writing` is the agent still saying it: a block that is not closed yet is shown as its source.
@@ -1143,7 +1163,6 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(BLOCK_GAP))
         .text_size(px(PROSE))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
@@ -1154,7 +1173,10 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
-        .children((0..parts.len()).map(|at| shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx, motion.as_ref())));
+        .children((0..parts.len()).map(|at| {
+            let block = shared_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx, motion.as_ref());
+            spaced(block, at.checked_sub(1).map(|up| gap_between(&parts[up], &parts[at])))
+        }));
     let body = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
         Some(stop) => crate::controls::key_stop(body, &stop, format!("msg-row-{ix}"), &theme),
         None => body,
@@ -1166,7 +1188,7 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
 }
 
 /// One block of a long answer of the agent (`parts_len > 1`), as its own row of the virtual list: the first block carries the room and
-/// head of the item, each block after it stands `BLOCK_GAP` points below the one before (matching `said_row`), and the last block carries the
+/// head of the item, each block after it stands the room of its pair below the one before (`gap_between`, as in `said_row`), and the last block carries the
 /// action strip under the message.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn said_part_row(
@@ -1179,7 +1201,7 @@ pub(super) fn said_part_row(
     _window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Some((slot, block, open_block, hit, who, motion)) = view
+    let Some((slot, block, open_block, hit, who, motion, room)) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let Item::Said(text) = log.items.get(ix)? else { return None };
@@ -1195,7 +1217,9 @@ pub(super) fn said_part_row(
                 .or_else(|| this.hit_light(ix).filter(|_| cached.first_part_with(this.hit_word()) == part));
             let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
             let motion = reveal::motion_for(this.said_blocks.cut(), ix);
-            Some((slot, block, open_block, hit, who, motion))
+            // The room that the block over this one leaves is the pair's, as in the answer that is one row.
+            let room = part.checked_sub(1).and_then(|up| cached.blocks.get(up)).map(|above| gap_between(above, &block));
+            Some((slot, block, open_block, hit, who, motion, room))
         })
         .ok()
         .flatten()
@@ -1238,7 +1262,7 @@ pub(super) fn said_part_row(
     let top_gap = if part == 0 {
         if fresh { 0.0 } else { slot.gap }
     } else {
-        BLOCK_GAP
+        room.unwrap_or(BLOCK_GAP)
     };
     let lit = hit.map(|hit| find_light(hit, top_gap, ix, theme));
     let outer = in_column(
@@ -1784,11 +1808,13 @@ fn fold_view(
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(BLOCK_GAP))
             .p(px(S3))
             .border_t_1()
             .border_color(theme.card_border)
-            .children(body.iter().enumerate().map(|(k, block)| shared_block_view(block, ix, inner_at(at, k), false, theme, mono, view, cx, motion)))
+            .children(body.iter().enumerate().map(|(k, block)| {
+                let inside = shared_block_view(block, ix, inner_at(at, k), false, theme, mono, view, cx, motion);
+                spaced(inside, k.checked_sub(1).map(|up| gap_between(&body[up], block)))
+            }))
     });
     if inside.is_none() {
         forget_named(&format!("chat-details-body-{id}"));

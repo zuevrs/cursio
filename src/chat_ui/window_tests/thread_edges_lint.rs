@@ -103,7 +103,7 @@ fn edges(scene: &'static str, dump: &Dump) -> (usize, Vec<Offender>) {
         if expected.fills {
             measured += 1;
             let short = right - piece.right;
-            if find(RIGHTS, short, "").is_none() {
+            if find(RIGHTS, short, "", "").is_none() {
                 found.push(offender(scene, dump.width, "right", &piece, short, said(RIGHTS)));
             }
         }
@@ -167,7 +167,7 @@ fn the_words_of_the_field_are_read_where_the_kit_puts_them_in_its_box_and_the_ol
     assert_eq!(told, [("left", 44.0)], "the words that follow the `+` begin 44 in: {told:?}");
 }
 
-/// Every edge that the drawing of the 24 states has, at 410, 700 and 1100 points, is at a place that the type allows for what it is.
+/// Every edge that the drawing of the states of `thread_scenes` has, at 410, 700 and 1100 points, is at a place that the type allows for what it is.
 #[gpui_kit::test]
 fn every_left_and_right_edge_of_the_thread_is_at_a_place_that_the_type_allows_for_what_it_is(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();

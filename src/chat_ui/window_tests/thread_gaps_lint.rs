@@ -1,4 +1,4 @@
-//! The room between the things of a Thread, held to the numbers that the type allows (`tests/thread_set.rs`): each of the 24 states of `thread_scenes`
+//! The room between the things of a Thread, held to the numbers that the type allows (`tests/thread_set.rs`): each state of `thread_scenes`
 //! is drawn at 410, 700 and 1100 points and every gap that the drawing has is read from the boxes of the dump (`thread_dump`) and told by its level.
 //!
 //! - `row`: from one thing of the list to the next, line to line (a row of work is read without the point that its box has over and under it).
@@ -131,14 +131,16 @@ fn the_gaps_are_read_between_the_lines_and_not_between_the_boxes_that_hang_over_
         vec![("row", "chat-tool-1".to_string(), 4.0), ("row", "chat-tool-3".to_string(), 4.0), ("row", "chat-plan-5".to_string(), 14.0), ("row", "chat-said-6".to_string(), 14.0)],
         "the lines are 4 apart, the mark is none of them, and the border of the card is part of the card"
     );
-    // The blocks of an answer: a heading stands 24 under what is over it, and a paragraph does not.
+    // The blocks of an answer: a heading stands 24 under what is over it, and the block under a heading stands 4 under it; a paragraph has neither.
     let id = |at: usize| code_blocks::part_id(1, at);
     let (prose, heading, next) = (format!("chat-prose-{}", id(0)), format!("chat-heading-{}", id(1)), format!("chat-prose-{}", id(2)));
-    let blocks = drawn_by_hand(&[(&prose, 28.0, 70.0, 656.0, 24.0), (&heading, 28.0, 118.0, 656.0, 24.5), (&next, 28.0, 158.5, 656.0, 24.0)]);
+    let blocks = drawn_by_hand(&[(&prose, 28.0, 70.0, 656.0, 24.0), (&heading, 28.0, 118.0, 656.0, 24.5), (&next, 28.0, 146.5, 656.0, 24.0)]);
     let read = gaps(&blocks);
-    assert_eq!(read.iter().map(|gap| (gap.level, gap.pt)).collect::<Vec<_>>(), vec![("block", 24.0), ("block", 16.0)]);
-    assert!(find(set_of("block"), read[0].pt, &read[0].below).is_some(), "room over a heading is the heading's own");
-    assert!(find(set_of("block"), read[0].pt, &read[1].below).is_none(), "and the same room over a paragraph is not");
+    assert_eq!(read.iter().map(|gap| (gap.level, gap.pt)).collect::<Vec<_>>(), vec![("block", 24.0), ("block", 4.0)]);
+    assert!(find(set_of("block"), read[0].pt, &read[0].above, &read[0].below).is_some(), "room over a heading is the heading's own");
+    assert!(find(set_of("block"), read[0].pt, &read[1].above, &read[1].below).is_none(), "and the same room over a paragraph is not");
+    assert!(find(set_of("block"), read[1].pt, &read[1].above, &read[1].below).is_some(), "the paragraph under a heading stands 4 under it");
+    assert!(find(set_of("block"), 16.0, &read[1].above, &read[1].below).is_none(), "and not a block gap: the room under a heading is the heading's");
     // Two items of a list, and the card that asks over the field.
     let list = drawn_by_hand(&[
         (&format!("chat-bullet-{}", code_blocks::item_id(id(1), 0)), 28.0, 110.0, 656.0, 24.0),
@@ -150,7 +152,7 @@ fn the_gaps_are_read_between_the_lines_and_not_between_the_boxes_that_hang_over_
     assert_eq!(gaps(&list).iter().map(|gap| (gap.level, gap.pt)).collect::<Vec<_>>(), vec![("item", 8.0), ("dock", 8.0)], "the parts of the card are none of the dock");
 }
 
-/// Every gap that the drawing of the 24 states has, at 410, 700 and 1100 points, is one of the numbers of the set of its level, and the same at every width.
+/// Every gap that the drawing of the states of `thread_scenes` has, at 410, 700 and 1100 points, is one of the numbers of the set of its level, and the same at every width.
 #[gpui_kit::test]
 fn every_gap_between_rows_blocks_and_items_is_a_number_that_the_type_allows_and_the_same_at_every_width(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
@@ -165,7 +167,7 @@ fn every_gap_between_rows_blocks_and_items_is_a_number_that_the_type_allows_and_
             for gap in gaps(&drawn) {
                 measured += 1;
                 let set = set_of(gap.level);
-                if find(set, gap.pt, &gap.below).is_none() {
+                if find(set, gap.pt, &gap.above, &gap.below).is_none() {
                     found.push(Offender { scene: scene.name, width, level: gap.level, above: gap.above.clone(), below: gap.below.clone(), pt: gap.pt, allowed: said(set) });
                 }
                 across.entry((gap.level, gap.above, gap.below)).or_default().push(gap.pt);
