@@ -18,7 +18,7 @@ fn pairs(drawn: &Dump) -> Vec<(String, String, f32)> {
     drawn.blocks_of(1).windows(2).map(|pair| (kind_of(&pair[0].name).to_string(), kind_of(&pair[1].name).to_string(), pair[1].top - pair[0].bottom)).collect()
 }
 
-fn said_in(name: &'static str, text: &str) -> Scene {
+pub(super) fn said_in(name: &'static str, text: &str) -> Scene {
     let said = vec![super::thought_line::message("what does it do?"), Event::Started, Event::Said { text: text.into(), fresh: true }, Event::Done { how: chat::How::Fine, words: "done".into(), secs: 3 }];
     Scene { name, said, grouped: false, put: Vec::new(), later: Vec::new(), ask: false }
 }

@@ -1928,10 +1928,14 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         .py(px(S2))
         .child(widgets::ring(percent, 16.0, if !steps.is_empty() && done == steps.len() { theme.ok } else { theme.text_dim }))
         // `Plan` and how far it has gone are one line in one size (`THREAD_ROW`): the count was `THREAD_META` beside a word of `THREAD_ROW` and stood on a line of
-        // its own; the quiet ink tells it from the word. Named `chat-line-…` for the test that reads that they share a top and a height.
-        .child(named(div().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Plan"), move || format!("chat-line-plan-title-{ix}")))
+        // its own; the quiet ink tells it from the word. Named `chat-line-…` for the test that reads that they share a top and a height. The line is the one of a row of work
+        // (`rich::TOOL_LINE`, 22): a size of 14 that sets none takes the 22.4 of the prose's 1.6, which is drawn 22.5, and the head stood half a point off the whole points.
         .child(named(
-            div().text_size(px(THREAD_ROW)).text_color(dim).child(SharedString::from(format!("{done}/{}", steps.len()))),
+            div().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Plan"),
+            move || format!("chat-line-plan-title-{ix}"),
+        ))
+        .child(named(
+            div().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).text_color(dim).child(SharedString::from(format!("{done}/{}", steps.len()))),
             move || format!("chat-line-plan-count-{ix}"),
         ))
         .child(div().flex_1())
