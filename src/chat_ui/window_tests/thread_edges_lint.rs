@@ -1,4 +1,4 @@
-//! Where the things of a Thread begin and end, held to the few places that the type allows (`tests/thread_set.rs`, `LEFTS` and `RIGHTS`): each of the 24
+//! Where the things of a Thread begin and end, held to the few places that the type allows (`tests/thread_set.rs`, `LEFTS` and `RIGHTS`): each of the
 //! states of `thread_scenes` is drawn at 410, 700 and 1100 points and the left edge of every box, card, row and block of it is read from the dump
 //! (`thread_dump`) as its distance from the column's left edge, and the right edge of each that fills the column as its distance from the right one.
 //! The column's edges are what the rules say (the margin, the room that the strip of the history takes, what is left over in a wide pane), and not what
@@ -52,8 +52,13 @@ const EXPECT: &[Expect] = &[
     expect("chat-thought-", &["hang"], false),
     expect("chat-fold-", &["hang"], false),
     expect("chat-tool-", &["hang", "hang in a run"], true),
-    expect("chat-tool-body-", &["hang"], true),
+    // What a row of work opens to hangs where the row does: a step deeper inside a run (a search of the web and a page that was fetched, one after the other).
+    expect("chat-tool-body-", &["hang", "hang in a run"], true),
     expect("chat-input", &["words"], false),
+    // The line that says New and the line of a new day run across the column, the rule at its edge; the card of a review stands under the words of the answer.
+    expect("chat-new-line", &["box"], true),
+    expect("chat-day-line-", &["box"], true),
+    expect("chat-review-card-", &["words"], true),
     expect("chat-new-folder", &["box"], false),
     expect("chat-state-starter-explain", &["words"], false),
 ];
@@ -68,6 +73,9 @@ const EXTRA: &[Family] = &[
     Family::once_inset("chat-input", field::KIT_SIDE),
     Family::once("chat-new-folder"),
     Family::once("chat-state-starter-explain"),
+    Family::once("chat-new-line"),
+    Family::plain("chat-day-line-"),
+    Family::plain("chat-review-card-"),
 ];
 
 /// Offenders that are known and not mended. None: the words of the field began 28 points in from the Thread's words (the `+` stood before them) and are
@@ -133,7 +141,7 @@ fn every_kind_that_is_measured_is_expected_somewhere_and_expects_places_that_the
 }
 
 /// A drawing that is made by hand, in a pane of 700 (the column is 16 to 684): an edge that stands where the type puts it is not told, and one that is a
-/// point in from it is, at its left and at its right; a row of work is a step out of its words, and a row inside a run of work a step in.
+/// point in from it is, at its left and at its right; a row of work is a step out of its words, a row inside a run of work a step in, and what a row of a run opens to as far in as the row.
 #[test]
 fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_it_is_not() {
     let drawn: &[(&str, f32, f32, f32, f32)] = &[
@@ -143,13 +151,14 @@ fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_i
         ("chat-prose-17592186044416", 28.0, 70.0, 655.0, 24.0),
         ("chat-tool-3", 20.0, 150.0, 664.0, 26.0),
         ("chat-tool-4", 36.0, 178.0, 648.0, 26.0),
-        ("chat-fold-5", 20.0, 206.0, 120.0, 26.0),
+        ("chat-tool-body-4", 36.0, 206.0, 648.0, 40.0),
+        ("chat-fold-5", 20.0, 250.0, 120.0, 26.0),
     ];
     let all: Boxes = drawn.iter().map(|&(name, x, y, w, h)| (name.to_string(), (x, y, w, h))).collect();
     let (measured, found) = edges("by hand", &Dump { width: 700.0, marks: 1, all, rows: Vec::new() });
     let told: Vec<(&str, &str, f32)> = found.iter().map(|one| (one.level, one.above.as_str(), one.pt)).collect();
     assert_eq!(told, [("right", "chat-prose-17592186044416", 1.0), ("left", "chat-said-2", 13.0)], "only the two that are off are told, from the top: {told:?}");
-    assert_eq!(measured, 13, "a left edge for each of the seven, and a right one for each that fills the column but the fold, which is as long as its words");
+    assert_eq!(measured, 15, "a left edge for each of the eight, and a right one for each that fills the column but the fold, which is as long as its words");
 }
 
 /// The words of the field are read where the kit puts them, `KIT_SIDE` inside the box that is named for the text: a box that begins 4 points before the text

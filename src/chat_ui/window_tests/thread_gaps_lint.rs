@@ -28,8 +28,30 @@ const DOCK: &[Family] = &[
     Family::once("chat-state-starter-tests"),
 ];
 
-/// Offenders that are known and not mended: none while the lint is mended whole.
-const KNOWN: &[Known] = &[];
+/// Offenders that are known and not mended: the two rooms round the card of a review, which is a card of the window's anatomy and stands in the column of the answer
+/// it is of (build244, `t5`: the state `review_card` was not measured before).
+const KNOWN: &[Known] = &[
+    Known {
+        scene: "review_card",
+        width: 0.0,
+        level: "row",
+        above: "chat-said-2",
+        below: "chat-review-card-1",
+        pt: 32.0,
+        why: "the card stands `S2` under the copy line of the answer it is of (the column's gap, `reviewer::card`), which is 24 tall: 32 from the answer's last line, where the \
+              row after an answer stands 28 (`STRIP_GAP`); to make it 28 is to move a card that was drawn by its own anatomy, which is for him to say",
+    },
+    Known {
+        scene: "review_card",
+        width: 0.0,
+        level: "row",
+        above: "chat-review-card-1",
+        below: "chat-footer-3",
+        pt: 8.0,
+        why: "the last card carries `S2` under it so that the card of the changes that follows it is 8 from it and never touches it (`reviewer::card::under`); the set has no 8 \
+              between rows, and the card is no row of the list but a child of the answer's",
+    },
+];
 
 /// One gap that was read from the drawing.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,7 +67,8 @@ pub(super) struct Gap {
 /// show is a mark that takes no room) is none of them.
 fn flow(dump: &Dump) -> Vec<Piece> {
     let mut pieces = dump.pieces(ROWS);
-    pieces.extend(dump.pieces(&[Family::once("chat-live-line")]));
+    // The line that says New and the line of a new day stand over the row that they are of, and the card of a review stands under the answer that it is of.
+    pieces.extend(dump.pieces(&[Family::once("chat-live-line"), Family::once("chat-new-line"), Family::plain("chat-day-line-"), Family::plain("chat-review-card-")]));
     for piece in &mut pieces {
         if let Some(item) = number_after(&piece.name, "chat-said-") {
             for block in dump.blocks_of(item) {

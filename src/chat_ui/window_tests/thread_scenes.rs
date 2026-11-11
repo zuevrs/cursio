@@ -22,11 +22,28 @@ pub(super) struct Scene {
     pub later: Vec<Event>,
     /// A card that asks is open over the field (`ask_sync`).
     pub ask: bool,
+    /// What else is done to the window before it is read (`thread_dump::open`).
+    pub setup: Setup,
+    /// The rows of work that are open when the window is read (the item of the list of each): a search of the web and a page that was fetched open to a card.
+    pub open: Vec<usize>,
+}
+
+/// How a state is brought about besides the events that the window is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Setup {
+    /// The window is told `said`, has `put` put into its log, is told `later`, and has a card open over the field where the state `ask`s.
+    Plain,
+    /// The reader is above the end of a long Thread while `later` comes, and then reads down to it: the New line stands over the first of it.
+    Away,
+    /// A night goes by (a day and an hour of the window's clock) before `later` is told: the first message of it has the line of its day over it.
+    NextDay,
+    /// A turn that changed a file, and a review of it by another agent that has answered: the card of the review stands under the answer. `said` is not used.
+    Review,
 }
 
 impl Scene {
-    fn new(name: &'static str, said: Vec<Event>) -> Self {
-        Scene { name, said, grouped: false, put: Vec::new(), later: Vec::new(), ask: false }
+    pub(super) fn new(name: &'static str, said: Vec<Event>) -> Self {
+        Scene { name, said, grouped: false, put: Vec::new(), later: Vec::new(), ask: false, setup: Setup::Plain, open: Vec::new() }
     }
 
     fn grouped(mut self) -> Self {
@@ -46,6 +63,26 @@ impl Scene {
 
     fn asking(mut self) -> Self {
         self.ask = true;
+        self
+    }
+
+    fn opened(mut self, rows: &[usize]) -> Self {
+        self.open = rows.to_vec();
+        self
+    }
+
+    fn away(mut self) -> Self {
+        self.setup = Setup::Away;
+        self
+    }
+
+    fn next_day(mut self) -> Self {
+        self.setup = Setup::NextDay;
+        self
+    }
+
+    fn review(mut self) -> Self {
+        self.setup = Setup::Review;
         self
     }
 }
@@ -128,6 +165,18 @@ fn picture(name: &str, width: u32, height: u32) -> Detail {
     let path = dir.join(name);
     std::fs::write(&path, crate::term_images::encode_uncompressed_png(width, height, 6, &pixels).unwrap()).unwrap();
     Detail::Output(format!("![image]({})", crate::testkit::file_address(&path)))
+}
+
+/// What a search of the web printed: a line of words, and the places in the one line that Claude Code prints them in.
+fn places(count: usize) -> Vec<Detail> {
+    let found: Vec<serde_json::Value> = (0..count).map(|at| serde_json::json!({"title": format!("Page {at}"), "url": format!("https://example.com/docs/p{at}")})).collect();
+    vec![
+        Detail::Output("Web search results for query: \"rust gpui table layout\"".into()),
+        Detail::Output(String::new()),
+        Detail::Output(format!("Links: {}", serde_json::Value::Array(found))),
+        Detail::Output(String::new()),
+        Detail::Output("GPUI lays tables out with flex.".into()),
+    ]
 }
 
 /// The states, in the order that the report lists them.
@@ -312,5 +361,34 @@ pub(super) fn scenes() -> Vec<Scene> {
             let pointer = crate::handoff::first_prompt("Alpha", "/w", crate::handoff::Where::File(std::path::Path::new("/data/handoffs/brief.md")));
             vec![Event::User { text: pointer, queued: false, files: Vec::new() }, Event::Started, say("Continuing with the parser."), done()]
         }),
+        // The four states that the first 25 did not have (build244, `t5`): the line that says New over what came while the reader was above (a long Thread, an answer
+        // told while it is scrolled up, and read down to), the quiet line of a new day, the card of a review under its answer, and what a search of the web and a page
+        // fetched draw.
+        Scene::new("new_line", {
+            let mut said = Vec::new();
+            for n in 0..8 {
+                said.extend([message(&format!("Loaded turn {n}")), Event::Started, say(&format!("History paragraph {n}: {}", "word ".repeat(24))), done()]);
+            }
+            said
+        })
+        .away()
+        .later(vec![Event::Started, say("An answer that came while the reader was above."), done()]),
+        Scene::new("day_line", turn("fix the build", vec![vec![say("It is fixed, and the tests pass."), done()]]))
+            .next_day()
+            .later(vec![message("and what about the docs?"), Event::Started, say("They are next."), done()]),
+        Scene::new("review_card", Vec::new()).review(),
+        Scene::new(
+            "browser_card",
+            turn(
+                "look it up",
+                vec![
+                    call("w1", "\"rust gpui table layout\"", "web_search", places(3)),
+                    call("f1", "Fetch https://example.com/docs", "fetch", vec![Detail::Output("<title>Docs</title>".into())]),
+                    // The turn goes on: the work of a turn that is over is folded into one line (`chat-fold-N`), and the rows of the web are what is to be read.
+                    vec![say("Found it.")],
+                ],
+            ),
+        )
+        .opened(&[1, 2]),
     ]
 }
