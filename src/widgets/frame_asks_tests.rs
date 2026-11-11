@@ -236,6 +236,14 @@ const ROWS: &[Row] = &[
         reason: "`remember` is true once for a change of the height and false at the frame after, so a body that stands asks nothing",
     },
     Row {
+        file: "src/chat_ui/side/card.rs",
+        calls: 1,
+        what: "the live line of the Ask on the side card comes, changes its words or moves its room (build245: the Thread's own working line, under the question, until the answer's first word)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`laid.frames` is true for 300 ms of a coming or a change and while the room moves, as in the Thread's own line (`render.rs`); the line itself stands without a frame, and a stepped clock asks nothing",
+    },
+    Row {
         file: "src/chat_ui/slots/row.rs",
         calls: 1,
         what: "the bar of the field: one more frame when what it measured (the widths of its chips, its text and its room) is not what the last frame measured, because the card decides its shape from the last frame's numbers",

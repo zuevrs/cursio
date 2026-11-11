@@ -441,7 +441,7 @@ impl SideCard {
                     base.cursor_pointer()
                         .hover(move |style| style.bg(colours.hover))
                         .active(move |style| style.bg(colours.press))
-                        .tooltip(widgets::tip(view_draft::stop_words(false), None, cfg!(target_os = "macos").then(|| "\u{2303}C".to_string()), theme))
+                        .tooltip(widgets::tip(view_draft::stop_words(false), None, crate::keymap::live::mac_only("\u{2303}C").map(str::to_string), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
                 };
                 named(base.role(gpui_kit::Role::Button).aria_label(view_draft::stop_words(stopping)), || "side-stop".to_string())
