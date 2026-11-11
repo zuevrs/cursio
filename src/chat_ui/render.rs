@@ -431,11 +431,12 @@ impl ChatView {
                 named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
             }
         };
-        // The text stands `field::SIDE` from the edge of the card: what the kit leaves at the side of its smallest textarea is part of that
-        // (`field::text_inset`; in the one row the text is put by the bar, which has its own room round it).
+        // The words stand `field::SIDE` from the edge of the card, where the words of every row of the Thread begin: the box of the text is
+        // `field::TEXT_INSET` in from the edge (the bar's own room in the one row, the box that holds it in the stacked card), and what the kit leaves
+        // at the side of its smallest textarea, inside the box, is the rest. The box is named for the lint of the edges, which reads the words
+        // `KIT_SIDE` inside it.
         let input = div()
             .min_w_0()
-            .px(px(field::text_inset(shape)))
             .key_context(if self.offering.is_some() { "Composer Offering" } else { "Composer" })
             .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
             .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
@@ -534,8 +535,8 @@ impl ChatView {
         // button, the model and the setting chips (mode, effort) on the left, and the ring of the context, the voice and the Send/Stop
         // button on the right, one row of 28 point controls (`slots`). Nothing in it is made smaller to fit, and nothing wraps: what the
         // room is too short for is listed behind the overflow, the send and the model last, so that no label is cut short in a narrow pane.
-        // In the one row the text is the bar's own control, between the `+` and the chips; in the stacked card it stands over the bar, with
-        // nothing above the bar (the text has its own room over it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
+        // In the one row the text is the bar's own control, the first of it, at the left of the `+` and the chips; in the stacked card it stands over
+        // the bar, with nothing above the bar (the text has its own room over it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
         let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), inside, agent_up && !working, cx);
@@ -599,7 +600,7 @@ impl ChatView {
                 .pt(px(field::TOP))
                 .pb(px(field::GAP))
                 .children(files.map(|files| div().px(px(field::SIDE)).child(files)))
-                .child(input)
+                .child(div().w_full().min_w_0().px(px(field::TEXT_INSET)).child(input))
                 // The text is one line thin and the card is not: a click on what is round the text (above it, between it and the controls)
                 // gives the field the focus, as a click on the card does in Cursor, where the whole card is the field.
                 .when(usable, |this| {

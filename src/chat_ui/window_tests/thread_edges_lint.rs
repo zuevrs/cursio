@@ -63,32 +63,16 @@ const EXTRA: &[Family] = &[
     Family::once("chat-field"),
     Family::plain("chat-ask-"),
     Family::plain("chat-tool-body-"),
-    Family::once("chat-input"),
+    // The box of the field's text, whose words begin where the kit's own padding at its side ends (`field::KIT_SIDE`): the words of the field are
+    // read, and they begin `TEXT_IN` in like every row's, in the empty field, the field of one line, of three, with a file and with the strip of the history.
+    Family::once_inset("chat-input", field::KIT_SIDE),
     Family::once("chat-new-folder"),
     Family::once("chat-state-starter-explain"),
 ];
 
-/// Offenders that are known and not mended.
-const KNOWN: &[Known] = &[
-    Known {
-        scene: "*",
-        width: 0.0,
-        level: "left",
-        above: "chat-input",
-        below: "",
-        pt: 40.0,
-        why: "the words of a field of one row follow the attach button (8 in, 28 wide, and 4 of air), so they begin 28 points in from where the words of the Thread begin: the layout of the field, in every Thread",
-    },
-    Known {
-        scene: "switched_agent",
-        width: 410.0,
-        level: "left",
-        above: "chat-input",
-        below: "",
-        pt: 0.0,
-        why: "the field is of two rows here (the strip of the history takes 24 points of a pane of 410): the input is the first row, over the attach button",
-    },
-];
+/// Offenders that are known and not mended. None: the words of the field began 28 points in from the Thread's words (the `+` stood before them) and are
+/// at the text edge now (build244, `t1`); a new offender is red.
+const KNOWN: &[Known] = &[];
 
 fn families() -> Vec<Family> {
     ROWS.iter().chain(BLOCKS).chain(BULLETS).chain(EXTRA).copied().collect()
@@ -166,6 +150,21 @@ fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_i
     let told: Vec<(&str, &str, f32)> = found.iter().map(|one| (one.level, one.above.as_str(), one.pt)).collect();
     assert_eq!(told, [("right", "chat-prose-17592186044416", 1.0), ("left", "chat-said-2", 13.0)], "only the two that are off are told, from the top: {told:?}");
     assert_eq!(measured, 13, "a left edge for each of the seven, and a right one for each that fills the column but the fold, which is as long as its words");
+}
+
+/// The words of the field are read where the kit puts them, `KIT_SIDE` inside the box that is named for the text: a box that begins 4 points before the text
+/// edge is at it, and the box that stood after the `+` (8 and 28 and 4 in from the card) was 44 points in from the column's edge, which is told.
+#[test]
+fn the_words_of_the_field_are_read_where_the_kit_puts_them_in_its_box_and_the_old_place_after_the_plus_is_told() {
+    let field_at = |x: f32| {
+        let all: Boxes = [("chat-input".to_string(), (x, 700.0, 400.0, 24.0))].into_iter().collect();
+        edges("by hand", &Dump { width: 700.0, marks: 1, all, rows: Vec::new() })
+    };
+    let (measured, found) = field_at(16.0 + 12.0 - field::KIT_SIDE);
+    assert_eq!((measured, found.len()), (1, 0), "a box that begins 4 before the text edge (the column's 16 and `TEXT_IN` 12) has its words at it: {found:?}");
+    let (_, found) = field_at(16.0 + 8.0 + 28.0 + 4.0);
+    let told: Vec<(&str, f32)> = found.iter().map(|one| (one.level, one.pt)).collect();
+    assert_eq!(told, [("left", 44.0)], "the words that follow the `+` begin 44 in: {told:?}");
 }
 
 /// Every edge that the drawing of the 24 states has, at 410, 700 and 1100 points, is at a place that the type allows for what it is.

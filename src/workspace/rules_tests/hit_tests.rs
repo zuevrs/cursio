@@ -47,7 +47,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("pane-head-door-*", "the chevron inside the agent's name in a pane's head (pane-head-name-*, 24 high), which takes the press"),
     // The boxes of a Thread, as the walk of `chat_ui::hit_tests` has them.
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
-    ("chat-input", "the line of text inside the field: the field (chat-field, 75 high) takes the press and gives the keyboard to it"),
+    ("chat-input", "the line of text inside the field, a box as wide as the room the controls leave it and one line high: the card round it (chat-field, 44 high as one row, 80 and more stacked) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 28 high), which takes the press"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
     ("chat-head-*", "the mark and name of the agent over its turn (20 high): words to read, named so that a script can tell who said a turn"),
