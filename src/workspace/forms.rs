@@ -32,7 +32,7 @@ impl Workspace {
             // The agents this Thread can be switched to (`chat_ui::agent_list`): the row `Agent` of the model's menu and the door at the name of the
             // agent both open it, and the window is the one that knows who is ready.
             let agents = workspace.clone();
-            // The same agents as the grid of tiles in the room of the empty Thread (`chat_ui::start_grid`), in an order that stays when one is chosen.
+            // The same agents as the tiles of the new tab's page (`chat_ui::start_page`), in an order that stays when one is chosen.
             let start = workspace.clone();
             // The agent that a Thread stopped at a limit can go on with (`chat_states::continue_with`): the same list, read for one answer.
             let next = workspace.clone();
@@ -112,6 +112,14 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.pick_agent(id, agent, *alt, window, cx);
                 }
+                // A tile of the new tab's page, other than the agent that the tab is with already (`chat_ui::start_page`): this tab becomes that agent's Thread, or a Terminal,
+                // in the same pane; with the alt key a new tab is made for it and the page stays.
+                ChatEvent::PagePick { id: agent, alt } => {
+                    this.note_focus(id, cx);
+                    this.page_pick(id, agent, *alt, window, cx);
+                }
+                // The tile of the agent that the tab is with was chosen: the page goes, and the tab is that agent's Thread.
+                ChatEvent::PageDone => this.page_done(id, cx),
                 // The chip over the field that says where the branch stands: the Branch view, in the panel or as a popover from the chip.
                 ChatEvent::Branch(from) => this.branch_open(id, *from, window, cx),
                 // The button of the line over the field (`git_bar`): the step of git that the folder of this Thread waits for, by the panel's own door.
@@ -186,6 +194,10 @@ impl Workspace {
                 pane.chat = Some(chat);
                 pane.chat_shown = true;
                 pane._subscriptions.push(focused);
+            }
+            // A pane that a layout was saved with as a page that nobody answered is the page again now that its Thread is up (`start_tab`).
+            if self.pending_pages.remove(&id) {
+                self.show_page(id, window, cx);
             }
             // A Thread that was opened from a message that the one search found is told which message: it shows it when it has them all.
             if let Some((words, nth)) = self.goto.take_hit(id)
@@ -345,6 +357,10 @@ impl Workspace {
     /// What the switch at the top of a pane offers: the agent, as the card names it, and the form it goes to. That is the other form of the
     /// agent in the pane; and while a switch is on its way and the form the pane came from can be opened again, that form: the press goes back.
     pub(super) fn switch_offer(&self, id: PaneId, cx: &gpui_kit::App) -> Option<(String, Form)> {
+        // A page of the new tab (`start_page`) has no screen of an agent to go to: nothing has been chosen on it yet.
+        if self.panes.get(&id)?.page {
+            return None;
+        }
         if let Some(flight) = self.flight_of(id, cx) {
             let agent = self.panes.get(&id)?.switching.as_ref()?.agent.clone();
             return flight.way_back.then(|| (agent, flight.opening.other()));

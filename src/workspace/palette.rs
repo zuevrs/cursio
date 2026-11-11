@@ -243,7 +243,7 @@ impl Workspace {
                 continue;
             };
             let terminal = pane.terminal.read(cx);
-            let heading = tab.name.clone().unwrap_or_else(|| terminal.heading());
+            let heading = tab.name.clone().unwrap_or_else(|| if self.is_new_tab(tab, pane) { crate::chat_ui::start_page::NEW_TAB.to_string() } else { terminal.heading() });
             // With projects to tell apart, a tab says which it is in, and where in it.
             let tint = tints.get(index).copied().flatten();
             let folder = match (tint, roots[index]) {

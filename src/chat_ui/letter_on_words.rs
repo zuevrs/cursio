@@ -42,7 +42,7 @@ pub(super) fn letter_of(keys: &Keystroke) -> Option<String> {
 /// platform. The same question gpui's own key path asks (`is_ime_input_source_active`). Never asked in a test: the Text Input Sources calls
 /// belong to the main thread, and a test runs on another.
 #[cfg(all(target_os = "macos", not(test)))]
-fn ime_in_use() -> bool {
+pub(super) fn ime_in_use() -> bool {
     use std::ffi::c_void;
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
@@ -75,7 +75,7 @@ fn ime_in_use() -> bool {
 }
 
 #[cfg(not(all(target_os = "macos", not(test))))]
-fn ime_in_use() -> bool {
+pub(super) fn ime_in_use() -> bool {
     false
 }
 

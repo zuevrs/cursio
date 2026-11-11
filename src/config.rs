@@ -5381,6 +5381,10 @@ pub struct SavedAgent {
     /// name would change at the next press. None for a pane that wears no name, and for what a build before this one saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worn: Option<String>,
+    /// Whether the pane is the new tab's page that nobody has answered (`workspace/start_tab`): the Thread that stands behind it was started to be chosen from. A window that is
+    /// opened again shows the page over that Thread again, and never a shell in its place. False for any other pane, and for what a build before this one saved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub page: bool,
 }
 
 /// One option that a screen holds for its Thread (`SavedAgent::picks`): the option, the value it stands at, and the first of its choices (the agent's own first mode is the one it
@@ -8015,6 +8019,7 @@ mod tests {
                 began_at: Some(1_759_999_000),
                 picks: vec![SavedPick { id: "model".to_string(), category: "model".to_string(), current: "opus".to_string(), first: "sonnet".to_string() }],
                 worn: Some("Arithmetic".to_string()),
+                page: false,
             },
         );
         state.tabs[0].agents.insert(
@@ -8027,6 +8032,17 @@ mod tests {
         assert!(json.matches("\"worn\"").count() == 1 && !json.contains("\"worn\":null"), "only the pane that wears a name writes one: {json}");
         let back: State = serde_json::from_str(&json).unwrap();
         assert_eq!(back.tabs[0].agents, state.tabs[0].agents);
+    }
+
+    #[test]
+    fn a_saved_page_is_written_only_when_it_is_one_and_an_older_file_reads_as_no_page() {
+        let page = SavedAgent { agent: "Codex".to_string(), chat: true, page: true, ..SavedAgent::default() };
+        let written = serde_json::to_string(&page).unwrap();
+        assert!(written.contains("\"page\":true"), "{written}");
+        assert_eq!(serde_json::from_str::<SavedAgent>(&written).unwrap(), page);
+        let plain = serde_json::to_string(&SavedAgent { page: false, ..page.clone() }).unwrap();
+        assert!(!plain.contains("\"page\""), "a Thread that is no page writes no key: {plain}");
+        assert!(!serde_json::from_str::<SavedAgent>(&plain).unwrap().page, "a file written before the page was saved reads as no page");
     }
 }
 

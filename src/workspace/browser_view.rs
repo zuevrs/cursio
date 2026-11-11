@@ -3786,6 +3786,8 @@ mod tests {
                     pointer: Default::default(),
                     foot_menus: Default::default(),
                     start_kept: Default::default(),
+                    empty_page: None,
+                    pending_pages: HashSet::new(),
                     open_repo: Default::default(),
                     auto_clean: Default::default(),
                     key_run: Default::default(),

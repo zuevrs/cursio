@@ -246,6 +246,8 @@ impl Workspace {
             pointer: Default::default(),
             foot_menus: Default::default(),
             start_kept: Default::default(),
+            empty_page: None,
+            pending_pages: HashSet::new(),
             open_repo: Default::default(),
             auto_clean: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),
@@ -315,10 +317,20 @@ impl Workspace {
                         attached.terminal.update(cx, |terminal, _| carry_on::restore_held(terminal, saved));
                         self.ask_restored_thread(made, saved, window, cx);
                     }
+                    // A page that nobody answered is the page again as soon as its Thread is up (`start_tab`).
+                    if self.machine.is_none() && tab.agents.get(&pane).is_some_and(|saved| saved.page) {
+                        self.pending_pages.insert(made);
+                    }
                     made
                 } else {
                     let saved_agent = tab.agents.get(&pane).cloned();
+                    // A page that nobody answered comes back as a page, and never as a shell with a note: nothing was said in its Thread to go back to, so the Thread begins again with
+                    // the line it was begun with, and the page is shown over it when it is up (`pending_pages`). Where agents are not carried on (`resume_agents` off) no agent is started at all.
+                    let page_again = self.machine.is_none()
+                        && self.config.resume_agents()
+                        && saved_agent.as_ref().is_some_and(|saved| saved.page && saved.chat && saved.command.is_some());
                     let (input, fallback_note, keep_pending) = match saved_agent {
+                        Some(ref saved) if page_again => (saved.command.as_ref().map(|command| format!("{command}\r")), None, None),
                         Some(ref saved) if self.machine.is_none() && self.config.resume_agents() => {
                             let action = carry_on::decide_with_rows(
                                 saved,
@@ -371,6 +383,9 @@ impl Workspace {
                     // A Thread that was saved while it was still being asked for its picks begins again at its session, and is asked for them once its agent is up.
                     if starts_a_line && let Some(saved) = held_agent {
                         self.ask_restored_thread(made, saved, window, cx);
+                    }
+                    if page_again {
+                        self.pending_pages.insert(made);
                     }
                     made
                 };
@@ -556,6 +571,14 @@ impl Workspace {
         }
         if mended.count() > 0 {
             self.say_here(crate::config::mend::LINE.to_string(), false, cx);
+        }
+        // A page that was saved unanswered is the page again where its Thread is up already (a program that carried on shows its conversation at once); the others are shown as
+        // their Threads come (`chat_changed`).
+        for id in self.pending_pages.iter().copied().collect::<Vec<_>>() {
+            if self.panes.get(&id).is_some_and(|pane| pane.chat.is_some()) {
+                self.pending_pages.remove(&id);
+                self.show_page(id, window, cx);
+            }
         }
         self.touch(cx);
     }
@@ -837,6 +860,7 @@ impl Workspace {
                 own_name: None,
                 omp_sheet: None,
                 agent_sheet: None,
+                page: false,
                 picture_told: false,
             },
         );

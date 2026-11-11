@@ -654,7 +654,7 @@ impl Workspace {
     pub fn open_new_tab_at_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.config.new_tab() {
             crate::config::NewTabOpens::Thread => {
-                self.open_thread_tab_in(start_directory(), true, window, cx);
+                self.open_page_tab_in(start_directory(), window, cx);
             }
             crate::config::NewTabOpens::Terminal => self.open_fresh_tab(window, cx),
         }

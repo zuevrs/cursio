@@ -1,0 +1,190 @@
+//! The new tab's page, the window's side (`design32_new_tab_start_page`; the page itself is `chat_ui::start_page`). A new tab is not a Thread with tiles drawn in its room:
+//! it is a PAGE of tiles, and what a person chooses on it is what runs in the tab. The plus, the New Tab key, the menu's and the palette's New Tab, the first tab of a
+//! window that has nothing to restore and the tab that a window puts back when its last tab is closed open it; the window with no tab shows the same page in place of its card,
+//! and the new pane of a split of a Thread is the same page (`split_as_page`), which a saved layout brings back as a page while nobody has answered it (`pending_pages`).
+//!
+//! WARMING (the one choice about what a page costs): the tab behind a page is the Thread that a new tab opened before there was a page, with the agent that a new Thread
+//! takes (`agent_for_new_thread`), started at once and kept under the page. So the first message is as quick as it was (the agent is up when the person has chosen), a page
+//! that stands unanswered costs exactly what that Thread cost, and a choice of the lit tile (or Return) only takes the page away. A choice of another tile replaces the Thread in
+//! the same pane (`pick_agent`), which ends the process that was warm: two agents are never running for one page. A page that has no Thread behind it (no agent can be started, a
+//! Manager, a Computer's Thread) is not shown at all, and the tab is what it was before.
+
+use super::agent_switch::{agent_for_new_thread, same_agent};
+use super::*;
+use crate::catalogue::{self, Kind as EntryKind};
+use crate::chat_ui::agent_list;
+use crate::chat_ui::start_page::{self, Chips, PageEvent, Sources, StartPage};
+
+/// The page of the window that has no tab, which the window holds from its first frame as such, with what it hears of it.
+pub(super) struct EmptyPage {
+    pub(super) page: Entity<StartPage>,
+    _heard: Subscription,
+}
+
+impl Workspace {
+    /// A new tab that is the page of tiles, in the folder `cwd`: the Thread that a new tab opens (`open_thread_tab_in`, with the agent a new Thread takes) with the page over it.
+    /// Where no agent can be started, in a window of another computer and wherever the Thread cannot be switched from here, there is no page and the tab is the Thread (or its
+    /// agentless card) that it always was.
+    pub(super) fn open_page_tab_in(&mut self, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        let pane = self.open_thread_tab_in(cwd, true, window, cx)?;
+        self.show_page(pane, window, cx);
+        Some(pane)
+    }
+
+    /// What the plus does where a new tab is a Thread, for a scripted run (`startpage`), whose new tab is a Terminal unless the config says otherwise.
+    pub fn start_page_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_page_tab(window, cx);
+    }
+
+    /// Whether the tab is `New tab` to the eye: the pane that names it is a page that nobody has answered, and it is the whole tab. A page that stands beside a Thread (the new
+    /// pane of a split) is a pane of a tab that already is something, and that tab names itself as any tab with a split does.
+    pub(super) fn is_new_tab(&self, tab: &Tab, front: &Pane) -> bool {
+        front.page && self.float.panes(tab).len() == 1
+    }
+
+    /// A split of the pane in front (Split right, Split down and Split best fit: the keys, the pane head's menu, the palette): when that pane holds a Thread, the new pane is the
+    /// PAGE, with a Thread of the same agent in the same folder warm under it and that agent lit and ringed, so that Return is a second Thread of it and the Terminal is one tile away.
+    /// A split of a Terminal is a Terminal, as it was (the head's Show Thread is its way to a Thread), and so is a split that carries a line to type or a program (`split_with`,
+    /// `split_into_program`, which do not come here), a split of a Thread on another computer, of a Manager and of omp's own screen, a split where `new_tab = "terminal"` says that
+    /// what is new is a shell, and a split where no agent can be started. Whether the new pane is the page is the answer.
+    pub(super) fn split_as_page(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.config.new_tab() != crate::config::NewTabOpens::Thread {
+            return false;
+        }
+        self.split_page_beside(axis, window, cx)
+    }
+
+    /// What a split of a Thread does where a new tab is a Thread, for a scripted run (`startpage split`), whose new tab is a Terminal unless the config says otherwise.
+    pub fn start_page_split_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.split_page_beside(Axis::Columns, window, cx);
+    }
+
+    /// `split_as_page` without the setting.
+    fn split_page_beside(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A float is in no tree, so a split from it is the split of the pane it floats over: that pane's Thread is the one that is split.
+        let Some(target) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else { return false };
+        if !self.is_switchable_thread(target, cx) || self.session.is_manager(target) {
+            return false;
+        }
+        let Some(who) = self.panes.get(&target).and_then(|held| held.terminal.read(cx).chat().map(|log| log.who.clone())) else { return false };
+        let cwd = self.current_directory(cx);
+        let merged = catalogue::merged(&self.config);
+        let dirs = agents::search_dirs();
+        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        // The Thread's own agent where it can still be started; else the one a new Thread takes in that folder.
+        let own = merged.entries.iter().find(|entry| entry.kind == EntryKind::Acp && same_agent(entry, &who) && state_of(entry).can_start()).cloned();
+        let entry = own.or_else(|| {
+            let last = self.memory_key_of(cwd.as_deref()).and_then(|root| self.projects.agents.of(&root));
+            let named = self.settings_in(cwd.as_deref()).default_chat_agent;
+            agent_for_new_thread(&merged.entries, named.as_deref(), last, self.projects.agents.latest(), &state_of).cloned()
+        });
+        let Some(entry) = entry else { return false };
+        let line = entry.start_line();
+        let Some(pane) = self.start_thread_split(axis, cwd, &entry, line, window, cx) else { return false };
+        self.show_page(pane, window, cx);
+        true
+    }
+
+    /// The Thread in `pane` is the page now, if it can be: it has said nothing, it is on this computer, it is no Manager's and there is an agent to choose. Whether it is.
+    pub(super) fn show_page(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) else { return false };
+        // What the tiles are is asked here, where the window is the one that is being updated: the page asks for them again at every frame, and then it may read the window.
+        let Some(list) = self.start_list_for(pane, cx) else { return false };
+        let on = chat.update(cx, |chat, cx| chat.set_page(&list, window, cx));
+        if let Some(held) = self.panes.get_mut(&pane) {
+            held.page = on;
+        }
+        if on {
+            self.focus_current(window, cx);
+            self.touch(cx);
+            cx.notify();
+        }
+        on
+    }
+
+    /// The page of `pane` was answered with the agent that the tab is with: the tab is that agent's Thread, and the name of the tab and its mark are the agent's.
+    pub(super) fn page_done(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if let Some(held) = self.panes.get_mut(&pane) {
+            held.page = false;
+        }
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// A tile other than the Thread's own agent was chosen on the page of `pane`. Without ⌥ the tab BECOMES that agent's empty Thread in the same pane, or a Terminal in the
+    /// same pane (`pick_agent`, which notes the choice as the agent last used in the folder, and keeps what was typed as the draft of the Thread that follows); with ⌥ a new tab
+    /// is made for it in the folder of this one and the page stays as it is.
+    pub(super) fn page_pick(&mut self, pane: PaneId, id: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !alt {
+            self.pick_agent(pane, id, false, window, cx);
+            return;
+        }
+        let cwd = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).cwd.clone());
+        if self.open_choice(id, cwd, window, cx).is_none() {
+            // An agent that cannot be started says why in the pane, and its install line is copied, as a press on it does without ⌥.
+            self.pick_agent(pane, id, false, window, cx);
+        }
+    }
+
+    /// A new tab with what tile `id` says: the Thread of that agent, started in the folder `cwd` and noted as the agent last used there, or the Terminal. The pane that was
+    /// made is the answer; none (and nothing is opened) where the tile names an agent that is not here any more or one that cannot be started.
+    fn open_choice(&mut self, id: &str, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        if id == agent_list::TERMINAL {
+            // The shell of `terminal_command`, as New Terminal makes it.
+            let program = self.terminal_program(cwd.as_deref(), cx);
+            self.open_tab_with_program(cwd, None, program, window, cx);
+            return self.tabs.get(self.active).map(|tab| tab.focused);
+        }
+        let merged = catalogue::merged(&self.config);
+        let entry = merged.entries.iter().find(|entry| entry.id == id && entry.kind == EntryKind::Acp).cloned()?;
+        if !catalogue::standing(&entry, &agents::search_dirs(), &self.found).can_start() {
+            return None;
+        }
+        let line = entry.start_line();
+        self.start_thread_tab(cwd, &entry, line, window, cx)
+    }
+
+    /// The page that the window with no tab shows in place of its card: made on the first frame and kept. It is `StartPage` with the window's own keyboard handle, so that the
+    /// keys that the empty window hears (⌘T, the palette's) stay heard while the page has the keyboard, and the folder of the first tab is its folder.
+    pub(super) fn empty_page_for(&mut self, window: &Window, cx: &mut Context<Self>) -> Entity<StartPage> {
+        let theme = self.theme;
+        if let Some(held) = &self.empty_page {
+            held.page.update(cx, |page, cx| page.set_theme(theme, cx));
+            return held.page.clone();
+        }
+        let me = cx.entity().downgrade();
+        let (for_tiles, for_chips, for_menu) = (me.clone(), me.clone(), me);
+        let sources = Sources {
+            tiles: std::rc::Rc::new(move |cx: &gpui_kit::App| Some(for_tiles.upgrade()?.read(cx).start_list_for_new_tab(super::start_directory().as_deref()))),
+            chips: std::rc::Rc::new(move |cx: &gpui_kit::App| for_chips.upgrade().map(|workspace| workspace.read(cx).empty_chips()).unwrap_or_default()),
+            menu_open: std::rc::Rc::new(move |cx: &gpui_kit::App| for_menu.upgrade().is_some_and(|workspace| workspace.read(cx).sidebar.menu.is_some())),
+        };
+        let focus = self.empty_focus.clone();
+        let page = cx.new(|_| StartPage::new(theme, focus, sources, 0.0));
+        let heard = cx.subscribe_in(&page, window, |this, _, event: &PageEvent, window, cx| match event {
+            PageEvent::Chose { id, alt, text } => this.empty_chose(id, *alt, text, window, cx),
+        });
+        self.empty_page = Some(EmptyPage { page: page.clone(), _heard: heard });
+        page
+    }
+
+    /// What the page of the window with no tab says of where its first tab will run: the start folder, and this Mac (or the computer in front).
+    fn empty_chips(&self) -> Chips {
+        start_page::chips_for(super::start_directory().as_deref(), None, self.machine.clone(), self.this_mac_label())
+    }
+
+    /// A tile was chosen on the page of the window with no tab: the tab it names is made, in the start folder, and what was typed is in the field of its Thread. A tab that
+    /// cannot be made says so in the window's own line.
+    fn empty_chose(&mut self, id: &str, _alt: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.open_choice(id, super::start_directory(), window, cx) else {
+            self.say_here("That agent cannot be started now".to_string(), true, cx);
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.type_text(text, window, cx));
+        }
+    }
+}

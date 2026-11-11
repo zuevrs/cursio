@@ -427,7 +427,7 @@ mod review_card;
 mod review_once;
 mod review_run;
 mod review_scenes;
-mod start_grid_tiles;
+mod start_page_tiles;
 mod thread_scenes;
 mod thread_dump;
 mod thread_lint;

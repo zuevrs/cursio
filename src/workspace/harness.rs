@@ -31,6 +31,20 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        // The page of the window with no tab has the keyboard: the words start the conversation of the tab that it opens (`start_tab`). The page asks this window for its tiles, and
+        // the window is being updated now, so the words are given to the page when that update is over.
+        if self.is_empty_window()
+            && self.empty_focus.is_focused(window)
+            && let Some(page) = self.empty_page.as_ref().map(|held| held.page.clone())
+        {
+            let text = text.to_string();
+            cx.defer(move |cx| {
+                page.update(cx, |page, cx| {
+                    page.typed(&text, cx);
+                });
+            });
+            return;
+        }
         // The name in the mark menu, when the keyboard is there.
         if let Some(field) = self.mark_menu.as_ref().map(|menu| menu.name.clone())
             && field.read(cx).focus.is_focused(window)
@@ -205,9 +219,9 @@ impl Workspace {
             if let Some(words) = chat.read(cx).send_describe(cx) {
                 out.push_str(&format!("send: {words}\n"));
             }
-            // The start screen of an empty Thread: how it is cut for the pane, which tile is lit and which has the ring (`chat_ui::start_grid`).
-            if let Some(words) = chat.read(cx).start_describe(cx) {
-                out.push_str(&format!("start grid: {words}\n"));
+            // The new tab's page: how it is cut for the pane, which tile is lit and which has the ring (`chat_ui::start_page`).
+            if let Some(words) = chat.read(cx).page_describe(cx) {
+                out.push_str(&format!("start page: {words}\n"));
             }
             // What the error rows say in words, which are not among the probes (`chat_ui`).
             for line in chat.read(cx).errors_describe(cx) {
@@ -494,6 +508,12 @@ impl Workspace {
             -f32::from(self.tab_scroll.offset().x),
         ));
         out.push_str(&self.describe_sidebar(cx));
+        // The page of the window with no tab, when it is the one shown: the same words as the page of a tab (`start_tab`).
+        if self.is_empty_window()
+            && let Some(words) = self.empty_page.as_ref().and_then(|held| held.page.read(cx).describe(cx))
+        {
+            out.push_str(&format!("start page: {words}\n"));
+        }
         // The tabs that were closed lately, and the ones still being drawn on their way out (none while motion is off).
         if !self.closed.is_empty() {
             let home = crate::procinfo::home();

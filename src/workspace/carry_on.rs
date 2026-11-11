@@ -666,6 +666,8 @@ impl Workspace {
                 // What a Thread that came back from the agent's own screen is to be asked for once its agent is up.
                 picks: thread_picks(pane, terminal),
                 worn: terminal.worn().map(str::to_string),
+                // The page that nobody answered is saved as the page it is, so that it comes back as one (`start_tab`).
+                page: pane.page,
                 ..SavedAgent::default()
             });
         }
@@ -716,6 +718,7 @@ impl Workspace {
                     began_at: screen.then(|| began_secs(terminal)).flatten(),
                     picks: if screen { saved_picks(terminal) } else { thread_picks(pane, terminal) },
                     worn: terminal.worn().map(str::to_string),
+                    page: false,
                 });
             }
             if let Some(kept) = self.pending_carry_on.get(&id) {
@@ -752,6 +755,7 @@ impl Workspace {
             began_at: began_secs(terminal),
             picks: saved_picks(terminal),
             worn: terminal.worn().map(str::to_string),
+            page: false,
         })
     }
 

@@ -3,6 +3,8 @@
 
 mod actions;
 mod agent_switch;
+// The new tab's page, the window's side: the tab that shows it, what a tile does and the page of the window with no tab (`design32_new_tab_start_page`).
+mod start_tab;
 mod profile_tab;
 mod attention;
 mod bar;
@@ -536,9 +538,9 @@ mod notify_banner_window_tests;
 // The row `Terminal` of an empty Thread's list of agents: this tab becomes a plain shell in the same pane (`build115_new_tab_starts_calm`, t3).
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_terminal_tests;
-// The row of agent tiles under the field of an empty Thread: the window's list for it and what a press on a tile does (`design28_new_tab_choice`).
+// The new tab's page: the window's list for its tiles, what a tile does, the tab's name and mark, and the page of the window with no tab (`design32_new_tab_start_page`).
 #[cfg(all(test, feature = "offscreen"))]
-mod start_grid_tests;
+mod start_page_tests;
 // Deleting a look of the folder of looks from the picker, asked once (`build118` t1).
 mod look_delete;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1066,6 +1068,9 @@ struct Pane {
     omp_sheet: Option<crate::chat_ui::OmpDoor>,
     /// The settings sheet of an agent other than omp, while it is open over that agent's own screen in this pane (`omp_door`).
     agent_sheet: Option<crate::chat_ui::AgentDoor>,
+    /// Whether the pane's Thread is the new tab's page (`start_page`, `Workspace::show_page`): nothing has been chosen on it yet, so its tab is called `New tab`, its
+    /// mark is neutral and its head says no agent. Where the person chooses, this is false again and the pane is the Thread (or the Terminal) of the choice.
+    page: bool,
     /// Whether the pane has been told that a picture is not pasted into the program it runs (`paste_picture`): said once for the pane (b907).
     picture_told: bool,
 }
@@ -1854,8 +1859,12 @@ pub struct Workspace {
     /// Whether the foot of each agent's Thread had the row `Agent` the last time that agent was up, by the agent's name (`handoff_door.rs`): the head of a
     /// Thread that starts is drawn as that foot will be, and the foot has no chip while the agent is on its way.
     foot_menus: std::cell::RefCell<std::collections::HashMap<String, bool>>,
-    /// What the row of tiles under the field of an empty Thread found of the agents a moment ago, so that it does not look at every frame (`agent_switch.rs`).
+    /// What the page's tiles found of the agents a moment ago, so that the page does not look at every frame (`agent_switch.rs`).
     start_kept: std::cell::RefCell<agent_switch::StartKept>,
+    /// The page that the window with no tab shows in place of its card, made at its first frame and kept (`start_tab.rs`).
+    empty_page: Option<start_tab::EmptyPage>,
+    /// The panes that a layout was saved with as a page that nobody answered, and whose Thread is not up yet: each is the page again as soon as it is (`start_tab.rs`).
+    pending_pages: HashSet<PaneId>,
     /// The clone that `Open repository...` is making, if one is going on (`open_repo.rs`).
     open_repo: open_repo::State,
     /// The look that cleans away the Worktree of a Task whose pull request was merged, when the setting is on (`auto_clean.rs`, b872).

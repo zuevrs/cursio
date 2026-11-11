@@ -1,0 +1,923 @@
+//! The new tab's page (`chat_ui::start_page`, `design32_new_tab_start_page`) as the window gives it and acts on it: a new tab is a page of tiles, not a Thread with tiles
+//! drawn in it; the plus, the key, the first tab of a window and the tab that is put back open it; a tile, Return on the one that has the ring, a digit, or a first letter
+//! with its words makes the tab that agent's EMPTY Thread in the same pane (or a Terminal in it) and the window remembers the agent; ⌥ opens the choice in a new tab and
+//! leaves the page; the window with no tab shows the same page. No agent runs: the panes are stand-ins whose session is closed, and the catalogue is the config's own
+//! (`own_catalogue`: Alpha and Beta, whose program is `sh`, and Delta, whose program is nowhere).
+
+use super::agent_door_tests::{begins_a_thread, window_of};
+use super::agent_switch_tests::own_catalogue;
+use super::door_tests::{quiet_workspace, tab_of};
+use super::popover_kit::{click, spots, window};
+use super::*;
+use crate::agent_sheet::test_home::TestHome;
+use crate::palette::Command;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
+use std::time::Duration;
+
+const BASE: PaneId = 74;
+
+type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+
+/// A window with one Thread of the agent `Alpha` that has said nothing (the tab that is open already), the catalogue of `own_catalogue` and no memory of an agent used.
+fn opened(cx: &mut TestAppContext, home: &TestHome) -> Scene {
+    let (guard, handle, ws) = window_of(cx, home, &[(BASE, "claude")], false);
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            own_catalogue(ws);
+            // A new tab of a unit test is a Terminal unless the file says Thread (`Config::new_tab`); these tests are about the page that a Thread's new tab is.
+            ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
+            ws.projects.agents = Default::default();
+        })
+    });
+    begins_a_thread(&ws, BASE, "Alpha", home, cx);
+    (guard, handle, ws)
+}
+
+/// What the plus and the New Tab key do, by the command: and the pane that has the keyboard after it.
+fn new_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>) -> PaneId {
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.run_command(Command::NewTab, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    front(cx, ws)
+}
+
+/// The pane that has the keyboard in the tab in front.
+fn front(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> PaneId {
+    cx.update(|cx| ws.read(cx).front_pane_for_test().expect("a pane in front"))
+}
+
+fn tabs(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> usize {
+    cx.update(|cx| ws.read(cx).tabs.len())
+}
+
+fn panes(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> usize {
+    cx.update(|cx| ws.read(cx).panes.len())
+}
+
+/// What the page of the Thread in `pane` says of itself (`grid | alpha lit ring | beta | terminal`), as a script reads it; none where the pane is no page.
+fn page_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> Option<String> {
+    cx.update(|cx| ws.read(cx).panes.get(&pane)?.chat.as_ref().and_then(|chat| chat.read(cx).page_describe(cx)))
+}
+
+/// Whether the window counts the pane as the new tab's page (what names its tab, its mark and its head).
+fn is_page(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> bool {
+    cx.update(|cx| ws.read(cx).panes.get(&pane).is_some_and(|held| held.page))
+}
+
+/// What is in the field of the Thread in `pane`.
+fn field_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> String {
+    cx.update(|cx| ws.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default())
+}
+
+/// The line that starts the pane's program.
+fn line_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> String {
+    cx.update(|cx| ws.read(cx).panes[&pane].terminal.read(cx).initial_command().map(str::to_string).unwrap_or_default())
+}
+
+/// Whether the keyboard is in the field of the Thread in `pane`.
+fn keyboard_in_field(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, pane: PaneId) -> bool {
+    cx.update_window(handle, |_, window, cx| ws.read(cx).panes[&pane].chat.as_ref().is_some_and(|chat| chat.read(cx).focus.is_focused(window))).unwrap()
+}
+
+/// What the tab in `ix` says of itself.
+fn label_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, ix: usize) -> String {
+    cx.update(|cx| ws.read(cx).tab_label(ix, cx).0)
+}
+
+fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+/// A click with the Option key held, on the middle of the control of this name.
+fn click_with_alt(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str, name: &str) {
+    spots(cx, handle, prefix);
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
+    let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+    let modifiers = gpui_kit::Modifiers { alt: true, ..Default::default() };
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers, click_count: 1, first_mouse: false }.to_platform_input(), cx);
+        window.dispatch_event(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers, click_count: 1 }.to_platform_input(), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+/// The Thread said something and is at rest: a message of the person's, the agent's answer, and the end of the turn. A conversation tells who it is with first (a stream that
+/// has not is let go of, as a window that was not there at its start would).
+fn says_something(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId, home: &TestHome) {
+    use crate::chat::{Event as Said, How};
+    begins_a_thread(ws, pane, "Alpha", home, cx);
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&pane].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(
+                &[
+                    Said::User { text: "Refactor the parser".to_string(), queued: false, files: Vec::new() },
+                    Said::Said { text: "Done.".to_string(), fresh: true },
+                    Said::Done { how: How::Fine, words: "Done".to_string(), secs: 3 },
+                ],
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+}
+
+// ---- what a new tab is ------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_new_tab_is_a_page_of_tiles_and_not_a_thread_with_tiles_drawn_in_it(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-new-tab");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    assert_eq!((tabs(cx, &ws), is_page(cx, &ws, page)), (2, true), "the plus makes a tab, and the tab is the page");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"), "the agents that are here in the order of the list, the one a new tab takes lit and ringed, the Terminal last");
+    let drawn = spots(cx, handle, "chat-start-");
+    let at = |name: &str| drawn.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn: {:?}", drawn.keys().collect::<Vec<_>>()));
+    let (page_box, title, hint) = (at("chat-start-page"), at("chat-start-title"), at("chat-start-hint"));
+    let (alpha, beta, shell) = (at("chat-start-tile-alpha"), at("chat-start-tile-beta"), at("chat-start-tile-terminal"));
+    assert!(alpha[0] + alpha[2] <= beta[0] + 0.5 && beta[0] + beta[2] <= shell[0] + 0.5, "Alpha, Beta, Terminal, in one line: {alpha:?} {beta:?} {shell:?}");
+    assert!(alpha[1] == beta[1] && beta[1] == shell[1], "{alpha:?} {beta:?} {shell:?}");
+    assert!([alpha, beta, shell].iter().all(|tile| (tile[2] - 112.0).abs() <= 0.5 && (tile[3] - 96.0).abs() <= 0.5), "tiles of 112 by 96 where the window has room: {alpha:?}");
+    assert!(title[1] < alpha[1] && alpha[1] + alpha[3] < hint[1], "the title, the tiles, the hint: {title:?} {alpha:?} {hint:?}");
+    let middle = |boxed: [f32; 4]| boxed[0] + boxed[2] / 2.0;
+    assert!((middle(alpha) / 2.0 + middle(shell) / 2.0 - middle(page_box)).abs() < 2.0, "one centred column: the row of tiles is in the middle of the page");
+    assert!(!drawn.contains_key("chat-start-tile-delta"), "an agent that is not here has no tile");
+    // The one row of two chips that say where it will run, with the names of the row over the field of an empty Thread.
+    let chips = spots(cx, handle, "chat-new-");
+    assert!(chips.contains_key("chat-new-folder") && chips.contains_key("chat-new-where"), "the folder and the Computer: {:?}", chips.keys().collect::<Vec<_>>());
+    assert!(chips["chat-new-folder"][1] < alpha[1], "the chips stand over the tiles");
+    // Nothing of a Thread: no field, no starters, no creature, no keys of a conversation.
+    for prefix in ["chat-field", "chat-input", "chat-send", "chat-mascot", "chat-state-", "chat-new-agent"] {
+        assert!(spots(cx, handle, prefix).is_empty(), "{prefix}: a page has none of it");
+    }
+}
+
+#[gpui_kit::test]
+fn the_tab_of_a_page_is_called_new_tab_with_no_agents_name_until_a_tile_is_chosen(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-name");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    assert_eq!(label_of(cx, &ws, 1), "New tab", "the tab says what it is, not the agent that is warm under it");
+    assert_ne!(label_of(cx, &ws, 0), "New tab", "a tab that is no page is called as it always was");
+    let heading = cx.update(|cx| ws.read(cx).head_name(page, cx));
+    assert_eq!(heading, "New tab", "and so does the head of the pane");
+    let badge = cx.update(|cx| ws.read(cx).badges(&[page], &[]).into_iter().next().map(|badge| badge.said));
+    assert_eq!(badge.as_deref(), Some("New tab"), "the mark is neutral: no agent's look");
+    click(cx, handle, "chat-start-", "chat-start-tile-beta");
+    cx.run_until_parked();
+    assert!(label_of(cx, &ws, 1).contains("Beta"), "once a tile is chosen the tab is the agent's: {}", label_of(cx, &ws, 1));
+}
+
+#[gpui_kit::test]
+fn the_page_is_the_tab_of_the_first_window_and_the_tab_that_a_window_puts_back(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-first");
+    let (_guard, handle, ws) = opened(cx, &home);
+    // The first tab of a window with nothing to restore, and the tab that a window puts back when its last tab is closed, are the same door.
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.open_first_tab(None, window, cx))).unwrap();
+    cx.run_until_parked();
+    let first = front(cx, &ws);
+    assert!(is_page(cx, &ws, first) && page_of(cx, &ws, first).is_some(), "open_first_tab: the page");
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.open_fresh_tab(window, cx))).unwrap();
+    cx.run_until_parked();
+    let back = front(cx, &ws);
+    assert!(back != first && is_page(cx, &ws, back), "open_fresh_tab: the page");
+    // The menu bar's New Tab, with the window brought forward.
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.open_new_tab_at_start(window, cx))).unwrap();
+    cx.run_until_parked();
+    let shown = front(cx, &ws);
+    assert!(is_page(cx, &ws, shown), "New Tab of the menu bar: the page");
+}
+
+#[gpui_kit::test]
+fn a_new_tab_where_the_setting_says_terminal_is_a_shell_and_has_no_page(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-terminal-setting");
+    let (_guard, handle, ws) = opened(cx, &home);
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.new_tab = Some(crate::config::NewTabOpens::Terminal)));
+    let shell = new_tab(cx, handle, &ws);
+    assert!(!is_page(cx, &ws, shell) && page_of(cx, &ws, shell).is_none(), "no page where `new_tab` says terminal");
+    cx.update(|cx| assert!(ws.read(cx).panes[&shell].terminal.read(cx).chat().is_none(), "the tab is a shell"));
+    assert!(spots(cx, handle, "chat-start-").is_empty(), "nothing of the page is drawn");
+}
+
+#[gpui_kit::test]
+fn a_window_of_another_computer_and_a_machine_with_no_agent_have_no_page_for_a_new_tab(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-no-agent");
+    let (_guard, handle, ws) = opened(cx, &home);
+    // No agent is here: the tab is the Thread that has none, which says so and has the list of agents open on the lines that install them (as it always has).
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.own_acp.iter_mut().for_each(|agent| agent.command = "no-such-agent-anywhere-1f3a".to_string())));
+    cx.update(|cx| ws.update(cx, |ws, _| ws.start_kept.borrow_mut().age(Duration::from_secs(2))));
+    let tab = new_tab(cx, handle, &ws);
+    assert!(!is_page(cx, &ws, tab), "nothing to choose from: no page");
+    assert!(spots(cx, handle, "chat-start-").is_empty());
+}
+
+#[gpui_kit::test]
+fn a_new_tab_in_the_window_of_another_computer_is_the_thread_it_was_and_has_no_page(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-machine");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(BASE, "claude")], true);
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            own_catalogue(ws);
+            ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
+        })
+    });
+    begins_a_thread(&ws, BASE, "Alpha", &home, cx);
+    let tab = new_tab(cx, handle, &ws);
+    assert!(!is_page(cx, &ws, tab) && page_of(cx, &ws, tab).is_none(), "what a Thread there is made of is not known from here: no page");
+    assert!(spots(cx, handle, "chat-start-").is_empty());
+}
+
+#[gpui_kit::test]
+fn the_window_with_no_tab_keeps_its_card_where_a_new_tab_is_a_terminal(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = emptied(cx);
+    assert!(!spots(cx, handle, "chat-start-").is_empty(), "with the Thread setting it is the page");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.new_tab = Some(crate::config::NewTabOpens::Terminal)));
+    assert!(spots(cx, handle, "chat-start-").is_empty(), "where `new_tab` says terminal the page is not drawn");
+    assert!(!spots(cx, handle, "empty-new-tab").is_empty(), "the card and its button are what the window has");
+}
+
+// ---- what a tile does -------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_press_on_a_tile_makes_this_tab_that_agents_empty_thread_in_the_same_pane_and_the_window_remembers_it(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-press");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    let before = (tabs(cx, &ws), panes(cx, &ws));
+    assert!(line_of(cx, &ws, page).contains("--name \"Alpha\""), "the agent that a new tab takes is up under the page");
+    click(cx, handle, "chat-start-", "chat-start-tile-beta");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), before, "the same tab, and one pane in it: never a second agent for one page");
+    assert_ne!(now, page, "the Thread that was warm is gone and one of Beta stands where it stood");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(!ws.panes.contains_key(&page), "the old pane is gone");
+        assert!(!ws.panes[&now].page, "and the new one is no page");
+        assert_eq!(ws.projects.agents.latest(), Some("beta"), "the agent used last anywhere is Beta now");
+        assert!(ws.projects.agents.saved().iter().any(|(_, agent)| agent == "beta"), "and it is in what the state file keeps");
+    });
+    assert!(line_of(cx, &ws, now).contains("--name \"Beta\""), "the pane starts Beta");
+    assert_eq!(page_of(cx, &ws, now), None, "the tab is an empty Thread: no page");
+    assert!(keyboard_in_field(cx, handle, &ws, now), "the keyboard is in its field");
+    let drawn = spots(cx, handle, "chat-field");
+    assert!(drawn.contains_key("chat-field"), "an empty Thread has its field");
+    assert!(spots(cx, handle, "chat-start-").is_empty(), "and none of the page");
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_lit_tile_only_takes_the_page_away(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-lit");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    let agent = line_of(cx, &ws, page);
+    click(cx, handle, "chat-start-", "chat-start-tile-alpha");
+    cx.run_until_parked();
+    assert_eq!(front(cx, &ws), page, "the Thread under the page is the one that stays: nothing was started again");
+    assert_eq!(line_of(cx, &ws, page), agent);
+    assert!(!is_page(cx, &ws, page) && page_of(cx, &ws, page).is_none(), "the page is gone");
+    assert!(keyboard_in_field(cx, handle, &ws, page), "the keyboard is in the field");
+    assert!(label_of(cx, &ws, 1).contains("Alpha"), "the tab is Alpha's: {}", label_of(cx, &ws, 1));
+    assert_eq!(cx.update(|cx| ws.read(cx).projects.agents.latest().map(str::to_string)), Some("alpha".to_string()), "the agent of the new tab is the one noted for the folder");
+}
+
+#[gpui_kit::test]
+fn the_terminal_tile_makes_this_tab_a_shell_in_the_same_pane_and_folder(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-shell");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    let before = (tabs(cx, &ws), panes(cx, &ws));
+    click(cx, handle, "chat-start-", "chat-start-tile-terminal");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), before, "the same tab, the same one pane");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(!ws.panes.contains_key(&page), "the old pane is gone");
+        let terminal = ws.panes[&now].terminal.read(cx);
+        assert!(terminal.chat().is_none(), "a shell has no conversation");
+        assert!(!ws.panes[&now].page);
+        assert_eq!(terminal.cwd.as_deref(), Some(home.project().as_path()), "the same folder");
+    });
+}
+
+#[gpui_kit::test]
+fn option_opens_the_choice_in_a_new_tab_and_leaves_the_page_as_it_is(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-alt");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    let before = tabs(cx, &ws);
+    click_with_alt(cx, handle, "chat-start-", "chat-start-tile-beta");
+    assert_eq!(tabs(cx, &ws), before + 1, "a tab was made for it");
+    let made = front(cx, &ws);
+    assert_ne!(made, page);
+    assert!(line_of(cx, &ws, made).contains("--name \"Beta\""), "it is Beta's Thread");
+    assert!(!is_page(cx, &ws, made), "and no page");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(ws.panes.contains_key(&page) && ws.panes[&page].page, "the page stays where it was, still a page");
+        assert_eq!(ws.projects.agents.latest(), Some("beta"));
+    });
+    assert!(page_of(cx, &ws, page).is_some());
+    // The Terminal with ⌥ is a new tab with a shell.
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.select_tab_at(before - 1, window, cx))).unwrap();
+    cx.run_until_parked();
+    click_with_alt(cx, handle, "chat-start-", "chat-start-tile-terminal");
+    assert_eq!(tabs(cx, &ws), before + 2);
+    let shell = front(cx, &ws);
+    cx.update(|cx| assert!(ws.read(cx).panes[&shell].terminal.read(cx).chat().is_none(), "a shell"));
+    assert!(is_page(cx, &ws, page), "and the page is still there");
+}
+
+// ---- the keys ---------------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_arrows_and_return_choose_with_the_keyboard_the_moment_a_tab_opens(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-return");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"));
+    cx.simulate_keystrokes(handle, "right");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit | beta ring | terminal"), "an arrow moves the ring");
+    assert_eq!(front(cx, &ws), page, "and chooses nothing");
+    cx.update(|cx| assert_eq!(ws.read(cx).projects.agents.latest(), Some("alpha"), "moving the ring starts and notes nothing: Alpha is what the tab opened with"));
+    cx.simulate_keystrokes(handle, "escape");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit | beta ring | terminal"), "Escape is nobody's on the page: it stays");
+    cx.simulate_keystrokes(handle, "enter");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_ne!(now, page, "Return chose the tile that had the ring");
+    assert!(line_of(cx, &ws, now).contains("--name \"Beta\""));
+    assert_eq!(cx.update(|cx| ws.read(cx).projects.agents.latest().map(str::to_string)), Some("beta".to_string()));
+}
+
+#[gpui_kit::test]
+fn a_digit_starts_that_tile_and_a_digit_with_no_tile_starts_nothing(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-digit");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    cx.simulate_keystrokes(handle, "7");
+    assert_eq!((front(cx, &ws), page_of(cx, &ws, page).is_some()), (page, true), "there is no seventh tile");
+    cx.simulate_keystrokes(handle, "2");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert!(line_of(cx, &ws, now).contains("--name \"Beta\""), "the second tile is Beta");
+    // The third is the Terminal, on a page of its own.
+    let again = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    cx.simulate_keystrokes(handle, "3");
+    cx.run_until_parked();
+    let shell = front(cx, &ws);
+    assert_ne!(shell, again);
+    cx.update(|cx| assert!(ws.read(cx).panes[&shell].terminal.read(cx).chat().is_none(), "the third tile is a Terminal"));
+}
+
+#[gpui_kit::test]
+fn a_letter_starts_the_thread_with_the_agent_that_has_the_ring_and_the_letters_are_in_its_field(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("page-letter");
+    let home = TestHome::new("page-letter");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    cx.simulate_keystrokes(handle, "right");
+    // With the ring on Beta, a typed word starts Beta's Thread: the Thread that stands there now has the word in its field and the keyboard.
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.type_text("fix the cache", window, cx))).unwrap();
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_ne!(now, page, "the Thread is Beta's now");
+    assert!(line_of(cx, &ws, now).contains("--name \"Beta\""));
+    assert_eq!(field_of(cx, &ws, now), "fix the cache", "the words that began it are in the field of the new Thread, and are not lost");
+    assert!(keyboard_in_field(cx, handle, &ws, now), "and the keyboard is there");
+    assert_eq!(cx.update(|cx| ws.read(cx).projects.agents.latest().map(str::to_string)), Some("beta".to_string()), "it is remembered as a press would");
+}
+
+#[gpui_kit::test]
+fn a_letter_with_the_ring_on_the_lit_tile_takes_the_page_away_and_is_in_the_field_of_the_thread_that_was_warm(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("page-letter-lit");
+    let home = TestHome::new("page-letter-lit");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    cx.simulate_keystrokes(handle, "h");
+    cx.run_until_parked();
+    assert_eq!(front(cx, &ws), page, "the Thread under the page is the lit agent's: it is the one that goes on");
+    assert!(!is_page(cx, &ws, page), "the page is gone");
+    assert_eq!(field_of(cx, &ws, page), "h", "and the letter is in its field");
+    assert!(keyboard_in_field(cx, handle, &ws, page));
+    // The next letter is typed as ever.
+    cx.simulate_keystrokes(handle, "i");
+    assert_eq!(field_of(cx, &ws, page), "hi");
+}
+
+#[gpui_kit::test]
+fn a_ring_on_the_terminal_lets_go_for_a_letter_which_goes_to_the_lit_agent(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("page-letter-shell");
+    let home = TestHome::new("page-letter-shell");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    cx.simulate_keystrokes(handle, "left");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit | beta | terminal ring"), "left from the first goes round to the last");
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.type_text("ls", window, cx))).unwrap();
+    cx.run_until_parked();
+    assert_eq!(front(cx, &ws), page, "a shell is no agent that a word goes to");
+    assert_eq!(field_of(cx, &ws, page), "ls");
+}
+
+#[gpui_kit::test]
+fn words_that_are_only_space_and_commands_start_nothing(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-space");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.type_text("   ", window, cx))).unwrap();
+    cx.simulate_keystrokes(handle, "cmd-a");
+    assert_eq!((front(cx, &ws), is_page(cx, &ws, page), page_of(cx, &ws, page).is_some()), (page, true, true), "the page is as it was");
+}
+
+// ---- a page that is not the tab's first screen ------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn a_thread_that_has_said_something_is_no_page_and_nothing_of_it_is_drawn(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-said");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    assert!(!spots(cx, handle, "chat-start-").is_empty(), "the page is drawn");
+    says_something(cx, &ws, page, &home);
+    frames(cx, handle);
+    assert!(spots(cx, handle, "chat-start-").is_empty(), "nothing of the page: the Thread is a Thread");
+    assert_eq!(page_of(cx, &ws, page), None);
+    assert!(!is_page(cx, &ws, page), "and the window knows: the tab is called by the agent again");
+    assert!(label_of(cx, &ws, 1).contains("Alpha"), "{}", label_of(cx, &ws, 1));
+}
+
+// ---- the window with no tab -------------------------------------------------------------------------------------------------------------
+
+/// A window with one tab, a catalogue of Alpha and Beta, and the key map of the app, whose last tab is then closed as the window closes it.
+fn emptied(cx: &mut TestAppContext) -> Scene {
+    let (guard, handle, ws) = window(cx, |window, cx| {
+        crate::app::bind_keys(cx);
+        let mut ws = quiet_workspace(window, cx);
+        own_catalogue(&mut ws);
+        ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
+        ws.projects.agents = Default::default();
+        tab_of(&mut ws, &[1], "only", window, cx);
+        ws.active = 0;
+        ws
+    });
+    cx.update_window(handle, |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.close_tab_at(0, window, cx);
+            ws.rest_empty(window, cx);
+        })
+    })
+    .expect("the window is open");
+    cx.executor().advance_clock(Duration::from_millis(600));
+    crate::widgets::advance_clock(Duration::from_millis(600));
+    frames(cx, handle);
+    (guard, handle, ws)
+}
+
+#[gpui_kit::test]
+fn the_window_with_no_tab_shows_the_page_where_an_agent_is_here(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = emptied(cx);
+    assert!(cx.update(|cx| ws.read(cx).is_empty_window()));
+    let drawn = spots(cx, handle, "chat-start-");
+    for name in ["chat-start-page", "chat-start-title", "chat-start-tile-alpha", "chat-start-tile-beta", "chat-start-tile-terminal"] {
+        assert!(drawn.contains_key(name), "{name} is drawn: {:?}", drawn.keys().collect::<Vec<_>>());
+    }
+    assert!(!spots(cx, handle, "empty-window").is_empty() && spots(cx, handle, "empty-new-tab").is_empty(), "the page is the window's whole word: the card's buttons are gone");
+    let chips = spots(cx, handle, "chat-new-");
+    assert!(chips.contains_key("chat-new-folder") && chips.contains_key("chat-new-where"));
+    let described = cx.update(|cx| ws.read(cx).empty_page.as_ref().and_then(|held| held.page.read(cx).describe(cx)));
+    assert_eq!(described.as_deref(), Some("grid | alpha lit ring | beta | terminal"));
+}
+
+#[gpui_kit::test]
+fn a_tile_of_the_window_with_no_tab_opens_the_tab_and_the_usual_window_is_back(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("page-empty-press");
+    let (_guard, handle, ws) = emptied(cx);
+    click(cx, handle, "chat-start-", "chat-start-tile-beta");
+    cx.run_until_parked();
+    frames(cx, handle);
+    assert_eq!(tabs(cx, &ws), 1);
+    let made = front(cx, &ws);
+    assert!(line_of(cx, &ws, made).contains("--name \"Beta\""), "the tab is Beta's Thread");
+    assert!(!is_page(cx, &ws, made));
+    assert!(spots(cx, handle, "chat-start-").is_empty(), "with a tab in front the page of the empty window is gone");
+    assert_eq!(cx.update(|cx| ws.read(cx).projects.agents.latest().map(str::to_string)), Some("beta".to_string()));
+}
+
+#[gpui_kit::test]
+fn the_keys_of_the_window_with_no_tab_start_a_tab_with_the_words(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("page-empty-keys");
+    let (_guard, handle, ws) = emptied(cx);
+    cx.simulate_keystrokes(handle, "right enter");
+    cx.run_until_parked();
+    assert_eq!(tabs(cx, &ws), 1, "Return starts the tile that has the ring");
+    let made = front(cx, &ws);
+    assert!(line_of(cx, &ws, made).contains("--name \"Beta\""));
+}
+
+#[gpui_kit::test]
+fn typed_words_in_the_window_with_no_tab_start_the_lit_agent_with_them_in_its_field(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("page-empty-type");
+    let (_guard, handle, ws) = emptied(cx);
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.type_text("hello", window, cx))).unwrap();
+    cx.run_until_parked();
+    assert_eq!(tabs(cx, &ws), 1);
+    let made = front(cx, &ws);
+    assert!(line_of(cx, &ws, made).contains("--name \"Alpha\""), "the lit one");
+    assert_eq!(field_of(cx, &ws, made), "hello");
+}
+
+#[gpui_kit::test]
+fn cmd_t_still_opens_a_tab_while_the_page_of_the_empty_window_has_the_keyboard(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = emptied(cx);
+    cx.simulate_keystrokes(handle, "cmd-t");
+    cx.run_until_parked();
+    assert_eq!(tabs(cx, &ws), 1, "the keys of the window are heard through the page");
+    let shown = front(cx, &ws);
+    assert!(is_page(cx, &ws, shown), "and the tab it opens is the page");
+}
+
+// ---- a split of a Thread ----------------------------------------------------------------------------------------------------------------
+
+/// A split by the command that the key, the palette and the menu bar run; the pane that has the keyboard after it. A new pane moves in for about 0.2 s (`build74`) and the
+/// page in it is drawn at the size it has in each frame of that, so a press on a tile would land where the tile was a frame ago: the motion is let to end first.
+fn split(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, command: Command) -> PaneId {
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.run_command(command, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    super::float_window_tests::settle(cx, handle);
+    front(cx, ws)
+}
+
+/// `opened`, with a shell beside the Thread in the tab: Alpha's Thread is pane `BASE` and the shell is `BASE + 1`.
+fn opened_with_a_shell(cx: &mut TestAppContext, home: &TestHome) -> Scene {
+    let (guard, handle, ws) = window_of(cx, home, &[(BASE, "claude"), (BASE + 1, "zsh")], false);
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            own_catalogue(ws);
+            ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
+            ws.projects.agents = Default::default();
+        })
+    });
+    begins_a_thread(&ws, BASE, "Alpha", home, cx);
+    (guard, handle, ws)
+}
+
+/// The shape of the tab's tree, as the axes of its splits from the top: `[columns]` for two panes side by side.
+fn axes_of(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Vec<Axis> {
+    fn walk(node: &Node, out: &mut Vec<Axis>) {
+        if let Node::Split { axis, first, second, .. } = node {
+            out.push(*axis);
+            walk(first, out);
+            walk(second, out);
+        }
+    }
+    let mut out = Vec::new();
+    cx.update(|cx| walk(&ws.read(cx).tabs[0].root, &mut out));
+    out
+}
+
+#[gpui_kit::test]
+fn a_split_of_a_thread_opens_the_page_beside_it_with_the_threads_agent_ringed_in_the_threads_folder(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-page");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), (1, 2), "one tab with two panes: the Thread, and the page beside it");
+    assert!(page != BASE && is_page(cx, &ws, page) && !is_page(cx, &ws, BASE), "the new pane is the page and the Thread is not");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"), "the Thread's own agent is lit and has the ring; the Terminal is one tile away");
+    assert_eq!(page_of(cx, &ws, BASE), None, "the Thread that was split is a Thread still");
+    assert!(line_of(cx, &ws, page).contains("--name \"Alpha\""), "a second Thread of the same agent is up under the page");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.tabs[0].root.leaves(), vec![BASE, page], "beside it, at the right");
+        assert_eq!(ws.tabs[0].focused, page, "and the keyboard is in it");
+        assert_eq!(ws.panes[&page].terminal.read(cx).cwd.as_deref(), Some(home.project().as_path()), "in the folder of the Thread that was split");
+        assert_eq!(ws.head_name(page, cx), "New tab", "the head of the pane says what it is");
+    });
+    assert_ne!(label_of(cx, &ws, 0), "New tab", "the tab has a Thread in it: it is not a new tab");
+    let drawn = spots(cx, handle, "chat-start-");
+    assert!(drawn["chat-start-page"][0] > 400.0, "the page is in the right half of the window: {:?}", drawn["chat-start-page"]);
+    for prefix in ["chat-field", "chat-input", "chat-send"] {
+        assert!(!spots(cx, handle, prefix).is_empty(), "{prefix}: the Thread at the left has its field");
+    }
+}
+
+#[gpui_kit::test]
+fn return_on_the_page_of_a_split_is_a_second_thread_of_the_same_agent_in_the_same_folder(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-return");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    frames(cx, handle);
+    let line = line_of(cx, &ws, page);
+    cx.simulate_keystrokes(handle, "enter");
+    cx.run_until_parked();
+    assert_eq!((front(cx, &ws), panes(cx, &ws), tabs(cx, &ws)), (page, 2, 1), "the Thread that was warm is the one that goes on: nothing is started again");
+    assert!(!is_page(cx, &ws, page) && page_of(cx, &ws, page).is_none(), "the page is gone");
+    assert_eq!(line_of(cx, &ws, page), line);
+    assert!(keyboard_in_field(cx, handle, &ws, page), "the keyboard is in its field");
+    cx.update(|cx| assert_eq!(ws.read(cx).panes[&page].terminal.read(cx).cwd.as_deref(), Some(home.project().as_path()), "in the same folder"));
+    assert_eq!(cx.update(|cx| ws.read(cx).projects.agents.latest().map(str::to_string)), Some("alpha".to_string()));
+}
+
+#[gpui_kit::test]
+fn the_terminal_tile_of_a_split_page_is_a_shell_beside_the_thread_in_its_folder(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-shell");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    click(cx, handle, "chat-start-", "chat-start-tile-terminal");
+    cx.run_until_parked();
+    let shell = front(cx, &ws);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), (1, 2), "the same two panes");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(!ws.panes.contains_key(&page), "the Thread that was warm is gone");
+        assert_eq!(ws.tabs[0].root.leaves(), vec![BASE, shell], "the shell stands where the page stood");
+        let terminal = ws.panes[&shell].terminal.read(cx);
+        assert!(terminal.chat().is_none() && !ws.panes[&shell].page, "a shell");
+        assert_eq!(terminal.cwd.as_deref(), Some(home.project().as_path()), "in the same folder");
+        assert!(ws.panes[&BASE].terminal.read(cx).chat().is_some(), "and the Thread beside it is as it was");
+    });
+}
+
+#[gpui_kit::test]
+fn another_agents_tile_of_a_split_page_puts_its_empty_thread_beside_the_one_that_was_split(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-beta");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    click(cx, handle, "chat-start-", "chat-start-tile-beta");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), (1, 2), "never a second agent for one page");
+    assert_ne!(now, page);
+    assert!(line_of(cx, &ws, now).contains("--name \"Beta\"") && !is_page(cx, &ws, now));
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.tabs[0].root.leaves(), vec![BASE, now]);
+        assert_eq!(ws.projects.agents.latest(), Some("beta"));
+        assert!(ws.panes.contains_key(&BASE) && !ws.panes.contains_key(&page));
+    });
+}
+
+#[gpui_kit::test]
+fn a_thread_that_has_said_something_gets_the_page_beside_it_all_the_same(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-said");
+    let (_guard, handle, ws) = opened(cx, &home);
+    says_something(cx, &ws, BASE, &home);
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    assert!(is_page(cx, &ws, page), "what was said in the Thread is no reason for the new pane to be a shell");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"));
+    assert_eq!(page_of(cx, &ws, BASE), None);
+}
+
+// ---- every road that makes a split ------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn split_down_opens_the_page_below_the_thread(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-down");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = split(cx, handle, &ws, Command::SplitDown);
+    assert!(is_page(cx, &ws, page), "the page");
+    assert_eq!(axes_of(cx, &ws), vec![Axis::Rows], "below");
+    cx.update(|cx| assert_eq!(ws.read(cx).tabs[0].root.leaves(), vec![BASE, page]));
+}
+
+#[gpui_kit::test]
+fn split_best_fit_opens_the_page_on_the_side_that_has_the_room(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-fit");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = split(cx, handle, &ws, Command::SplitBestFit);
+    assert!(is_page(cx, &ws, page), "the page");
+    assert_eq!(axes_of(cx, &ws), vec![Axis::Columns], "a pane that is wider than it is tall is split to the right");
+}
+
+#[gpui_kit::test]
+fn the_split_buttons_and_the_menu_of_the_head_of_a_thread_open_the_page(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-head");
+    let (_guard, handle, ws) = opened(cx, &home);
+    frames(cx, handle);
+    click(cx, handle, "pane-split-", &format!("pane-split-right-{BASE}"));
+    cx.run_until_parked();
+    let beside = front(cx, &ws);
+    assert!(beside != BASE && is_page(cx, &ws, beside), "the head's button for Split right: the page");
+    // The keyboard goes back to the Thread, and the button for Split down is pressed there.
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.focus_pane(BASE, window, cx))).unwrap();
+    frames(cx, handle);
+    click(cx, handle, "pane-split-", &format!("pane-split-down-{BASE}"));
+    cx.run_until_parked();
+    let below = front(cx, &ws);
+    assert!(![BASE, beside].contains(&below) && is_page(cx, &ws, below), "the head's button for Split down: the page");
+    // The line of the head's menu.
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.focus_pane(BASE, window, cx))).unwrap();
+    let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.open_head_menu(BASE, at, window, cx))).unwrap();
+    click(cx, handle, "pane-menu-", "pane-menu-split-right");
+    cx.run_until_parked();
+    let third = front(cx, &ws);
+    assert!(![BASE, beside, below].contains(&third) && is_page(cx, &ws, third), "the line of the menu: the page");
+    assert_eq!(panes(cx, &ws), 4);
+}
+
+#[gpui_kit::test]
+fn a_split_of_a_terminal_is_a_terminal_and_the_page_is_not_there(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-terminal");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(BASE, "zsh")], false);
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            own_catalogue(ws);
+            ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
+        })
+    });
+    let shell = split(cx, handle, &ws, Command::SplitRight);
+    assert_eq!(panes(cx, &ws), 2);
+    assert!(!is_page(cx, &ws, shell) && page_of(cx, &ws, shell).is_none(), "no page beside a shell");
+    cx.update(|cx| assert!(ws.read(cx).panes[&shell].terminal.read(cx).chat().is_none(), "a Terminal, as it was"));
+    assert!(spots(cx, handle, "chat-start-").is_empty());
+}
+
+#[gpui_kit::test]
+fn a_split_that_carries_a_line_or_a_program_stays_a_shell_beside_a_thread(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-input");
+    let (_guard, handle, ws) = opened(cx, &home);
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.split_with(Axis::Columns, Some("echo hi\r".to_string()), window, cx))).unwrap();
+    cx.run_until_parked();
+    let typed = front(cx, &ws);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(ws.panes[&typed].terminal.read(cx).chat().is_none() && !ws.panes[&typed].page, "the split that has a line to type is a shell");
+    });
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.focus_pane(BASE, window, cx))).unwrap();
+    handle
+        .update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.split_into_program(Axis::Rows, None, None, Some(vec![crate::testkit::PROGRAM_HERE.to_string()]), window, cx)))
+        .unwrap();
+    cx.run_until_parked();
+    let program = front(cx, &ws);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert!(ws.panes[&program].terminal.read(cx).chat().is_none() && !ws.panes[&program].page, "and so is the one that runs a program");
+    });
+    assert_eq!(panes(cx, &ws), 3);
+}
+
+#[gpui_kit::test]
+fn a_split_beside_a_thread_on_another_computer_is_the_shell_it_was(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-machine");
+    let (_guard, handle, ws) = window_of(cx, &home, &[(BASE, "claude")], true);
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            own_catalogue(ws);
+            ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
+        })
+    });
+    begins_a_thread(&ws, BASE, "Alpha", &home, cx);
+    let beside = split(cx, handle, &ws, Command::SplitRight);
+    assert_eq!(panes(cx, &ws), 2);
+    assert!(!is_page(cx, &ws, beside) && page_of(cx, &ws, beside).is_none(), "what a Thread there is made of is not known from here: no page");
+}
+
+#[gpui_kit::test]
+fn where_the_setting_says_terminal_or_no_agent_can_be_started_a_split_of_a_thread_is_a_shell(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-setting");
+    let (_guard, handle, ws) = opened(cx, &home);
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.new_tab = Some(crate::config::NewTabOpens::Terminal)));
+    let shell = split(cx, handle, &ws, Command::SplitRight);
+    assert!(!is_page(cx, &ws, shell) && page_of(cx, &ws, shell).is_none(), "`new_tab = \"terminal\"` says that what is new is a shell");
+    cx.update(|cx| assert!(ws.read(cx).panes[&shell].terminal.read(cx).chat().is_none()));
+    // Back on the Thread, with no agent that can be started: the split is the shell that it always was.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.new_tab = Some(crate::config::NewTabOpens::Thread)));
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.own_acp.iter_mut().for_each(|agent| agent.command = "no-such-agent-anywhere-1f3a".to_string())));
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.focus_pane(BASE, window, cx))).unwrap();
+    let again = split(cx, handle, &ws, Command::SplitRight);
+    assert!(!is_page(cx, &ws, again) && page_of(cx, &ws, again).is_none(), "nothing to choose from: no page");
+    assert_eq!(panes(cx, &ws), 3);
+}
+
+#[gpui_kit::test]
+fn a_split_from_a_float_is_the_split_of_the_thread_it_floats_over(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-float");
+    let (_guard, handle, ws) = opened_with_a_shell(cx, &home);
+    handle
+        .update(cx, |_, window, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.tabs[0].focused = BASE + 1;
+                assert!(ws.pop_out(BASE + 1, window, cx), "the shell pops out over the Thread");
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.tabs[0].root.leaves(), vec![BASE, page], "a float is in no tree: the page stands beside the Thread it floats over");
+        assert!(ws.float.get(ws.tabs[0].id, BASE + 1).is_some(), "and the float is still a float");
+        assert!(ws.panes[&page].page);
+    });
+}
+
+#[gpui_kit::test]
+fn a_split_of_a_zoomed_tab_shows_all_its_panes_again_with_the_page_among_them(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-zoomed");
+    let (_guard, handle, ws) = opened_with_a_shell(cx, &home);
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.toggle_zoom(BASE, window, cx))).unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(ws.read(cx).tabs[0].zoomed, Some(BASE), "the Thread fills the tab"));
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.tabs[0].zoomed, None, "a split ends the zoom");
+        assert_eq!(ws.tabs[0].root.leaves(), vec![BASE, page, BASE + 1]);
+        assert!(ws.panes[&page].page);
+    });
+}
+
+// ---- a layout that is saved with a page that nobody answered ----------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_layout_saves_a_page_that_nobody_answered_as_a_page_and_an_answered_one_as_a_thread(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-saved");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    let saved = |cx: &mut TestAppContext| cx.update(|cx| ws.read(cx).state(cx).tabs[0].agents.clone());
+    let before = saved(cx);
+    assert!(before[&page].page && before[&page].chat, "the page is saved as a page over a Thread: {:?}", before[&page]);
+    assert!(before[&page].command.as_deref().is_some_and(|line| line.contains("--name \"Alpha\"")), "with the line that began it");
+    assert!(!before[&BASE].page, "the Thread beside it is no page");
+    frames(cx, handle);
+    cx.simulate_keystrokes(handle, "enter");
+    cx.run_until_parked();
+    let after = saved(cx);
+    assert!(!after[&page].page && after[&page].chat, "an answered page is a Thread: {:?}", after[&page]);
+}
+
+#[gpui_kit::test]
+fn a_layout_saved_with_a_page_comes_back_as_the_page_over_its_thread_and_never_as_a_shell(cx: &mut TestAppContext) {
+    use crate::chat::Event as Said;
+    use crate::config::{AxisState, NodeState, SavedAgent, TabState};
+    use std::collections::BTreeMap;
+    let _home = TestHome::new("split-restore");
+    let line = "acp-alpha --name \"Alpha\"".to_string();
+    let state = State {
+        server_id: 999_999,
+        active: 0,
+        tabs: vec![TabState {
+            root: NodeState::Split {
+                axis: AxisState::Columns,
+                ratio: 0.5,
+                first: Box::new(NodeState::Leaf { pane: 10, cwd: Some("/tmp".to_string()) }),
+                second: Box::new(NodeState::Leaf { pane: 11, cwd: Some("/tmp".to_string()) }),
+            },
+            focused: 11,
+            name: None,
+            kept_with: None,
+            pinned: false,
+            zoomed: None,
+            marks: BTreeMap::new(),
+            managers: Vec::new(),
+            agents: BTreeMap::from([(11, SavedAgent { agent: "Alpha".into(), command: Some(line.clone()), chat: true, page: true, ..SavedAgent::default() })]),
+            floats: Vec::new(),
+            panel: None,
+        }],
+        ..State::default()
+    };
+    let (_guard, handle, ws) = window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        own_catalogue(&mut ws);
+        ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
+        ws.persist = true;
+        ws.restore(&state, window, cx);
+        ws.save_task = None;
+        ws.persist = false;
+        ws
+    });
+    let leaves = cx.update(|cx| ws.read(cx).tabs[0].root.leaves());
+    assert_eq!(leaves.len(), 2);
+    let page = leaves[1];
+    assert!(cx.update(|cx| ws.read(cx).pending_pages.contains(&page)), "the page waits for its Thread");
+    assert_eq!(line_of(cx, &ws, page), format!("{line}\r"), "the Thread begins again with the line it was begun with, and the pane is no shell with a note");
+    // The Thread is up: the page is over it again.
+    cx.update_window(handle, |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.panes[&page].terminal.update(cx, |terminal, cx| {
+                terminal.hears(&[Said::Reset, Said::Hello { who: "Alpha".into(), cwd: "/tmp".into(), ready: true, session: Some("sess-page-1".into()) }], cx);
+            })
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(is_page(cx, &ws, page), "the page is the page again");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"));
+    assert!(cx.update(|cx| ws.read(cx).pending_pages.is_empty()), "and nothing waits any more");
+}
