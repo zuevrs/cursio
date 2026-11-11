@@ -252,8 +252,9 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     assert_eq!(text.lines().count(), 18, "{text}");
     assert!(text.contains("claude") && text.contains("npx -y @agentclientprotocol/claude-agent-acp"), "{text}");
     let dsh = text.lines().skip(16).collect::<Vec<_>>().join("\n");
-    // dsh's card has two quirks since fix192 t4 (`local_history` and `stop_leaves_commands`): the pin goes to the new fact, it is not loosened.
-    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 2"), "{dsh}");
+    // dsh's card has four quirks since a Stop was seen to leave a background job (`local_history`, `stop_leaves_commands`, `stop_left_jobs` and `stop_ends_commands`;
+    // it had two since fix192 t4): the pin goes to the new fact, it is not loosened.
+    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 4"), "{dsh}");
 }
 
 #[test]

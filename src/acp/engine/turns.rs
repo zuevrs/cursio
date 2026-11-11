@@ -499,8 +499,11 @@ impl Engine {
             let turn = crate::vendors::StoppedTurn { command_ran: self.transcript.command_runs(), command_results: self.transcript.command_results() };
             vendor.acp_quirks.stop_leaves_commands_note(&turn)
         });
-        // Asked before the calls are ended, as the note is: a card whose agent leaves a running command running has the line that ends this turn say so.
-        self.stop_left_command = self.transcript.command_runs() && self.vendor().is_some_and(|vendor| vendor.acp_quirks.stop_leaves_commands());
+        // Asked before the calls are ended, as the note is: a card whose agent leaves a running command running has the line that ends this turn say so. A job that
+        // the agent ran in the background is left too, though no call of it is open any more (`stop_left_jobs`: the card reads the calls of the turn).
+        self.stop_left_command = self.vendor().is_some_and(|vendor| {
+            vendor.acp_quirks.stop_leaves_commands() && (self.transcript.command_runs() || vendor.acp_quirks.stop_left_jobs(&self.transcript.stopped_calls()))
+        });
         for draw in self.transcript.cancel_all() {
             self.window_draws(&draw, true, out);
         }

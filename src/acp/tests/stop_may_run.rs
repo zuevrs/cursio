@@ -13,7 +13,7 @@ fn command_of(id: VendorId) -> Vec<String> {
 }
 
 /// A Thread of `id` at work in its first turn, with `call` told as it stands when the person presses Stop (none: the agent only thinks).
-fn at_work(id: VendorId, call: Option<Value>) -> Talk {
+pub(super) fn at_work(id: VendorId, call: Option<Value>) -> Talk {
     let mut talk = Talk::new(Options { command: command_of(id), prompt: Some("wait for it".into()), ..chatty() });
     talk.up();
     if let Some(call) = call {
@@ -24,7 +24,7 @@ fn at_work(id: VendorId, call: Option<Value>) -> Talk {
 }
 
 /// How the turn ended and in what words, as the window is told.
-fn ended_with(told: &[chat::Event]) -> Option<(chat::How, String)> {
+pub(super) fn ended_with(told: &[chat::Event]) -> Option<(chat::How, String)> {
     told.iter().find_map(|event| match event {
         chat::Event::Done { how, words, .. } => Some((*how, words.clone())),
         _ => None,
@@ -32,7 +32,7 @@ fn ended_with(told: &[chat::Event]) -> Option<(chat::How, String)> {
 }
 
 /// Stop is pressed and the agent ends the turn as cancelled with the call still open, as Codex and dsh do (the stand-in of the real sweep's row).
-fn stopped(talk: &mut Talk, turn: u64) -> Vec<chat::Event> {
+pub(super) fn stopped(talk: &mut Talk, turn: u64) -> Vec<chat::Event> {
     talk.says(chat::Input::Cancel);
     talk.hears(json!({"jsonrpc": "2.0", "id": turn, "result": {"stopReason": "cancelled"}}));
     talk.heard()
@@ -44,7 +44,7 @@ fn running(id: &str) -> Value {
     call
 }
 
-fn is_stopped_with(told: &[chat::Event], words: &str) -> bool {
+pub(super) fn is_stopped_with(told: &[chat::Event], words: &str) -> bool {
     matches!(ended_with(told), Some((chat::How::Stopped, said)) if said == words)
 }
 

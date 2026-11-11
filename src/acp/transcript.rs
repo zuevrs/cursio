@@ -198,6 +198,30 @@ impl Tool {
             tail
         })
     }
+
+    /// The words of what the call gave back, as its agent told them: the strings of `rawOutput`, then those of each block of `content`, down to four levels
+    /// of arrays and objects, each in the order it stands in the call.
+    fn result_texts(&self) -> Vec<&str> {
+        let mut texts = Vec::new();
+        if let Some(output) = &self.output {
+            texts_of(output, 4, &mut texts);
+        }
+        for block in &self.content {
+            texts_of(block, 4, &mut texts);
+        }
+        texts
+    }
+}
+
+/// The strings that stand in `value`, in the order they stand, down to `depth` levels of arrays and objects (the words of a result are in a string, a list of
+/// blocks or an object that holds them, and no deeper).
+fn texts_of<'a>(value: &'a Value, depth: usize, into: &mut Vec<&'a str>) {
+    match value {
+        Value::String(text) => into.push(text),
+        Value::Array(items) if depth > 0 => items.iter().for_each(|item| texts_of(item, depth - 1, into)),
+        Value::Object(map) if depth > 0 => map.values().for_each(|inner| texts_of(inner, depth - 1, into)),
+        _ => {}
+    }
 }
 
 /// The conversation as far as it was told, so that what is said in pieces
@@ -1770,24 +1794,15 @@ impl Transcript {
     /// words of its agent for a command that a Stop leaves running (`stop_leaves_commands_note`) and looks for them there; the calls of other
     /// kinds are not read, so that a file that holds the words is never taken for the agent's saying them.
     pub(super) fn command_results(&self) -> Vec<&str> {
-        fn texts_of<'a>(value: &'a Value, depth: usize, into: &mut Vec<&'a str>) {
-            match value {
-                Value::String(text) => into.push(text),
-                Value::Array(items) if depth > 0 => items.iter().for_each(|item| texts_of(item, depth - 1, into)),
-                Value::Object(map) if depth > 0 => map.values().for_each(|inner| texts_of(inner, depth - 1, into)),
-                _ => {}
-            }
-        }
-        let mut texts = Vec::new();
-        for tool in self.tools.values().filter(|tool| tool.kind == "execute") {
-            if let Some(output) = &tool.output {
-                texts_of(output, 4, &mut texts);
-            }
-            for block in &tool.content {
-                texts_of(block, 4, &mut texts);
-            }
-        }
-        texts
+        self.tools.values().filter(|tool| tool.kind == "execute").flat_map(Tool::result_texts).collect()
+    }
+
+    /// Every call of this turn as a card may read it for a Stop (`StoppedCall`, `VendorAcpQuirks::stop_left_jobs`): its title, its input and the words it gave
+    /// back, read as `command_results` reads them but for calls of every kind, because a card that looks for a job that went on after its call ended must read the
+    /// calls that are not commands too. The calls are in no order (`tools` keeps none). The calls of the turns before were let go as this one began
+    /// (`began_turn`), so a job that an earlier turn started is not among them.
+    pub(super) fn stopped_calls(&self) -> Vec<crate::vendors::StoppedCall<'_>> {
+        self.tools.values().map(|tool| crate::vendors::StoppedCall { title: &tool.title, input: tool.input.as_ref(), results: tool.result_texts() }).collect()
     }
 
     /// Every call that is not ended is, now: a turn was cancelled. Which they

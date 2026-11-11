@@ -552,6 +552,19 @@ pub struct StoppedTurn<'a> {
     pub command_results: Vec<&'a str>,
 }
 
+/// One call of the turn that a Stop ended, for a card that is asked whether the Stop left something running that no open call stands for any more
+/// (`VendorAcpQuirks::stop_left_jobs`). Like `StoppedTurn` it is what the engine knew when the Stop came and nothing more.
+pub struct StoppedCall<'a> {
+    /// The title as the turn keeps it. A tool that its agent names by its plain name keeps it (dsh's `job_output`), but a command's title is the first line of the
+    /// command (`dialect::normalize_title`), so a card that wants to know what a command was given reads `input`.
+    pub title: &'a str,
+    /// What the call was given (`rawInput`), where its agent said it.
+    pub input: Option<&'a serde_json::Value>,
+    /// The words of what the call gave back, read as `StoppedTurn::command_results` reads them (the words of its `rawOutput` first, then the text of each block of its
+    /// `content`, each in the order it stands in the call). None for a call that has not come back, and for one that gave back nothing.
+    pub results: Vec<&'a str>,
+}
+
 /// What a failed turn was, where an agent says it in a field or in a sentence of its own, so that the words of its message are not what is
 /// guessed at (`fix184`, `VendorAcpQuirks::failure_in_answer` and `failure_cause`). The ones that the Thread tells apart by what it offers a
 /// person to do, and the three that decide whether a turn is sent again; every other failure has no cause here and is told in the agent's own
@@ -912,6 +925,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// Stop that met a running command reads `Stopped, may still be running` (`chat::STOPPED_MAY_RUN`), where it would say `Stopped` for a command that
     /// is over. `stop_leaves_commands_note` is the other half: the words about where to end it, for a card that knows. False for every other agent.
     fn stop_leaves_commands(&self) -> bool {
+        false
+    }
+
+    /// Whether the turn that a Stop ended had started a job that goes on after the Stop although no call of the turn is open for it: a command that the
+    /// agent ran in the background, whose own call was over as the job began, and that it then waits for with another call (`calls`: every call of the turn,
+    /// in no order). dsh's model does so now (a `bash` call with `run_in_background` and a `job_output` that waits); the Stop ends the wait and not the job,
+    /// and `Transcript::command_runs` knows only a call that is open. The engine asks it only of a card that says `stop_leaves_commands`, and a Stop for which
+    /// it says yes is worded as one that met a running command (`chat::STOPPED_MAY_RUN`). False for every other agent.
+    fn stop_left_jobs(&self, _calls: &[StoppedCall<'_>]) -> bool {
         false
     }
 

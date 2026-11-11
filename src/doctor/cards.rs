@@ -74,7 +74,7 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
     (VendorId::OpenCode, &["extract_task_subagent", "silent_start_note", "own_log", "warm_initialize"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
-    (VendorId::Dsh, &["local_history", "stop_leaves_commands"]),
+    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "stop_ends_commands"]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.

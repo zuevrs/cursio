@@ -1,5 +1,6 @@
 //! A Stop that ends the commands that the turn started (`build230`, item 2). Codex's own Stop ends the turn and leaves the shell command to go on as a
-//! background terminal, and Claude Code's leaves one that a Send now moved to the background. A card that says so (`stop_ends_commands`) is looked at
+//! background terminal, Claude Code's leaves one that a Send now moved to the background, and dsh's leaves a job that its model ran in the background
+//! (`stop_dsh_jobs.rs`). A card that says so (`stop_ends_commands`) is looked at
 //! when each turn begins (`Out::TurnBegins`: what runs under the agent now), and a moment after a Stop of the person's the program of the pane is told to
 //! end what is new since (`Out::EndCommands`): the shells that the turn started and what they started, and nothing else. Real processes for the end (a
 //! shell and `sleep`s: no agent is run), and the engine's own clock for the wait.
@@ -201,9 +202,10 @@ fn only_a_stop_of_the_persons_ends_anything_a_turn_that_ended_by_itself_or_faile
 }
 
 #[test]
-fn only_codex_and_claude_code_end_the_commands_of_a_stopped_turn_and_no_other_card_is_looked_at() {
+fn only_claude_code_codex_and_dsh_end_the_commands_of_a_stopped_turn_and_no_other_card_is_looked_at() {
     let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| id.spec().acp_quirks.stop_ends_commands()).map(|id| id.spec().key).collect();
-    assert_eq!(saying, ["claude", "codex"], "the two whose Stop was seen to leave a command (rows 2 and 20 of the real sweeps); the others end it themselves");
+    // dsh joined the two on 2026-11-11: its Stop leaves a job that the model ran in the background, as seen on the real wire (`stop_dsh_jobs.rs`).
+    assert_eq!(saying, ["claude", "codex", "dsh"], "the three whose Stop was seen to leave a command (rows 2 and 20 of the real sweeps, and dsh's job); the others end it themselves");
     for id in crate::vendors::all().iter().copied().filter(|id| !id.spec().acp_quirks.stop_ends_commands() && id.spec().default_acp_command.is_some()) {
         let mut talk = at_work(id);
         stopped(&mut talk, 3);
