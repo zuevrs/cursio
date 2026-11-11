@@ -205,6 +205,10 @@ impl Workspace {
             if let Some(words) = chat.read(cx).send_describe(cx) {
                 out.push_str(&format!("send: {words}\n"));
             }
+            // The row of agents under the field of an empty Thread: how it is cut for the pane, and which tile is lit (`chat_ui::start_row`).
+            if let Some(words) = chat.read(cx).start_describe(cx) {
+                out.push_str(&format!("start row: {words}\n"));
+            }
             // What the error rows say in words, which are not among the probes (`chat_ui`).
             for line in chat.read(cx).errors_describe(cx) {
                 out.push_str(&line);
