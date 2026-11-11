@@ -1043,6 +1043,16 @@ pub(super) fn heading_size(level: u8) -> f32 {
     }
 }
 
+/// The line of a heading as a multiple of its size: Cursor's glass headings are set on 1.3.
+pub(super) const HEADING_LINE: f32 = 1.3;
+
+/// How tall one line of a heading of this level is, in whole points: `HEADING_LINE` of its size, to the nearest point (31 for the 24, 25 for the 19, 21 for the 16.5 and 20 for the
+/// words' own 15). GPUI draws a line at the half point at the finest, so a heading of 19 on 1.3 (24.7) stood 24.5 high, one of 16.5 (21.45) 21.5 and one of 15 (19.5) 19.5, and every
+/// row under a heading was a half point off the whole points that the lines of the prose (24) and of a row of work (22 in a box of 26) stand on.
+pub(super) fn heading_line(level: u8) -> f32 {
+    (heading_size(level) * HEADING_LINE + 0.5).floor()
+}
+
 /// What tells a part of what the agent said from every other part of the conversation, for the views that keep what they were shown
 /// (a selection, a scroll, the way to copy): the row it is in in the top bits, its place in the row below them, and the low 20 bits
 /// left for the items of a list (`item_id`). (The ids were `row * 1000 + place` with the place cut at 999: the thousandth part of a long
@@ -1090,7 +1100,8 @@ pub(super) fn shared_block_view(
                 .w_full()
                 .text_size(px(heading_size(*level)))
                 .font_weight(FontWeight::SEMIBOLD)
-                .line_height(relative(1.3))
+                // A line of whole points (`heading_line`): 1.3 of 19 is 24.7, which GPUI draws as 24.5.
+                .line_height(px(heading_line(*level)))
                 .child(prose_view_moving(("said-head", id), words.clone(), theme, view, motion, narrow)),
             move || format!("chat-heading-{id}"),
         )

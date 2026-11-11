@@ -433,4 +433,5 @@ mod thread_lint;
 mod thread_gaps_lint;
 mod thread_edges_lint;
 mod block_pairs;
+mod whole_lines;
 mod thread_mends;

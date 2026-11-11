@@ -134,7 +134,7 @@ fn the_gaps_are_read_between_the_lines_and_not_between_the_boxes_that_hang_over_
     // The blocks of an answer: a heading stands 24 under what is over it, and the block under a heading stands 4 under it; a paragraph has neither.
     let id = |at: usize| code_blocks::part_id(1, at);
     let (prose, heading, next) = (format!("chat-prose-{}", id(0)), format!("chat-heading-{}", id(1)), format!("chat-prose-{}", id(2)));
-    let blocks = drawn_by_hand(&[(&prose, 28.0, 70.0, 656.0, 24.0), (&heading, 28.0, 118.0, 656.0, 24.5), (&next, 28.0, 146.5, 656.0, 24.0)]);
+    let blocks = drawn_by_hand(&[(&prose, 28.0, 70.0, 656.0, 24.0), (&heading, 28.0, 118.0, 656.0, 25.0), (&next, 28.0, 147.0, 656.0, 24.0)]);
     let read = gaps(&blocks);
     assert_eq!(read.iter().map(|gap| (gap.level, gap.pt)).collect::<Vec<_>>(), vec![("block", 24.0), ("block", 4.0)]);
     assert!(find(set_of("block"), read[0].pt, &read[0].above, &read[0].below).is_some(), "room over a heading is the heading's own");

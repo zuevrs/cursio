@@ -61,6 +61,24 @@ fn the_row_of_a_tool_is_a_box_of_its_line_and_four_points_that_takes_one_line_of
     const { assert!(THREAD_ROW <= rich::TOOL_LINE, "the words fit the line they are set on") };
 }
 
+/// A heading is set on a line of whole points, so that the rows under it stand on the grid that the lines of the prose and of a row of work stand on: GPUI draws a line at the half
+/// point at the finest, and 1.3 of 19 is 24.7 (drawn 24.5), of 16.5 21.45 (drawn 21.5), of 15 19.5.
+#[test]
+fn a_heading_is_set_on_a_line_of_whole_points_and_the_head_of_a_plan_on_the_line_of_a_row_of_work() {
+    assert_eq!(code_blocks::HEADING_LINE, 1.3, "Cursor glass's line of a heading");
+    let lines: Vec<f32> = (1..=6).map(code_blocks::heading_line).collect();
+    assert_eq!(lines, [31.0, 25.0, 21.0, 20.0, 20.0, 20.0], "the line of each level, in whole points");
+    for level in 1..=6u8 {
+        let (size, line) = (code_blocks::heading_size(level), code_blocks::heading_line(level));
+        assert_eq!(line.fract(), 0.0, "level {level}: a whole number of points");
+        assert!((line - size * code_blocks::HEADING_LINE).abs() <= 0.5, "level {level}: the line is 1.3 of the size to the nearest point ({line} for {size})");
+        assert!(line > size, "level {level}: a line is taller than its letters");
+    }
+    // The head of a plan is set on the line of a tool's row (22), and not on the 22.4 of the prose's 1.6 that a size of 14 would inherit, which is drawn 22.5.
+    assert_eq!(rich::TOOL_LINE.fract(), 0.0, "the line of a row of work is whole");
+    assert_eq!(THREAD_ROW * PROSE_LINE, 22.4, "what a title of the row's size inherits when nothing sets its line: a line that is not whole");
+}
+
 #[test]
 fn the_headings_step_down_to_the_size_of_the_prose() {
     let sizes: Vec<f32> = (1..=6).map(code_blocks::heading_size).collect();
