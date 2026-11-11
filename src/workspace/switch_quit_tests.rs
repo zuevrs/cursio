@@ -26,7 +26,7 @@ fn now_secs() -> u64 {
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window that restores `state` as a window that a new server's layout is restored into does (`Workspace::restore`).
-fn restored(cx: &mut TestAppContext, state: State) -> Scene {
+pub(super) fn restored(cx: &mut TestAppContext, state: State) -> Scene {
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.builtin_agents = Some(false);
@@ -54,7 +54,7 @@ fn saved_screen(session: &str, extra: serde_json::Value) -> State {
 }
 
 /// What the layout says of the agent of pane `pane`, as it is written to `state.json`.
-fn saved_agent_of(workspace: &Entity<Workspace>, pane: PaneId, cx: &mut TestAppContext) -> serde_json::Value {
+pub(super) fn saved_agent_of(workspace: &Entity<Workspace>, pane: PaneId, cx: &mut TestAppContext) -> serde_json::Value {
     let state = cx.update(|cx| serde_json::to_value(workspace.read(cx).state(cx)).expect("the layout is written as json"));
     state["tabs"][0]["agents"][pane.to_string()].clone()
 }

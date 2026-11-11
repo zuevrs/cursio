@@ -565,17 +565,22 @@ fn saved_picks(terminal: &crate::terminal::Terminal) -> Vec<crate::config::Saved
         .collect()
 }
 
-/// What a screen that was restored holds again from the agent the layout saved for it: when its program began, and the options that its Thread had picked (held for the agent the
-/// layout names, so that a screen whose agent was changed holds none). Nothing for a Thread: it is asked its own settings by its agent.
-pub(super) fn restore_held(terminal: &mut crate::terminal::Terminal, saved: &SavedAgent) {
-    if saved.chat {
-        return;
-    }
-    if let Some(at) = saved.began_at {
-        terminal.began_at(UNIX_EPOCH + Duration::from_secs(at));
-    }
-    let Some(agent) = saved.product.map(|product| product.key()).filter(|_| !saved.picks.is_empty()) else { return };
-    let settings = saved
+/// How long the window waits for the agent of a Thread that came to be by a switch, to ask it for the picks that the Thread carries: ninety seconds, as
+/// `fork_carry::carry_options_into` does (1,800 looks of 50 ms).
+pub(super) const ASKED_FOR: Duration = Duration::from_secs(90);
+
+/// What a Thread holds for the layout: the picks that came to it with its switch, for as long as its agent is not up and the window is still waiting for it. The window asks the agent
+/// for them once it is up and not before (`fork_carry::carry_options_into`), so a layout saved until then is the only trace of them, and a window that restores it asks again. After
+/// that they were asked, and what the Thread has is the agent's own word and the person's choices since; and a Thread that is not up long after it was made (woken from sleep, an agent
+/// that went away and came back) holds picks that are no more than a choice the person may have changed: a layout must not take those back.
+fn thread_picks(pane: &Pane, terminal: &crate::terminal::Terminal) -> Vec<crate::config::SavedPick> {
+    let opening = terminal.chat().is_none_or(|log| !log.ready);
+    if opening && pane.started.elapsed() < ASKED_FOR { saved_picks(terminal) } else { Vec::new() }
+}
+
+/// The options that a layout names for a pane, as the pane holds them (`Terminal::carries_picks`): each with its id, its category and its value, and the first of its choices.
+fn held_settings(saved: &SavedAgent) -> Vec<crate::chat::Setting> {
+    saved
         .picks
         .iter()
         .take(MOST_PICKS)
@@ -587,11 +592,34 @@ pub(super) fn restore_held(terminal: &mut crate::terminal::Terminal, saved: &Sav
             choices: if pick.first.is_empty() { Vec::new() } else { vec![crate::chat::Choose { value: pick.first.clone(), name: pick.first.clone(), note: String::new(), group: String::new() }] },
             note: String::new(),
         })
-        .collect();
-    terminal.carries_picks(agent, settings);
+        .collect()
+}
+
+/// What a pane that was restored holds again from the agent the layout saved for it: for a screen, when its program began; for a screen and for a Thread, the options that were
+/// picked (held for the agent the layout names, so that a pane whose agent was changed holds none). A screen holds the picks of the Thread it came from, for the Thread that is to come back;
+/// a Thread holds the picks that it was still being asked for, and `Workspace::ask_restored_thread` asks for them.
+pub(super) fn restore_held(terminal: &mut crate::terminal::Terminal, saved: &SavedAgent) {
+    if !saved.chat
+        && let Some(at) = saved.began_at
+    {
+        terminal.began_at(UNIX_EPOCH + Duration::from_secs(at));
+    }
+    let settings = held_settings(saved);
+    if let Some(agent) = saved.product.map(|product| product.key()).filter(|_| !settings.is_empty()) {
+        terminal.carries_picks(agent, settings);
+    }
 }
 
 impl Workspace {
+    /// A Thread that comes back from a layout that was saved while its agent was not up (`thread_picks`) is asked for the picks again once it is, as the Thread of a switch is
+    /// (`carry_options_into`): the window that was closed in the middle had not asked yet, and the agent gives a session its own defaults.
+    /// Nothing for a screen, which only holds the picks for the Thread that is to come back.
+    pub(super) fn ask_restored_thread(&mut self, pane: PaneId, saved: &SavedAgent, window: &mut Window, cx: &mut Context<Self>) {
+        if saved.chat {
+            self.carry_options_into(pane, held_settings(saved), window, cx);
+        }
+    }
+
     /// What agent is currently running in pane `id`, to be saved in `TabState.agents` for the next restart.
     pub(super) fn saved_agent_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<SavedAgent> {
         let pane = self.panes.get(&id)?;
@@ -631,6 +659,8 @@ impl Workspace {
                 seen_at: now,
                 // What a Thread that went on with another agent begins with is the window's own note, which the new session does not hold.
                 seam: crate::chat_ui::carried::seam_of(&chat.items),
+                // What a Thread that came back from the agent's own screen is to be asked for once its agent is up.
+                picks: thread_picks(pane, terminal),
                 ..SavedAgent::default()
             });
         }
@@ -667,7 +697,8 @@ impl Workspace {
                     .initial_command()
                     .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string())
                     .or_else(|| held.back.as_ref().map(|back| back.command.clone()));
-                // A screen that is on its way keeps what its Thread had picked and the moment it began, as a screen that is up does.
+                // A screen that is on its way keeps what its Thread had picked and the moment it began, as a screen that is up does; a Thread that is on its way keeps what it is
+                // to be asked for, as one whose agent is not up yet does.
                 let screen = held.to == Form::Terminal;
                 return Some(SavedAgent {
                     product,
@@ -678,7 +709,7 @@ impl Workspace {
                     seen_at: now,
                     seam: None,
                     began_at: screen.then(|| began_secs(terminal)).flatten(),
-                    picks: if screen { saved_picks(terminal) } else { Vec::new() },
+                    picks: if screen { saved_picks(terminal) } else { thread_picks(pane, terminal) },
                 });
             }
             if let Some(kept) = self.pending_carry_on.get(&id) {
