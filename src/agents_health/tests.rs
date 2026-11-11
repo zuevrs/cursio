@@ -1,12 +1,17 @@
 //! The six facts of each agent: judged from what was found (a table over every card), and found in a home that a test made. No agent is run:
 //! the program that a test stages leaves a mark when it is run, and the test looks for the mark.
 
-use super::found::{self, Where};
+use super::found;
+// `Where`, `AgentLook` and `Path` are read only by `on_disk`, which stages a program in a home and is for a Unix only, so they are imported there only.
+#[cfg(unix)]
+use super::found::Where;
 use super::*;
 use crate::testkit::scratch::Scratch;
+#[cfg(unix)]
 use crate::update_check::agents::AgentLook;
 use crate::vendors::{self, VendorId};
 use crate::welcome::Standing as Hooks;
+#[cfg(unix)]
 use std::path::Path;
 
 fn cards() -> Vec<&'static VendorSpec> {
