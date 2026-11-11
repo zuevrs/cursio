@@ -299,6 +299,11 @@ const HEADING_AFTER: f32 = S1;
 /// The room over a heading, from the block before it: the block gap and a step of the heading's own, `S2`, so that it stands nearer the words that it
 /// heads than the words that it follows (Cursor has none: 16 over it). A heading under a heading has `HEADING_AFTER`, as every block under one has.
 const HEADING_BEFORE: f32 = BLOCK_GAP + S2;
+/// The room between a paragraph and the list under it: Cursor's `list-before`, 8 px, a step of the S scale (the room between the items of the list, `LIST_GAP`). A list belongs
+/// to the words that bring it in (`The steps:`), so it stands nearer them than a block does from the next (`BLOCK_GAP`); the list under any other block (a quotation, a block
+/// of code, a fold, a rule) stands a block gap from it, and under a heading `HEADING_AFTER`. The same rule for an answer that is one row, one that is cut into a row for each
+/// block, and the body of a fold (`code_blocks::gap_between`).
+const LIST_BEFORE: f32 = S2;
 /// The room between the items of a list that Cursio draws itself (the top-level lists of an answer): Cursor's list item gap, 8 px, a step of
 /// the S scale, as it was at r62 (it was S1, a tight list, before). On a line of 24 it is a third of a line, and still tighter than the blocks.
 const LIST_GAP: f32 = S2;

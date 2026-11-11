@@ -51,7 +51,7 @@ pub(in crate::chat_ui) const ROW_GAPS: &[Allowed] = &[
 /// The room between two blocks of one answer: a paragraph, a list, a heading, a rule, a block of code, a quotation, a call or a fold.
 ///
 /// A row that names what is over it or under it speaks for the pairs that it names (`find`): the block under a heading is `HEADING_AFTER` from it and no
-/// other number, and the general row, the block gap, is for the pairs that no row names.
+/// other number, a list under a paragraph is `LIST_BEFORE` from it, and the general row, the block gap, is for the pairs that no row names.
 pub(in crate::chat_ui) const BLOCK_GAPS: &[Allowed] = &[
     Allowed {
         pt: HEADING_AFTER,
@@ -59,6 +59,13 @@ pub(in crate::chat_ui) const BLOCK_GAPS: &[Allowed] = &[
         why: "the block under a heading belongs to it, so it stands `S1` under it and not a block gap: Cursor's `heading-after`, 4 (a heading under a heading too: a subtitle)",
         before: None,
         after: Some("chat-heading-"),
+    },
+    Allowed {
+        pt: LIST_BEFORE,
+        name: "LIST_BEFORE",
+        why: "a list stands a step under the paragraph that brings it in (`The steps:`), so that the two read as one: Cursor's `list-before`, 8, the room between the items of the list",
+        before: Some("chat-list-"),
+        after: Some("chat-prose-"),
     },
     allowed(BLOCK_GAP, "BLOCK_GAP", "Cursor's `--conversation-block-gap`, the same between the rows of a long answer as between the blocks of a short one"),
     Allowed {
@@ -131,6 +138,7 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
     for (what, number, above, below) in [
         ("the room under a heading", HEADING_AFTER, "chat-heading-", "chat-prose-"),
         ("the room over a heading", HEADING_BEFORE, "chat-prose-", "chat-heading-"),
+        ("the room under a paragraph that brings a list in", LIST_BEFORE, "chat-prose-", "chat-list-"),
     ] {
         assert!(find(BLOCK_GAPS, number, above, below).is_some(), "{what} ({number}) is in its set, for {above} and {below}: {}", said(BLOCK_GAPS));
     }
@@ -138,7 +146,7 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
     // A new number is a new row, and a person who adds one changes the count here on purpose.
     assert_eq!(
         (ROW_GAPS.len(), BLOCK_GAPS.len(), BULLET_GAPS.len(), DOCK_GAPS.len(), LEFTS.len(), RIGHTS.len()),
-        (6, 3, 1, 2, 4, 1),
+        (6, 4, 1, 2, 4, 1),
         "the sets are small: a number that is new has its reason written in its set"
     );
 }
@@ -181,4 +189,17 @@ fn the_block_under_a_heading_is_held_to_the_rooms_that_a_heading_gives_and_not_t
         assert!(find(BLOCK_GAPS, BLOCK_GAP, above, "chat-heading-").is_none(), "and not the plain block gap: {above}");
         assert!(find(BLOCK_GAPS, HEADING_AFTER, above, "chat-prose-").is_none(), "the room under a heading is for the block under a heading only: {above}");
     }
+}
+
+/// The list under a paragraph is 8 from it and not a block gap; under a heading it is the heading's 4, and under every other block, a quotation, code or a rule, it is a block gap.
+#[test]
+fn a_list_is_held_to_the_room_that_a_paragraph_gives_it_and_to_the_block_gap_under_the_other_blocks() {
+    assert!(find(BLOCK_GAPS, LIST_BEFORE, "chat-prose-", "chat-list-").is_some(), "a list stands {LIST_BEFORE} under the paragraph that brings it in");
+    assert!(find(BLOCK_GAPS, BLOCK_GAP, "chat-prose-", "chat-list-").is_none(), "and not a block gap under it");
+    assert!(find(BLOCK_GAPS, LIST_BEFORE, "chat-prose-", "chat-prose-").is_none(), "the step is for a list: a paragraph under a paragraph is a block gap");
+    for above in ["chat-quote-", "chat-code-", "chat-rule-", "chat-call-", "chat-details-", "chat-list-"] {
+        assert!(find(BLOCK_GAPS, BLOCK_GAP, above, "chat-list-").is_some(), "a list stands a block gap under {above}");
+        assert!(find(BLOCK_GAPS, LIST_BEFORE, above, "chat-list-").is_none(), "and not the step of a paragraph: {above}");
+    }
+    assert!(find(BLOCK_GAPS, HEADING_AFTER, "chat-heading-", "chat-list-").is_some() && find(BLOCK_GAPS, LIST_BEFORE, "chat-heading-", "chat-list-").is_none(), "under a heading it is the heading's room");
 }

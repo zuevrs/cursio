@@ -1120,13 +1120,15 @@ pub(super) fn shared_block_view(
 }
 
 /// The room between a block of an answer and the one under it: `HEADING_AFTER` under a heading, whatever stands under it (a heading too), `HEADING_BEFORE` over a heading
-/// that has something over it, and the block gap between every other pair. ONE rule, read by the answer that is one row (`said_row`), by the answer that is cut into a row for
-/// each block (`said_part_row`) and by what stands in a fold (`fold_view`): the library has a gap for the paragraphs that it sets itself (`prose_style`) and none that a heading
-/// could carry, so Cursio puts the room between its blocks, and a long answer is the same answer as a short one.
+/// that has something over it, `LIST_BEFORE` between a paragraph and the list that it brings in, and the block gap between every other pair. ONE rule, read by the answer that is
+/// one row (`said_row`), by the answer that is cut into a row for each block (`said_part_row`) and by what stands in a fold (`fold_view`): the library has a gap for the
+/// paragraphs that it sets itself (`prose_style`) and none that a heading or a list could carry, so Cursio puts the room between its blocks, and a long answer is the same
+/// answer as a short one. (A list is always a block of its own here: `plain_words_blocks` cuts it out of the words, so the library never sets one under a paragraph.)
 pub(super) fn gap_between(above: &SharedBlock, below: &SharedBlock) -> f32 {
     match (above, below) {
         (SharedBlock::Heading(..), _) => HEADING_AFTER,
         (_, SharedBlock::Heading(..)) => HEADING_BEFORE,
+        (SharedBlock::Prose(_), SharedBlock::List(_)) => LIST_BEFORE,
         _ => BLOCK_GAP,
     }
 }
