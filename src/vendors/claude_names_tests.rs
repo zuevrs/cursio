@@ -1,16 +1,16 @@
 //! The name that a row of Claude Code wears (`build243_claude_session_names`): the name a person gave the session with `/rename`, else the short title that Claude Code wrote for it, else the
 //! first words of the first message, which is what every row said before. A project's list, the list of every folder and the lookup of one session by its id read one file the same way, and a
-//! file that holds a name and no message is still no row.
+//! file that holds a name and no message is still no row. A name that Claude Code wrote late in a file that is longer than the head stands in the last 64 KiB of it, which is read for names as well.
 //!
 //! `ai-title` is a line as Claude Code writes it into its files (`{"type":"ai-title","aiTitle":...,"sessionId":...}`), and the first message is a `user` line as it writes that. The two lines that
 //! carry a person's own name, `customTitle` and `agentName`, are the shapes that Claude Code's own readers of a session file take. No recorded file is in hand that holds one, so they are
 //! the readers' word for it set down here, and not a recorded line.
 
-use super::claude::{claude_head, claude_sessions, project_folder};
+use super::claude::{claude_head, claude_head_to, claude_sessions, project_folder};
 // The list of every folder is the window's: a build with no window has none (`sessions::everywhere`).
 #[cfg(feature = "gui")]
 use crate::sessions::earlier_everywhere;
-use crate::sessions::{Homes, Past, Product, Reach, homes_for_test, one_off, past_here};
+use crate::sessions::{HEAD, Homes, Past, Product, Reach, TAIL, head_lines, homes_for_test, one_off, past_here, tail_lines};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 #[cfg(feature = "gui")]
@@ -282,4 +282,144 @@ fn a_line_longer_than_a_name_can_be_is_let_go_of() {
     let (cut, is_name) = shown(&[user("fix the footer"), custom_title(&typed)]).expect("a row");
     assert!(is_name);
     assert_eq!(cut.chars().count(), 90);
+}
+
+// What stands at the end of a file that is longer than the head (row 1.2).
+
+/// Lines of the agent's that are `size` bytes together at least: what stands between the first message and the end of a long session. Each is a line of about 2 KiB, short enough for the look
+/// for a name to let it go, and a file of them is big at once.
+fn filler(size: usize) -> Vec<String> {
+    let line = assistant(&"x".repeat(2_000));
+    vec![line.clone(); size / line.len() + 1]
+}
+
+#[test]
+fn a_name_written_at_the_end_of_a_big_file_is_found_there() {
+    for last in [custom_title("Named at the end"), ai_title("Named at the end")] {
+        let mut lines = vec![user("fix the footer that overflows")];
+        lines.extend(filler(500 * 1024));
+        lines.push(last);
+        let lab = Lab::new("claude-names-end", &lines);
+        let size = std::fs::metadata(&lab.file).unwrap().len();
+        // The head of a list is 384 KiB and the name stands past it.
+        assert!(size > 500 * 1024, "{size}");
+        assert_eq!(lab.shown(), named("Named at the end"));
+        assert_eq!(lab.in_the_project_list(), named("Named at the end"));
+        #[cfg(feature = "gui")]
+        assert_eq!(lab.in_the_list_of_every_folder(), named("Named at the end"));
+        // The lookup by its id has a head of 16 MiB that reads all of this file, so it finds the name where it stands: the lists and the lookup say the same.
+        assert_eq!(lab.by_its_id(&lab.root), named("Named at the end"));
+        assert_eq!(lab.by_its_id(&Lab::elsewhere()), named("Named at the end"));
+    }
+}
+
+#[test]
+fn a_name_that_stands_in_neither_end_of_a_big_file_is_not_looked_for_and_the_first_words_stay() {
+    // It stands past a small head and a long way from the end: only the head and the last 64 KiB are read.
+    let mut lines = vec![user("fix the footer that overflows")];
+    lines.extend(filler(100 * 1024));
+    lines.push(custom_title("Named in the middle"));
+    lines.extend(filler(400 * 1024));
+    let lab = Lab::new("claude-names-middle", &lines);
+    let small = claude_head_to(&lab.file, 32 * 1024).expect("a head");
+    assert_eq!((small.title.as_deref(), small.name.as_deref()), (Some("fix the footer that overflows"), None));
+    assert_eq!(small.shown(), plain("fix the footer that overflows"));
+    // The head of a list reaches it.
+    assert_eq!(claude_head_to(&lab.file, HEAD).expect("a head").shown(), named("Named in the middle"));
+}
+
+#[test]
+fn a_line_that_the_start_of_the_tail_cuts_in_two_is_no_name() {
+    // A line of text and then, on the same line, the whole of a name line: the tail begins exactly on the `{` of the name line, and what stands from there is JSON that a reader of whole lines
+    // would take for a name. It is the end of a longer line that is not whole, so it is not read.
+    let ghost = custom_title("Ghost");
+    let lines = [user("fix the footer that overflows"), format!("{}{ghost}", "g".repeat(3_000)), "x".repeat(TAIL as usize - ghost.len() - 2)];
+    let lab = Lab::new("claude-names-cut", &lines);
+    let bytes = std::fs::read(&lab.file).unwrap();
+    assert!(bytes[bytes.len() - TAIL as usize..].starts_with(ghost.as_bytes()), "the tail must begin on the name line that the line above ends with");
+    let head = claude_head_to(&lab.file, 1024).expect("a head");
+    assert_eq!(head.name, None);
+    assert_eq!(head.shown(), plain("fix the footer that overflows"));
+}
+
+#[test]
+fn a_name_line_that_the_end_of_the_head_cuts_in_two_is_read_whole_from_the_tail() {
+    // The head stops 20 bytes into the name line and lets that line go; the file is not longer than the tail, which begins where the file does and has the line whole.
+    let mut lines = vec![user("fix the footer that overflows")];
+    lines.extend(filler(6 * 1024));
+    let before: usize = lines.iter().map(|line| line.len() + 1).sum();
+    lines.push(custom_title("Cut by the head"));
+    lines.extend(filler(2 * 1024));
+    let lab = Lab::new("claude-names-straddle", &lines);
+    let limit = (before + 20) as u64;
+    assert!(!head_lines(&lab.file, limit).unwrap().iter().any(|line| line.contains("Cut by the head")), "the head must cut the name line");
+    assert!(std::fs::metadata(&lab.file).unwrap().len() <= TAIL);
+    let head = claude_head_to(&lab.file, limit).expect("a head");
+    assert_eq!(head.title.as_deref(), Some("fix the footer that overflows"));
+    assert_eq!(head.name.as_deref(), Some("Cut by the head"));
+}
+
+#[test]
+fn the_tail_is_the_whole_lines_of_the_last_window_and_none_for_a_file_within_the_head() {
+    let dir = crate::testkit::scratch::fresh("claude-names-tail-lines");
+    let path = dir.join("lines.txt");
+    // 6, 6, 8 and 6 bytes.
+    std::fs::write(&path, "alpha\nbravo\ncharlie\ndelta\n").unwrap();
+    let tail = |after: u64, window: u64| tail_lines(&path, after, window);
+    let lines = |said: &[&str]| Some(said.iter().map(|line| line.to_string()).collect::<Vec<_>>());
+    // A file that ends within what the head read has all its lines there.
+    assert_eq!(tail(26, 10), None);
+    assert_eq!(tail(27, 10), None);
+    assert_eq!(tail(1 << 20, 10), None);
+    // The window begins inside `charlie`: what is left of that line is no line.
+    assert_eq!(tail(25, 10), lines(&["delta\n"]));
+    // It begins on the first byte of a line, and that line is let go of all the same: it cannot be told from the end of a longer one.
+    assert_eq!(tail(25, 6), lines(&[]));
+    // A window as long as the file, or longer, begins where the file does, and every line of it is whole.
+    assert_eq!(tail(25, 26), lines(&["alpha\n", "bravo\n", "charlie\n", "delta\n"]));
+    assert_eq!(tail(0, 1 << 20), lines(&["alpha\n", "bravo\n", "charlie\n", "delta\n"]));
+    // A window of nothing holds nothing, and a file that is not there is none.
+    assert_eq!(tail(0, 0), lines(&[]));
+    assert_eq!(tail_lines(&dir.join("not-there"), 0, 10), None);
+    // A last line that has no end is kept: whether it is whole is for the reader of the line to tell.
+    std::fs::write(&path, "alpha\nbravo\ncharlie").unwrap();
+    assert_eq!(tail(10, 10), lines(&["charlie"]));
+}
+
+#[test]
+fn a_last_line_with_no_end_is_a_name_when_it_is_whole_json_and_none_when_it_is_cut_short() {
+    use std::io::Write;
+    let name = custom_title("Named last");
+    // An agent that is writing has not yet put the end of its line, and one that was ended while it wrote has left a part of it.
+    for (end, want) in [(name.clone(), named("Named last")), (name[..name.len() - 12].to_string(), plain("fix the footer that overflows"))] {
+        let mut lines = vec![user("fix the footer that overflows")];
+        lines.extend(filler(HEAD as usize));
+        let lab = Lab::new("claude-names-no-end", &lines);
+        std::fs::OpenOptions::new().append(true).open(&lab.file).unwrap().write_all(end.as_bytes()).unwrap();
+        assert_eq!(lab.shown(), want, "{end}");
+    }
+}
+
+#[test]
+fn the_end_of_a_file_is_read_for_its_names_and_not_for_what_was_asked_first() {
+    // The first message is longer than the small head, so the head has neither the folder nor what was asked; the end has a later message of the person's and a name.
+    let lines = [user(&"a".repeat(3_000)), user("a later question"), custom_title("Named at the end")];
+    let lab = Lab::new("claude-names-names-only", &lines);
+    let head = claude_head_to(&lab.file, 1024).expect("a head");
+    assert_eq!(head.cwd, None);
+    assert_eq!(head.title, None);
+    assert_eq!(head.name.as_deref(), Some("Named at the end"));
+    // A name and nothing asked is a header and no more.
+    assert_eq!(head.shown(), None);
+}
+
+#[test]
+fn a_head_longer_than_a_lists_reads_no_tail() {
+    // The one session that is looked up by its id has a head of 16 MiB (`Reach::one`), far beyond `HEAD`: where that head does not reach a name, the end is not looked at either.
+    let mut lines = vec![user("fix the footer that overflows")];
+    lines.extend(filler(600 * 1024));
+    lines.push(custom_title("Named at the end"));
+    let lab = Lab::new("claude-names-long-head", &lines);
+    assert_eq!(claude_head_to(&lab.file, HEAD).expect("a head").shown(), named("Named at the end"));
+    assert_eq!(claude_head_to(&lab.file, HEAD + 1).expect("a head").shown(), plain("fix the footer that overflows"));
 }

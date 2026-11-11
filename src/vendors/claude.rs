@@ -9,8 +9,8 @@ use crate::install::{
     Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json,
 };
 use crate::sessions::{
-    ByModel, HEAD, Homes, Past, Product, Reach, Usage, asked, count, head_lines, last_words, model_named, name_of, parts_of,
-    read_small, within,
+    ByModel, HEAD, Homes, Past, Product, Reach, TAIL, Usage, asked, count, head_lines, last_words, model_named, name_of, parts_of,
+    read_small, tail_lines, within,
 };
 use crate::wire::{AgentState, SubagentNote};
 use serde_json::{Value, json};
@@ -1206,7 +1206,7 @@ pub(crate) fn claude_head(path: &Path) -> Option<ClaudeHead> {
     claude_head_to(path, HEAD)
 }
 
-/// The same, reading no more than `limit` bytes of the file.
+/// The same, reading no more than `limit` bytes of the file from its start, and for a file that goes on past that, the end of it for names.
 pub(crate) fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
     let mut head = ClaudeHead { cwd: None, title: None, name: None };
     let mut names = Names::default();
@@ -1232,6 +1232,18 @@ pub(crate) fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
             && report.get("isMeta").and_then(Value::as_bool) != Some(true)
         {
             head.title = report.get("message").and_then(|message| message.get("content")).and_then(asked);
+        }
+    }
+    // Claude Code writes the lines that name a session again near the end of its file, and a file that is longer than the head of a list goes on past it. The last
+    // `TAIL` bytes are read for them, and for nothing else: where the session was and what was asked first are in its first lines. The one session that is looked up by its
+    // id has a head far longer than a list's (`Reach::one`), and no end is read for it.
+    if limit <= HEAD
+        && let Some(lines) = tail_lines(path, limit, TAIL)
+    {
+        for line in lines.iter().filter(|line| Names::may_stand_in(line)) {
+            if let Ok(report) = serde_json::from_str::<Value>(line) {
+                names.take(&report);
+            }
         }
     }
     head.name = names.best();
