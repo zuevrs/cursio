@@ -82,6 +82,17 @@ impl Track {
         }
     }
 
+    /// A press at `x`, `y` at `t`: one whole ring from the place of the press, as wide as the calm rings (`engine::Ring::press`), whatever came a moment
+    /// before. The ring is the last that was sent, so that the pointer does not send one on top of it. A press is not a move: a pointer that was over the
+    /// pane is now where the press was and is heard for as long as it was going to be, and one that was not (a touch, a script) is not put there, so
+    /// that the ring is all that a press sends.
+    pub fn pressed(&mut self, x: f32, y: f32, t: f32) {
+        if self.over.is_some() {
+            self.over = Some((x, y));
+        }
+        self.send(Ring::press(x, y, t), t);
+    }
+
     /// The pointer is not over the pane (it went out of it or out of the window): no more rings, and the field is let go. The rings that are on their way
     /// go on to their end.
     pub fn left(&mut self) {
@@ -89,6 +100,7 @@ impl Track {
     }
 
     /// Whether the pointer is over the pane.
+    #[cfg(test)]
     pub fn is_over(&self) -> bool {
         self.over.is_some()
     }
@@ -281,6 +293,38 @@ mod tests {
         let held: Vec<f32> = (0..=60).map(|step| track.wake(step as f32 * 0.01).engaged()).collect();
         assert!(held.windows(2).all(|pair| pair[1] >= pair[0]), "it only comes in");
         assert!((held[25] - 0.5).abs() < 0.02 && held[60] > 0.99, "{held:?}");
+    }
+
+    #[test]
+    fn a_press_sends_a_whole_ring_at_its_place_right_after_a_pointer_ring_and_the_pointer_sends_none_on_top_of_it() {
+        let mut track = Track::default();
+        track.moved(300.0, 300.0, 5.0);
+        track.pressed(310.0, 305.0, 5.1);
+        let wake = track.wake(5.1);
+        let press: Vec<&Ring> = wake.rings().iter().filter(|ring| ring.life == super::super::engine::PRESS_LIFE).collect();
+        assert_eq!(press.len(), 1, "one ring of the press, beside the one of the arrival: {:?}", wake.rings());
+        assert_eq!((press[0].x, press[0].y, press[0].born, press[0].strength), (310.0, 305.0, 5.1, 1.0));
+        // A move a few points on, right after, sends no ring of the pointer's: the press was the last ring.
+        track.moved(340.0, 305.0, 5.2);
+        assert_eq!(track.wake(5.2).rings().len(), 2);
+        // A pointer that rests there is heard from where the press was, and from nowhere else: its next ring is a ping at the press's place.
+        let mut rest = Track::default();
+        rest.moved(300.0, 300.0, 5.0);
+        rest.pressed(310.0, 305.0, 5.1);
+        let ping = rest.wake(6.6);
+        let sparks: Vec<&Ring> = ping.rings().iter().filter(|ring| ring.life == super::super::engine::SPARK_LIFE && ring.born == 6.6).collect();
+        assert_eq!(sparks.len(), 1, "{:?}", ping.rings());
+        assert_eq!((sparks[0].x, sparks[0].y), (310.0, 305.0));
+        // A press with no pointer before it (a touch, a script) sends its ring and nothing else: the pointer is not put there, the field is not held, and
+        // no ring of the pointer's follows the press's own.
+        let mut touch = Track::default();
+        touch.pressed(100.0, 200.0, 1.0);
+        assert!(!touch.is_over());
+        assert_eq!(touch.wake(1.0).rings().len(), 1);
+        assert_eq!(touch.wake(1.5).engaged(), 0.0);
+        assert_eq!(touch.wake(1.5).rings().len(), 1, "the one ring of the press, alive");
+        assert!(touch.wake(1.0 + super::super::engine::PRESS_LIFE + 0.01).rings().is_empty(), "gone in a second and a fifth");
+        assert!(touch.wake(9.0).rings().is_empty(), "and nothing came after it");
     }
 
     #[test]
