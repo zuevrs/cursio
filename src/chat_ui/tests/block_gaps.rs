@@ -1,0 +1,42 @@
+//! The room between two blocks of an answer is the pair's (`code_blocks::gap_between`): the one rule that an answer drawn whole, an answer cut into a row for each block and
+//! the body of a fold all read, so that what a person sees does not depend on how long the answer is. What the window draws of it, read from the boxes, is
+//! `window_tests/block_pairs.rs`.
+
+use super::*;
+use code_blocks::{SharedBlock, SharedBullet, gap_between};
+
+/// One block of each kind that an answer has.
+fn kinds() -> Vec<(&'static str, SharedBlock)> {
+    let bullets: std::sync::Arc<[SharedBullet]> = std::sync::Arc::from(vec![SharedBullet { depth: 0, marker: "-".into(), text: "one".into() }]);
+    vec![
+        ("prose", SharedBlock::Prose("words".into())),
+        ("heading", SharedBlock::Heading(2, "A heading".into())),
+        ("code", SharedBlock::Code { lang: "rust".into(), code: "fn main() {}".into() }),
+        ("quote", SharedBlock::Quote("said".into())),
+        ("list", SharedBlock::List(bullets)),
+        ("call", SharedBlock::Call("run(x)".into())),
+        ("rule", SharedBlock::Rule),
+        ("fold", SharedBlock::Fold { summary: "more".into(), open: false, body: std::sync::Arc::from(Vec::new()) }),
+    ]
+}
+
+#[test]
+fn the_room_between_two_blocks_is_the_pairs_whatever_the_kinds_are() {
+    for (above_name, above) in kinds() {
+        for (below_name, below) in kinds() {
+            let want = match (above_name, below_name) {
+                ("heading", _) => HEADING_AFTER,
+                (_, "heading") => HEADING_BEFORE,
+                _ => BLOCK_GAP,
+            };
+            assert_eq!(gap_between(&above, &below), want, "{below_name} under {above_name}");
+        }
+    }
+}
+
+#[test]
+fn a_heading_under_a_heading_is_a_subtitle_and_stands_a_step_under_it() {
+    let (title, subtitle) = (SharedBlock::Heading(2, "Title".into()), SharedBlock::Heading(3, "Subtitle".into()));
+    assert_eq!(gap_between(&title, &subtitle), HEADING_AFTER, "the second heading is the first block of the first one's section");
+    assert!(gap_between(&SharedBlock::Rule, &subtitle) > gap_between(&title, &subtitle), "a heading after a rule stands further off than one under a heading");
+}
