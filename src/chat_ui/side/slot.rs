@@ -165,6 +165,12 @@ impl ChatView {
         Some((said.line, said.details))
     }
 
+    /// What the card's field says while it waits or works (its placeholder), for the tests.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_says(&self, cx: &App) -> Option<&'static str> {
+        Some(self.side.open.as_ref()?.card.read(cx).placeholder)
+    }
+
     /// What the card says of itself, for the tests: the phase's word and the reason when it failed.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn side_phase(&self, cx: &App) -> Option<(&'static str, Option<String>)> {

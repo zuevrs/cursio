@@ -375,25 +375,8 @@ impl ChatView {
             // blink. Send is a little smaller at the moment it becomes lit, and grows to its size.
             self.morph = self.morph.look(lit, as_stop);
             let epoch = self.morph.epoch;
-            // A lit button is the colour of the words with the ground of the pane for its arrow; pointed at and pressed it goes away from the
-            // arrow, not towards it, so that the arrow is read on every fill it has.
-            let (lit_hover, lit_press) = crate::controls::deep_states(theme.text, pane(theme));
-            // The surface that the button has at rest: a step from the card towards the ink, which is seen in Dark and in Light.
-            let at_rest = mix(theme.chip, theme.text, 0.07);
-            let colours_of = |lit: bool, as_stop: bool| {
-                if as_stop {
-                    // Stop keeps the surface that Send has at rest (the card's own tone would show no button in Light) and takes the ink of the
-                    // theme: nothing in the window is heavier than the answer it stops.
-                    widgets::Colours { fill: at_rest, text: theme.text, hover: theme.pill_hover, press: crate::design::press(&theme) }
-                } else {
-                    widgets::Colours {
-                        fill: if lit { theme.text } else { at_rest },
-                        text: if lit { pane(theme) } else { dim(theme) },
-                        hover: if lit { lit_hover } else { theme.pill_hover },
-                        press: if lit { lit_press } else { crate::design::press(&theme) },
-                    }
-                }
-            };
+            // What the button is made of is one function, which the field of a side's card asks too (`cards::send_colours`).
+            let colours_of = |lit: bool, as_stop: bool| send_colours(theme, lit, as_stop);
             let colours = colours_of(lit, as_stop);
             forget_named(if as_stop { "chat-send" } else { "chat-stop" });
             forget_named("chat-stop-spinner");

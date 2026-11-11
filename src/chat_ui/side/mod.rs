@@ -23,8 +23,11 @@ mod copies;
 // The card's place over its pane is pure arithmetic, which the tests of the Thread read (`chat_ui/tests/side.rs`).
 pub(in crate::chat_ui) mod layout;
 mod line;
+// The one dim line under a question that says what the side does now (`build245_side_ask_states`), and what the card's field and button say.
+mod live;
 mod offer;
 mod phase;
+mod says;
 mod slot;
 // What a failed side says to a person (`fix174`, t5): a sentence for each failure that is known, the agent's own words one press away.
 mod words;
@@ -50,3 +53,5 @@ mod running_tests;
 mod words_tests;
 #[cfg(test)]
 mod flags_tests;
+#[cfg(test)]
+mod says_tests;

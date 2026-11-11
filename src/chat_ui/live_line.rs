@@ -534,8 +534,8 @@ pub(super) fn clock() -> Instant {
 }
 
 /// The words after the verb: a file is cut at its folder where there is no room (its name stays, as in the rows of tools), anything else
-/// is one run that is cut at its end.
-fn rest_el(verb: &str, rest: &str) -> Div {
+/// is one run that is cut at its end. A side's card says the same words with it (`side::live`).
+pub(super) fn rest_el(verb: &str, rest: &str) -> Div {
     let is_file = matches!(verb, "Reading" | "Editing") && !rest.contains(char::is_whitespace);
     let (folder, name) = if is_file { crate::chat_tools::split_path(rest) } else { ("", rest) };
     if is_file && !folder.is_empty() {
