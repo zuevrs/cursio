@@ -138,8 +138,9 @@ pub enum Out {
     /// A turn begins, for an agent whose card ends the commands of a stopped turn (`stop_ends_commands`): the program of the pane records what runs under
     /// the agent now (`tree::snapshot`), so that a Stop of this turn can tell what the turn added. It replaces the record of the turn before.
     TurnBegins,
-    /// The wait after a Stop is over (`command_end.rs`): the program of the pane ends what is new under the agent since the record of the turn that was
-    /// stopped, the shells and what they started (`tree::end_new_since`). It is told once for each Stop.
+    /// The wait after a Stop is over (`command_end.rs`): the program of the pane ends the commands that are new under the agent since the record of the turn
+    /// that was stopped, and what they started (`tree::end_new_since`): a shell, or a program on a terminal that is not its parent's (as Codex runs a single
+    /// program, with no shell above it), but not a helper of the agent's own, which keeps its parent's terminal. It is told once for each Stop.
     EndCommands,
 }
 
