@@ -30,6 +30,15 @@ fn wait_ready(rx: &mpsc::Receiver<Ev>) {
     }
 }
 
+/// Whether a look shows what the turn started, as the test asks of it: the shell that the agent started, and the `sleep` that the shell started, which has
+/// run its program and so goes by the name of it. A count of two new processes is not that: a process that is forked and has not yet run its program goes
+/// by the name of the one that forked it, so a look in that moment reads the shell's child as a second shell, and on a busy machine (or with a low priority)
+/// the moment can last long enough for a poll to land in it.
+#[cfg(unix)]
+fn the_shell_and_its_sleep_are_new(new: &[tree::New], agent: i32) -> bool {
+    new.iter().any(|shell| shell.shell && shell.parent == agent && new.iter().any(|sleep| !sleep.shell && sleep.parent == shell.proc.pid))
+}
+
 /// A helper that the agent had before the turn is not new. A shell that the turn started is, and so is the `sleep` that the shell started; the look
 /// at the agent says each by its number, the one that began it and whether it is a shell, and never reads a command line.
 #[cfg(unix)]
@@ -48,7 +57,7 @@ fn a_process_that_ran_before_the_turn_is_not_new_and_a_shell_that_the_turn_start
     let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
     let new = loop {
         let new = tree::new_since(&before);
-        if new.len() >= 2 || Instant::now() > until {
+        if the_shell_and_its_sleep_are_new(&new, pid) || Instant::now() > until {
             break new;
         }
         std::thread::sleep(Duration::from_millis(20));
