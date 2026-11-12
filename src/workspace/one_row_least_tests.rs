@@ -54,7 +54,7 @@ fn files_is_made_narrower_and_then_goes_as_the_window_narrows_and_is_as_wide_as_
         (last, gone) = (drawn, gone || drawn == 0.0);
     }
     let narrowed = files(cx, 800.0);
-    assert!(narrowed >= files_panel::CHANGES_LEAST && narrowed < FILES_WIDTH, "800 wide: Files is made narrower and not gone: {narrowed}");
+    assert!((files_panel::CHANGES_LEAST..FILES_WIDTH).contains(&narrowed), "800 wide: Files is made narrower and not gone: {narrowed}");
     assert_eq!(files(cx, 700.0), 0.0, "700 wide: the head of the first card has no room beside Files, so Files goes");
 }
 
