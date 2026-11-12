@@ -121,7 +121,8 @@ fn the_card_of_the_update_from_the_window_says_downloading_ready_and_another_lan
             let line = format!("update: Cursio {INSTALLED} -> {NEWEST} [{}] (card up)\n", phase.word());
             assert!(seen.said.contains(&line), "{at}: {}", seen.said);
 
-            // Its buttons stand in one row at its bottom right, the main one last, and inside it.
+            // Its buttons stand at its bottom right, the main one last, and inside it: in one row, and for the two that ask about the panes (`Not now` and `Update and end the panes`, which
+            // came to 307 points in a row for the 288 that the card has inside) the first over the second, their right edges together.
             let later = all["update-card-later"];
             assert!(inside(later, card), "{at}: the first button is inside the card: {later:?} {card:?}");
             if choice.label().is_none() {
@@ -129,7 +130,11 @@ fn the_card_of_the_update_from_the_window_says_downloading_ready_and_another_lan
             } else {
                 let update = all["update-card-update"];
                 assert!(inside(update, card), "{at}: the second button is inside the card: {update:?} {card:?}");
-                assert!(near(later[1], update[1]) && later[0] + later[2] < update[0], "{at}: the first button, then the second: {later:?} {update:?}");
+                if choice == Choice::EndPanes {
+                    assert!(near(later[0] + later[2], update[0] + update[2]) && later[1] + later[3] < update[1], "{at}: the first button over the second, at the right: {later:?} {update:?}");
+                } else {
+                    assert!(near(later[1], update[1]) && later[0] + later[2] < update[0], "{at}: the first button, then the second: {later:?} {update:?}");
+                }
             }
         }
         // It is the same card at both widths: 320 wide, with its words wrapped alike.

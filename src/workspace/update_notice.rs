@@ -962,6 +962,8 @@ impl Workspace {
             )),
         };
         let buttons: Vec<gpui_kit::AnyElement> = std::iter::once(later.into_any_element()).chain(second.map(|button| button.into_any_element())).collect();
+        // `Not now` and `Update and end the panes` do not fit one row of a card 320 wide (the window test measured 307 points for 288): the first stands over the second, both at the right.
+        let foot = if choice == Some(super::update_window::Choice::EndPanes) { anatomy::foot_column(buttons) } else { anatomy::foot(buttons) };
         let mut lines = vec![anatomy::sub(theme.text_dim).child(SharedString::from(self.update_card_detail(&card)))];
         lines.extend(self.update_inside_note(&card).map(|note| anatomy::sub(theme.text_faint).child(SharedString::from(note))));
         Some(controls::mount(
@@ -976,7 +978,7 @@ impl Workspace {
                     // A press on the card is not a press on the pane under it.
                     .occlude()
                     .child(anatomy::head(&theme, headline(&card), lines))
-                    .child(anatomy::foot(buttons)),
+                    .child(foot),
                 || "update-card".to_string(),
             ),
             "update-card",
