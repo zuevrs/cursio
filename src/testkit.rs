@@ -12,6 +12,7 @@ pub mod keys;
 pub mod matrix;
 pub mod mutate;
 pub mod programs_first;
+pub mod release_server;
 pub mod text_folding_pairs;
 
 mod fuzz;

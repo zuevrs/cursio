@@ -19,8 +19,9 @@ use super::*;
 use crate::update_check::{self, Step, download};
 use download::{Outcome, Standing};
 
-/// Whether this Mac may take the file at all: the release carries one dmg, for Apple silicon.
-pub(super) const MAY_DOWNLOAD: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+/// Whether this computer may take the file at all: the release carries one file for a Mac with Apple silicon (the dmg) and one for a PC with x64 (the zip), and
+/// `download::System` knows which of the two this is, if either.
+pub(super) const MAY_DOWNLOAD: bool = download::System::this().is_some();
 
 /// A download that this window has under way, or has waiting.
 pub(super) struct Fetching {
@@ -97,7 +98,6 @@ impl Workspace {
         }
         let Some(program) = self.update.program.clone() else { return };
         let Some(version) = download::due(&self.update.record, &self.update.installed, &root, update_check::now()) else { return };
-        let shasum = self.update.shasum.clone();
         self.update.fetching = Some(Fetching { version: version.clone(), waiting: true });
         self.update_changed(cx);
         cx.notify();
@@ -139,7 +139,7 @@ impl Workspace {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let tools = download::Tools::new(&program, &shasum);
+                    let tools = download::Tools::new(&program);
                     download::fetch(&tools, &repo, &wanted, &root)
                 })
                 .await;

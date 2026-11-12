@@ -1,7 +1,8 @@
 //! The download of a newer Cursio (`download.rs`, `build135_updates_download` t2 and t6): each rule with a test. What runs is a stand-in for `curl` that
-//! stands for GitHub and its asset host (a script of the test's own, staged by `testkit::stage`, that writes down how it was asked in `calls`), and the
-//! machine's own `shasum`; no test starts the real `curl`, reaches a network or reads the environment. The file is the three bytes `abc`, whose SHA-256 is a
-//! number that everybody knows, so no sum in here is made by the code under test.
+//! stands for GitHub and its asset host (a script of the test's own, staged by `testkit::stage`, that writes down how it was asked in `calls`); the sum is made
+//! by the program itself since a PC has no `shasum` (build238, item 1), and no test in this file starts the real `curl`, reaches a network or reads the
+//! environment (`loopback_tests` starts the real one, against a server of its own on this computer's address). The file is the three bytes `abc`, whose
+//! SHA-256 is a number that everybody knows, so no sum in here is made by the code under test.
 
 use super::download::{self, Failure, Outcome, allowed, dmg_name, file_url, read_sum, tag_for, updates_dir, whole_file};
 #[cfg(unix)]
@@ -17,8 +18,6 @@ const NAME: &str = "Cursio-9.9.9-arm64.dmg";
 const BODY: &[u8] = b"abc";
 /// The SHA-256 of `abc`.
 const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-#[cfg(unix)]
-const SHASUM: &str = "/usr/bin/shasum";
 const NOW: u64 = 1_800_000_000;
 
 /// A `curl` that stands for GitHub: its first answer (`--head`) is a redirect to the asset host, or what a file `head-sum` or `head-dmg` of the test's own says;
@@ -62,6 +61,7 @@ if [ "$resume" = yes ] && [ -f "$out" ]; then
 else
   cat "$here/$kind.bin" > "$out" || exit 23
 fi
+if [ -f "$here/unreadable-$kind" ]; then chmod 000 "$out"; fi
 exit 0
 "#
         ),
@@ -94,12 +94,12 @@ impl Net {
         std::fs::write(self.dir.join(file), text).unwrap();
     }
 
-    fn fetch_with(&self, shasum: &str, most_bytes: u64) -> Outcome {
-        fetch(&Tools { curl: self.curl.as_os_str(), shasum: std::ffi::OsStr::new(shasum), most_bytes }, REPO, VERSION, &self.root)
+    fn fetch_with(&self, most_bytes: u64) -> Outcome {
+        fetch(&Tools { most_bytes, ..Tools::new(self.curl.as_os_str()) }, REPO, VERSION, &self.root)
     }
 
     fn fetch(&self) -> Outcome {
-        self.fetch_with(SHASUM, MOST_BYTES)
+        self.fetch_with(MOST_BYTES)
     }
 
     fn tag_dir(&self) -> PathBuf {
@@ -159,7 +159,10 @@ fn a_version_has_a_tag_only_when_it_reads_back_as_exactly_itself() {
 #[test]
 fn the_names_of_the_file_and_its_places_are_the_releases_own() {
     assert_eq!(dmg_name("0.1.0-alpha.4"), "Cursio-0.1.0-alpha.4-arm64.dmg", "release.yml names it Cursio-$VERSION-arm64.dmg");
-    assert_eq!(file_url(REPO, "v0.1.0-alpha.4", "Cursio-0.1.0-alpha.4-arm64.dmg"), "https://github.com/cursio-dev/cursio/releases/download/v0.1.0-alpha.4/Cursio-0.1.0-alpha.4-arm64.dmg");
+    assert_eq!(
+        file_url("https://github.com", REPO, "v0.1.0-alpha.4", "Cursio-0.1.0-alpha.4-arm64.dmg"),
+        "https://github.com/cursio-dev/cursio/releases/download/v0.1.0-alpha.4/Cursio-0.1.0-alpha.4-arm64.dmg"
+    );
     assert_eq!(updates_dir(Path::new("/data")), Path::new("/data/updates"));
 }
 
@@ -246,7 +249,7 @@ fn each_failure_is_one_sentence_with_no_full_stop_and_the_checksum_one_says_it_w
         Failure::Short,
         Failure::Net("it took too long".into()),
         Failure::Disk("permission was denied".into()),
-        Failure::Unchecked("shasum was not found".into()),
+        Failure::Unchecked("the file could not be read".into()),
     ] {
         let words = failure.words();
         assert!(words.chars().next().is_some_and(char::is_uppercase), "{words:?} begins a sentence");
@@ -413,7 +416,7 @@ fn a_file_over_the_cap_is_refused_by_curl_and_again_by_its_size() {
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
     std::fs::remove_file(net.dir.join("exit-dmg")).unwrap();
     // curl that lets it through (a size it was not told): the three bytes against a cap of two.
-    assert_eq!(net.fetch_with(SHASUM, 2), Outcome::Failed(Failure::TooBig), "what came is looked at again");
+    assert_eq!(net.fetch_with(2), Outcome::Failed(Failure::TooBig), "what came is looked at again");
     assert!(net.gets().last().unwrap().windows(2).any(|pair| pair == ["--max-filesize", "2"]), "the cap is the one that was given");
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new());
 }
@@ -492,7 +495,7 @@ fn a_link_that_drops_and_a_program_that_is_not_there_end_in_words_and_leave_no_p
     assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("it took too long".into())));
     std::fs::remove_file(net.dir.join("exit-dmg")).unwrap();
     // No curl at all.
-    let missing = fetch(&Tools::new(std::ffi::OsStr::new("/nonexistent/curl"), std::ffi::OsStr::new(SHASUM)), REPO, VERSION, &net.root);
+    let missing = fetch(&Tools::new(std::ffi::OsStr::new("/nonexistent/curl")), REPO, VERSION, &net.root);
     assert_eq!(missing, Outcome::Failed(Failure::Net("curl was not found".into())));
 }
 
@@ -502,7 +505,7 @@ fn a_version_that_is_no_safe_name_is_refused_and_nothing_is_started() {
     let net = Net::new("refused");
     let long = format!("1.{}", "0".repeat(1000));
     for hostile in ["0.1.0/../../x", "0.1.0\nx", "0.1.0 x", "../x", "v0.1.0", "", long.as_str(), "1.2.3/x"] {
-        let outcome = fetch(&Tools::new(net.curl.as_os_str(), std::ffi::OsStr::new(SHASUM)), REPO, hostile, &net.root);
+        let outcome = fetch(&Tools::new(net.curl.as_os_str()), REPO, hostile, &net.root);
         assert_eq!(outcome, Outcome::Failed(Failure::Refused), "{hostile:?}");
     }
     assert!(net.calls().is_empty(), "no program was started for any of them");
@@ -542,12 +545,17 @@ fn outcome_words(outcome: &Outcome) -> String {
     }
 }
 
+// Mended to the new fact (build238, item 1): the sum is made by the program, so there is no `shasum` that could be missing (this test said `a_missing_shasum_...`
+// and pointed the fetch at `/nonexistent/shasum`). What stays true, and is said here: a file that could not be checked is not kept. The stand-in leaves the file
+// it wrote with no permission to read it, which is what `sum_of` cannot work with.
 #[cfg(unix)]
 #[test]
-fn a_missing_shasum_removes_the_file_it_could_not_check() {
-    let net = Net::new("no-shasum");
-    let outcome = net.fetch_with("/nonexistent/shasum", MOST_BYTES);
-    assert_eq!(outcome, Outcome::Failed(Failure::Unchecked("shasum was not found".into())));
+fn a_file_that_could_not_be_read_for_its_sum_is_removed_and_says_it_was_not_checked() {
+    let net = Net::new("unreadable");
+    net.put("unreadable-dmg", "");
+    let outcome = net.fetch();
+    let Outcome::Failed(Failure::Unchecked(why)) = &outcome else { panic!("a file that cannot be read has no sum: {outcome:?}") };
+    assert!(!why.is_empty() && !why.contains("os error"), "{why:?}");
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "a file that was not checked is not kept");
 }
 

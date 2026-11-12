@@ -53,6 +53,9 @@ notify = { version = "8", optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 # `dsh` keeps its sessions as concatenated zstd frames (`session.v3.jsonl.zstd`).
 ruzstd = "0.9.1"
+# The sum of the file of an update is made in the program (`update_check::download`), where it was `shasum`, which a PC has none of. The window's
+# libraries (`rust-embed-utils`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here.
+sha2 = "0.11"
 
 [features]
 default = ["gui"]
