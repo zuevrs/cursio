@@ -156,3 +156,18 @@ fn the_first_look_reads_from_the_card_too_and_an_agent_whose_card_says_none_is_n
     assert_eq!(found, [VendorId::Claude, VendorId::Codex], "Grok has no feed and no way to ask: it is not looked at");
     assert!(asked(&dir).is_empty(), "choosing candidates starts nothing");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_script_shim_on_windows_is_given_the_longer_time_to_say_its_version_and_a_plain_program_what_the_read_was_given() {
+    let dir = folder("shim");
+    // The same slow answer, a second long, from a script that Windows runs through a shell and from a plain program, to a read that is given a third of it.
+    let slow = "sleep 1; echo '2.1.9 (Claude Code)'";
+    agent(&dir, "agent.cmd", slow);
+    agent(&dir, "agent", slow);
+    let (shim, plain) = (dir.join("bin").join("agent.cmd"), dir.join("bin").join("agent"));
+    let given = Duration::from_millis(300);
+    assert_eq!(read_program(&shim, &["--version"], given, true), Ok("2.1.9".to_string()), "a shim on Windows is given the shim's time");
+    assert_eq!(read_program(&plain, &["--version"], given, true), Err(NO_ANSWER.to_string()), "a plain program on Windows keeps what the read was given");
+    assert_eq!(read_program(&shim, &["--version"], given, false), Err(NO_ANSWER.to_string()), "on a Mac the ending means nothing: the shim keeps it too");
+}
