@@ -1080,7 +1080,8 @@ impl Workspace {
 
     /// Notices which pane the keyboard is really in: a click focuses a
     /// terminal on its own, and focus events are not delivered to a window
-    /// that is not the active one.
+    /// that is not the active one. A field that a Thread draws besides its
+    /// line to write in counts as the pane's own (`Pane::holds_keyboard`).
     pub(super) fn sync_focus(&mut self, window: &Window, cx: &gpui_kit::App) -> bool {
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
@@ -1094,7 +1095,7 @@ impl Workspace {
         let focused = self.float.panes(tab).into_iter().filter(|id| !self.float.is_minimized(tab.id, *id)).find(|id| {
             self.panes
                 .get(id)
-                .is_some_and(|pane| pane.focus_handle(cx).is_focused(window))
+                .is_some_and(|pane| pane.holds_keyboard(window, cx))
         });
         match focused {
             Some(id) if self.tabs[self.active].focused != id => {

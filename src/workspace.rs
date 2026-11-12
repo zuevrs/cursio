@@ -768,6 +768,10 @@ mod switch_resuming_tests;
 // A tab that is closed and brought back wears the name its pane wore (`closed_record`, `reopen_closed_tab`).
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_worn_tests;
+// A press into a field that a Thread draws besides its line to write in (the bar of its find, the box that edits a message, the answer to a helper, the card
+// that asks) makes that pane the one that has the keyboard (`Workspace::sync_focus`).
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_focus_field_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1109,6 +1113,14 @@ impl Pane {
             Some(chat) if self.chat_shown => chat.read(cx).focus.clone(),
             _ => self.view.read(cx).focus.clone(),
         }
+    }
+
+    /// Whether the keyboard is in this pane: where `focus_handle` says, or in a field that its Thread draws besides the line to write in (the card that asks,
+    /// the bar of the find, the box that edits a message, the answer to a helper). Those have handles of their own and are not inside the line's: GPUI's
+    /// `contains_focused` reads what a handle's element holds, and they are drawn beside it.
+    fn holds_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.focus_handle(cx).is_focused(window)
+            || self.chat.as_ref().filter(|_| self.chat_shown).is_some_and(|chat| chat.read(cx).keyboard_in_a_field(window, cx))
     }
 }
 
