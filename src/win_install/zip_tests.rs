@@ -70,7 +70,7 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 /// The entries of the release zip of `version`, laid out as `release/windows/package.ps1` lays them out.
-fn release(version: &str, program: &[u8]) -> Vec<(String, Vec<u8>)> {
+pub(super) fn release(version: &str, program: &[u8]) -> Vec<(String, Vec<u8>)> {
     let mut entries: Vec<(String, Vec<u8>)> = ["cursio.cmd", "cursio-launch.exe", "current", "Read me first.txt"].iter().map(|name| (name.to_string(), format!("root {name}").into_bytes())).collect();
     entries.push((format!("{version}/{EXE}"), program.to_vec()));
     for name in ["LICENSE-APACHE", "LICENSE-MIT", "NOTICES.md", "THIRD-PARTY-LICENSES.txt"] {
@@ -79,7 +79,8 @@ fn release(version: &str, program: &[u8]) -> Vec<(String, Vec<u8>)> {
     entries
 }
 
-fn write_zip(dir: &Path, name: &str, entries: &[(String, Vec<u8>)]) -> PathBuf {
+/// The zip of these entries, written as a file of `dir` under `name`.
+pub(super) fn write_zip(dir: &Path, name: &str, entries: &[(String, Vec<u8>)]) -> PathBuf {
     let borrowed: Vec<(&str, &[u8])> = entries.iter().map(|(name, data)| (name.as_str(), data.as_slice())).collect();
     let path = dir.join(name);
     std::fs::write(&path, zip_of(&borrowed)).unwrap();

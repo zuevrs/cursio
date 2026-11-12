@@ -1,0 +1,322 @@
+//! The update from the window, on Windows (build238, item 4): a press of `Update` brings the new build in beside the one that runs, a press of `Restart to update` makes it current,
+//! starts it and ends this window. Nothing restarts by itself, and the old build stays in its folder for a way back.
+//!
+//! The steps, each in the background and each said on the card as it goes (`Phase`): the file (`update_download.rs` fetches it and checks its sum; a press that finds it not whole asks
+//! for it at once), the zip opened into a folder of its own beside the build that runs, and the new program asked who it is (`win_install::beside`). When it has answered, the card
+//! says `Downloaded and checked` and has the button. The language of the new build (`wire::VERSION`) is compared with the one that is spoken now, because this window and the session
+//! server that holds the panes are one build and speak one language: where it is the same, the panes and the agents in them keep running, and where it is not, the card says so first and
+//! asks (`Update and end the panes`, or `Not now`).
+//!
+//! A restart is: the pointer `current` is written to name the new build, the small program beside the folders is started (it starts what `current` names), and this window ends as
+//! `Quit` ends it, so the session server and its panes stay. For another language the panes are ended first, as `Quit and end all panes` ends them, and only then is the new build started,
+//! so that it does not meet the old server. The launcher and the small program at the root of the install are never written here: a release that has to change them says to run the
+//! setup again, and the card says so too.
+//!
+//! Only a window that runs from one of the folders of `win_install` has any of this (`Notice::install`); every other window keeps the button that opens the page of the release.
+
+use super::update_notice::{Action, Newer, Notice};
+use super::*;
+use crate::update_check::download::Standing;
+use crate::win_install::beside::{self, Checked};
+use crate::win_install::says::{self, Language};
+
+/// What the card says besides the state of the update, once the new build is there: what an update from a window does not change.
+pub(super) const LAUNCHER_NOTE: &str = "The launcher and the small program that starts Cursio stay as they are. When a release says so, run the setup again.";
+
+/// Where the update that a press of `Update` began has got to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Phase {
+    /// The file is on its way, or its sum is being looked at again.
+    File,
+    /// The zip is being opened beside the build that runs.
+    Open,
+    /// The new program is being asked who it is.
+    Check,
+    /// The new build is there and has answered: it waits for the person. The language says whether the panes that run now can stay.
+    Ready(Language),
+    /// The pointer is being written and the new build started.
+    Leaving,
+    /// It stopped, and why (the words have no full stop).
+    Failed(String),
+}
+
+/// What the card offers for the update of a row, as the buttons of the card are drawn from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Choice {
+    /// `Update`: nothing was begun, or the last try stopped.
+    Update,
+    /// `Restart to update`: the new build is there and the panes can stay.
+    Restart,
+    /// `Update and end the panes`, with `Not now` before it: the new build speaks another language.
+    EndPanes,
+    /// Nothing to press: a step is under way.
+    Nothing,
+}
+
+impl Choice {
+    /// The words on the second button of the card; none where there is no second button.
+    pub(super) fn label(self) -> Option<&'static str> {
+        match self {
+            Choice::Update => Some("Update"),
+            Choice::Restart => Some("Restart to update"),
+            Choice::EndPanes => Some("Update and end the panes"),
+            Choice::Nothing => None,
+        }
+    }
+
+    /// The words on the button of the list: the list has no room for a sentence, so a build of another language is asked about on the card, which the button brings back.
+    pub(super) fn list_label(self) -> Option<&'static str> {
+        match self {
+            Choice::EndPanes => Some("Restart to update"),
+            other => other.label(),
+        }
+    }
+
+    /// The words on the first button of the card, which puts the card away and leaves the mark: where the card asks, it is `Not now`.
+    pub(super) fn put_away(self) -> &'static str {
+        if self == Choice::EndPanes { "Not now" } else { "Later" }
+    }
+}
+
+/// What is offered while the update is in `phase` (none: it was not begun).
+pub(super) fn choice(phase: Option<&Phase>) -> Choice {
+    match phase {
+        None | Some(Phase::Failed(_)) => Choice::Update,
+        Some(Phase::Ready(Language::Same)) => Choice::Restart,
+        Some(Phase::Ready(Language::Another { .. })) => Choice::EndPanes,
+        Some(Phase::File | Phase::Open | Phase::Check | Phase::Leaving) => Choice::Nothing,
+    }
+}
+
+impl Phase {
+    /// The sentence of the card in this phase, in the person's words (Pane, Tab and Thread, not the words of the machinery).
+    pub(super) fn sentence(&self) -> String {
+        match self {
+            Phase::File => "Downloading.".to_string(),
+            Phase::Open => "Opening the download.".to_string(),
+            Phase::Check => "Checking the new build.".to_string(),
+            Phase::Ready(Language::Same) => "Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running.".to_string(),
+            Phase::Ready(Language::Another { .. }) => {
+                "Downloaded and checked. This build cannot take over the panes that run now: it speaks another language than their server. To start it, the panes and the agents in them must end.".to_string()
+            }
+            Phase::Leaving => "Starting the new build.".to_string(),
+            Phase::Failed(words) => format!("The update stopped: {}.", words.trim_end_matches('.')),
+        }
+    }
+
+    /// The one word that the list and a script say of it, in the place of the word of the download.
+    pub(super) fn word(&self) -> &'static str {
+        match self {
+            Phase::File => "downloading",
+            Phase::Open => "opening",
+            Phase::Check => "checking",
+            Phase::Ready(Language::Same) => "ready to restart",
+            Phase::Ready(Language::Another { .. }) => "ready, another language",
+            Phase::Leaving => "starting",
+            Phase::Failed(_) => "update stopped",
+        }
+    }
+}
+
+/// The update that a press of `Update` began: which version, how far it has got, and the work of the step that is under way.
+pub(super) struct Inside {
+    pub(super) version: String,
+    pub(super) phase: Phase,
+    /// The step that is in the background: it ends with the window, or when the update is let go of.
+    task: Option<Task<()>>,
+}
+
+impl Inside {
+    pub(super) fn new(version: &str, phase: Phase) -> Inside {
+        Inside { version: version.to_string(), phase, task: None }
+    }
+}
+
+impl Notice {
+    /// The update from the window that is about the version of this row: none for any other row, and none for another version.
+    pub(super) fn inside_of(&self, row: &Newer) -> Option<&Inside> {
+        self.inside.as_ref().filter(|inside| row.action == Action::InWindow && inside.version == row.newest)
+    }
+}
+
+impl Workspace {
+    /// What the card offers for this row: none where the row is not the update from the window.
+    pub(super) fn update_choice(&self, row: &Newer) -> Option<Choice> {
+        (row.action == Action::InWindow).then(|| choice(self.update.inside_of(row).map(|inside| &inside.phase)))
+    }
+
+    /// What the card says under its first line for the update from the window, once it was begun: where it stands, and where it is ready, what the launcher is. None while it
+    /// was not (the card says what the button does, as it does for every row).
+    pub(super) fn update_inside_detail(&self, row: &Newer) -> Option<String> {
+        let inside = self.update.inside_of(row)?;
+        Some(match inside.phase {
+            Phase::Ready(_) => inside.phase.sentence(),
+            _ => format!("You have {}. {}", row.installed, inside.phase.sentence()),
+        })
+    }
+
+    /// The second line of the card's text, where there is one: what an update from a window does not change.
+    pub(super) fn update_inside_note(&self, card: &[Newer]) -> Option<&'static str> {
+        match card {
+            [one] if self.update.inside_of(one).is_some_and(|inside| matches!(inside.phase, Phase::Ready(_))) => Some(LAUNCHER_NOTE),
+            _ => None,
+        }
+    }
+
+    /// The word of the update that a list row and a script say after the versions, when one was begun.
+    pub(super) fn update_inside_word(&self, row: &Newer) -> Option<&'static str> {
+        self.update.inside_of(row).map(|inside| inside.phase.word())
+    }
+
+    /// The card is where the answer is told: it comes up (again) for the row of the update, alone.
+    fn update_inside_show(&mut self) {
+        let rows: Vec<Newer> = self.update_rows().iter().filter(|row| row.action == Action::InWindow).cloned().collect();
+        if !rows.is_empty() {
+            self.update.card = rows;
+        }
+    }
+
+    /// The button of the row of the update (the card's second button when it says `Update` or `Restart to update`, and the list's button): what it does depends on how far the
+    /// update has got. Nothing begun, or stopped: it begins. Ready for the panes to stay: the build is made current, started, and this window ends. Ready for the panes to end:
+    /// the card asks (its own button ends them), so from the list nothing happens but that the card comes back. A step under way has no button.
+    pub(super) fn update_inside_press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.update_rows().iter().find(|row| row.action == Action::InWindow).cloned() else { return };
+        match self.update.inside_of(&row).map(|inside| inside.phase.clone()) {
+            None | Some(Phase::Failed(_)) => self.update_inside_begin(&row, cx),
+            Some(Phase::Ready(Language::Same)) => self.update_inside_leave(false, cx),
+            Some(Phase::Ready(Language::Another { .. }) | Phase::File | Phase::Open | Phase::Check | Phase::Leaving) => {}
+        }
+        self.close_update_list(window, cx);
+        self.update_inside_show();
+        cx.notify();
+    }
+
+    /// `Update`: the file first. Whole already (the daily look fetched it), it is opened at once; under way, the end of the download goes on from here
+    /// (`update_inside_file`); otherwise it is asked for now, whatever the switch for downloads says.
+    fn update_inside_begin(&mut self, row: &Newer, cx: &mut Context<Self>) {
+        self.update.inside = Some(Inside::new(&row.newest, Phase::File));
+        match self.update.standing.clone() {
+            Standing::Whole(zip) => self.update_inside_open(zip, cx),
+            _ => {
+                if !self.update_download_begin(true, cx) {
+                    self.update_inside_failed("the download could not be started".to_string(), cx);
+                }
+            }
+        }
+    }
+
+    /// A download is over (`update_download_over`): where a press is waiting for it, the update goes on with the file or stops with the words of the failure.
+    pub(super) fn update_inside_file(&mut self, cx: &mut Context<Self>) {
+        if !self.update.inside.as_ref().is_some_and(|inside| inside.phase == Phase::File) {
+            return;
+        }
+        match self.update.standing.clone() {
+            Standing::Whole(zip) => self.update_inside_open(zip, cx),
+            Standing::Failed(words) => self.update_inside_failed(words, cx),
+            _ => self.update_inside_failed("the download did not come, so try again in a minute".to_string(), cx),
+        }
+    }
+
+    /// The zip is opened beside the build that runs, and the new program is asked who it is: two steps in the background, each said on the card when it begins.
+    fn update_inside_open(&mut self, zip: PathBuf, cx: &mut Context<Self>) {
+        let Some(install) = self.update.install.clone() else { return };
+        // The version is the newest that the record names now: the file that is whole is the one of that version.
+        let Some(version) = self.update.record.newer_than(&self.update.installed).map(str::to_string) else {
+            self.update.inside = None;
+            return;
+        };
+        self.update.inside = Some(Inside::new(&version, Phase::Open));
+        let task = cx.spawn(async move |this, cx| {
+            let (put, wanted) = (install.clone(), version.clone());
+            let opened = cx.background_executor().spawn(async move { beside::put_beside(&put, &wanted, &zip) }).await;
+            if let Err(words) = opened {
+                let _ = this.update(cx, |this, cx| this.update_inside_failed(words, cx));
+                return;
+            }
+            if this.update(cx, |this, cx| this.update_inside_step(Phase::Check, cx)).is_err() {
+                return;
+            }
+            let checked = cx.background_executor().spawn(async move { beside::check(&install, &version, crate::wire::VERSION, says::ask) }).await;
+            let _ = this.update(cx, |this, cx| match checked {
+                Ok(checked) => this.update_inside_ready(&checked, cx),
+                Err(words) => this.update_inside_failed(words, cx),
+            });
+        });
+        self.update_inside_keep(task);
+        cx.notify();
+    }
+
+    /// The task of the step that is under way is kept with the update, which lets go of it when it ends or the look is turned off.
+    fn update_inside_keep(&mut self, task: Task<()>) {
+        if let Some(inside) = self.update.inside.as_mut() {
+            inside.task = Some(task);
+        }
+    }
+
+    /// The update is at another step.
+    fn update_inside_step(&mut self, phase: Phase, cx: &mut Context<Self>) {
+        if let Some(inside) = self.update.inside.as_mut() {
+            inside.phase = phase;
+            cx.notify();
+        }
+    }
+
+    /// The new build is there and has answered: the card comes with `Downloaded and checked` and its button, whether it was put away while the steps went or not.
+    fn update_inside_ready(&mut self, checked: &Checked, cx: &mut Context<Self>) {
+        if self.update.inside.as_ref().is_none_or(|inside| inside.version != checked.version) {
+            return;
+        }
+        self.update_inside_step(Phase::Ready(checked.language), cx);
+        self.update_inside_show();
+        cx.notify();
+    }
+
+    /// The update stopped: the card says why, and its button is `Update` again.
+    fn update_inside_failed(&mut self, words: String, cx: &mut Context<Self>) {
+        let Some(inside) = self.update.inside.as_mut() else { return };
+        inside.phase = Phase::Failed(words);
+        self.update_inside_show();
+        cx.notify();
+    }
+
+    /// `Restart to update` (and `Update and end the panes`, which is the same with `end_panes`): the build is made current in the background, and then, here, the new build is
+    /// started and this window ends. Where the panes are to end they end first, so that the new build does not meet the old server; where they stay, the layout is saved first,
+    /// so that the new window reads what this one leaves.
+    pub(super) fn update_inside_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) {
+        let Some(install) = self.update.install.clone() else { return };
+        let Some(inside) = self.update.inside.as_mut().filter(|inside| matches!(inside.phase, Phase::Ready(_))) else { return };
+        let version = inside.version.clone();
+        inside.phase = Phase::Leaving;
+        cx.notify();
+        let task = cx.spawn(async move |this, cx| {
+            let put = install.clone();
+            let switched = cx.background_executor().spawn(async move { beside::switch(&put, &version) }).await;
+            let _ = this.update(cx, |this, cx| match switched {
+                Ok(applied) => {
+                    log::info!("the update is current: builds removed {:?}, builds kept because they run {:?}", applied.removed, applied.kept_in_use);
+                    this.update_inside_go(&install, end_panes, cx);
+                }
+                Err(words) => this.update_inside_failed(words, cx),
+            });
+        });
+        self.update_inside_keep(task);
+    }
+
+    /// The build is current: the new one is started, and this window quits, as `Quit` does (the standalone server stays and holds the panes). A small program that is not there is
+    /// found out before anything is ended.
+    fn update_inside_go(&mut self, install: &crate::win_install::Install, end_panes: bool, cx: &mut Context<Self>) {
+        if !install.stub().is_file() {
+            self.update_inside_failed(format!("{} is not beside the builds, so run the setup again", crate::win_install::STUB), cx);
+            return;
+        }
+        if end_panes {
+            self.end_panes();
+        } else {
+            self.save_now(cx);
+        }
+        match beside::start(install) {
+            Ok(()) => cx.emit(WorkspaceEvent::Quit),
+            Err(words) => self.update_inside_failed(words, cx),
+        }
+    }
+}

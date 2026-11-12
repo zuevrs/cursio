@@ -82,6 +82,9 @@ pub(super) fn mark_word(count: usize) -> String {
 pub(super) enum Action {
     /// Opens a page in the browser: the downloads of the latest release.
     OpenPage(String),
+    /// Brings the new build in beside the one that runs, and later restarts into it (`update_window.rs`): the row of a window on Windows that runs from the folders of `win_install`.
+    /// The words and the buttons of the card follow how far that has got, which the window keeps (`Notice::inside`), so this carries nothing that changes.
+    InWindow,
     /// Types the agent's own update line (`vendors::update_line`) into a new Terminal tab, and stops there: Return is the person's, and
     /// Cursio never runs an installer that nobody looked at. `key` is the card's.
     TypeLine { key: &'static str, line: &'static str },
@@ -93,7 +96,7 @@ impl Action {
     /// The words on the button; none where the row has no button.
     pub(super) fn label(&self) -> Option<&'static str> {
         match self {
-            Action::OpenPage(_) | Action::TypeLine { .. } => Some("Update"),
+            Action::OpenPage(_) | Action::InWindow | Action::TypeLine { .. } => Some("Update"),
             Action::Told { .. } => None,
         }
     }
@@ -103,6 +106,7 @@ impl Action {
     fn does(&self, returns: bool) -> Option<String> {
         match self {
             Action::OpenPage(_) => Some("opens the download page".to_string()),
+            Action::InWindow => Some("brings the new build in beside this one; nothing restarts until you say so".to_string()),
             Action::TypeLine { line, .. } if returns && update_check::follow::is_plain(line) => Some(format!("types `{line}` in a new tab and presses Return")),
             Action::TypeLine { line, .. } => Some(format!("types `{line}` in a new tab and waits for Return")),
             Action::Told { .. } => None,
@@ -112,7 +116,7 @@ impl Action {
     /// What a script knows the row by (`update-list-row-KEY`): the row of the app is `app`, an agent's is its card's key.
     fn key(&self) -> &'static str {
         match self {
-            Action::OpenPage(_) => "app",
+            Action::OpenPage(_) | Action::InWindow => "app",
             Action::TypeLine { key, .. } | Action::Told { key } => key,
         }
     }
@@ -120,7 +124,7 @@ impl Action {
     /// The card's key of the agent this row is about; none for the app's row.
     pub(super) fn agent(&self) -> Option<&'static str> {
         match self {
-            Action::OpenPage(_) => None,
+            Action::OpenPage(_) | Action::InWindow => None,
             Action::TypeLine { key, .. } | Action::Told { key } => Some(key),
         }
     }
@@ -277,6 +281,11 @@ pub(super) struct Notice {
     /// The places that agents are searched in, as `update_check_with` was given them: where an update's end reads the agent's version again. A
     /// window that was given none reads none (a test that gives none starts no program).
     pub(super) dirs: Vec<PathBuf>,
+    /// The folders of the builds that this window runs from, when they are ones that can take a build beside it (`win_install::beside::this_install`, which only Windows has): the row
+    /// of Cursio then has the button that updates from the window. A window with none has the one that opens the page.
+    pub(super) install: Option<crate::win_install::Install>,
+    /// The update from the window that a press of `Update` began, and how far it has got (`update_window.rs`).
+    pub(super) inside: Option<super::update_window::Inside>,
 }
 
 impl Default for Notice {
@@ -303,6 +312,8 @@ impl Default for Notice {
             fetch: None,
             follows: Vec::new(),
             dirs: Vec::new(),
+            install: None,
+            inside: None,
         }
     }
 }
@@ -328,12 +339,9 @@ impl Notice {
             Some(repo) => {
                 let mut rows = Vec::new();
                 if let Some(newest) = record.newer_than(&self.installed) {
-                    rows.push(Newer {
-                        name: "Cursio".to_string(),
-                        installed: self.installed.clone(),
-                        newest: newest.to_string(),
-                        action: Action::OpenPage(update_check::latest_url(repo)),
-                    });
+                    // A window that runs from the folders of the builds on Windows brings the new one in beside itself; any other opens the page of the release.
+                    let action = if self.install.is_some() { Action::InWindow } else { Action::OpenPage(update_check::latest_url(repo)) };
+                    rows.push(Newer { name: "Cursio".to_string(), installed: self.installed.clone(), newest: newest.to_string(), action });
                 }
                 rows.extend(agent_rows(&record));
                 rows
@@ -379,6 +387,7 @@ impl Notice {
         self.record = Record::default();
         self.fetching = None;
         self.fetch = None;
+        self.inside = None;
         self.follows.clear();
         self.standing = update_check::download::Standing::Nothing;
         if self.repo.is_some() {
@@ -394,6 +403,8 @@ impl Workspace {
         if self.machine.is_some() {
             return;
         }
+        // Whether this window can bring a build in beside itself is known before the first row is made (`learn` gives Cursio's row its button by it).
+        self.update.install = crate::win_install::beside::this_install();
         self.update_check_with(update_check::release_repo(), crate::agents::on_path("curl").into_os_string(), Record::path(), crate::agents::search_dirs(), cx);
     }
 
@@ -674,6 +685,11 @@ impl Workspace {
         let Some(row) = self.update_rows().get(at).cloned() else { return };
         match &row.action {
             Action::OpenPage(url) => crate::links::open(url, cx),
+            // The card stays where the update goes on (it says each step), so nothing is put away here.
+            Action::InWindow => {
+                self.update_inside_press(window, cx);
+                return;
+            }
             Action::TypeLine { key, line } => self.agent_update(key, line, Some(row.installed.clone()), true, window, cx),
             // A row with no button has nothing to press.
             Action::Told { .. } => return,
@@ -703,7 +719,7 @@ impl Workspace {
         let word = self.update_download_word();
         let named: Vec<String> = rows
             .iter()
-            .map(|row| match (row.action.agent(), word) {
+            .map(|row| match (row.action.agent(), self.update_inside_word(row).or(word)) {
                 (None, Some(word)) => format!("{} {} -> {} [{word}]", row.name, row.installed, row.newest),
                 (Some(key), _) => match self.agent_update_sentence(key) {
                     Some(said) => format!("{} {} -> {} [{said}]", row.name, row.installed, row.newest),
@@ -721,7 +737,7 @@ impl Workspace {
         if let Some(said) = row.action.agent().and_then(|key| self.agent_update_sentence(key)) {
             return said;
         }
-        match (row.action.agent(), self.update_download_word()) {
+        match (row.action.agent(), self.update_inside_word(row).or_else(|| self.update_download_word())) {
             (None, Some(word)) => format!("{} \u{b7} {word}", row.versions()),
             _ => row.versions(),
         }
@@ -730,6 +746,12 @@ impl Workspace {
     /// What the card says under its first line: what `detail_drawn` says, and where it is about Cursio alone, the one word of its download as a
     /// sentence of its own (`Downloaded.`).
     pub(super) fn update_card_detail(&self, card: &[Newer]) -> String {
+        // The update from the window says where it has got to, in a sentence of its own for each step (`update_window.rs`).
+        if let [one] = card
+            && let Some(said) = self.update_inside_detail(one)
+        {
+            return said;
+        }
         let text = detail_drawn_with(card, self.config.agent_update_return());
         match (card, self.update_download_word()) {
             ([one], Some(word)) if one.action.agent().is_none() => {
@@ -801,8 +823,12 @@ impl Workspace {
                     list = list.child(design::divider(&theme, Tone::Floating));
                 }
                 let key = row.action.key();
-                // The button of a row that has one: an agent whose card has no verified line is told and has none.
-                let press = row.action.label().filter(|_| self.agent_update_button(key)).map(|label| {
+                // The button of a row that has one: an agent whose card has no verified line is told and has none. The row of the update from the window has the word of its step.
+                let label = match self.update_choice(row) {
+                    Some(choice) => choice.list_label(),
+                    None => row.action.label(),
+                };
+                let press = label.filter(|_| self.agent_update_button(key)).map(|label| {
                     probe::named(
                         widgets::button(("update-list-update", at), label, widgets::Kind::Secondary, theme).on_click(cx.listener(
                             move |this, _: &ClickEvent, window, cx| {
@@ -890,8 +916,14 @@ impl Workspace {
                 this.update.mark_shown(&card);
             });
         }
+        // The card of the update from the window asks as far as that has got (`update_window.rs`): `Update`, nothing while a step goes on, `Restart to update`, or the two buttons that ask
+        // about the panes (`Not now` is the first button then, and puts the card away as `Later` does).
+        let choice = match card.as_slice() {
+            [one] => self.update_choice(one),
+            _ => None,
+        };
         let later = probe::named(
-            widgets::button("update-card-later", "Later", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            widgets::button("update-card-later", choice.map_or("Later", |choice| choice.put_away()), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.update_later(cx);
             })),
@@ -900,7 +932,14 @@ impl Workspace {
         // One thing has its own button (an agent whose card has no line has none), several have `Review`, which opens the list.
         let rows = self.update_rows();
         let second = match card.as_slice() {
-            [one] => one.action.label().map(|label| {
+            [_] if choice == Some(super::update_window::Choice::EndPanes) => Some(probe::named(
+                widgets::button("update-card-update", "Update and end the panes", widgets::Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.update_inside_leave(true, cx);
+                })),
+                || "update-card-update".to_string(),
+            )),
+            [one] => choice.map_or_else(|| one.action.label(), |choice| choice.label()).map(|label| {
                 let at = rows.iter().position(|row| row == one).unwrap_or(0);
                 probe::named(
                     widgets::button("update-card-update", label, widgets::Kind::Secondary, theme).on_click(cx.listener(
@@ -923,6 +962,8 @@ impl Workspace {
             )),
         };
         let buttons: Vec<gpui_kit::AnyElement> = std::iter::once(later.into_any_element()).chain(second.map(|button| button.into_any_element())).collect();
+        let mut lines = vec![anatomy::sub(theme.text_dim).child(SharedString::from(self.update_card_detail(&card)))];
+        lines.extend(self.update_inside_note(&card).map(|note| anatomy::sub(theme.text_faint).child(SharedString::from(note))));
         Some(controls::mount(
             probe::named(
                 anatomy::frame(&theme, Tone::Floating)
@@ -934,7 +975,7 @@ impl Workspace {
                     .gap(px(anatomy::GAP))
                     // A press on the card is not a press on the pane under it.
                     .occlude()
-                    .child(anatomy::head(&theme, headline(&card), [anatomy::sub(theme.text_dim).child(SharedString::from(self.update_card_detail(&card)))]))
+                    .child(anatomy::head(&theme, headline(&card), lines))
                     .child(anatomy::foot(buttons)),
                 || "update-card".to_string(),
             ),

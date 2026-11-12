@@ -57,6 +57,18 @@ pub fn version_of(program: &Path) -> Result<String, String> {
     Ok(said.strip_prefix("cursio ").unwrap_or(&said).trim().to_string())
 }
 
+/// What a build says of itself: which version it is, and the number of the language it speaks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub version: String,
+    pub wire: u32,
+}
+
+/// Asks the build at `program` both questions, the version first.
+pub fn ask(program: &Path) -> Result<Said, String> {
+    Ok(Said { version: version_of(program)?, wire: wire_of(program)? })
+}
+
 /// Whether a build that speaks `theirs` can take over the panes of a session server that speaks `ours`, or has to end them first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {

@@ -18,13 +18,17 @@
 //! A build comes in as ONE program file (`Install::stage`) or as the zip of a release (`Install::stage_zip`, build238: the folder `<build>/` of the zip is opened into the
 //! folder of the build, by the `tar` of the system, after every name in the zip has been read, `unzip.rs`).
 //!
-//! This is the logic and its tests. Callers: the scripts that put a build on a Windows Computer (t4), and the installer of this computer
-//! (build183), which is not here: until a caller uses an item it is test-only (`dead_rules` forbids what nothing uses).
+//! This is the logic and its tests. Callers: the window of a build that runs from one of these folders (`beside`, build238: the update from the window puts the new build beside the
+//! one that runs, asks it who it is and which language it speaks (`says`), and makes it current when the person says so), and the scripts that put a build on a Windows Computer (t4).
+//! The installer of this computer (build183) is not here, and what only it or the scripts use is test-only (`dead_rules` forbids what nothing uses).
 
 use crate::remote_update::{Plan, There, build_of, file_of, is_build, plan_update};
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub mod beside;
+#[cfg(test)]
+mod beside_tests;
 pub mod says;
 #[cfg(test)]
 mod says_tests;
@@ -33,6 +37,7 @@ mod unzip;
 mod zip_tests;
 
 /// Where the folders of the builds are, below `%LOCALAPPDATA%`: the place that Windows names for a program that one person installs.
+#[cfg(test)]
 pub const UNDER_LOCAL: &str = r"Programs\Cursio";
 /// The program in each folder of a build.
 pub const EXE: &str = "cursio.exe";
@@ -41,6 +46,7 @@ pub const CURRENT: &str = "current";
 /// The file that names the build that was current before: what going back goes to.
 pub const PREVIOUS: &str = "previous";
 /// The launcher that runs what `CURRENT` names: it is what a `command` or a link names, and it is the same file for every build.
+#[cfg(test)]
 pub const LAUNCHER: &str = "cursio.cmd";
 /// What a double-click starts: a program of the window subsystem (`release/windows/cursio_launch.rs`) beside the launcher, the same file for every build. It
 /// starts the program that `CURRENT` names with no console window of its own to be seen, and the launcher starts it when it is given no words.
@@ -49,6 +55,7 @@ pub const STUB: &str = "cursio-launch.exe";
 /// A file of its own and not the program, which cannot be written to while it runs.
 pub const STAMP: &str = ".kept";
 /// The name of the program while it comes, before it is the program.
+#[cfg(test)]
 const PART: &str = "cursio.exe.part";
 /// The beginning of the name of the folder that a zip is opened in, beside the folders of the builds, and the build after it: the scripts that put a build on another
 /// Windows computer make the same folder (`remote_windows`), and it is no build (`is_version` takes no name that begins with a dot), so nothing lists it or runs from it.
@@ -92,6 +99,7 @@ pub fn read_pointer(bytes: &[u8]) -> Option<String> {
 /// is has no program, or when the stub is not there (9009 is what the system says of a program that is not there). It reads the name with `set /p`,
 /// which takes the first line of a file with no program of any other kind (the pointer is written whole, with no mark, by `Install::apply`), and it
 /// uses no block of parentheses, in which a folder with `(x86)` in its path would end the block.
+#[cfg(test)]
 pub fn launcher_text() -> String {
     [
         "@echo off".to_string(),
@@ -166,6 +174,7 @@ pub struct Applied {
 }
 
 /// The folders of the builds, as they are on this computer's disk (`root` is `%LOCALAPPDATA%\Programs\Cursio`, or a folder of a test's own).
+#[derive(Clone, Debug)]
 pub struct Install {
     root: PathBuf,
 }
@@ -176,6 +185,7 @@ impl Install {
     }
 
     /// The place that Windows names for a program that one person installs: `Programs\Cursio` below `local`, which is `%LOCALAPPDATA%`.
+    #[cfg(test)]
     pub fn in_local(local: impl AsRef<Path>) -> Install {
         Install::at(local.as_ref().join(UNDER_LOCAL))
     }
@@ -185,8 +195,15 @@ impl Install {
     }
 
     /// The launcher, which is where a `command` or a link points.
+    #[cfg(test)]
     pub fn launcher(&self) -> PathBuf {
         self.root.join(LAUNCHER)
+    }
+
+    /// The small program that starts the window of the build that `CURRENT` names (`STUB`): the same file for every build, beside the folders, which an update
+    /// from a window never writes.
+    pub fn stub(&self) -> PathBuf {
+        self.root.join(STUB)
     }
 
     /// The program of a build, when `version` can be a folder's name.
@@ -230,6 +247,7 @@ impl Install {
     /// Whether the program at `exe` is the build that is current: the one that is run by what asks for the launcher. None for a program that is no
     /// build of this install. After an update the programs that ran before it say `Some(false)`: they run what they began as, and are not the
     /// build that the next start is.
+    #[cfg(test)]
     pub fn runs_current(&self, exe: &Path) -> Option<bool> {
         let version = version_that_runs(&self.root, exe)?;
         Some(self.current().is_some_and(|current| current.eq_ignore_ascii_case(&version)))
@@ -259,6 +277,7 @@ impl Install {
     /// Puts the program at `from` in the folder of `version`, as a new build, under a name of its own while it comes: the program is the file
     /// under its name or it is not there. A build that is there is never written over (it may be running, and Windows would refuse at best): the
     /// one that is wanted again is chosen, not put again.
+    #[cfg(test)]
     pub fn stage(&self, version: &str, from: &Path) -> io::Result<PathBuf> {
         let exe = self.exe(version).ok_or_else(|| invalid(format!("{version:?} cannot be the name of a build's folder")))?;
         if exe.exists() {
@@ -275,7 +294,7 @@ impl Install {
     }
 
     /// Opens the zip of a release at `zip` as the build `version`: its folder `<version>/` becomes `<root>\<version>\`, with the program and the licences in it, and what
-    /// else the zip holds at its root (the launcher, the small program, the pointer: `unzip::ROOT_FILES`) is NOT written anywhere, so no update from a window replaces them.
+    /// else the zip holds at its root (the launcher, the small program, the pointer and the words for the person) is NOT written beside the builds, so no update from a window replaces them.
     /// The zip is read before anything is written: a path in it that leaves its folder or is absolute refuses the whole zip (`unzip::check_names`). It is opened in a folder
     /// of its own beside the builds (`STAGE`), and the folder takes the name of the build only when it is whole, so that a zip that cannot be opened to the end leaves no
     /// folder of a build, and the folder of its own is removed in every case. A build that is there is never written over (it may be running, and Windows would refuse at

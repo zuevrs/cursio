@@ -678,6 +678,13 @@ impl Workspace {
 
     /// Ends the programs this window's server runs, and the app with them.
     pub fn quit_and_end(&mut self, cx: &mut Context<Self>) {
+        self.end_panes();
+        cx.quit();
+    }
+
+    /// Ends the programs this window's server runs, and forgets the layout that they were in. The update from the window does the same before it starts a
+    /// build that speaks another language than the server did (`update_window.rs`).
+    pub(super) fn end_panes(&mut self) {
         self.session.shutdown();
         // The server needs a moment to hang everything up before the
         // connection closes.
@@ -687,6 +694,5 @@ impl Workspace {
             let _ = std::fs::remove_file(crate::config::state_path_for(self.machine.as_deref()));
             self.persist = false;
         }
-        cx.quit();
     }
 }

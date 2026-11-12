@@ -112,6 +112,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/win_install/unzip.rs", 1, "root", "`run` runs the `tar` that `tar_program` names by its place, to list the names of the zip of a release (`-t`) and to open it into a folder of its own (`-x -k`), once the names have been read"),
     // build238 item 3 (a new row): a build that is staged is asked, before it is made current, which language it speaks (`--wire`) and which version it
     // is (`--version`). The program is the `cursio.exe` in the folder of that build under the install folder, which the update of the window passes.
+    // build238 item 4 (a new row): `Restart to update` starts the small program that stands beside the folders of the builds, which starts the window of the build that `current` names.
+    ("src/win_install/beside.rs", 1, "own", "`start_command` runs the small program `cursio-launch.exe` that stands beside the folders of the builds, at a way made from the program that is running (`current_exe`, by `install_around`), with no word: it starts the window of the new build and ends"),
     ("src/win_install/says.rs", 1, "caller", "`says` runs the staged `cursio.exe` that its caller passes (the file in the folder of the build, once its sum was checked and it was opened there), with `--wire` or `--version` and nothing else, and waits for its one line for no more than half a minute"),
     ("src/worktree.rs", 3, "git+root+shell", "`run` runs `disk::git()`, `try_clonefile` runs `/bin/cp`, and `run_setup` runs the project's setup line in the shell that `setup_shell` chose"),
 ];
