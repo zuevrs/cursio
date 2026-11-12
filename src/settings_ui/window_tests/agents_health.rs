@@ -11,7 +11,7 @@ use crate::welcome::Standing as Hooks;
 use std::path::PathBuf;
 
 /// What the look at a computer found of an agent that has everything in place.
-fn fine(folder: &str) -> Found {
+pub(super) fn fine(folder: &str) -> Found {
     Found {
         here: true,
         version: Some("2.1.2".into()),
@@ -24,7 +24,8 @@ fn fine(folder: &str) -> Found {
     }
 }
 
-fn told(cx: &mut TestAppContext, view: &Entity<SettingsView>, found: Vec<(VendorId, Found)>) {
+/// The page told what the look at the computer found.
+pub(super) fn told(cx: &mut TestAppContext, view: &Entity<SettingsView>, found: Vec<(VendorId, Found)>) {
     cx.update(|cx| {
         view.update(cx, |view, cx| {
             view.catalogue_told_health(found);
@@ -119,14 +120,19 @@ fn a_fix_that_opens_a_folder_shows_it_and_nothing_is_run(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn the_line_of_an_adapter_and_of_unreadable_sessions_have_no_button_where_the_card_has_no_door_for_them(cx: &mut TestAppContext) {
+fn the_line_of_an_adapter_that_is_not_the_pinned_one_has_the_button_that_updates_it_and_that_of_sessions_that_cannot_be_read_has_the_folder(cx: &mut TestAppContext) {
     let (_guard, handle, view) = the_page(cx, "agents-health-adapter", &["Claude Code"], Vec::new());
     let adapter = AdapterFound { disk: crate::adapters::OnDisk::Installed { version: Some("0.0.1".into()), trial: false }, cached: None };
     told(cx, &view, vec![(VendorId::Claude, Found { adapter: Some(adapter), ..fine("/claude") })]);
     let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
     assert!(seen.contains("  health claude-code: adapter -- The adapter is 0.0.1, this Cursio uses "), "{seen}");
-    assert!(seen.contains("[no button] (details shut)\n"), "{seen}");
-    assert!(boxes.has("agents-health-claude-code") && !boxes.has("agents-health-fix-claude-code"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // MENDED to the new fact (fix365, the owner's A741: the row said that the versions differ and had nothing to press): the line has `Update adapter`.
+    assert!(seen.contains("[Update adapter] (details shut)\n"), "{seen}");
+    assert!(boxes.has("agents-health-claude-code") && boxes.has("agents-health-fix-claude-code"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    let sessions = Sessions::Unreadable { why: "permission was denied".into(), folder: PathBuf::from("/claude-sessions") };
+    told(cx, &view, vec![(VendorId::Claude, Found { sessions: Some(sessions), ..fine("/claude") })]);
+    let seen = said(cx, &view);
+    assert!(seen.contains("  health claude-code: sessions -- Its sessions cannot be read: permission was denied [Show folder] (details shut)\n"), "{seen}");
 }
 
 /// The catalogue's entries of these agents, in this order.
