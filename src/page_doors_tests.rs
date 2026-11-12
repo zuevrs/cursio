@@ -36,7 +36,7 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
 /// Every place that hands an address or a file to the system, outside the tests, with how many times and where the address comes from.
 /// `links::open` shows a file of this Mac in Finder and never runs it, but it opens ANY other address, so what is given to it is checked at
 /// the door that gives it (the third column) or is a fixed address.
-const OPEN_DOORS: [(&str, usize, &str); 15] = [
+const OPEN_DOORS: [(&str, usize, &str); 16] = [
     // A deliberate change of `t4` (`build98_g2_threads_small_hands`): a press on the picture of an ask or of a tool's card looks at the picture in
     // the window's own sheet (`PictureViewer`) and no longer hands its address to `links::open`; the two rows that said so are gone.
     // Mended in r141 to the new fact: the twelve rows of main and the one row that `t3` of `build97` brought (`Open this page in your browser`), 13.
@@ -51,6 +51,8 @@ const OPEN_DOORS: [(&str, usize, &str); 15] = [
     ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),
     ("src/links.rs", 1, "the one place that calls the library's `open_url`, after the file of this Mac is shown instead"),
     ("src/settings_ui/about_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
+    // Mended in r258 to the new fact: the Browser card of Settings has `Install Chrome` in its status row (a second call, in `browser_view.rs`, is the same button in the empty block).
+    ("src/settings_ui/browser_card.rs", 1, "`Install Chrome`: `browser::CHROME_PAGE`, a fixed https address of the program's own"),
     // Mended in r228 to the new fact: the open card of an agent moved to `catalogue_page/card.rs` (a2), and the `Open homepage` button went with it.
     ("src/settings_ui/catalogue_page/card.rs", 1, "the homepage of an agent: a fixed address of the program's own table"),
     (
@@ -72,7 +74,11 @@ const OPEN_DOORS: [(&str, usize, &str); 15] = [
         2,
         "the link under the click in a terminal: `links::apps::door` lets the web and a file that is there through, asks about a program's scheme (or opens it when the setting says Always or the kind is trusted) and refuses `javascript:` and the rest that are never opened",
     ),
-    ("src/workspace/browser_view.rs", 1, "`Open this page in your browser`: the page that the block shows, and only an address that `external_page` takes (https:// or http:// with a host)"),
+    (
+        "src/workspace/browser_view.rs",
+        2,
+        "`Open this page in your browser`: the page that the block shows, and only an address that `external_page` takes (https:// or http:// with a host); and `Install Chrome` of the block that has no browser to show: `browser::CHROME_PAGE`, a fixed https address of the program's own",
+    ),
     ("src/workspace/ship.rs", 1, "`ship_open_url`: only an address that begins with https:// or http://"),
     ("src/workspace/tab_facts.rs", 1, "`http://localhost:` and a port number that the program listens on"),
     ("src/workspace/update_notice.rs", 1, "the page of the update's notice, from the update feed (s7 reads what the feed can say)"),
