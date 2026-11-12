@@ -1265,7 +1265,7 @@ dependencies = [
 
 [[package]]
 name = "cursio"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "alacritty_terminal",
  "block2 0.6.2",

@@ -2,7 +2,7 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out.
 
-## 0.1.0-alpha.4 - TBD
+## 0.1.0-alpha.4 - 2026-11-12
 
 ### Windows
 
@@ -11,7 +11,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - A pane on Windows runs the shell that `SHELL` names, else the first of PowerShell 7, Windows PowerShell and `cmd` that is there; `terminal_command` names another program. Typing, output and `Ctrl+C` work in its pseudo-console, and its tab is called `Windows PowerShell`, `Command Prompt` or `Git Bash` until the program sets a title.
 - PowerShell, `cmd`, Git Bash and bash in WSL mark their prompts, so `Go to the previous prompt` (`Ctrl+Up`) finds the one before. `cmd` cannot say where a command starts or ends, and the marks of Git Bash and WSL were written and tested without those shells.
 - As on a Mac, closing the window leaves the session server and your programs running, and `Alt+Shift+Q` ends them too. A program that Cursio starts for an agent, a setup or a helper opens no console window and is ended with everything it started.
-- A Thread of omp, pi or OpenCode starts, answers and stops on Windows, and the screens of omp and pi answer in a pane. Only omp tells its tab how it stands there, pi and OpenCode show no state yet, and the cards of Codex and OpenCode offer their `npm` line there.
+- A Thread of omp, pi, OpenCode or Claude Code (installed with npm) starts, answers and stops on one PC that was tried, with a model behind a router of ours and not a person's own login; Codex's Thread starts and stops there with a made-up model, and the screens of omp and pi answer in a pane. Only omp tells its tab how it stands there, pi and OpenCode show no state yet, and the cards of Codex and OpenCode offer their `npm` line there.
 - An agent that npm made a `.cmd` shim of is started through `cmd` in a PowerShell pane, so a computer that has not allowed scripts no longer refuses the `.ps1` beside it.
 - A PC has its own keys, as Windows Terminal has them: `Ctrl+Shift` where a Mac has ⌘, so `Ctrl+Shift+T` opens a tab and `Ctrl+Shift+P` the palette, `Ctrl+F4` closes a tab, and `Alt` with an arrow moves the keyboard to the pane on that side. The palette, the menus, the tips and the Keyboard page say these keys in a PC's words, the two commands that end the app say `Exit`, and a pane leaves `Alt+F4`, `Alt+Space`, `Alt+Esc` and `Ctrl+Esc` to Windows.
 - In a pane `Ctrl+C` copies while something is selected and otherwise interrupts the program, `Ctrl+V` pastes except in a program that has the whole screen, and `Ctrl+Shift+C` and `Ctrl+Shift+V` always copy and paste. A right click copies the selection or pastes when nothing is selected, and in a Thread `Ctrl+C` stops an agent at work.
@@ -24,7 +24,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - Most words that name a Mac say a PC on Windows (`This PC`, `No agent found on this PC`), and a few still say `this Mac`. What only a Mac has (dictation, the menu bar icon, the keys that work from any app) says `Not available on Windows` or is left out of its page.
 - A PC is only told that a newer build is out, and the notice opens the page of the release; nothing is downloaded on Windows.
 - `cursio doctor` on Windows says where Cursio keeps its files and its logs, which shell a pane starts and which shells mark their prompts. `cursio screen`, `cursio rail`, `cursio --voice`, `cursio app-server` and `cursio browser` say that they are not there yet and end with 3.
-- A Stop that you press in a Thread of Claude Code or Codex ends the commands that the turn started, and the Thread says `Stopped. The command it started was ended.`; a closed pane ends the programs under it. Both were tried with stand-in programs, not with a real window or a real agent.
+- A Stop that you press in a Thread of Claude Code or Codex ends the commands that the turn started, and the Thread says `Stopped. The command it started was ended.`; a closed pane ends the programs under it. The Stop was tried with the real agents on a Mac, driven by a script and not by a person's hands: the command was gone within two seconds, also when it was one program and no shell stood above it. A closed pane was tried with stand-in programs.
 - `cursio run`, and `cursio -e COMMAND` with `--wait` or `--close`, run in a pane of PowerShell too: the command is typed as a line of the shell that the pane itself runs, PowerShell or `cmd`, and a Git Bash and a pane of another computer are still typed the script of `sh`.
 - An agent that npm or its own installer put on the PATH of a PC as a script (`.cmd`, `.bat` or `.ps1`) is given ten seconds to say its version, a plain program three, so the version of one that starts slowly is no longer shown as unknown (the script of Cursor Agent takes over two seconds when it is warm). A Mac keeps three seconds for every program.
 - A bare `cursio` that starts the window, and any command that starts the session server, no longer keeps open the pipe of the shell or of an agent's tool that ran it, so `x=$(cursio ...)` comes back when the command ends and not when the window is closed. This was tried with stand-in programs.
