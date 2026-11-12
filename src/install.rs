@@ -564,7 +564,7 @@ pub(crate) type Told = (Vec<String>, Option<String>);
 
 /// The key of the agent that a word names when the word is the name of the agent's program and not its key (`cursor-agent` for `cursor`); any
 /// other word as it is.
-fn key_of_word(word: &str) -> &str {
+pub(crate) fn key_of_word(word: &str) -> &str {
     crate::vendors::all()
         .iter()
         .map(|vendor| vendor.spec())

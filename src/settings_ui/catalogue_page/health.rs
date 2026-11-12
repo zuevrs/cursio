@@ -188,7 +188,7 @@ impl SettingsView {
     }
 
     /// What the button of a line does: the same as the head's own button for the same act, and nothing that is run.
-    fn health_fix(&mut self, id: &str, fix: &Fix, cx: &mut Context<Self>) {
+    pub(in crate::settings_ui) fn health_fix(&mut self, id: &str, fix: &Fix, cx: &mut Context<Self>) {
         let Some(entry) = self.catalogue.entry(id).cloned() else { return };
         match fix {
             Fix::SignIn => self.catalogue_sign_in(id, cx),
