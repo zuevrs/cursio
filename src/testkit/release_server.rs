@@ -4,12 +4,23 @@
 
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// What a request may be at the most before its blank line: a head of a few lines, never a page.
 const MOST_HEAD: usize = 16 * 1024;
+
+/// The `curl` that the system carries (`curl.exe` of Windows 10 and later, `/usr/bin/curl` of a Mac), by its own place and not by a name that a folder of the PATH could
+/// answer: the program that asks this server in a test is the one that a person's computer has.
+pub fn system_curl() -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join("curl.exe")
+    } else {
+        PathBuf::from("/usr/bin/curl")
+    }
+}
 
 /// A server of files, each by the whole path that is asked for (`/OWNER/NAME/releases/download/TAG/FILE`).
 pub struct ReleaseServer {

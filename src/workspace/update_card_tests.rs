@@ -85,16 +85,16 @@ fn settle(cx: &mut TestAppContext) {
 }
 
 /// Every control that the last frame drew, by name: its left and top edge, its width and its height.
-fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
+pub(super) fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
     settle(cx);
     spots(cx, handle, "")
 }
 
-fn drawn(all: &BTreeMap<String, [f32; 4]>, name: &str) -> bool {
+pub(super) fn drawn(all: &BTreeMap<String, [f32; 4]>, name: &str) -> bool {
     all.contains_key(name)
 }
 
-fn near(a: f32, b: f32) -> bool {
+pub(super) fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.5
 }
 

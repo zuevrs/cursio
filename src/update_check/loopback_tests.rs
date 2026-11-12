@@ -4,21 +4,12 @@
 //! script that stands in for `curl`, and so cannot say that the real one takes the words it is given; nothing here leaves this computer.
 
 use super::download::{Failure, Outcome, Tools, asset_name, fetch, file_url, updates_dir};
-use crate::testkit::release_server::ReleaseServer;
-use std::path::{Path, PathBuf};
+use crate::testkit::release_server::{ReleaseServer, system_curl};
+use std::path::Path;
 
 const REPO: &str = "cursio-dev/cursio";
 const VERSION: &str = "9.9.9";
 const TAG: &str = "v9.9.9";
-
-/// The `curl` that the system carries, by its own place and not by a name that a folder of the PATH could answer.
-fn system_curl() -> PathBuf {
-    if cfg!(windows) {
-        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join("curl.exe")
-    } else {
-        PathBuf::from("/usr/bin/curl")
-    }
-}
 
 /// A file of many pieces (the sum is made 64 KiB at a time) that is not one byte repeated, so that a sum of the wrong bytes cannot be the right one.
 fn bytes_of(length: u32) -> Vec<u8> {

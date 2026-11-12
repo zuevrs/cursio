@@ -34,6 +34,8 @@ pub mod says;
 mod says_tests;
 mod unzip;
 #[cfg(test)]
+mod update_run_tests;
+#[cfg(test)]
 mod zip_tests;
 
 /// Where the folders of the builds are, below `%LOCALAPPDATA%`: the place that Windows names for a program that one person installs.
@@ -144,21 +146,6 @@ pub fn version_that_runs(root: &Path, exe: &Path) -> Option<String> {
 fn keep(folder: &Path) -> io::Result<()> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
     std::fs::write(folder.join(STAMP), now.to_string())
-}
-
-/// Moves the folder `from` to the name `to` on the same disk. Windows refuses it for a moment when a program that scans what was just written still holds a file of it, so a
-/// refusal is tried again a few times before it is an error.
-fn move_in(from: &Path, to: &Path) -> io::Result<()> {
-    let mut tries = 0;
-    loop {
-        match std::fs::rename(from, to) {
-            Err(error) if tries < 20 && error.kind() == io::ErrorKind::PermissionDenied => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            other => return other,
-        }
-    }
 }
 
 fn invalid(words: String) -> io::Error {
@@ -325,7 +312,8 @@ impl Install {
                 if folder.exists() {
                     std::fs::remove_dir_all(&folder)?;
                 }
-                move_in(&built, &folder)?;
+                // Windows refuses the move for a moment when a program that scans what was just written still holds a file of it: `rename_over` tries again before it is an error.
+                crate::os_fs::rename_over(&built, &folder)?;
                 keep(&folder).inspect_err(|_| {
                     let _ = std::fs::remove_dir_all(&folder);
                 })
