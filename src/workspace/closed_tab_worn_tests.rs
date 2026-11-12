@@ -9,7 +9,11 @@ use gpui_kit::TestAppContext;
 fn a_screen_that_wore_the_name_of_its_thread_wears_it_again_when_its_tab_is_brought_back(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx, 61, crate::agents::Form::Terminal, "wore-a-name", false);
     with(cx, handle, &workspace, |ws, window, cx| {
-        ws.panes[&61].terminal.update(cx, |terminal, _| terminal.wears("Arithmetic".to_string()));
+        // The folder it stood in is one that is there: a tab whose folder is gone is not brought back (`reopen_closed_tab`).
+        ws.panes[&61].terminal.update(cx, |terminal, _| {
+            terminal.cwd = Some(std::env::temp_dir());
+            terminal.wears("Arithmetic".to_string());
+        });
         // A second tab first, so that the window keeps one when the first is closed.
         ws.open_tab(None, None, window, cx);
         ws.request_close_tab(0, window, cx);
