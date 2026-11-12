@@ -1,0 +1,142 @@
+//! A button of a row of the Agents page that cannot do what it says tells the person so under the row (the owner's A741: a press of `Install extension` that
+//! failed said nothing, for what failed was kept for the panel of the row, which is shut). The line is ONE plain sentence in the colour of a fault: the first
+//! cause that the try left (`agents_page::failed_lines`, after its title), whose own words name the file where a file is the cause. It stays until the next
+//! try, and the try that works takes it away.
+
+use super::agent_list::home_of;
+use super::agents_calm::open_panel;
+use super::agents_health_fix_buttons::{OLD, the_row};
+use super::*;
+use crate::agents_health::Where;
+use crate::catalogue::State;
+use crate::library::Agent as Who;
+use crate::plugins::Which;
+use crate::welcome::Agent;
+use agents_page::Places;
+use std::path::{Path, PathBuf};
+
+/// What a file that somebody else wrote says: nothing of Cursio's on its first lines.
+const SOMEBODY_ELSES: &str = "// a plugin that somebody else wrote\nexport default {};\n";
+
+/// The line that the page says of the last failed try of this row, as the dump for the scripts has it: None where nothing failed.
+fn failed_under(seen: &str, id: &str) -> Option<String> {
+    let stem = format!("health {id} failed: ");
+    seen.lines().find_map(|line| line.trim_start().strip_prefix(&stem)).map(str::to_string)
+}
+
+/// Where OpenCode's extension is in the test's own home.
+fn opencode_file(home: &Path) -> PathBuf {
+    Which::OpenCode.file_in(Places::under(home).folders.folder(Who::OpenCode))
+}
+
+#[gpui_kit::test]
+fn an_install_extension_that_meets_a_file_that_is_not_cursios_says_so_under_the_row_naming_the_file_and_the_try_that_works_takes_the_line_away(cx: &mut TestAppContext) {
+    let home = home_of("fix-said-foreign");
+    let file = opencode_file(&home);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, OLD).unwrap();
+    // How Check left it: signed out, so the head says that and the line under the row is the one place for the extension.
+    let (_guard, handle, view, id) = the_row(cx, &home, "OpenCode", State::NeedsSignIn);
+    let seen = said(cx, &view);
+    assert!(seen.contains(&format!("  health {id}: hooks -- An older Cursio's extension is installed [Install extension] (details shut)\n")), "{seen}");
+    assert_eq!(failed_under(&seen, &id), None, "nothing has failed yet: {seen}");
+    assert!(!drawn(cx, handle).has(&format!("agents-health-failed-{id}")));
+
+    // The file is somebody else's by the time of the press: Cursio puts nothing over it.
+    std::fs::write(&file, SOMEBODY_ELSES).unwrap();
+    click(cx, handle, &format!("agents-health-fix-{id}"));
+    cx.run_until_parked();
+    let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), SOMEBODY_ELSES, "a file that is not Cursio's is left as it is");
+    let failed = failed_under(&seen, &id).unwrap_or_else(|| panic!("the page says what failed: {seen}"));
+    assert!(failed.contains(file.to_string_lossy().as_ref()), "the line names the file: {failed}");
+    assert!(failed.starts_with("OpenCode: ") && !failed.ends_with('.') && !failed.contains('\n'), "one plain line that says whose it is: {failed}");
+    let (words, line) = (format!("agents-health-failed-{id}"), format!("agents-health-{id}"));
+    assert!(boxes.has(&words) && boxes.has(&line), "the line and what failed: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    let (under, above) = (boxes.at(&words), boxes.at(&line));
+    assert!(under.y >= above.bottom() - 0.5 && same(under.x, above.x), "what failed stands right under the line, at its left edge: {above:?} {under:?}");
+
+    // The person moves the file away: what the last try said stays until the next one, which works, and then the line is gone.
+    std::fs::remove_file(&file).unwrap();
+    cx.update(|cx| view.update(cx, |view, cx| view.catalogue_look_in(Where::under(&home), cx)));
+    let seen = said(cx, &view);
+    assert!(seen.contains(&format!("  health {id}: hooks -- The extension is not installed [Install extension] (details shut)\n")), "{seen}");
+    assert!(failed_under(&seen, &id).is_some(), "the line stays until the next try: {seen}");
+    click(cx, handle, &format!("agents-health-fix-{id}"));
+    cx.run_until_parked();
+    let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), Which::OpenCode.source(), "the extension is in");
+    assert_eq!(failed_under(&seen, &id), None, "the try that works leaves nothing to say: {seen}");
+    assert!(!boxes.has(&words) && !boxes.has(&line), "no line under the row: {:?}", boxes.0.keys().collect::<Vec<_>>());
+}
+
+#[gpui_kit::test]
+fn a_set_up_of_the_head_that_fails_says_what_failed_under_the_row_too(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
+    let home = home_of("fix-said-set-up");
+    let places = Places::under(&home);
+    places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
+    let file = opencode_file(&home);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, OLD).unwrap();
+    // The extension is an older Cursio's and the skill is not in: one step is left, and the head has it.
+    let (_guard, handle, view, id) = the_row(cx, &home, "OpenCode", State::Ready);
+    let seen = said(cx, &view);
+    assert!(seen.contains(&format!("  stand {id}: Needs one step [Set up]\n")), "{seen}");
+    std::fs::write(&file, SOMEBODY_ELSES).unwrap();
+    click(cx, handle, &format!("setup-{id}"));
+    cx.run_until_parked();
+    let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
+    let failed = failed_under(&seen, &id).unwrap_or_else(|| panic!("the page says what failed: {seen}"));
+    assert!(failed.contains(file.to_string_lossy().as_ref()), "{failed}");
+    assert!(boxes.has(&format!("agents-health-failed-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), SOMEBODY_ELSES, "a file that is not Cursio's is left as it is");
+}
+
+/// Gives a folder its way in again when the test is over, whether or not it passed: a folder that cannot be written cannot be cleaned away.
+#[cfg(unix)]
+struct Shut(PathBuf);
+
+#[cfg(unix)]
+impl Shut {
+    fn the(folder: &Path) -> Shut {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        Shut(folder.to_path_buf())
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Shut {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_take_out_that_cannot_remove_the_file_says_why_under_a_row_that_has_nothing_else_to_say(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() { return; }
+    let home = home_of("fix-said-take-out");
+    let places = Places::under(&home);
+    places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
+    std::fs::create_dir_all(places.folders.folder(Who::OpenCode)).unwrap();
+    assert!(agents_page::change(&places, Agent::OpenCode, false).is_empty(), "Cursio is set up in OpenCode, in the test's own home");
+    let file = opencode_file(&home);
+    let (_guard, handle, view, id) = the_row(cx, &home, "OpenCode", State::Ready);
+    let seen = said(cx, &view);
+    assert!(seen.contains(&format!("  health {id}: nothing to say\n")), "nothing is wrong with the agent: {seen}");
+    open_panel(cx, handle, &view, &id);
+
+    // The folder of the extension is shut, so the file cannot be taken away.
+    let _shut = Shut::the(file.parent().unwrap());
+    click(cx, handle, &format!("setup-out-{id}"));
+    cx.run_until_parked();
+    let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
+    assert!(file.exists(), "the file is where it was");
+    let failed = failed_under(&seen, &id).unwrap_or_else(|| panic!("the page says what failed: {seen}"));
+    assert!(failed.contains(file.to_string_lossy().as_ref()) && failed.contains("permission was denied"), "the file, and why: {failed}");
+    assert!(boxes.has(&format!("agents-health-failed-{id}")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has(&format!("agents-health-{id}")) && !boxes.has(&format!("agents-health-details-{id}")), "no line of facts: there is nothing to say of them");
+}
