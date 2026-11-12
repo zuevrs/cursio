@@ -804,10 +804,11 @@ fn main() {
 }
 
 /// The verbs that do not run on Windows yet, each with its reason (the table is `verbs.tsv` of `build113`): `screen` and `rail` are about a Mac's own
-/// screen and panel, `--voice` is dictation (Apple's speech), `app-server` is the relay to the Unix socket of the shared Codex server, which a program
-/// cannot connect to there yet, and `browser` hands Chrome its debugging pipe as the descriptors 3 and 4, a Unix way that has no twin in the standard
-/// library. Every other verb is files, text or the socket of the server, and is run. They are the verbs of `doctor::windows::NOT_YET`, so that what
-/// is refused here and what `cursio doctor` lists as not working yet are the same list.
+/// screen and panel, `--voice` is dictation (Apple's speech), and `app-server` is the relay to the Unix socket of the shared Codex server, which a program
+/// cannot connect to there yet. `browser` was the fifth: it handed Chrome its debugging pipe as the descriptors 3 and 4, a Unix way, and it is run now, with
+/// the two handles that Windows lets a child inherit and a job that ends the browser with its host (`browser::win`). Every other verb is files, text or
+/// the socket of the server, and is run. They are the verbs of `doctor::windows::NOT_YET`, so that what is refused here and what `cursio doctor` lists
+/// as not working yet are the same list.
 fn windows_not_yet(verb: &str) -> bool {
     doctor::windows::NOT_YET.iter().any(|row| row.verb == Some(verb))
 }

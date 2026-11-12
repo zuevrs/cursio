@@ -29,7 +29,8 @@ fn on_windows(windows: Facts) -> super::Facts {
     facts.claude.1 = r"%USERPROFILE%\.claude\settings.json".into();
     facts.codex.1 = r"%USERPROFILE%\.codex\hooks.json".into();
     facts.window_log.path = r"%LOCALAPPDATA%\cursio\window.log".into();
-    facts.browser = None;
+    // The browser that `cursio browser` runs there (`browser::win`), as a person reads a place.
+    facts.browser = Some(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe".into());
     facts.screen = None;
     facts
 }
@@ -56,11 +57,19 @@ fn a_windows_that_works_says_where_cursio_writes_what_a_pane_starts_and_that_a_c
     assert_eq!(the(&lines, "pane programs").mark, Mark::Ok);
     // Six since t5 of build183 (git is the sixth, which Worktrees and Changes cannot do without), nine with the shells that have marks, the ones that have none and the Recycle Bin.
     assert_eq!(places(&windows()).len(), 9, "what Windows says in the place of the command lines: one line for each thing");
-    // Nothing of a Mac is said: no folder to link into, no Applications folder, no `~`, and no browser, which Windows does not run yet.
+    // Nothing of a Mac is said: no folder to link into, no Applications folder, no `~`.
     for gone in ["sudo", "ln -sf", "/usr/local", "Applications", "~"] {
         assert!(!text.contains(gone), "{gone} in\n{text}");
     }
-    assert!(lines.iter().all(|line| line.what != "browser"), "{text}");
+    // The browser is run there now (it was one of the things that were not): its line says which browser, as a place on Windows is read.
+    let browser = the(&lines, "browser");
+    assert_eq!(browser.mark, Mark::Ok);
+    assert!(
+        browser.says.starts_with(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe, for `cursio browser`"),
+        "{}",
+        browser.says
+    );
+    assert!(lines.iter().all(|line| !line.what.contains("cursio browser")), "the browser is not among what is not there yet:\n{text}");
     // The marks of the shells are told by two lines, the shells that have them and the ones that have none, and the Recycle Bin by one; none of them says "not yet".
     assert!(lines.iter().all(|line| line.what != "shell integration"), "{text}");
     for (what, mark) in [("shells with marks", Mark::Ok), ("shells without marks", Mark::Off), ("recycle bin", Mark::Ok)] {
@@ -185,6 +194,24 @@ fn a_folder_that_is_not_there_yet_is_off_and_not_wrong() {
 }
 
 #[test]
+fn a_pc_without_a_browser_is_told_the_ones_that_are_looked_for_and_how_to_name_one_in_the_words_of_windows_and_it_is_nothing_to_put_right() {
+    let mut without = on_windows(windows());
+    without.browser = None;
+    let lines = lines(&without);
+    let browser = the(&lines, "browser");
+    assert_eq!(browser.mark, Mark::Off);
+    for named in ["Chrome", "Edge", "Brave", "Chromium", "Vivaldi", r"CURSIO_BROWSER=C:\path\to\msedge.exe"] {
+        assert!(browser.says.contains(named), "{named} in {}", browser.says);
+    }
+    assert!(!browser.says.contains("/path"), "no path of a Unix in the words of Windows: {}", browser.says);
+    assert!(render(&lines).1, "only `cursio browser` needs a browser: it is not something to put right");
+    // A Mac and Linux keep the words that they had.
+    let mut elsewhere = facts();
+    elsewhere.browser = None;
+    assert!(the(&super::lines(&elsewhere), "browser").says.contains("CURSIO_BROWSER=/path says which"));
+}
+
+#[test]
 fn an_agent_is_told_with_the_file_that_was_found_for_it_on_windows_and_by_its_name_elsewhere() {
     let found = ["claude".to_string(), "codex".to_string(), "gemini".to_string()];
     assert_eq!(
@@ -233,7 +260,8 @@ fn a_mac_and_linux_say_what_they_always_said() {
 #[test]
 fn the_verbs_that_are_refused_on_windows_are_the_ones_of_the_list_that_doctor_tells() {
     let verbs: Vec<&str> = NOT_YET.iter().filter_map(|row| row.verb).collect();
-    assert_eq!(verbs, ["screen", "rail", "--voice", "app-server", "browser"]);
+    // `browser` was the fifth: it runs on Windows now (`browser::win`), so it is not refused there and is not in the list that the doctor tells.
+    assert_eq!(verbs, ["screen", "rail", "--voice", "app-server"]);
     for row in NOT_YET.iter().filter(|row| row.verb.is_some()) {
         assert!(row.what.starts_with("cursio "), "{}", row.what);
     }

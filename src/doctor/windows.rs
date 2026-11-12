@@ -55,11 +55,8 @@ pub(crate) const NOT_YET: &[NotYet] = &[
         verb: Some("app-server"),
         says: "not on Windows yet: it passes on to the shared Codex server, which listens at a Unix address that no program can connect to there",
     },
-    NotYet {
-        what: "cursio browser",
-        verb: Some("browser"),
-        says: "not on Windows yet: Chrome is handed its debugging pipe as the descriptors 3 and 4, a way that Windows has no twin of",
-    },
+    // The row of `cursio browser` (verb `browser`) was here. Mended to the new fact: the browser starts on Windows now, on two inherited handles and in a job
+    // (`browser::win`), so `main` no longer refuses the verb and `cursio doctor` has a line `browser` (which browser it would run) instead of this one.
     NotYet {
         what: "parent of a program",
         verb: None,

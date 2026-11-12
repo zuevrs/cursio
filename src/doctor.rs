@@ -346,23 +346,25 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             None,
         ));
     }
-    // On Windows `cursio browser` does not run yet, so no browser is looked for: that is one of the lines of what is not there yet.
-    if facts.windows.is_none() {
-        lines.push(match &facts.browser {
-            Some(browser) => line(
-                Mark::Ok,
-                "browser",
-                format!("{browser}, for `cursio browser` (agents get a profile of its own: nothing of yours is in it)"),
-                None,
-            ),
-            None => line(
-                Mark::Off,
-                "browser",
-                "no Chromium-based browser found; only `cursio browser` needs one (CURSIO_BROWSER=/path says which)",
-                None,
-            ),
-        });
-    }
+    // `cursio browser` runs on Windows too (`browser::win`): the line says which browser it would run, and where a person names another.
+    lines.push(match &facts.browser {
+        Some(browser) => line(
+            Mark::Ok,
+            "browser",
+            format!("{browser}, for `cursio browser` (agents get a profile of its own: nothing of yours is in it)"),
+            None,
+        ),
+        None => line(
+            Mark::Off,
+            "browser",
+            if facts.windows.is_some() {
+                r"no Chromium-based browser found (Chrome, Edge, Brave, Chromium, Vivaldi); only `cursio browser` needs one (CURSIO_BROWSER=C:\path\to\msedge.exe says which)"
+            } else {
+                "no Chromium-based browser found; only `cursio browser` needs one (CURSIO_BROWSER=/path says which)"
+            },
+            None,
+        ),
+    });
     for (agent, standing) in &facts.tools {
         let here = facts.found.iter().any(|found| found == agent.word());
         let what = format!("{} tools", agent.word());
