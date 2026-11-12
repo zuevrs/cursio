@@ -952,6 +952,8 @@ impl ChatView {
     /// message in at once as `Send now` on a message that waits does; in every other state it is what Return is (`send_ways`).
     pub(super) fn send_with(&mut self, key: send_ways::SendKey, window: &mut Window, cx: &mut Context<Self>) {
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
+        // The options that the person picked are still to be asked of an agent that is up: what is said waits for them as it waits for an agent that is not up (`Terminal::picks_wait`).
+        let ready = ready && !self.terminal.read(cx).picks_wait;
         // The agent is on its way: what is said waits for it in the window and goes when it is up (`held`). A person is never refused for the
         // time that an agent takes to start.
         let waits = !ready && !over && self.takes_words(cx);
