@@ -317,15 +317,18 @@ fn the_folder_menu_has_open_in_cursio_on_a_folder_and_on_its_background_and_the_
     assert!(unix(&read("release/windows/README.md")).contains("with no window open it does nothing yet"));
 }
 
-/// The zip has no shortcut, and says so, with where the one that has them is: a person who unpacks it looks for an entry in the Start menu and for the verb in Explorer.
+/// The zip has no shortcut, and says so, and says that it has no setup program yet: a person who unpacks it looks for an entry in the Start menu and for the verb in
+/// Explorer, and no release has a setup program, so the read-me must not send them to a file that a release page does not list.
 #[test]
-fn the_zip_makes_no_shortcut_and_its_read_me_says_so_and_where_the_setup_program_is() {
+fn the_zip_makes_no_shortcut_and_its_read_me_says_so_and_says_that_it_has_no_setup_program_yet() {
     let package = read("release/windows/package.ps1");
     for made in [".lnk", "CreateShortcut", "WScript.Shell", "HKCU:", "New-ItemProperty", "reg add"] {
         assert!(!package.contains(made), "package.ps1 has `{made}`: the zip makes no shortcut and writes no registry, so its read-me says so");
     }
     let note = unix(&read("release/windows/Read me first.txt"));
-    for said in ["makes no shortcut", "Start menu", "Open in Cursio", "setup program", "-setup.exe", STUB, "cursio.cmd"] {
+    for said in ["makes no shortcut", "Start menu", "Open in Cursio", "no setup program yet", STUB, "cursio.cmd"] {
         assert!(note.contains(said), "the read-me of the zip does not say `{said}` of the shortcut that the zip does not make");
     }
+    // `cursio.iss` has never been built and no release lists `cursio-VERSION-windows-x64-setup.exe`: a read-me that names that file sends a person to look for it on the page.
+    assert!(!note.contains("-setup.exe"), "the read-me of the zip names a setup file, and no release has one: it says that there is no setup program yet");
 }

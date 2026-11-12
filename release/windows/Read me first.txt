@@ -17,8 +17,8 @@ Starting it opens Cursio's window and no console window beside it. Closing the w
 programs in your panes, so that what was running goes on. To end them too, quit with Quit and end all panes (Alt+Shift+Q).
 
 This zip makes no shortcut: no entry in the Start menu (the one that you can pin to the taskbar) and no "Open in Cursio" in the folder
-menu of Explorer. The setup program (cursio-VERSION-windows-x64-setup.exe, on the page where you found this zip) makes both. From the zip you
-start Cursio with cursio-launch.exe, as above, or with cursio.cmd in a terminal.
+menu of Explorer. There is no setup program yet, so this version has neither; a later build will bring one that makes both.
+From the zip you start Cursio with cursio-launch.exe, as above, or with cursio.cmd in a terminal.
 
 Cursio needs Git for Windows for its Worktrees and its Changes. Get it at https://git-scm.com/download/win and install it with
 its default choices. It does not need anything else installed (no Visual C++ redistributable, no WebView2).
