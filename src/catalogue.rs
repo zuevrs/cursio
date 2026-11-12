@@ -231,7 +231,7 @@ impl Preset {
 pub const VERSION_WITHIN: Duration = Duration::from_secs(3);
 
 /// What a script shim on Windows is given for the same, where that is longer than what a plain program is given (`version_within_for`).
-const SHIM_VERSION_WITHIN: Duration = Duration::from_secs(10);
+pub(crate) const SHIM_VERSION_WITHIN: Duration = Duration::from_secs(10);
 
 /// The time that `program` is given to say its version (and whether it is signed in), when a plain program is given `plain`. What npm and an agent's own
 /// installer put on a Windows PATH is a script (`.cmd`, `.bat`, `.ps1`) that starts a shell, often PowerShell, and only then the agent: Cursor Agent's takes
@@ -245,6 +245,14 @@ pub(crate) fn version_within_for(program: &Path, windows: bool, plain: Duration)
         .and_then(|kind| kind.to_str())
         .is_some_and(|kind| ["cmd", "bat", "ps1"].iter().any(|ending| kind.eq_ignore_ascii_case(ending)));
     if windows && script { plain.max(SHIM_VERSION_WITHIN) } else { plain }
+}
+
+/// What `version_of_binary_within` waits for `program` when it is asked for `within`: the time of `version_within_for` for a script shim on Windows, `within`
+/// for every other program and on every other system. It is the first line of that reader, which the Agents page, the first look of the update pass and
+/// the look at the known bad versions all share, so each of them has the time and none has to remember (fix358). `windows` is the system, given and not
+/// read, so that a test asks for both.
+fn bound_for(program: &Path, windows: bool, within: Duration) -> Duration {
+    version_within_for(program, windows, within)
 }
 
 /// Runs `program` with `args` (typically `["--version"]`) and returns the first non-empty output line.
@@ -312,9 +320,10 @@ pub(crate) fn spawn_until(command: &mut Command, deadline: Instant) -> std::io::
     }
 }
 
-/// Runs `program` with `args` in its own process group (`setsid`), bounded by `within` and 4 KiB of output,
-/// killing `-pid` with `SIGKILL` on timeout or before reaping.
+/// Runs `program` with `args` in its own process group (`setsid`), bounded by `within` (`bound_for`: longer for a script shim on Windows) and 4 KiB of
+/// output, killing `-pid` with `SIGKILL` on timeout or before reaping.
 pub fn version_of_binary_within(program: &Path, args: &[&str], within: Duration) -> Option<String> {
+    let within = bound_for(program, cfg!(windows), within);
     let (ok, stdout_text, stderr_text) = output_of_binary_within(program, args, within)?;
     if !ok {
         return None;

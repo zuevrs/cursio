@@ -175,10 +175,17 @@ fn limit(real: Duration) -> Duration {
     if cfg!(test) { real * 6 } else { real }
 }
 
+/// How long the first screen waits for `program` to say its version: `VERSION_WITHIN`, and for a script shim on Windows the longer time that the list of
+/// agents gives it (`catalogue::version_within_for`), for the first start of a shim takes seconds there and a slow one was shown as silent (fix358).
+/// `windows` is the system, given and not read, so that a test asks for both.
+fn version_bound(program: &Path, windows: bool) -> Duration {
+    crate::catalogue::version_within_for(program, windows, VERSION_WITHIN)
+}
+
 /// What an agent's program says of itself: its version, and whether it is signed in. A program that does not answer in time is
 /// `Silent`, and is not asked anything else.
 pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
-    let version = match run_within(program, &["--version"], limit(VERSION_WITHIN)) {
+    let version = match run_within(program, &["--version"], limit(version_bound(program, cfg!(windows)))) {
         Ran::Ended { code, first_line } => (code == Some(0) && !first_line.is_empty()).then_some(first_line),
         Ran::TimedOut | Ran::Failed => return Probe::Silent,
     };
@@ -399,6 +406,21 @@ mod tests {
         // `build180` t1; no card says it since `build228` t1b: Codex and OpenCode are native there), so there the count is those, if any, and the two.
         let no_native_way = if cfg!(windows) { Agent::all().iter().filter(|agent| agent.spec().windows.way == crate::vendors::windows::Way::NeedsWsl).count() } else { 0 };
         assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_native_way);
+    }
+
+    #[test]
+    fn the_first_screen_gives_a_script_shim_on_windows_the_time_of_the_list_for_its_version_and_any_other_program_its_own() {
+        use crate::catalogue::SHIM_VERSION_WITHIN;
+        for shim in ["bin/agent.cmd", "bin/AGENT.BAT", "bin/cursor-agent.ps1"] {
+            assert_eq!(version_bound(Path::new(shim), true), SHIM_VERSION_WITHIN, "{shim} on Windows");
+        }
+        for program in ["bin/agent.exe", "bin/agent", "bin/agent.cmd.exe"] {
+            assert_eq!(version_bound(Path::new(program), true), VERSION_WITHIN, "{program} on Windows");
+        }
+        // A Mac and a Linux give those endings no meaning: every program there, a script too, is given the first screen's own time.
+        for program in ["bin/agent.cmd", "bin/agent.bat", "bin/agent.ps1", "bin/agent.exe", "bin/agent"] {
+            assert_eq!(version_bound(Path::new(program), false), VERSION_WITHIN, "{program} on a Mac");
+        }
     }
 
     #[cfg(unix)]

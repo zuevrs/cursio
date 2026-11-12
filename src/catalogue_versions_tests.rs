@@ -224,6 +224,24 @@ fn what_is_kept_is_bounded_and_the_newest_answer_stays() {
 }
 
 #[test]
+fn the_reader_of_a_version_gives_a_script_shim_on_windows_the_shims_time_and_any_other_program_what_it_was_asked_for() {
+    // The look at the known bad versions asks the reader for `VERSION_WITHIN`: a script shim on Windows is given the shim's time, any other program what was asked.
+    for shim in ["bin/agent.cmd", "bin/AGENT.BAT", "bin/cursor-agent.ps1"] {
+        assert_eq!(bound_for(Path::new(shim), true, VERSION_WITHIN), SHIM_VERSION_WITHIN, "{shim} on Windows");
+    }
+    for program in ["bin/agent.exe", "bin/agent", "bin/agent.cmd.exe"] {
+        assert_eq!(bound_for(Path::new(program), true, VERSION_WITHIN), VERSION_WITHIN, "{program} on Windows");
+    }
+    // A Mac and a Linux give those endings no meaning: every program there, a script too, is given what was asked.
+    for program in ["bin/agent.cmd", "bin/agent.bat", "bin/agent.ps1", "bin/agent.exe", "bin/agent"] {
+        assert_eq!(bound_for(Path::new(program), false, VERSION_WITHIN), VERSION_WITHIN, "{program} on a Mac");
+    }
+    // A time longer than the shim's is kept (a test hands a stand-in thirty seconds).
+    let long = Duration::from_secs(30);
+    assert_eq!(bound_for(Path::new("bin/agent.cmd"), true, long), long);
+}
+
+#[test]
 fn a_slow_shim_on_windows_is_given_ten_seconds_for_its_version_and_any_other_program_what_the_list_gave_it() {
     let plain = Duration::from_secs(3);
     // What npm and an agent's own installer put on a Windows PATH is a script that starts a shell and then the agent under it: its ending says so, in any case.
