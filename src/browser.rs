@@ -45,6 +45,7 @@ use crate::os_socket::Stream as UnixStream;
 
 pub mod stream;
 pub mod viewer;
+mod win;
 
 // ---- the DevTools protocol on a pair of pipes ----------------------------------------
 
@@ -322,16 +323,31 @@ fn resolve_shot_out(out: Option<String>, cwd: Option<&Path>) -> Option<String> {
 /// Where a Chromium may be, in the order it is looked for.
 fn candidates() -> Vec<PathBuf> {
     let home = crate::os_paths::home_var().map(PathBuf::from);
-    candidates_in(std::env::var_os("CURSIO_BROWSER"), home.as_deref(), std::env::var_os("PATH").as_deref(), cfg!(target_os = "macos"))
+    // What Windows says of where a browser is (its folders of programs, the registry) is asked here, once, and handed on as a value.
+    #[cfg(windows)]
+    let windows = Some(win::Places::here());
+    #[cfg(not(windows))]
+    let windows: Option<win::Places> = None;
+    candidates_in(std::env::var_os("CURSIO_BROWSER"), home.as_deref(), std::env::var_os("PATH").as_deref(), cfg!(target_os = "macos"), windows.as_ref())
 }
 
-/// `candidates` for the environment it is given (what `CURSIO_BROWSER`, `HOME` and `PATH` say, and whether this is a Mac), so
-/// that the order can be tested without changing the environment of a process that other tests are running in.
-fn candidates_in(named: Option<std::ffi::OsString>, home: Option<&Path>, path: Option<&std::ffi::OsStr>, mac: bool) -> Vec<PathBuf> {
+/// `candidates` for the environment it is given (what `CURSIO_BROWSER`, `HOME` and `PATH` say, whether this is a Mac, and what a Windows says of where a
+/// browser is, `None` anywhere else), so that the order can be tested without changing the environment of a process that other tests are running in.
+fn candidates_in(
+    named: Option<std::ffi::OsString>,
+    home: Option<&Path>,
+    path: Option<&std::ffi::OsStr>,
+    mac: bool,
+    windows: Option<&win::Places>,
+) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(named) = named.filter(|named| !named.is_empty()) {
         paths.push(PathBuf::from(named));
         return paths;
+    }
+    // Windows has its own folders, its own names (with the ending) and a registry, and none of the names of the other systems: its order is told in `win`.
+    if let Some(places) = windows {
+        return win::candidates(places, path);
     }
     if mac {
         for app in [
@@ -2789,6 +2805,8 @@ mod idle_tests;
 #[cfg(test)]
 mod address_tests;
 #[cfg(test)]
+mod win_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -3410,7 +3428,7 @@ mod tests {
         let whole = crate::testkit::whole;
         let path = std::env::join_paths([whole("/opt/a"), whole("/opt/b")]).expect("a list of two folders");
         let downloaded = home.join(format!(".cache/puppeteer/chrome/mac_arm-131.0.1/chrome-mac-arm64/{TESTING}"));
-        let all = candidates_in(None, Some(&home), Some(&path), true);
+        let all = candidates_in(None, Some(&home), Some(&path), true, None);
         // The apps are first, then what is on the PATH, and then what was downloaded; each once.
         let at = |wanted: &Path| all.iter().position(|path| path == wanted);
         let (app, user_app, named, last) = (
@@ -3423,13 +3441,13 @@ mod tests {
         assert!(app < named && user_app < named && named < last, "{all:?}");
         assert_eq!(last, Some(all.len() - 1), "nothing comes after what was downloaded: {all:?}");
         // Not a Mac: no app, and no folder of a Mac's cache is looked at.
-        let elsewhere = candidates_in(None, Some(&home), Some(&path), false);
+        let elsewhere = candidates_in(None, Some(&home), Some(&path), false, None);
         assert!(!elsewhere.contains(&downloaded) && elsewhere.iter().all(|path| !path.starts_with("/Applications")), "{elsewhere:?}");
         assert_eq!(elsewhere.len(), 6 * 2, "the six names in each of the two folders of the PATH");
         // One that was named is the one, and nothing is looked for besides it (an empty name is no name).
         let named = std::ffi::OsString::from("/mine/chromium");
-        assert_eq!(candidates_in(Some(named), Some(&home), Some(&path), true), [PathBuf::from("/mine/chromium")]);
-        assert_eq!(candidates_in(Some(std::ffi::OsString::new()), Some(&home), Some(&path), true), all);
+        assert_eq!(candidates_in(Some(named), Some(&home), Some(&path), true, None), [PathBuf::from("/mine/chromium")]);
+        assert_eq!(candidates_in(Some(std::ffi::OsString::new()), Some(&home), Some(&path), true, None), all);
         let _ = std::fs::remove_dir_all(&home);
     }
 
