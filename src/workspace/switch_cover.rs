@@ -596,9 +596,20 @@ impl Workspace {
         let way = if again.to == Form::Chat { Way::ToThread } else { Way::ToTerminal };
         let agent = Product::named(&again.agent).map_or("agent", |product| product.spec().key);
         let decided = Instant::now();
+        // The note of a switch of agent, and the rows above a session that the agent has not written (it writes its file with the first message), are in no file: the form that
+        // is let go of holds them, and the form that comes back is given them as the press that waited for the other form to open gives them (`switch_form_with`). A session
+        // that is written has them in the window's own file, which the Thread that goes back to it reads.
+        let seam = self.panes.get(&id).and_then(|pane| super::carry_on::seam_of_terminal(pane.terminal.read(cx)));
+        let above = if back.session.is_none() { self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).held_above()) } else { None };
         if let Some(new) = self.replace_for_switch(id, format!("{}\r", back.command), back.cwd, back.session, window, cx) {
             let early = [(Stage::Decided, decided), (Stage::OldEnded, Instant::now())];
             self.start_clock(new, way, agent, pressed, &early, cx);
+            if let (Some(seam), Some(pane)) = (seam, self.panes.get(&new)) {
+                pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
+            }
+            if let (Some(above), Some(pane)) = (above, self.panes.get(&new)) {
+                pane.terminal.update(cx, |terminal, _| terminal.holds_above(above));
+            }
             self.begin_switching(new, again, cx);
         }
     }
