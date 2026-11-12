@@ -766,6 +766,8 @@ impl ChatView {
                 .children(creature)
                 // words-allow: A key context of the keymap (a permission waits for Tab), never read as words; the bindings name it
                 .key_context(selection::key_context(if self.ask.permit { "Chat Permit" } else { "Chat" }, self.bar_is_up()))
+                // A press anywhere on the Thread that nothing inside took gives the keyboard to the field and tells the window which pane it is (`press_focus`).
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| this.press_in_the_pane(window, cx)))
                 // Quote's key, which is bound in the context of a bar that is up and nowhere else (`app.rs`): the bar's button, from the keyboard.
                 .on_action(cx.listener(|this, _: &selection::QuoteSelection, window, cx| this.quote_by_key(window, cx)))
                 // The keys between the person's messages, bound in this context only: the field's own `⌘↑` and `⌘↓` are in a deeper one and win when it has the keyboard.
