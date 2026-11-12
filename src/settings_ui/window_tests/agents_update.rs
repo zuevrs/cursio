@@ -15,9 +15,9 @@ use about_page::AgentNewer;
 use agents_page::Places;
 
 /// The lines of the tabs that the page asks the window for, each with whether it is run.
-type Tabs = Rc<RefCell<Vec<(String, bool)>>>;
+pub(super) type Tabs = Rc<RefCell<Vec<(String, bool)>>>;
 
-fn tabs_asked(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tabs, gpui_kit::Subscription) {
+pub(super) fn tabs_asked(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tabs, gpui_kit::Subscription) {
     let lines = Tabs::default();
     let heard = lines.clone();
     let listening = cx.update(|cx| {

@@ -103,7 +103,7 @@ impl Grade {
 pub enum Fix {
     /// The card's own sign-in, at a terminal.
     SignIn,
-    /// What Set up does: Cursio's hooks (or its extension) put into the agent's own folder.
+    /// Cursio's hooks (or its extension) put into the agent's own folder, and nothing else of what Set up does.
     InstallHooks,
     /// The card's line that updates the agent, typed into a terminal for the person to send.
     ShowUpdateLine,

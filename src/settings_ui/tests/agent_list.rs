@@ -284,7 +284,7 @@ fn a_skill_that_is_somebody_elses_is_left_alone_and_the_switch_says_why() {
 }
 
 #[test]
-fn an_extension_of_pi_or_opencode_is_not_written_in_a_throwaway_home_and_the_skill_is() {
+fn an_extension_of_pi_or_opencode_is_written_in_a_throwaway_home_as_the_skill_is() {
     if !crate::testkit::links::allowed() { return; }
     use welcome::Agent as A;
     let home = throwaway("extension");
@@ -292,8 +292,13 @@ fn an_extension_of_pi_or_opencode_is_not_written_in_a_throwaway_home_and_the_ski
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
     for agent in [A::Pi, A::OpenCode] {
         assert!(change(&places, agent, false).is_empty());
-        // The skill is in place, and the extension is the part that is still to do: it lives where only the real folder is.
-        assert_eq!(setup_of(&places.look(agent)), Setup::Part(vec!["status"]), "{}", agent.title());
+        // MENDED to the new fact (fix365, the owner's A741): the extension is written in the test's own folder as `cursio hooks install` writes it in the real
+        // one, so a test that presses `Install extension` can see a file change. It was left out, the agent stood `Part(status)` after a Set up, and no test
+        // of that button proved anything of it.
+        assert_eq!(setup_of(&places.look(agent)), Setup::On, "{}", agent.title());
+        let which = crate::plugins::Which::from_word(agent.spec().key).expect("pi and OpenCode have an extension");
+        let who = Who::try_from(crate::vendors::VendorId::from(agent)).expect("and a folder of the library");
+        assert!(which.file_in(places.folders.folder(who)).is_file(), "{}: the extension is in its folder", agent.title());
     }
     let _ = std::fs::remove_dir_all(&home);
 }
