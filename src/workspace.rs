@@ -143,8 +143,6 @@ mod scrollback_folder_tests;
 mod menus_dead_ends_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_back_tests;
-#[cfg(all(test, feature = "offscreen"))]
-mod switch_back_rows_tests;
 // One name through both forms of a session (build225 item 3).
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_name_tests;
@@ -761,6 +759,9 @@ mod thread_at_once_tests;
 // Where the work of a new Thread runs, `This folder` or `New worktree`, as the window keeps the choice, looks at the folder and makes the worktree for the first
 // message (`design27_new_task_as_a_chip`); the Thread draws the chip (`chat_ui::isolation`).
 mod isolation;
+// A press of the switch that goes back to the form it came from gives the Thread the rows above its session (`switch_back`).
+#[cfg(all(test, feature = "offscreen"))]
+mod switch_back_rows_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
