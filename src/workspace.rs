@@ -757,6 +757,9 @@ mod tabs_side_tests;
 // A keyboard move between two panes of one tab is quiet: no strip, no swing of the cards, no frame asked (`build201_tabs_calm` t3, A669).
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_switch_calm_tests;
+// A press anywhere on a Thread's own area makes its pane the one that has the keyboard, with two Threads in a tab or a Thread beside a Terminal (`chat_ui::press_focus`).
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_press_focus_tests;
 // A pane that is started with the line of a Thread shows the Thread from its first frame, with the last of its session where it goes back to one, and a switch to a Thread has no card (`thread_at_once`).
 mod thread_at_once;
 #[cfg(all(test, feature = "offscreen"))]

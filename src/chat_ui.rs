@@ -132,6 +132,8 @@ mod slash;
 mod slots;
 mod strip;
 mod stops;
+// A press anywhere on the Thread's own area makes its pane the one that has the keyboard, as a press on a Terminal pane does.
+mod press_focus;
 mod turn;
 mod undo;
 mod unread;
