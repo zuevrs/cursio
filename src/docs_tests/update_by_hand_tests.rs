@@ -1,6 +1,7 @@
 //! How to update Cursio by hand is written where a person looks for it (`fix293_update_by_hand`, his A679: he did not know how to update the app while the
-//! repository is closed and Cursio offers nothing). With no page of releases to read there is no mark, no card and no download (`update_check.rs`), and on
-//! Windows nothing is fetched at all, so section 7 of `docs/INSTALL.md` has a part, `By hand`, with the steps for a Mac and for Windows, and the `Read me first.txt`
+//! repository is closed and Cursio offers nothing). With no page of releases to read there is no mark, no card and no download (`update_check.rs`), so section 7 of
+//! `docs/INSTALL.md` has a part, `By hand`, with the steps for a Mac and for Windows (on Windows they are also what is left when the download of the card is refused: since
+//! build238 the card of Windows fetches the zip and does the steps itself, and `update_in_window_tests.rs` holds what is said of that), and the `Read me first.txt`
 //! that stands beside the app in the dmg and the one in the Windows zip say the same in a few lines. The headings of the page are held (other pages say
 //! `section 7` and link `#7-update`), and each fact in the steps is held to the file that makes it true, so a changed key, file name or folder fails here and
 //! says which text to mend. Only text is read: `keymap` is a window module, and these tests run headless too.

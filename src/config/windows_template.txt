@@ -8,8 +8,8 @@
 # The lines of `as` are read in the order of this file: a longer phrase stands before the words that it has in it, the single words last.
 
 # Keys and tables that only a Mac has. Settings says `Not available on Windows` for each of them, or has no row for it (`settings_ui::mac_only`), or the program
-# refuses what they are for on Windows (`doctor::windows::NOT_YET`), or nothing runs on Windows that reads them (`download_updates`: only a Mac's release has a
-# file to fetch, `workspace::update_download::MAY_DOWNLOAD`).
+# refuses what they are for on Windows (`doctor::windows::NOT_YET`), or nothing runs on Windows that reads them. (`download_updates` was in this list while only a Mac's
+# release had a file to fetch; the zip of a Windows release is fetched too now, `workspace::update_download::MAY_DOWNLOAD`, so the key stays in the file.)
 leave key glass
 leave key interface_style
 leave key secure_keyboard_entry
@@ -19,7 +19,6 @@ leave key swap_ctrl_cmd
 leave key menubar_click
 leave key next_waiting
 leave key rail_everywhere
-leave key download_updates
 leave key rail.key
 leave table hotkey
 leave table menubar
@@ -43,9 +42,13 @@ as beside the current pane with Command-Return. => beside the current pane with 
 # What the system says, and what refers to a key that is not there, or to what is left out above.
 as "auto" follows System Settings (Accessibility,\n# Display, Reduce motion), "on" and "off" => "auto" follows the setting of the system for\n# less motion, "on" and "off"
 as (the left Option\n# is Alt) => (the left Alt key\n# is Alt)
-as The look installs nothing (the next key is\n# the download). => The look installs nothing and downloads\n# nothing.
 as once). `key` is a\n# shortcut that brings the card of the agent that wants you most from\n# anywhere, ready for the number keys (empty for none). Agents that you start\n# somewhere else (iTerm, the terminal of Cursor or VS Code) are on the rail too, => once). Agents that you start somewhere else (iTerm, the terminal of Cursor\n# or VS Code) are on the rail too,
 as nothing is typed or clicked. "screen": the two, and the\n# screen as well: pictures of windows, the mouse, the keyboard (macOS asks to\n# allow it the first time). An agent has => nothing is typed or clicked. An agent has
+
+# The download of a newer Cursio is on Windows too (build238, item 1): the file is the zip of the release, and the card's `Update` opens it beside the build that runs. The words of a
+# Mac, which say the disk image and Finder and that nothing is opened, are said for Windows here.
+as the dmg of\n# that release and its checksum => the zip of\n# that release and its checksum
+as The dmg is checked against the\n# checksum before it takes its name, kept in Cursio's own data folder (updates/), and shown to you in\n# Finder when you ask: Cursio never opens, installs or replaces anything by itself. false downloads => The zip is checked against the\n# checksum before it takes its name and kept in Cursio's own data folder (updates/). It is opened beside the\n# build that runs only when you press Update on the card, and the new build is started only when you press\n# Restart to update: Cursio never opens, installs, replaces or restarts anything by itself. false downloads
 
 # The number on the Dock icon is on Windows too: it is laid over the button of the window on the taskbar (`os_taskbar`), so the badge keys stay in the file and only the place is
 # said as Windows says it (`os_words`: the icon of the app). The sentence that the menu bar icon carries the number over a full-screen app is a Mac's (`[hotkey]`), and goes.

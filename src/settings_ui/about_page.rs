@@ -19,7 +19,8 @@ pub(super) const LOOK_DETAIL: &str =
 /// The one quiet line under the version, always there (`fix293_update_by_hand`, his A679: he did not know how to update by hand while no newer version is offered).
 /// What Cursio shows of a newer version comes from a page it may not be allowed to read (a repository that is not open answers 404, `update_check.rs`), and then
 /// there is no mark, no card and no download, so the line does not wait for one. The steps are in `docs/INSTALL.md`, section 7, `By hand`; a Mac drags the dmg
-/// onto the old app, and a PC (which fetches nothing, `update_check/download.rs`) unpacks the zip over the old folder.
+/// onto the old app, and a PC unpacks the zip over the old folder where the card of the new version does not come or its download was refused (the card does the steps
+/// otherwise, `workspace/update_window.rs`).
 #[cfg(not(windows))]
 pub(super) const UPDATE_BY_HAND: &str = "To update by hand, open the new dmg and drag Cursio onto the old one in Applications.";
 #[cfg(windows)]
@@ -28,13 +29,23 @@ pub(super) const UPDATE_BY_HAND: &str = "To update by hand, unpack the new zip i
 /// The room that the buttons of the row of a newer version ask for in a narrow window, enough that they go under the words and not beside them
 /// (`ROW_WORDS_LEAST` and the gap between them and this come to more than the row has there).
 const NEWER_UNDER: f32 = 260.0;
-/// What the row `Download updates` says: what is downloaded and when, from where, that it is checked, where it is kept and that Cursio never installs it.
+/// What the row `Download updates` says: what is downloaded and when, from where, that it is checked, where it is kept and that Cursio never installs it. On a PC the card
+/// of the new version opens the file beside the build that runs when a person presses `Update` on it, and restarts nothing by itself (`workspace/update_window.rs`), and the
+/// row says that instead.
+#[cfg(not(windows))]
 pub(super) const DOWNLOAD_DETAIL: &str =
     "When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself";
+#[cfg(windows)]
+pub(super) const DOWNLOAD_DETAIL: &str =
+    "When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself";
 /// The same, while `Look for updates` is off: the switch is dimmed and says so.
 pub(super) const DOWNLOAD_OFF_DETAIL: &str = "Off while Look for updates is off: nothing is asked and nothing is downloaded";
+#[cfg(not(windows))]
 pub(super) const DOWNLOAD_WORDS: &str =
     "download updates newer version dmg background checksum sha256 file finder installer install automatic keep folder show in finder";
+#[cfg(windows)]
+pub(super) const DOWNLOAD_WORDS: &str =
+    "download updates newer version zip background checksum sha256 file finder explorer installer install automatic keep folder show in finder restart card";
 
 /// What the row `Update channel` says. No preview exists today, and it says so.
 pub(super) const CHANNEL_DETAIL: &str = "Stable is the newest release. Preview also takes versions marked as pre-release; none exists today";
