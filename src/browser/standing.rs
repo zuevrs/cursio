@@ -10,6 +10,15 @@ use std::path::{Path, PathBuf};
 /// computer says `NotOnThisSystemYet` whatever is installed or named. The port turns it on, and the answer is then read from what is there.
 pub const WINDOWS_BROWSER_PORTED: bool = false;
 
+/// Where `Install Chrome` goes, in the card in Settings and in the panel: the page of Chrome, which offers the build for this computer.
+pub const CHROME_PAGE: &str = "https://www.google.com/chrome/";
+
+/// What is said when no browser was found.
+const NOT_FOUND: &str = "No Chromium browser was found on this computer";
+
+/// What is said where the browser cannot run yet.
+const NOT_ON_WINDOWS: &str = "The Browser is not on Windows yet: it comes in a later build";
+
 /// How the browser stands: what a person is told, and whether there is a program to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
@@ -26,6 +35,34 @@ pub enum Standing {
 }
 
 impl Standing {
+    /// How the browser stands, in ONE plain sentence: it is the line of the card in Settings, what the panel says, and the first words of what an
+    /// agent is told, so that a person meets the same words wherever they look.
+    pub fn sentence(&self) -> String {
+        match self {
+            Standing::Ready { name, path } => format!("{name} is used: {}", place_of(path)),
+            Standing::NotFound => NOT_FOUND.to_string(),
+            Standing::NotOnThisSystemYet => NOT_ON_WINDOWS.to_string(),
+            Standing::Chosen { path } => format!("The browser you chose is used: {}", place_of(path)),
+            Standing::ChosenMissing { path } => format!("The browser you chose is not there: {}", place_of(path)),
+        }
+    }
+
+    /// Whether a person has something to do about it: it works only where there is a program to run.
+    pub fn needs_attention(&self) -> bool {
+        !matches!(self, Standing::Ready { .. } | Standing::Chosen { .. })
+    }
+
+    /// The state as one word, for the scripted runs (`describe`).
+    pub fn word(&self) -> &'static str {
+        match self {
+            Standing::Ready { .. } => "ready",
+            Standing::NotFound => "not-found",
+            Standing::NotOnThisSystemYet => "not-on-this-system-yet",
+            Standing::Chosen { .. } => "chosen",
+            Standing::ChosenMissing { .. } => "chosen-missing",
+        }
+    }
+
     /// The program to run, where there is one.
     pub fn program(&self) -> Option<PathBuf> {
         match self {
@@ -33,6 +70,24 @@ impl Standing {
             Standing::NotFound | Standing::NotOnThisSystemYet | Standing::ChosenMissing { .. } => None,
         }
     }
+}
+
+impl std::fmt::Display for Standing {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.sentence())
+    }
+}
+
+/// A browser as a person reads its place: the app on a Mac (`/Applications/Google Chrome.app`), the program anywhere else.
+pub fn place_of(program: &Path) -> String {
+    let mut place = PathBuf::new();
+    for part in program.components() {
+        place.push(part);
+        if part.as_os_str().to_str().is_some_and(|part| part.ends_with(".app")) {
+            return place.display().to_string();
+        }
+    }
+    program.display().to_string()
 }
 
 /// A browser that is installed here.

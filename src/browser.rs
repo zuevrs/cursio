@@ -48,7 +48,13 @@ pub mod stream;
 pub mod viewer;
 mod win;
 
-pub use standing::{Found, Standing, WINDOWS_BROWSER_PORTED, installed, standing};
+pub use standing::{Standing, standing};
+#[cfg(any(feature = "gui", test))]
+pub use standing::Found;
+#[cfg(feature = "gui")]
+pub use standing::{CHROME_PAGE, installed};
+#[cfg(test)]
+pub use standing::WINDOWS_BROWSER_PORTED;
 
 // ---- the DevTools protocol on a pair of pipes ----------------------------------------
 
@@ -449,6 +455,26 @@ pub fn running(profile: &str) -> bool {
 /// Has the browser of `profile` running, starting it if it is not. It may take a while: not for the thread of a window.
 pub fn start(profile: &str) -> Result<(), String> {
     ensure(profile, false, 30.0)
+}
+
+/// `start`, giving up when the browser has not answered within `within`: the test of the card in Settings waits a few seconds, a command of an
+/// agent a minute. A browser that was started and did not answer in time is put away, so that a test that gave up leaves none behind it.
+/// It is built where the card is, and not in a test: a test of a window never starts a browser.
+#[cfg(all(feature = "gui", not(test)))]
+pub fn start_within(profile: &str, within: Duration) -> Result<(), String> {
+    ensure_within(profile, false, 30.0, within)
+}
+
+/// What the browser of `profile` says it is (`Chrome/131.0.6778.204`), asked of the process that has it: how a person is told that it works.
+#[cfg(all(feature = "gui", not(test)))]
+pub fn product(profile: &str) -> Result<String, String> {
+    let answer = send(profile, &Cmd::Status).map_err(|error| format!("the browser did not answer: {}", crate::io_words::why(&error)))?;
+    if answer.ok { Ok(product_in(&answer.text).to_string()) } else { Err(answer.text) }
+}
+
+/// The product at the head of the line that `status` gives: `Chrome/131.0.6778.204`, and then the profile, the process and the tabs.
+fn product_in(status: &str) -> &str {
+    status.split(" \u{b7} ").next().unwrap_or(status)
 }
 
 /// When an agent last opened a page in the browser of `profile`, as the host wrote it down: a window that is told so shows the
@@ -2706,8 +2732,16 @@ fn send(profile: &str, cmd: &Cmd) -> std::io::Result<Answer> {
     serde_json::from_str(&reply).map_err(|error| std::io::Error::other(format!("a garbled answer: {error}")))
 }
 
+/// How long a command waits for the browser to answer, once it was started: the longest an agent is left with nothing said.
+const START_WITHIN: Duration = Duration::from_secs(60);
+
 /// Has the browser running, starting it if it is not.
 fn ensure(profile: &str, headed: bool, idle: f64) -> Result<(), String> {
+    ensure_within(profile, headed, idle, START_WITHIN)
+}
+
+/// `ensure`, giving up after `within`.
+fn ensure_within(profile: &str, headed: bool, idle: f64, within: Duration) -> Result<(), String> {
     if send(profile, &Cmd::Ping).is_ok() {
         return Ok(());
     }
@@ -2745,7 +2779,7 @@ fn ensure(profile: &str, headed: bool, idle: f64) -> Result<(), String> {
     let mut host = crate::os_process::spawn_detached(&mut command).map_err(|error| error.to_string())?;
     #[cfg(not(windows))]
     let mut host = command.spawn().map_err(|error| error.to_string())?;
-    let until = Instant::now() + Duration::from_secs(60);
+    let until = Instant::now() + within;
     while Instant::now() < until {
         if send(profile, &Cmd::Ping).is_ok() {
             return Ok(());
@@ -2757,7 +2791,9 @@ fn ensure(profile: &str, headed: bool, idle: f64) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err("the browser did not start in a minute".to_string())
+    let _ = host.kill();
+    let _ = host.wait();
+    Err(if within >= START_WITHIN { "the browser did not start in a minute".to_string() } else { format!("the browser did not start in {} seconds", within.as_secs()) })
 }
 
 /// `cursio browser`.
@@ -3710,5 +3746,18 @@ mod tests {
         let stream::Header::Agent { lines, taken_over, .. } = lock(&host.log).header(Instant::now()) else { panic!("agent header") };
         assert!(taken_over);
         assert_eq!(lines.last().map(|l| l.text.as_str()), Some(WAITED_LINE));
+    }
+}
+
+/// What the browser says it is, read from its status line (build259: the card's `Test` tells a person `Works: Chrome 131`).
+#[cfg(test)]
+mod product_tests {
+    use super::*;
+
+    #[test]
+    fn the_product_is_the_head_of_the_status_line() {
+        assert_eq!(product_in("Chrome/131.0.6778.204 \u{b7} profile default \u{b7} pid 41 \u{b7} no window \u{b7} 2 tabs"), "Chrome/131.0.6778.204");
+        assert_eq!(product_in("Chrome/131.0.6778.204"), "Chrome/131.0.6778.204", "a line with no more is the product");
+        assert_eq!(product_in(""), "");
     }
 }

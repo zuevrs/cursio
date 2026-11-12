@@ -65,6 +65,7 @@ mod agents_card_groups;
 mod hidden_rows;
 mod mac_words;
 mod rows_dump;
+mod browser_setup;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {
@@ -113,7 +114,9 @@ pub(super) fn same(a: f32, b: f32) -> bool {
 fn stand_in_computer() {
     let at = |name: &str| std::path::PathBuf::from(format!("/stand-in/{name}.app/Contents/MacOS/{name}"));
     let browsers = ["Google Chrome", "Brave Browser"].map(|name| browser_card::Found { name: name.to_string(), path: at(name) });
-    browser_card::set_test_browsers(Some((browsers.to_vec(), Some(at("Google Chrome")))));
+    // Mended to the new fact (build259): the card is told how the browser STANDS, not only which one is used, so the stand-in Mac has Chrome ready.
+    let chrome = at("Google Chrome");
+    browser_card::set_test_browsers(Some((browsers.to_vec(), crate::browser::Standing::Ready { name: "Google Chrome".to_string(), path: chrome })));
     let editors = crate::editor::Editor::ALL
         .map(|editor| crate::editor::Found { editor, launcher: std::path::PathBuf::from(format!("/stand-in/{}", editor.word())) });
     editor_row::set_test_editors(Some(editors.to_vec()));

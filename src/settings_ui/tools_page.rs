@@ -34,12 +34,12 @@ const TRY_WORDS: &str = "point screen frame picture region screenshot show agent
 
 /// Whether a row inside `More` is not as it is when nothing was chosen. That is what makes the fold start open (`advanced_set`, the one rule
 /// of every fold of the Settings pages), so that a person is never left with a setting turned on behind a line they have to find: the
-/// browser's panel comes up only when asked (`Auto` is how it starts), or Claude Code's limits are shown (`limits_on`: they are in Claude
+/// browser's panel comes up only when asked (`Auto` is how it starts), a browser was chosen by hand (`browser_path`), or Claude Code's limits are shown (`limits_on`: they are in Claude
 /// Code's own file and not in the config, so the page says what it read). The rest of what is inside says nothing that could be on or off:
 /// the pointer row is a way to the Shortcuts page, `Try it now` is a button, the browsers found are a list and the profile's reset is a
 /// press. The three levels, `Also the screen` among them, are in the card over the fold, which is always drawn.
 pub(super) fn more_is_set(config: &Config, limits_on: bool) -> bool {
-    config.browser_panel != config::BrowserPanel::default() || limits_on
+    config.browser_panel != config::BrowserPanel::default() || config.browser_path.is_some() || limits_on
 }
 
 /// Whether Claude Code's status line is Cursio's, as the page asks it when it opens. A test says its own (`set_test_limits`): the answer
@@ -226,9 +226,12 @@ enum Dot {
 }
 
 impl SettingsView {
-    /// The items of the Tools page: the sentence, the three levels, who has the tools, and the rest behind `More`.
+    /// The items of the Tools page: the sentence, the three levels, who has the tools, and the rest behind `More`. Where the browser needs
+    /// something done (none was found, the one that was chosen is not there, this system cannot run it yet) its row stands on the page, so that a
+    /// person is not left to look for it behind `More`; where it works the row is one of those inside.
     pub(super) fn tool_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        vec![
+        let on_the_page = self.browser_needs_attention();
+        let mut items = vec![
             Item::About(WHAT_IT_IS),
             Item::Card { label: LEVELS_LABEL, words: LEVELS_WORDS, body: self.tools_levels(cx).into_any_element() },
             Item::Card {
@@ -236,13 +239,17 @@ impl SettingsView {
                 words: page_words::AGENTS_WITH_THE_TOOLS_WORDS,
                 body: self.tools_list(cx).into_any_element(),
             },
-            self.tools_fold(self.tools_more(cx), cx),
-        ]
+        ];
+        if on_the_page {
+            items.push(self.browser_status_item(cx));
+        }
+        items.push(self.tools_fold(self.tools_more(!on_the_page, cx), cx));
+        items
     }
 
     /// What `More` holds, as the page had it: the pointer to the key for pointing at the screen and the button to try it, the browser's
     /// rows, and Claude Code's limits. (A fold shows rows: the words over the browser's rows are not carried into it.)
-    fn tools_more(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    fn tools_more(&self, status_inside: bool, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let mut items = vec![
             // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
@@ -258,6 +265,9 @@ impl SettingsView {
                 ),
             ),
         ];
+        if status_inside {
+            items.push(self.browser_status_item(cx));
+        }
         items.extend(self.browser_items(cx).into_iter().filter(|item| !matches!(item, Item::Heading(_) | Item::About(_))));
         items.push(self.row_told(
             "Show Claude Code's limits",
@@ -274,49 +284,46 @@ impl SettingsView {
     /// What a search is given of the page: the title, what it says, the words that find it, and the fold the row is in. In step with
     /// what `tool_items` lays out (`search_queries_give_the_same_rows_in_order_including_library_and_automations`).
     pub(super) fn tools_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let bdesc = self.describe_browser();
-        let found_detail = if bdesc.contains(" | found none | used none | ") {
-            "No Chromium browser was found: install Chrome, Brave, Edge or Chromium, or name one in CURSIO_BROWSER".to_string()
-        } else {
-            "Agents use the highlighted browser".to_string()
-        };
-        let reset_detail = if let Some((_, rest)) = bdesc.split_once(" | said ") {
-            let raw = rest.trim_end().trim_end_matches(" (wrong)");
-            serde_json::from_str::<String>(raw).unwrap_or_default()
-        } else if bdesc.contains(" | reset asked once") {
-            "Press again to sign the agents' browser out of everything".to_string()
-        } else {
-            "Signs the agents\u{2019} browser out of everything".to_string()
-        };
+        let inside = Some(ADVANCED_TOOLS);
+        let on_the_page = self.browser_needs_attention();
+        let status = ("Browser", self.browser_status_line().0, browser_card::BROWSER_WORDS, if on_the_page { None } else { inside });
         let limits_detail = match &self.limits_said {
             Some(problem) => problem.clone(),
             None => LIMITS_ABOUT.to_string(),
         };
-        let inside = Some(ADVANCED_TOOLS);
-        vec![
+        let mut rows = vec![
             (LEVELS_LABEL, String::new(), LEVELS_WORDS, None),
             (page_words::AGENTS_WITH_THE_TOOLS, String::new(), page_words::AGENTS_WITH_THE_TOOLS_WORDS, None),
-            ("Try it now", String::new(), TRY_WORDS, inside),
-            (
-                "Open browser panel",
-                "Auto opens it when an agent opens a page".to_string(),
-                "browser panel auto manual open show agent page web chromium",
-                inside,
-            ),
-            (
+        ];
+        if on_the_page {
+            rows.push(status.clone());
+        }
+        rows.push(("Try it now", String::new(), TRY_WORDS, inside));
+        if !on_the_page {
+            rows.push(status);
+        }
+        rows.push((
+            "Open browser panel",
+            "Auto opens it when an agent opens a page".to_string(),
+            "browser panel auto manual open show agent page web chromium",
+            inside,
+        ));
+        if !self.browser_chips().is_empty() {
+            rows.push((
                 "Browsers found",
-                found_detail,
+                browser_card::FOUND_ABOUT.to_string(),
                 "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
                 inside,
-            ),
-            (
-                "Browser profile",
-                reset_detail,
-                "browser reset profile cookies logins sign out clear forget cache stop",
-                inside,
-            ),
-            ("Show Claude Code's limits", limits_detail, LIMITS_WORDS, inside),
-        ]
+            ));
+        }
+        rows.push((
+            "Browser profile",
+            self.browser_reset_line().0,
+            "browser reset profile cookies logins sign out clear forget cache stop",
+            inside,
+        ));
+        rows.push(("Show Claude Code's limits", limits_detail, LIMITS_WORDS, inside));
+        rows
     }
 
     /// The fold that holds the rest of the page. It is the line that `advanced` is, with a title of its own, and a stop of the Tab key:
