@@ -80,8 +80,8 @@ pub struct Facts {
     pub others: Vec<(&'static str, &'static str, &'static str, (Hooked, String))>,
     /// pi and OpenCode, which have extensions of Cursio's rather than hooks.
     pub extensions: Vec<(plugins::Which, (Hooked, String))>,
-    /// The browser that `cursio browser` would run.
-    pub browser: Option<String>,
+    /// How the browser that `cursio browser` runs stands: which one, or what is to be done where there is none.
+    pub browser: browser::Standing,
     /// How each agent has Cursio's tools (`cursio mcp`).
     pub tools: Vec<(Agent, Standing)>,
     /// What macOS lets the screen tools do: read the screen, and work the
@@ -346,25 +346,9 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             None,
         ));
     }
-    // `cursio browser` runs on Windows too (`browser::win`): the line says which browser it would run, and where a person names another.
-    lines.push(match &facts.browser {
-        Some(browser) => line(
-            Mark::Ok,
-            "browser",
-            format!("{browser}, for `cursio browser` (agents get a profile of its own: nothing of yours is in it)"),
-            None,
-        ),
-        None => line(
-            Mark::Off,
-            "browser",
-            if facts.windows.is_some() {
-                r"no Chromium-based browser found (Chrome, Edge, Brave, Chromium, Vivaldi); only `cursio browser` needs one (CURSIO_BROWSER=C:\path\to\msedge.exe says which)"
-            } else {
-                "no Chromium-based browser found; only `cursio browser` needs one (CURSIO_BROWSER=/path says which)"
-            },
-            None,
-        ),
-    });
+    // `cursio browser` runs on Windows too (`browser::win`): the line says which browser it would run, and where a person names another, in the words of
+    // Windows on a Windows (its browsers and its paths).
+    lines.push(browser_line(&facts.browser, facts.windows.is_some()));
     for (agent, standing) in &facts.tools {
         let here = facts.found.iter().any(|found| found == agent.word());
         let what = format!("{} tools", agent.word());
@@ -600,6 +584,38 @@ fn tilde(path: &Path) -> String {
     crate::os_paths::shown(path)
 }
 
+/// The line of the browser, which every system has: which one `cursio browser` runs, or what is to be done where none does (the words of the card in
+/// Settings, and on Windows the browsers that are looked for there and a path as Windows writes it), and where the browser is not turned on yet (Windows,
+/// until it is) that it comes in a later build.
+fn browser_line(standing: &browser::Standing, on_windows: bool) -> Line {
+    let place = |path: &Path| tilde(Path::new(&browser::place_of(path)));
+    match standing {
+        browser::Standing::Ready { path, .. } => {
+            line(Mark::Ok, "browser", format!("{}, for `cursio browser` (agents get a profile of its own: nothing of yours is in it)", place(path)), None)
+        }
+        browser::Standing::Chosen { path } => line(
+            Mark::Ok,
+            "browser",
+            format!("{}, the one you chose, for `cursio browser` (agents get a profile of its own: nothing of yours is in it)", place(path)),
+            None,
+        ),
+        browser::Standing::NotFound => line(
+            Mark::Off,
+            "browser",
+            if on_windows {
+                r"no Chromium-based browser found (Chrome, Edge, Brave, Chromium, Vivaldi); only `cursio browser` needs one (choose one in Settings, Tools, Browser, or CURSIO_BROWSER=C:\path\to\msedge.exe says which)"
+            } else {
+                "no Chromium-based browser found; only `cursio browser` needs one (choose one in Settings, Tools, Browser, or CURSIO_BROWSER=/path says which)"
+            },
+            None,
+        ),
+        browser::Standing::ChosenMissing { path } => {
+            line(Mark::Off, "browser", format!("the browser you chose is not there: {}; choose another in Settings, Tools, Browser", place(path)), None)
+        }
+        browser::Standing::NotOnThisSystemYet => line(Mark::Off, "browser", "not on Windows yet: it comes in a later build", None),
+    }
+}
+
 /// How a machine answers: an ssh connection to it, and Cursio there saying it
 /// is ready.
 fn reach(machine: &MachineConfig) -> Result<(), String> {
@@ -676,7 +692,7 @@ pub fn gather(try_machines: bool) -> Facts {
         codex: install::hooked("codex"),
         others,
         extensions: plugins::Which::all().iter().copied().map(|which| (which, plugins::hooked(which))).collect(),
-        browser: browser::find_browser().map(|path| tilde(&path)),
+        browser: browser::standing(),
         tools: {
             let exe = std::env::current_exe().unwrap_or_default();
             Agent::all().iter().copied().map(|agent| (agent, mcp_setup::standing(mcp_setup::listed(agent), &exe))).collect()
@@ -820,7 +836,10 @@ mod tests {
             codex: (Hooked::Yes, "~/.codex/hooks.json".into()),
             others: Vec::new(),
             extensions: Vec::new(),
-            browser: Some("/Applications/Google Chrome.app".into()),
+            browser: browser::Standing::Ready {
+                name: "Google Chrome".into(),
+                path: PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            },
             tools: vec![(Agent::Claude, Standing::Current(Vec::new())), (Agent::Codex, Standing::Current(Vec::new()))],
             screen: Some((true, true)),
             machines: vec![MachineFacts { name: "devbox".into(), host: "me@devbox".into(), reached: None }],
@@ -1052,12 +1071,35 @@ mod tests {
         facts.found.clear();
         facts.claude.0 = Hooked::NotHere;
         facts.codex.0 = Hooked::NotHere;
-        facts.browser = None;
+        facts.browser = browser::Standing::NotFound;
         let (text, fine) = says(&facts);
         assert!(fine, "{text}");
         assert!(text.contains("not running"), "{text}");
         assert!(text.contains("none of the usual ones"), "{text}");
         assert!(text.contains("CURSIO_BROWSER"), "{text}");
+    }
+
+    #[test]
+    fn the_browser_line_says_which_one_is_used_or_what_to_do_and_that_on_windows_it_is_not_there_yet() {
+        let mut facts = facts();
+        let said = |facts: &Facts| {
+            let lines = lines(facts);
+            let line = lines.iter().find(|line| line.what == "browser").expect("every system has the browser line").clone();
+            (line.mark, line.says)
+        };
+        let (mark, says) = said(&facts);
+        assert!(mark == Mark::Ok && says.starts_with("/Applications/Google Chrome.app, for `cursio browser`"), "{says}");
+        facts.browser = browser::Standing::Chosen { path: PathBuf::from("/opt/brave/brave") };
+        assert!(said(&facts).1.starts_with("/opt/brave/brave, the one you chose, for `cursio browser`"), "{}", said(&facts).1);
+        facts.browser = browser::Standing::NotFound;
+        let (mark, says) = said(&facts);
+        assert!(mark == Mark::Off && says.contains("Settings, Tools, Browser") && says.contains("CURSIO_BROWSER"), "{says}");
+        facts.browser = browser::Standing::ChosenMissing { path: PathBuf::from("/gone/chrome") };
+        let (mark, says) = said(&facts);
+        assert!(mark == Mark::Off && says.contains("the browser you chose is not there: /gone/chrome") && says.contains("choose another"), "{says}");
+        facts.browser = browser::Standing::NotOnThisSystemYet;
+        let (mark, says) = said(&facts);
+        assert!(mark == Mark::Off && says == "not on Windows yet: it comes in a later build", "{says}");
     }
 
     #[test]

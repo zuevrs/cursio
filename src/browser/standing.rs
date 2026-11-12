@@ -47,6 +47,22 @@ impl Standing {
         }
     }
 
+    /// What a command line or an agent's tool is told when there is no browser to run: the sentence of how the browser stands and, in the same line, what
+    /// to do about it, so that an agent can pass it on to the person and never has a bare refusal to guess from. None where there is a browser.
+    pub fn problem(&self) -> Option<String> {
+        match self {
+            Standing::Ready { .. } | Standing::Chosen { .. } => None,
+            Standing::NotFound => Some(format!(
+                "{NOT_FOUND}. Install Google Chrome ({CHROME_PAGE}), Chromium, Brave or Edge, or choose one in Settings, Tools, Browser; CURSIO_BROWSER=/path/to/it also says which to run"
+            )),
+            Standing::ChosenMissing { .. } => Some(format!(
+                "{}. Choose another in Settings, Tools, Browser, or take the choice out there so that Cursio finds one by itself",
+                self.sentence()
+            )),
+            Standing::NotOnThisSystemYet => Some(self.sentence()),
+        }
+    }
+
     /// Whether a person has something to do about it: it works only where there is a program to run.
     pub fn needs_attention(&self) -> bool {
         !matches!(self, Standing::Ready { .. } | Standing::Chosen { .. })

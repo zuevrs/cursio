@@ -240,3 +240,25 @@ fn only_a_state_with_something_to_do_asks_for_attention() {
     assert!(Standing::NotOnThisSystemYet.needs_attention());
     assert!(Standing::ChosenMissing { path: at("chrome") }.needs_attention());
 }
+
+#[test]
+fn what_an_agent_is_told_is_the_sentence_and_what_to_do_in_one_line_and_never_a_bare_refusal() {
+    let ready = Standing::Ready { name: "Google Chrome".to_string(), path: PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome") };
+    assert_eq!(ready.problem(), None, "where there is a browser nothing is wrong");
+    assert_eq!(Standing::Chosen { path: PathBuf::from("/opt/brave/brave") }.problem(), None);
+    let gone = Standing::ChosenMissing { path: PathBuf::from("/gone/chrome") };
+    let told = [
+        (Standing::NotFound, vec!["No Chromium browser was found on this computer", "Install Google Chrome", "Settings, Tools, Browser", "CURSIO_BROWSER=/path/to/it"]),
+        (gone, vec!["The browser you chose is not there: /gone/chrome", "Choose another in Settings, Tools, Browser", "take the choice out"]),
+        (Standing::NotOnThisSystemYet, vec!["The Browser is not on Windows yet: it comes in a later build"]),
+    ];
+    for (standing, words) in told {
+        let said = standing.problem().expect("there is nothing to run, so there is something to say");
+        assert!(!said.contains('\n'), "one line: {said:?}");
+        assert!(said.starts_with(&standing.sentence()), "it begins with the sentence that the card and the panel say: {said:?}");
+        for word in words {
+            assert!(said.contains(word), "{word:?} in {said:?}");
+        }
+        assert!(!said.contains("not available"), "never a bare refusal: {said:?}");
+    }
+}

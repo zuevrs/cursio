@@ -725,7 +725,11 @@ fn main() {
     // says); a script that must tell the two apart reads the number. The table is compiled and read on every system (a build of a Mac has no field
     // of it that nothing reads), and it refuses where this is Windows only.
     if let Some(shown) = args.first().filter(|shown| cfg!(windows) && windows_not_yet(verb_of(shown))) {
-        eprintln!("cursio {shown} is not available on Windows yet");
+        // The browser says it in the words that the card in Settings, the panel and the agents' tools use, so that one sentence is met everywhere.
+        match verb_of(shown) {
+            "browser" => eprintln!("cursio: browser: {}", browser::Standing::NotOnThisSystemYet.sentence()),
+            _ => eprintln!("cursio {shown} is not available on Windows yet"),
+        }
         std::process::exit(3);
     }
     // A verb of `FAR_VERBS`: with `--machine NAME` Cursio on that computer runs it, and without, this one does.
