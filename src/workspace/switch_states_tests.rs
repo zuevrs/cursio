@@ -578,7 +578,10 @@ fn c4_turn_at_work(cx: &mut TestAppContext, product: Product, base: PaneId) -> V
                 thread_up(ws, pane, &s, Some(&s.session), true, true, cx);
             } else {
                 screen_up(ws, pane, &s, cx);
-                ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.mark_resuming(s.product.name(), Some(s.session.clone()), false, cx));
+                ws.panes[&pane].terminal.update(cx, |terminal, _| {
+                    terminal.resumes(s.session.clone());
+                    super::switch_back_tests::at_work(terminal, s.product.name(), &s.session);
+                });
             }
         });
         let before = before_of(cx, &scene, pane);

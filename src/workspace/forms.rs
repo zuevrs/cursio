@@ -322,11 +322,13 @@ impl Workspace {
         )?;
         let working = match chat {
             Some(chat) => chat.working.is_some(),
+            // The window's own word for a screen that is starting up again after a restart (`Terminal::mark_resuming`, serial 0) is no turn: the program has said nothing yet,
+            // so there is none to break off, and a press of the switch in those seconds goes through and is not asked about.
             None => {
                 terminal
                     .status
                     .as_ref()
-                    .is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Waiting))
+                    .is_some_and(|status| status.serial != 0 && matches!(status.state, AgentState::Working | AgentState::Waiting))
                     || pane.seen.is_some()
             }
         };

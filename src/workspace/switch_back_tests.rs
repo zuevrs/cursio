@@ -27,6 +27,22 @@ pub(super) fn terminal_command(session: &str) -> String {
     format!("{}\r", Product::Claude.terminal(Some(session)).expect("Claude Code can go back to a session"))
 }
 
+/// A screen agent that has said it is at work, as its hook does (`Incoming::Info`: a number of its own, 1 and up). The window's own word for a screen that is only starting up
+/// again (`Terminal::mark_resuming`, serial 0) is not this, and the press of the switch does not ask about it (`resuming_is_not_a_turn`).
+pub(super) fn at_work(terminal: &mut crate::terminal::Terminal, agent: &str, session: &str) {
+    terminal.status = Some(crate::wire::PaneStatus {
+        state: crate::wire::AgentState::Working,
+        message: None,
+        serial: 1,
+        task: None,
+        activity: None,
+        agent: Some(agent.to_string()),
+        subagents: Vec::new(),
+        session: Some(session.to_string()),
+        doing: None,
+    });
+}
+
 /// A window with one tab and one pane in it, `pane`: Claude Code in `form`, at `session`, at work when `working`. Nothing of it is started.
 pub(super) fn scene(cx: &mut TestAppContext, pane: PaneId, form: Form, session: &str, working: bool) -> Scene {
     let session = session.to_string();
@@ -50,10 +66,9 @@ pub(super) fn scene(cx: &mut TestAppContext, pane: PaneId, form: Form, session: 
             // The agent in front is `claude`, in the session it was started to go back to.
             Form::Terminal => {
                 terminal.process = Some("claude".to_string());
+                terminal.resumes(session.clone());
                 if working {
-                    terminal.mark_resuming("Claude Code", Some(session), false, cx);
-                } else {
-                    terminal.resumes(session);
+                    at_work(terminal, "Claude Code", &session);
                 }
             }
         });
@@ -362,9 +377,10 @@ fn a_form_that_is_opening_and_already_at_work_is_asked_about_before_it_is_let_go
         ws.switch_form_with(48, None, false, window, cx);
         let opening = ws.tabs[0].focused;
         // The Terminal that opens says that it is at work (a screen agent that began a turn of its own, before the card went).
-        ws.panes[&opening].terminal.update(cx, |terminal, cx| {
+        ws.panes[&opening].terminal.update(cx, |terminal, _| {
             terminal.process = Some("claude".to_string());
-            terminal.mark_resuming("Claude Code", Some("opening-at-work".to_string()), false, cx);
+            terminal.resumes("opening-at-work".to_string());
+            at_work(terminal, "Claude Code", "opening-at-work");
         });
         let_card_in(ws, opening, Duration::from_millis(400));
         assert!(ws.flight_of(opening, cx).is_some(), "it is still on its way");
