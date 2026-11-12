@@ -15,12 +15,19 @@
 //! inode, Windows refuses; a build that cannot be removed for that is KEPT, and said so, and goes at the next update. What runs after an update is
 //! the build of the folder it began in, which is not the build that `current` names any more: `Install::runs_current` says so by the folder.
 //!
+//! A build comes in as ONE program file (`Install::stage`) or as the zip of a release (`Install::stage_zip`, build238: the folder `<build>/` of the zip is opened into the
+//! folder of the build, by the `tar` of the system, after every name in the zip has been read, `unzip.rs`).
+//!
 //! This is the logic and its tests. Callers: the scripts that put a build on a Windows Computer (t4), and the installer of this computer
 //! (build183), which is not here: until a caller uses an item it is test-only (`dead_rules` forbids what nothing uses).
 
 use crate::remote_update::{Plan, There, build_of, file_of, is_build, plan_update};
 use std::io;
 use std::path::{Path, PathBuf};
+
+mod unzip;
+#[cfg(test)]
+mod zip_tests;
 
 /// Where the folders of the builds are, below `%LOCALAPPDATA%`: the place that Windows names for a program that one person installs.
 pub const UNDER_LOCAL: &str = r"Programs\Cursio";
@@ -40,6 +47,9 @@ pub const STUB: &str = "cursio-launch.exe";
 pub const STAMP: &str = ".kept";
 /// The name of the program while it comes, before it is the program.
 const PART: &str = "cursio.exe.part";
+/// The beginning of the name of the folder that a zip is opened in, beside the folders of the builds, and the build after it: the scripts that put a build on another
+/// Windows computer make the same folder (`remote_windows`), and it is no build (`is_version` takes no name that begins with a dot), so nothing lists it or runs from it.
+const STAGE: &str = ".stage-";
 
 /// Whether `name` can be the name of a build's folder: a build as `remote_update` takes it (letters, digits and `. _ + -`, no more than a build is
 /// long, no name that is a place or an option), and what a Windows folder is not: a name that ends in a dot (the system drops it, and the
@@ -123,6 +133,21 @@ pub fn version_that_runs(root: &Path, exe: &Path) -> Option<String> {
 fn keep(folder: &Path) -> io::Result<()> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
     std::fs::write(folder.join(STAMP), now.to_string())
+}
+
+/// Moves the folder `from` to the name `to` on the same disk. Windows refuses it for a moment when a program that scans what was just written still holds a file of it, so a
+/// refusal is tried again a few times before it is an error.
+fn move_in(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(error) if tries < 20 && error.kind() == io::ErrorKind::PermissionDenied => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            other => return other,
+        }
+    }
 }
 
 fn invalid(words: String) -> io::Error {
@@ -243,6 +268,47 @@ impl Install {
         if done.is_err() {
             let _ = std::fs::remove_file(&part);
         }
+        done.map(|()| exe)
+    }
+
+    /// Opens the zip of a release at `zip` as the build `version`: its folder `<version>/` becomes `<root>\<version>\`, with the program and the licences in it, and what
+    /// else the zip holds at its root (the launcher, the small program, the pointer: `unzip::ROOT_FILES`) is NOT written anywhere, so no update from a window replaces them.
+    /// The zip is read before anything is written: a path in it that leaves its folder or is absolute refuses the whole zip (`unzip::check_names`). It is opened in a folder
+    /// of its own beside the builds (`STAGE`), and the folder takes the name of the build only when it is whole, so that a zip that cannot be opened to the end leaves no
+    /// folder of a build, and the folder of its own is removed in every case. A build that is there is never written over (it may be running, and Windows would refuse at
+    /// best): the one that is wanted again is chosen, not put again.
+    pub fn stage_zip(&self, version: &str, zip: &Path) -> io::Result<PathBuf> {
+        let exe = self.exe(version).ok_or_else(|| invalid(format!("{version:?} cannot be the name of a build's folder")))?;
+        if exe.exists() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("build {version} is kept already, and is not written over")));
+        }
+        let folder = exe.parent().unwrap_or(&self.root).to_path_buf();
+        let names = unzip::names_of(zip).map_err(io::Error::other)?;
+        unzip::check_names(version, &names).map_err(io::Error::other)?;
+        std::fs::create_dir_all(&self.root)?;
+        let stage = self.root.join(format!("{STAGE}{version}"));
+        // What a killed try left is of no use to this one.
+        let _ = std::fs::remove_dir_all(&stage);
+        std::fs::create_dir(&stage)?;
+        let built = stage.join(version);
+        let done = unzip::extract(zip, &stage)
+            .and_then(|()| unzip::only_what_was_named(&stage, &names))
+            .map_err(io::Error::other)
+            .and_then(|()| match std::fs::metadata(built.join(EXE)) {
+                Ok(meta) if meta.is_file() && meta.len() > 0 => Ok(()),
+                _ => Err(io::Error::other(format!("the zip did not open to a {version}/{EXE}"))),
+            })
+            .and_then(|()| {
+                // A folder of this name with no program in it is what an earlier try left (the program is checked above): it goes, and the whole one takes its place.
+                if folder.exists() {
+                    std::fs::remove_dir_all(&folder)?;
+                }
+                move_in(&built, &folder)?;
+                keep(&folder).inspect_err(|_| {
+                    let _ = std::fs::remove_dir_all(&folder);
+                })
+            });
+        let _ = std::fs::remove_dir_all(&stage);
         done.map(|()| exe)
     }
 
