@@ -360,6 +360,8 @@ impl Workspace {
         let title = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).title.clone());
         let log_cwd = cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let new_pane = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)?;
+        // The session that was gone back to in the old pane is not the one the new agent works in.
+        self.card_left(new_pane);
         if let Some(pane) = self.panes.get(&new_pane) {
             pane.terminal.update(cx, |terminal, cx| {
                 terminal.carries_title(title);

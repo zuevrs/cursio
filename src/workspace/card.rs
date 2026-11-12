@@ -1770,6 +1770,12 @@ impl Workspace {
         }
     }
 
+    /// The Thread in `pane` went on with another agent (or began again from a brief): the pane is in a session of its own now, and the ones that were gone back to
+    /// in the pane it replaced are earlier sessions again, which the panel lists. `card_moved` is for a pane that took the place of another in the SAME session.
+    pub(super) fn card_left(&mut self, pane: PaneId) {
+        self.files.card.resumed.retain(|(_, held)| *held != pane);
+    }
+
     /// What a session is called: the name the user gave it, else what was asked first in it.
     fn session_called(&self, past: &sessions::Past) -> String {
         let given = self.session_given(&sessions::name_key(past.product, &past.id));
