@@ -762,6 +762,9 @@ mod isolation;
 // A press of the switch that goes back to the form it came from gives the Thread the rows above its session (`switch_back`).
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_back_rows_tests;
+// A screen that is only starting up again after a restart has no turn to break off, so the press of the switch asks nothing (`switch_of`).
+#[cfg(all(test, feature = "offscreen"))]
+mod switch_resuming_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
