@@ -284,16 +284,22 @@ impl PromptBar {
         self.on_editor_changed(cx);
     }
 
+    /// The keys that the words of the bar are kept under: the number of the pane, then its folder. Never the number that the pane had before a restart made it again
+    /// (`revived_key`): the restart gives the numbers out from the start, so that number is another pane's now, and a bar that wrote its words there put them in the field of another.
     fn draft_keys(&self, cx: &App) -> Vec<String> {
         let term = self.terminal.read(cx);
         let mut keys = vec![format!("prompt-pane:{}", term.pane_id())];
-        if let Some(old) = term.revive {
-            keys.push(format!("prompt-pane:{old}"));
-        }
         if let Some(cwd) = &term.cwd {
             keys.push(format!("prompt-cwd:{}", cwd.display()));
         }
         keys
+    }
+
+    /// The key of the number that this pane had before a restart made it again (`Terminal::revive`), when that is not the number it has now: what the window before
+    /// left there is looked for once (`draft_restore`) and never written to.
+    fn revived_key(&self, cx: &App) -> Option<String> {
+        let term = self.terminal.read(cx);
+        term.revive.filter(|old| *old != term.pane_id()).map(|old| format!("prompt-pane:{old}"))
     }
 
     fn draft_save_now(&mut self, cx: &App) {
@@ -328,7 +334,17 @@ impl PromptBar {
             return;
         };
         let keys = self.draft_keys(cx);
-        if let Some(saved) = crate::scrollsave::read_draft_in(&state_dir, &keys) {
+        // The words under the number the pane has come first. A pane that has none finds what the window before left under the number it had: they go over to the
+        // number it has now, and that key is let go of only once they are there (words that could not be written are not lost). The folder's words come last.
+        let saved = crate::scrollsave::read_draft_in(&state_dir, &keys[..1]).or_else(|| {
+            let old = self.revived_key(cx)?;
+            let words = crate::scrollsave::read_draft_in(&state_dir, std::slice::from_ref(&old))?;
+            if crate::scrollsave::write_draft_in(&state_dir, &keys[..1], &words).is_ok() {
+                crate::scrollsave::clear_draft_in(&state_dir, &[old]);
+            }
+            Some(words)
+        });
+        if let Some(saved) = saved.or_else(|| crate::scrollsave::read_draft_in(&state_dir, &keys[1..])) {
             self.editor
                 .update(cx, |editor, cx| editor.set_value(saved, window, cx));
         }
@@ -744,3 +760,6 @@ mod tests {
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod revived_draft_tests;
