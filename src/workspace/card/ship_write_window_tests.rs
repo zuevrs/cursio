@@ -173,6 +173,11 @@ fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     spots(cx, handle, "ship-").into_keys().collect()
 }
 
+/// The panel in a low window: it scrolls as one column (`ship_view::ONE_COLUMN_UNDER`).
+#[cfg(unix)]
+#[path = "ship_low_window_tests.rs"]
+mod ship_low_window_tests;
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_that_can_be_asked_has_the_write_button_in_the_well_of_the_commit_box(cx: &mut TestAppContext) {

@@ -71,7 +71,7 @@ fn the_line_counts_of_500_changed_files_are_looked_up_once(cx: &mut TestAppConte
     cx.update_window(handle, |_, window, cx| {
         for _ in 0..5 {
             view.update(cx, |ws, cx| {
-                let _ = ws.card_changes(280.0, window, cx);
+                let _ = ws.card_changes(280.0, 836.0, window, cx);
             });
         }
     })

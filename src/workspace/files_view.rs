@@ -357,7 +357,7 @@ impl Workspace {
         });
         let body = match tree {
             _ if view == card::View::Plugin => self.plugin_body(cx),
-            _ if view == card::View::Changes => self.card_changes(rect.w, window, cx),
+            _ if view == card::View::Changes => self.card_changes(rect.w, rect.h, window, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => {
                     block(Phase::Loading, format!("Reading {machine}\u{2026}")).into_any_element()
