@@ -1,5 +1,6 @@
-//! The Browser section of the Tools page: when the browser panel comes up (`browser_panel`), which Chromium browsers there are
-//! for the browser that agents use, and a way to start its profile over.
+//! The Browser section of the Tools page: how the browser of the agents stands on this computer, in one sentence with the buttons that go
+//! with it (choose a browser, install Chrome, test it, use the one Cursio finds), when the browser panel comes up (`browser_panel`), which
+//! Chromium browsers there are for the browser that agents use, and a way to start its profile over.
 //!
 //! The browser of the agents is a Chromium of its own with a profile of its own (`browser.rs`), so what an agent signs in to
 //! there is not in the browser the person uses. Resetting that profile is the way to sign out of everything at once, and
@@ -92,48 +93,192 @@ fn reset_profile(dir: &Path) -> Result<String, String> {
     }
 }
 
+
+/// How long a test waits for the browser to start and answer: the longest a person is left looking at `Testing…`.
+#[cfg(not(test))]
+const TRY_WITHIN: Duration = Duration::from_secs(20);
+
+/// What the row of chips says under its title.
+pub(super) const FOUND_ABOUT: &str = "Agents use the highlighted browser";
+
+/// What finds the row of how the browser stands, besides its title and what it says.
+pub(super) const BROWSER_WORDS: &str = "browser chrome chromium edge brave arc vivaldi path setup install choose test works missing not found windows agents web";
+
+/// A button of the status row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Button {
+    /// Names a browser by hand, in the system's file picker.
+    Choose,
+    /// Takes the person to the page of Chrome, where none was found.
+    Install,
+    /// Starts the browser, asks it which one it is and puts it away again.
+    Test,
+    /// Takes the choice out of the file, so that Cursio finds a browser again by itself.
+    UseFound,
+}
+
+impl Button {
+    fn id(self) -> &'static str {
+        match self {
+            Button::Choose => "settings-browser-choose",
+            Button::Install => "settings-browser-install",
+            Button::Test => "settings-browser-test",
+            Button::UseFound => "settings-browser-use-found",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Button::Choose => "Choose a browser\u{2026}",
+            Button::Install => "Install Chrome",
+            Button::Test => "Test",
+            Button::UseFound => "Use the one Cursio finds",
+        }
+    }
+}
+
+/// The buttons that a way of standing can use, the one that is always there first. None where the browser cannot run yet: the sentence says so,
+/// and nothing can be chosen, installed or tried there. `chosen_in_the_file` is whether the choice is the config's own key, which is the only
+/// one that can be taken out here: a browser that `CURSIO_BROWSER` names is the variable's.
+fn buttons(standing: &browser::Standing, chosen_in_the_file: bool) -> Vec<Button> {
+    let mut list = match standing {
+        browser::Standing::NotOnThisSystemYet => return Vec::new(),
+        browser::Standing::NotFound => vec![Button::Choose, Button::Install],
+        browser::Standing::Ready { .. } | browser::Standing::Chosen { .. } => vec![Button::Choose, Button::Test],
+        browser::Standing::ChosenMissing { .. } => vec![Button::Choose],
+    };
+    if chosen_in_the_file && matches!(standing, browser::Standing::Chosen { .. } | browser::Standing::ChosenMissing { .. }) {
+        list.push(Button::UseFound);
+    }
+    list
+}
+
+/// What a test says when the browser answered: its name and its first number, as a person says them (`Chrome 131`).
+fn works(product: &str) -> String {
+    let product = product.trim();
+    let (name, version) = product.split_once('/').unwrap_or((product, ""));
+    let name = name.strip_prefix("Headless").unwrap_or(name).trim();
+    let major = version.split('.').next().unwrap_or("").trim();
+    match (name.is_empty(), major.is_empty()) {
+        (true, _) => "Works".to_string(),
+        (false, true) => format!("Works: {name}"),
+        (false, false) => format!("Works: {name} {major}"),
+    }
+}
+
+/// What a test says when it did not: the first line of the reason, not a log.
+fn did_not_work(why: &str) -> String {
+    match controls::reason_line(why) {
+        line if line.is_empty() => "Did not work".to_string(),
+        line => format!("Did not work: {line}"),
+    }
+}
+
+/// Whether a test puts the browser away when it is done: it does, except one that was running already and that an agent used a moment ago
+/// (the reset leaves it alone for the same reason).
+fn ends_after_try(was_running: bool, opened: Option<SystemTime>, now: SystemTime) -> bool {
+    !(was_running && in_use(opened, now))
+}
+
+/// The test: starts the browser, asks it which one it is, and puts it away again. It waits for a browser and for files: not for the thread
+/// of a window.
+#[cfg(not(test))]
+fn try_browser() -> Result<String, String> {
+    let profile = browser::DEFAULT_PROFILE;
+    let (was_running, opened) = (browser::running(profile), browser::opened_at(profile));
+    let answer = browser::start_within(profile, TRY_WITHIN).and_then(|()| browser::product(profile));
+    if ends_after_try(was_running, opened, SystemTime::now()) {
+        browser::command(&["stop".to_string()]);
+    }
+    answer.map(|product| works(&product)).map_err(|why| did_not_work(&why))
+}
+
+/// In a test no browser is started: the test says what the answer is (`set_test_try`), and what it did not say is a failure.
+#[cfg(test)]
+fn try_browser() -> Result<String, String> {
+    TEST_TRIES.with(|tries| tries.set(tries.get() + 1));
+    TEST_TRY.with(|slot| slot.borrow().clone()).unwrap_or_else(|| Err("a test of a window never starts a browser".to_string()))
+}
+
+/// How what a row says under its title is to be read: it sets its colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Tone {
+    Quiet,
+    Warn,
+    Good,
+    Bad,
+}
+
 /// What the section keeps besides the config.
 pub(super) struct Extras {
     /// The browsers that were found when the settings opened.
     found: Vec<Found>,
-    /// The one agents run, if there is one: `CURSIO_BROWSER`, or the first of the list.
-    used: Option<PathBuf>,
+    /// How the browser of the agents stands (`browser::standing`): what the row says, which program is used, and which buttons it has.
+    standing: browser::Standing,
     /// Reset was pressed once: a second press does it.
     sure: bool,
     /// A reset is going on.
     busy: bool,
     /// What the last reset said, and whether it went wrong.
     said: Option<(String, bool)>,
+    /// A test of the browser is going on.
+    trying: bool,
+    /// What the last test said, and whether it went wrong. It goes when the browser stands another way: it was about the other one.
+    tried: Option<(String, bool)>,
 }
 
 impl Extras {
     pub(super) fn new() -> Extras {
-        let (found, used) = on_this_computer();
-        Extras { found, used, sure: false, busy: false, said: None }
+        let (found, standing) = on_this_computer();
+        Extras { found, standing, sure: false, busy: false, said: None, trying: false, tried: None }
+    }
+
+    /// Looks at the computer again: a browser was chosen or taken out, or the settings are shown once more.
+    pub(super) fn look_again(&mut self) {
+        let (found, standing) = on_this_computer();
+        if standing != self.standing {
+            self.tried = None;
+        }
+        self.found = found;
+        self.standing = standing;
     }
 }
 
-/// The browsers that are on this computer, and the one agents run. A test says its own (`set_test_browsers`): which browsers a Mac
+/// The browsers that are on this computer, and how the browser of the agents stands. A test says its own (`set_test_browsers`): which browsers a Mac
 /// has is whose Mac it is (a runner has Chrome, Chrome for Testing and Edge, a developer's Mac what its owner installed), the chips
 /// of the section are laid out by them, and a test of the page must not depend on that.
-fn on_this_computer() -> (Vec<Found>, Option<PathBuf>) {
+fn on_this_computer() -> (Vec<Found>, browser::Standing) {
     #[cfg(test)]
     if let Some(says) = TEST_BROWSERS.with(|slot| slot.borrow().clone()) {
         return says;
     }
-    (browser::installed(), browser::find_browser())
+    (browser::installed(), browser::standing())
 }
 
 #[cfg(test)]
 thread_local! {
-    static TEST_BROWSERS: std::cell::RefCell<Option<(Vec<Found>, Option<PathBuf>)>> = const { std::cell::RefCell::new(None) };
+    static TEST_BROWSERS: std::cell::RefCell<Option<(Vec<Found>, browser::Standing)>> = const { std::cell::RefCell::new(None) };
+    static TEST_TRY: std::cell::RefCell<Option<Result<String, String>>> = const { std::cell::RefCell::new(None) };
+    static TEST_TRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// What `on_this_computer` says for the test that is running, instead of what the Mac says (none: ask the Mac): the browsers found
-/// and the one that is used.
+/// and how the browser stands.
 #[cfg(test)]
-pub(super) fn set_test_browsers(says: Option<(Vec<Found>, Option<PathBuf>)>) {
+pub(super) fn set_test_browsers(says: Option<(Vec<Found>, browser::Standing)>) {
     TEST_BROWSERS.with(|slot| *slot.borrow_mut() = says);
+}
+
+/// What a test of the browser answers in the test that is running (none: it answers that it started nothing), and how many were run.
+#[cfg(test)]
+pub(super) fn set_test_try(says: Option<Result<String, String>>) {
+    TEST_TRY.with(|slot| *slot.borrow_mut() = says);
+    TEST_TRIES.with(|tries| tries.set(0));
+}
+
+#[cfg(test)]
+pub(super) fn test_tries() -> usize {
+    TEST_TRIES.with(std::cell::Cell::get)
 }
 
 impl SettingsView {
@@ -166,7 +311,135 @@ impl SettingsView {
         .detach();
     }
 
-    /// The section: when the panel opens, what browsers there are, and the reset.
+    /// Whether the browser needs something done, which puts its row on the page instead of behind `More`.
+    pub(super) fn browser_needs_attention(&self) -> bool {
+        self.browser.standing.needs_attention()
+    }
+
+    /// The settings are shown again after something was written (a browser was chosen or taken out): the card looks at the computer again. `show` does it
+    /// itself; a test that changed the computer under an open window asks for it.
+    #[cfg(test)]
+    pub(super) fn look_at_browser(&mut self, cx: &mut Context<Self>) {
+        self.browser.look_again();
+        cx.notify();
+    }
+
+    /// A button of the status row was pressed.
+    fn browser_pressed(&mut self, which: Button, cx: &mut Context<Self>) {
+        match which {
+            Button::Choose => self.choose_browser(cx),
+            Button::Install => crate::links::open(browser::CHROME_PAGE, cx),
+            Button::Test => self.try_the_browser(cx),
+            Button::UseFound => self.pick(Pick::BrowserPath(String::new()), cx),
+        }
+    }
+
+    /// `Choose a browser…`: the system's file picker (a script answers it with `answer_paths`) for a program or, on a Mac, an app.
+    fn choose_browser(&mut self, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| this.browser_chosen(&path, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// What the picker answered: it is written as the key `browser_path`, and the card looks again when the file is read back.
+    pub(super) fn browser_chosen(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.pick(Pick::BrowserPath(path.to_string_lossy().to_string()), cx);
+    }
+
+    /// `Test`: the browser is started away from the window, and the row says what came of it.
+    pub(super) fn try_the_browser(&mut self, cx: &mut Context<Self>) {
+        if self.browser.trying {
+            return;
+        }
+        self.browser.trying = true;
+        self.browser.tried = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let answer = cx.background_executor().spawn(async { try_browser() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.browser.trying = false;
+                this.browser.tried = Some(match answer {
+                    Ok(text) => (text, false),
+                    Err(text) => (text, true),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// What the status row says: the sentence of how the browser stands, and after it what the last test said.
+    pub(super) fn browser_status_line(&self) -> (String, Tone) {
+        let browser = &self.browser;
+        let sentence = browser.standing.sentence();
+        match &browser.tried {
+            Some((tried, wrong)) => (format!("{sentence} \u{b7} {tried}"), if *wrong { Tone::Bad } else { Tone::Good }),
+            None if browser.trying => (format!("{sentence} \u{b7} Testing\u{2026}"), Tone::Quiet),
+            None => (sentence, if browser.standing.needs_attention() { Tone::Warn } else { Tone::Quiet }),
+        }
+    }
+
+    /// What the reset row says under its title.
+    pub(super) fn browser_reset_line(&self) -> (String, Tone) {
+        match (&self.browser.said, self.browser.sure) {
+            (Some((said, wrong)), _) => (said.clone(), if *wrong { Tone::Bad } else { Tone::Good }),
+            (None, true) => ("Press again to sign the agents' browser out of everything".to_string(), Tone::Bad),
+            (None, false) => ("Signs the agents\u{2019} browser out of everything".to_string(), Tone::Quiet),
+        }
+    }
+
+    /// The browsers of the row of chips, the one that agents use lit. A browser that is named and is not among the ones that were found is shown
+    /// too. Where the browser cannot run yet no browser is offered: there are none to choose between.
+    pub(super) fn browser_chips(&self) -> Vec<(String, bool)> {
+        let browser = &self.browser;
+        if matches!(browser.standing, browser::Standing::NotOnThisSystemYet) {
+            return Vec::new();
+        }
+        let used = browser.standing.program();
+        let mut chips: Vec<(String, bool)> = browser.found.iter().map(|one| (one.name.clone(), used.as_ref() == Some(&one.path))).collect();
+        if let Some(used) = &used
+            && !browser.found.iter().any(|one| &one.path == used)
+        {
+            let name = used.file_name().map_or_else(|| used.display().to_string(), |name| name.to_string_lossy().to_string());
+            chips.insert(0, (name, true));
+        }
+        chips
+    }
+
+    fn browser_colour(&self, tone: Tone) -> Hsla {
+        match tone {
+            Tone::Quiet => self.theme.text_dim,
+            Tone::Warn => self.theme.warn,
+            Tone::Good => self.theme.ok,
+            Tone::Bad => self.theme.danger,
+        }
+    }
+
+    /// How the browser stands, as one row: the sentence, and the buttons that way of standing can use.
+    pub(super) fn browser_status_item(&self, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let (text, tone) = self.browser_status_line();
+        let trying = self.browser.trying;
+        let buttons = buttons(&self.browser.standing, self.config.browser_path.is_some()).into_iter().map(|which| {
+            let going = which == Button::Test && trying;
+            named(
+                widgets::button(which.id(), if going { "Testing\u{2026}" } else { which.label() }, widgets::Kind::Secondary, theme)
+                    .disabled(going)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.browser_pressed(which, cx))),
+                move || which.id().to_string(),
+            )
+        });
+        let control = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(buttons);
+        self.row_told("Browser", Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control)
+    }
+
+    /// The section: when the panel opens, what browsers there are, and the reset. How the browser stands is its own row (`browser_status_item`).
     pub(super) fn browser_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let browser = &self.browser;
@@ -178,30 +451,14 @@ impl SettingsView {
             cx,
         );
 
-        // The browsers that were found; one that is named in `CURSIO_BROWSER` and is not in the list is shown too.
-        let mut chips: Vec<(String, bool)> = browser.found.iter().map(|one| (one.name.clone(), browser.used.as_ref() == Some(&one.path))).collect();
-        if let Some(used) = &browser.used
-            && !browser.found.iter().any(|one| &one.path == used)
-        {
-            let name = used.file_name().map_or_else(|| used.display().to_string(), |name| name.to_string_lossy().to_string());
-            chips.insert(0, (name, true));
-        }
+        let chips = self.browser_chips();
         let found = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(chips.iter().map(|(name, chosen)| {
             let id = probe::slug(name, || "browser".to_string());
             let id = format!("settings-browser-found-{id}");
             named(widgets::chip(SharedString::from(id.clone()), SharedString::from(name.clone()), *chosen, theme), move || id)
         }));
-        let found_detail = if chips.is_empty() {
-            "No Chromium browser was found: install Chrome, Brave, Edge or Chromium, or name one in CURSIO_BROWSER"
-        } else {
-            "Agents use the highlighted browser"
-        };
 
-        let reset_detail = match (&browser.said, browser.sure) {
-            (Some((said, wrong)), _) => (SharedString::from(said.clone()), if *wrong { theme.danger } else { theme.ok }),
-            (None, true) => (SharedString::from("Press again to sign the agents' browser out of everything"), theme.danger),
-            (None, false) => (SharedString::from("Signs the agents’ browser out of everything"), theme.text_dim),
-        };
+        let (reset_text, reset_tone) = self.browser_reset_line();
         // Reset signs the agents' browser out of everything: it asks first, and is filled only in its second press.
         let reset = named(
             controls::destructive_button("settings-browser-reset", if browser.sure { "Sure? Reset it" } else { "Reset" }, browser.sure, theme)
@@ -210,7 +467,7 @@ impl SettingsView {
             || "settings-browser-reset".to_string(),
         );
 
-        vec![
+        let mut items = vec![
             Item::Heading("Browser"),
             Item::About("Agents use a profile of their own: your sign-ins are not shared"),
             self.row(
@@ -219,30 +476,34 @@ impl SettingsView {
                 "browser panel auto manual open show agent page web chromium",
                 panel,
             ),
-            self.row_told(
+        ];
+        if !chips.is_empty() {
+            items.push(self.row_told(
                 "Browsers found",
-                Some((SharedString::from(found_detail), theme.text_dim)),
+                Some((SharedString::from(FOUND_ABOUT), theme.text_dim)),
                 "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
                 found,
-            ),
-            self.row_told(
-                "Browser profile",
-                Some(reset_detail),
-                "browser reset profile cookies logins sign out clear forget cache stop",
-                reset,
-            ),
-        ]
+            ));
+        }
+        items.push(self.row_told(
+            "Browser profile",
+            Some((SharedString::from(reset_text), self.browser_colour(reset_tone))),
+            "browser reset profile cookies logins sign out clear forget cache stop",
+            reset,
+        ));
+        items
     }
 
-    /// The section, for tests: the panel, the browsers, and the reset.
+    /// The section, for tests: the panel, the browsers, the reset, and how the browser stands with the buttons of it.
     pub(super) fn describe_browser(&self) -> String {
         let browser = &self.browser;
         let names: Vec<&str> = browser.found.iter().map(|one| one.name.as_str()).collect();
+        let labels: Vec<&str> = buttons(&browser.standing, self.config.browser_path.is_some()).into_iter().map(Button::label).collect();
         format!(
-            "  browser: panel {} | found {} | used {} | reset {}{}\n",
+            "  browser: panel {} | found {} | used {} | reset {}{} | standing {} | says {:?} | buttons {} | test {}\n",
             self.config.browser_panel.word(),
             if names.is_empty() { "none".to_string() } else { names.join(", ") },
-            browser.used.as_ref().map_or("none".to_string(), |path| path.display().to_string()),
+            browser.standing.program().map_or("none".to_string(), |path| path.display().to_string()),
             if browser.busy {
                 "going on"
             } else if browser.sure {
@@ -251,6 +512,10 @@ impl SettingsView {
                 "ready"
             },
             browser.said.as_ref().map_or(String::new(), |(text, wrong)| format!(" | said {text:?}{}", if *wrong { " (wrong)" } else { "" })),
+            browser.standing.word(),
+            self.browser_status_line().0,
+            if labels.is_empty() { "none".to_string() } else { labels.join(", ") },
+            if browser.trying { "going on" } else { "idle" },
         )
     }
 }
@@ -336,5 +601,47 @@ mod tests {
         assert_eq!(first(true, ago(61), now), First::Stop);
         assert_eq!(first(true, None, now), First::Stop, "it was never opened by an agent");
         assert_eq!(first(true, Some(now + Duration::from_secs(30)), now), First::Refuse, "a clock that is behind is not trusted");
+    }
+
+    #[test]
+    fn the_buttons_of_a_state_are_the_ones_that_help_and_none_where_nothing_can_be_done() {
+        let at = |name: &str| PathBuf::from(format!("/x/{name}"));
+        let ready = browser::Standing::Ready { name: "Chrome".to_string(), path: at("chrome") };
+        assert_eq!(buttons(&ready, false), [Button::Choose, Button::Test]);
+        assert_eq!(buttons(&browser::Standing::NotFound, false), [Button::Choose, Button::Install]);
+        assert!(buttons(&browser::Standing::NotOnThisSystemYet, true).is_empty(), "a sentence and nothing to press: nothing can be chosen, installed or tried there");
+        let chosen = browser::Standing::Chosen { path: at("brave") };
+        assert_eq!(buttons(&chosen, false), [Button::Choose, Button::Test], "a browser that the variable names has no key to take out");
+        assert_eq!(buttons(&chosen, true), [Button::Choose, Button::Test, Button::UseFound]);
+        let missing = browser::Standing::ChosenMissing { path: at("gone") };
+        assert_eq!(buttons(&missing, true), [Button::Choose, Button::UseFound]);
+        assert_eq!(buttons(&missing, false), [Button::Choose]);
+    }
+
+    #[test]
+    fn a_test_that_worked_says_the_name_and_the_first_number_of_the_browser() {
+        assert_eq!(works("Chrome/131.0.6778.204"), "Works: Chrome 131");
+        assert_eq!(works("HeadlessChrome/120.0.1"), "Works: Chrome 120");
+        assert_eq!(works("Chrome"), "Works: Chrome");
+        assert_eq!(works("  "), "Works");
+    }
+
+    #[test]
+    fn a_test_that_did_not_work_says_why_in_one_plain_line() {
+        assert_eq!(did_not_work("the browser did not start in 20 seconds"), "Did not work: the browser did not start in 20 seconds");
+        assert_eq!(did_not_work("\n\n  first\nsecond"), "Did not work: first", "the first line with words, not a log");
+        assert_eq!(did_not_work("  "), "Did not work");
+    }
+
+    #[test]
+    fn a_test_puts_away_the_browser_it_started_and_leaves_one_that_an_agent_is_using() {
+        let now = SystemTime::now();
+        let ago = |seconds: u64| Some(now - Duration::from_secs(seconds));
+        assert!(ends_after_try(false, None, now), "it was started for the test: it ends with it");
+        assert!(ends_after_try(false, ago(1), now), "a page opened a moment ago in a browser that was not running is no one's use of it");
+        assert!(!ends_after_try(true, ago(5), now), "an agent used it a moment ago: it is left as it is");
+        assert!(!ends_after_try(true, ago(60), now), "the minute is still in use, as it is for the reset");
+        assert!(ends_after_try(true, ago(61), now));
+        assert!(ends_after_try(true, None, now), "it runs and no agent opened a page in it");
     }
 }

@@ -1144,6 +1144,7 @@ impl SettingsView {
             }
         }
         self.catalogue_refresh();
+        self.browser.look_again();
         self.chosen = chosen;
         self.problem = None;
         self.look_at_ssh_hosts(cx);

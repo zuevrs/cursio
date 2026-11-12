@@ -2,7 +2,7 @@
 //! is installed and which system this is. Every place that talks about the browser asks this one function, so the tests give it
 //! folders of their own and never look at the computer they run on.
 
-use super::standing::{found_among, name_of, standing_in};
+use super::standing::{found_among, name_of, place_of, standing_in};
 use super::{Found, Standing, WINDOWS_BROWSER_PORTED};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -209,4 +209,34 @@ fn on_a_mac_an_app_that_was_chosen_is_run_by_the_program_inside_it() {
     assert_eq!(said(&two, true), Standing::ChosenMissing { path: two.clone() }, "two programs and none of the app's name: nobody can tell which");
     assert_eq!(said(&brave, false), Standing::ChosenMissing { path: brave.clone() }, "a folder is a program nowhere but on a Mac");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn each_state_has_one_plain_sentence_that_names_the_browser_by_its_place() {
+    let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+    let ready = Standing::Ready { name: "Google Chrome".to_string(), path: PathBuf::from(chrome) };
+    assert_eq!(ready.sentence(), "Google Chrome is used: /Applications/Google Chrome.app");
+    assert_eq!(Standing::NotFound.sentence(), "No Chromium browser was found on this computer");
+    assert_eq!(Standing::NotOnThisSystemYet.sentence(), "The Browser is not on Windows yet: it comes in a later build");
+    assert_eq!(Standing::Chosen { path: PathBuf::from("/opt/brave/brave") }.sentence(), "The browser you chose is used: /opt/brave/brave");
+    assert_eq!(Standing::ChosenMissing { path: PathBuf::from("/gone/chrome") }.sentence(), "The browser you chose is not there: /gone/chrome");
+    // The same words in every place: the card, the pane and what an agent is told say this one.
+    assert_eq!(Standing::NotFound.to_string(), Standing::NotFound.sentence());
+}
+
+#[test]
+fn a_place_is_the_app_on_a_mac_and_the_program_anywhere_else() {
+    assert_eq!(place_of(Path::new("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")), "/Applications/Brave Browser.app");
+    assert_eq!(place_of(Path::new("/Users/me/Applications/Chromium.app")), "/Users/me/Applications/Chromium.app");
+    assert_eq!(place_of(Path::new("/usr/bin/chromium")), "/usr/bin/chromium");
+}
+
+#[test]
+fn only_a_state_with_something_to_do_asks_for_attention() {
+    let at = |name: &str| PathBuf::from(format!("/x/{name}"));
+    assert!(!Standing::Ready { name: "Chrome".to_string(), path: at("chrome") }.needs_attention());
+    assert!(!Standing::Chosen { path: at("chrome") }.needs_attention());
+    assert!(Standing::NotFound.needs_attention());
+    assert!(Standing::NotOnThisSystemYet.needs_attention());
+    assert!(Standing::ChosenMissing { path: at("chrome") }.needs_attention());
 }
