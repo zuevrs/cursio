@@ -30,7 +30,10 @@ fn on_windows(windows: Facts) -> super::Facts {
     facts.codex.1 = r"%USERPROFILE%\.codex\hooks.json".into();
     facts.window_log.path = r"%LOCALAPPDATA%\cursio\window.log".into();
     // The browser that `cursio browser` runs there (`browser::win`), as a person reads a place.
-    facts.browser = Some(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe".into());
+    facts.browser = crate::browser::Standing::Ready {
+        name: "Google Chrome".into(),
+        path: std::path::PathBuf::from(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+    };
     facts.screen = None;
     facts
 }
@@ -196,7 +199,7 @@ fn a_folder_that_is_not_there_yet_is_off_and_not_wrong() {
 #[test]
 fn a_pc_without_a_browser_is_told_the_ones_that_are_looked_for_and_how_to_name_one_in_the_words_of_windows_and_it_is_nothing_to_put_right() {
     let mut without = on_windows(windows());
-    without.browser = None;
+    without.browser = crate::browser::Standing::NotFound;
     let lines = lines(&without);
     let browser = the(&lines, "browser");
     assert_eq!(browser.mark, Mark::Off);
@@ -207,8 +210,20 @@ fn a_pc_without_a_browser_is_told_the_ones_that_are_looked_for_and_how_to_name_o
     assert!(render(&lines).1, "only `cursio browser` needs a browser: it is not something to put right");
     // A Mac and Linux keep the words that they had.
     let mut elsewhere = facts();
-    elsewhere.browser = None;
+    elsewhere.browser = crate::browser::Standing::NotFound;
     assert!(the(&super::lines(&elsewhere), "browser").says.contains("CURSIO_BROWSER=/path says which"));
+}
+
+#[test]
+fn a_windows_where_the_browser_is_not_turned_on_yet_says_so_in_plain_words_and_it_is_nothing_to_put_right() {
+    // The line follows how the browser stands (`browser::standing`), the one answer that the card in Settings, the panel and the tools of an agent give,
+    // so where it is not turned on yet on a Windows the line says that it comes in a later build, in those words.
+    let mut not_yet = on_windows(windows());
+    not_yet.browser = crate::browser::Standing::NotOnThisSystemYet;
+    let lines = lines(&not_yet);
+    let browser = the(&lines, "browser");
+    assert!(browser.mark == Mark::Off && browser.says == "not on Windows yet: it comes in a later build", "{}", browser.says);
+    assert!(render(&lines).1, "a browser that is not turned on yet is not something to put right");
 }
 
 #[test]

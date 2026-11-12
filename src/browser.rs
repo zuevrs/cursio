@@ -439,11 +439,6 @@ fn names_newest_first(dir: &Path) -> Vec<String> {
     names
 }
 
-/// The browser to run, if there is one: the program of how the browser `standing` is.
-pub fn find_browser() -> Option<PathBuf> {
-    standing().program()
-}
-
 /// The browser of the agents that has no name of its own: what `cursio browser` runs when it is not told another.
 pub const DEFAULT_PROFILE: &str = "default";
 
@@ -2295,17 +2290,11 @@ impl Host {
 
 // ---- serving ----------------------------------------------------------------------------
 
-#[cfg(not(windows))]
-const NO_BROWSER: &str = "no Chromium-based browser was found (Google Chrome, Chromium, Brave, Edge, Vivaldi); \
-                          CURSIO_BROWSER=/path/to/it says which to run";
-#[cfg(windows)]
-const NO_BROWSER: &str = "no Chromium-based browser was found (Google Chrome, Microsoft Edge, Brave, Chromium, Vivaldi); \
-                          CURSIO_BROWSER=C:\\path\\to\\msedge.exe says which to run";
-
 /// Runs the browser, and answers the commands that are sent to it, until it
 /// is told to stop, has not been used for `idle`, or the browser ends.
 fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
-    let browser = find_browser().ok_or(NO_BROWSER)?;
+    let standing = standing();
+    let browser = standing.program().ok_or_else(|| standing.problem().unwrap_or_else(|| standing.sentence()))?;
     let (mut child, to, from) = launch(&browser, profile, headed).map_err(|error| format!("{}: {error}", browser.display()))?;
     // What ends the browser and all that it started with this host, however the host goes (a Unix host cleans up after a browser that was left; here none can
     // be: the system ends the job when the host is gone, and this does when `serve` returns).
@@ -2549,7 +2538,7 @@ usage: cursio browser COMMAND [options]
   status | stop
 
   --profile NAME           another browser, with its own logins (default: default)
-  The browser is found in the usual places; CURSIO_BROWSER=/path says which.
+  The browser is found in the usual places; `browser_path` in the config (Settings, Tools, Browser) or CURSIO_BROWSER=/path says which.
   It ends by itself when it has not been used for 30 minutes (--idle MINUTES).
 ";
 
@@ -2746,8 +2735,8 @@ fn ensure_within(profile: &str, headed: bool, idle: f64, within: Duration) -> Re
         return Ok(());
     }
     let _ = std::fs::remove_file(socket_for(profile));
-    if find_browser().is_none() {
-        return Err(NO_BROWSER.to_string());
+    if let Some(problem) = standing().problem() {
+        return Err(problem);
     }
     let dir = data_for(profile);
     std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
