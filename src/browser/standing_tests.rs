@@ -82,13 +82,19 @@ fn a_browser_that_a_person_named_is_chosen_when_it_is_there_and_missing_when_it_
 }
 
 #[test]
-fn windows_says_not_on_this_system_yet_whatever_is_installed_or_named_until_the_port_turns_the_constant() {
+fn windows_is_told_what_is_there_by_its_own_names_and_says_not_on_this_system_yet_only_while_the_port_is_off() {
     let dir = scratch("windows");
     let chrome = file(&dir.join("bin/google-chrome"));
+    let exe = file(&dir.join("bin/chrome.exe"));
     let path = joined(&[&dir.join("bin")]);
     let here = |named: Option<OsString>| standing_in(None, named, Some(Path::new("/nowhere")), Some(&path), false, true);
     if WINDOWS_BROWSER_PORTED {
-        assert_eq!(here(None), ready("Google Chrome", &chrome));
+        // A Windows has its own names, with the ending: the program of another system that stands on its PATH is none of its browsers.
+        assert_eq!(here(None), ready("Google Chrome", &exe));
+        assert_eq!(here(Some(OsString::from(&exe))), Standing::Chosen { path: exe.clone() });
+        assert_eq!(here(Some(OsString::from("/missing"))), Standing::ChosenMissing { path: PathBuf::from("/missing") });
+        std::fs::remove_file(&exe).unwrap();
+        assert_eq!(here(None), Standing::NotFound, "a Windows with only `google-chrome` on its PATH has no browser");
     } else {
         assert_eq!(here(None), Standing::NotOnThisSystemYet);
         assert_eq!(here(Some(OsString::from(&chrome))), Standing::NotOnThisSystemYet, "a program that was named cannot be run there either");
@@ -146,7 +152,12 @@ fn what_a_person_calls_a_browser_comes_from_its_program() {
     assert_eq!(name_of(&at("/usr/bin/google-chrome")), "Google Chrome", "the program of another system is told by what it is");
     assert_eq!(name_of(&at("/usr/bin/microsoft-edge")), "Microsoft Edge");
     assert_eq!(name_of(&at("/opt/mine/chrome-headless-shell")), "chrome-headless-shell", "an unknown program is told by its file");
-    assert_eq!(name_of(&at("C:/Browsers/chrome.exe")), "chrome", "without the .exe");
+    // The port to Windows gave its programs their names (this said `chrome` for `chrome.exe` while nothing of Windows was looked at).
+    assert_eq!(name_of(&at("C:/Browsers/chrome.exe")), "Google Chrome", "the program of Windows is told by what it is");
+    assert_eq!(name_of(&at("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")), "Microsoft Edge");
+    assert_eq!(name_of(&at("C:/Users/me/AppData/Local/BraveSoftware/Brave-Browser/Application/brave.exe")), "Brave");
+    assert_eq!(name_of(&at("C:/Program Files/Chromium/Application/chromium.exe")), "Chromium");
+    assert_eq!(name_of(&at("C:/Browsers/mybrowser.exe")), "mybrowser", "an unknown program is told by its file, without the .exe");
 }
 
 /// What `standing_in` says where the config's `browser_path` is `chosen` and `CURSIO_BROWSER` is `named`, on a computer with `bin` for a PATH.
