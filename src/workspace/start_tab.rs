@@ -36,10 +36,23 @@ impl Workspace {
         self.new_page_tab(window, cx);
     }
 
-    /// Whether the tab is `New tab` to the eye: the pane that names it is a page that nobody has answered, and it is the whole tab. A page that stands beside a Thread (the new
-    /// pane of a split) is a pane of a tab that already is something, and that tab names itself as any tab with a split does.
-    pub(super) fn is_new_tab(&self, tab: &Tab, front: &Pane) -> bool {
-        front.page && self.float.panes(tab).len() == 1
+    /// The pane that names `tab` to the eye (its name, its folder, the mark of its row in the lists): the pane in front, or the one a float floats over while the float has the
+    /// keyboard (`float::lead`), unless that is a page. A page names nothing, because the agent that is warm under it is one that nobody chose: a tab that has a Thread or a
+    /// Terminal beside its pages is named by the first pane of it that is none, in the order of the layout (the tiled panes, then the floats), whichever of the pages has the
+    /// keyboard. A tab that has nothing but pages has no such pane: the pane in front is given, for its folder, and `is_new_tab` is true of the tab.
+    pub(super) fn naming_pane(&self, tab: &Tab) -> PaneId {
+        let lead = self.float.lead(tab);
+        let is_page = |id: &PaneId| self.panes.get(id).is_some_and(|pane| pane.page);
+        if !is_page(&lead) {
+            return lead;
+        }
+        self.float.panes(tab).into_iter().find(|id| !is_page(id)).unwrap_or(lead)
+    }
+
+    /// Whether the tab is `New tab` to the eye: nothing is chosen in it, every pane of it is a page that nobody has answered, however many they are (a split of a page is another
+    /// page). A page that stands beside a Thread or a Terminal is a pane of a tab that already is something, and `naming_pane` is what names that tab.
+    pub(super) fn is_new_tab(&self, tab: &Tab) -> bool {
+        self.panes.get(&self.naming_pane(tab)).is_some_and(|pane| pane.page)
     }
 
     /// A split of the pane in front (Split right, Split down and Split best fit: the keys, the pane head's menu, the palette): when that pane holds a Thread, the new pane is the
