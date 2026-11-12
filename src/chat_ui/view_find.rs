@@ -201,8 +201,8 @@ impl ChatView {
         !self.states.read(cx).hides_the_list(cx) && self.narrow_class() != narrow::Class::Tiny
     }
 
-    /// Whether the bar is open and the keyboard is in its field: what a press on the sign in the head of the pane, or the key, has done.
-    #[cfg(test)]
+    /// Whether the bar is open and the keyboard is in its field: what a press on the sign in the head of the pane, or the key, has done, and one of the
+    /// fields that the window counts as the pane's own (`keyboard_in_a_field`).
     pub(crate) fn find_has_keyboard(&self, window: &Window, cx: &App) -> bool {
         self.find.is_open() && self.find_field.read(cx).focus.is_focused(window)
     }

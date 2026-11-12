@@ -263,6 +263,8 @@ mod ink;
 // field while the worktree is made (`design27_new_task_as_a_chip`). The window says what it says (`set_isolation_source`) and a press goes back as `ChatEvent::Isolation`.
 mod isolation;
 pub use isolation::{Choice as IsolationChoice, Isolation, Making as IsolationMaking, MAKING as ISOLATION_MAKING, STOPPING_GIT, STOPPING_SETUP};
+// Whether the keyboard is in a field that the Thread draws besides its line to write in, which the window asks to note the pane it is in (`Workspace::sync_focus`).
+mod keyboard_in;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
