@@ -44,10 +44,12 @@ pub struct Found {
     pub path: PathBuf,
 }
 
-/// How the browser stands on this computer, from what it says (`CURSIO_BROWSER`, `HOME`, `PATH`, which system this is).
+/// How the browser stands on this computer, from what it says (the config's `browser_path`, `CURSIO_BROWSER`, `HOME`, `PATH`, which system
+/// this is).
 pub fn standing() -> Standing {
     let home = crate::os_paths::home_var().map(PathBuf::from);
     standing_in(
+        crate::config::Config::load().0.browser_path.as_deref(),
         std::env::var_os("CURSIO_BROWSER"),
         home.as_deref(),
         std::env::var_os("PATH").as_deref(),
@@ -58,24 +60,61 @@ pub fn standing() -> Standing {
 
 /// `standing` for the environment it is given, so that every answer can be tested without changing the environment of a process that
 /// other tests are running in.
-pub(super) fn standing_in(named: Option<OsString>, home: Option<&Path>, path: Option<&OsStr>, mac: bool, windows: bool) -> Standing {
+pub(super) fn standing_in(
+    chosen: Option<&str>,
+    named: Option<OsString>,
+    home: Option<&Path>,
+    path: Option<&OsStr>,
+    mac: bool,
+    windows: bool,
+) -> Standing {
     if windows && !WINDOWS_BROWSER_PORTED {
         return Standing::NotOnThisSystemYet;
     }
-    if let Some(named) = named.filter(|named| !named.is_empty()) {
-        let named = PathBuf::from(named);
-        return if named.is_file() { Standing::Chosen { path: named } } else { Standing::ChosenMissing { path: named } };
+    if let Some(person) = person_named(chosen, named, home) {
+        return match program_of(&person, mac) {
+            Some(path) => Standing::Chosen { path },
+            None => Standing::ChosenMissing { path: person },
+        };
     }
-    match found_among(candidates_in(None, home, path, mac)).into_iter().next() {
+    match found_among(candidates_in(None, None, home, path, mac)).into_iter().next() {
         Some(Found { name, path }) => Standing::Ready { name, path },
         None => Standing::NotFound,
     }
 }
 
+/// The browser that a person named, if one did: what the config's `browser_path` says (`~/` is their home), else what `CURSIO_BROWSER`
+/// says. Blanks are no name. This is the one place that looks, so that a choice is the same to the standing and to the places that are
+/// looked at.
+pub(super) fn person_named(chosen: Option<&str>, named: Option<OsString>, home: Option<&Path>) -> Option<PathBuf> {
+    if let Some(chosen) = chosen.map(str::trim).filter(|chosen| !chosen.is_empty()) {
+        let in_home = crate::os_paths::tilde_below(chosen).zip(home).map(|(rest, home)| crate::os_paths::below(home, rest));
+        return Some(in_home.unwrap_or_else(|| PathBuf::from(chosen)));
+    }
+    named.filter(|named| !named.is_empty()).map(PathBuf::from)
+}
+
+/// The program that runs the browser that a person named: the file itself, or, on a Mac, the program inside an app (the one that has
+/// the app's name, else the only one there is). None for a folder that is no app, an app with no program, and a place that is not there.
+pub(super) fn program_of(person: &Path, mac: bool) -> Option<PathBuf> {
+    if person.is_file() {
+        return Some(person.to_path_buf());
+    }
+    if !mac || !person.is_dir() {
+        return None;
+    }
+    let inside = person.join("Contents/MacOS");
+    let named = person.file_stem().map(|stem| inside.join(stem)).filter(|program| program.is_file());
+    named.or_else(|| {
+        let mut programs: Vec<PathBuf> = std::fs::read_dir(&inside).ok()?.flatten().map(|entry| entry.path()).filter(|path| path.is_file()).collect();
+        if programs.len() == 1 { programs.pop() } else { None }
+    })
+}
+
 /// Every browser that is installed at the usual places, in the order they are run, one for each name.
 pub fn installed() -> Vec<Found> {
     let home = crate::os_paths::home_var().map(PathBuf::from);
-    found_among(candidates_in(None, home.as_deref(), std::env::var_os("PATH").as_deref(), cfg!(target_os = "macos")))
+    found_among(candidates_in(None, None, home.as_deref(), std::env::var_os("PATH").as_deref(), cfg!(target_os = "macos")))
 }
 
 /// The programs among `places` that are there, one for each name, in the order of the places: the first place that has a browser is

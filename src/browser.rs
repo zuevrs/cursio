@@ -349,10 +349,12 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("brave-browser", "Brave"),
 ];
 
-/// Where a Chromium may be, for the environment it is given (what `CURSIO_BROWSER`, `HOME` and `PATH` say, whether this is a Mac, and
-/// what a Windows says of where a browser is, `None` anywhere else), in the order it is looked for, so that the order can be tested
-/// without changing the environment of a process that other tests are running in. Whether there is one is `standing`'s to say.
+/// Where a Chromium may be, for the environment it is given (what the config's `browser_path`, `CURSIO_BROWSER`, `HOME` and `PATH` say,
+/// whether this is a Mac, and what a Windows says of where a browser is, `None` anywhere else), in the order it is looked for, so that the
+/// order can be tested without changing the environment of a process that other tests are running in. Whether there is one is `standing`'s
+/// to say.
 fn candidates_in(
+    chosen: Option<&str>,
     named: Option<std::ffi::OsString>,
     home: Option<&Path>,
     path: Option<&std::ffi::OsStr>,
@@ -360,8 +362,9 @@ fn candidates_in(
     windows: Option<&win::Places>,
 ) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    if let Some(named) = named.filter(|named| !named.is_empty()) {
-        paths.push(PathBuf::from(named));
+    // A browser that a person named is the one place, whatever else is installed: the config's `browser_path` first, then `CURSIO_BROWSER`.
+    if let Some(person) = standing::person_named(chosen, named, home) {
+        paths.push(standing::program_of(&person, mac).unwrap_or(person));
         return paths;
     }
     // Windows has its own folders, its own names (with the ending) and a registry, and none of the names of the other systems: its order is told in `win`.
@@ -3453,7 +3456,7 @@ mod tests {
         let whole = crate::testkit::whole;
         let path = std::env::join_paths([whole("/opt/a"), whole("/opt/b")]).expect("a list of two folders");
         let downloaded = home.join(format!(".cache/puppeteer/chrome/mac_arm-131.0.1/chrome-mac-arm64/{TESTING}"));
-        let all = candidates_in(None, Some(&home), Some(&path), true, None);
+        let all = candidates_in(None, None, Some(&home), Some(&path), true, None);
         // The apps are first, then what is on the PATH, and then what was downloaded; each once.
         let at = |wanted: &Path| all.iter().position(|path| path == wanted);
         let (app, user_app, named, last) = (
@@ -3466,13 +3469,17 @@ mod tests {
         assert!(app < named && user_app < named && named < last, "{all:?}");
         assert_eq!(last, Some(all.len() - 1), "nothing comes after what was downloaded: {all:?}");
         // Not a Mac: no app, and no folder of a Mac's cache is looked at.
-        let elsewhere = candidates_in(None, Some(&home), Some(&path), false, None);
+        let elsewhere = candidates_in(None, None, Some(&home), Some(&path), false, None);
         assert!(!elsewhere.contains(&downloaded) && elsewhere.iter().all(|path| !path.starts_with("/Applications")), "{elsewhere:?}");
         assert_eq!(elsewhere.len(), 6 * 2, "the six names in each of the two folders of the PATH");
         // One that was named is the one, and nothing is looked for besides it (an empty name is no name).
         let named = std::ffi::OsString::from("/mine/chromium");
-        assert_eq!(candidates_in(Some(named), Some(&home), Some(&path), true, None), [PathBuf::from("/mine/chromium")]);
-        assert_eq!(candidates_in(Some(std::ffi::OsString::new()), Some(&home), Some(&path), true, None), all);
+        assert_eq!(candidates_in(None, Some(named.clone()), Some(&home), Some(&path), true, None), [PathBuf::from("/mine/chromium")]);
+        assert_eq!(candidates_in(None, Some(std::ffi::OsString::new()), Some(&home), Some(&path), true, None), all);
+        // MENDED (build259): `candidates_in` has a new first argument, the browser that the config's `browser_path` names. It is the one
+        // place that is looked at, before what `CURSIO_BROWSER` names; blanks are none.
+        assert_eq!(candidates_in(Some("/chosen/chrome"), Some(named), Some(&home), Some(&path), true, None), [PathBuf::from("/chosen/chrome")]);
+        assert_eq!(candidates_in(Some("  "), None, Some(&home), Some(&path), true, None), all);
         let _ = std::fs::remove_dir_all(&home);
     }
 

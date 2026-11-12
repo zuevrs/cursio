@@ -283,6 +283,9 @@ pub enum Pick {
     DockBadge(bool),
     /// Whether the browser panel shows by itself when an agent opens a page (`browser_panel`).
     BrowserPanel(config::BrowserPanel),
+    /// The browser that agents use, as a person chose it (`browser_path`): the program of a Chromium or, on a Mac, its app. Empty takes the key out, and
+    /// Cursio looks for one again.
+    BrowserPath(String),
     /// A schedule made in the window: a `[[schedule]]` is added.
     AddSchedule(ScheduleFields),
     /// The schedule of that name changed in the window.
@@ -742,6 +745,8 @@ impl Pick {
             Pick::DefaultChatAgent(name) => one("", "default_chat_agent", Setting::Text(name.clone())),
             Pick::DockBadge(on) => one("", "dock_badge", Setting::Bool(*on)),
             Pick::BrowserPanel(panel) => one("", "browser_panel", Setting::Text(panel.word().to_string())),
+            Pick::BrowserPath(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "browser_path" }],
+            Pick::BrowserPath(text) => one("", "browser_path", Setting::Text(text.trim().to_string())),
             Pick::AddSchedule(fields) => vec![Change::AddSchedule(fields.clone())],
             Pick::UpdateSchedule { name, fields } => vec![Change::UpdateSchedule { name: name.clone(), fields: fields.clone() }],
             Pick::ForgetSchedule(name) => vec![Change::RemoveSchedule(name.clone())],

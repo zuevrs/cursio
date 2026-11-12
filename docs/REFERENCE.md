@@ -118,6 +118,7 @@ The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, ke
 | `show_thoughts`, `new_page` | `true` | Whether a Thread shows what the agent thought, as one line for each thought (press it to read the words); and whether a message you send rises to the top of the list, like a new page |
 | `diff_view`, `diff_kit` | `"unified"`, `false` | How a change shows its two versions (`unified` or `split`), and whether the kit's viewer, a prototype, draws it |
 | `browser_panel` | `"auto"` | Whether the browser panel comes up by itself when an agent opens a page, or only when you ask (`manual`) |
+| `browser_path` | not set | The browser that agents use, when you want a particular one: the program of a Chromium (Chrome, Chromium, Brave, Edge) or, on a Mac, its app. The card in Settings, Tools, Browser, writes it with `Choose a browser` and takes it out with `Use the one Cursio finds`. Not set, Cursio looks for one. It is looked at before the `CURSIO_BROWSER` variable, and one that is not there is told, not passed over |
 | `clipboard_osc52` | `"write"` | Whether a program in a pane may put text on the clipboard (`write`, only while you are in its pane, or `off`); it can never read it |
 | `checkpoints` | Threads keep them | Whether the files of a project are kept at the start and the end of each turn; an agent in a terminal pane only when this is true |
 | `checkpoints_max_files`, `checkpoints_max_mib` | `50000`, `2048` | A project with more files or megabytes than these is given no checkpoints |
