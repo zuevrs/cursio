@@ -109,6 +109,10 @@ fn names(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&str> {
 /// The controls that only the bar has.
 const THE_BAR: [&str; 6] = ["palette", "files", "bar-more", "new-tab", "tab-strip", "strip-free"];
 
+/// The head of the first card keeps its own buttons inside it (the layout hunt's R04).
+#[path = "one_row_least_tests.rs"]
+mod least;
+
 #[gpui_kit::test]
 fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_the_top_as_it_was_with_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});

@@ -666,6 +666,13 @@ const GAP: f32 = crate::design::PANE_HEAD_COMFORTABLE.gap;
 const TILE: f32 = 20.0;
 /// What a button that a plugin puts in the head takes: the button (24) and the gap before it (the table's, `design::rhythm::BETWEEN_BUTTONS`).
 const PLUGIN_BUTTON: f32 = controls::ICON_BUTTON + crate::design::rhythm::BETWEEN_BUTTONS;
+
+/// What a head cannot do without, whatever its width: the padding, the tile, the gaps before the name, the line and the buttons, and the two buttons that stay, the `...` and the
+/// close button (`header_fit_with` folds the others and cuts the name to leave them room). A card whose head has less than this has the close button standing outside it.
+pub(super) fn head_least() -> f32 {
+    let head = crate::design::pane_head();
+    head.pad() + TILE + 3.0 * head.gap + 2.0 * controls::ICON_BUTTON + crate::design::rhythm::BETWEEN_BUTTONS
+}
 /// One letter of the quiet line (12.5 points).
 const LETTER: f32 = 5.8;
 /// The most letters of a folder that are counted: a longer one is cut by the line.
@@ -2594,6 +2601,12 @@ mod tests {
     /// What a head cannot do without, whatever its width: the padding, the tile, the gaps before the name, the line and the buttons, and the
     /// two buttons that stay, the `...` and the close button. The name takes what is left of the pane after these.
     const LEAST: f32 = PAD + TILE + 3.0 * GAP + 24.0 + crate::design::rhythm::BETWEEN_BUTTONS + 24.0;
+
+    #[test]
+    fn the_least_head_that_the_panels_leave_the_first_card_is_the_one_these_widths_are_written_for() {
+        // `head_least` is what the panels ask of a card whose head wears the window's corner (`one_row::corner_head_least`): the same sum as the least that is pinned here.
+        assert_eq!(head_least(), LEAST);
+    }
 
     #[test]
     fn a_head_that_has_folded_its_buttons_keeps_the_dots_and_the_close_button_and_cuts_the_name_to_leave_them_room() {
