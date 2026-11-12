@@ -53,6 +53,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/agents.rs", 1, "shell", "`login_shell_output` runs the person's login shell, as its callers chose it from `$SHELL`, with a small script of their own: which agents it finds, what `codex --help` says, its `fpath`"),
     ("src/asked.rs", 1, "own", "`command_for` runs this program (`Place::exe` is `current_exe`; a `Place` whose `exe` is not a way from the root runs nothing, `Place::command`) to ask an agent which sessions it has"),
     ("src/browser.rs", 2, "browser+own", "`launch` starts the Chromium browser that was found, and `ensure` starts this program as the host of the browser"),
+    // Mended in r258 (a new row, the table is mended to the new fact): the Windows port of the browser brought its own way to start the program, for a browser that talks over a pipe.
+    ("src/browser/win.rs", 1, "browser", "`command_for` runs the Chromium browser that `standing` found or that a person named, with a profile folder of its own, the flags every system gets and the pipe that `start_with_pipes` gives it"),
     ("src/catalogue.rs", 2, "find+launch", "`output_of_binary_within` runs a binary that `agents::find` found, and `talk_within` runs the launch line that `launch_of` made from the card"),
     ("src/chat_ui/context.rs", 1, "find", "`fetch` asks `curl`, as `agents::on_path` names it, for an address that a person put in the field"),
     ("src/checkpoint.rs", 1, "git", "`Git::command` runs the `disk::git()` that the checkpoint store was given"),

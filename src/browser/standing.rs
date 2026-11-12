@@ -133,7 +133,8 @@ pub fn standing() -> Standing {
 
 /// `standing` for the environment it is given, so that every answer can be tested without changing the environment of a process that
 /// other tests are running in. `windows` says whether this is a Windows: a Windows that says nothing of its own folders and registry, so
-/// that only its PATH is looked at and a test never reads the computer it runs on.
+/// that only its PATH is looked at and a test never reads the computer it runs on. Only the tests ask it, so the app's build has no use for it.
+#[cfg(test)]
 pub(super) fn standing_in(
     chosen: Option<&str>,
     named: Option<OsString>,
@@ -203,7 +204,7 @@ pub(super) fn program_of(person: &Path, mac: bool) -> Option<PathBuf> {
     if !mac || !person.is_dir() {
         return None;
     }
-    let inside = person.join("Contents/MacOS");
+    let inside = person.join("Contents").join("MacOS");
     let named = person.file_stem().map(|stem| inside.join(stem)).filter(|program| program.is_file());
     named.or_else(|| {
         let mut programs: Vec<PathBuf> = std::fs::read_dir(&inside).ok()?.flatten().map(|entry| entry.path()).filter(|path| path.is_file()).collect();
