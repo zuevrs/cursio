@@ -539,7 +539,9 @@ impl ChatView {
 
     pub(super) fn draft_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.restore_pending_edit(window, cx);
-        if self.draft_edited || !self.empty || !self.files.is_empty() {
+        // What waits for the agent stands in the strip, and the draft is saved with it for a window that is gone before the agent is up (`with_held`): read back into
+        // this field while it waits, it would be in the field AND told, and stay in the field after it went.
+        if self.draft_edited || !self.empty || !self.files.is_empty() || !self.held.is_empty() {
             return;
         }
         let keys = self.current_draft_keys(cx);
