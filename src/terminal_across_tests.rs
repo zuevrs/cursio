@@ -538,3 +538,7 @@ mod kept_notes_tests;
 /// The session that a Thread says and the one that the hooks of a screen name are noted as said, for the guess of a screen's session to leave out.
 #[path = "terminal_across_tests/said_tests.rs"]
 mod said_tests;
+
+/// A name that the session had before the person spoke is not a rename when it is told again after (`build257`, F3 of the walks).
+#[path = "terminal_across_tests/late_title_tests.rs"]
+mod late_title_tests;
