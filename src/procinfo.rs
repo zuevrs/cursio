@@ -733,6 +733,15 @@ pub fn comm_of(pid: Pid) -> Option<String> {
     (len > 0).then(|| String::from_utf8_lossy(&name[..(len as usize).min(name.len())]).into_owned())
 }
 
+/// The terminal that the process `pid` has as its controlling one: the number of the device that the system knows it by (`e_tdev`), the same for the programs
+/// that share a terminal and another for one that runs on a pty of its own. None for a process that has none (the system says `NODEV`, all ones: a program that
+/// began a session of its own, as an agent does for the command it runs), for a process that is gone and for one that is not ours to ask after. Only the number
+/// is read, never the name of the terminal.
+#[cfg(target_os = "macos")]
+pub fn tty_of(pid: Pid) -> Option<u64> {
+    bsd_info(pid).map(|info| info.e_tdev).filter(|device| *device != u32::MAX).map(u64::from)
+}
+
 /// The fields of `/proc/<pid>/stat` after the name of the program: its state, its parent, its group, its session ... The name sits in brackets
 /// and may hold spaces and brackets itself, so what follows the last bracket is what is read.
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -778,6 +787,17 @@ pub fn comm_of(pid: Pid) -> Option<String> {
     let text = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
     let name = text.trim_end();
     (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The terminal that the process `pid` has as its controlling one (`tty_nr`, the fifth field of `/proc/<pid>/stat` after the name): the number of the device,
+/// the same for the programs that share a terminal and another for one that runs on a pty of its own. None for a process that has none (0: a program that began a
+/// session of its own, as an agent does for the command it runs), for a process that is gone and for one that is not ours to ask after. Only the number is read,
+/// never the name of the terminal.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn tty_of(pid: Pid) -> Option<u64> {
+    // The kernel writes it as a signed number, which a device with a very high minor makes negative: it is the same device, so it is read as the bits it is.
+    let device: i64 = stat_fields(pid)?.get(4)?.parse().ok()?;
+    (device != 0).then_some(u64::from(device as u32))
 }
 
 /// A Windows console has no process to ask after here (M4): none.
@@ -831,6 +851,14 @@ pub fn is_zombie(pid: Pid) -> bool {
 pub fn comm_of(pid: Pid) -> Option<String> {
     let pid = u32::try_from(pid).ok().filter(|pid| *pid > 0)?;
     windows_list::processes().into_iter().find(|row| row.pid == pid).map(|row| program_name(&row.exe))
+}
+
+/// A Windows console is no terminal that one program has and another has not: none for every program, so nothing there is told apart by its terminal
+/// (`acp::engine::tree`) and what is ended there is what it was.
+#[cfg(windows)]
+pub fn tty_of(pid: Pid) -> Option<u64> {
+    let _ = pid;
+    None
 }
 
 /// The processes that are in the process group `group`, the leader's own number among them while it is there. A job whose parent ended is
@@ -1389,6 +1417,19 @@ mod tests {
     fn the_foreground_process_of_this_process_can_be_read() {
         let args = process_args(std::process::id() as Pid).unwrap();
         assert!(!args.is_empty());
+    }
+
+    /// The terminal of a process is a number that says only whether two programs share one: the test process has the same one (or none, where it runs with no
+    /// terminal) each time it is asked, and a number that no process has has none. Nothing on Windows has one.
+    #[test]
+    fn the_terminal_of_this_process_is_read_without_a_fault_and_is_the_same_each_time_and_a_number_that_is_no_process_has_none() {
+        let own = Pid::try_from(std::process::id()).unwrap();
+        let (first, second) = (tty_of(own), tty_of(own));
+        assert_eq!(first, second, "a process keeps its terminal between two looks");
+        assert!(!cfg!(windows) || first.is_none(), "a Windows console is no terminal: {first:?}");
+        for nobody in [0, -1, 0x7fff_fff0] {
+            assert_eq!(tty_of(nobody), None, "{nobody}");
+        }
     }
 
     #[test]
