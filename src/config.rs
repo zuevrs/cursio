@@ -5439,6 +5439,11 @@ pub struct ClosedTab {
     /// again. None for a Thread that was never switched, and for what a build before this one kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seam: Option<String>,
+    /// The name that the pane wore through a switch of its form (`Terminal::worn`, which `SavedAgent::worn` keeps for a window that is opened again): a screen that wore the title of its
+    /// Thread is made again as a new pane, where the program names itself or says no title at all, so without it the tab that came back said the program's word and not what it said when it was
+    /// closed. None for a pane that wore none, and for what a build before this one kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worn: Option<String>,
 }
 
 /// One file of the Changes list that a person marked as viewed (`workspace::card::viewed` keeps and reads them): the folder of the
@@ -7460,6 +7465,7 @@ mod tests {
                 chat: false,
                 chat_command: None,
                 seam: None,
+                worn: None,
             }],
             sidebar_split: Some(0.4),
             sessions_folded: true,
@@ -7963,6 +7969,7 @@ mod tests {
                 chat: false,
                 chat_command: None,
                 seam: None,
+                worn: None,
                 mark: None,
                 pinned: false,
             }],
