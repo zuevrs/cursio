@@ -252,7 +252,7 @@ mod registry {
         // SAFETY: the name is NUL-ended and outlives the call; no value name is given (null), which asks for the key's own value; with no buffer the call only says
         // in `size` how many bytes the value has; the type is not asked for; nothing is written to the registry.
         let said = unsafe { RegGetValueW(hive, sub_key.as_ptr(), std::ptr::null(), flags, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) };
-        if said != 0 || size < 2 || size > MOST {
+        if said != 0 || !(2..=MOST).contains(&size) {
             return None;
         }
         let mut text = vec![0_u16; (size as usize).div_ceil(2)];
