@@ -137,6 +137,7 @@ mod fold_failures;
 mod loaded_runs;
 mod keyboard;
 mod new_room;
+mod new_room_starters;
 mod narrow_rules;
 mod narrow;
 mod new_room_glide;

@@ -727,6 +727,11 @@ impl ChatView {
         // While a worktree is made for the first message the line that says so hangs there and the starters do not (`isolation`).
         let making = if middle { self.isolation_making_line(cx) } else { None };
         let hanging = plain_fresh && middle && self.offering.is_none() && making.is_none();
+        // The starters are told the room they have under the field and read it when they are drawn, in this same frame: a pane too low for them has none (`starters::stand`).
+        if hanging {
+            let room = self.starters_room();
+            self.states.update(cx, |states, _| states.set_starters_room(room));
+        }
         let states_in_list = !plain_fresh && !room_under_offers;
         if !hanging && !states_in_list {
             forget_named("chat-state-");
