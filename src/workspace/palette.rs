@@ -238,12 +238,13 @@ impl Workspace {
         // (asks, where its project first has a tab, the row)
         let mut rows: Vec<(bool, usize, Entry)> = Vec::new();
         for (index, tab) in self.tabs.iter().enumerate() {
-            // A tab is named by the pane it is in front with, or the one a float over it floats over: focusing a float never renames it.
-            let Some(pane) = self.panes.get(&self.float.lead(tab)) else {
+            // A tab is named by the pane it is in front with, or the one a float over it floats over: focusing a float never renames it. A page never names it while another
+            // pane of the tab is none (`naming_pane`).
+            let Some(pane) = self.panes.get(&self.naming_pane(tab)) else {
                 continue;
             };
             let terminal = pane.terminal.read(cx);
-            let heading = tab.name.clone().unwrap_or_else(|| if self.is_new_tab(tab, pane) { crate::chat_ui::start_page::NEW_TAB.to_string() } else { terminal.heading() });
+            let heading = tab.name.clone().unwrap_or_else(|| if self.is_new_tab(tab) { crate::chat_ui::start_page::NEW_TAB.to_string() } else { terminal.heading() });
             // With projects to tell apart, a tab says which it is in, and where in it.
             let tint = tints.get(index).copied().flatten();
             let folder = match (tint, roots[index]) {

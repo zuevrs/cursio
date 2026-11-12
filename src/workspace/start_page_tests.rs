@@ -10,7 +10,7 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, spots, window};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
-use crate::palette::Command;
+use crate::palette::{Choice, Command};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 use std::time::Duration;
@@ -173,6 +173,59 @@ fn the_tab_of_a_page_is_called_new_tab_with_no_agents_name_until_a_tile_is_chose
     click(cx, handle, "chat-start-", "chat-start-tile-beta");
     cx.run_until_parked();
     assert!(label_of(cx, &ws, 1).contains("Beta"), "once a tile is chosen the tab is the agent's: {}", label_of(cx, &ws, 1));
+}
+
+/// What the three places that name a tab call the tab in `ix`: its label (the strip, the title of the window), its row of the Go-to list and its row of the vertical list.
+fn called(cx: &mut TestAppContext, ws: &Entity<Workspace>, ix: usize) -> [String; 3] {
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        let listed = ws.tab_entries(cx).into_iter().find(|entry| matches!(entry.choice, Choice::Tab(at) if at == ix)).expect("the tab is in the Go-to list");
+        [ws.tab_label(ix, cx).0, listed.title, ws.sidebar_rows(cx)[ix].title.clone()]
+    })
+}
+
+/// The page in `pane` is told that tile `tile` was pressed on it, as a press tells the window.
+fn picks(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, pane: PaneId, tile: &str) {
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.page_pick(pane, tile, false, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_tab_is_new_tab_while_every_pane_of_it_is_a_page_and_else_the_first_pane_that_is_none_names_it(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-names-tab");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let focus = |cx: &mut TestAppContext, pane: PaneId| cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.focus_pane(pane, window, cx))).unwrap();
+    // The first tab of these windows is given a name (`tab_of`), and a name that a person gave is what a tab says: it has none here, as a tab of its own has.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.tabs[0].name = None));
+    // A page beside a Thread, the keyboard in the page, and a warm agent under the page that says another name: the Thread names the tab, a page names nothing.
+    let beside = split(cx, handle, &ws, Command::SplitRight);
+    begins_a_thread(&ws, beside, "Beta", &home, cx);
+    assert_eq!(called(cx, &ws, 0), ["Alpha", "Alpha", "Alpha"], "named by the Thread, never by the agent that is warm under its page");
+    // Three pages in a tab (a split of a page is a page): nothing is chosen in it, so it is a new tab to the label, the list and the row, whichever page has the keyboard,
+    // and the row's mark is the page's neutral plus, as it is for one page.
+    let first = new_tab(cx, handle, &ws);
+    begins_a_thread(&ws, first, "Alpha", &home, cx);
+    let second = split(cx, handle, &ws, Command::SplitRight);
+    let third = split(cx, handle, &ws, Command::SplitDown);
+    assert!([first, second, third].iter().all(|pane| is_page(cx, &ws, *pane)), "the tab has three pages");
+    for kept in [third, first] {
+        focus(cx, kept);
+        assert_eq!(called(cx, &ws, 1), ["New tab", "New tab", "New tab"], "three pages and no tile chosen: a new tab, with pane {kept} in front");
+        cx.update(|cx| assert_eq!(ws.read(cx).sidebar_rows(cx)[1].face, widgets::Face::Glyph(assets::PLUS), "the mark of the row is neutral, no agent's"));
+    }
+    // A Terminal chosen on the third page (the keyboard is in it, so it is in the shell that takes its place): the tab is the Terminal's by name, with a page in front too.
+    focus(cx, third);
+    picks(cx, handle, &ws, third, crate::chat_ui::agent_list::TERMINAL);
+    let shell = front(cx, &ws);
+    assert!(![first, second, third].contains(&shell) && !is_page(cx, &ws, shell), "a shell stands where the third page was");
+    cx.update(|cx| ws.read(cx).panes[&shell].terminal.clone().update(cx, |terminal, _| terminal.process = Some("htop".to_string())));
+    focus(cx, first);
+    assert_eq!(called(cx, &ws, 1), ["htop", "htop", "htop"], "a page and a Terminal: named by the Terminal");
+    // Another page answered with an agent's tile: the first pane of the layout that is no page, which is that agent's Thread now, names the tab.
+    picks(cx, handle, &ws, second, "beta");
+    focus(cx, first);
+    let named = called(cx, &ws, 1);
+    assert!(named.iter().all(|name| name.contains("Beta")), "a tile chosen on one of the pages makes the tab that agent's: {named:?}");
 }
 
 #[gpui_kit::test]
