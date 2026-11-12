@@ -765,6 +765,9 @@ mod switch_back_rows_tests;
 // A screen that is only starting up again after a restart has no turn to break off, so the press of the switch asks nothing (`switch_of`).
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_resuming_tests;
+// A tab that is closed and brought back wears the name its pane wore (`closed_record`, `reopen_closed_tab`).
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_tab_worn_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

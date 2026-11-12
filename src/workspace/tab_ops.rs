@@ -903,6 +903,7 @@ impl Workspace {
             chat: resume.is_some_and(|(_, _, chat)| chat),
             chat_command: terminal.chat_command().map(str::to_string),
             seam,
+            worn: terminal.worn().map(str::to_string),
         })
     }
 
@@ -1029,6 +1030,10 @@ impl Workspace {
             // The Thread that is told its session puts the note of its switch above the pointer again (`Terminal::pending_seam`).
             if let (Some(seam), Some(pane)) = (closed.seam.clone(), self.panes.get(&focused)) {
                 pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
+            }
+            // The name that the pane wore goes on being worn (`restore_held` does the same for a window that is opened again).
+            if let (Some(name), Some(pane)) = (closed.worn.clone(), self.panes.get(&focused)) {
+                pane.terminal.update(cx, |terminal, _| terminal.wears(name));
             }
         }
         self.set_pinned(id, closed.pinned, cx);
