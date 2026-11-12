@@ -50,7 +50,7 @@ The one search (⌘P) finds a tab, a command that was run, a file or a session b
 
 Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/cursio-dev/cursio/releases). You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. The window itself has been looked at on macOS 26; on macOS 15 the checks ran without a window (offscreen).
 
-This is an alpha (`0.1.0-alpha.3`) and it is not signed with an Apple developer account yet, so macOS stops it the first time and you allow it once. [docs/INSTALL.md](docs/INSTALL.md) has the checksum, the steps, what macOS asks for later, and how to take Cursio off again.
+This is an alpha (`0.1.0-alpha.4`) and it is not signed with an Apple developer account yet, so macOS stops it the first time and you allow it once. [docs/INSTALL.md](docs/INSTALL.md) has the checksum, the steps, what macOS asks for later, and how to take Cursio off again.
 
 The coding agents are not in the app. Install the ones you use, such as Claude Code or Codex; Cursio finds them on your Mac.
 
@@ -64,13 +64,13 @@ There is a first build for 64-bit Windows 10 (version 1809 or newer) and Windows
 
 Cursio keeps its logs in `%LOCALAPPDATA%\cursio\logs`: `window.log` (when the window started, ended or panicked) and `server.log`, and for a crash one file, `crash-<date>-<time>-<number>.txt`, with the version and the first words of the panic and never a path of yours. Nothing is sent anywhere. `cursio doctor` says where they are and what is missing; [release/windows/README.md](release/windows/README.md) says how the zip is made, what a clean PC needs and what was measured.
 
-A Stop that you press ends the commands that the turn started, a closed pane ends the programs under it, and a command that an agent runs for itself is ended with Cursio however Cursio ends: tested here with stand-in programs, not seen with a real window or a real agent.
+A Stop that you press ends the commands that the turn started, a closed pane ends the programs under it, and a command that an agent runs for itself is ended with Cursio however Cursio ends: the Stop was tried on one PC with omp, pi, OpenCode and Claude Code (the command was gone within a second), the rest with stand-in programs, and no person has seen it in a real window.
 
 What does not work on Windows yet:
 
 - The window has not been looked at by a person on a PC: the caption buttons, dragging, the Windows keys (Ctrl-C and Ctrl-V in a pane), the font of a pane, the taskbar and the picture at 125, 150 and 200 percent are written and tested without a screen, not seen.
 - `cursio screen`, `cursio rail`, `cursio --voice`, the shared Codex server (`app-server`) and the Browser pane (`cursio browser`) are not there. A shell other than PowerShell, cmd, Git Bash and bash in WSL gets no command blocks, and a picture sent through shared memory is refused.
-- Of the agents only Claude Code runs natively. Codex and OpenCode need WSL and have no install line; Gemini, Grok and dsh are not set up. How an agent's hooks, its plugin files and its launch line are written for Windows, a session's name, and the agents that speak ACP through `npx.cmd` are not done.
+- On the one PC that was tried, with the agents installed by npm and a model behind a router of ours, a Thread of omp, pi, OpenCode and Claude Code answered and stopped, and Codex's Thread started and stopped with a made-up model; the cards of Codex and OpenCode offer their `npm` line. Cursor Agent, Gemini, Grok and dsh are not set up there. How an agent's hooks, its plugin files and its launch line are written for Windows, a session's name, and the agents that speak ACP through `npx.cmd` are not done.
 - No `cursio` is put on your PATH: run `cursio.cmd`, or add its folder to your PATH. The installer for one person, `release/windows/cursio.iss`, is written and has not been built.
 - Updates: Cursio tells you that a newer build is out and opens its release page; it downloads nothing on Windows.
 - Open in Editor, Reveal and Open do nothing yet.

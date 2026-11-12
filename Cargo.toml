@@ -1,6 +1,6 @@
 [package]
 name = "cursio"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 edition = "2024"
 # The compiler it is built and tested with (edition 2024 alone would say 1.85).
 rust-version = "1.99.1"
