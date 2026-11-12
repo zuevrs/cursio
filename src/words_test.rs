@@ -47,6 +47,8 @@ const UI: &[&str] = &[
     "src/rail_ui.rs",
     "src/settings_ui.rs",
     "src/settings_ui/",
+    // The sentences of how the browser stands, which the card in Settings, the browser pane and the doctor say.
+    "src/browser/standing.rs",
     "src/shell.rs",
     "src/shell/",
     "src/view.rs",
@@ -164,7 +166,7 @@ const BANNED_PHRASES: &[(&str, &str)] = &[
 /// sentence case (`Copy request ID`, `Create branch and commit`): only its first word and these have a capital.
 pub(crate) const KEPT_CAPITALS: &[&str] = &[
     "Cursio", "Terminal", "Thread", "Settings", "Automations", "Library", "Board", "Manager", "Sessions", "Files", "Changes", "GitHub", "Git",
-    "Mac", "Claude", "Code", "Codex", "Cursor", "Gemini", "OpenCode", "Google", "Finder", "Xcode", "Zed", "iTerm", "Homebrew", "Node",
+    "Mac", "Claude", "Code", "Codex", "Cursor", "Gemini", "OpenCode", "Google", "Chrome", "Finder", "Xcode", "Zed", "iTerm", "Homebrew", "Node",
     // The macOS app that a button sends the person to (`Allow in System Settings`), a proper name as Finder is.
     "System",
     // The pages of Settings, which a button can open, and the names of keys, which a shortcut is spelled with.

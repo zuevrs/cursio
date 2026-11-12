@@ -95,7 +95,7 @@ It does start programs that you already have. They use the network the way they 
 - `ssh`, for a Computer;
 - `npm` and `node`, for the adapters of Claude Code, Codex and pi (the second thing above);
 - `curl`, when you attach a web address to a message, for the questions about the newest versions above (the same daily look asks each installed agent's own place (npm, GitHub or the agent's download page) and runs its `--version`, one at a time, and the same switch turns all of it off, and the small file of known bad versions with it), and for the download of a newer Cursio that is described there;
-- a Chromium-based browser, when an agent uses the browser tools or you use the browser panel. What you type in the panel's address field that is not an address (a phrase, or one word that is no host) is searched for on DuckDuckGo (`duckduckgo.com`); `cursio browser open` and an agent's browser tool never search.
+- a Chromium-based browser, when an agent uses the browser tools or you use the browser panel. What you type in the panel's address field that is not an address (a phrase, or one word that is no host) is searched for on DuckDuckGo (`duckduckgo.com`); `cursio browser open` and an agent's browser tool never search. Settings, Tools, Browser says which browser is used, and has `Choose a browser…` (it writes `browser_path` in the config), `Install Chrome` and `Test`.
 
 Dictation is recognized on your Mac when the language is installed for it (System Settings, Keyboard, Dictation) and `on_device` in `[voice]` is on, which it is unless you turned it off. If the language is not installed, or you turned it off, macOS may send the audio to Apple's servers for that use.
 
