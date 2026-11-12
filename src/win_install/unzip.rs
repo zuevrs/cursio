@@ -23,11 +23,6 @@ use std::process::Stdio;
 const MOST_ENTRIES: usize = 256;
 const LONGEST_PATH: usize = 200;
 
-/// The files that stand at the root of the zip beside the folder of the build (`release/windows/package.ps1`): the launcher, the small program, the pointer and the
-/// words for the person. An update never replaces them (they are outside the folder of a build, and a program may run from them), so they are read as names and not
-/// written anywhere. A root file that is not one of these is not written either, and does not refuse the zip.
-const ROOT_FILES: [&str; 4] = ["cursio.cmd", "cursio-launch.exe", "current", "Read me first.txt"];
-
 /// The `tar` that is asked: the system's own, by its place. On Windows that is `System32\tar.exe` below `SystemRoot`, as `files::explorer_program` has Explorer.
 pub(super) fn tar_program() -> PathBuf {
     if cfg!(windows) {
@@ -60,7 +55,8 @@ fn shown(name: &str) -> String {
 }
 
 /// Reads the names of a zip that is to be the build `version`: the whole zip is refused, with the name in the sentence, at the first that is not plain, or that is
-/// outside the folder of this build. A root file is a name and nothing more (`ROOT_FILES`); the program of the build must be in the zip.
+/// outside the folder of this build. A file at the root of the zip (the launcher, the small program, the pointer and the words for the person: `release/windows/package.ps1`)
+/// is a name and nothing more: an update never replaces them, so only the folder of the build is moved out of the folder of the try. The program of the build must be in the zip.
 pub(super) fn check_names(version: &str, names: &[String]) -> Result<(), String> {
     if names.is_empty() {
         return Err("the zip holds nothing".to_string());

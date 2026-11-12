@@ -116,7 +116,8 @@ mod remote;
 mod report;
 mod remote_update;
 mod remote_windows;
-#[cfg(test)]
+// The folders of the builds on Windows, and the update that a window makes of itself in them (build238): the window is the one caller.
+#[cfg(any(feature = "gui", test))]
 mod win_install;
 mod win_git;
 mod win_help;

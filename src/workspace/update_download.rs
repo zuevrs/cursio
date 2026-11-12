@@ -11,8 +11,9 @@
 //! and the card say its one word on Cursio's row, and nothing here changes the rows of the notice themselves, so the card does not come again when the
 //! file is whole.
 //!
-//! Cursio never opens, mounts, installs or replaces anything. A folder that holds a file nobody needs (the version that runs is the newest, or the look was
-//! turned off) is cleared when no window is fetching.
+//! This file never opens, mounts, installs or replaces anything. On a Mac nothing does; on a PC a press of `Update` brings the file in beside the build that runs
+//! (`update_window.rs`), which asks this file for the download at once if it is not whole (`update_download_begin`) and goes on when it is. A folder that holds a file
+//! nobody needs (the version that runs is the newest, or the look was turned off) is cleared when no window is fetching.
 
 use super::update_notice::Notice;
 use super::*;
@@ -83,45 +84,67 @@ impl Workspace {
 
     /// Starts the download that is wanted, when one is, and none is under way: the one place that asks `download::due`.
     pub(super) fn update_download_start(&mut self, cx: &mut Context<Self>) {
+        self.update_download_begin(false, cx);
+    }
+
+    /// `update_download_start`, or (`asked`) the download that a press of `Update` asks for on Windows (`update_window.rs`): the person has said they want the file now, so it is
+    /// fetched whether `download_updates` is on or not, with no wait for the agents to rest and no day's pause after a try that ended badly. Says whether a download is under way
+    /// when it returns, which is no more than the one that was already.
+    pub(super) fn update_download_begin(&mut self, asked: bool, cx: &mut Context<Self>) -> bool {
         if self.machine.is_some() || !self.config.check_updates() {
-            return;
+            return false;
         }
-        let Some(repo) = self.update.repo.clone() else { return };
+        let Some(repo) = self.update.repo.clone() else { return false };
         let root = self.update.root();
         // The version that runs is the newest, or newer: whatever an earlier look fetched is of no use now.
         if self.update.record.newer_than(&self.update.installed).is_none() && self.update.fetch.is_none() {
             cx.background_executor().spawn(async move { download::clear(&root) }).detach();
-            return;
+            return false;
         }
-        if self.update.fetch.is_some() || !MAY_DOWNLOAD || !self.config.downloads() {
-            return;
+        // A download that waits for the agents of this window to rest is let go of, so that the one the person asked for begins now.
+        if asked && self.update.fetching.as_ref().is_some_and(|fetching| fetching.waiting) {
+            self.update.fetching = None;
+            self.update.fetch = None;
         }
-        let Some(program) = self.update.program.clone() else { return };
-        let Some(version) = download::due(&self.update.record, &self.update.installed, &root, update_check::now()) else { return };
-        self.update.fetching = Some(Fetching { version: version.clone(), waiting: true });
+        if self.update.fetch.is_some() {
+            return true;
+        }
+        if !MAY_DOWNLOAD || !(asked || self.config.downloads()) {
+            return false;
+        }
+        let Some(program) = self.update.program.clone() else { return false };
+        let wanted = if asked {
+            self.update.record.newer_than(&self.update.installed).filter(|newest| download::whole_file(&root, newest).is_none()).map(str::to_string)
+        } else {
+            download::due(&self.update.record, &self.update.installed, &root, update_check::now())
+        };
+        let Some(version) = wanted else { return false };
+        self.update.fetching = Some(Fetching { version: version.clone(), waiting: !asked });
         self.update_changed(cx);
         cx.notify();
         self.update.fetch = Some(cx.spawn(async move |this, cx| {
             // The rule of the check: while an agent of this window is at work nothing is asked; the look is made again after a minute, ten times at
-            // the most, and a download that has to give up leaves no trace (the next start makes it again).
+            // the most, and a download that has to give up leaves no trace (the next start makes it again). A download that a person asked for does not wait.
             let mut waited = 0;
-            loop {
-                let Ok((on, working)) = this.update(cx, |this, cx| (this.config.check_updates() && this.config.downloads(), this.any_agent_working(cx))) else {
-                    return;
-                };
-                if !on {
-                    let _ = this.update(cx, |this, cx| this.update_download_over(None, cx));
-                    return;
-                }
-                match update_check::step(working, waited) {
-                    Step::Ask => break,
-                    Step::Wait => {
-                        waited += 1;
-                        cx.background_executor().timer(update_check::WAIT).await;
-                    }
-                    Step::GiveUp => {
+            if !asked {
+                loop {
+                    let Ok((on, working)) = this.update(cx, |this, cx| (this.config.check_updates() && this.config.downloads(), this.any_agent_working(cx))) else {
+                        return;
+                    };
+                    if !on {
                         let _ = this.update(cx, |this, cx| this.update_download_over(None, cx));
                         return;
+                    }
+                    match update_check::step(working, waited) {
+                        Step::Ask => break,
+                        Step::Wait => {
+                            waited += 1;
+                            cx.background_executor().timer(update_check::WAIT).await;
+                        }
+                        Step::GiveUp => {
+                            let _ = this.update(cx, |this, cx| this.update_download_over(None, cx));
+                            return;
+                        }
                     }
                 }
             }
@@ -145,10 +168,12 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| this.update_download_over(Some(outcome), cx));
         }));
+        true
     }
 
     /// A download is over: it ended (`outcome`) or never began (none: the switch went off, or an agent kept the window busy for good). What it came to is
-    /// kept in the record (`download::learn`), which the window learns as it learns every answer, and the settings are told.
+    /// kept in the record (`download::learn`), which the window learns as it learns every answer, and the settings are told. The update from the window, when a
+    /// press of `Update` is waiting for the file, goes on from here.
     fn update_download_over(&mut self, outcome: Option<Outcome>, cx: &mut Context<Self>) {
         let Some(fetching) = self.update.fetching.take() else { return };
         self.update.fetch = None;
@@ -158,6 +183,7 @@ impl Workspace {
         }
         self.update.see_download();
         self.update_changed(cx);
+        self.update_inside_file(cx);
         cx.notify();
     }
 

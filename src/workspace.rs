@@ -79,6 +79,8 @@ mod proc_card;
 mod kids_beside;
 mod file_beside;
 mod update_notice;
+// The update that a window on Windows makes of itself: the new build comes in beside the one that runs, and `Restart to update` starts it (build238, item 4).
+mod update_window;
 mod pane_keys;
 mod glide;
 mod drop_preview;
