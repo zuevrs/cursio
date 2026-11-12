@@ -440,3 +440,4 @@ mod thread_mends;
 mod isolation_chip;
 mod isolation_first;
 mod held_not_read_back;
+mod revived_key;

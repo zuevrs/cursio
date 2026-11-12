@@ -373,10 +373,16 @@ impl ChatView {
             }
         }
         keys.push(pane_draft_key(machine, term.pane_id()));
-        if let Some(old) = term.revive {
-            keys.push(pane_draft_key(machine, old));
-        }
         keys
+    }
+
+    /// The key of the number that this pane had before the window was closed and opened again (`Terminal::revive`), when that is not the number it has now. A Thread
+    /// that is made again finds the words that the old window left there, once (`draft_restore`), and never saves under it: the server of the new window gives the numbers
+    /// out again from the start, so the next tab that is opened is given this very number, and a letter that was typed and deleted here under it was found in that tab's field.
+    fn revived_key(&self, cx: &App) -> Option<String> {
+        let machine = self.machine.as_deref().unwrap_or("");
+        let term = self.terminal.read(cx);
+        term.revive.filter(|old| *old != term.pane_id()).map(|old| pane_draft_key(machine, old))
     }
 
     /// The words and the files that were in the field of the pane `from` go on to the pane `to`, which takes its place when its agent is switched
@@ -545,7 +551,10 @@ impl ChatView {
             return;
         }
         let keys = self.current_draft_keys(cx);
-        if !keys.is_empty() && keys.iter().all(|k| self.draft_keys.contains(k)) {
+        // The number that the pane had before the window was opened again is looked under once: what the old window left there comes over to the keys of this pane, and
+        // the old key is let go of, because the new window's next tab is given that number.
+        let old = self.revived_key(cx).filter(|_| !self.old_key_read);
+        if old.is_none() && !keys.is_empty() && keys.iter().all(|k| self.draft_keys.contains(k)) {
             return;
         }
         for key in &keys {
@@ -556,9 +565,18 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
-        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &keys) else {
+        self.old_key_read |= old.is_some();
+        let mut read_from = keys.clone();
+        read_from.extend(old.iter().cloned());
+        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &read_from) else {
             return;
         };
+        // The old key is let go of only once this pane's own keys have the words: a draft that could not be written is not lost.
+        if let Some(old) = old
+            && crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &saved).is_ok()
+        {
+            crate::scrollsave::clear_draft_in(&state_dir, &[old]);
+        }
         if !saved.text.trim().is_empty() {
             self.composer.update(cx, |input, cx| input.set_value(saved.text.clone(), window, cx));
             self.caret_to_end_quietly(&saved.text, window, cx);
