@@ -118,6 +118,12 @@ pub fn foot(actions: impl IntoIterator<Item = AnyElement>) -> Div {
     div().flex().items_center().justify_end().gap(px(GAP)).children(actions)
 }
 
+/// The foot of a card whose actions do not fit one row at the card's width (`Not now` and `Update and end the panes` came to 307 points in a row in a card that has 288 inside,
+/// as the window test of the update card measured): the same actions one over the other at the right, in the order they are given, so the main one is the lowest and at the corner.
+pub fn foot_column(actions: impl IntoIterator<Item = AnyElement>) -> Div {
+    div().flex().flex_col().items_end().gap(px(GAP)).children(actions)
+}
+
 #[cfg(test)]
 #[path = "card_tests.rs"]
 mod tests;
