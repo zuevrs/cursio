@@ -108,6 +108,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // The readers of what a person set on an agent's own screen (`vendors::session_picks`): each runs the `sqlite3` that `agents::on_path` found, read-only, for one query.
     ("src/vendors/session_picks_cursor.rs", 1, "find", "`chat_in` runs `agents::on_path(\"sqlite3\")` to read the mode and the last model from the one row of a chat's store that Cursor Agent keeps"),
     ("src/vendors/session_picks_read.rs", 1, "find", "`newest_user_message` runs `agents::on_path(\"sqlite3\")` to read the newest user message of a session from OpenCode's database"),
+    // build238 item 2 (a new row): the zip of a release is listed and opened by the `tar` of the system, by its own place (`/usr/bin/tar`, `System32\tar.exe` below `SystemRoot`).
+    ("src/win_install/unzip.rs", 1, "root", "`run` runs the `tar` that `tar_program` names by its place, to list the names of the zip of a release (`-t`) and to open it into a folder of its own (`-x -k`), once the names have been read"),
     ("src/worktree.rs", 3, "git+root+shell", "`run` runs `disk::git()`, `try_clonefile` runs `/bin/cp`, and `run_setup` runs the project's setup line in the shell that `setup_shell` chose"),
 ];
 
