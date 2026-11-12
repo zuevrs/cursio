@@ -194,6 +194,9 @@ mod restore_old_tests;
 mod update_notice_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_card_tests;
+// The card of the update from the window in its three states, at 520 and 720 points (build238, item 6).
+#[cfg(all(test, feature = "offscreen"))]
+mod update_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_agents_tests;
 #[cfg(all(test, feature = "offscreen"))]
