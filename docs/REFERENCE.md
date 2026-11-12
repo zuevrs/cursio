@@ -51,7 +51,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 | `cursio omp-config` | read, set and reset the settings of omp |
 | `cursio actions` | every verb of the command line and every tool of the MCP server, as one list; `--json` is the same for a program to read |
 
-And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`, `--build`, `--skill` and `--voice`. `cursio --help` has everything, with each verb's options.
+And the flags that are not verbs: `cursio --safe`, `--list`, `--kill-server`, `--daemon`, `--stdio`, `--far`, `--version`, `--build`, `--wire`, `--skill` and `--voice`. `cursio --help` has everything, with each verb's options.
 
 ### Opening folders from a shell and from Finder
 

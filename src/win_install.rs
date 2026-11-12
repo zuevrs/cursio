@@ -25,6 +25,9 @@ use crate::remote_update::{Plan, There, build_of, file_of, is_build, plan_update
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub mod says;
+#[cfg(test)]
+mod says_tests;
 mod unzip;
 #[cfg(test)]
 mod zip_tests;

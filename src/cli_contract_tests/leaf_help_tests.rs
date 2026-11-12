@@ -37,8 +37,9 @@ fn the_flags_that_are_commands_are_all_the_ones_that_the_usage_text_lists_in_tha
         .collect();
     for name in named {
         // `--safe` opens the window with plugins off (`--help` after it is the global help, and is read before any window opens), `--version`
-        // and `--help` themselves answer at once, `--skill` and `--build` print a text, and `--machine` is the one that goes with a command.
-        if ["safe", "version", "help", "skill", "build", "machine"].contains(&name) {
+        // and `--help` themselves answer at once, `--skill`, `--build` and `--wire` print a text, and `--machine` is the one that goes with a command.
+        // (build238 item 3: the list is mended to the new fact that `--wire` prints the number of the language and nothing else; it ends at once as `--build` does.)
+        if ["safe", "version", "help", "skill", "build", "wire", "machine"].contains(&name) {
             continue;
         }
         let flag = format!("--{name}");
