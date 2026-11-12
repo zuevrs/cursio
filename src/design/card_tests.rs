@@ -139,7 +139,8 @@ fn the_foot_is_a_row_at_the_bottom_right_in_the_order_the_actions_are_given() {
 fn the_foot_of_a_card_whose_actions_do_not_fit_a_row_is_a_column_at_the_right_in_the_same_order() {
     let foot = told(foot_column([div().into_any_element(), div().into_any_element()]));
     assert_eq!(foot.flex_direction, Some(FlexDirection::Column), "one over the other");
-    assert_eq!(foot.align_items, Some(AlignItems::End), "at the right of the card, so the last, the main action, is at its bottom right corner");
+    // `items_end` of the kit says `FlexEnd` (where `justify_end`, which the row above uses, says `End`): in a column both put the actions at the right.
+    assert_eq!(foot.align_items, Some(AlignItems::FlexEnd), "at the right of the card, so the last, the main action, is at its bottom right corner");
     assert_eq!(foot.gap.height, line(GAP), "the actions are one gap apart, as in the row");
 }
 
