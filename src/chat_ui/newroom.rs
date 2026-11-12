@@ -498,6 +498,14 @@ impl ChatView {
         (room > 0.0).then(|| crate::scale::design(room) + lift)
     }
 
+    /// What the pane has for the starters that hang under the field, as the last frame measured it (`chat_states::starters`): the room under the block, which is as much as the
+    /// room over it (`top_mark` reads that one), and the line that the chips wrap in, the column that the field stands in less what it keeps at each side. None until a frame has
+    /// laid the block out and measured the pane.
+    pub(super) fn starters_room(&self) -> Option<chat_states::starters::Room> {
+        let (over, width) = (self.placing.marks.height.get()?, self.thread_width()?);
+        Some(chat_states::starters::Room { under: crate::scale::design(over), line: (width - 2.0 * self.column_margin()).clamp(0.0, COLUMN) })
+    }
+
     /// A mark in what the list of offers stands on, for a frame in which the field stands in the middle to say where that begins: where it is
     /// laid out, which is where it is drawn but for the move of the field that is on its way (`Marks::slid`).
     pub(super) fn anchor_mark(&self) -> AnyElement {

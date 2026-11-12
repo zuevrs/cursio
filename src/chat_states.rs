@@ -35,6 +35,7 @@ pub use ended::{
 #[cfg(test)]
 pub use ended::ended_details_in;
 pub mod continue_with;
+pub(crate) mod starters;
 
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
 const S1: f32 = 4.0;
@@ -692,6 +693,8 @@ pub struct States {
     sent: bool,
     /// What is said under the starters: why one was not sent.
     trouble: Option<&'static str>,
+    /// The room that the pane gives the starters (`starters::Room`): none until a frame has measured it, and in a window that holds the room alone.
+    room: Option<starters::Room>,
     _subscriptions: Vec<Subscription>,
     /// Whether the line that installs a program that was not found is shown under the band (see `ended`).
     how: bool,
@@ -872,6 +875,7 @@ impl States {
             open: false,
             sent: false,
             trouble: None,
+            room: None,
             _subscriptions: subscriptions,
             how: false,
             focus: cx.focus_handle(),
@@ -903,6 +907,12 @@ impl States {
     pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
         self.look = look;
         cx.notify();
+    }
+
+    /// The room that the pane has for the starters in this frame (see `starters`). It is told while the pane is drawn and read by the draw that follows in the same frame, so it
+    /// does not ask for another.
+    pub fn set_starters_room(&mut self, room: Option<starters::Room>) {
+        self.room = room;
     }
 
     fn state(&self, cx: &App) -> State {
@@ -1504,11 +1514,22 @@ impl States {
 
     /// What hangs under the field of the new room: the starters as chips in a row that wraps (stacked in a pane as narrow as the
     /// phone's), and under them what could not be sent. None where the agent has told its commands: the slash lists what can be asked.
-    fn starters_row(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// A pane with less room under the field than the chips need has none of them (`starters::stand`: they would hang past its foot, where nothing
+    /// scrolls), and what could not be sent is still said where they were.
+    fn starters_row(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Look { red, .. } = self.look;
         let told = self.terminal.read(cx).chat().is_some_and(|log| !log.commands.is_empty());
-        let chips: Vec<AnyElement> = starters_for(told).iter().enumerate().map(|(ix, starter)| self.starter_chip(ix, starter, cx)).collect();
-        if chips.is_empty() {
+        let starters = starters_for(told);
+        if starters.is_empty() {
+            return None;
+        }
+        let widths: Vec<f32> = starters.iter().map(|starter| starters::chip_width(window, starter.label)).collect();
+        let chips: Vec<AnyElement> = if starters::stand(self.room, &widths) {
+            starters.iter().enumerate().map(|(ix, starter)| self.starter_chip(ix, starter, cx)).collect()
+        } else {
+            Vec::new()
+        };
+        if chips.is_empty() && self.trouble.is_none() {
             return None;
         }
         Some(
@@ -1517,7 +1538,7 @@ impl States {
                 .flex()
                 .flex_col()
                 .gap(px(S2))
-                .child(div().w_full().flex().flex_wrap().gap(px(S2)).children(chips))
+                .when(!chips.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().gap(px(S2)).children(chips)))
                 .children(
                     self.trouble
                         .map(|trouble| named(div().w_full().text_size(px(META)).text_color(red).child(trouble), || "chat-state-trouble".to_string())),
@@ -1973,7 +1994,7 @@ pub fn stopped_line_words(raw_words: &str) -> String {
 }
 
 impl Render for States {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The controls of a state that was left are not there any more.
         forget_named("chat-state-");
         forget_named("chat-ended-install");
@@ -1998,7 +2019,7 @@ impl Render for States {
         match state {
             // The room of a Thread that has nothing in it is the field in the middle of the pane (`chat_ui::newroom`); what is drawn here is
             // what hangs under it, and nothing for an agent that told its commands.
-            State::Plain if fresh => self.starters_row(cx).unwrap_or_else(|| div().into_any_element()),
+            State::Plain if fresh => self.starters_row(window, cx).unwrap_or_else(|| div().into_any_element()),
             State::Plain => div().into_any_element(),
             // The line that says why it is empty goes under the room, where it stood under the greeting.
             State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd, commands, cx)).child(self.anew(&who)).into_any_element(),
