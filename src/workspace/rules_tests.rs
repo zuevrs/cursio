@@ -13,3 +13,4 @@ mod shadows_tests;
 mod palette_words_tests;
 mod palette_foot_tests;
 mod palette_scroll_tests;
+mod palette_fits_tests;

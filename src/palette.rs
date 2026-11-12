@@ -3577,6 +3577,26 @@ fn list_height(rows: usize, heads: usize) -> f32 {
     content.min(most) + 2.0 * controls::SM
 }
 
+/// How far under the top of the window the card begins: a seventh of the window, and 56 points at the least.
+fn card_top(window_height: f32) -> f32 {
+    (window_height * 0.14).max(56.0)
+}
+
+/// What the card holds besides its list: the field's row, the chips of the prefixes under it while they are shown, the two dividers and the foot.
+fn card_apart(prefixes: bool) -> f32 {
+    const FIELD: f32 = 40.0;
+    const PREFIXES: f32 = 24.0 + controls::SM;
+    const FOOT: f32 = 32.0;
+    FIELD + if prefixes { PREFIXES } else { 0.0 } + 2.0 + FOOT
+}
+
+/// How tall the list is in a window `window_height` high: as `list_height` says, but never so tall that the card's foot stands under the window's edge, with a gap of one `LG`
+/// where the card ends. A window too low for that still gives the list a row and a half, the least that says there is more to scroll to.
+fn list_shown(rows: usize, heads: usize, window_height: f32, prefixes: bool) -> f32 {
+    let room = window_height - card_top(window_height) - controls::LG - card_apart(prefixes);
+    list_height(rows, heads).min(room.max(1.5 * row_height() + 2.0 * controls::SM))
+}
+
 /// The picture of a row: the one it was given, else its kind's.
 fn icon_of(entry: &Entry) -> &'static str {
     entry.logo.unwrap_or_else(|| icon_for(&entry.choice))
@@ -4282,7 +4302,10 @@ impl Render for Palette {
             )
         });
         let list = probe::named(
-            div().id("palette-list").h(px(list_height(self.rows.len(), self.groups))).child(List::new(&self.list).scroll_bounce(false).py(px(controls::SM))),
+            div()
+                .id("palette-list")
+                .h(px(list_shown(self.rows.len(), self.groups, f32::from(viewport.height), prefixes.is_some())))
+                .child(List::new(&self.list).scroll_bounce(false).py(px(controls::SM))),
             || "palette-list".to_string(),
         );
 
@@ -4297,7 +4320,7 @@ impl Render for Palette {
             .flex()
             .justify_center()
             .items_start()
-            .pt(px((f32::from(viewport.height) * 0.14).max(56.0)))
+            .pt(px(card_top(f32::from(viewport.height))))
             .bg(theme.scrim)
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(
@@ -5449,6 +5472,26 @@ mod tests {
         assert_eq!(list_height(9, 0), list_height(100, 0));
         // Headings add to a short list.
         assert!(list_height(3, 2) > list_height(3, 0));
+    }
+
+    #[test]
+    fn a_low_window_keeps_the_foot_of_the_card_inside_it_and_a_roomy_one_keeps_the_whole_list() {
+        let least = 1.5 * row_height() + 2.0 * controls::SM;
+        // The heights where the foot of the card stood under the window's edge (700 x 500 by 20 points, 1200 x 420 by 89, 800 x 290 by 216), with the prefixes under the field and without.
+        for height in [290.0_f32, 420.0, 500.0, 541.0, 560.0, 700.0, 800.0, 1080.0] {
+            for prefixes in [false, true] {
+                let list = list_shown(100, 6, height, prefixes);
+                let bottom = card_top(height) + card_apart(prefixes) + list;
+                assert!(bottom + controls::LG <= height + 0.01, "at {height} high (prefixes {prefixes}) the card ends at {bottom}");
+                assert!(list >= least && list <= list_height(100, 6), "at {height} high the list is {list}");
+            }
+        }
+        // With room it is the list that `list_height` says, so a window of the usual size does not change, and a short list is as short as it was.
+        assert_eq!(list_shown(100, 6, 1080.0, true), list_height(100, 6));
+        assert_eq!(list_shown(100, 0, 800.0, false), list_height(100, 0));
+        assert_eq!(list_shown(2, 0, 290.0, true), list_height(2, 0));
+        // A window too low for any of this still gives the list the row and a half that says there is more.
+        assert_eq!(list_shown(100, 0, 100.0, true), least);
     }
 
     // ---- the picker of schemes in GPUI's test context: what using it tells the window ---------------------------------------
