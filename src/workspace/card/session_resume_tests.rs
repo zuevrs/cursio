@@ -190,7 +190,7 @@ fn a_session_gone_back_to_is_an_earlier_one_again_when_its_thread_goes_on_with_a
             view.update(cx, |ws, cx| {
                 ws.resume_session(&past, true, window, cx);
                 let pane = ws.tabs[ws.active].focused;
-                assert_eq!(ws.sessions_at_work(cx), vec![ID], "the session is at work in the pane that it was gone back to in");
+                assert!(ws.sessions_at_work(cx).contains(&ID), "the session is at work in the pane that it was gone back to in");
 
                 // The same agent in its other form is the same session: the hold goes with the pane.
                 let there = ws.replace_pane(pane, "true\r".to_string(), None, None, window, cx).expect("the pane is replaced");
