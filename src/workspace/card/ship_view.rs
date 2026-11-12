@@ -200,6 +200,17 @@ pub(super) fn visible_group_rows(rel_top: f32, rel_bottom: f32, row_h: f32, coun
     (first, last)
 }
 
+/// How high the panel (the whole card, its head too) must be for the list of changes and the box of the commit to stand as two parts, the box at the foot. The box is 72 points
+/// and its facts and the lines of the recent commits come with it: in a panel under this the list has a few points left, and the header of the list, with the Ask and Fold buttons,
+/// lies under the box with nothing to scroll (the layout hunt's R02). Under it the header, the list and the box scroll as ONE column, the box the last of it; above it nothing is
+/// changed. 340 leaves the list a viewport of its header, its scope switch and about three rows with the box at the foot.
+pub(super) const ONE_COLUMN_UNDER: f32 = 340.0;
+
+/// Whether the panel of this height scrolls as one column (`ONE_COLUMN_UNDER`).
+pub(super) fn one_column(height: f32) -> bool {
+    height < ONE_COLUMN_UNDER
+}
+
 impl Workspace {
     // ---- the view ---------------------------------------------------------------------
 
@@ -210,8 +221,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// What the Changes view shows: the files in groups, and at the foot the box for the message and the row of the push.
-    pub(in crate::workspace) fn card_changes(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// What the Changes view shows: the files in groups, and at the foot the box for the message and the row of the push. A panel that is `height` high and under
+    /// `ONE_COLUMN_UNDER` has the box at the end of the list's own scrolling, not at its foot.
+    pub(in crate::workspace) fn card_changes(&self, width: f32, height: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(tree) = self.files.tree.as_ref() else {
             return state_block(Phase::Empty, Room::Panel, "Open a folder to see what has changed", &theme)
@@ -230,8 +242,10 @@ impl Workspace {
             }
             _ => {}
         }
+        let low = one_column(height);
+        let end = (low && ship.read.is_some()).then(|| self.ship_foot(window, cx, true));
         let list = match &ship.read {
-            Some(_) => self.ship_list(width, window, cx),
+            Some(_) => self.ship_list(width, end, window, cx),
             None if tree.changes().is_empty() && ship.trouble.is_none() => empty_changes(self.in_repository(tree), theme).into_any_element(),
             // What git said is the line under the sentence, in the font of the terminal.
             None => match &ship.trouble {
@@ -245,8 +259,8 @@ impl Workspace {
             },
         };
         let mut body = div().flex_1().min_h_0().flex().flex_col().child(list);
-        if ship.read.is_some() {
-            body = body.child(self.ship_foot(window, cx));
+        if ship.read.is_some() && !low {
+            body = body.child(self.ship_foot(window, cx, false));
         }
         // What asks for Escape (a Discard, the force push, the menu) has the keyboard; the chip's own popover tracks it for itself.
         if let Some(focus) = ship.focus.as_ref().filter(|_| ship.asking() && !ship.chip) {
@@ -268,8 +282,9 @@ impl Workspace {
         (changes_count_words(shown, cut), cut > 0)
     }
 
-    /// The files, in the groups of `ship::rows`, under a line that says what they come to.
-    fn ship_list(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The files, in the groups of `ship::rows`, under a line that says what they come to. `end` is what stands after the last of them inside the list's own scrolling: the box of the
+    /// commit, in a panel that is too low for it to stand at the foot (`one_column`).
+    fn ship_list(&self, width: f32, end: Option<gpui_kit::AnyElement>, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ship = &self.files.card.ship;
         let Some(tree) = self.files.tree.as_ref() else { return div().into_any_element() };
@@ -431,7 +446,7 @@ impl Workspace {
         };
         if one_line {
             self.files.card.changes_rows_drawn.set(0);
-            return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
+            return widgets::scrolling(list.children(end), &self.files.card.scroll_changes).into_any_element();
         }
         // The turns of the Thread in front: the picker, and under an older turn that was picked its files in place of the groups of git.
         let turns = if review_scope == ReviewScope::Uncommitted {
@@ -445,13 +460,13 @@ impl Workspace {
             list = list.children(turns.parts);
             if turns.past {
                 self.files.card.changes_rows_drawn.set(turns.built);
-                return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
+                return widgets::scrolling(list.children(end), &self.files.card.scroll_changes).into_any_element();
             }
         }
         if rows.is_empty() {
             self.files.card.changes_rows_drawn.set(0);
             list = list.child(empty_changes(self.in_repository(tree), theme));
-            return widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element();
+            return widgets::scrolling(list.children(end), &self.files.card.scroll_changes).into_any_element();
         }
         let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
         let mut notes_by_path: HashMap<&str, usize> = HashMap::new();
@@ -538,7 +553,7 @@ impl Workspace {
         if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::List) {
             list = list.child(div().px(px(4.0)).py(px(4.0)).child(self.ship_problem(problem, cx)));
         }
-        widgets::scrolling(list, &self.files.card.scroll_changes).into_any_element()
+        widgets::scrolling(list.children(end), &self.files.card.scroll_changes).into_any_element()
     }
 
     /// The words over a section of files, how many there are, and the button that does something to all of them. `turn_shown` says that
@@ -848,15 +863,20 @@ impl Workspace {
 
     /// The foot of the panel: the box for the message with the one thing to do with it, and one line of what is true of the branch. No
     /// line sets it apart from the list: the list ends and a step of space comes before it.
-    fn ship_foot(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    ///
+    /// `in_list` is the box at the end of the list's scrolling (a low panel, `one_column`): the list has six points at each side and eight under it already, so the box keeps
+    /// what it had less those, and a press in it is not a press on the list, which would cancel a question that is being asked (`ship_cancel`) and take the keyboard from the box.
+    fn ship_foot(&self, window: &Window, cx: &mut Context<Self>, in_list: bool) -> gpui_kit::AnyElement {
+        let (side, under) = if in_list { (design::SM - 6.0, design::SM - 8.0) } else { (design::SM, design::SM) };
         div()
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(design::SM))
-            .px(px(design::SM))
+            .px(px(side))
             .pt(px(design::SM))
-            .pb(px(design::SM))
+            .pb(px(under))
+            .when(in_list, |foot| foot.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
             .child(self.ship_commit_box(window, cx))
             .child(self.ship_facts(cx))
             .child(self.ship_recent(cx))
