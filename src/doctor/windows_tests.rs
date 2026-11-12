@@ -254,7 +254,8 @@ fn sources(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
 
 /// Each thing that fails in words on Windows (what `os_pty::not_yet` is given) with the line of `NOT_YET` that tells of it.
 const FAILS_IN_WORDS: &[(&str, &str)] = &[
-    ("starting the browser on pipes", "cursio browser"),
+    // The row `("starting the browser on pipes", "cursio browser")` was here. Mended to the new fact: the browser starts on its pipe on Windows now
+    // (`browser::win`), so nothing fails with those words any more, and this list says so by not having them.
     ("a picture sent by shared memory", "pictures in memory"),
 ];
 

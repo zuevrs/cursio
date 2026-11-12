@@ -562,6 +562,17 @@ fn already_sandboxed() -> bool {
     }
 }
 
+/// What the browser is told on every system: no first-run page, no question about the default browser, no sync, apps or background traffic that a
+/// profile of the agents has no use for, and the window that a page is laid out for.
+const FLAGS: [&str; 6] = [
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-sync",
+    "--disable-default-apps",
+    "--disable-background-networking",
+    "--window-size=1280,900",
+];
+
 /// Runs the browser, with pipes in place of a port: they are its file
 /// descriptors 3 (what it is told) and 4 (what it says).
 #[cfg(unix)]
@@ -578,17 +589,12 @@ fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child
     command
         .arg("--remote-debugging-pipe")
         .arg(format!("--user-data-dir={}", dir.display()))
+        .args(FLAGS)
         .args([
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-sync",
-            "--disable-default-apps",
-            "--disable-background-networking",
             // The browser is not to ask for the user's keychain, or hold
             // passwords in it.
             "--use-mock-keychain",
             "--password-store=basic",
-            "--window-size=1280,900",
         ]);
     if already_sandboxed() {
         command.arg("--no-sandbox");
@@ -623,12 +629,16 @@ fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child
     Ok((child, to, from))
 }
 
-/// On Windows there are no descriptors 3 and 4 to give: the pipes would be handles made with `CreatePipe` that the child inherits, which is a
-/// later step of the port, so it says so.
+/// Runs the browser on Windows, which has no descriptors 3 and 4 to give: the pipes are two handles that the browser inherits, and the flags tell it their
+/// numbers (`win::start_with_pipes`). It has the profile folder of its own that a Unix browser has, and is hidden when it is not `headed` (it is run headless, which
+/// has no window) and shown when it is. Nothing is cleaned up first as a Unix launch cleans a profile's lock: Windows ends a lock with the program that has it, and a
+/// browser that was left by a host that ended is not left, being in a job that ended with the host (`win::hold`).
 #[cfg(windows)]
 fn launch(browser: &Path, profile: &str, headed: bool) -> std::io::Result<(Child, std::fs::File, std::fs::File)> {
-    let _ = (browser, profile, headed);
-    Err(crate::os_pty::not_yet("starting the browser on pipes"))
+    let dir = data_for(profile).join("profile");
+    std::fs::create_dir_all(&dir)?;
+    let started = win::start_with_pipes(&mut win::command_for(browser, &dir, headed))?;
+    Ok((started.child, started.to, started.from))
 }
 
 /// A pipe whose ends are not 0, 1, 2, 3 or 4 (which the browser has its own
@@ -2256,14 +2266,22 @@ impl Host {
 
 // ---- serving ----------------------------------------------------------------------------
 
+#[cfg(not(windows))]
 const NO_BROWSER: &str = "no Chromium-based browser was found (Google Chrome, Chromium, Brave, Edge, Vivaldi); \
                           CURSIO_BROWSER=/path/to/it says which to run";
+#[cfg(windows)]
+const NO_BROWSER: &str = "no Chromium-based browser was found (Google Chrome, Microsoft Edge, Brave, Chromium, Vivaldi); \
+                          CURSIO_BROWSER=C:\\path\\to\\msedge.exe says which to run";
 
 /// Runs the browser, and answers the commands that are sent to it, until it
 /// is told to stop, has not been used for `idle`, or the browser ends.
 fn serve(profile: &str, headed: bool, idle: Duration) -> Result<(), String> {
     let browser = find_browser().ok_or(NO_BROWSER)?;
     let (mut child, to, from) = launch(&browser, profile, headed).map_err(|error| format!("{}: {error}", browser.display()))?;
+    // What ends the browser and all that it started with this host, however the host goes (a Unix host cleans up after a browser that was left; here none can
+    // be: the system ends the job when the host is gone, and this does when `serve` returns).
+    #[cfg(windows)]
+    let _held = win::hold(&child);
     let cdp = Cdp::new(to, from);
     let version = cdp.call_within(None, "Browser.getVersion", json!({}), Duration::from_secs(30));
     let version = match version {
@@ -2708,7 +2726,6 @@ fn ensure(profile: &str, headed: bool, idle: f64) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(log_file.try_clone().map_err(|error| error.to_string())?)
         .stderr(log_file);
-    // Windows has no session to start: the host there is detached by creation flags (M4), and the browser cannot be started there yet (`launch`).
     // SAFETY: only starts a session of its own, so that the browser outlives
     // whatever it was started from.
     #[cfg(unix)]
@@ -2718,6 +2735,12 @@ fn ensure(profile: &str, headed: bool, idle: f64) -> Result<(), String> {
             Ok(())
         });
     }
+    // Windows has no session to start: the host there is detached by creation flags, and holds nothing of what started it. The standard handles of
+    // `cursio browser open` are not handed on to it (`spawn_detached`), for a command that an agent runs reads what the command says until the last holder
+    // of its pipe has gone, and a host that stays would be that holder for as long as it lives.
+    #[cfg(windows)]
+    let mut host = crate::os_process::spawn_detached(&mut command).map_err(|error| error.to_string())?;
+    #[cfg(not(windows))]
     let mut host = command.spawn().map_err(|error| error.to_string())?;
     let until = Instant::now() + Duration::from_secs(60);
     while Instant::now() < until {
@@ -3678,18 +3701,5 @@ mod tests {
         let stream::Header::Agent { lines, taken_over, .. } = lock(&host.log).header(Instant::now()) else { panic!("agent header") };
         assert!(taken_over);
         assert_eq!(lines.last().map(|l| l.text.as_str()), Some(WAITED_LINE));
-    }
-}
-
-/// Only a Windows build runs this; it compiles away on the other systems.
-#[cfg(all(test, windows))]
-mod windows_tests {
-    use super::*;
-
-    #[test]
-    fn the_browser_cannot_be_started_on_pipes_on_windows_yet_and_the_words_say_so() {
-        let error = launch(Path::new("browser.exe"), "p", false).expect_err("it is not started");
-        assert_eq!(error.kind(), std::io::ErrorKind::Unsupported, "{error}");
-        assert_eq!(error.to_string(), "starting the browser on pipes is not available on Windows yet");
     }
 }
