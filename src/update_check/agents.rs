@@ -14,7 +14,7 @@ use crate::{catalogue, update_version};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::io::Read as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -176,7 +176,16 @@ pub(super) fn read_within(vendor: VendorId, dirs: &[PathBuf], within: Duration) 
     let Some(program) = crate::agents::find(spec.tui_binary, dirs) else {
         return Err(crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::NotFound)));
     };
-    let Some((ok, said, complained)) = catalogue::output_of_binary_within_up_to(&program, words, within, 4096) else {
+    read_program(&program, words, within, cfg!(windows))
+}
+
+/// What `program` says its version is when it is asked with `words` and a plain program is given `within`. A script shim on Windows is given the longer time that
+/// every other read of a version has (`catalogue::version_within_for`): what npm and an agent's own installer put on a Windows PATH starts a shell and then the
+/// agent, and a cold or busy start runs past the plain time, so the read that follows an update would say that the agent did not answer. `windows` is the system,
+/// given and not read, so that a test asks for both.
+pub(super) fn read_program(program: &Path, words: &[&str], within: Duration, windows: bool) -> Result<String, String> {
+    let within = catalogue::version_within_for(program, windows, within);
+    let Some((ok, said, complained)) = catalogue::output_of_binary_within_up_to(program, words, within, 4096) else {
         return Err(NO_ANSWER.to_string());
     };
     if !ok {
