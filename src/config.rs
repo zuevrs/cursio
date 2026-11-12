@@ -3337,7 +3337,8 @@ pub struct Config {
     pub check_updates: Option<bool>,
     /// Whether a newer Cursio that the check found is downloaded in the background, checked against its checksum and kept in Cursio's own folder for the
     /// person to open (`downloads()` is the answer: on unless this says `false`, and only while `check_updates` is on; the file's own word is kept so that
-    /// a default is not written out). Cursio never installs or replaces itself (`update_check/download.rs`).
+    /// a default is not written out). Nothing is opened, installed or replaced by itself (`update_check/download.rs`): on a PC the person's press of `Update` on the card
+    /// opens the file beside the build that runs, and only a press of `Restart to update` starts the new one (`workspace/update_window.rs`).
     pub download_updates: Option<bool>,
     /// Whether `Update` on the row of an agent presses Return for the person (`agent_update_return()` is the answer: off unless this says `true`; the file's
     /// own word is kept so that a default is not written out). Off, Update only TYPES the agent's own update line into a new tab and the person runs it.

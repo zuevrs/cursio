@@ -26,7 +26,16 @@ its default choices. It does not need anything else installed (no Visual C++ red
 Its logs are in %LOCALAPPDATA%\cursio\logs. The licences are in the folder of the version: LICENSE-APACHE and LICENSE-MIT, NOTICES.md,
 and THIRD-PARTY-LICENSES.txt for the software of other people.
 
-To update a Cursio that is already here (Cursio never replaces itself):
+To update a Cursio that is already here:
+
+  From the window. When a newer version is out, a card says so and has Update. Press it: the new version is downloaded, checked and opened
+  into a folder of its own beside the old one, and the card says "Downloaded and checked" and has Restart to update. Cursio never restarts
+  by itself: press Restart to update when it suits you, and the new version opens and this window closes. The programs in your panes keep
+  running; if the new version cannot take them over, the card says so first and asks. The old version stays in its folder, for a way back.
+  The files beside the folders (cursio.cmd, cursio-launch.exe and this text) are not replaced this way: when a release says so, run the
+  setup again.
+
+  By hand, when the card does not come (the page of the releases is not open to Cursio) or its download was refused:
 
   1. Close it with Quit and end all panes (Alt+Shift+Q), which also ends its session server. Closing the window leaves the server
      running; then run  cursio.cmd --kill-server  in this folder before step 2.

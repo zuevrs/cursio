@@ -97,7 +97,8 @@ impl Phase {
             Phase::Check => "Checking the new build.".to_string(),
             Phase::Ready(Language::Same) => "Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running.".to_string(),
             Phase::Ready(Language::Another { .. }) => {
-                "Downloaded and checked. This build cannot take over the panes that run now: it speaks another language than their server. To start it, the panes and the agents in them must end.".to_string()
+                "Downloaded and checked. This build speaks another language than the server that holds your panes, so they cannot go on in it. Update and end the panes closes them and opens the new build; Not now leaves everything as it is."
+                    .to_string()
             }
             Phase::Leaving => "Starting the new build.".to_string(),
             Phase::Failed(words) => format!("The update stopped: {}.", words.trim_end_matches('.')),
@@ -111,7 +112,7 @@ impl Phase {
             Phase::Open => "opening",
             Phase::Check => "checking",
             Phase::Ready(Language::Same) => "ready to restart",
-            Phase::Ready(Language::Another { .. }) => "ready, another language",
+            Phase::Ready(Language::Another { .. }) => "ready, panes must end",
             Phase::Leaving => "starting",
             Phase::Failed(_) => "update stopped",
         }

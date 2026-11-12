@@ -84,16 +84,33 @@ fn what_the_read_me_says_of_closing_and_of_quitting_is_what_the_window_does() {
     }
 }
 
-/// The update is four steps that run in this order: the old build ends its own server before any file is written over (a server of another version refuses to be ended by
-/// a program of this one), the zip is unpacked over the folder, the new build is started, and the folder of the old one goes last.
+/// The update is said two ways, in this order. From the window comes first: the card's `Update`, then `Downloaded and checked` and `Restart to update`, that nothing restarts
+/// by itself, that the panes keep running, that the old build stays, and what is not replaced that way and what to do when a release says so. By hand is the way for a card that
+/// does not come, in four steps that run in an order that writes over nothing that runs: the old build ends its own server before any file is written over (a server of another
+/// version refuses to be ended by a program of this one), the zip is unpacked over the folder, the new build is started, and the folder of the old one goes last.
+///
+/// MENDED to the new fact (build238, item 5): the text began at `To update a Cursio that is already here (Cursio never replaces itself):` with the four steps and nothing before
+/// them, and it was held that the steps were four and in that order. The program updates itself from the window now, so the text says that first and the four steps follow it as
+/// the way by hand; the four steps, their words and their order are held as they were.
 #[test]
-fn the_update_in_the_read_me_is_four_steps_in_the_order_that_writes_over_nothing_that_runs() {
+fn the_update_in_the_read_me_is_the_card_first_and_four_steps_by_hand_in_the_order_that_writes_over_nothing_that_runs() {
     let read_me = unix(&read(READ_ME));
     let update = read_me.split("To update a Cursio that is already here").nth(1).expect("the read-me says how to update");
     let at = |number: u32| update.find(&format!("\n  {number}. ")).unwrap_or_else(|| panic!("the update has no step {number}"));
     let (one, two, three, four) = (at(1), at(2), at(3), at(4));
     assert!(one < two && two < three && three < four, "the steps of the update are not in order");
     assert!(update.find("\n  5. ").is_none(), "the update has more than four steps");
+    assert!(!read_me.contains("Cursio never replaces itself"), "the read-me says that Cursio never replaces itself, and it updates itself from the window");
+    // From the window, before the steps by hand, and the steps are said to be for the card that does not come.
+    let (window, by_hand) = (update.find("From the window.").expect("the update does not begin with the window"), update.find("By hand, when the card does not come").expect("the steps are not said to be by hand"));
+    assert!(window < by_hand && by_hand < one, "the window is not said first and the steps by hand after it");
+    // The words are looked for in the order that the card says them, with the line ends of the text taken for spaces: where a line breaks is not what is held.
+    let from_the_window = update[window..by_hand].split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut last = 0;
+    for said in ["Update", "Downloaded and checked", "Restart to update", "never restarts by itself", "keep running", "for a way back", "cursio.cmd, cursio-launch.exe", "run the setup again"] {
+        let found = from_the_window[last..].find(said).unwrap_or_else(|| panic!("the part for the window does not say `{said}` after what it said before: {from_the_window}"));
+        last += found + said.len();
+    }
     let steps = [&update[one..two], &update[two..three], &update[three..four], &update[four..]];
     for (step, said) in [
         (0, ["Alt+Shift+Q", "--kill-server", "before step 2"]),
