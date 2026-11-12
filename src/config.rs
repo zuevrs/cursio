@@ -3266,6 +3266,10 @@ pub struct Config {
     /// `auto` (the default) or `manual`: whether the browser panel comes up by itself when an agent opens a page with
     /// `cursio browser open`. `auto` never takes the keyboard, and needs the room; `manual` shows it only when asked.
     pub browser_panel: BrowserPanel,
+    /// The browser that agents use, when the person has chosen one: the program of a Chromium, or on a Mac its `.app`, as the card in Settings
+    /// (Tools, Browser) writes it with `Choose a browser` and takes out with `Use the one Cursio finds`. It is looked at before `CURSIO_BROWSER` and
+    /// before the places a browser is looked for, and one that is chosen and is not there is told, not passed over. Not said, Cursio looks for one.
+    pub browser_path: Option<String>,
     /// Agents of the user's own that speak the Agent Client Protocol, one `[[acp_agent]]` each; the catalogue (Settings, Agents)
     /// lists them with the ones Cursio knows.
     #[serde(rename = "acp_agent")]
@@ -3603,6 +3607,7 @@ impl Default for Config {
             diff_view: DiffView::default(),
             diff_kit: false,
             browser_panel: BrowserPanel::default(),
+            browser_path: None,
             own_acp: Vec::new(),
             profiles: Vec::new(),
             default_chat_agent: None,
@@ -4040,6 +4045,8 @@ impl Config {
         config.worktree_clean_days = config.worktree_clean_days.min(MOST_CLEAN_DAYS);
         config.next_waiting = config.next_waiting.trim().to_string();
         config.editor = config.editor.take().map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
+        // The blanks round the path of a chosen browser are not part of it, and one of only blanks is none.
+        config.browser_path = config.browser_path.take().map(|path| path.trim().to_string()).filter(|path| !path.is_empty());
         // A machine needs a name to be told apart by and somewhere to go;
         // the first of two with the same name is the one.
         let mut seen = std::collections::HashSet::new();
@@ -4804,6 +4811,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # room) or "manual" (only when you ask: the Browser button in the panel's head, or
 # "Show the Browser" in the palette).
 # browser_panel = "auto"
+# The browser that agents use, when you want a particular one: the program of a Chromium
+# (Chrome, Chromium, Brave, Edge), or the app that holds one. The card in Settings (Tools,
+# Browser) writes it with "Choose a browser" and takes it out with "Use the one Cursio finds".
+# Not said, Cursio looks for one: the installed apps, then the programs on your PATH. It is
+# looked at before the CURSIO_BROWSER variable, and one that is not there is told, not passed over.
+# browser_path = "/Applications/Brave Browser.app"
 
 # Whether a program in a pane may put text on the clipboard with the escape sequence
 # OSC 52: tmux and vim do, over ssh, to copy to the computer you are sitting at.
@@ -8183,6 +8196,8 @@ mod theme_pair_tests;
 mod terminal_command_tests;
 #[cfg(test)]
 mod this_mac_name_tests;
+#[cfg(test)]
+mod browser_path_tests;
 #[cfg(test)]
 mod pane_style_tests;
 #[cfg(test)]

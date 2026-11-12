@@ -61,6 +61,7 @@ as it is SF Mono where this Mac has it and Menlo where it has not => it is Casca
 as # family = "Menlo" => # family = "Consolas"
 as ~/.config/cursio/plugins/<id>/plugin.toml => %APPDATA%\\cursio\\plugins\\<id>\\plugin.toml
 as this\n# Mac in it => this\n# computer in it
+as # browser_path = "/Applications/Brave Browser.app" => # browser_path = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 as at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel stands beside the list, not => at the right edge; the Files and Changes panel stands beside the list, not
 
 # The words, last: a Mac is a computer, macOS is Windows, and Option and Cmd are the keys that Windows has in their place. `This Mac`, with its capital, is the name that the list

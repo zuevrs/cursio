@@ -4,7 +4,7 @@
 
 use super::standing::{found_among, name_of, standing_in};
 use super::{Found, Standing, WINDOWS_BROWSER_PORTED};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 /// A folder of this test's own, empty.
@@ -29,7 +29,7 @@ fn joined(folders: &[&Path]) -> OsString {
 
 /// What `standing_in` says for a computer that is neither a Mac nor Windows, whose PATH is `folders`, where nothing is named.
 fn on_linux(folders: &[&Path]) -> Standing {
-    standing_in(None, Some(Path::new("/nowhere")), Some(&joined(folders)), false, false)
+    standing_in(None, None, Some(Path::new("/nowhere")), Some(&joined(folders)), false, false)
 }
 
 fn ready(name: &str, path: &Path) -> Standing {
@@ -57,7 +57,7 @@ fn no_browser_anywhere_is_not_found_and_a_folder_that_has_a_browser_name_is_not_
     std::fs::create_dir_all(bin.join("chromium")).unwrap();
     assert_eq!(on_linux(&[&bin]), Standing::NotFound);
     assert_eq!(on_linux(&[]), Standing::NotFound);
-    assert_eq!(standing_in(None, None, None, false, false), Standing::NotFound, "no PATH and no home");
+    assert_eq!(standing_in(None, None, None, None, false, false), Standing::NotFound, "no PATH and no home");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -68,7 +68,7 @@ fn a_browser_that_a_person_named_is_chosen_when_it_is_there_and_missing_when_it_
     let chrome = file(&bin.join("google-chrome"));
     let mine = file(&dir.join("mine/chrome"));
     let path = joined(&[&bin]);
-    let named = |text: &Path| standing_in(Some(OsString::from(text)), Some(Path::new("/nowhere")), Some(&path), false, false);
+    let named = |text: &Path| standing_in(None, Some(OsString::from(text)), Some(Path::new("/nowhere")), Some(&path), false, false);
     assert_eq!(named(&mine), Standing::Chosen { path: mine.clone() });
     // The one that is named is the one: a missing file is not given up for the Chrome that stands on the PATH.
     let gone = dir.join("mine/gone");
@@ -76,7 +76,7 @@ fn a_browser_that_a_person_named_is_chosen_when_it_is_there_and_missing_when_it_
     // A folder is no program either.
     assert_eq!(named(&dir.join("mine")), Standing::ChosenMissing { path: dir.join("mine") });
     // An empty name is no name.
-    let nothing = standing_in(Some(OsString::new()), Some(Path::new("/nowhere")), Some(&path), false, false);
+    let nothing = standing_in(None, Some(OsString::new()), Some(Path::new("/nowhere")), Some(&path), false, false);
     assert_eq!(nothing, ready("Google Chrome", &chrome));
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -86,7 +86,7 @@ fn windows_says_not_on_this_system_yet_whatever_is_installed_or_named_until_the_
     let dir = scratch("windows");
     let chrome = file(&dir.join("bin/google-chrome"));
     let path = joined(&[&dir.join("bin")]);
-    let here = |named: Option<OsString>| standing_in(named, Some(Path::new("/nowhere")), Some(&path), false, true);
+    let here = |named: Option<OsString>| standing_in(None, named, Some(Path::new("/nowhere")), Some(&path), false, true);
     if WINDOWS_BROWSER_PORTED {
         assert_eq!(here(None), ready("Google Chrome", &chrome));
     } else {
@@ -147,4 +147,66 @@ fn what_a_person_calls_a_browser_comes_from_its_program() {
     assert_eq!(name_of(&at("/usr/bin/microsoft-edge")), "Microsoft Edge");
     assert_eq!(name_of(&at("/opt/mine/chrome-headless-shell")), "chrome-headless-shell", "an unknown program is told by its file");
     assert_eq!(name_of(&at("C:/Browsers/chrome.exe")), "chrome", "without the .exe");
+}
+
+/// What `standing_in` says where the config's `browser_path` is `chosen` and `CURSIO_BROWSER` is `named`, on a computer with `bin` for a PATH.
+fn chosen_and_named(chosen: Option<&str>, named: Option<&Path>, bin: &Path) -> Standing {
+    standing_in(chosen, named.map(OsString::from), Some(Path::new("/nowhere")), Some(&joined(&[bin])), false, false)
+}
+
+#[test]
+fn the_browser_chosen_in_the_config_comes_before_what_the_environment_names_and_before_anything_found() {
+    let dir = scratch("chosen");
+    let bin = dir.join("bin");
+    let chrome = file(&bin.join("google-chrome"));
+    let mine = file(&dir.join("mine/chrome"));
+    let other = file(&dir.join("other/chromium"));
+    let text = |path: &Path| path.to_str().unwrap().to_string();
+    assert_eq!(chosen_and_named(Some(&text(&mine)), Some(&other), &bin), Standing::Chosen { path: mine.clone() }, "the config before CURSIO_BROWSER");
+    let gone = dir.join("mine/gone");
+    assert_eq!(
+        chosen_and_named(Some(&text(&gone)), Some(&other), &bin),
+        Standing::ChosenMissing { path: gone.clone() },
+        "a choice that is missing is not given up for the named one or for the Chrome on the PATH"
+    );
+    assert_eq!(chosen_and_named(Some("  "), Some(&other), &bin), Standing::Chosen { path: other.clone() }, "blanks are no choice: what the environment names is");
+    assert_eq!(chosen_and_named(Some(""), None, &bin), ready("Google Chrome", &chrome));
+    assert_eq!(chosen_and_named(None, None, &bin), ready("Google Chrome", &chrome));
+    // The blanks round a choice are not part of it.
+    assert_eq!(chosen_and_named(Some(&format!("  {}  ", text(&mine))), None, &bin), Standing::Chosen { path: mine.clone() });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_choice_that_begins_with_the_home_sign_is_in_the_home() {
+    let dir = scratch("tilde");
+    let mine = file(&dir.join("browsers/chrome"));
+    let path = joined(&[]);
+    let said = |text: &str, home: Option<&Path>| standing_in(Some(text), None, home, Some(&path), false, false);
+    assert_eq!(said("~/browsers/chrome", Some(&dir)), Standing::Chosen { path: mine });
+    assert_eq!(said("~/browsers/gone", Some(&dir)), Standing::ChosenMissing { path: dir.join("browsers/gone") });
+    // With no home the sign is only a character: the path is what it says.
+    assert_eq!(said("~/browsers/chrome", None), Standing::ChosenMissing { path: PathBuf::from("~/browsers/chrome") });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn on_a_mac_an_app_that_was_chosen_is_run_by_the_program_inside_it() {
+    let dir = scratch("app");
+    let brave = dir.join("Brave Browser.app");
+    let program = file(&brave.join("Contents/MacOS/Brave Browser"));
+    let odd = dir.join("Odd Name.app");
+    let odd_program = file(&odd.join("Contents/MacOS/odd-binary"));
+    let empty = dir.join("Empty.app");
+    std::fs::create_dir_all(empty.join("Contents/MacOS")).unwrap();
+    let two = dir.join("Two.app");
+    file(&two.join("Contents/MacOS/one"));
+    file(&two.join("Contents/MacOS/another"));
+    let said = |app: &Path, mac: bool| standing_in(app.to_str(), None, Some(Path::new("/nowhere")), Some(OsStr::new("")), mac, false);
+    assert_eq!(said(&brave, true), Standing::Chosen { path: program });
+    assert_eq!(said(&odd, true), Standing::Chosen { path: odd_program }, "the one program that is in it");
+    assert_eq!(said(&empty, true), Standing::ChosenMissing { path: empty.clone() }, "an app with no program in it is not there");
+    assert_eq!(said(&two, true), Standing::ChosenMissing { path: two.clone() }, "two programs and none of the app's name: nobody can tell which");
+    assert_eq!(said(&brave, false), Standing::ChosenMissing { path: brave.clone() }, "a folder is a program nowhere but on a Mac");
+    let _ = std::fs::remove_dir_all(dir);
 }
