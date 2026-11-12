@@ -204,6 +204,12 @@ impl SettingsView {
                     cx.emit(SettingsEvent::TypeInNewTab(line.to_string()));
                 }
             }
+            // The line that puts the adapter this Cursio uses in place is TYPED into a new tab and not run, the same way: Return is the person's.
+            Fix::ShowAdapterLine => {
+                if let Some(line) = crate::vendors::by_name(&entry.name).and_then(|vendor| agents_health::adapter_update_line(vendor.spec())) {
+                    cx.emit(SettingsEvent::TypeInNewTab(line));
+                }
+            }
             Fix::OpenFolder(folder) => crate::files::open(folder, crate::files::Open::Show),
         }
     }
@@ -217,7 +223,7 @@ impl SettingsView {
     fn health_detail(&self, id: &str, fact: &Fact) -> AnyElement {
         let theme = self.theme;
         let label = div().flex_none().w(px(LABEL_W)).text_size(px(12.5)).text_color(theme.text_faint).child(fact.kind.label());
-        let words = div().flex_1().min_w_0().child(self.card_line(format!("agents-health-line-{id}-{}", fact.kind.key()), fact.line().to_string(), tone_of(&fact.grade, &theme), Fit::Wraps));
+        let words = div().flex_1().min_w_0().child(self.card_line(format!("agents-health-line-{id}-{}", fact.kind.key()), fact.details(), tone_of(&fact.grade, &theme), Fit::Wraps));
         div().flex().gap(px(controls::MD)).child(label).child(words).into_any_element()
     }
 
@@ -253,7 +259,7 @@ impl SettingsView {
             out.push_str(&format!("  health {}: {} -- {} {button} (details {})\n", entry.id, said.kind.key(), said.words, if open { "open" } else { "shut" }));
             if open {
                 for fact in &health.facts {
-                    out.push_str(&format!("    health {} {}: {} -- {}\n", entry.id, fact.kind.key(), fact.grade.word(), fact.line()));
+                    out.push_str(&format!("    health {} {}: {} -- {}\n", entry.id, fact.kind.key(), fact.grade.word(), fact.details()));
                 }
             }
             out.push_str(&failed);

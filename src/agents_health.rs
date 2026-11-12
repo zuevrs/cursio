@@ -4,8 +4,8 @@
 //! For every card of `vendors::all()` there are six facts, each `Ok`, `Attention(why)`, `Missing(why)` or `Unknown`: whether the program is
 //! installed, whether it is signed in, whether Cursio's hooks (or its extension) are in it, whether the adapter that its Thread speaks through
 //! is on this computer, how many sessions of it Cursio can read, and whether the check of updates says that a newer version is out. A fact
-//! carries at most ONE `Fix`, and only one of the four things that the window already knows how to do (sign in at a terminal, put the hooks
-//! in, type the card's update line, open a folder).
+//! carries at most ONE `Fix`, and only one of the five things that the window already knows how to do (sign in at a terminal, put the hooks
+//! in, type the card's update line, type the line that puts the adapter this Cursio uses in place, open a folder).
 //!
 //! `Unknown` is the card (or the computer) not saying, never a guess: a file that is not there does not say "signed out", because a secret
 //! may be in the Keychain. The agent is NEVER run here, and nothing is asked of the network: what the program is is read from where it
@@ -98,7 +98,7 @@ impl Grade {
     }
 }
 
-/// What a fact offers to do about itself: one of the four things that the window already knows how to do.
+/// What a fact offers to do about itself: one of the five things that the window already knows how to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fix {
     /// The card's own sign-in, at a terminal.
@@ -109,6 +109,9 @@ pub enum Fix {
     ShowUpdateLine,
     /// A folder of the agent's, shown in the file manager.
     OpenFolder(PathBuf),
+    /// The line of Cursio's own program that puts the adapter this Cursio uses in place beside the one that is there (`adapter_update_line`), typed into a
+    /// terminal for the person to send: the next start takes it.
+    ShowAdapterLine,
 }
 
 impl Fix {
@@ -119,6 +122,7 @@ impl Fix {
             Fix::InstallHooks => "install_hooks",
             Fix::ShowUpdateLine => "show_update_line",
             Fix::OpenFolder(_) => "open_folder",
+            Fix::ShowAdapterLine => "show_adapter_line",
         }
     }
 
@@ -130,6 +134,7 @@ impl Fix {
             Fix::InstallHooks => "Install hooks",
             Fix::ShowUpdateLine => "Update",
             Fix::OpenFolder(_) => "Show folder",
+            Fix::ShowAdapterLine => "Update adapter",
         }
     }
 
@@ -141,6 +146,7 @@ impl Fix {
             Fix::InstallHooks => format!("run `cursio hooks install {}`", card.key),
             Fix::ShowUpdateLine => format!("run `{}`", card.update_line.unwrap_or_default()),
             Fix::OpenFolder(_) => "look at its folder".to_string(),
+            Fix::ShowAdapterLine => format!("run `cursio adapters update {}`", card.key),
         }
     }
 }
@@ -153,15 +159,21 @@ pub struct Fact {
     /// What was found, in a few words, for the details: `2.1.310`, `3 of 5`, `It lists them when Cursio asks`.
     pub note: String,
     pub fix: Option<Fix>,
+    /// Why it is so, in a clause that follows the words of the line in the details, where the words alone do not say it.
+    pub because: Option<&'static str>,
 }
 
 impl Fact {
     fn new(kind: Kind, grade: Grade, note: impl Into<String>) -> Fact {
-        Fact { kind, grade, note: note.into(), fix: None }
+        Fact { kind, grade, note: note.into(), fix: None, because: None }
     }
 
     fn with(self, fix: Option<Fix>) -> Fact {
         Fact { fix, ..self }
+    }
+
+    fn because(self, because: &'static str) -> Fact {
+        Fact { because: Some(because), ..self }
     }
 
     fn attention(kind: Kind, why: impl Into<String>, note: impl Into<String>) -> Fact {
@@ -175,6 +187,15 @@ impl Fact {
     /// The words of the line in the details: what is wrong where something is, else what was found.
     pub fn line(&self) -> &str {
         self.grade.why().unwrap_or(&self.note)
+    }
+
+    /// The words of the line in the details, and after them why it is so where the fact says: what a person asks first of a version that is not the
+    /// one they expect.
+    pub fn details(&self) -> String {
+        match self.because {
+            Some(because) => format!("{}: {because}", self.line()),
+            None => self.line().to_string(),
+        }
     }
 }
 
@@ -265,6 +286,12 @@ pub fn adapter_of(card: &VendorSpec) -> Option<adapters::Adapter> {
     adapters::known().into_iter().find(|adapter| adapter.name == card.key)
 }
 
+/// The line that puts the adapter of this agent that this Cursio uses in place beside the one that is there (`cursio adapters update NAME`), as it is typed
+/// into a terminal of Cursio's own: the program is `$CURSIO_BIN`, which every pane has. None for an agent that has no adapter.
+pub fn adapter_update_line(card: &VendorSpec) -> Option<String> {
+    adapter_of(card).map(|adapter| format!("\"$CURSIO_BIN\" adapters update {}", adapter.name))
+}
+
 /// Whether the agent tells Cursio how it is by itself (omp): nothing is written into its folder to watch it. The card says; the model's hooks
 /// fact and the first screen's word `Watching::Itself` are both read from here.
 pub fn tells_itself(card: &VendorSpec) -> bool {
@@ -350,6 +377,8 @@ fn adapter(card: &VendorSpec, found: &Found) -> Fact {
         (OnDisk::Installed { version, trial }, _) => match (&wanted.pin, version) {
             (Some(pin), Some(have)) if have != pin => {
                 Fact::attention(Kind::Adapter, format!("The adapter is {have}, this Cursio uses {pin}"), "It moves to the pinned one at a start that looks for it")
+                    .with(Some(Fix::ShowAdapterLine))
+                    .because("another release of Cursio put it here, and each release uses the adapter it was tried with")
             }
             (_, Some(have)) if *trial => Fact::new(Kind::Adapter, Grade::Ok, format!("Version {have}, a newer one is on trial")),
             (_, Some(have)) => Fact::new(Kind::Adapter, Grade::Ok, format!("Version {have}")),
