@@ -117,10 +117,38 @@ fn wanted_width(made: Option<f32>, begins: f32, avail: f32, side: Side) -> f32 {
 /// went too, with the right one drawn (found by the model walk: seed 4, step 3058 of its walk of 5,000 steps).
 const ROOM_SLACK: f32 = 0.001;
 
+/// What the panes must be left between the panels (`fit_docks_for`). `PANES_LEAST` is what a pane needs to be worth the name, and it is all that a window needs where the
+/// panel of the sessions stands at the left of the panes (that panel is the first card, and wears the corner of a window in one row). With that panel away the first
+/// pane's head is the one that wears the corner: the room of the window's buttons and the two buttons after them, and its tile, its `...` and its close button, are
+/// wider than a card of `PANES_LEAST` that a split gave the first of two panes (`one_row::corner_head_least`), so the close button stood outside its card (the layout hunt's R04).
+/// `Workspace::panes_least` says what the first head needs in this window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Least {
+    /// What the panes are left while the panel of the sessions is drawn.
+    pub(super) with_sessions: f32,
+    /// What the panes are left while it is not: the first of them wears the corner.
+    pub(super) at_the_corner: f32,
+}
+
+impl Least {
+    /// Every window that has no head at its corner: the panes are left `PANES_LEAST`, as they always were.
+    pub(super) const PLAIN: Least = Least { with_sessions: PANES_LEAST, at_the_corner: PANES_LEAST };
+
+    fn of(self, sessions_drawn: bool) -> f32 {
+        if sessions_drawn { self.with_sessions } else { self.at_the_corner }
+    }
+}
+
+/// How wide the card at the top left of a layout is: the first pane that stands in the top row, the one that wears the window's corner in one row.
+fn first_card_width(layout: &Layout) -> f32 {
+    let top = layout.panes.iter().map(|(_, rect)| rect.y).fold(f32::INFINITY, f32::min);
+    layout.panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).min_by(|a, b| a.1.x.total_cmp(&b.1.x)).map_or(f32::INFINITY, |(_, rect)| rect.w)
+}
+
 /// How wide the panel at the left and the panel at the right are drawn when a window has `avail` of width (the window
 /// less its sidebar), and each is wanted at a width (`None`: it is not open). A panel that is not drawn is 0.
 ///
-/// The panes are left at least `PANES_LEAST` between the two margins and the panels' gaps. A window too narrow for that
+/// The panes are left at least `least` (`PANES_LEAST` unless a head at the window's corner asks for more) between the two margins and the panels' gaps. A window too narrow for that
 /// puts the panels away: the RIGHT panel gives way first, then the LEFT, and each is made narrower, as far as its own least
 /// (`Side::least`), before it goes. What the person opened stays opened: a panel that has no room comes back when the window is
 /// wide enough. `avail` is the window less the column of the tabs, which is not asked to give way: in a narrow window it is the
@@ -128,12 +156,12 @@ const ROOM_SLACK: f32 = 0.001;
 ///
 /// `margins` is the ground the cards leave at the window's edges and beside a panel (`one_surface.rs`): 12 points at each side and 8 beside a panel on a ground, none beside a
 /// panel and none at a side with no list in the Glass, where the cards are one surface.
-pub(super) fn fit_docks_with(avail: f32, margins: Margins, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
+pub(super) fn fit_docks_for(avail: f32, margins: Margins, left: Option<f32>, right: Option<f32>, least: Least) -> (f32, f32) {
     let room = (avail - margins.across()).max(0.0);
     let mut sizes = [left, right];
     let spare = |sizes: &[Option<f32>; 2]| room - sizes.iter().flatten().map(|width| width + margins.between).sum::<f32>();
     for (gives_way, side) in [(1, Side::Right), (0, Side::Left)] {
-        let short = PANES_LEAST - spare(&sizes);
+        let short = least.of(sizes[0].is_some()) - spare(&sizes);
         if short <= ROOM_SLACK {
             break;
         }
@@ -144,6 +172,12 @@ pub(super) fn fit_docks_with(avail: f32, margins: Margins, left: Option<f32>, ri
     (sizes[0].unwrap_or(0.0), sizes[1].unwrap_or(0.0))
 }
 
+/// The widths of the panels with the panes left `PANES_LEAST`, for the tests that pin them.
+#[cfg(test)]
+pub(super) fn fit_docks_with(avail: f32, margins: Margins, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
+    fit_docks_for(avail, margins, left, right, Least::PLAIN)
+}
+
 /// The widths of the panels on a ground (what every look but the Glass has), for the tests that pin Classic's numbers.
 #[cfg(test)]
 pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
@@ -152,17 +186,20 @@ pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f
 
 /// How wide a panel is made when its edge is taken to `edge` (how far the pointer is from the side of the window it is on,
 /// less the margin), in a window with `avail` of width, and `other` of it taken by the panel on the other side (0 when it is
-/// not drawn): the panes keep what they are given least, and the panel is never half the window nor narrower than its least.
-fn dragged_width_with(edge: f32, avail: f32, margins: Margins, other: f32, side: Side) -> f32 {
-    let least = side.least();
-    let by_room = avail - margins.across() - PANES_LEAST - margins.between - if other > 0.0 { other + margins.between } else { 0.0 };
-    edge.clamp(least, (avail * FILES_MOST).min(by_room).max(least))
+/// not drawn): the panes keep what they are given least (`Least`: the first head's too, while the panel of the sessions is not
+/// drawn), and the panel is never half the window nor narrower than its least.
+fn dragged_width_with(edge: f32, avail: f32, margins: Margins, other: f32, side: Side, least: Least) -> f32 {
+    let narrowest = side.least();
+    // The panel of the sessions drawn is the left one, or the one beside the files that is open.
+    let panes = least.of(side == Side::Left || other > 0.0);
+    let by_room = avail - margins.across() - panes - margins.between - if other > 0.0 { other + margins.between } else { 0.0 };
+    edge.clamp(narrowest, (avail * FILES_MOST).min(by_room).max(narrowest))
 }
 
 /// How wide a panel is made on a ground, for the tests that pin Classic's numbers.
 #[cfg(test)]
 fn dragged_width(edge: f32, avail: f32, other: f32, side: Side) -> f32 {
-    dragged_width_with(edge, avail, super::one_surface::GROUND, other, side)
+    dragged_width_with(edge, avail, super::one_surface::GROUND, other, side, Least::PLAIN)
 }
 
 /// The panels as a layout kept them: the sessions at the left, and the files and the changes at the right. A layout from
@@ -194,12 +231,55 @@ impl Workspace {
     pub(super) fn docks(&self, window_width: f32) -> (f32, f32) {
         let avail = window_width - self.list_edges(window_width).list();
         let wanted = |side: Side, open: bool, made, begins| open.then(|| wanted_width(made, begins, avail, side));
-        fit_docks_with(
+        let margins = self.margins(window_width);
+        fit_docks_for(
             avail,
-            self.margins(window_width),
+            margins,
             wanted(Side::Left, self.files.sessions.open, self.files.sessions.width, SESSIONS_WIDTH),
             wanted(Side::Right, self.files.open, self.files.width, FILES_WIDTH),
+            self.panes_least(window_width, avail, margins),
         )
+    }
+
+    /// What the panes are left between the panels in this window (`Least`): `PANES_LEAST`, and in a window in one row, where the first pane's head wears the corner (the
+    /// room of the window's buttons and the first two buttons), what that head needs to keep its tile and its `...` and close buttons inside its card
+    /// (`one_row::corner_head_least`) for as long as the panel of the sessions is not drawn at its left. Nothing is asked while no panel is open.
+    pub(super) fn panes_least(&self, window_width: f32, avail: f32, margins: Margins) -> Least {
+        let mut least = Least::PLAIN;
+        if (self.files.open || self.files.sessions.open) && self.one_row(window_width) {
+            least.at_the_corner = self.first_card_least(window_width, (avail - margins.across()).max(0.0));
+        }
+        least
+    }
+
+    /// The least that the panes are left, for the first card of this tab to be as wide as the head at the corner needs. The first card's width is a function of the room the
+    /// panes are given (the layout divides it by ratios) and does not shrink as that grows, so the least is found by halving between `PANES_LEAST` and the `room` there is;
+    /// `PANES_LEAST` where the card has it already, and where not even all the room gives it (a tab split into more than the room can hold is the layout's to mend, not the panels').
+    fn first_card_least(&self, window_width: f32, room: f32) -> f32 {
+        let Some(tab) = self.tabs.get(self.active) else { return PANES_LEAST };
+        let head = crate::design::pane_head();
+        let fullscreen = self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| !row.lights);
+        let pad = super::one_row::corner_padding(fullscreen, crate::scale::factor(), head.left, self.margins(window_width).left, super::one_row::PANE_EDGE);
+        let need = super::one_row::corner_head_least(pad, self.corner_button_count());
+        let first = |width: f32| first_card_width(&tab.root.layout_zoomed(Rect::new(0.0, 0.0, width, 1000.0), GAP, tab.zoomed));
+        if first(PANES_LEAST) >= need || first(room) < need {
+            return PANES_LEAST;
+        }
+        // Halved until the two ends are next to each other as numbers: the layout rounds a card to whole points, so the card steps up at an exact room (an odd width halved), and a room that
+        // is exactly that must not be read as short by a fraction of a point, which would take Files away at a width where its least still leaves the head what it needs.
+        let (mut short, mut enough) = (PANES_LEAST, room);
+        for _ in 0..48 {
+            let middle = (short + enough) / 2.0;
+            if middle <= short || middle >= enough {
+                break;
+            }
+            if first(middle) >= need {
+                enough = middle;
+            } else {
+                short = middle;
+            }
+        }
+        enough
     }
 
     /// What the two panels were in the last frame, as text for a scripted run: each as wide as it was drawn, or that it
@@ -904,11 +984,12 @@ impl Workspace {
         let avail = window_width - edges.list();
         let (sessions, files) = self.docks(window_width);
         let margins = self.margins(window_width);
+        let least = self.panes_least(window_width, avail, margins);
         let pointer = crate::scale::design(f32::from(event.position.x));
         match side {
-            Side::Left => self.files.sessions.width = Some(dragged_width_with(pointer - edges.left - margins.left, avail, margins, files, Side::Left)),
+            Side::Left => self.files.sessions.width = Some(dragged_width_with(pointer - edges.left - margins.left, avail, margins, files, Side::Left, least)),
             Side::Right => {
-                self.files.width = Some(dragged_width_with(window_width - edges.right - margins.right - pointer, avail, margins, sessions, Side::Right))
+                self.files.width = Some(dragged_width_with(window_width - edges.right - margins.right - pointer, avail, margins, sessions, Side::Right, least))
             }
         }
         cx.notify();
@@ -1407,6 +1488,59 @@ mod tests {
         // With the panel at the left open too, the right one still goes first and the left is not touched.
         let both = |short: f32| PANES_LEAST + 2.0 * INSET + 2.0 * (SESSIONS_WIDTH + GAP) - short;
         assert_eq!(fit_docks(both(can_give + 10.0), Some(SESSIONS_WIDTH), Some(FILES_WIDTH)), (SESSIONS_WIDTH, 0.0));
+    }
+
+    /// A first head that is at the window's corner needs more of the panes than their least (`Least::at_the_corner`), and what it needs comes off the panel at the right, as the least of the
+    /// panes always did: the panel is made narrower by what the head is short of, as far as its switch, and then it goes. With the panel of the sessions drawn the first card is that panel, and the
+    /// panes are left what they always were.
+    #[test]
+    fn a_first_head_that_needs_more_than_the_least_panes_takes_the_room_from_the_panel_at_the_right_and_not_from_the_sessions() {
+        use super::super::one_surface::GROUND;
+        let at_the_corner = PANES_LEAST + 200.0;
+        let least = Least { with_sessions: PANES_LEAST, at_the_corner };
+        let panes_of = |avail: f32, files: f32| avail - GROUND.across() - (files + GROUND.between);
+        // The room is just enough: Files is as wide as it was wanted, and a point short of it Files is a point narrower, the panes still what the head needs.
+        let just = at_the_corner + GROUND.across() + FILES_WIDTH + GROUND.between;
+        assert_eq!(fit_docks_for(just, GROUND, None, Some(FILES_WIDTH), least), (0.0, FILES_WIDTH));
+        let (_, files) = fit_docks_for(just - 1.0, GROUND, None, Some(FILES_WIDTH), least);
+        assert!((files - (FILES_WIDTH - 1.0)).abs() < 0.01, "{files}");
+        assert!((panes_of(just - 1.0, files) - at_the_corner).abs() < 0.01);
+        // As narrow as its switch lets it be, and then it goes whole.
+        let can_give = FILES_WIDTH - CHANGES_LEAST;
+        let (_, files) = fit_docks_for(just - can_give, GROUND, None, Some(FILES_WIDTH), least);
+        assert!((files - CHANGES_LEAST).abs() < 0.01, "{files}");
+        assert_eq!(fit_docks_for(just - can_give - 0.5, GROUND, None, Some(FILES_WIDTH), least), (0.0, 0.0));
+        // The sessions drawn: the first card is theirs, so the same windows give the same panels as with the plain least, whatever the head at the corner asks.
+        for avail in [just + 100.0, just, just - 40.0, just - 120.0, just - 240.0] {
+            assert_eq!(
+                fit_docks_for(avail, GROUND, Some(SESSIONS_WIDTH), Some(FILES_WIDTH), least),
+                fit_docks_for(avail, GROUND, Some(SESSIONS_WIDTH), Some(FILES_WIDTH), Least::PLAIN),
+                "{avail}: with the sessions drawn the first head is not at the corner",
+            );
+            assert_eq!(fit_docks_for(avail, GROUND, Some(SESSIONS_WIDTH), None, least), fit_docks_for(avail, GROUND, Some(SESSIONS_WIDTH), None, Least::PLAIN), "{avail}: the sessions alone");
+        }
+        // Nothing open takes nothing, whatever the head asks.
+        assert_eq!(fit_docks_for(just - 300.0, GROUND, None, None, least), (0.0, 0.0));
+        assert_eq!(Least::PLAIN, Least { with_sessions: PANES_LEAST, at_the_corner: PANES_LEAST });
+    }
+
+    #[test]
+    fn a_panel_that_is_dragged_leaves_the_first_head_what_it_needs_while_the_sessions_are_not_drawn() {
+        use super::super::one_surface::GROUND;
+        let least = Least { with_sessions: PANES_LEAST, at_the_corner: PANES_LEAST + 200.0 };
+        let avail = 1000.0;
+        // Files dragged wide with no sessions drawn: the panes keep what the head at the corner needs.
+        let most = avail - GROUND.across() - least.at_the_corner - GROUND.between;
+        assert!(most < avail * FILES_MOST, "the room is what limits it here: {most}");
+        assert_eq!(dragged_width_with(900.0, avail, GROUND, 0.0, Side::Right, least), most);
+        // With the sessions drawn the panes are left the plain least, after the panel at the left.
+        let with = avail - GROUND.across() - PANES_LEAST - GROUND.between - (SESSIONS_WIDTH + GROUND.between);
+        assert_eq!(dragged_width_with(900.0, avail, GROUND, SESSIONS_WIDTH, Side::Right, least), with.min(avail * FILES_MOST));
+        // The panel of the sessions is the left one, drawn while it is dragged: the plain least.
+        let sessions = (avail - GROUND.across() - PANES_LEAST - GROUND.between).min(avail * FILES_MOST);
+        assert_eq!(dragged_width_with(900.0, avail, GROUND, 0.0, Side::Left, least), sessions);
+        // The plain least asks what it always did.
+        assert_eq!(dragged_width_with(900.0, avail, GROUND, 0.0, Side::Right, Least::PLAIN), (avail - GROUND.across() - PANES_LEAST - GROUND.between).min(avail * FILES_MOST));
     }
 
     #[test]

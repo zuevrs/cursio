@@ -93,6 +93,14 @@ pub(super) fn corner_room(pad: f32, head_left: f32, buttons: usize, gap: f32) ->
     (pad - head_left).max(0.0) + buttons as f32 * (design::rhythm::CONTROL + gap)
 }
 
+/// How wide the card of the first head must be for that head to hold what it cannot do without: the corner's room (`corner_room`), the head's own least
+/// (`pane_view::head_least`: the tile, the `...` and the close button) and the card's border at each side. A card narrower than this has the close button of its
+/// head standing outside it (the layout hunt's R04), so the panels beside the panes leave the first card this much (`files_panel::Least`).
+pub(super) fn corner_head_least(pad: f32, buttons: usize) -> f32 {
+    let head = design::pane_head();
+    corner_room(pad, head.left, buttons, head.gap) + super::pane_view::head_least() + 2.0 * PANE_EDGE
+}
+
 /// The line of the bar's one menu as a line of a pane's menu: the same words, picture and keys, and the reason for a line that cannot be used now.
 fn window_line(line: MoreLine) -> MenuLine {
     MenuLine {
