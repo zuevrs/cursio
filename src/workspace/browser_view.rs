@@ -32,6 +32,8 @@ mod keys_tests;
 mod outside_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod chooser_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod no_browser_tests;
 use area::Pick;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
@@ -61,11 +63,24 @@ const LINE_FADES: Duration = Duration::from_secs(30);
 /// What a line of a mouse wheel is worth in the page's pixels.
 const WHEEL_LINE: f32 = 40.0;
 
-/// What "No browser to show" says under its sentence, in view: what to install, and then to try again.
-const NO_BROWSER_LINE: &str = "Install Google Chrome, Chromium, Brave or Edge, then try again";
+/// What "No browser to show" says under its sentence, in view: what to install, or that a browser that is there can be chosen. The card looks again
+/// by itself (`looks_again`), so there is no button to try again.
+const NO_BROWSER_LINE: &str = "Install Google Chrome, Chromium, Brave or Edge, or choose one that is installed";
 
 /// The other way out of "No browser to show", for a person who has a browser that is not looked for: a second quiet line under the first.
 const NO_BROWSER_NAMED: &str = "Or name one with CURSIO_BROWSER=/path/to/it";
+
+/// What a browser that was chosen in the settings and is not there says under its path: the choice can be taken out, and Cursio looks by itself.
+const NO_BROWSER_CHOSEN: &str = "Or take the choice out, and Cursio finds a browser by itself";
+
+/// The same for one that `CURSIO_BROWSER` names: the variable is the person's, so the line says where to change it.
+const NO_BROWSER_VARIABLE: &str = "CURSIO_BROWSER names it: change that, or choose another browser here";
+
+/// Whether a card that says there is no browser is to look for one again: it is when the browser stands another way than it showed, which is
+/// the person's doing (a browser installed, chosen or taken out) or none's. A card that has a browser, or is looking, is left to its own state.
+fn looks_again(conn: &Conn, now: &browser::Standing) -> bool {
+    matches!(conn, Conn::NoBrowser(shown) if shown != now)
+}
 
 /// What the browser says when its process ended or closed its connection: it is the line under "The browser stopped".
 const BROWSER_STOPPED: &str = "The browser process ended or closed its connection";
@@ -174,8 +189,8 @@ enum Conn {
     Idle,
     /// It was running and stopped or lost its connection while the card was open.
     Disconnected,
-    /// There is none to run on this computer.
-    NoBrowser,
+    /// There is none to run on this computer: how the browser stands says why (none found, the one chosen is not there, not on this system yet).
+    NoBrowser(browser::Standing),
     Live(Live),
     /// It could not be reached, or what it said was not understood.
     Failed(String),
@@ -489,7 +504,7 @@ fn button_of(button: MouseButton) -> Option<(i64, &'static str)> {
 enum Reached {
     Live(Link, crate::os_socket::Stream),
     Idle,
-    NoBrowser,
+    NoBrowser(browser::Standing),
     Failed(String),
 }
 
@@ -498,8 +513,9 @@ enum Reached {
 fn reach(start: bool, viewport: (u32, u32)) -> Reached {
     let profile = browser::DEFAULT_PROFILE;
     if !browser::running(profile) {
-        if browser::find_browser().is_none() {
-            return Reached::NoBrowser;
+        let standing = browser::standing();
+        if standing.program().is_none() {
+            return Reached::NoBrowser(standing);
         }
         if !start {
             return Reached::Idle;
@@ -555,7 +571,7 @@ fn address_meets(conn: &Conn) -> Meets {
         Conn::Live(_) => Meets::Send,
         Conn::Starting => Meets::Keep,
         Conn::Off | Conn::Idle | Conn::Disconnected | Conn::Failed(_) => Meets::KeepAndStart,
-        Conn::NoBrowser => Meets::Nothing,
+        Conn::NoBrowser(_) => Meets::Nothing,
     }
 }
 
@@ -1224,8 +1240,8 @@ impl Workspace {
                     self.browser.inspect_hover = None;
                 }
             }
-            Reached::NoBrowser => {
-                self.browser.conn = Conn::NoBrowser;
+            Reached::NoBrowser(standing) => {
+                self.browser.conn = Conn::NoBrowser(standing);
                 self.browser.at = At::default();
                 self.browser.inspect_mode = false;
                 self.browser.inspect_hover = None;
@@ -1607,6 +1623,10 @@ impl Workspace {
     /// `cursio browser open`) brings the browser up, if it is not up. It does not move the keyboard, and it does not take a view
     /// that the person is on (the files, the changes) away.
     fn browser_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A card that says there is no browser looks again: one may have been installed, or chosen in the settings, since.
+        if self.machine.is_none() && matches!(self.browser.conn, Conn::NoBrowser(_)) && self.browser_wanted() && looks_again(&self.browser.conn, &browser::standing()) {
+            self.browser_begin(false, cx);
+        }
         let seen = browser::opened_at(browser::DEFAULT_PROFILE);
         let fresh = seen.is_some() && seen != self.browser.seen_open;
         self.browser.seen_open = seen;
@@ -2160,16 +2180,12 @@ impl Workspace {
                     )),
             );
         let body = match &self.browser.conn {
-            Conn::NoBrowser => div()
+            Conn::NoBrowser(standing) => div()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(page(
-                    StateBlock::failed(Room::Page, "No browser to show", Why::plain(NO_BROWSER_LINE), again(false, cx), &theme)
-                        .hint(NO_BROWSER_NAMED)
-                        .named("state-browser-nobrowser"),
-                ))
+                .child(page(self.no_browser_block(standing, cx)))
                 .child(self.browser_status(area.w, window, cx))
                 .into_any_element(),
             Conn::Failed(why) => div()
@@ -3196,6 +3212,75 @@ impl Workspace {
             ))
     }
 
+    // ---- no browser ------------------------------------------------------------
+
+    /// What the card says where there is no browser to show, by how the browser stands, and the buttons that go with it (the ones of the card in
+    /// Settings, so that a person who meets it here has the way out here): a browser that was not found is installed or chosen, one that was chosen
+    /// and is not there is chosen again or given up, and where the browser cannot run yet there is the sentence and nothing to press.
+    fn no_browser_block(&self, standing: &browser::Standing, cx: &mut Context<Self>) -> StateBlock {
+        let theme = self.theme;
+        let mono = SharedString::from(self.config.font.family.clone());
+        let choose = cx.listener(|this, _: &ClickEvent, _, cx| this.browser_choose(cx));
+        match standing {
+            browser::Standing::NotOnThisSystemYet => {
+                state_block(Phase::Empty, Room::Page, "The Browser is not on Windows yet", &theme)
+                    .icon(assets::GLOBE)
+                    .hint("It comes in a later build")
+                    .named("state-browser-nobrowser")
+            }
+            browser::Standing::ChosenMissing { path } => {
+                let block = StateBlock::failed(
+                    Room::Page,
+                    "The browser you chose is not there",
+                    Why::said(&browser::place_of(path), mono),
+                    Way::new("browser-choose", "Choose a browser\u{2026}", choose),
+                    &theme,
+                );
+                // A choice that is the config's own can be taken out here; one that `CURSIO_BROWSER` names is the variable's, and the line says so.
+                let block = match self.config.browser_path.is_some() {
+                    true => block
+                        .also("browser-use-found", "Use the one Cursio finds", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_write_path(String::new(), cx)))
+                        .hint(NO_BROWSER_CHOSEN),
+                    false => block.hint(NO_BROWSER_VARIABLE),
+                };
+                block.named("state-browser-nobrowser")
+            }
+            _ => StateBlock::failed(
+                Room::Page,
+                "No browser to show",
+                Why::plain(NO_BROWSER_LINE),
+                Way::new("browser-install", "Install Chrome", cx.listener(|_, _: &ClickEvent, _, cx| crate::links::open(browser::CHROME_PAGE, cx))),
+                &theme,
+            )
+            .also("browser-choose", "Choose a browser\u{2026}", choose)
+            .hint(NO_BROWSER_NAMED)
+            .named("state-browser-nobrowser"),
+        }
+    }
+
+    /// `Choose a browser…`: the system's file picker (a script answers it with `answer_paths`) for a program or, on a Mac, an app, written as the key
+    /// `browser_path`.
+    fn browser_choose(&mut self, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = asked.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| this.browser_write_path(path.to_string_lossy().to_string(), cx));
+            }
+        })
+        .detach();
+    }
+
+    /// The key `browser_path` is written (an empty one takes it out), and the card looks for the browser again at once.
+    fn browser_write_path(&mut self, path: String, cx: &mut Context<Self>) {
+        if let Err(problem) = crate::config_edit::save(&crate::config_edit::Pick::BrowserPath(path).changes()) {
+            eprintln!("cursio: {problem}");
+            return;
+        }
+        self.browser_begin(false, cx);
+    }
+
     // ---- for the scripted runs ---------------------------------------------
 
     /// What the panel shows, in words, for the harness.
@@ -3214,7 +3299,7 @@ impl Workspace {
             (_, Conn::Starting) => "starting".to_string(),
             (_, Conn::Idle) => "not running".to_string(),
             (_, Conn::Disconnected) => "disconnected".to_string(),
-            (_, Conn::NoBrowser) => "no browser found".to_string(),
+            (_, Conn::NoBrowser(standing)) => format!("no browser found: {}", standing.sentence()),
             (_, Conn::Live(_)) => "live".to_string(),
             (_, Conn::Failed(why)) => format!("failed: {}", controls::reason_line(why)),
         };
@@ -3486,7 +3571,8 @@ mod tests {
         assert_eq!(address_meets(&Conn::Idle), Meets::KeepAndStart);
         assert_eq!(address_meets(&Conn::Disconnected), Meets::KeepAndStart);
         assert_eq!(address_meets(&Conn::Failed("refused".to_string())), Meets::KeepAndStart);
-        assert_eq!(address_meets(&Conn::NoBrowser), Meets::Nothing);
+        // Mended to the new fact (build259): the state carries how the browser stands.
+        assert_eq!(address_meets(&Conn::NoBrowser(browser::Standing::NotFound)), Meets::Nothing);
     }
 
     #[test]
