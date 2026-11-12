@@ -90,9 +90,13 @@ fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is
     let gaps = windows.split("What does not work on Windows yet:\n").nth(1).expect("the Windows part lists what does not work yet");
     let items = gaps.lines().filter(|line| line.starts_with("- ")).count();
     assert!(items >= 10, "{items} lines of what does not work yet: the list of the reports of build174 to build182 is longer");
-    for verb in ["cursio screen", "cursio rail", "cursio --voice", "app-server", "cursio browser"] {
+    // `cursio browser` is not among them any more: it runs on Windows. The list says what was seen of it and what was not (the pane in a real window), and
+    // no longer says that it is not there (mended to the new fact: the line that said so was `... and the Browser pane (`cursio browser`) are not there`).
+    for verb in ["cursio screen", "cursio rail", "cursio --voice", "app-server"] {
         assert!(gaps.contains(&format!("`{verb}`")), "the list does not name `{verb}`, which `cursio doctor` lists as not on Windows yet");
     }
+    assert!(!gaps.contains("the Browser pane (`cursio browser`) are not there"), "the README still says that the browser is not on Windows");
+    assert!(gaps.contains("The browser of the agents (`cursio browser`") && gaps.contains("has not been seen by a person"), "the list says what was seen of the browser, and what was not");
     // The line about the other systems names the build for Windows, and the sentence of the floor of the Mac release is where it was.
     assert!(text.contains("with a first, unsigned build for Windows (On Windows, above)"));
     assert!(text.contains("macOS 15 or newer"));

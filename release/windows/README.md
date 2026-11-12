@@ -192,7 +192,7 @@ Git for Windows was not found, and Worktrees and Changes need it: get it at http
 
 ### WebView2: not needed, not read
 
-No pane of Cursio uses WebView2 now, so nothing is to be installed for it and nothing reads the registry for it: no source file names its key, the program's file has neither the word `WebView2` nor the key's name (looked for as ASCII and as UTF-16), and its imports have no `WebView2Loader.dll`. The Browser pane is not on Windows yet (`cursio browser` is in the list of `cursio doctor`). For the day a pane uses it, Microsoft documents the key by which a runtime is known to be there: the value `pv` (a string, the version) of
+No pane of Cursio uses WebView2 now, so nothing is to be installed for it and nothing reads the registry for it: no source file names its key, the program's file has neither the word `WebView2` nor the key's name (looked for as ASCII and as UTF-16), and its imports have no `WebView2Loader.dll`. The Browser pane does not use it either: `cursio browser` drives a Chromium-based browser that the PC already has (Chrome, Edge, Brave, Chromium or Vivaldi, found in the program folders, on the PATH, and in the `App Paths` of `chrome.exe` and `msedge.exe`, which it only reads) over two pipe handles, and the pane shows the pictures that the host sends of its page. For the day a pane uses it, Microsoft documents the key by which a runtime is known to be there: the value `pv` (a string, the version) of
 
 ```
 HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}

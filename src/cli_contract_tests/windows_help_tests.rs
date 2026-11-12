@@ -57,6 +57,15 @@ fn on_windows_the_help_does_not_offer_the_verbs_that_the_program_refuses_there_a
 }
 
 #[test]
+fn the_browser_is_run_on_windows_so_main_does_not_refuse_it_and_its_entry_stays_in_the_help_there() {
+    // `browser` was the fifth verb of `NOT_YET`; it runs now (`browser::win`), and the help of Windows offers it as it offers every verb that is run.
+    assert!(!windows_not_yet("browser"));
+    assert!(NOT_YET.iter().all(|row| row.verb != Some("browser") && !row.what.contains("browser")));
+    assert!(entries(&help_as(false, "")).iter().any(|verb| verb == "browser"), "the Mac's help has the entry");
+    assert!(entries(&help_as(true, "x")).iter().any(|verb| verb == "browser"), "and so has the help of Windows");
+}
+
+#[test]
 fn on_windows_the_open_line_says_this_computer_and_every_phrase_of_the_table_is_said_once_by_a_mac_and_by_a_pc_not_at_all() {
     let (mac, windows) = (help_as(false, ""), help_as(true, "x"));
     assert!(mac.contains("of this Mac, and start Cursio when it is not running"), "{mac}");
