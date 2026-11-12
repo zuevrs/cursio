@@ -78,14 +78,14 @@ fn a_pi_whose_version_does_not_work_says_needs_an_update_and_its_update_types_th
         })
     });
 
-    // A pi at 1.3.0 starts at once: nothing is known against it, so its row stands as it always did and says nothing of an update. In a test's own home
-    // that is `Needs one step`, not `Ready` (mended in r221, the first draft asked for Ready): the extension of pi can only be written where the real
-    // folder is (`Places::under`), so Set up is always left for pi there, and the word of that is the old one.
+    // A pi at 1.3.0 starts at once: nothing is known against it, so its row stands as it always did and says nothing of an update. It stands `Ready` (the
+    // first draft asked for it; r221 mended it to `Needs one step` because a test's own home never had pi's extension written, so Set up was always left for
+    // pi there). MENDED to the new fact (fix365): `Places::under` writes the extension of pi as the real folder gets it, so Set up is done for pi here too.
     pi_that_says(&dir, "1.3.0");
     told_by_the_look(cx, &view);
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
-    assert!(seen.contains("  stand pi: Needs one step [Set up]\n"), "{seen}");
+    assert!(seen.contains("  stand pi: Ready [no button]\n"), "{seen}");
     assert!(!seen.contains("Needs an update"), "{seen}");
     assert!(!boxes.has("catalogue-bad-pi") && !boxes.has("catalogue-update-pi"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 

@@ -169,7 +169,7 @@ pub(super) fn line_of(entry: &Entry, state: &State, busy: bool, thread: bool, bo
 }
 
 /// Where the files of the agents are read and written. A test gives it a folder of its own: Grok and dsh keep theirs where `Folders`
-/// has no place for them, and the extension of pi and OpenCode can only be written where the real ones are, which a throwaway home never does.
+/// has no place for them, and every other agent's files, the extension of pi and OpenCode too, are in the folder that `Folders` gives it.
 #[derive(Clone)]
 pub(crate) struct Places {
     pub library: Library,
@@ -248,8 +248,9 @@ impl Places {
         Look { hooks: can.hooks.then(|| self.hooks(agent)), skill }
     }
 
-    /// Puts the hooks in, or takes them out: what was said, and what went wrong. A throwaway home has no extension written for pi and
-    /// OpenCode: their files are where only the real folder is.
+    /// Puts the hooks in, or takes them out: what was said, and what went wrong. A throwaway home gets the extension of pi and OpenCode written
+    /// in its own folder, as `cursio hooks install` writes it in the real one (`plugins::command_in`): a test that presses `Install extension` must
+    /// see a file change, or it proves nothing of the button.
     fn change_hooks(&self, agent: welcome::Agent, remove: bool) -> (Vec<String>, Option<String>) {
         if self.throwaway.is_none() {
             return if remove { welcome::take_out(agent) } else { welcome::set_up(agent) };
@@ -257,9 +258,10 @@ impl Places {
         let verb = if remove { "uninstall" } else { "install" };
         match (self.kept(agent), Who::try_from(crate::vendors::VendorId::from(agent))) {
             (Some(folder), _) => crate::install::change_in_folder(verb, agent.spec().key, folder),
-            (None, Ok(who)) if plugins::Which::from_word(agent.spec().key).is_none() => {
-                crate::install::change_in_folder(verb, agent.spec().key, self.folders.folder(who))
-            }
+            (None, Ok(who)) => match plugins::Which::from_word(agent.spec().key) {
+                Some(which) => plugins::command_in(verb, which, self.folders.folder(who), false),
+                None => crate::install::change_in_folder(verb, agent.spec().key, self.folders.folder(who)),
+            },
             _ => (Vec::new(), None),
         }
     }
@@ -366,6 +368,16 @@ pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Ve
     trouble
 }
 
+/// What the line under a row asks for when it offers `Install hooks` or `Install extension`: the hooks, or the extension of pi and OpenCode, of this
+/// agent and nothing else. Set up is all that Cursio gives an agent, the skill first, and it puts the hooks in only when the skill is in, so that it
+/// never leaves an agent half set up (`change`); the button of the line says no more than the hooks, so a skill that is in the way (a folder of the
+/// person's own where Cursio's link would go) is none of its business: it is not touched, and the hooks go in all the same. What went wrong, a line
+/// each, as `change` says it.
+pub(crate) fn change_hooks_only(places: &Places, agent: welcome::Agent) -> Vec<String> {
+    let (_, problem) = places.change_hooks(agent, false);
+    problem.map(|problem| format!("{}: {problem}", agent.title())).into_iter().collect()
+}
+
 /// How much of a computer's name `setup_failed` shows: the line is one sentence in a column that wraps, and a name is the person's own.
 const SETUP_PLACE_MOST: usize = 32;
 
@@ -423,6 +435,17 @@ pub(super) fn heard_by_agent(panes: &[PaneInfo]) -> HashMap<VendorId, Duration> 
 /// which is all that this window knows.
 fn heard_panes() -> Vec<PaneInfo> {
     crate::control::connect_to(None, false).and_then(|mut line| crate::control::panes_of(&mut line)).unwrap_or_default()
+}
+
+/// What a press changes in an agent's files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Doing {
+    /// Set up: the skill and the hooks, together.
+    SetUp,
+    /// Take Cursio out of it: both, and only what is Cursio's.
+    TakeOut,
+    /// The line under a row: the hooks, or the extension, alone.
+    HooksOnly,
 }
 
 /// What the steps of the list remember between frames.
@@ -534,10 +557,22 @@ impl SettingsView {
     /// interface's thread. Setting up also turns on the note that an agent is told at the start of a session, which is what the card that
     /// taught the agents did.
     pub(super) fn setup_change(&mut self, agent: welcome::Agent, on: bool, cx: &mut Context<Self>) {
+        self.change_files(agent, if on { Doing::SetUp } else { Doing::TakeOut }, cx);
+    }
+
+    /// `Install hooks` or `Install extension` of the line under a row was pressed: the hooks of the agent, or its extension, are put in and nothing
+    /// else is done to it (`change_hooks_only`).
+    pub(super) fn setup_hooks(&mut self, agent: welcome::Agent, cx: &mut Context<Self>) {
+        self.change_files(agent, Doing::HooksOnly, cx);
+    }
+
+    fn change_files(&mut self, agent: welcome::Agent, doing: Doing, cx: &mut Context<Self>) {
         if self.setup.busy.is_some() {
             return;
         }
-        if on && !self.config.tell_agents && skill_agent(agent).is_some_and(Who::can_take_hint) {
+        let on = doing != Doing::TakeOut;
+        let set_up = doing == Doing::SetUp;
+        if set_up && !self.config.tell_agents && skill_agent(agent).is_some_and(Who::can_take_hint) {
             self.pick(Pick::TellAgents(true), cx);
         }
         let places = self.setup_places();
@@ -548,9 +583,12 @@ impl SettingsView {
             let trouble = cx
                 .background_executor()
                 .spawn(async move {
-                    let trouble = change(&places, agent, !on);
+                    let trouble = match doing {
+                        Doing::HooksOnly => change_hooks_only(&places, agent),
+                        Doing::SetUp | Doing::TakeOut => change(&places, agent, !on),
+                    };
                     // A skill that is put in now says what the person's switch for naming tabs says (`build105`, t1).
-                    if on && name_tabs {
+                    if set_up && name_tabs {
                         let _ = places.library.follow_name_tabs(true);
                     }
                     trouble

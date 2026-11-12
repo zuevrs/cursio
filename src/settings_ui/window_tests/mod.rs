@@ -193,7 +193,7 @@ pub(super) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
     Drawn(BTreeMap::new())
 }
 
-pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str) {
+pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     let (x, y) = (0..4)
         .find_map(|_| {
             crate::probe::centre(name).or_else(|| {
@@ -396,6 +396,7 @@ mod tabs_side_row;
 mod agents_heard_row;
 mod agents_health;
 mod agents_health_install;
+mod agents_health_fix_buttons;
 // The card of an agent whose version is known not to work: `Needs an update` and an Update that types the card's line (`fix292_pi_card_honest`, A677).
 mod agents_outdated_card;
 // The row `Agent icons` says what the stack of cards is, and is found by the words that a person looks for it by (`build201_tabs_calm` t2, A667).

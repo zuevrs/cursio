@@ -167,9 +167,10 @@ impl SettingsView {
         let Some(entry) = self.catalogue.entry(id).cloned() else { return };
         match fix {
             Fix::SignIn => self.catalogue_sign_in(id, cx),
+            // The hooks, or the extension, and nothing more: the button says no more than that, so a skill that Set up leaves alone is not in its way.
             Fix::InstallHooks => {
                 if let Some(agent) = agents_page::follows(&entry) {
-                    self.setup_change(agent, true, cx);
+                    self.setup_hooks(agent, cx);
                 }
             }
             // The card's line is TYPED into a new tab and not run: the Return is the person's, as it is for the row's own Update.
