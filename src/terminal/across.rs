@@ -36,6 +36,10 @@ pub(super) struct Across {
     /// The Thread went on with another agent (or was restarted from its rows): the new agent's naming of the pointer is no title (`takes_title`).
     switched: bool,
     title: Title,
+    /// A name that the agent that went on said before the person had said a word to it: the name of a session that is older than the switch. It is let go of then, and
+    /// let go of again when it is told after the person has spoken (`takes_title`), so that the tab does not go from the name it wears to an old one; the agent's own
+    /// naming of its first reply is the title. Kept in this window only: a window that is opened again does not know it.
+    stale: Option<String>,
     /// The words that go first in the person's next message where the switch did not say the pointer to the brief at once (t7, `handoff::quiet_prelude`):
     /// the card of the pointer is in the Thread already, and the words wait here until the echo of that message comes (`pointer_said`).
     pointer: Option<String>,
@@ -153,7 +157,18 @@ impl Terminal {
         let Some(said) = said else {
             return true;
         };
-        if !self.person_spoke_here() || crate::thread_title::of_a_pointer(said) || self.cuts_the_pointer(said) {
+        // A name that was said before the person spoke to this agent is a name of an older session and stays one: told again after the person has spoken, it renames
+        // nothing (the tab would go from the name it wears to that one), and the agent's own first reply is what titles the Thread.
+        if self.across.stale.as_deref() == Some(said.trim()) {
+            return false;
+        }
+        if !self.person_spoke_here() {
+            if !crate::thread_title::of_a_pointer(said) && !self.cuts_the_pointer(said) {
+                self.across.stale = Some(said.trim().to_string()).filter(|said| !said.is_empty());
+            }
+            return false;
+        }
+        if crate::thread_title::of_a_pointer(said) || self.cuts_the_pointer(said) {
             return false;
         }
         self.across.title = Title::Kept(said.to_string());
