@@ -1,7 +1,7 @@
 //! The download of a newer Cursio as the window runs it (`update_download.rs`, `build135_updates_download` t2, t3 and t6): it starts when a look has found a newer
 //! version and `download_updates` is on, waits as the check does while an agent is at work, ends in a file that is whole and checked or in ONE quiet state with
 //! words, never touches the rows of the notice (the card does not come again), and says each step to the shell. The windows are GPUI's test platform; `curl` is a
-//! stand-in for GitHub and its asset host (a script of the test's own that writes a line to `calls` each time it starts), `shasum` is the machine's own, the
+//! stand-in for GitHub and its asset host (a script of the test's own that writes a line to `calls` each time it starts), the sum is made by the program itself, the
 //! repository and the files are given to the window, so nothing here reads the environment, reaches a network or touches the person's data folder.
 
 #[cfg(unix)]

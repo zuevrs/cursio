@@ -39,7 +39,7 @@ fn a_release_that_has_both_files_gives_each_system_the_one_that_is_named_for_it(
         assert_ne!(other.file_name(&version), name);
     }
     assert_eq!(
-        file_url(REPO, &tag, &System::Windows.file_name(&version)),
+        file_url("https://github.com", REPO, &tag, &System::Windows.file_name(&version)),
         "https://github.com/cursio-dev/cursio/releases/download/v0.1.0-alpha.3/cursio-0.1.0-alpha.3-windows-x64.zip"
     );
     // The page that a notice opens is the page of the latest release, which lists every file: a PC does not need to know which of them is its own to open it.

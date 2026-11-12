@@ -395,3 +395,5 @@ mod follow_quiet_tests;
 mod follow_not_run_tests;
 #[cfg(test)]
 mod asset_tests;
+#[cfg(test)]
+mod loopback_tests;

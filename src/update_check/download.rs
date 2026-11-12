@@ -1,16 +1,17 @@
-//! The download of a newer Cursio: one file, fetched in the background, checked, and never installed (`build135_updates_download`, t2).
+//! The download of a newer Cursio: one file, fetched in the background, checked, and never installed here (`build135_updates_download`, t2).
 //!
 //! When the check (the daily one, or a press of `Check for Updates`) has found a version that is newer than the one that runs, and `download_updates`
 //! is on, ONE file is fetched: the dmg that the release carries (`Cursio-VERSION-arm64.dmg`) and its `.sha256`, from the same repository's release page,
 //! into `updates/TAG/` of Cursio's own folder. The dmg comes in under a name that ends in `.part` and takes its real name only when its SHA-256 is the
 //! one in the `.sha256`; a file that is short, too big, damaged or from the wrong place is removed and says so in a sentence (`Failure::words`), and the
-//! next day asks again. Cursio never opens, mounts, installs or replaces anything: the end of the line is a file that a button shows in Finder.
+//! next day asks again. This file never opens, mounts, installs or replaces anything: the end of the line is a file that a button shows in Finder.
 //!
 //! On Windows the release's file is the zip that `release/windows/package.ps1` makes (`cursio-VERSION-windows-x64.zip`, and its `.sha256` in the same line as the
-//! dmg's): it is picked by NAME (`System`, `asset_name`), and nothing fetches it yet. A PC only tells that a newer one is out, and the notice's button opens the page
-//! of the release (`workspace/update_notice.rs`, `MAY_DOWNLOAD` in `workspace/update_download.rs`): the sum is made by `shasum`, which a PC has none of.
+//! dmg's): it is picked by NAME (`System`, `asset_name`) and fetched and checked in the same way, by the `curl.exe` that Windows 10 and later carry (a PC has no
+//! `shasum`, so the sum is made in the program, by `sum_of`, on both systems). This file ends where it always did, with a file that is whole; what a press of
+//! `Update` does with the zip on a PC (opens it beside the build that runs, `win_install`) is the window's (`workspace/update_window.rs`).
 //!
-//! How curl is told (`HEAD_WORDS` and `get_words`, pinned by a literal test): `curl` is the only client, `-q` first so that the person's `.curlrc` is not
+//! How curl is told (`head_words` and `get_words`, pinned by a literal test): `curl` is the only client, `-q` first so that the person's `.curlrc` is not
 //! read, https only, NO `-L`. GitHub answers a request for a release file with a redirect to its asset host (`release-assets.githubusercontent.com` or
 //! `objects.githubusercontent.com`); curl cannot be told to follow a redirect only to some hosts, so Cursio reads the head of the first answer, follows it
 //! ITSELF and only when the host is one of `HOSTS` exactly (an address with another host, a user in front of the host or a port is never asked at all),
@@ -59,31 +60,30 @@ const MOST_ADDRESS: usize = 4096;
 /// The only places a download is taken from: GitHub's page of a release, and the two hosts that GitHub sends its release files from.
 pub const HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
 
+/// Where the files of a release are asked for: GitHub's page of the release, always. Only a test asks another place (`Tools::stand_in`).
+const ORIGIN: &str = "https://github.com";
+
+/// The words that tell curl which protocol it may speak: https and nothing else, for a redirect too. For the one place that is not GitHub (a test's server on
+/// this computer's own address, plain http) they say http, and that the computer's proxy is not asked about it.
+fn proto_words(origin: &str) -> Vec<&'static str> {
+    if origin == ORIGIN { vec!["--proto", "=https", "--proto-redir", "=https"] } else { vec!["--proto", "=http", "--proto-redir", "=http", "--noproxy", "*"] }
+}
+
 /// The words of the program's command line before the address, for the head of the first answer: `-q` first, a head only, https only, nothing followed.
-const HEAD_WORDS: [&str; 14] = [
-    "-q",
-    "--silent",
-    "--head",
-    "--max-time",
-    "10",
-    "--proto",
-    "=https",
-    "--proto-redir",
-    "=https",
-    "--max-redirs",
-    "0",
-    "--user-agent",
-    USER_AGENT,
-    "--",
-];
+fn head_words(origin: &str) -> Vec<OsString> {
+    let mut words = vec!["-q", "--silent", "--head", "--max-time", "10"];
+    words.extend(proto_words(origin));
+    words.extend(["--max-redirs", "0", "--user-agent", USER_AGENT, "--"]);
+    words.into_iter().map(OsString::from).collect()
+}
 
 /// The words for the file: `-q` first, a failing status is an error, https only, no redirect, the time and the size capped, the file put where it is told, the
 /// resume only where there is a `.part` to go on from.
-fn get_words(seconds: &str, cap: u64, resume: bool, to: &Path) -> Vec<OsString> {
-    let mut words: Vec<OsString> = ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", QUICK_SECONDS]
-        .into_iter()
-        .map(OsString::from)
-        .collect();
+fn get_words(origin: &str, seconds: &str, cap: u64, resume: bool, to: &Path) -> Vec<OsString> {
+    let mut words = vec!["-q", "--silent", "--fail"];
+    words.extend(proto_words(origin));
+    words.extend(["--max-redirs", "0", "--connect-timeout", QUICK_SECONDS]);
+    let mut words: Vec<OsString> = words.into_iter().map(OsString::from).collect();
     words.extend(["--max-time", seconds, "--max-filesize"].into_iter().map(OsString::from));
     words.push(cap.to_string().into());
     if resume {
@@ -95,17 +95,25 @@ fn get_words(seconds: &str, cap: u64, resume: bool, to: &Path) -> Vec<OsString> 
     words
 }
 
-/// The programs a download runs and the size it may be: `curl`, `shasum`, and a cap that a test lowers.
+/// What a download runs and where it asks: `curl` (the only program; the sum is made in the program), a cap that a test lowers, and the origin of the addresses.
 #[derive(Clone, Copy)]
 pub struct Tools<'a> {
     pub curl: &'a OsStr,
-    pub shasum: &'a OsStr,
     pub most_bytes: u64,
+    /// Where the files are asked for: `ORIGIN`, GitHub's, in every run of the program.
+    pub origin: &'a str,
 }
 
 impl<'a> Tools<'a> {
-    pub fn new(curl: &'a OsStr, shasum: &'a OsStr) -> Tools<'a> {
-        Tools { curl, shasum, most_bytes: MOST_BYTES }
+    pub fn new(curl: &'a OsStr) -> Tools<'a> {
+        Tools { curl, most_bytes: MOST_BYTES, origin: ORIGIN }
+    }
+
+    /// The tools of a test that has a server of its own: plain http to an address of this computer (`http://127.0.0.1:PORT`) and to no other.
+    #[cfg(test)]
+    pub fn stand_in(curl: &'a OsStr, origin: &'a str) -> Tools<'a> {
+        assert!(origin.starts_with("http://127.0.0.1:"), "{origin} is not an address of this computer");
+        Tools { curl, most_bytes: MOST_BYTES, origin }
     }
 }
 
@@ -201,7 +209,7 @@ pub enum System {
 
 impl System {
     /// The system that runs this program, when a release has a file for it: none on a Linux, which is never asked.
-    pub fn this() -> Option<System> {
+    pub const fn this() -> Option<System> {
         if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
             Some(System::Mac)
         } else if cfg!(all(windows, target_arch = "x86_64")) {
@@ -234,9 +242,9 @@ pub fn asset_name(version: &str) -> String {
     System::this().unwrap_or(System::Mac).file_name(version)
 }
 
-/// The address of a file of a release: the page that GitHub redirects to its asset host.
-pub fn file_url(repo: &str, tag: &str, file: &str) -> String {
-    format!("https://github.com/{repo}/releases/download/{tag}/{file}")
+/// The address of a file of a release: the page that GitHub redirects to its asset host (`origin` is GitHub's, `ORIGIN`, but for a test's own server).
+pub fn file_url(origin: &str, repo: &str, tag: &str, file: &str) -> String {
+    format!("{origin}/{repo}/releases/download/{tag}/{file}")
 }
 
 /// Where downloads are kept, in the folder `root` (Cursio's own: `config::data_dir`).
@@ -309,8 +317,8 @@ enum Reached {
 }
 
 /// Asks for the head of `url` and reads where the file is: the redirect that GitHub gives, when its host is a host that a download may be taken from.
-fn resolve(curl: &OsStr, url: &str) -> Reached {
-    let spawned = crate::os_exec::command(curl).args(HEAD_WORDS).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+fn resolve(tools: &Tools, url: &str) -> Reached {
+    let spawned = crate::os_exec::command(tools.curl).args(head_words(tools.origin)).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => return Reached::Trouble(io_words::not_started("curl", &error)),
@@ -341,14 +349,14 @@ fn resolve(curl: &OsStr, url: &str) -> Reached {
 }
 
 /// Fetches `url` into `to`: the place is found first (`resolve`), then ONE request that follows nothing. `resume` goes on from what `to` holds.
-fn get(curl: &OsStr, url: &str, to: &Path, seconds: &str, cap: u64, resume: bool) -> Result<(), Failure> {
-    let place = match resolve(curl, url) {
+fn get(tools: &Tools, url: &str, to: &Path, seconds: &str, cap: u64, resume: bool) -> Result<(), Failure> {
+    let place = match resolve(tools, url) {
         Reached::Place(place) => place,
         Reached::Gone => return Err(Failure::Gone),
         Reached::Foreign => return Err(Failure::Foreign),
         Reached::Trouble(words) => return Err(Failure::Net(words)),
     };
-    let status = crate::os_exec::command(curl).args(get_words(seconds, cap, resume, to)).arg(place).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let status = crate::os_exec::command(tools.curl).args(get_words(tools.origin, seconds, cap, resume, to)).arg(place).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     match status {
         Err(error) => Err(Failure::Net(io_words::not_started("curl", &error))),
         Ok(status) => match status.code() {
@@ -417,20 +425,22 @@ pub fn tidy(updates: &Path, keep: Option<&str>) {
     }
 }
 
-/// The SHA-256 of the file at `path`, as `shasum -a 256` says it, in lower case; in words when it cannot be made.
-fn sum_of(shasum: &OsStr, path: &Path) -> Result<String, String> {
-    let spawned = crate::os_exec::command(shasum).args(["-a", "256", "--"]).arg(path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let mut child = spawned.map_err(|error| io_words::not_started("shasum", &error))?;
-    let mut said = Vec::new();
-    if let Some(out) = child.stdout.take() {
-        let _ = out.take(MOST_SUM_BYTES).read_to_end(&mut said);
+/// The SHA-256 of the file at `path`, in lower case, as `shasum -a 256` writes it: made here, in the program (no `shasum` is started: a PC has none, and a Mac's is one
+/// more program to find). The file is read in pieces, so that a file of any size takes the same room; in words when it cannot be read.
+fn sum_of(path: &Path) -> Result<String, String> {
+    use sha2::{Digest as _, Sha256};
+    let mut file = std::fs::File::open(path).map_err(|error| io_words::why(&error))?;
+    let mut hash = Sha256::new();
+    let mut piece = vec![0u8; 64 * 1024];
+    loop {
+        match file.read(&mut piece) {
+            Ok(0) => break,
+            Ok(count) => hash.update(&piece[..count]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(io_words::why(&error)),
+        }
     }
-    if !child.wait().is_ok_and(|status| status.success()) {
-        return Err("shasum did not end well".to_string());
-    }
-    let said = String::from_utf8_lossy(&said);
-    let sum = said.split_whitespace().next().unwrap_or("");
-    if sum.len() == 64 && sum.bytes().all(|byte| byte.is_ascii_hexdigit()) { Ok(sum.to_ascii_lowercase()) } else { Err("shasum gave no sum".to_string()) }
+    Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// What the `.sha256` at `path` says of the file called `name`, when it is a file of the size of a line.
@@ -443,7 +453,7 @@ fn sum_in(path: &Path, name: &str) -> Option<String> {
     read_sum(&String::from_utf8_lossy(&text), name)
 }
 
-/// Fetches the dmg of `version` of `repo` into `updates/TAG/` of the folder `root`, checked against its `.sha256`, and tells how it ended. It asks the network
+/// Fetches the file of `version` of `repo` (the dmg, or on a PC the zip) into `updates/TAG/` of the folder `root`, checked against its `.sha256`, and tells how it ended. It asks the network
 /// only when the file is not there whole already, and not at all when another window is fetching it. Nothing is opened, mounted or installed.
 pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
     let Some(tag) = tag_for(version) else { return Outcome::Failed(Failure::Refused) };
@@ -459,7 +469,7 @@ pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
     let (part, sum_part) = (dir.join(format!("{name}.part")), dir.join(format!("{name}.sha256.part")));
     // Whole already, by an earlier try: its sum is looked at again (the disk may have changed it), and nothing is asked of the network.
     if dmg.is_file() {
-        let right = sum_in(&sum_file, &name).zip(sum_of(tools.shasum, &dmg).ok()).is_some_and(|(want, have)| want == have);
+        let right = sum_in(&sum_file, &name).zip(sum_of(&dmg).ok()).is_some_and(|(want, have)| want == have);
         if right {
             tidy(&updates, Some(&tag));
             drop(lock);
@@ -479,7 +489,7 @@ pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
     }
     // The sum first: it is a line, and a release that has none is not worth the dmg. It is never resumed.
     let _ = std::fs::remove_file(&sum_part);
-    if let Err(failure) = get(tools.curl, &file_url(repo, &tag, &format!("{name}.sha256")), &sum_part, QUICK_SECONDS, MOST_SUM_BYTES, false) {
+    if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &format!("{name}.sha256")), &sum_part, QUICK_SECONDS, MOST_SUM_BYTES, false) {
         return fail(failure);
     }
     let Some(want) = sum_in(&sum_part, &name) else { return fail(Failure::BadSum) };
@@ -488,7 +498,7 @@ pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
     if !resume {
         let _ = std::fs::remove_file(&part);
     }
-    if let Err(failure) = get(tools.curl, &file_url(repo, &tag, &name), &part, FILE_SECONDS, tools.most_bytes, resume) {
+    if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &name), &part, FILE_SECONDS, tools.most_bytes, resume) {
         return fail(failure);
     }
     let size = match std::fs::metadata(&part) {
@@ -501,7 +511,7 @@ pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
     if size > tools.most_bytes {
         return fail(Failure::TooBig);
     }
-    match sum_of(tools.shasum, &part) {
+    match sum_of(&part) {
         Ok(have) if have == want => {}
         Ok(_) => return fail(Failure::Sum),
         Err(why) => return fail(Failure::Unchecked(why)),

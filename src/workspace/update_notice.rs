@@ -271,8 +271,6 @@ pub(super) struct Notice {
     /// The download this window has under way or waiting (`update_download.rs`), and the task that waits for the agents to rest and runs it.
     pub(super) fetching: Option<super::update_download::Fetching>,
     pub(super) fetch: Option<Task<()>>,
-    /// The program that makes sums, as `update_check_with` found it.
-    pub(super) shasum: OsString,
     /// The updates of agents that the window follows: for each, the tab that `Update` typed the line into and how far it has got
     /// (`agent_update.rs`). The row of such an agent says so instead of its versions.
     pub(super) follows: Vec<super::agent_update::Follow>,
@@ -303,7 +301,6 @@ impl Default for Notice {
             standing: update_check::download::Standing::Nothing,
             fetching: None,
             fetch: None,
-            shasum: OsString::from("/usr/bin/shasum"),
             follows: Vec::new(),
             dirs: Vec::new(),
         }
@@ -416,7 +413,6 @@ impl Workspace {
         self.update.dirs = agent_dirs.clone();
         self.update.path = path.clone();
         self.update.program = Some(program.clone());
-        self.update.shasum = crate::agents::on_path("shasum").into_os_string();
         if !self.config.check_updates() {
             // Off at the start: asks nothing, and what an earlier start found and downloaded is let go.
             let root = self.update.root();

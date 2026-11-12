@@ -101,7 +101,9 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/update_check.rs", 1, "find", "`ask` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),
     ("src/update_check/agents.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),
     // build135_updates_download (new rows, the table is mended to the new fact): the download of a newer Cursio and the feed of the preview channel.
-    ("src/update_check/download.rs", 3, "find+root", "`resolve` and `get` run the `curl` that the window passes (`agents::on_path(\"curl\")`) for the head and the body of a release file, and `sum_of` the `shasum` that it passes (`agents::on_path(\"shasum\")`, else `/usr/bin/shasum`)"),
+    // build238 item 1 (the row is mended to the new fact): the sum of the file is made in the program (`sum_of`, with `sha2`) and starts nothing, where `sum_of`
+    // ran the `shasum` that the window found, so the count is 2 and not 3 and the `/usr/bin/shasum` of a `root` is gone.
+    ("src/update_check/download.rs", 2, "find", "`resolve` and `get` run the `curl` that the window passes (`agents::on_path(\"curl\")`, which is `curl.exe` on a PC) for the head and the body of a release file"),
     ("src/update_check/feed.rs", 1, "find", "`ask_why` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`, for the list of the releases"),
     // The readers of what a person set on an agent's own screen (`vendors::session_picks`): each runs the `sqlite3` that `agents::on_path` found, read-only, for one query.
     ("src/vendors/session_picks_cursor.rs", 1, "find", "`chat_in` runs `agents::on_path(\"sqlite3\")` to read the mode and the last model from the one row of a chat's store that Cursor Agent keeps"),
