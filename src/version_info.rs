@@ -17,6 +17,14 @@ pub fn build_line() -> &'static str {
     crate::BUILD
 }
 
+/// The line of `cursio --wire`: the number of the language that a window and a session server speak to each other (`wire::VERSION`), and nothing else. It is a flag of
+/// its own and not a second line of `--build`, which a script reads whole (`package.ps1` compares it with the build it made, and a Computer's update takes its last line).
+/// The window that updates itself runs it on the build it has put beside the one that runs, and compares it with its own (`win_install::says`): the panes may stay
+/// where they are only when the two numbers are the same.
+pub fn wire_line() -> String {
+    crate::wire::VERSION.to_string()
+}
+
 /// What Copy Version Info puts on the clipboard, one line: `Cursio 0.1.0-alpha.2 (build abcdef012), macOS 15.6, arm64`.
 pub fn copy_line() -> String {
     line_of(env!("CARGO_PKG_VERSION"), build_line(), &system_name(), arch_name())

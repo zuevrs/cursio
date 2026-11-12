@@ -65,6 +65,7 @@ pub const VERBS: &[Verb] = &[
     verb("--far", "answer a window on another computer about this one's disk", &[], &[], More::Nothing),
     verb("--version", "the version", &[], &[], More::Nothing),
     verb("--build", "which build this is, the commit it was made from", &[], &[], More::Nothing),
+    verb("--wire", "the number of the language a window and a session server speak to each other", &[], &[], More::Nothing),
     verb("--skill", "print the Markdown skill guide for coding agents", &[], &[], More::Nothing),
     verb("--voice", "whether dictation can work", &[], &[], More::Nothing),
     verb("status", "say how the agent in this pane is", &["working", "waiting", "done", "error"], &[], More::Nothing),

@@ -493,6 +493,9 @@ usage: cursio                 open the window
        cursio --version
        cursio --build         which build this is (the commit it was made from): what
                               tells whether the Cursio on another computer is this one
+       cursio --wire          the number of the language a window and a session server
+                              speak to each other: a build that says another number
+                              cannot take over the panes that a running one holds
        cursio --skill         print the Markdown skill guide for coding agents
        cursio status working|waiting|done|error [message]
                               say how the agent in this pane is (see `cursio hooks`)
@@ -782,6 +785,7 @@ fn main() {
         }
         Some("--version" | "-V") => println!("{}", version_info::version_line()),
         Some("--build") => println!("{}", version_info::build_line()),
+        Some("--wire") => println!("{}", version_info::wire_line()),
         Some("--skill" | "skill") => print!("{}", control::skill_markdown()),
         Some("hint") => std::process::exit(hint::command(&rest())),
         Some("--help" | "-h") => print!("{}", help()),
