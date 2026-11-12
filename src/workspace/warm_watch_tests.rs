@@ -385,11 +385,13 @@ fn a_cooled_agent_is_not_held_for_until_the_cooling_is_over_and_then_it_is(cx: &
     let (_guard, handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
     age(cx, &workspace, 91, Duration::from_secs(3));
     workspace.update(cx, |ws, _| ws.warm.lend(Product::Claude, Path::new(SOCKET), widgets::clock_elapsed(), Some(ending_with(hold::code::DIED_AT_ONCE))));
+    // Wait for the end of the holder to be read, and read it with `look_at_lent` alone: a look that also plans, made while the holder still runs (a busy
+    // machine can take long to run `exit`), finds no cooling yet and starts a holder for the quiet screen, which is the plan at work and not what is tried here.
     let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
     while cx.update(|cx| workspace.read(cx).warm.held_and_lent().1.len()) > 0 {
         assert!(std::time::Instant::now() < until, "the holder was never read");
         std::thread::sleep(Duration::from_millis(10));
-        look(cx, handle, &workspace);
+        workspace.update(cx, |ws, _| ws.look_at_lent(widgets::clock_elapsed()));
     }
     assert!(cool(cx, &workspace, Product::Claude));
     look(cx, handle, &workspace);
