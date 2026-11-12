@@ -136,6 +136,20 @@ fn git_that_is_not_there_is_one_sentence_for_the_tools_the_checkpoints_and_the_d
     assert_eq!(crate::disk::GIT_NOT_INSTALLED, tools);
 }
 
+#[test]
+fn a_browser_that_is_not_there_is_one_sentence_for_the_card_the_pane_the_commands_and_the_tools_of_an_agent() {
+    // Build259: the card in Settings and the browser pane say `sentence`, and `cursio browser` and the agent's tools (which run it) begin their line
+    // with the same words and go on with what to do, in the one line, so that an agent can pass it on and never has a bare `not available` to guess from.
+    use crate::browser::Standing;
+    let gone = Standing::ChosenMissing { path: PathBuf::from("/gone/chrome") };
+    assert_eq!(gone.sentence(), "The browser you chose is not there: /gone/chrome");
+    for standing in [Standing::NotFound, gone, Standing::NotOnThisSystemYet] {
+        let said = standing.problem().expect("none to run, so something to say");
+        assert!(said.starts_with(&standing.sentence()), "{said}");
+        assert!(!said.contains("os error") && !said.contains("not available") && !said.contains('\n'), "{said}");
+    }
+}
+
 #[cfg(feature = "gui")]
 #[test]
 fn a_picture_of_the_screen_that_cannot_be_kept_says_why() {

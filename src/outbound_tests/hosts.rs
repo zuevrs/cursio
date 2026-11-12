@@ -123,6 +123,8 @@ const HOSTS: &[(&str, &str)] = &[
         presses Open under `Find an agent` in Settings, Agents, never when the page opens; 1 MiB and 10 s at the most; a copy of a day is kept in `acp-registry.json` and read in its place; \
         nothing is downloaded, installed or run, and Add only fills a form; there is no setting, and deleting the copy forgets it)"),
     ("duckduckgo.com", "the address field of the browser card, when what is typed is no address (`browser/stream.rs`; the command and the agent's tool never search)"),
+    // Build259: where `Install Chrome` goes. The page is opened in the person's own browser by a click; Cursio itself never fetches it.
+    ("www.google.com", "the page of Chrome that `Install Chrome` opens in the person's own browser (`settings_ui/browser_card.rs`, `workspace/browser_view.rs`) and that the line for an agent names when no browser was found (`browser/standing.rs`): opened by a click or shown, never fetched by Cursio"),
     ("claude.ai", "an install line that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`firstrun.rs`; never run by Cursio)"),
     ("cursor.com", "an install line (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`)"),
     ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
