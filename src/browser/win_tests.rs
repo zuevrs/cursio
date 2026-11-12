@@ -19,7 +19,7 @@ fn unix(paths: &[PathBuf]) -> Vec<String> {
 fn windows_looks_for_chrome_edge_brave_chromium_and_vivaldi_in_that_order_in_each_folder_then_on_the_path_then_in_the_registry() {
     let places = win::Places { folders: folders(), registered: vec![PathBuf::from(whole("/there/chrome.exe"))] };
     let path = std::env::join_paths([whole("/bin/a"), whole("/bin/b")]).expect("a list of two folders");
-    let all = candidates_in(None, None, Some(&path), false, Some(&places));
+    let all = candidates_in(None, None, None, Some(&path), false, Some(&places));
     assert_eq!(
         unix(&all),
         [
@@ -60,7 +60,7 @@ fn windows_looks_for_chrome_edge_brave_chromium_and_vivaldi_in_that_order_in_eac
 fn windows_looks_for_no_name_that_another_system_has_and_a_program_of_windows_is_never_named_without_its_ending() {
     let places = win::Places { folders: folders(), registered: Vec::new() };
     let path = std::env::join_paths([whole("/bin/a")]).expect("a list of one folder");
-    let all = candidates_in(None, Some(Path::new(&whole("/home/me"))), Some(&path), false, Some(&places));
+    let all = candidates_in(None, None, Some(Path::new(&whole("/home/me"))), Some(&path), false, Some(&places));
     assert!(!all.is_empty());
     for found in &all {
         let name = found.file_name().and_then(|name| name.to_str()).expect("a name");
@@ -73,20 +73,20 @@ fn windows_looks_for_no_name_that_another_system_has_and_a_program_of_windows_is
 
 #[test]
 fn a_windows_that_names_no_folder_and_has_no_path_and_no_registry_entry_has_no_place_to_look() {
-    assert!(candidates_in(None, None, None, false, Some(&win::Places::default())).is_empty());
+    assert!(candidates_in(None, None, None, None, false, Some(&win::Places::default())).is_empty());
     // A folder that the PATH names with no drive is no folder from the root: it is left out, as everywhere.
     let path = std::env::join_paths(["bin"]).expect("a list of one folder");
-    assert!(candidates_in(None, None, Some(&path), false, Some(&win::Places::default())).is_empty());
+    assert!(candidates_in(None, None, None, Some(&path), false, Some(&win::Places::default())).is_empty());
 }
 
 #[test]
 fn a_browser_that_was_named_is_the_only_one_on_windows_and_an_empty_name_is_no_name() {
     let places = win::Places { folders: folders(), registered: Vec::new() };
     let named = std::ffi::OsString::from(whole("/mine/msedge.exe"));
-    assert_eq!(candidates_in(Some(named.clone()), None, None, false, Some(&places)), [PathBuf::from(named)]);
-    let none = candidates_in(None, None, None, false, Some(&places));
+    assert_eq!(candidates_in(None, Some(named.clone()), None, None, false, Some(&places)), [PathBuf::from(named)]);
+    let none = candidates_in(None, None, None, None, false, Some(&places));
     assert_eq!(none.len(), 5 * 3, "five programs in each of three folders");
-    assert_eq!(candidates_in(Some(std::ffi::OsString::new()), None, None, false, Some(&places)), none);
+    assert_eq!(candidates_in(None, Some(std::ffi::OsString::new()), None, None, false, Some(&places)), none);
 }
 
 #[test]

@@ -2,13 +2,14 @@
 //! the browser tools of an agent and `cursio doctor` each ask `standing()` and say it in their own place, so that no place keeps a list
 //! of browsers or a sentence of its own, and a person is told the same thing wherever they meet it.
 
-use super::{PROGRAMS, candidates_in};
+use super::{PROGRAMS, candidates_in, win};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-/// Whether the browser of the agents can run on Windows. It cannot yet: starting it there is refused, so while this is `false` a Windows
-/// computer says `NotOnThisSystemYet` whatever is installed or named. The port turns it on, and the answer is then read from what is there.
-pub const WINDOWS_BROWSER_PORTED: bool = false;
+/// Whether the browser of the agents can run on Windows. It can (`win.rs` starts a Chromium there on two inherited pipe handles), so a
+/// Windows computer is told what is there like any other: the program folders, the PATH and the registry are looked at, and a program a
+/// person named is run. While this is `false` a Windows computer says `NotOnThisSystemYet` whatever is installed or named.
+pub const WINDOWS_BROWSER_PORTED: bool = true;
 
 /// Where `Install Chrome` goes, in the card in Settings and in the panel: the page of Chrome, which offers the build for this computer.
 pub const CHROME_PAGE: &str = "https://www.google.com/chrome/";
@@ -119,18 +120,20 @@ pub struct Found {
 /// this is).
 pub fn standing() -> Standing {
     let home = crate::os_paths::home_var().map(PathBuf::from);
-    standing_in(
+    let places = cfg!(windows).then(places_of_windows);
+    standing_with(
         crate::config::Config::load().0.browser_path.as_deref(),
         std::env::var_os("CURSIO_BROWSER"),
         home.as_deref(),
         std::env::var_os("PATH").as_deref(),
         cfg!(target_os = "macos"),
-        cfg!(windows),
+        places.as_ref(),
     )
 }
 
 /// `standing` for the environment it is given, so that every answer can be tested without changing the environment of a process that
-/// other tests are running in.
+/// other tests are running in. `windows` says whether this is a Windows: a Windows that says nothing of its own folders and registry, so
+/// that only its PATH is looked at and a test never reads the computer it runs on.
 pub(super) fn standing_in(
     chosen: Option<&str>,
     named: Option<OsString>,
@@ -139,7 +142,20 @@ pub(super) fn standing_in(
     mac: bool,
     windows: bool,
 ) -> Standing {
-    if windows && !WINDOWS_BROWSER_PORTED {
+    standing_with(chosen, named, home, path, mac, windows.then(win::Places::default).as_ref())
+}
+
+/// `standing_in` for a Windows that has said where a browser may be (`windows`: its folders and its registry's words); `None` for any
+/// other system.
+fn standing_with(
+    chosen: Option<&str>,
+    named: Option<OsString>,
+    home: Option<&Path>,
+    path: Option<&OsStr>,
+    mac: bool,
+    windows: Option<&win::Places>,
+) -> Standing {
+    if windows.is_some() && !WINDOWS_BROWSER_PORTED {
         return Standing::NotOnThisSystemYet;
     }
     if let Some(person) = person_named(chosen, named, home) {
@@ -148,9 +164,22 @@ pub(super) fn standing_in(
             None => Standing::ChosenMissing { path: person },
         };
     }
-    match found_among(candidates_in(None, None, home, path, mac)).into_iter().next() {
+    match found_among(candidates_in(None, None, home, path, mac, windows)).into_iter().next() {
         Some(Found { name, path }) => Standing::Ready { name, path },
         None => Standing::NotFound,
+    }
+}
+
+/// What a Windows says of where a browser is: asked of the computer itself (the folders by their variables, the registry). Only a
+/// Windows asks it (`cfg!(windows)` at the caller); everywhere else the answer is never read.
+fn places_of_windows() -> win::Places {
+    #[cfg(windows)]
+    {
+        win::Places::here()
+    }
+    #[cfg(not(windows))]
+    {
+        win::Places::default()
     }
 }
 
@@ -185,7 +214,8 @@ pub(super) fn program_of(person: &Path, mac: bool) -> Option<PathBuf> {
 /// Every browser that is installed at the usual places, in the order they are run, one for each name.
 pub fn installed() -> Vec<Found> {
     let home = crate::os_paths::home_var().map(PathBuf::from);
-    found_among(candidates_in(None, None, home.as_deref(), std::env::var_os("PATH").as_deref(), cfg!(target_os = "macos")))
+    let places = cfg!(windows).then(places_of_windows);
+    found_among(candidates_in(None, None, home.as_deref(), std::env::var_os("PATH").as_deref(), cfg!(target_os = "macos"), places.as_ref()))
 }
 
 /// The programs among `places` that are there, one for each name, in the order of the places: the first place that has a browser is
@@ -204,8 +234,12 @@ pub(super) fn found_among(places: impl IntoIterator<Item = PathBuf>) -> Vec<Foun
     found
 }
 
+/// The programs of Windows by their file without `.exe` (Chromium is `chromium.exe` there too and is in `PROGRAMS`), each with what a
+/// person calls it.
+const WINDOWS_PROGRAMS: &[(&str, &str)] = &[("chrome", "Google Chrome"), ("msedge", "Microsoft Edge"), ("brave", "Brave"), ("vivaldi", "Vivaldi")];
+
 /// What a person calls the browser that is the program at `program`: the app's name on a Mac (`Google Chrome`), what the program of
-/// another system is known by (`google-chrome` is Google Chrome), else its file without `.exe`.
+/// another system is known by (`google-chrome` and Windows' `chrome.exe` are Google Chrome), else its file without `.exe`.
 pub(super) fn name_of(program: &Path) -> String {
     let app = program.components().filter_map(|part| part.as_os_str().to_str()).find_map(|part| part.strip_suffix(".app"));
     if let Some(app) = app {
@@ -213,7 +247,7 @@ pub(super) fn name_of(program: &Path) -> String {
     }
     let file = program.file_name().and_then(|file| file.to_str()).unwrap_or_default();
     let file = file.strip_suffix(".exe").unwrap_or(file);
-    match PROGRAMS.iter().find(|(known, _)| *known == file) {
+    match PROGRAMS.iter().chain(WINDOWS_PROGRAMS).find(|(known, _)| *known == file) {
         Some((_, name)) => (*name).to_string(),
         None => file.to_string(),
     }
