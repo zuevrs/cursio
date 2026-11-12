@@ -48,7 +48,7 @@ pub mod stream;
 pub mod viewer;
 mod win;
 
-pub use standing::{Standing, standing};
+pub use standing::{Standing, place_of, standing};
 #[cfg(any(feature = "gui", test))]
 pub use standing::Found;
 #[cfg(feature = "gui")]
