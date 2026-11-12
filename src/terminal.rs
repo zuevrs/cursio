@@ -759,6 +759,10 @@ impl Terminal {
     }
 
     fn handle_events(&mut self, events: Vec<Incoming>, cx: &mut Context<Self>) {
+        // A batch of nothing but titles that the pane had already (a shell says its title at every prompt, an agent at every turn) is no news: the window has nothing to
+        // read and nothing to draw for it, so it is not told (`TerminalEvent::Title`) and the pane is not asked to be drawn again.
+        let titles_only = !events.is_empty() && events.iter().all(|event| matches!(event, Incoming::Pty(PtyEvent::Title(_) | PtyEvent::ResetTitle)));
+        let mut title_news = false;
         for event in events {
             match event {
                 Incoming::Pty(PtyEvent::Wakeup) => {
@@ -775,16 +779,18 @@ impl Terminal {
                     let title = crate::tabs::clean_title(&title);
                     #[cfg(not(windows))]
                     let title = title.filter(|title| !crate::tabs::is_program_path(title));
-                    if self.takes_title(title.as_deref()) {
+                    if self.takes_title(title.as_deref()) && self.title != title {
                         self.title = title;
                         self.settle_worn();
                         cx.emit(TerminalEvent::Title);
+                        title_news = true;
                     }
                 }
                 Incoming::Pty(PtyEvent::ResetTitle) => {
-                    if self.takes_title(None) {
+                    if self.takes_title(None) && self.title.is_some() {
                         self.title = None;
                         cx.emit(TerminalEvent::Title);
+                        title_news = true;
                     }
                 }
                 Incoming::Pty(PtyEvent::Bell) => {
@@ -880,7 +886,9 @@ impl Terminal {
                 Incoming::Ran(level) => self.hear_ran(level),
             }
         }
-        cx.notify();
+        if !titles_only || title_news {
+            cx.notify();
+        }
     }
 
     /// What the agent in the pane says its last turn ran at (`Reply::Ran`), kept with the pick that the Thread has now: a report belongs to its turn, and `chat_options::footer_ran`
@@ -1071,7 +1079,7 @@ impl Terminal {
         // that does (mended at the merge of r164, where `thread_titles` and `across` met): a Thread that went on with another agent keeps the title it
         // carries, and what the new agent named its own session after the pointer (`Continue Codex handoff`, kept for that session) is not the Thread's.
         let title = crate::tabs::clean_title(&kept);
-        if self.takes_title(title.as_deref()) {
+        if self.takes_title(title.as_deref()) && self.title != title {
             self.title = title;
             self.settle_worn();
             cx.emit(TerminalEvent::Title);

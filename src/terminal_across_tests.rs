@@ -542,3 +542,6 @@ mod said_tests;
 /// A name that the session had before the person spoke is not a rename when it is told again after (`build257`, F3 of the walks).
 #[path = "terminal_across_tests/late_title_tests.rs"]
 mod late_title_tests;
+/// A title that did not change costs the window nothing (`build257`, the idle guard).
+#[path = "terminal_across_tests/idle_title_tests.rs"]
+mod idle_title_tests;
