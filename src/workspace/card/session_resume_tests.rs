@@ -176,3 +176,32 @@ fn a_session_that_a_pane_is_in_is_brought_to_the_front_and_not_opened_a_second_t
     go(cx, &|ws, window, cx| ws.resume_session(&past, false, window, cx));
     assert_eq!(cx.update(|cx| view.read(cx).tabs.len()), 4, "a pane that has ended holds nothing: the session opens in a tab of its own");
 }
+
+/// A session that the panel took back is at work in the pane it was opened in, and is an earlier session again once the Thread in that pane has gone
+/// on with another agent (build257, found by the random walks of the Sessions card): the new agent's session is another one, and the first stays in
+/// the list of the folder. `replace_pane` moved the hold to the new pane for every reason, so the session was neither a Running row nor an earlier one,
+/// and nothing in the window could reach it until the window was opened again. The other form of the same agent is the same session and keeps the hold.
+#[gpui_kit::test]
+fn a_session_gone_back_to_is_an_earlier_one_again_when_its_thread_goes_on_with_another_agent(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = panel(cx, 244.0, Vec::new());
+    let past = session_of(Product::Claude);
+    handle
+        .update(cx, |_, window, cx| {
+            view.update(cx, |ws, cx| {
+                ws.resume_session(&past, true, window, cx);
+                let pane = ws.tabs[ws.active].focused;
+                assert_eq!(ws.sessions_at_work(cx), vec![ID], "the session is at work in the pane that it was gone back to in");
+
+                // The same agent in its other form is the same session: the hold goes with the pane.
+                let there = ws.replace_pane(pane, "true\r".to_string(), None, None, window, cx).expect("the pane is replaced");
+                assert_eq!(ws.files.card.resumed, vec![(ID.to_string(), there)], "the hold follows the pane that took the place of the old one");
+
+                // Another agent in the same pane is another session: the one gone back to is left behind, and the panel may list it.
+                let on = ws.replace_chat_in_pane(there, "true", None, "Codex".to_string(), &[], String::new(), None, None, window, cx).expect("the Thread goes on");
+                assert_ne!(on, there, "the Thread is in a pane of its own now");
+                assert!(ws.files.card.resumed.is_empty(), "no pane is in the session any more: {:?}", ws.files.card.resumed);
+                assert!(ws.sessions_at_work(cx).is_empty(), "the session is not at work in the pane of another agent");
+            })
+        })
+        .expect("the window is open");
+}
