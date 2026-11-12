@@ -6,72 +6,21 @@
 //! it is the one thing here that cannot be taken back: it takes two presses, it does not touch a browser that an agent has
 //! been using a moment ago, and it only ever removes the folder called `profile` of the agents' browser.
 //!
-//! `browser.rs` is not changed for this: the list of browsers below and the place of the profile are said here again,
-//! from what its public functions give, until it offers them itself.
+//! The list of browsers comes from `browser.rs` (`installed`, `standing`): the card keeps none of its own, so what it shows is
+//! what the browser would run. The place of the profile is said here again, from what `browser.rs` gives, until it offers it.
 
 use super::*;
 use crate::browser;
+pub(super) use crate::browser::Found;
 use crate::config::BrowserPanel;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
-
-/// The Chromium apps of macOS that the browser of the agents can run, as their `.app` folders are named. The order is the one
-/// `browser::find_browser` looks in, so the first of them that is here is the one that is run.
-const APPS: &[&str] = &[
-    "Google Chrome",
-    "Google Chrome Canary",
-    "Chromium",
-    "Google Chrome for Testing",
-    "Brave Browser",
-    "Microsoft Edge",
-    "Arc",
-    "Dia",
-    "Vivaldi",
-    "Thorium",
-    "Helium",
-];
-
-/// The programs of other systems, found where `PATH` looks.
-const PROGRAMS: &[&str] = &["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"];
 
 /// An agent that opened a page this long ago, or less, is still using the browser: it is not stopped under it.
 const IN_USE: Duration = Duration::from_secs(60);
 
 /// How long a reset waits for the browser to let go of its files once it was told to stop.
 const STOP_WITHIN: Duration = Duration::from_secs(5);
-
-/// A browser that is on this computer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Found {
-    pub(super) name: String,
-    pub(super) path: PathBuf,
-}
-
-/// The browsers that are in these places: apps in the folders of apps, programs in the folders of programs.
-fn installed_in(app_folders: &[PathBuf], program_folders: &[PathBuf]) -> Vec<Found> {
-    let mut found = Vec::new();
-    for app in APPS {
-        let path = app_folders.iter().map(|folder| folder.join(format!("{app}.app/Contents/MacOS/{app}"))).find(|path| path.is_file());
-        found.extend(path.map(|path| Found { name: app.to_string(), path }));
-    }
-    for program in PROGRAMS {
-        let path = program_folders.iter().map(|folder| folder.join(program)).find(|path| path.is_file());
-        found.extend(path.map(|path| Found { name: program.to_string(), path }));
-    }
-    found
-}
-
-/// The browsers that are on this computer.
-fn installed() -> Vec<Found> {
-    let apps: Vec<PathBuf> = if cfg!(target_os = "macos") {
-        let home = crate::os_paths::home_var().map(PathBuf::from);
-        std::iter::once(PathBuf::from("/Applications")).chain(home.map(|home| home.join("Applications"))).collect()
-    } else {
-        Vec::new()
-    };
-    let programs: Vec<PathBuf> = std::env::var_os("PATH").map(|path| crate::agents::path_dirs(&path)).unwrap_or_default();
-    installed_in(&apps, &programs)
-}
 
 /// Where the profile of the agents' browser is kept: the one `browser.rs` gives the browser that has no name of its own.
 fn profile_dir() -> PathBuf {
@@ -172,7 +121,7 @@ fn on_this_computer() -> (Vec<Found>, Option<PathBuf>) {
     if let Some(says) = TEST_BROWSERS.with(|slot| slot.borrow().clone()) {
         return says;
     }
-    (installed(), browser::find_browser())
+    (browser::installed(), browser::find_browser())
 }
 
 #[cfg(test)]
@@ -321,25 +270,6 @@ mod tests {
     fn file(path: &Path) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "x").unwrap();
-    }
-
-    #[test]
-    fn the_browsers_in_a_place_are_the_apps_and_programs_that_are_there_in_the_order_they_are_run() {
-        let dir = scratch("installed");
-        let (apps, home_apps, bin, empty) = (dir.join("Applications"), dir.join("home/Applications"), dir.join("bin"), dir.join("nothing"));
-        file(&apps.join("Brave Browser.app/Contents/MacOS/Brave Browser"));
-        file(&home_apps.join("Google Chrome.app/Contents/MacOS/Google Chrome"));
-        file(&home_apps.join("Brave Browser.app/Contents/MacOS/Brave Browser"));
-        // A folder with the name of an app and no program in it is not a browser.
-        std::fs::create_dir_all(apps.join("Arc.app/Contents/MacOS")).unwrap();
-        file(&bin.join("chromium"));
-        let found = installed_in(&[apps.clone(), home_apps.clone()], &[empty, bin.clone()]);
-        let names: Vec<&str> = found.iter().map(|one| one.name.as_str()).collect();
-        assert_eq!(names, ["Google Chrome", "Brave Browser", "chromium"], "the order of the list, one for each name");
-        assert_eq!(found[1].path, apps.join("Brave Browser.app/Contents/MacOS/Brave Browser"), "the first folder that has it");
-        assert_eq!(found[2].path, bin.join("chromium"));
-        assert!(installed_in(&[], &[]).is_empty());
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

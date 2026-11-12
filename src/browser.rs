@@ -43,9 +43,12 @@ use crate::config;
 #[cfg(windows)]
 use crate::os_socket::Stream as UnixStream;
 
+mod standing;
 pub mod stream;
 pub mod viewer;
 mod win;
+
+pub use standing::{Found, Standing, WINDOWS_BROWSER_PORTED, installed, standing};
 
 // ---- the DevTools protocol on a pair of pipes ----------------------------------------
 
@@ -320,19 +323,35 @@ fn resolve_shot_out(out: Option<String>, cwd: Option<&Path>) -> Option<String> {
     }
 }
 
-/// Where a Chromium may be, in the order it is looked for.
-fn candidates() -> Vec<PathBuf> {
-    let home = crate::os_paths::home_var().map(PathBuf::from);
-    // What Windows says of where a browser is (its folders of programs, the registry) is asked here, once, and handed on as a value.
-    #[cfg(windows)]
-    let windows = Some(win::Places::here());
-    #[cfg(not(windows))]
-    let windows: Option<win::Places> = None;
-    candidates_in(std::env::var_os("CURSIO_BROWSER"), home.as_deref(), std::env::var_os("PATH").as_deref(), cfg!(target_os = "macos"), windows.as_ref())
-}
+/// The Chromium apps of a Mac that the browser can run, as their `.app` folders are named, in the order they are looked for. This is
+/// the one list of them: the card in Settings and the panel ask `standing` and `installed`, they keep none of their own.
+const MAC_APPS: &[&str] = &[
+    "Google Chrome",
+    "Google Chrome Canary",
+    "Chromium",
+    "Google Chrome for Testing",
+    "Brave Browser",
+    "Microsoft Edge",
+    "Arc",
+    "Dia",
+    "Vivaldi",
+    "Thorium",
+    "Helium",
+];
 
-/// `candidates` for the environment it is given (what `CURSIO_BROWSER`, `HOME` and `PATH` say, whether this is a Mac, and what a Windows says of where a
-/// browser is, `None` anywhere else), so that the order can be tested without changing the environment of a process that other tests are running in.
+/// The programs of other systems, as `PATH` is searched for them in this order, each with what a person calls it.
+const PROGRAMS: &[(&str, &str)] = &[
+    ("google-chrome", "Google Chrome"),
+    ("google-chrome-stable", "Google Chrome"),
+    ("chromium", "Chromium"),
+    ("chromium-browser", "Chromium"),
+    ("microsoft-edge", "Microsoft Edge"),
+    ("brave-browser", "Brave"),
+];
+
+/// Where a Chromium may be, for the environment it is given (what `CURSIO_BROWSER`, `HOME` and `PATH` say, whether this is a Mac, and
+/// what a Windows says of where a browser is, `None` anywhere else), in the order it is looked for, so that the order can be tested
+/// without changing the environment of a process that other tests are running in. Whether there is one is `standing`'s to say.
 fn candidates_in(
     named: Option<std::ffi::OsString>,
     home: Option<&Path>,
@@ -350,19 +369,7 @@ fn candidates_in(
         return win::candidates(places, path);
     }
     if mac {
-        for app in [
-            "Google Chrome",
-            "Google Chrome Canary",
-            "Chromium",
-            "Google Chrome for Testing",
-            "Brave Browser",
-            "Microsoft Edge",
-            "Arc",
-            "Dia",
-            "Vivaldi",
-            "Thorium",
-            "Helium",
-        ] {
+        for app in MAC_APPS {
             let relative = format!("{app}.app/Contents/MacOS/{app}");
             paths.push(Path::new("/Applications").join(&relative));
             if let Some(home) = home {
@@ -370,14 +377,7 @@ fn candidates_in(
             }
         }
     }
-    for name in [
-        "google-chrome",
-        "google-chrome-stable",
-        "chromium",
-        "chromium-browser",
-        "microsoft-edge",
-        "brave-browser",
-    ] {
+    for (name, _) in PROGRAMS {
         if let Some(path) = path {
             for dir in crate::agents::path_dirs(path) {
                 paths.push(dir.join(name));
@@ -430,9 +430,9 @@ fn names_newest_first(dir: &Path) -> Vec<String> {
     names
 }
 
-/// The browser to run, if there is one.
+/// The browser to run, if there is one: the program of how the browser `standing` is.
 pub fn find_browser() -> Option<PathBuf> {
-    candidates().into_iter().find(|path| path.is_file())
+    standing().program()
 }
 
 /// The browser of the agents that has no name of its own: what `cursio browser` runs when it is not told another.
@@ -2829,6 +2829,8 @@ mod idle_tests;
 mod address_tests;
 #[cfg(test)]
 mod win_tests;
+#[cfg(test)]
+mod standing_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
