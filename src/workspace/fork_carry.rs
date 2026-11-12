@@ -21,6 +21,10 @@ const LOOK: Duration = Duration::from_millis(50);
 /// go of: a model that was changed can bring other levels of effort, which are asked for when they are there.
 const SETTLED_AFTER: u32 = 60;
 
+/// How many looks at an agent that is up (one each `LOOK`) the words that a person said wait for the options to be asked: a second, whatever is left to ask. A link that
+/// cannot be told anything is no reason to keep a message from the strip for the minute and a half that the looks go on (`MOST_LOOKS`).
+const WORDS_WAIT_LOOKS: u32 = 20;
+
 /// What a fork is given by its parent.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Inheritance {
@@ -219,8 +223,12 @@ impl Workspace {
         if wanted.is_empty() {
             return;
         }
+        // What the person says before they are asked waits for them: the agent's first turn is to run as the person set the Thread up (`Terminal::picks_wait`).
+        if let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) {
+            terminal.update(cx, |terminal, _| terminal.picks_wait = true);
+        }
         cx.spawn_in(window, async move |this, cx| {
-            let (mut looks, mut quiet) = (0u32, 0u32);
+            let (mut looks, mut quiet, mut up_looks) = (0u32, 0u32, 0u32);
             let mut asked: Vec<String> = Vec::new();
             loop {
                 let step = this.update_in(cx, |this, _, cx| {
@@ -248,7 +256,22 @@ impl Workspace {
                 let Ok(step) = step else { return };
                 looks += 1;
                 quiet = if step == Look::Asked || step == Look::Waiting { 0 } else { quiet + 1 };
-                if !goes_on(looks, quiet, step) {
+                up_looks += u32::from(step == Look::Asked || step == Look::Nothing);
+                let again = goes_on(looks, quiet, step);
+                // Nothing is left to ask, or no more looks will be taken, or the words have waited long enough: what was said while the options were asked for goes now.
+                if !again || step == Look::Nothing || up_looks >= WORDS_WAIT_LOOKS {
+                    this.update_in(cx, |this, _, cx| {
+                        if let Some(terminal) = this.panes.get(&pane).map(|pane| pane.terminal.clone()) {
+                            terminal.update(cx, |terminal, cx| {
+                                if std::mem::take(&mut terminal.picks_wait) {
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    })
+                    .ok();
+                }
+                if !again {
                     return;
                 }
                 cx.background_executor().timer(LOOK).await;

@@ -129,6 +129,10 @@ impl ChatView {
         if self.terminal.read(cx).pointer_waits {
             return;
         }
+        // The options that the person picked are still to be asked of the agent (a fork, a Thread that came back from the agent's own screen): the words go after them.
+        if self.terminal.read(cx).picks_wait {
+            return;
+        }
         let waiting = std::mem::take(&mut self.held);
         let mut went = 0;
         self.take_up_the_pointer(cx);

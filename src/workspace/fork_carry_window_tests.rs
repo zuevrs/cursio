@@ -14,6 +14,7 @@ use crate::agent_sheet::test_home::TestHome;
 use crate::chat::{Choose, Event, How, Item, Setting};
 use crate::config::AcpAgentConfig;
 use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
 
 /// The pane that shows the parent.
 const PANE: PaneId = 94;
@@ -271,4 +272,103 @@ fn what_the_person_picks_in_a_fork_is_not_asked_back_to_the_parents_value_and_th
         "the options the person left are carried, and their mode is not asked back to the parent's ({})",
         log_state(cx, &scene, fork)
     );
+}
+
+/// The words that the Thread told its agent since the last `forget_told`, in order.
+fn said_words() -> Vec<String> {
+    crate::chat_ui::ChatView::said_so()
+        .into_iter()
+        .filter_map(|input| match input {
+            crate::chat::Input::Say { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A fork of the answer whose agent is on its way (it has said that it began, not that it is up), with the view of its Thread and the folder it works in.
+fn fork_on_its_way(cx: &mut TestAppContext, name: &str) -> (Scene, PaneId, gpui_kit::Entity<crate::chat_ui::ChatView>, String) {
+    let scene = after_a_turn(cx, name, "Arithmetic", false);
+    asked_in_test();
+    let fork = fork_the_answer(cx, &scene);
+    let project = scene._home.project().to_string_lossy().into_owned();
+    hear(cx, &scene, fork, &[Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: project.clone(), ready: false, session: None }]);
+    let chat = cx.update(|cx| scene.ws.read(cx).panes[&fork].chat.clone().expect("the Thread of the fork"));
+    (scene, fork, chat, project)
+}
+
+/// The person types `words` in the field of the Thread and presses Send.
+fn say_in(cx: &mut TestAppContext, scene: &Scene, chat: &gpui_kit::Entity<crate::chat_ui::ChatView>, words: &str) {
+    cx.update_window(scene.handle, |_, window, cx| chat.update(cx, |chat, cx| chat.type_text(words, window, cx))).unwrap();
+    super::popover_kit::click(cx, scene.handle, "chat-", "chat-send");
+}
+
+/// The agent says that it is up with the options of a new session, and the frame that shows it is drawn: no time has passed, as none does between what the program
+/// prints and the frame.
+fn comes_up_in_one_frame(cx: &mut TestAppContext, scene: &Scene, fork: PaneId, project: &str, session: &str) {
+    let up = [Event::Settings { items: defaults() }, Event::Hello { who: "Claude Code".into(), cwd: project.to_string(), ready: true, session: Some(session.into()) }];
+    cx.update(|cx| {
+        let terminal = scene.ws.read(cx).panes[&fork].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&up, cx);
+            cx.notify();
+        });
+    });
+    cx.update_window(scene.handle, |_, window, cx| window.render_frame(cx)).unwrap();
+}
+
+/// The looks that ask for the options come each 50 ms, the model first: the time goes by in steps of 60 ms until the words have gone (or eight steps), and what was asked
+/// is what is given back.
+fn until_the_words_go(cx: &mut TestAppContext, scene: &Scene) -> Vec<(PaneId, String, String)> {
+    let mut asked = Vec::new();
+    for _ in 0..8 {
+        let step = std::time::Duration::from_millis(60);
+        cx.executor().advance_clock(step);
+        crate::widgets::advance_clock(step);
+        cx.run_until_parked();
+        cx.update_window(scene.handle, |_, window, cx| window.render_frame(cx)).unwrap();
+        asked.extend(asked_in_test());
+        if !said_words().is_empty() {
+            break;
+        }
+    }
+    asked
+}
+
+/// What a person says while a fork comes up goes to the agent after the options that the fork carries. The words wait in the window for the agent (`held`) and went in the
+/// frame in which it said that it was up, and the options were asked at the look after, 50 ms later: the first turn of the fork ran at the agent's own model, level and
+/// mode while its chip said what the person had chosen (a random walk that pressed Show Thread and sent a word at once found it with every agent that has options to carry,
+/// so it is the same for a Thread that comes back from the agent's own screen). A mode that was `plan` ran its first turn as `default`.
+#[gpui_kit::test]
+fn what_is_said_while_a_fork_comes_up_goes_to_the_agent_after_the_options_it_carries(cx: &mut TestAppContext) {
+    let _store = no_accounts("fork-carry-first-words");
+    let _link = crate::terminal::pretend_link_up();
+    let (scene, fork, chat, project) = fork_on_its_way(cx, "fork-carry-first-words");
+    say_in(cx, &scene, &chat, "first words");
+    assert_eq!(cx.update(|cx| chat.read(cx).held_words()), ["first words"], "the agent is not up: the words wait in the window");
+    crate::chat_ui::ChatView::forget_told();
+    comes_up_in_one_frame(cx, &scene, fork, &project, "fork-carry-first-words-fork");
+    assert_eq!(said_words(), Vec::<String>::new(), "the options of the fork are still to be asked: nothing is told yet ({})", log_state(cx, &scene, fork));
+    let asked = until_the_words_go(cx, &scene);
+    // The brief of the fork goes in front of the first words, as it does where nothing waits (`restart_prelude`).
+    let told = said_words();
+    assert!(told.len() == 1 && told[0].ends_with("first words"), "the words went once the options were asked, once: {told:?} ({})", log_state(cx, &scene, fork));
+    assert_eq!(asked, [(fork, "model".to_string(), "sol".to_string()), (fork, "effort".to_string(), "low".to_string())], "and they were asked before it, the model first");
+    assert!(cx.update(|cx| chat.read(cx).held_words().is_empty()), "nothing waits any more");
+}
+
+/// The same for the words that are pressed in the moment between the agent's being up and the look that asks for the options: the Thread is up, and what is said still waits.
+#[gpui_kit::test]
+fn what_is_said_in_the_moment_after_a_fork_is_up_and_before_its_options_are_asked_waits_for_them(cx: &mut TestAppContext) {
+    let _store = no_accounts("fork-carry-moment");
+    let _link = crate::terminal::pretend_link_up();
+    let (scene, fork, chat, project) = fork_on_its_way(cx, "fork-carry-moment");
+    comes_up_in_one_frame(cx, &scene, fork, &project, "fork-carry-moment-fork");
+    crate::chat_ui::ChatView::forget_told();
+    say_in(cx, &scene, &chat, "quick words");
+    assert_eq!(said_words(), Vec::<String>::new(), "the options of the fork are still to be asked: nothing is told yet ({})", log_state(cx, &scene, fork));
+    assert_eq!(cx.update(|cx| chat.read(cx).held_words()), ["quick words"], "the words wait in the strip");
+    let asked = until_the_words_go(cx, &scene);
+    let told = said_words();
+    assert!(told.len() == 1 && told[0].ends_with("quick words"), "the words went once the options were asked, once: {told:?} ({})", log_state(cx, &scene, fork));
+    assert_eq!(asked, [(fork, "model".to_string(), "sol".to_string()), (fork, "effort".to_string(), "low".to_string())], "after them");
 }

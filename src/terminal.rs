@@ -386,6 +386,10 @@ pub struct Terminal {
     /// not gone yet. What a person said while the agent started waits for it, so that the agent reads the brief before the words that follow it
     /// (`ChatView::flush_held`). It is set where that message is waited for and cleared where it went or was given up (`say_files_when_up`).
     pub pointer_waits: bool,
+    /// The options that the person had picked (the model, the level of effort, the mode) are still to be asked of this Thread's agent, which came back from its own screen or
+    /// is a fork (`Workspace::carry_options_into`). What a person says meanwhile waits for them, so that the first turn runs as the person set it up and not at the agent's own
+    /// defaults (`ChatView::flush_held`). It is set where the asking begins and cleared where nothing is left to ask, the Thread is over or the asking was given up.
+    pub picks_wait: bool,
     /// What the Thread keeps of itself when it goes on with another agent: its one title, the rows above the agent's own session, the pointer that
     /// waits for the person's first words (`across`, `fix176_thread_across_agents`).
     across: across::Across,
@@ -690,6 +694,7 @@ impl Terminal {
             pending_words: Vec::new(),
             continue_offer: false,
             pointer_waits: false,
+            picks_wait: false,
             across: across::Across::default(),
             chat_hearing: chat::Hearing::default(),
             status_since: None,
