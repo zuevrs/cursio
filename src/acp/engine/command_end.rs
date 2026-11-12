@@ -7,8 +7,9 @@
 //! only SAYS, for it never touches the system (`tree.rs` does, from the program of the pane):
 //! - each turn that begins asks for a record of what runs under the agent (`Out::TurnBegins`), which replaces the record of the turn before;
 //! - a Stop of the person that turned the turn into `Done(stopped)` sets a wait (`WAIT`): the agent that ends its own commands has done it by then;
-//! - when the wait is over, or a new turn begins first, `Out::EndCommands` is told once, and the program ends the shells that are new since the record
-//!   and what they started: SIGTERM, and SIGKILL 3 s later (`tree::end_new_since`);
+//! - when the wait is over, or a new turn begins first, `Out::EndCommands` is told once, and the program ends the commands that are new since the record
+//!   (a shell, or a program that runs on a terminal that is not its parent's, as Codex runs a single program) and what they started: SIGTERM, and
+//!   SIGKILL 3 s later (`tree::end_new_since`);
 //! - the program says how many it asked to end (`Ev::CommandsEnded`), and the Thread says what became of them under the Stop: `COMMAND_ENDED` when
 //!   there were some, and the note that the card says for a Stop that left a command (`stop_leaves_commands_note`: `The command goes on. Ask Codex to
 //!   end it, or close this Thread.`) when there were none, for then the command is where it was.

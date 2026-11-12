@@ -2,12 +2,17 @@
 //! items 1 and 2 of the order that a Stop ends the command it started).
 //!
 //! The engine never touches the system, so it does not call this: it says `Out::TurnBegins` and the program of the pane (`acp/cli.rs`) takes the
-//! `snapshot`; later it says `Out::EndCommands` and the program asks `new_since` which processes the turn added, and `end_new_since` ends the shells
-//! among them and what those shells started: asked to end (SIGTERM on a Unix), and killed 3 s later (SIGKILL; `TerminateProcess` on Windows, `END_TIMES`).
+//! `snapshot`; later it says `Out::EndCommands` and the program asks `new_since` which processes the turn added, and `end_new_since` ends the commands
+//! among them and what those started: asked to end (SIGTERM on a Unix), and killed 3 s later (SIGKILL; `TerminateProcess` on Windows, `END_TIMES`).
 //! Never a process of the snapshot, never one outside the tree.
 //!
-//! Only NUMBERS, SECONDS and the NAME of a program (`zsh`, `sleep`, `node`) are read, kept or compared. A command line holds what a person typed (a key,
-//! a token, a path), so it is never read here, never kept and never printed; the name of a program is what the system calls the file that runs.
+//! A command of the turn is a shell, or a program that an agent runs with no shell above it (Codex starts a single program as it is). What tells that program
+//! from a helper that the agent started for itself is its terminal: a command runs on none or on a pty of its own, and a helper keeps the terminal of the process
+//! that started it. So a new process on a terminal that is not its parent's is a command too (`New::other_tty`). A Windows console is no terminal that one
+//! program has and another has not, so nothing there is told apart so and what a Windows look ends is what it was.
+//!
+//! Only NUMBERS (the number of a terminal too), SECONDS and the NAME of a program (`zsh`, `sleep`, `node`) are read, kept or compared. A command line holds what a
+//! person typed (a key, a token, a path), so it is never read here, never kept and never printed; the name of a program is what the system calls the file that runs.
 //!
 //! A process is named by its number AND the second it began: a number is given to another program once the first ends, so a process of the snapshot
 //! is the same one only if both are the same. The walk is bounded (`MOST`, `DEEP`, and the system's own cut of a long list of children): a snapshot
@@ -60,6 +65,10 @@ pub(in crate::acp) struct New {
     pub parent: i32,
     /// Its program is a shell of the ones that a command runs in (`ENDED_SHELLS`).
     pub shell: bool,
+    /// It is on a terminal that is not its parent's: on none while its parent is on one (a session of its own), or on a pty of its own, which is how an agent
+    /// runs a command. A helper that the agent started for itself keeps its parent's terminal, and two that are on none are the same. Not said of a process
+    /// or a parent that could not be read: a look that cannot tell does not call a helper a command.
+    pub other_tty: bool,
 }
 
 /// How many processes one walk looks through: far more than a person is shown of a pane (`procinfo::child_tree`), and still a bound, so that a tree
@@ -99,6 +108,9 @@ pub(in crate::acp) trait System {
     fn began(&self, pid: i32) -> Option<u64>;
     /// The name of the program that the process runs, none for a process that is gone.
     fn comm(&self, pid: i32) -> Option<String>;
+    /// The terminal that the process has as its own (`procinfo::tty_of`), a number to be compared with another's: none for a process that has none, as the
+    /// command of an agent has, and for one that is gone.
+    fn tty(&self, pid: i32) -> Option<u64>;
 }
 
 /// The system that this computer is, as it is at the moment of the look.
@@ -128,6 +140,10 @@ impl System for Here {
 
     fn comm(&self, pid: i32) -> Option<String> {
         crate::procinfo::comm_of(pid)
+    }
+
+    fn tty(&self, pid: i32) -> Option<u64> {
+        crate::procinfo::tty_of(pid)
     }
 }
 
@@ -170,6 +186,11 @@ impl System for Here {
             Some((_, _, name)) => Some(name.clone()),
             None => crate::procinfo::comm_of(pid),
         }
+    }
+
+    /// A Windows console is no terminal that one program has and another has not: none for every program (`procinfo::tty_of`).
+    fn tty(&self, pid: i32) -> Option<u64> {
+        crate::procinfo::tty_of(pid)
     }
 }
 
@@ -245,7 +266,12 @@ pub(in crate::acp) fn new_in(system: &impl System, snapshot: &Snapshot) -> Vec<N
     now.found
         .into_iter()
         .filter(|(proc, _)| !snapshot.under.contains(proc))
-        .map(|(proc, parent)| New { proc, parent, shell: system.comm(proc.pid).is_some_and(|name| is_command_shell(&name)) })
+        .map(|(proc, parent)| {
+            let name = system.comm(proc.pid);
+            // A name is what says that a process is still there: a process, or its parent, that went since the walk has no terminal to compare, and is not called a command for it.
+            let other_tty = name.is_some() && system.comm(parent).is_some() && system.tty(proc.pid) != system.tty(parent);
+            New { proc, parent, shell: name.as_deref().is_some_and(is_command_shell), other_tty }
+        })
         .collect()
 }
 
@@ -274,21 +300,22 @@ pub(in crate::acp) const END_TIMES: Times = Times { kill_after: Duration::from_s
 /// How often the end looks at whether what it asked to end is gone.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
-/// What a Stop of the person's ends of what is `new`: each shell, and each process that has a shell of these above it (a command of the turn, and
-/// what that started). A new process that has no shell above it (a helper that the turn started for itself, such as a server of the agent's tools) is
-/// left to go on, whatever else is new.
+/// What a Stop of the person's ends of what is `new`: each command of the turn, which is a shell or a program on a terminal that is not its parent's (an
+/// agent that runs a single program, with no shell above it), and each process that has one of these above it (what that started). A new process that has
+/// no command above it (a helper that the turn started for itself, such as a server of the agent's tools, which keeps the terminal it was given) is left to
+/// go on, whatever else is new.
 pub(in crate::acp) fn to_end(new: &[New]) -> Vec<Proc> {
     let by_pid: BTreeMap<i32, &New> = new.iter().map(|new| (new.proc.pid, new)).collect();
-    new.iter().filter(|each| is_under_a_shell(each, &by_pid)).map(|each| each.proc).collect()
+    new.iter().filter(|each| is_under_a_command(each, &by_pid)).map(|each| each.proc).collect()
 }
 
-/// Whether the process is a shell of the turn, or has one above it among the new processes.
-fn is_under_a_shell(each: &New, by_pid: &BTreeMap<i32, &New>) -> bool {
+/// Whether the process is a command of the turn (a shell, or on a terminal that is not its parent's), or has one above it among the new processes.
+fn is_under_a_command(each: &New, by_pid: &BTreeMap<i32, &New>) -> bool {
     let mut at = Some(each);
     // The tree is no ring (a process is met once, `walk`), and the bound says that without trusting it.
     for _ in 0..=by_pid.len() {
         let Some(here) = at else { return false };
-        if here.shell {
+        if here.shell || here.other_tty {
             return true;
         }
         at = by_pid.get(&here.parent).copied();
@@ -311,8 +338,9 @@ fn signal(procs: &[Proc], hard: bool) {
     }
 }
 
-/// The end of what the turn started: every NEW process that is a shell, and all that is under such a shell, is asked to end at once (SIGTERM), and
-/// what is still there `times.kill_after` later is killed (SIGKILL), with what the shells of the turn started in the meantime (a loop's next round).
+/// The end of what the turn started: every NEW process that is a command (a shell, or a program on a terminal that is not its parent's), and all that is
+/// under such a command, is asked to end at once (SIGTERM), and what is still there `times.kill_after` later is killed (SIGKILL), with what the commands
+/// of the turn started in the meantime (a loop's next round).
 /// Nothing that was under the agent when `before` was made, and nothing outside the agent's tree, is touched; a record that is cut, or of an agent that
 /// is gone, ends nothing. It waits, so it is run from a thread of its own. Returns how many processes it asked to end.
 pub(in crate::acp) fn end_new_since(before: &Snapshot, times: Times) -> usize {
@@ -346,11 +374,21 @@ mod tests {
         rows: BTreeMap<i32, (i32, u64, &'static str)>,
         /// A process whose list of children is said to be cut short.
         short: BTreeSet<i32>,
+        /// The terminal of each process that is on one: a process that is not here is on none.
+        ttys: BTreeMap<i32, u64>,
+        /// A process that the walk met and that is gone by the time its name is asked.
+        gone: BTreeSet<i32>,
     }
 
     impl Made {
         fn with(rows: &[(i32, i32, u64, &'static str)]) -> Made {
-            Made { rows: rows.iter().map(|&(pid, parent, began, name)| (pid, (parent, began, name))).collect(), short: BTreeSet::new() }
+            Made { rows: rows.iter().map(|&(pid, parent, began, name)| (pid, (parent, began, name))).collect(), ..Made::default() }
+        }
+
+        /// The processes `pids` are on the terminal `tty`.
+        fn on(mut self, tty: u64, pids: &[i32]) -> Made {
+            self.ttys.extend(pids.iter().map(|&pid| (pid, tty)));
+            self
         }
     }
 
@@ -366,8 +404,20 @@ mod tests {
         }
 
         fn comm(&self, pid: i32) -> Option<String> {
+            if self.gone.contains(&pid) {
+                return None;
+            }
             self.rows.get(&pid).map(|(_, _, name)| name.to_string())
         }
+
+        fn tty(&self, pid: i32) -> Option<u64> {
+            self.ttys.get(&pid).copied()
+        }
+    }
+
+    /// The numbers of what a Stop of the person's ends, of what is under the agent in `made` and was not when `taken` was made.
+    fn ended_by_a_stop(made: &Made, taken: &Snapshot) -> Vec<i32> {
+        to_end(&new_in(made, taken)).iter().map(|proc| proc.pid).collect()
     }
 
     #[test]
@@ -432,6 +482,47 @@ mod tests {
         let ended: Vec<i32> = to_end(&new_in(&after, &taken)).iter().map(|proc| proc.pid).collect();
         assert_eq!(ended, [12, 13, 17, 14, 18], "the shells of the turn and all that is under them, a generation at a time; not the helper, its git, or the helper of before");
         assert!(to_end(&[]).is_empty());
+    }
+
+    /// Codex 0.167 runs a command that is one program, with no shell above it (`python3 script.py`), so nothing under its adapter was a shell and a Stop ended
+    /// nothing (seen live: the command ran on 15 s after it). The tree, by names: `node` (the adapter) > `cursio` > `codex` > { `codex-code-mode-host`, `Python` }.
+    /// The helper is on the terminal of `codex`, as a helper that an agent starts for itself is, and the command has none (a session of its own).
+    #[test]
+    fn a_command_with_no_shell_above_it_is_ended_because_its_terminal_is_not_its_parents_and_a_helper_on_its_parents_terminal_stays() {
+        const PANE: u64 = 0x0400_0011;
+        const OWN_PTY: u64 = 0x0400_0022;
+        // 10 is the adapter, 11 `cursio` and 12 `codex`: on the pane's terminal and there before the turn, with a `Python` (17) that the agent had run and that has none.
+        let before = [(10, 1, 100, "node"), (11, 10, 100, "cursio"), (12, 11, 100, "codex"), (17, 12, 100, "Python")];
+        let taken = snapshot_in(&Made::with(&before).on(PANE, &[10, 11, 12]), 10).expect("the agent is there");
+        // The turn started the helper (13, the terminal of its parent) with what that started (16, the same), and the command (14, none) with what that started (15, none).
+        let rows = [before[0], before[1], before[2], before[3], (13, 12, 130, "codex-code-mode-host"), (14, 12, 131, "Python"), (15, 14, 132, "sleep"), (16, 13, 133, "git")];
+        let after = || Made::with(&rows).on(PANE, &[10, 11, 12, 13, 16]);
+        assert_eq!(ended_by_a_stop(&after(), &taken), [14, 15], "the command and what it started; not the helper, what it started, or the `Python` of before the turn");
+
+        // A command on a pty of its own is on another terminal than its parent's too, and what it started has that pty and goes with it.
+        assert_eq!(ended_by_a_stop(&after().on(OWN_PTY, &[14, 15]), &taken), [14, 15], "a pty of its own");
+        // Where the agent has no terminal itself (a launcher with none), a pty of its own is still another, and the helper on none, as its parent is, stays.
+        assert_eq!(ended_by_a_stop(&Made::with(&rows).on(OWN_PTY, &[14, 15]), &taken), [14, 15], "the agent on none");
+        // Nobody on a terminal (every program of a Windows console is on none): no program is told apart by it, and one with no shell above it is a helper.
+        assert!(ended_by_a_stop(&Made::with(&rows), &taken).is_empty(), "no terminal anywhere");
+
+        // The old cases stand. A shell above the command: it and what it started are ended whatever their terminal, and the helper still stays.
+        let mut shell_rows = rows;
+        shell_rows[5] = (14, 12, 131, "zsh");
+        assert_eq!(ended_by_a_stop(&Made::with(&shell_rows).on(PANE, &[10, 11, 12, 13, 14, 15, 16]), &taken), [14, 15], "a shell above");
+        // A look that was cut ends nothing: a snapshot that was cut, and a list of children that the system cut short.
+        let mut cut = taken.clone();
+        cut.cut = true;
+        assert!(ended_by_a_stop(&after(), &cut).is_empty(), "a snapshot that was cut");
+        let mut short = after();
+        short.short.insert(12);
+        assert!(ended_by_a_stop(&short, &taken).is_empty(), "a walk that was cut");
+        // A process that is gone when its name is asked, or whose parent is, has no terminal to compare: a look that cannot read it calls nothing a command.
+        for gone in [14, 12] {
+            let mut made = after();
+            made.gone.insert(gone);
+            assert!(ended_by_a_stop(&made, &taken).is_empty(), "{gone} is gone");
+        }
     }
 
     #[cfg(not(windows))]
