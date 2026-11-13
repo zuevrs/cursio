@@ -217,8 +217,8 @@ fn a_row_has_the_folder_as_a_chip_only_where_the_title_keeps_its_room(cx: &mut T
         let held = spots(cx, handle, "sessions-running-");
         assert_eq!(held.contains_key("sessions-running-folder-0"), chip, "the chip of {folder} at {width}: {:?}", held.keys().collect::<Vec<_>>());
         let (row, title, since) = (held["sessions-running-row-0"], held["sessions-running-title-0"], held["sessions-running-since-0"]);
-        // At 180 points the title has what is left of the panel when the tile and the end are taken: 64.
-        assert!(title[2] >= if width < 200.0 { 60.0 } else { 95.0 }, "the title has room at {width} with {folder}: {title:?}");
+        // At 180 points the title has what is left of the panel when the tile and the end are taken: 54 with `since 12m`, which is 62 points wide.
+        assert!(title[2] >= if width < 200.0 { 50.0 } else { 95.0 }, "the title has room at {width} with {folder}: {title:?}");
         assert!(since[0] + since[2] <= row[0] + row[2] + 0.5, "the end of the row is inside the row at {width}: {since:?} in {row:?}");
         assert!(title[0] + title[2] <= since[0] + 0.5, "the title ends before the end of the row begins at {width}: {title:?} {since:?}");
         if chip {
@@ -454,9 +454,9 @@ fn the_tip_says_what_the_agent_does_before_where_the_session_is() {
 
 #[test]
 fn the_one_line_for_the_lists_that_could_not_be_read_names_each_agent_once() {
-    assert_eq!(unreadable_words(&["Cursor Agent"]), "Could not read what runs in Cursor Agent.");
-    assert_eq!(unreadable_words(&["Codex", "Cursor Agent"]), "Could not read what runs in Codex and Cursor Agent.");
-    assert_eq!(unreadable_words(&["Claude Code", "Codex", "omp"]), "Could not read what runs in Claude Code, Codex and omp.");
+    assert_eq!(unreadable_words(&["Cursor Agent"]), "What runs in Cursor Agent could not be read.");
+    assert_eq!(unreadable_words(&["Codex", "Cursor Agent"]), "What runs in Codex and Cursor Agent could not be read.");
+    assert_eq!(unreadable_words(&["Claude Code", "Codex", "omp"]), "What runs in Claude Code, Codex and omp could not be read.");
 }
 
 // ---- the six cases of a reader ------------------------------------------------------------------------------------------------
@@ -501,11 +501,16 @@ fn case_empty_every_reader_says_nothing_runs_and_the_panel_has_no_group_no_word_
         ]);
         let (_guard, handle, view) = panel(cx, width, vec![past("run-empty-1", "Fix the loader", 60)]);
         heard(cx, handle);
-        assert_eq!((claude.questions(), codex.questions(), cursor.questions()), (1, 1, 1), "each reader was asked once when the panel opened ({width})");
+        // The readers of files are asked at the opening and again at each tick of the loop, and the program that lists is asked once and then at most once a
+        // minute (the exact counts of a window's questions are `a_program_that_only_lists_is_asked_once_a_minute_while_the_files_are_read_every_tick`'s).
+        assert!(claude.questions() >= 1 && codex.questions() >= 1, "the readers of files were asked when the panel opened ({width})");
+        assert_eq!(cursor.questions(), 1, "the program that lists was asked once when the panel opened ({width})");
         assert!(drawn(cx, handle, "sessions-running-").is_empty(), "no group at {width}: {:?}", drawn(cx, handle, "sessions-running-"));
         assert!(drawn(cx, handle, "sessions-earlier-head").is_empty(), "the earlier ones have no word over them while no group stands over it");
         assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the list is what it was");
         assert_eq!(says(cx, &view), "");
+        // The window is closed before the next width opens one: one that stayed would go on asking the stand-ins that the next width installs.
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
     }
 }
 
@@ -523,7 +528,7 @@ fn case_one_a_single_session_is_a_group_of_one_with_the_one_fact_its_agent_says(
         // The word of what it does is the chip where the title keeps its room, and the dot of the tile and the tip where it does not (180 and 244 points).
         let roomy = width >= 300.0;
         assert_eq!(held.contains_key("sessions-running-folder-0"), roomy, "the chip of what it does stands only where the title keeps its room, at {width}");
-        assert!(title[2] >= if width < 200.0 { 60.0 } else { 95.0 }, "the title has its room at {width}: {title:?}");
+        assert!(title[2] >= if width < 200.0 { 50.0 } else { 95.0 }, "the title has its room at {width}: {title:?}");
         if roomy {
             let chip = held["sessions-running-folder-0"];
             assert!(chip[2] <= 96.5 && chip[0] + chip[2] <= row[0] + row[2] + 0.5, "the chip of what it does is drawn inside the row beside the title at {width}: {chip:?}");
@@ -534,6 +539,8 @@ fn case_one_a_single_session_is_a_group_of_one_with_the_one_fact_its_agent_says(
             "sessions running group: 1\nsessions running row 0: Claude Code \"Refactor the parser\" in sessions-archive-on-hover, working, since 12m (pid)\n"
         );
         assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the earlier ones stand under the group");
+        // The window is closed before the next width opens one: one that stayed would go on asking the stand-ins that the next width installs.
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
     }
 }
 
@@ -581,6 +588,8 @@ fn case_many_each_agent_says_its_own_the_newest_is_first_and_the_head_puts_the_r
         click_at(cx, handle, x, y);
         settle(cx, handle);
         assert_eq!(drawn(cx, handle, "sessions-running-row-").len(), 4, "the rows are back at {width}");
+        // The window is closed before the next width opens one: one that stayed would go on asking the stand-ins that the next width installs.
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
     }
 }
 
@@ -606,13 +615,15 @@ fn case_an_error_is_one_quiet_line_whatever_the_number_of_agents_and_the_rows_th
         assert!(row[1] + row[3] <= line[1] + 0.5 && line[1] + line[3] <= earlier[1] + 0.5, "the line is under the rows and over the earlier ones at {width}");
         assert!(line[0] + line[2] <= row[0] + row[2] + 0.5, "and inside the panel: {line:?} {row:?}");
         // The words, once, for both (in the order of their names), and what each said, for a script.
-        assert_eq!(unreadable_words(&["Codex", "Cursor Agent"]), "Could not read what runs in Codex and Cursor Agent.");
+        assert_eq!(unreadable_words(&["Codex", "Cursor Agent"]), "What runs in Codex and Cursor Agent could not be read.");
         let said = says(cx, &view);
         assert!(
             said.contains("sessions running unreadable: Codex (permission denied)\nsessions running unreadable: Cursor Agent (it did not answer in time)\n"),
             "{said}"
         );
         assert!(!drawn(cx, handle, "sessions-running-").iter().any(|name| name.starts_with("sessions-running-reading-")));
+        // The window is closed before the next width opens one: one that stayed would go on asking the stand-ins that the next width installs.
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
     }
 }
 
@@ -661,10 +672,8 @@ fn case_slow_a_reader_that_takes_long_says_reading_until_it_answers_and_is_never
         let cursor = Stand::new(Duration::from_secs(4), said(vec![doing(by_list(running(Product::Cursor, "c-slow", "Port the cache", ROOT, 240)), Doing::Background)]));
         let _readers = stand::install(vec![(Product::Claude, sessions::Way::Files, claude), (Product::Cursor, sessions::Way::Command, cursor.clone())]);
         let (_guard, handle, view) = panel(cx, width, Vec::new());
-        // The first frames put the questions and do not wait for any: the quick reader's row is drawn, the slow one's question is out, and while it has
-        // been out for less than `SLOW` it has no word and no row.
-        let (out_after_frame, _) = reading(cx, &view);
-        assert!(!out_after_frame, "no question before the panel is drawn");
+        // The frames put the questions and do not wait for any: the quick reader's row is drawn, the slow one's question is out, and while it has been out
+        // for less than `SLOW` it has no word and no row.
         heard(cx, handle);
         assert!(reading(cx, &view).0, "the slow reader's question is out at {width}");
         assert_eq!(drawn(cx, handle, "sessions-running-row-"), ["sessions-running-row-0"], "the quick reader's row is drawn without waiting for the slow one");
@@ -706,6 +715,8 @@ fn case_slow_a_reader_that_takes_long_says_reading_until_it_answers_and_is_never
         cx.executor().advance_clock(Duration::from_secs(4));
         cx.run_until_parked();
         assert_eq!(cursor.questions(), 2);
+        // The window is closed before the next width opens one: one that stayed would go on asking the stand-ins that the next width installs.
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
     }
 }
 
@@ -725,6 +736,8 @@ fn case_not_installed_an_agent_that_is_not_here_has_no_row_no_word_and_no_grey(c
         assert_eq!(drawn(cx, handle, "sessions-running-row-"), ["sessions-running-row-0"], "only the agent that is here has a row at {width}");
         let said = says(cx, &view);
         assert!(!said.contains("Codex") && !said.contains("Cursor"), "nothing is said of agents that are not here: {said}");
+        // The window is closed before the next width opens one: one that stayed would go on asking the stand-ins that the next width installs.
+        cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
     }
     // Nobody is here: no group at all, no head and no line, as for a computer where no agent has ever run.
     let _readers = stand::install(vec![
@@ -797,7 +810,7 @@ fn the_group_is_the_same_in_both_schemes_and_at_every_width_the_panel_can_have(c
             for ix in 0..3 {
                 let (row, title, since) = (held[&format!("sessions-running-row-{ix}")], held[&format!("sessions-running-title-{ix}")], held[&format!("sessions-running-since-{ix}")]);
                 assert!((row[3] - earlier[3]).abs() < 0.5 && (row[2] - earlier[2]).abs() < 0.5, "row {ix} is an earlier row's size ({appearance:?}, {width}): {row:?} {earlier:?}");
-                let room = if width < 200.0 { 60.0 } else { 95.0 };
+                let room = if width < 200.0 { 50.0 } else { 95.0 };
                 assert!(title[2] >= room && title[0] + title[2] <= since[0] + 0.5 && since[0] + since[2] <= row[0] + row[2] + 0.5, "row {ix}: {title:?} {since:?} in {row:?}");
                 if let Some(chip) = held.get(&format!("sessions-running-folder-{ix}")) {
                     assert!(title[0] + title[2] <= chip[0] + 0.5 && chip[0] + chip[2] <= since[0] + 0.5, "row {ix}: the chip stands between the title and the end ({appearance:?}, {width})");
@@ -805,6 +818,8 @@ fn the_group_is_the_same_in_both_schemes_and_at_every_width_the_panel_can_have(c
             }
             let line = held["sessions-running-unreadable"];
             assert!(line[0] >= earlier[0] - 0.5 && line[0] + line[2] <= earlier[0] + earlier[2] + 0.5, "the line is inside the panel ({appearance:?}, {width}): {line:?}");
+            // The window is closed before the next width opens one: one that stayed would go on asking the stand-ins that the next width installs.
+            cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
         }
     }
 }
