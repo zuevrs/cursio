@@ -257,6 +257,43 @@ fn two_windows_that_start_a_pane_at_once_leave_one_link_that_works_and_nothing_b
     assert_eq!(names, [COMMAND], "no scratch link is left beside it: {names:?}");
 }
 
+/// b1398: the test above failed now and then on a loaded Mac with `Err(Stranger)`. A second window looked at the link in the hair that `readlink` of a link that is being put over
+/// says `EINVAL` for (the test before it counts it), and `entry` made an empty target of that answer: a link that goes nowhere is not Cursio's own, and `make` never touches what is
+/// not. The look is taken again until the link reads, and a link that never reads is a link with no target once a wait that ends is over.
+#[cfg(unix)]
+#[test]
+fn a_link_that_cannot_be_read_for_a_hair_is_read_again_and_one_that_never_can_be_is_told_so_when_the_wait_is_over() {
+    use std::cell::Cell;
+    let home = Home::new("pane-hair");
+    let bin = home.bin();
+    std::fs::create_dir_all(&bin).unwrap();
+    let at = bin.join(COMMAND);
+    let program = home.another("cursio-0000000000000001");
+    symlink(&program, &at).unwrap();
+    let einval = || io::Error::from_raw_os_error(libc::EINVAL);
+    // The kernel's hair: three looks that fail, and then the link as it is.
+    let failing = Cell::new(3u32);
+    let hair = |at: &Path| -> io::Result<PathBuf> {
+        if failing.get() > 0 {
+            failing.set(failing.get() - 1);
+            return Err(einval());
+        }
+        std::fs::read_link(at)
+    };
+    match entry_with(&at, &hair, Duration::from_secs(5)) {
+        Entry::Link { to, .. } => assert_eq!(to, program, "the link was read at the look after the hair"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(failing.get(), 0, "it was looked at again for each look that failed");
+    // A link that cannot be read at all is what it looks like once the wait is over, and the wait is over soon.
+    let began = std::time::Instant::now();
+    match entry_with(&at, &|_| Err(einval()), Duration::from_millis(30)) {
+        Entry::Link { to, .. } => assert_eq!(to, PathBuf::new(), "no target"),
+        other => panic!("{other:?}"),
+    }
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)), "the wait has an end: {:?}", began.elapsed());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_cursio_that_is_not_a_link_of_cursios_own_is_never_replaced_moved_or_removed() {
