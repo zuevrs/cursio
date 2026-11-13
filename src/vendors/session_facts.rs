@@ -4,6 +4,8 @@
 
 use crate::library::NativeSource;
 use crate::sessions::SessionFormat;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 /// How an agent forks a session in its own screen (`handoff::fork_route`; a Thread forks over ACP where the agent says it can).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +51,110 @@ pub struct SessionFacts {
     pub wire: &'static str,
     /// Which sessions a Thread of it that is up can be sent to (`fix198`); `opening_from` is the one reader.
     pub in_a_thread: InAThread,
+}
+
+/// What a file name begins and ends with: `state_` and `.sqlite` is `state_5.sqlite`, and the number may change with the agent's version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NameShape {
+    pub begins: &'static str,
+    pub ends: &'static str,
+}
+
+impl NameShape {
+    fn fits(&self, name: &str) -> bool {
+        name.len() > self.begins.len() + self.ends.len() && name.starts_with(self.begins) && name.ends_with(self.ends)
+    }
+}
+
+/// A store that an agent may keep its sessions in, beside the files that Cursio reads or in their place (Codex's thread store: `codex migrate-rollouts`
+/// moves the sessions it calls legacy into it). Cursio reads NOTHING out of it. It only knows that the store is there, by the names of its files in the
+/// agent's home, and the doctor compares the time of the newest write to it with the time of a session's own file: a session whose file is behind the
+/// store is how the day that sessions are written there and not to their files looks from outside, and the Sessions panel, which reads the files, is
+/// then showing rows that are behind. A canary, not a reader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThreadStore {
+    /// The files, directly in the agent's home, that are the store; their newest write is the store's.
+    pub files: &'static [NameShape],
+    /// How far behind the store a session's file may be and still be written along with it: a store is written as a turn ends, and a clock of a
+    /// file system is a second at best.
+    pub slack_secs: u64,
+    /// Where the names were read, and what is not known of them.
+    pub source: &'static str,
+}
+
+impl ThreadStore {
+    /// The name of the file of the store in `home` that was written last, and when: none where the home has none (a folder, or a link to nothing,
+    /// with such a name is none).
+    pub fn newest(&self, home: &Path) -> Option<(String, SystemTime)> {
+        let mut newest: Option<(String, SystemTime)> = None;
+        for entry in std::fs::read_dir(home).ok()?.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !self.files.iter().any(|shape| shape.fits(&name)) {
+                continue;
+            }
+            // Through a link: a person may keep the database elsewhere and link it into the home, and a link to nothing is no file.
+            let Some(written) = std::fs::metadata(entry.path()).ok().filter(std::fs::Metadata::is_file).and_then(|meta| meta.modified().ok()) else { continue };
+            if newest.as_ref().is_none_or(|(_, seen)| written > *seen) {
+                newest = Some((name, written));
+            }
+        }
+        newest
+    }
+
+    /// The one line to say of a session of the agent `key` whose file is `file` (none: no file was found for it), when the agent's `home` has the store and
+    /// the sessions that Cursio reads are behind it. The agent says the session exists, so a home whose store was written after the newest file of its
+    /// sessions (this one's and the newest of the newest day, by more than the slack) is a home where something is written and not to the files; and a
+    /// session with no file at all, beside a store, is not shown by the Sessions panel whatever the other files are doing. None where the home has no
+    /// store, or its files are as new as the store (every session written as it ever was, though an idle one is older than the store that another one
+    /// wrote to). The words are of a file system's own times and names: nothing of what is in a file, and no path.
+    pub fn behind(&self, key: &str, home: &Path, file: Option<&Path>) -> Option<String> {
+        let (store, written) = self.newest(home)?;
+        let modified = |path: &Path| std::fs::metadata(path).ok().and_then(|meta| meta.modified().ok());
+        let Some(own) = file.and_then(modified) else {
+            return Some(format!(
+                "{key}: its home has a thread store ({store}) and no file of this session is in its sessions folder, so the Sessions panel cannot show it"
+            ));
+        };
+        let slack = Duration::from_secs(self.slack_secs);
+        let files = newest_session_write(&home.join("sessions")).map_or(own, |newest| newest.max(own));
+        let gap = written.duration_since(files).ok().filter(|gap| *gap > slack)?;
+        Some(format!(
+            "{key}: its home has a thread store ({store}) that was written {} after the newest of its session files, so the Sessions panel, which reads the files, may be showing rows that are behind it",
+            gap_words(gap)
+        ))
+    }
+}
+
+/// When the newest file of the newest day of `sessions` was written, where the sessions are filed by year, month and day as Codex files them
+/// (`sessions/2026/11/12/rollout-...jsonl`): the highest year, then month, then day by name, and the newest write among the files in it. None where
+/// there is no such folder or it holds no file. A session that began on an earlier day and is written to still is in a folder of its own day, and the
+/// session that is asked about is looked at by its own file besides.
+fn newest_session_write(sessions: &Path) -> Option<SystemTime> {
+    let mut dir = sessions.to_path_buf();
+    for _ in 0..3 {
+        dir = std::fs::read_dir(&dir)
+            .ok()?
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()) && entry.file_name().to_string_lossy().bytes().all(|byte| byte.is_ascii_digit()))
+            .max_by_key(|entry| entry.file_name())?
+            .path();
+    }
+    std::fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| entry.metadata().ok().filter(std::fs::Metadata::is_file).and_then(|meta| meta.modified().ok()))
+        .max()
+}
+
+/// A gap in time as a person says it: seconds under two minutes, then minutes, hours and days.
+fn gap_words(gap: Duration) -> String {
+    let secs = gap.as_secs();
+    match secs {
+        0..=119 => format!("{secs} s"),
+        120..=7199 => format!("{} min", secs / 60),
+        7200..=172_799 => format!("{} h", secs / 3600),
+        _ => format!("{} days", secs / 86_400),
+    }
 }
 
 impl SessionFacts {

@@ -802,7 +802,9 @@ pub const USAGE: &str = "usage: cursio doctor [--machines] [--machine NAME]
        sessions, update: files only, no agent is run), as JSON with --json,
        for whoever sets it beside the real agent; --session counts the rows
        that a Thread would show at once from a session of an agent whose files
-       Cursio reads
+       Cursio reads, and, for an agent that has a store beside its files
+       (Codex's thread store), says in one line when that store was written
+       after the files that are read
 ";
 
 /// `cursio doctor`.
@@ -857,6 +859,8 @@ mod windows_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod own_log_tests;
+#[cfg(test)]
+mod store_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

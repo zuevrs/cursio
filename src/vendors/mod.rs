@@ -1173,6 +1173,12 @@ pub trait VendorSessionStore: Send + Sync {
         std::collections::HashSet::new()
     }
 
+    /// The store that the agent may keep its sessions in besides the files that are read, which nothing here reads and the doctor only watches for
+    /// (`session_facts::ThreadStore`). None for every agent that has none.
+    fn thread_store(&self) -> Option<&'static session_facts::ThreadStore> {
+        None
+    }
+
     /// Creates a stateful per-file line folder for [`crate::sessions::Digest`].
     fn new_fold(&self) -> Box<dyn SessionFold>;
 
