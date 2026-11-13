@@ -48,7 +48,7 @@ fn each_kind_of_wait_is_told_in_words_that_say_what_the_manager_may_do_about_it(
         clause(Some(Kind::Question)),
         "pane 7 (codex) asks: \"Allow git push?\". You may answer it: cursio answer 7 lists its options and cursio answer 7 NUMBER picks one. If you cannot answer it, tell the user."
     );
-    let permission = "pane 7 (codex) needs permission: \"Allow git push?\". Only the user can allow it, on the Board or in pane 7: tell the user. You may refuse it: cursio answer 7 NUMBER with the number of the option that says no, then one line of why with cursio send 7 \"REASON\". Never allow it yourself.";
+    let permission = "pane 7 (codex) needs permission: \"Allow git push?\". Only the user can allow it, on the Board or in pane 7: tell the user. You may refuse it: cursio answer 7 NUMBER with the number of the option that says no, then one line of why with cursio send 7 --when idle \"REASON\". Never allow it yourself.";
     assert_eq!(clause(Some(Kind::Permission)), permission);
     assert_eq!(clause(Some(Kind::Plan)), permission, "approving a plan lets the helper write: it is a permission, and the Manager may not allow it");
     assert_eq!(

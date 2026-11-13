@@ -1951,7 +1951,7 @@ mod tests {
         let waiting_words = [
             "[cursio] pane 8 (claude) is waiting for the person: \"Allow bash?\". Do not answer it yourself; tell the user.",
             "[cursio] pane 8 (claude) asks: \"Which database?\". You may answer it: cursio answer 8 lists its options and cursio answer 8 NUMBER picks one. If you cannot answer it, tell the user.",
-            "[cursio] pane 8 (claude) needs permission: \"Allow bash?\". Only the user can allow it, on the Board or in pane 8: tell the user. You may refuse it: cursio answer 8 NUMBER with the number of the option that says no, then one line of why with cursio send 8 \"REASON\". Never allow it yourself.",
+            "[cursio] pane 8 (claude) needs permission: \"Allow bash?\". Only the user can allow it, on the Board or in pane 8: tell the user. You may refuse it: cursio answer 8 NUMBER with the number of the option that says no, then one line of why with cursio send 8 --when idle \"REASON\". Never allow it yourself.",
             "[cursio] pane 8 (claude) needs the user to sign in: \"Run /login\". Tell the user; you cannot sign in for them.",
             "[cursio] pane 8 (claude) is waiting for the person: \"Allow bash?\". A plain question you may answer (cursio answer 8); a permission only the user can allow, though you may refuse it with a reason; if you cannot tell which it is, tell the user.",
         ];

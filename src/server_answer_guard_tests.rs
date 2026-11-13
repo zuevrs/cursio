@@ -442,19 +442,22 @@ fn what_the_manager_is_told_a_helper_waits_for_is_read_from_its_screen_and_its_w
     let question = crate::ttyio::Choice::new("Question: Which database?".into(), vec!["Postgres".into(), "SQLite".into()]);
     let (permission, question) = (permission.lines().join("\n"), question.lines().join("\n"));
     let table = [
-        ("Claude's list of three", CLAUDE_ASK, "Claude needs your permission to use Bash", Kind::Permission),
-        ("Claude's list, in words that say nothing of it", CLAUDE_ASK, "Needs input", Kind::Permission),
-        ("Codex's list", CODEX_ASK, "Codex wants to run cargo test", Kind::Permission),
-        ("a question with names for its offers", QUESTION, "Question: which database?", Kind::Question),
-        ("a yes-or-no, which the guard reads as an offer to allow", YES_NO, "Needs input", Kind::Permission),
-        ("a Thread's own list of a permission", permission.as_str(), "Permission: Run `cargo test`", Kind::Permission),
-        ("a Thread's own question", question.as_str(), "Question: Which database?", Kind::Question),
-        ("a plan, with a list that lets it write", CLAUDE_ASK, "Plan: ship it", Kind::Plan),
-        ("nothing on the screen, words of a permission", QUIET, "Claude needs your permission to use Bash", Kind::Permission),
-        ("nothing on the screen, words of a question", QUIET, "Question: which database?", Kind::Question),
-        ("nothing on the screen, words of a plan", QUIET, "Plan: ship it", Kind::Plan),
-        ("nothing on the screen, words of a sign-in", QUIET, "Sign in to continue", Kind::SignIn),
-        ("nothing on the screen, words that say nothing", QUIET, "Needs input", Kind::Question),
+        ("Claude's list of three", CLAUDE_ASK, "Claude needs your permission to use Bash", Some(Kind::Permission)),
+        ("Claude's list, in words that say nothing of it", CLAUDE_ASK, "Needs input", Some(Kind::Permission)),
+        ("Codex's list", CODEX_ASK, "Codex wants to run cargo test", Some(Kind::Permission)),
+        ("a question with names for its offers", QUESTION, "Question: which database?", Some(Kind::Question)),
+        ("a list with nothing to allow in it, in words that say nothing", QUESTION, "Needs input", Some(Kind::Question)),
+        ("a yes-or-no, which the guard reads as an offer to allow", YES_NO, "Needs input", Some(Kind::Permission)),
+        ("a Thread's own list of a permission", permission.as_str(), "Permission: Run `cargo test`", Some(Kind::Permission)),
+        ("a Thread's own question", question.as_str(), "Question: Which database?", Some(Kind::Question)),
+        ("a plan, with a list that lets it write", CLAUDE_ASK, "Plan: ship it", Some(Kind::Plan)),
+        ("nothing on the screen, words of a permission", QUIET, "Claude needs your permission to use Bash", Some(Kind::Permission)),
+        ("nothing on the screen, words of a question", QUIET, "Question: which database?", Some(Kind::Question)),
+        ("nothing on the screen, words of a plan", QUIET, "Plan: ship it", Some(Kind::Plan)),
+        ("nothing on the screen, words of a sign-in", QUIET, "Sign in to continue", Some(Kind::SignIn)),
+        // A hook that only says that the agent needs input, before the list is drawn: it is not claimed to be a question.
+        ("nothing on the screen, words that say nothing", QUIET, "Needs input", None),
+        ("nothing on the screen, words about something else", QUIET, "Claude is waiting for your input", None),
     ];
     for (what, screen, words, expected) in table {
         let server = seat(QUIET);
@@ -464,7 +467,7 @@ fn what_the_manager_is_told_a_helper_waits_for_is_read_from_its_screen_and_its_w
         // What the Manager is told is what the guard does: it is refused the words of the user's to allow at a permission and at a plan, and is
         // refused as it always was (`answer it first`) at the rest.
         let typed = says(&server, Some(AGENT), "go ahead and do it");
-        assert_eq!(is_the_guards_refusal(&typed), matches!(kind, Kind::Permission | Kind::Plan), "{what}: {typed:?}");
+        assert_eq!(is_the_guards_refusal(&typed), matches!(kind, Some(Kind::Permission | Kind::Plan)), "{what}: {typed:?}");
     }
 }
 

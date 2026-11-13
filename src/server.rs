@@ -1029,8 +1029,8 @@ pub(crate) struct ChildReport {
     /// the clause as it stands, with no pane number in front.
     pub said: Option<String>,
     /// What the helper waits for, when it waits (`Waiting`): a question, a permission, a plan or a sign-in, as far as what can be seen of the ask says
-    /// (`Pane::wait_kind`). None where that is not known, and for a report that is not about a wait. The words that the Manager's agent is told say what
-    /// it may do about each (`format_child_clause`).
+    /// (`Pane::wait_kind`). None where that is not known (a wait that shows nothing and says nothing of what it is), and for a report that is not about
+    /// a wait. The words that the Manager's agent is told say what it may do about each (`format_child_clause`).
     pub wait: Option<crate::waiting::Kind>,
 }
 
@@ -3623,7 +3623,7 @@ impl Server {
             folder: report_folder(child_inner.cwd.as_deref(), parent_folder.as_deref()),
             said: None,
             // What it waits for says what the Manager may do about it (`wait_kind::wait_clause`).
-            wait: (state == AgentState::Waiting).then(|| Pane::wait_kind(child_inner)),
+            wait: if state == AgentState::Waiting { Pane::wait_kind(child_inner) } else { None },
         };
         let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
             .then(|| format_single_child_report(&child_report, 0));
