@@ -474,6 +474,11 @@ pub struct VendorSpec {
     /// screen since it began (laid over what the pane held, so that the Thread shows what the screen did), and the flag that starts the screen in the Thread's mode. `NO_PICKS` where no
     /// file was seen to say it and the agent's help names no such flag: the pane's held picks stand and the screen begins in the agent's own mode.
     pub session_picks: session_picks::SessionPicks,
+    /// How to read what the agent says runs now, for the group `Running` of the Sessions panel (`sessions::Reader`, build272): the function and how often
+    /// it is asked. It READS what the agent keeps, or asks a program that only lists, and never starts the agent, resumes or stops a session, or writes
+    /// into the agent's folder. `None` where the agent has no list that can be had that way, and the card says why in a line over its `running`.
+    #[cfg(feature = "gui")]
+    pub running: Option<crate::sessions::Reader>,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

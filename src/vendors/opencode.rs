@@ -182,6 +182,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         record: Some(super::session_picks::Record::OpenCodeStore),
         mode: Some(super::session_picks::ModeFlag { flag: "--agent", words: &[], any_word: true }),
     },
+    // No reader (build272): its list of sessions that run is `GET /session/status` of a server (`opencode serve`) whose address only the person's own
+    // command line knows, and its sessions are rows of a database that Cursio has no reader for. Asking it would mean starting it.
+    #[cfg(feature = "gui")]
+    running: None,
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

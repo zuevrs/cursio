@@ -101,6 +101,10 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/screen.rs", 3, "root", "`front`, `capture` and `resize` run `/usr/bin/lsappinfo`, `/usr/sbin/screencapture` and `/usr/bin/sips`"),
     ("src/server.rs", 1, "own", "`start_daemon` starts this program (`current_exe`) as the standalone server"),
     ("src/sessions/codex.rs", 1, "find", "`ask_database` runs `agents::on_path(\"sqlite3\")` to read Codex's own database"),
+    // build272 (a new row, the table is mended to the new fact): the Sessions panel's group `Running` lists Cursor Agent's persistent sessions by the one question that
+    // its own list asks, `tmux list-sessions` of its server (a listing starts no server, attaches to nothing and writes nothing). `persistent_in` hands `ask` the
+    // `tmux` that `agents::find` found, and only when Cursor Agent is found too; the program is ended after five seconds and gets no environment but the socket's folder.
+    ("src/sessions/persistent.rs", 1, "find", "`ask` runs the `tmux` that `persistent_in` found with `agents::find` in the folders searched, with `list-sessions` of Cursor Agent's own server and nothing else"),
     ("src/tailscale.rs", 1, "find+root", "`run_status_json` runs the tailscale that `find_tailscale_binary` found in a PATH folder named from the root, else the app's own binary"),
     ("src/update_check.rs", 1, "find", "`ask` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),
     ("src/update_check/agents.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),

@@ -217,7 +217,7 @@ A **Tab** holds one or more **Panes**. A pane is a Terminal or a Thread, and ⌃
 
 Tabs run along the top, or down the left as a sidebar: the `tabs` key of the config says `horizontal` or `vertical`.
 
-Two panels sit beside the panes. Sessions, at the left (⌥⌘S), lists the sessions that agents had in the project of the pane in front. Files and Changes, at the right, are one panel with a switch between the two, and ⌘B opens it. It shows the project's files as git would list them, and what has changed in it since the last commit. ⌘P opens the palette, which is the one search.
+Two panels sit beside the panes. Sessions, at the left (⌥⌘S), lists the sessions that agents had in the project of the pane in front. Between the agents of this window and the earlier sessions, a group called Running lists the sessions that run on this computer right now and that no pane of this window holds, such as an agent you began in your own terminal. A row says what the agent says it does, a dot on its tile says that it works or asks for you, and a press goes back to it as for an earlier session. An agent whose list cannot be read gets one quiet line, and an agent that is not installed is not mentioned. Files and Changes, at the right, are one panel with a switch between the two, and ⌘B opens it. It shows the project's files as git would list them, and what has changed in it since the last commit. ⌘P opens the palette, which is the one search.
 
 ## A Thread
 

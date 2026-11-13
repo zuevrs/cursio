@@ -46,6 +46,8 @@ pub enum Known {
     Pid,
     /// The agent said so when it was asked what it has.
     Acp,
+    /// A program that only lists, which the agent's own list is made by, says it is there (Cursor Agent's persistent sessions).
+    Listed,
 }
 
 impl Known {
@@ -55,6 +57,7 @@ impl Known {
             Known::File => "file",
             Known::Pid => "pid",
             Known::Acp => "acp",
+            Known::Listed => "list",
         }
     }
 
@@ -62,12 +65,103 @@ impl Known {
     /// than an answer that was asked for.
     fn firmness(self) -> u8 {
         match self {
-            Known::Pid => 3,
+            Known::Pid | Known::Listed => 3,
             Known::File => 2,
             Known::Acp => 1,
         }
     }
 }
+
+/// What an agent says one of its sessions is doing right now, where its own list says it (Claude Code's pid file does, Cursor Agent's list of
+/// persistent sessions does, the file of a Codex rollout does not): the word the row says in the place of the folder, for it is the one fact of
+/// the session that changes while a person watches. An agent that says none leaves the folder there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doing {
+    /// A turn is going on.
+    Working,
+    /// The session is held for the person: a permission, a question, a dialog.
+    Waiting,
+    /// A shell command that the person began is running in it.
+    Command,
+    /// Between turns, with its screen open.
+    Idle,
+    /// It runs on with no screen on it (a session begun in the background, Cursor Agent's persistent session that no terminal is attached to).
+    Background,
+    /// Its screen is open in a terminal somewhere.
+    Open,
+}
+
+impl Doing {
+    /// The word the row says, and a script and a test read: short, for it stands in a chip.
+    pub fn word(self) -> &'static str {
+        match self {
+            Doing::Working => "working",
+            Doing::Waiting => "needs you",
+            Doing::Command => "command",
+            Doing::Idle => "idle",
+            Doing::Background => "background",
+            Doing::Open => "in a terminal",
+        }
+    }
+
+    /// Whether the word asks something of the person: it is drawn in the colour that reads as the text of a state that waits (`warn`).
+    pub fn asks(self) -> bool {
+        self == Doing::Waiting
+    }
+}
+
+// ---- the readers: one for each agent that has a list to read --------------------------------------------------------------
+
+/// How often an agent's list is worth asking for, which is how it is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// A few small files of the agent's own: read every few seconds while the Sessions panel is open (`RUNNING_FOR`), and cheap enough that a
+    /// reading which is slow is the exception.
+    Files,
+    /// A program that only lists, which is started to ask: asked once a minute at most while the panel is open, and what it said is believed
+    /// for two minutes (`COMMAND_EVERY`, `COMMAND_BELIEVED`).
+    Command,
+}
+
+/// What a look at one agent's own list found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// The sessions it says run now: there may be none.
+    Said(Vec<Running>),
+    /// The list could not be read, in a few words of what failed (for a script and the tip; the panel says only that it could not): the agent's
+    /// own file or program answered with an error, or did not answer in time.
+    Unreadable(String),
+    /// There is nothing to read on this computer: the agent, or the program its list is asked of, is not here.
+    Absent,
+}
+
+/// What a reader is given: the folders to look for, the clock, and what agents said they had when the window asked them (the one thing that is kept
+/// by the window). Nothing in it starts an agent.
+#[derive(Clone, Debug)]
+pub struct Look {
+    pub homes: Homes,
+    pub roots: Vec<PathBuf>,
+    pub now: SystemTime,
+    pub caches: Vec<asked::Cache>,
+}
+
+/// The reader of one agent, as its card gives it (`VendorSpec::running`): how often it is asked, and the function that reads. A reader never starts
+/// an agent, never resumes or stops a session, and never writes into an agent's folder: it reads what the agent keeps, or asks a program that
+/// only lists. An agent whose list can be had only by starting something has no reader, and its card says why.
+#[derive(Clone, Copy, Debug)]
+pub struct Reader {
+    pub way: Way,
+    pub read: fn(&Look) -> Reading,
+}
+
+impl PartialEq for Reader {
+    /// Two readers are one when they are asked the same way and are the same function (the cards are compared as a whole: `VendorSpec` is `Eq`).
+    fn eq(&self, other: &Self) -> bool {
+        self.way == other.way && std::ptr::fn_addr_eq(self.read, other.read)
+    }
+}
+
+impl Eq for Reader {}
 
 /// A session of an agent that runs now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +180,8 @@ pub struct Running {
     pub known: Known,
     /// The file the agent keeps it in, where it is on this computer.
     pub file: Option<PathBuf>,
+    /// What the agent's own list says it is doing, where it says (`Doing`).
+    pub doing: Option<Doing>,
 }
 
 impl Running {
@@ -118,6 +214,7 @@ impl Running {
             first.folder = second.folder;
         }
         first.file = first.file.or(second.file);
+        first.doing = first.doing.or(second.doing);
         first.since = match (first.since, second.since) {
             (Some(one), Some(two)) => Some(one.min(two)),
             (one, two) => one.or(two),
@@ -164,6 +261,10 @@ pub struct Marker {
     pub began: Option<SystemTime>,
     /// When the file was last written, as the file system says.
     pub written: Option<SystemTime>,
+    /// What it says the session is doing: its `status`, and a session that was begun in the background says so (`kind`).
+    pub doing: Option<Doing>,
+    /// The name it says the session has (`name`: what the person called it, or what Claude Code made of the first words), cut to what a row shows.
+    pub name: Option<String>,
 }
 
 /// A time that a file gives as a number: seconds, or milliseconds from the size of it (a number of seconds would be the year 5138). None for what no clock
@@ -185,7 +286,31 @@ pub fn marker_of(text: &str, written: Option<SystemTime>) -> Option<Marker> {
     let id = report.get("sessionId")?.as_str().filter(|id| valid_session_id(id))?;
     let folder = report.get("cwd").and_then(Value::as_str).map(Path::new).filter(|folder| folder.is_absolute()).map(Path::to_path_buf);
     let began = report.get("startedAt").and_then(Value::as_f64).and_then(time_at);
-    Some(Marker { id: id.to_string(), pid, folder, began, written })
+    // The four kinds that Claude Code's own binary names: a session in a terminal (`interactive`), one begun in the background (`bg`), and the two
+    // programs that supervise and work for those (`daemon`, `daemon-worker`), which are no session that a person goes back to. A kind that is not
+    // one of the four (or one that is not a word) is not known to be a session either, and is left out; a file that says no kind is a session in a terminal.
+    let background = match report.get("kind") {
+        None => false,
+        Some(kind) => match kind.as_str() {
+            Some("interactive") => false,
+            Some("bg") => true,
+            _ => return None,
+        },
+    };
+    let status = match report.get("status").and_then(Value::as_str) {
+        Some("busy") => Some(Doing::Working),
+        Some("waiting") => Some(Doing::Waiting),
+        Some("shell") => Some(Doing::Command),
+        Some("idle") => Some(Doing::Idle),
+        _ => None,
+    };
+    // A session in the background that is idle is the one fact its row has to say; one that is busy or held says that instead.
+    let doing = match (status, background) {
+        (Some(Doing::Idle) | None, true) => Some(Doing::Background),
+        (status, _) => status,
+    };
+    let name = report.get("name").and_then(Value::as_str).map(|name| shorten(&words_of(name), TITLE)).filter(|name| !name.is_empty());
+    Some(Marker { id: id.to_string(), pid, folder, began, written, doing, name })
 }
 
 /// The sessions of Claude Code that run: each marker whose program is there (`look`). The title and the folder are what its transcript says (`transcript` is
@@ -200,17 +325,26 @@ pub fn by_pid(markers: &[Marker], look: impl Fn(i64) -> Program, transcript: imp
         {
             continue;
         }
+        // The file also says when ITS program began: a program that began later than that is another one that was given the number.
+        if let (Some(began), Some(started)) = (began, marker.began)
+            && began > started + REUSED_AFTER
+        {
+            continue;
+        }
         let past = transcript(&marker.id).filter(|past| past.id == marker.id);
         let Some(folder) = past.as_ref().map(|past| past.cwd.clone()).or_else(|| marker.folder.clone()) else { continue };
+        // The name Claude Code gives the session is what its own list of agents shows, so it is the title; a session with none has its transcript's.
+        let title = marker.name.clone().or_else(|| past.as_ref().map(|past| past.title.clone())).unwrap_or_default();
         found.push(Running {
             product: Product::Claude,
             id: marker.id.clone(),
             folder,
-            title: past.as_ref().map(|past| past.title.clone()).unwrap_or_default(),
+            title,
             since: began.or(marker.began),
             at: past.as_ref().map(|past| past.at).or(marker.written).or(began).unwrap_or(UNIX_EPOCH),
             known: Known::Pid,
             file: past.and_then(|past| past.file),
+            doing: marker.doing,
         });
     }
     found
@@ -238,6 +372,7 @@ pub fn by_write(pasts: &[Past], now: SystemTime) -> Vec<Running> {
             at: past.at,
             known: Known::File,
             file: past.file.clone(),
+            doing: None,
         })
         .collect()
 }
@@ -267,7 +402,7 @@ pub fn by_asked(caches: &[asked::Cache], now: SystemTime, written: impl Fn(Produ
                     _ => continue,
                 },
             };
-            found.push(Running { product, id: said.id.clone(), folder: PathBuf::from(&said.cwd), title, since: None, at, known, file: None });
+            found.push(Running { product, id: said.id.clone(), folder: PathBuf::from(&said.cwd), title, since: None, at, known, file: None, doing: None });
         }
     }
     found
@@ -349,9 +484,10 @@ pub fn roots_of(root: &Path) -> Vec<PathBuf> {
     roots
 }
 
-/// The pid files in `dir`: those that tell of a program, in no order.
-fn markers_in(dir: &Path) -> Vec<Marker> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+/// The pid files in `dir`: those that tell of a program, in no order. The folder not being there is told apart from it being shut to us: the first is
+/// an agent that was never run here, the second is a list that cannot be read.
+fn markers_in(dir: &Path) -> std::io::Result<Vec<Marker>> {
+    let entries = std::fs::read_dir(dir)?;
     let mut found = Vec::new();
     for entry in entries.flatten().take(MOST_MARKERS) {
         let path = entry.path();
@@ -363,28 +499,54 @@ fn markers_in(dir: &Path) -> Vec<Marker> {
             found.push(marker);
         }
     }
-    found
+    Ok(found)
 }
 
-/// What the files of the agents on this computer say runs now in `roots`: Claude Code's programs and the files of Codex, omp and pi. What agents said they had
-/// (`by_asked`) is the window's to give, for it holds what they said. Nothing is started and nothing is written.
-pub fn read_running(homes: &Homes, roots: &[PathBuf], now: SystemTime) -> Vec<Running> {
-    let mut found = Vec::new();
+/// Claude Code's reader (`Way::Files`): the pid file of each program that runs, in its own folder, and the transcript of that session for the folder it
+/// was in. The file is what Claude Code's own list of agents is made from, so a session of it that runs in the background is in this too.
+pub fn claude_registry(look: &Look) -> Reading {
+    let markers = match markers_in(&look.homes.claude.join("sessions")) {
+        Ok(markers) => markers,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Reading::Absent,
+        Err(error) => return Reading::Unreadable(crate::io_words::why(&error)),
+    };
     let claude = Product::Claude.spec().sessions;
-    let markers = markers_in(&homes.claude.join("sessions"));
-    found.extend(by_pid(&markers, Program::look, |id| {
+    Reading::Said(by_pid(&markers, Program::look, |id| {
         let store = claude?;
-        store.sessions(roots, store.home_in(homes), now, true, Reach::one(id)).into_iter().find(|past| past.id == id)
-    }));
-    // Only the files written since a session could be going on are opened, and only the newest of them (see `Reach`).
-    let reach = Reach { files: LIVE_FILES, since: now.checked_sub(LIVE + SKEW), only: None };
-    for product in [Product::Codex, Product::Omp, Product::Pi] {
-        // In one folder that both are told to keep their sessions in, whose is which cannot be said: they are omp's.
-        if product == Product::Pi && homes.pi == homes.omp {
-            continue;
-        }
-        if let Some(store) = product.spec().sessions {
-            found.extend(by_write(&store.sessions(roots, store.home_in(homes), now, true, reach), now));
+        store.sessions(&look.roots, store.home_in(&look.homes), look.now, true, Reach::one(id)).into_iter().find(|past| past.id == id)
+    }))
+}
+
+/// The reader of an agent that writes its session's file as it goes (`Way::Files`: Codex, omp, pi): a file written less than `LIVE` ago is a session that
+/// is going on. Only the files written since a session could be going on are opened, and only the newest of them (see `Reach`).
+pub fn write_clock(product: Product, look: &Look) -> Reading {
+    // In one folder that both are told to keep their sessions in, whose is which cannot be said: they are omp's.
+    if product == Product::Pi && look.homes.pi == look.homes.omp {
+        return Reading::Absent;
+    }
+    let Some(store) = product.spec().sessions else { return Reading::Absent };
+    let reach = Reach { files: LIVE_FILES, since: look.now.checked_sub(LIVE + SKEW), only: None };
+    Reading::Said(by_write(&store.sessions(&look.roots, store.home_in(&look.homes), look.now, true, reach), look.now))
+}
+
+/// The reader of an agent that keeps its sessions where only it can read them and says what it has when it is asked (`Way::Files`: dsh): what it said
+/// when the window asked it (`Look::caches`), and for dsh the clock of its own log (`file_clock`). Asking an agent starts it, so this never does.
+pub fn asked_clock(product: Product, look: &Look) -> Reading {
+    let mine: Vec<asked::Cache> = look.caches.iter().filter(|cache| Product::named(&cache.agent) == Some(product)).cloned().collect();
+    Reading::Said(by_asked(&mine, look.now, |product, said| file_clock(&look.homes, product, said)))
+}
+
+/// What the readers whose way is `Files` find in `roots`, put in one list: Claude Code's programs and the files of Codex, omp, pi and dsh. What a
+/// `Command` reader says is the window's to keep, for it is asked once a minute and not every time. Nothing is started and nothing is written.
+/// The window asks each reader on its own (a slow one must not hold back the rest); this is the whole look in one call, for the tests.
+#[cfg(test)]
+pub fn read_running(homes: &Homes, roots: &[PathBuf], now: SystemTime) -> Vec<Running> {
+    let look = Look { homes: homes.clone(), roots: roots.to_vec(), now, caches: Vec::new() };
+    let mut found = Vec::new();
+    for product in Product::all() {
+        let Some(reader) = product.spec().running.filter(|reader| reader.way == Way::Files) else { continue };
+        if let Reading::Said(list) = (reader.read)(&look) {
+            found.extend(list);
         }
     }
     found

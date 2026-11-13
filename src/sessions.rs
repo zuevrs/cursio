@@ -86,13 +86,20 @@ pub use everywhere::earlier_everywhere;
 // what each source says as plain data, and the one `merge` that makes a list of them.
 #[cfg(feature = "gui")]
 mod running;
+// Cursor Agent's persistent sessions, which are a list that a program can ask for without starting anything (build272).
 #[cfg(feature = "gui")]
-pub use running::{Memory, Running, Scope, by_asked, file_clock, merge, read_running, roots_of};
+mod persistent;
+#[cfg(feature = "gui")]
+pub use persistent::cursor_persistent;
+#[cfg(feature = "gui")]
+pub use running::{Doing, Look, Memory, Reader, Reading, Running, Scope, Way, asked_clock, claude_registry, merge, roots_of, write_clock};
 // Only the tests of the group name how a session is known: the window reads it as a word (`Known::word`).
 #[cfg(all(test, feature = "gui"))]
 pub use running::Known;
 #[cfg(all(test, feature = "gui"))]
 mod running_tests;
+#[cfg(all(test, feature = "gui"))]
+mod persistent_tests;
 // What a person typed in omp's sessions, for the history window of a Thread (`ctrl+r`).
 #[cfg(feature = "gui")]
 mod prompts;
