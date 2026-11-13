@@ -259,8 +259,9 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     assert!(text.contains("claude") && text.contains("npx -y @agentclientprotocol/claude-agent-acp"), "{text}");
     let dsh = text.lines().skip(16).collect::<Vec<_>>().join("\n");
     // dsh's card has five quirks since a Stop was seen to leave a background job that an earlier turn began (`local_history`, `stop_leaves_commands`, `stop_left_jobs`,
-    // `jobs_kept` and `stop_ends_commands`; it had four with the Stop that left a job of its own turn, and two since fix192 t4): the pin goes to the new fact, it is not loosened.
-    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 5"), "{dsh}");
+    // `jobs_kept` and `stop_ends_commands`; it had four with the Stop that left a job of its own turn, and two since fix192 t4), and six since a model that is only another
+    // spelling of a route is told by `is_spelling_of_another` (r259): the pin goes to the new fact, it is not loosened.
+    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 6"), "{dsh}");
 }
 
 #[test]
