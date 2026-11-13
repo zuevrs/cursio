@@ -69,11 +69,17 @@ pub fn why_at(path: &std::path::Path, error: &Error) -> String {
     if cfg!(windows) && error.get_ref().is_none() {
         match error.kind() {
             ErrorKind::PermissionDenied if path.is_dir() => return A_FOLDER.to_string(),
-            ErrorKind::NotFound if path.ancestors().skip(1).any(std::path::Path::is_file) => return NOT_A_FOLDER.to_string(),
+            ErrorKind::NotFound if through_a_file(path) => return NOT_A_FOLDER.to_string(),
             _ => {}
         }
     }
     why(error)
+}
+
+/// Whether a part of the path above `path` is a file, so that nothing can be at `path`: a Unix answers such a path with `Not a directory`, and Windows
+/// with `the system cannot find the path` (error 3), which a reader that takes a file that is not there for no file at all must not take for that.
+pub fn through_a_file(path: &std::path::Path) -> bool {
+    path.ancestors().skip(1).any(std::path::Path::is_file)
 }
 
 /// `cannot` for a failure of a path, as `why_at` words its cause: `cannot read ~/x: it is a folder, not a file`.
