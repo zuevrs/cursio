@@ -333,6 +333,52 @@ How the loop reads an agent in its own screen: a fact it cannot read counts agai
 
 What it sends: at most 3 sends for a pull request, counted together whatever they are for (failing checks, review comments, a conflict), then `Stopped: 3 of 3 tries used`. A Thread gets the hand way's report (the failing logs or the comments, made inert and quoted) with the loop's own last sentence, and a note stays in its history (`Cursio asked for the failing checks to be fixed: try 1 of 3`). A Terminal pane whose program does not keep a paste as one piece, so that a text of several lines would run as commands, gets ONE line instead: the loop's sentence, the names of the failing checks and the command that reads them (`cursio git ci-report`, `cursio git pr-comments`), and never a line of a log or of a reviewer; a Terminal pane keeps no history to leave a note in, so the line under the switches and the tries say it. A conflict with the base is told once for each pair of the pull request's head and the base's tip (one line: merge the base into the branch and push with a plain push, never a forced one); a conflict that is still there afterwards stays on the line as `held back, conflicts with main` and is not told again until the head or the base moves. `Resolve conflicts` in the Branch view only fills the agent's line, as before. A stop is final until you turn the switch off and on again, and the sends already made stay counted; the one stop that an older build left for an agent in a Terminal pane (`Stopped: this Task's agent is in a Terminal pane, not a Thread`) is dropped when the record is read, because the loop looks after such an agent now.
 
+## Behind the guide
+
+The [guide](GUIDE.md) keeps to what you do. This is what lies under some of its chapters, in their order.
+
+### A Manager and its helpers
+
+*Make this agent a Manager*, in the menu of a pane, makes the agent the lead of the panes it starts, and the Board has a card that counts them. *Brief this Manager* puts the words that say where to read how (`cursio --skill`) on its line and never presses Return. A Manager starts helpers with `cursio agent start`, `cursio tab new` or `cursio spawn`. `[orchestration]` limits how far it may go: `max_depth` is 1 and `max_children` is 6 unless you say more.
+
+An agent that is refused is told that the limits are yours: it waits, closes a helper, does the work itself or tells you, and it never changes Cursio's own settings or `config.toml`. A helper never starts with more power than its Manager: such a start is refused whole, with exit 5. An agent may answer a helper's question or refuse its ask, but allowing what a helper asks is yours.
+
+### A Worktree's own setup
+
+The first message of a Task makes the Worktree on a branch called `cursio/NAME`. NAME is made from the words, and *from* names the branch to start from. The Worktree goes next to the project: `~/Projects/app-worktrees/NAME` for a project called app, unless `worktree_dir` says another place. Cursio copies the files a project keeps out of git (`.env` and the like) and runs the project's setup, and the Thread goes on in the Worktree, in the same tab, with that message. While the setup runs the Thread says `Running the setup: COMMAND`. A Worktree that cannot be made says why in the Thread and leaves your words in the field. Cancel, or Escape, stops the making and keeps what git had made.
+
+A project can say more in `.cursio/worktree.toml`:
+
+| Key | What it says |
+| --- | --- |
+| `copy` | more files to copy to a Task, by their paths from the project |
+| `caches` | more untracked cache folders to clone with copy-on-write |
+| `cow` | whether copy-on-write cloning of files and cache folders is on for this project |
+| `setup` | a command to run in the Task once it is made |
+
+`cursio worktree new` runs the setup only with `--setup`, and shows the command first. *Archive task* takes a Task away when nothing would be lost, and its branch with it when it is merged. The Board's blue button does what the New Tab key does and says so: New Thread, or New Terminal where a new tab is a Terminal.
+
+### Tools for agents
+
+`cursio mcp` is a Model Context Protocol server: Cursio's panes and its browser, and with your leave the screen, as tools for any agent that speaks MCP. `cursio mcp install` gives it to an agent, `cursio mcp tools` lists the tools, and `--read-only` leaves only the tools that look and do not touch. The browser is one of Cursio's own, with nothing of yours in it. The tools that would type into, answer or end the agent's own pane are refused. `thread_read` gives the last rows of an earlier Thread of the project of the pane that runs it, by the session id that the block of an `@` Thread names; never that pane's own Thread, and never another project's. `cursio screen` looks at windows and uses the mouse and keyboard where macOS has been told to allow it.
+
+### Import from another terminal
+
+Settings, Terminal, *Import from another terminal* (or `cursio import`) brings along, from Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app, the font and its size, the colours, how much is kept above the screen, the Option key and copy on select. The colours become a look of Cursio's own, called "Imported: ...", chosen at once and kept as a file in `schemes/` beside the config. What does not come, such as key bindings, is listed with the reason. Before anything is written the config is copied to `config.toml.cursio-backup-TIME`, and *Undo import* (or `cursio import --undo`) puts it back.
+
+```sh
+cursio import
+cursio import --from ghostty --dry-run
+cursio import --from ghostty
+cursio import --undo
+```
+
+Nothing is read until you name the terminal. A WezTerm file is read as text and never run, and the files of another terminal are only read, never changed.
+
+### What an agent and Cursio said to each other
+
+Give Cursio the environment variable `CURSIO_ACP_LOG=/path/to/file` and start a new Thread. Each line that went either way is added to that file as one JSON object, with keys, tokens and your home folder taken out, cut at 16 KiB a line and 16 MiB for the file. Only you can read the file, nothing sends it, and `cursio report` neither reads nor attaches it.
+
 ## Shortcuts
 
 Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to record another in its place, `+` adds one, Esc leaves it as it is, and a key that another command has says which, and offers to take it from there. Reset puts one command back, Restore all defaults puts every one back (the `send-` lines of Send Key below and the `key-mode` lines of Key modes and the `[[key_run]]` entries of Keys that run a program are no command's keys, so they stay). What is changed is written in the `[keys]` table of the config (the ids are listed at the end of this section), and the keys that are not changed stay as they are here. A key works by the character it types, not by where it is: ⇧⌘] is the key that types `]` with Shift, and on a keyboard that cannot type it as written (French, German, Turkish, Russian, Greek, Hebrew, Dvorak, Colemak) it is on the key that a Mac's own menus put it on.
