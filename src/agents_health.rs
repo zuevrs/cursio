@@ -390,6 +390,13 @@ pub fn is_extension(card: &VendorSpec) -> bool {
     crate::plugins::Which::from_word(card.key).is_some()
 }
 
+/// What a line calls what Cursio puts into an agent, and the verb that goes with it: the extension that pi and OpenCode load, or the hooks of the others. The three words
+/// are the start of a sentence, the middle of one, and `is` or `are`. They live here, with the other words of the facts, and the page that says what a press of the
+/// button came to (`catalogue_page::health::told_of`) takes them from here, so that both name the thing in the same words.
+pub fn hooks_words(extension: bool) -> (&'static str, &'static str, &'static str) {
+    if extension { ("The extension", "extension", "is") } else { ("Hooks", "hooks", "are") }
+}
+
 fn hooks(card: &VendorSpec, found: &Found) -> Fact {
     use welcome::Standing as Is;
     if !found.here {
@@ -397,7 +404,7 @@ fn hooks(card: &VendorSpec, found: &Found) -> Fact {
     }
     let Some(standing) = &found.hooks else { return Fact::new(Kind::Hooks, Grade::Unknown, "Not looked at") };
     // What Cursio puts in, as the line says it: hooks, or the extension of pi and OpenCode.
-    let (subject, thing, is) = if is_extension(card) { ("The extension", "extension", "is") } else { ("Hooks", "hooks", "are") };
+    let (subject, thing, is) = hooks_words(is_extension(card));
     let in_place = Some(Fix::InstallHooks);
     match standing {
         Is::Done => Fact::new(Kind::Hooks, Grade::Ok, format!("Cursio's {thing} {is} in place")),
