@@ -133,6 +133,34 @@ pub(super) fn worktree_note(base: Option<&str>) -> String {
     }
 }
 
+/// The line that the words of the note are set on: the one that the Thread's other 14-point rows are given, so that the height that the room works out for the note is the
+/// height it is drawn at, and not what the font's own line would make of it (22 or 23, depending on the font).
+pub(super) const NOTE_LINE: f32 = rich::TOOL_LINE;
+
+/// How many lines the note takes in a column `line` points wide, set in the window's own font at the size of the Thread's rows and wrapped as the layout wraps it. The room is
+/// asked for this before the note is drawn: a note that is only measured by what it was drawn at the last time would be asked what it took in a pane that gave it none.
+pub(super) fn note_lines(window: &Window, line: f32) -> usize {
+    let run = window.text_style().to_run(COPY_NOTE.len());
+    let shaped = window.text_system().shape_text(SharedString::from(COPY_NOTE), px(THREAD_ROW), &[run], Some(px(line.max(1.0))), None);
+    shaped.map_or(1, |lines| lines.iter().map(|one| one.wrap_boundaries().len() + 1).sum()).max(1)
+}
+
+/// How much room the note needs under the block of the field: the point that what hangs there is set from the block's foot, its `lines`, and the air that the starters keep
+/// from the pane's foot under their last line, because the note is what stands in their place.
+pub(super) fn note_need(lines: usize) -> f32 {
+    S1 + lines as f32 * NOTE_LINE + chat_states::starters::AIR_UNDER
+}
+
+/// Whether the note stands in `room`, `lines` saying how many lines it takes in the width that the room gives it. It hangs from the foot of the block like the starters and
+/// takes no room of its own, so a pane that is too low runs it past its foot, where nothing scrolls, and what the card cuts off is a line that was never read: where the room
+/// under the block is less than it needs the note is not drawn, and the field, the row over it and the pane stay as they were (the starters, which need less, may be drawn
+/// instead). A pane that has not measured its room yet (the first frame) gives it its room, and the next frame says whether it stays.
+pub(super) fn note_fits(room: Option<chat_states::starters::Room>, lines: impl FnOnce(f32) -> usize) -> bool {
+    let Some(room) = room else { return true };
+    // A hair of slack, as the starters have it: the room is read from a box that is laid out on whole points.
+    room.under + 0.5 >= note_need(lines(room.line))
+}
+
 /// The words of the line under the field while a Cancel waits for git: git is let finish what it began, so that no half of a worktree is left.
 pub const STOPPING_GIT: &str = "Stopping: git is let finish first\u{2026}";
 /// The words of that line while a Cancel ends the project's setup.
@@ -318,16 +346,25 @@ impl ChatView {
     /// The one quiet line that the first Task says, once: a copy of the project is made for it, and a press on the chip keeps the work in the folder. Dim, with
     /// nothing to press, so that a person who read it once has nothing more to do with it.
     fn isolation_note_view(&self) -> AnyElement {
-        named(div().text_size(px(THREAD_ROW)).text_color(dim(self.theme)).child(COPY_NOTE), || "chat-isolation-note".to_string()).into_any_element()
+        named(
+            div().text_size(px(THREAD_ROW)).line_height(px(NOTE_LINE)).text_color(dim(self.theme)).child(COPY_NOTE),
+            || "chat-isolation-note".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// Whether the pane has the room for the note under its field, from what the last frame measured of the pane (`starters_room`).
+    fn note_has_room(&self, window: &Window) -> bool {
+        note_fits(self.starters_room(), |line| note_lines(window, line))
     }
 
     /// What hangs under the field in place of the starters: while the worktree is made, the line that says so with its Cancel, and, in the room of the first
-    /// Task (`Isolation::note_stands`), the quiet line that says what a Task makes.
-    pub(super) fn isolation_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Task (`Isolation::note_stands`), the quiet line that says what a Task makes, where the pane has the room for it (`note_fits`).
+    pub(super) fn isolation_line(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let isolation = self.isolation_now(cx)?;
         match &isolation.making {
             Some(making) => Some(self.isolation_making_view(making, cx)),
-            None => isolation.note_stands().then(|| self.isolation_note_view()),
+            None => (isolation.note_stands() && self.note_has_room(window)).then(|| self.isolation_note_view()),
         }
     }
 
