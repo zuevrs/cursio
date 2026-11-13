@@ -5,7 +5,16 @@ use crate::chat_ui::isolation::{folder_note, stands, worktree_note};
 use crate::chat_ui::{Isolation, IsolationMaking};
 
 fn project(worktree: bool, base: usize) -> Isolation {
-    Isolation { project: "alpha".into(), worktree, bases: vec!["main".into(), "dev".into()], base, making: None }
+    Isolation {
+        project: "alpha".into(),
+        worktree,
+        bases: vec!["main".into(), "dev".into()],
+        base,
+        making: None,
+        kept_in: Some("~/code/alpha-worktrees".into()),
+        fixed: false,
+        says_copy: false,
+    }
 }
 
 #[test]

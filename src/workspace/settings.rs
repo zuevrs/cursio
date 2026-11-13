@@ -150,6 +150,7 @@ impl Workspace {
             // The kinds of link that are trusted are this Mac's: a Computer's layout file does not carry them.
             trusted_link_schemes: if self.machine.is_none() { crate::links::apps::trusted() } else { Vec::new() },
             last_editor: self.last_editor.map(|editor| editor.word().to_string()),
+            task_worktree_told: self.isolation.told(),
             mended: Default::default(),
         }
     }

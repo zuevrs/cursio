@@ -751,7 +751,10 @@ fn scan(file: &str, source: &str) -> Vec<Hit> {
 /// is a repository's address, and the word is the one that GitHub and git give them); every other line of that feature says `git repository` or `project`.
 /// 23 since build172 (C6): two markers for the name of the kind `hooks` in Customize, which is the agents' own word for it (the pill says `Hooks`): the palette's
 /// row `Customize: hooks` and the line of the Agents page that lists the seven kinds of what an agent can use.
-const WORDS_ALLOW_CAP: usize = 23;
+/// 25 since fix377: two markers for the owner's question whether a person is told that a Task makes a copy of the project (the chip of a new Task says `a copy of
+/// this project, in <folder>`, and the line under its field says it once): the words that a person who has never heard of a Worktree understands, where the
+/// glossary's `worktree of` would send them to the word that the question was about.
+const WORDS_ALLOW_CAP: usize = 25;
 const WORDS_ALLOW_TAG: &str = "// words-allow:";
 
 /// Extracts the reason after `// words-allow:` on `line`, if present.

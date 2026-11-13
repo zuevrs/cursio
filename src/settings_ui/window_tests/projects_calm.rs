@@ -72,8 +72,14 @@ fn the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_f
     // is its row and the row's switch and the page has ten.
     let counted = inside.iter().filter(|name| !name.ends_with("-title") && !name.ends_with("-hint")).count();
     // Mended to the new fact (build261): the chip of the list is one box where the three tabs were three, so eight and not ten.
-    assert_eq!(counted, 8, "eight named boxes at rest, the six of the calm page (the Editor row's one chip) and the two of the Worktrees row (no heading and no card of its own since build170 p5): {inside:?}");
+    // Mended to the new fact (fix377): the Worktrees group has a row before the switch that says how a new Task starts (`task_worktree`: the row's box and
+    // its three words Ask, Always and Never), so twelve and not eight.
+    assert_eq!(counted, 12, "twelve named boxes at rest, the six of the calm page (the Editor row's one chip), the four of the row of how a new Task starts and the two of the clean-up row (no heading and no card of its own since build170 p5): {inside:?}");
     assert!(["clean-merged", "settings-row-clean-up-merged-tasks"].iter().all(|name| inside.iter().any(|have| have == name)), "{inside:?}");
+    assert!(
+        ["task-worktree-ask", "task-worktree-always", "task-worktree-never", "settings-row-worktree-for-each-new-task"].iter().all(|name| inside.iter().any(|have| have == name)),
+        "{inside:?}"
+    );
     assert!(!inside.iter().any(|have| have == "settings-header-worktrees"), "the head over the one row is gone: {inside:?}");
     // The field of a typed path, its Add, and the button that opened a folder are not on the page until they are asked for.
     for gone in ["root-field", "add-root", "open-folder"] {

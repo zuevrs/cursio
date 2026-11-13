@@ -2,9 +2,25 @@
 //! Worktree of a Task some days after its pull request was merged, OFF unless it is turned on, and the number of days. What it does and what it
 //! leaves alone is `worktree::clean`; the window that does it is `workspace/auto_clean.rs`. The switch writes `worktree_clean_days` (`0` is
 //! off, a week is what turning it on asks for), and the number is a stepper over plain numbers, as the other numbers of the settings are.
+//! Before them stands the row that says how a new Task starts (`fix377_worktree_is_a_choice`, `task_worktree`): with a Worktree that its chip can turn
+//! off (Ask, what a Task always did), with a Worktree and no chip (Always), or in the folder itself (Never).
 
 use super::*;
-use crate::config::{CLEAN_DAYS_ON, MOST_CLEAN_DAYS};
+use crate::config::{TaskWorktree, CLEAN_DAYS_ON, MOST_CLEAN_DAYS};
+
+/// The title of the row of how a new Task starts, and the words that find it.
+pub(super) const TASK_TITLE: &str = "Worktree for each new Task";
+pub(super) const TASK_WORDS: &str = "worktree worktrees task tasks new task start folder project isolated chip ask always never branch";
+
+/// What stands under that row's title for each way: what a new Task does and what its chip can still do. The row and the search's table say it with
+/// this one function.
+pub(super) fn task_about(how: TaskWorktree) -> &'static str {
+    match how {
+        TaskWorktree::Ask => "A new Task starts with a Worktree of the project, and its chip can turn that off for the Task",
+        TaskWorktree::Always => "Every new Task works in a Worktree of the project and has no chip to turn that off",
+        TaskWorktree::Never => "A new Task starts in the folder itself, and its chip can turn a Worktree on for the Task",
+    }
+}
 
 /// The title of the switch's row and the words that find it.
 pub(super) const CLEAN_TITLE: &str = "Clean up merged Tasks";
@@ -44,10 +60,12 @@ pub(super) fn neighbours(days: u32) -> (Option<u32>, Option<u32>) {
 }
 
 impl SettingsView {
-    /// The switch's row and, with the switch on, the number's row. They have no head of their own (build170 p5: a head over one row): they stand
-    /// in the card of the row of the editor above them, and the page's rows are two or three cards of two to eight.
+    /// The row of how a new Task starts, then the switch's row and, with the switch on, the number's row. They have no head of their own (build170 p5: a
+    /// head over one row): they stand in the card of the row of the editor above them, and the page's rows are two or three cards of two to eight.
     pub(super) fn clean_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let days = self.config.worktree_clean_days;
+        let (how, days) = (self.config.task_worktree, self.config.worktree_clean_days);
+        let ways = [("Ask", TaskWorktree::Ask), ("Always", TaskWorktree::Always), ("Never", TaskWorktree::Never)];
+        let start = self.segments("task-worktree", &ways, how, Pick::TaskWorktree, cx);
         let on = self.switch(
             "clean-merged",
             days > 0,
@@ -55,6 +73,7 @@ impl SettingsView {
             cx,
         );
         let mut items = vec![
+            self.row(TASK_TITLE, task_about(how), TASK_WORDS, start),
             self.row_told(CLEAN_TITLE, Some((SharedString::from(clean_about(days)), self.theme.text_dim)), CLEAN_WORDS, on),
         ];
         if days > 0 {
@@ -68,7 +87,10 @@ impl SettingsView {
     /// The rows of this part that the search reads, in the order of `clean_items`.
     pub(super) fn clean_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let days = self.config.worktree_clean_days;
-        let mut rows = vec![(CLEAN_TITLE, clean_about(days), CLEAN_WORDS, None)];
+        let mut rows = vec![
+            (TASK_TITLE, task_about(self.config.task_worktree).to_string(), TASK_WORDS, None),
+            (CLEAN_TITLE, clean_about(days), CLEAN_WORDS, None),
+        ];
         if days > 0 {
             rows.push((DAYS_TITLE, DAYS_ABOUT.to_string(), DAYS_WORDS, None));
         }
@@ -77,9 +99,10 @@ impl SettingsView {
 
     /// The line a script reads for this part.
     pub(super) fn clean_describe(&self) -> String {
+        let start = format!("  worktrees: new Tasks {}\n", self.config.task_worktree.word());
         match self.config.worktree_clean_days {
-            0 => "  worktrees: clean merged Tasks off\n".to_string(),
-            days => format!("  worktrees: clean merged Tasks after {days} days\n"),
+            0 => format!("{start}  worktrees: clean merged Tasks off\n"),
+            days => format!("{start}  worktrees: clean merged Tasks after {days} days\n"),
         }
     }
 }

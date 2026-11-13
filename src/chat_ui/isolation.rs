@@ -15,10 +15,17 @@ use super::*;
 use gpui_kit::component::Disableable as _;
 use std::rc::Rc;
 
-/// The chip's words for the two ways, and the line under the field while a worktree is made.
+/// The names of the two ways (the rows of the menu, and what a script reads), what the chip says of each (`Isolation::chip_words`), and the line under the
+/// field while a worktree is made.
 pub const THIS_FOLDER: &str = "This folder";
 pub const NEW_WORKTREE: &str = "New worktree";
+/// What the chip says while the work stays in the folder: where it will run, and not the name of the way.
+pub const IN_THIS_FOLDER: &str = "In this folder";
 pub const MAKING: &str = "Making the worktree";
+/// The one line that the first Task says under its field, and a press on the chip is what it points at. The person asked what a Task does to their folders, and
+/// `worktree` told them nothing, so this says it in the plain words of what is made.
+// words-allow: the owner's question was whether a person is told that a Task makes a copy of the project; the line says it in those words, and not `worktree`
+pub const COPY_NOTE: &str = "A copy of this project is made for this task; a press on the chip keeps it in this folder";
 const CANCEL: &str = "Cancel";
 
 /// How wide the menu of the chip is at the least and at the most: the two notes of its rows are a line or two of small print, and a branch's name is one line.
@@ -39,6 +46,13 @@ pub struct Isolation {
     pub base: usize,
     /// What is being done while the first message waits for the worktree, if it does.
     pub making: Option<Making>,
+    /// The folder that holds the worktrees of this project, as the config says it and written with `~` for the home folder (`~/Projects/app-worktrees`): the chip
+    /// says it, so that a person knows where the copy goes. None where `worktree_dir` is no whole path, which making says in its own words.
+    pub kept_in: Option<String>,
+    /// The Task has no choice to make: `task_worktree = "always"` keeps the worktree on, so the chip is not drawn (the line under the field while it is made is).
+    pub fixed: bool,
+    /// This is the first Task that a person has opened, and it says once, in a line under the field, that a copy of the project is made for it (`COPY_NOTE`).
+    pub says_copy: bool,
 }
 
 /// A worktree that is being made for the first message of this Thread.
@@ -76,16 +90,34 @@ impl Isolation {
         self.bases.get(self.base).map(String::as_str)
     }
 
-    /// The chip's words for what is chosen.
+    /// The name of the way that is chosen: what a script reads, and the title of its row in the menu.
     pub fn words(&self) -> &'static str {
         if self.worktree { NEW_WORKTREE } else { THIS_FOLDER }
+    }
+
+    /// What the chip says of what is chosen: not the name of the way but what will happen. With a worktree it says that a copy of the project is made and where
+    /// (`New worktree (a copy of this project, in ~/Projects/app-worktrees)`); with the work in the folder it says so.
+    pub fn chip_words(&self) -> String {
+        if !self.worktree {
+            return IN_THIS_FOLDER.to_string();
+        }
+        let kept = self.kept_in.as_ref().map(|folder| format!(", in {folder}")).unwrap_or_default();
+        // words-allow: the owner asked for what a Task makes to be said in the plain words of a copy of the project, and the chip is where a person looks
+        format!("{NEW_WORKTREE} (a copy of this project{kept})")
+    }
+
+    /// Whether the line under the field says, once, that a copy of the project is made: the first Task, with the worktree chosen and a chip to press. Where the
+    /// chip is not drawn (`fixed`) or the work stays in the folder, the line would point at nothing.
+    pub fn note_stands(&self) -> bool {
+        self.says_copy && self.worktree && !self.fixed
     }
 }
 
 /// Whether the row over the field has the chip in a pane of this size. A Small pane has one line for the folder, the place and the agent, and the chip is
 /// there only where it says something that is not the usual: a worktree that is chosen or being made (a Thread in the folder itself is what every Thread is).
+/// A Task that `task_worktree = "always"` made has no chip in a pane of any size.
 pub(super) fn stands(isolation: &Isolation, small: bool) -> bool {
-    !small || isolation.worktree || isolation.making.is_some()
+    !isolation.fixed && (!small || isolation.worktree || isolation.making.is_some())
 }
 
 /// The note under `This folder` in the menu: where the agent works and where what it changes ends up.
@@ -207,7 +239,7 @@ impl ChatView {
         let ink = dim(theme);
         let parts = vec![
             glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, ink).into_any_element(),
-            named(div().min_w_0().truncate().child(isolation.words()), || "chat-isolation-words".to_string()).into_any_element(),
+            named(div().min_w_0().truncate().child(SharedString::from(isolation.chip_words())), || "chat-isolation-words".to_string()).into_any_element(),
         ];
         let look = ButtonCustomVariant::new(cx)
             .color(theme.pill_hover.opacity(0.0))
@@ -236,7 +268,7 @@ impl ChatView {
     pub(super) fn isolation_width(&self, isolation: &Isolation, window: &Window) -> f32 {
         let marks = crate::controls::ICON_SMALL + newroom::PART_GAP;
         let caret = newroom::PART_GAP + crate::controls::ICON_SMALL;
-        newroom::part_width(marks, newroom::row_words(window, isolation.words()), caret)
+        newroom::part_width(marks, newroom::row_words(window, &isolation.chip_words()), caret)
     }
 
     /// The line that hangs under the field while the worktree is made: a spinner, what is being done, and Cancel (which is gone once it was asked, the
@@ -283,10 +315,20 @@ impl ChatView {
             .into_any_element()
     }
 
-    /// What hangs under the field in place of the starters while the worktree is made, if it is.
-    pub(super) fn isolation_making_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let making = self.isolation_now(cx)?.making?;
-        Some(self.isolation_making_view(&making, cx))
+    /// The one quiet line that the first Task says, once: a copy of the project is made for it, and a press on the chip keeps the work in the folder. Dim, with
+    /// nothing to press, so that a person who read it once has nothing more to do with it.
+    fn isolation_note_view(&self) -> AnyElement {
+        named(div().text_size(px(THREAD_ROW)).text_color(dim(self.theme)).child(COPY_NOTE), || "chat-isolation-note".to_string()).into_any_element()
+    }
+
+    /// What hangs under the field in place of the starters: while the worktree is made, the line that says so with its Cancel, and, in the room of the first
+    /// Task (`Isolation::note_stands`), the quiet line that says what a Task makes.
+    pub(super) fn isolation_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let isolation = self.isolation_now(cx)?;
+        match &isolation.making {
+            Some(making) => Some(self.isolation_making_view(making, cx)),
+            None => isolation.note_stands().then(|| self.isolation_note_view()),
+        }
     }
 
     /// Escape while the worktree is made asks for the same as `Cancel` does, once. Whether it was taken (an Escape that did nothing here goes on to

@@ -30,7 +30,16 @@ fn at(boxes: &Boxes, name: &str) -> (f32, f32, f32, f32) {
 
 /// What the window would say of a folder that can make a worktree, with the branch chosen as `worktree` says.
 pub(super) fn a_project(worktree: bool) -> Isolation {
-    Isolation { project: "alpha".into(), worktree, bases: vec!["main".into(), "feature/room".into()], base: 0, making: None }
+    Isolation {
+        project: "alpha".into(),
+        worktree,
+        bases: vec!["main".into(), "feature/room".into()],
+        base: 0,
+        making: None,
+        kept_in: Some("~/Projects/alpha-worktrees".into()),
+        fixed: false,
+        says_copy: false,
+    }
 }
 
 /// What `thread_with` gives back: the window and its handle, the Thread's terminal and view, and the place that holds what the window would say of the folder.

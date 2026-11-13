@@ -725,7 +725,7 @@ impl ChatView {
         // What hangs under the field in the middle of the pane: the starters (not while a list of offers is open over the field), or the line
         // of the start. A Thread that began anew keeps its room in the box of the list, as it was.
         // While a worktree is made for the first message the line that says so hangs there and the starters do not (`isolation`).
-        let making = if middle { self.isolation_making_line(cx) } else { None };
+        let making = if middle { self.isolation_line(cx) } else { None };
         let hanging = plain_fresh && middle && self.offering.is_none() && making.is_none();
         // The starters are told the room they have under the field and read it when they are drawn, in this same frame: a pane too low for them has none (`starters::stand`).
         if hanging {

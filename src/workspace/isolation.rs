@@ -63,11 +63,27 @@ pub(super) struct Where {
     work: Option<Task<()>>,
     /// The worktree that is being made for the first message, while it is.
     making: Option<Making>,
+    /// `task_worktree = "always"` opened this Thread (`open_task_thread`): the worktree stays on and the Thread draws no chip to turn it off.
+    fixed: bool,
+    /// This Thread is the first Task that has a worktree to make, and says once, in a line under its field, that a copy of the project is made for it.
+    says_copy: bool,
 }
 
 impl Where {
     fn new(folder: PathBuf) -> Self {
-        Where { folder, project: None, wanted: false, bases: Vec::new(), base: 0, want_base: None, name: None, work: None, making: None }
+        Where {
+            folder,
+            project: None,
+            wanted: false,
+            bases: Vec::new(),
+            base: 0,
+            want_base: None,
+            name: None,
+            work: None,
+            making: None,
+            fixed: false,
+            says_copy: false,
+        }
     }
 
     /// Whether the folder can make a worktree: git said it is a project and it has a commit to make one from.
@@ -83,6 +99,21 @@ pub(super) struct State {
     looks: HashMap<PathBuf, (Instant, Result<worktree::Project, String>)>,
     /// The number of the last making, so that each has its own.
     makings: u64,
+    /// The first Task said, in a line under its field, that it makes a copy of the project: said once and never again. The layout file keeps it
+    /// (`config::State::task_worktree_told`), so that a Cursio that is opened again does not say it again.
+    told: bool,
+}
+
+impl State {
+    /// What a window begins with: nothing chosen, and the line said or not, as the layout file has it.
+    pub(super) fn from_state(told: bool) -> Self {
+        State { told, ..State::default() }
+    }
+
+    /// Whether the line was said, for the layout file.
+    pub(super) fn told(&self) -> bool {
+        self.told
+    }
 }
 
 impl Workspace {
@@ -155,7 +186,17 @@ impl Workspace {
         let held = self.isolation.panes.get(&id).filter(|held| held.can())?;
         let Some(Ok(project)) = &held.project else { return None };
         let making = held.making.as_ref().map(|making| IsolationMaking { words: making.words.clone(), stopping: making.stop.asked() });
-        Some(Isolation { project: projects::name_of(&project.main), worktree: held.wanted, bases: held.bases.clone(), base: held.base, making })
+        let kept_in = None;
+        Some(Isolation {
+            project: projects::name_of(&project.main),
+            worktree: held.wanted,
+            bases: held.bases.clone(),
+            base: held.base,
+            making,
+            kept_in,
+            fixed: held.fixed,
+            says_copy: held.says_copy,
+        })
     }
 
     /// What the chip of the Thread in front says, for a script: where its work will run, from which branch, the name that a door gave the task (an issue or a

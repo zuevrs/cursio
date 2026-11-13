@@ -301,4 +301,63 @@ fn a_pane_closed_while_its_worktree_is_made_leaves_no_worktree_that_nobody_was_t
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What a Task says of itself before it makes anything (`fix377_worktree_is_a_choice`). With `task_worktree` not said (`ask`, what every Task did before the
+/// setting) the chip is on and its words say that a copy of the project is made and where; `never` starts the Task in the folder with the chip off and makes
+/// nothing; `always` keeps the worktree on and gives the Thread no chip to turn it off. The first Task of a window that has not said it says, in a line of its own,
+/// that a copy is made, and the second says nothing, and what was said is what the layout file keeps for the next window.
+#[gpui_kit::test]
+fn a_task_says_where_it_will_work(cx: &mut TestAppContext) {
+    let dir = world("says");
+    let app = repo(&dir.join("app"));
+    let tasks = dir.join("tasks");
+    // Where the copies of this project go when the config says `tasks`: the folder of the project in it, as the chip writes it (`~` for the home folder).
+    let holder = worktree::shown(&tasks.join("app"), crate::procinfo::home().as_deref());
+    let told = |cx: &mut TestAppContext, scene: &Scene| cx.update(|cx| scene.2.read(cx).state(cx).task_worktree_told);
+    {
+        let scene = scene(cx, 76, &app, &tasks);
+        assert!(!told(cx, &scene), "a window of a layout that has not said it");
+        let (answer, first) = doors::door(cx, &scene, None, None);
+        assert_eq!(answer, Ok(()));
+        let said = chip(cx, &scene, first).expect("git looked at the folder, and it is a repository");
+        assert!(said.worktree && !said.fixed, "nothing said: the chip is on, and it is a chip that can be turned off: {said:?}");
+        let words = said.chip_words();
+        assert!(words.starts_with("New worktree") && words.contains("a copy of this project") && words.contains(&holder), "the chip says what is made and where: {words}");
+        assert!(said.note_stands(), "the first Task says in a line of its own that a copy is made: {said:?}");
+        assert!(told(cx, &scene), "and the window remembers that it was said, for the layout file");
+        let (_, second) = doors::door(cx, &scene, None, None);
+        let said = chip(cx, &scene, second).expect("the second Task");
+        assert!(said.worktree && said.chip_words().contains(&holder), "the second Task has the chip as the first has it: {said:?}");
+        assert!(!said.note_stands(), "and says nothing: the line is said once");
+    }
+    {
+        let scene = scene(cx, 77, &app, &tasks);
+        cx.update(|cx| scene.2.update(cx, |ws, _| ws.config.task_worktree = crate::config::TaskWorktree::Never));
+        let (answer, pane) = doors::door(cx, &scene, Some("fix the build"), None);
+        assert_eq!(answer, Ok(()));
+        let said = chip(cx, &scene, pane).expect("git looked at the folder");
+        assert!(!said.worktree && !said.fixed, "`never`: the Task starts in the folder, with the chip there to turn a worktree on for it: {said:?}");
+        assert_eq!(said.chip_words(), "In this folder");
+        assert!(!said.note_stands() && !told(cx, &scene), "no copy is made, so nothing is said and nothing is remembered: {said:?}");
+        assert!(!tasks.exists(), "and nothing is made");
+    }
+    {
+        let scene = scene(cx, 78, &app, &tasks);
+        cx.update(|cx| scene.2.update(cx, |ws, _| ws.config.task_worktree = crate::config::TaskWorktree::Always));
+        let (answer, pane) = doors::door(cx, &scene, None, None);
+        assert_eq!(answer, Ok(()));
+        let said = chip(cx, &scene, pane).expect("git looked at the folder");
+        assert!(said.worktree && said.fixed, "`always`: the worktree is on and the Thread has no chip to turn it off: {said:?}");
+        assert!(!said.note_stands() && !told(cx, &scene), "a person who said it once for every Task is told nothing of what they said: {said:?}");
+    }
+    {
+        let scene = scene(cx, 79, &app, &tasks);
+        cx.update(|cx| scene.2.update(cx, |ws, _| ws.isolation = State::from_state(true)));
+        assert!(told(cx, &scene), "a layout that has said it keeps it");
+        let (_, pane) = doors::door(cx, &scene, None, None);
+        let said = chip(cx, &scene, pane).expect("git looked at the folder");
+        assert!(said.worktree && !said.note_stands(), "a window that begins with the line said does not say it at its first Task: {said:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 mod doors;

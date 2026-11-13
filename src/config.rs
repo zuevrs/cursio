@@ -637,6 +637,51 @@ impl<'de> Deserialize<'de> for AppLinks {
     }
 }
 
+/// Whether a new Task starts with a Worktree, as `task_worktree` says it (the doors that ask for a Task: `New task...`, the quick entry, an issue or a pull
+/// request handed over). `ask` (the usual) starts it with the chip over the field on `New worktree`, which says what that makes and lets a person keep the
+/// Task in the folder with a press; `always` keeps the Worktree on and draws no chip; `never` starts the Task in the folder with the chip off, where a
+/// person can still turn the Worktree on for that one Task. A plain new Thread has no Worktree whatever this says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TaskWorktree {
+    #[default]
+    Ask,
+    Always,
+    Never,
+}
+
+impl TaskWorktree {
+    /// The setting a word names, in any case; what is not one is none.
+    pub fn from_word(word: &str) -> Option<TaskWorktree> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "ask" => Some(TaskWorktree::Ask),
+            "always" => Some(TaskWorktree::Always),
+            "never" => Some(TaskWorktree::Never),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            TaskWorktree::Ask => "ask",
+            TaskWorktree::Always => "always",
+            TaskWorktree::Never => "never",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for TaskWorktree {
+    /// A word that is no setting, or a value that is no word, is `ask` with a note: the way every Task started before the key, and a word is not a reason to
+    /// refuse the whole file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(TaskWorktree::from_word).unwrap_or_else(|| {
+            note!("config: task_worktree {value} is not ask, always or never; ask is used");
+            TaskWorktree::Ask
+        }))
+    }
+}
+
 /// Whether a pane's cursor blinks, as `[terminal] cursor_blink` says it. `off` (the usual) never does, as the panes have always been; `on` always
 /// does; `auto` does when the program asks for a blinking cursor (`printf '\e[1 q'`, which a shell's own setting may also say).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3204,6 +3249,9 @@ pub struct Config {
     /// off, and nothing is ever cleaned by itself. It cleans only what Archive Task calls safe (`worktree::clean`), only while a window of
     /// this Mac is open, and keeps the branch with its commits. Settings, Projects has the same switch and number.
     pub worktree_clean_days: u32,
+    /// Whether a new Task starts with a Worktree (`task_worktree`: `ask` unless the file says otherwise, `always`, `never`; see `TaskWorktree`). Settings, Projects
+    /// has the same row, beside the folder, the cloning and the clean-up that belong to it.
+    pub task_worktree: TaskWorktree,
     /// The editor that "Open in Editor" (the palette, the Files panel, the head of a file that is read over the panes) opens a
     /// folder or a file in: `cursor`, `vscode`, `vscode-insiders`, `windsurf`, `zed`, `zed-preview`, `kiro`, `antigravity`, `sublime`, `idea`,
     /// `webstorm`, `pycharm`, `goland`, `rustrover`, `clion`, `android-studio`, `nova` or `xcode`, on this Mac or, for a project of another computer,
@@ -3596,6 +3644,7 @@ impl Default for Config {
             worktree_dir: None,
             worktree_cow: cfg!(target_os = "macos"),
             worktree_clean_days: 0,
+            task_worktree: TaskWorktree::default(),
             editor: None,
             schedules: Schedules::default(),
             services: Services::default(),
@@ -4879,6 +4928,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # itself. Settings, Projects has the same switch and number; what it did is in worktree-clean.jsonl in
 # Cursio's data folder.
 # worktree_clean_days = 7
+# Whether a new Task starts with a Worktree: "ask" (the default) starts it with the chip over the field on "New worktree",
+# which says where the copy of the project will be made, and a press on the chip keeps the Task in the folder; "always" keeps
+# the Worktree on and draws no chip; "never" starts the Task in the folder, with the chip off (a press turns it on for that
+# Task). A plain new Thread never makes a Worktree. Settings, Projects has the same row.
+# task_worktree = "ask"
 
 # A key that works from anywhere and goes to the agent that has waited for you
 # longest: Cursio comes forward on its tab and pane, and a note on the screen says
@@ -5779,6 +5833,11 @@ pub struct State {
     /// writes no key. A word that this build does not know is read as none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_editor: Option<String>,
+    /// Whether the first Task that made a Worktree said so, in one line under its field (`workspace/isolation.rs`): it is said once and never again. It is the
+    /// person's memory and not a layout, so it is none of `LAYOUT_KEYS` and never in the config file; a layout from before it has not said it, and false
+    /// writes no key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub task_worktree_told: bool,
     /// Whether the file had to be put right for it to be read (it was cut short, and what was whole in it was taken): set by the reading and never
     /// written; the window that restores the layout says it once, with what it had to put right itself (`mend`, b490).
     #[serde(skip)]
@@ -7524,10 +7583,14 @@ mod tests {
             key_runs_allowed: vec!["~/bin/thing".into()],
             trusted_link_schemes: vec!["vscode".into(), "slack".into()],
             last_editor: Some("zed".into()),
+            task_worktree_told: true,
             mended: Default::default(),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
+        // The line that the first Task says is told once: the layout remembers it, and one that has not told it writes no key (`workspace/isolation.rs`).
+        assert!(text.contains(r#""task_worktree_told":true"#), "{text}");
+        assert!(!serde_json::to_string(&State::default()).unwrap().contains("task_worktree_told"));
         // The tabs that are muted are written as the numbers of their panes, and a layout with none writes no key (`workspace/tab_mute.rs`).
         assert!(text.contains(r#""muted":[1,3]"#), "{text}");
         assert!(!serde_json::to_string(&State { muted: Vec::new(), ..state.clone() }).unwrap().contains("muted"));
