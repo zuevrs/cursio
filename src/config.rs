@@ -996,11 +996,12 @@ impl FontConfig {
 /// Which Option key sends Alt (an Escape before the key, as shells and editors expect) and which types the characters of the layout (an å, an
 /// é, the @ of a German keyboard): `[terminal] option_as_meta`. The file's `true` is `alt` and its `false` is `special`, which are what the
 /// key has always said; the words `left` and `right` name the one Option key that is Alt while the other types characters, and `auto` is Alt
-/// except where the layout puts a plain sign under Option. What the panes have always done is `alt`.
+/// except where the layout puts a plain sign under Option. A file that does not say gets `auto` (b1423; the panes did `alt` until then, and on a
+/// layout with no plain sign under Option the two are the same: every Option key sends Alt as before). It is not `special`, which would take
+/// every Alt shortcut of a shell and of an agent (alt-b, alt-f, alt-backspace, alt-enter) from the person who never chose.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OptionKey {
     /// Both Option keys send Alt.
-    #[default]
     Alt,
     /// Neither does: Option types the characters of the layout.
     Special,
@@ -1008,7 +1009,9 @@ pub enum OptionKey {
     Left,
     /// The right Option key sends Alt and the left one types the characters of the layout.
     Right,
-    /// Alt, except for a key that types a plain sign (`@`, `[`, `|` ...) under Option on this layout: the layout decides at each press.
+    /// Alt, except for a key that types a plain sign (`@`, `[`, `|` ...) under Option on this layout: the layout decides at each press. What a
+    /// file that does not say gets.
+    #[default]
     Auto,
 }
 
@@ -1171,8 +1174,8 @@ pub struct TerminalConfig {
     pub selection_bg: Option<ColourSetting>,
     /// The colour of selected text, `"#rrggbb"`; none keeps each cell's own. A colour that does not read on the fill is not used.
     pub selection_fg: Option<ColourSetting>,
-    /// Which Option key is Alt (`OptionKey`), as `option_as_meta` says it in a word. `option_as_meta` above stays the old yes or no (false for
-    /// `special`), and `option()` is what a pane goes by.
+    /// Which Option key is Alt (`OptionKey`), as `option_as_meta` says it in a word; `auto` where the file does not say. `option_as_meta` above stays the
+    /// old yes or no (false for `special`), and `option()` is what a pane goes by.
     #[serde(skip)]
     pub option_key: OptionKey,
     /// How fast a cursor that blinks does it: `slow`, `normal` (as it always was), `fast`, or `custom` (the time of `cursor_blink_interval`).
@@ -1307,7 +1310,7 @@ impl Default for TerminalConfig {
             selection_round: false,
             selection_bg: None,
             selection_fg: None,
-            option_key: OptionKey::Alt,
+            option_key: OptionKey::Auto,
             cursor_blink_speed: CursorBlinkSpeed::Normal,
             cursor_blink_interval: BLINK_USUAL_MS,
             copy_flash: true,
@@ -4120,7 +4123,7 @@ impl Config {
                 config.terminal.option_as_meta = on;
             }
             // The word behind the yes or no (which Option key): the table's own key wins over the one above it, as for the yes or no. A value
-            // that is none of the words was refused above and leaves `alt`.
+            // that is none of the words was refused above and leaves the default, `auto`.
             if let Some(key) = term_table.and_then(|t| t.get("option_as_meta")).or_else(|| table.get("option_as_meta")).and_then(OptionKey::from_value) {
                 config.terminal.option_key = key;
             }
@@ -4400,9 +4403,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether Option sends Escape-prefixed keys, which is what shells expect for
 # alt-b, alt-f and alt-backspace. Turn off to type accented letters with it.
 # One side can be Alt while the other types characters: "left" (the left Option
-# is Alt) or "right". "auto" is Alt except where your layout puts a plain sign
-# such as @ under Option. true is "alt" and false is "special".
-# option_as_meta = true
+# is Alt) or "right". "auto", which is what a file that does not say gets, is
+# Alt except where your layout puts a plain sign such as @ under Option. true
+# is "alt" (every Option key) and false is "special".
+# option_as_meta = "auto"
 # For a PC keyboard on a Mac whose Control and Command keys have been swapped
 # (Karabiner): takes the swap back inside Cursio, both for what a program in a
 # pane is sent (Control-C interrupts) and for the shortcuts of the window. Read

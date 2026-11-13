@@ -54,11 +54,18 @@ fn the_option_key_is_read_in_its_five_words_and_the_words_it_always_had() {
     }
 }
 
+// Mended to the new fact (b1423): a file that says nothing of the key is `auto` now (Alt, except on a key that types a plain sign under Option on the layout in
+// use), where it was `alt` for every Option key. A file that WRITES the key keeps what it wrote, `true` too: that is `alt`, as every Cursio has read it.
 #[test]
-fn a_file_that_says_nothing_is_alt_as_the_panes_have_always_been() {
+fn a_file_that_says_nothing_is_auto_and_a_file_that_writes_the_key_keeps_it() {
     let table = terminal("");
-    assert_eq!((table.option(), table.option_as_meta, table.option_key), (OptionKey::Alt, true, OptionKey::Alt));
-    assert_eq!(TerminalConfig::default().option(), OptionKey::Alt);
+    assert_eq!((table.option(), table.option_as_meta, table.option_key), (OptionKey::Auto, true, OptionKey::Auto));
+    assert_eq!(TerminalConfig::default().option(), OptionKey::Auto);
+    assert_eq!(terminal("[terminal]\nscrollback = 500\n").option(), OptionKey::Auto, "other keys of the table do not say it");
+    for (text, key) in [("true", OptionKey::Alt), ("\"alt\"", OptionKey::Alt), ("false", OptionKey::Special), ("\"left\"", OptionKey::Left)] {
+        assert_eq!(terminal(&format!("[terminal]\noption_as_meta = {text}\n")).option(), key, "{text} is kept");
+        assert_eq!(terminal(&format!("option_as_meta = {text}\n")).option(), key, "above the table: {text} is kept");
+    }
 }
 
 #[test]
@@ -106,7 +113,7 @@ fn a_wrong_option_value_costs_that_key_and_not_the_file() {
         let (config, problem) = load("option-key-wrong", &format!("[terminal]\noption_as_meta = {wrong}\ncopy_on_select = true\n"));
         let problem = problem.unwrap_or_else(|| panic!("{wrong}: the mistake is told"));
         assert!(problem.contains("option_as_meta"), "{wrong}: the line says which key: {problem}");
-        assert_eq!(config.terminal.option(), OptionKey::Alt, "{wrong}: the key has its default");
+        assert_eq!(config.terminal.option(), OptionKey::Auto, "{wrong}: the key has its default");
         assert!(config.terminal.copy_on_select, "{wrong}: the key beside it is used");
     }
 }
@@ -114,7 +121,16 @@ fn a_wrong_option_value_costs_that_key_and_not_the_file() {
 #[test]
 fn the_reference_tells_each_word_of_the_option_key() {
     let row = terminal_row();
-    for word in ["`option_as_meta` says which Option key sends Alt", "`\"alt\"`", "`\"special\"`", "`\"left\"`", "`\"right\"`", "`\"auto\"`", "`\"both\"`"] {
+    for word in [
+        "`option_as_meta` says which Option key sends Alt",
+        "`\"alt\"`",
+        "`\"special\"`",
+        "`\"left\"`",
+        "`\"right\"`",
+        "`\"auto\"`",
+        "`\"both\"`",
+        "`\"auto\"`, which is what a file that does not say gets",
+    ] {
         assert!(row.contains(word), "the row of [terminal] in REFERENCE.md does not say {word}");
     }
 }

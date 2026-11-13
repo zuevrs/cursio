@@ -157,6 +157,20 @@ fn auto_is_alt_except_where_the_layout_puts_a_plain_sign_under_option() {
 }
 
 #[test]
+fn a_pane_of_a_person_who_never_chose_the_option_key_goes_by_auto_so_a_us_keyboard_stays_alt_and_a_german_one_types_its_signs() {
+    // b1423: what a pane goes by when the file says nothing of the key. `auto` is not `special`: no Alt shortcut of a shell or an agent is lost on a layout that
+    // has no plain sign under Option (the US one), where every Option key stays Alt, and a layout that has (German: `@`, `|`, `[`, `{` ...) types them.
+    let by_default = crate::config::TerminalConfig::default().option();
+    assert_eq!(by_default, OptionKey::Auto, "a file that says nothing");
+    for (source, typed, sent_bytes) in [("alt-b", "\u{222b}", b"\x1bb"), ("alt-f", "\u{192}", b"\x1bf"), ("alt-d", "\u{2202}", b"\x1bd")] {
+        assert_eq!(sent(by_default, None, &press(source, Some(typed)), TermMode::NONE).unwrap(), sent_bytes, "{source}: the US layout keeps Alt");
+    }
+    for (source, sign) in [("alt-l", "@"), ("alt-7", "|"), ("alt-5", "["), ("alt-8", "{")] {
+        assert!(sent(by_default, None, &press(source, Some(sign)), TermMode::NONE).is_none(), "{source}: the German layout types {sign:?}");
+    }
+}
+
+#[test]
 fn the_layout_changing_between_two_presses_is_read_at_each_press() {
     // The left Option key stays down while the layout is switched (US, then German): each press is answered by what it typed.
     let us = press("alt-l", Some("\u{ac}"));

@@ -121,7 +121,7 @@ fn the_file_of_windows_is_the_same_kind_of_file_and_is_read_the_same_way() {
     }
     // Mended to the NEW fact (build209, n5 and n6): the number on the Dock icon is laid over the taskbar button on Windows, so `dock_badge`, what it counts and the badge cells of
     // the grid are in the file of Windows (they were left out of it, and `# dock_badge = ` was in the list above).
-    for kept in ["# theme = \"auto\"", "# scrollback = 10000", "# option_as_meta = true", "# [window]", "# bell = false", "# dock_badge = true", "# dock_badge_counts = ", "# needs_badge = true", "# done_badge = false"] {
+    for kept in ["# theme = \"auto\"", "# scrollback = 10000", "# option_as_meta = \"auto\"", "# [window]", "# bell = false", "# dock_badge = true", "# dock_badge_counts = ", "# needs_badge = true", "# done_badge = false"] {
         assert!(TEMPLATE.contains(kept) && file.contains(kept), "{kept}");
     }
     assert!(file.contains("badge is the number\n# on the icon of the app") && file.contains("# The number on the icon of the app: how many agents ask for you"), "the place of the number is said as Windows says it");
