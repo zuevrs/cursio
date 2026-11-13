@@ -527,7 +527,7 @@ const STEP: usize = 64 * 1024;
 const MOST_BASE: u64 = 64 << 20;
 
 /// Whether the file is one that Codex packed.
-fn is_packed(path: &Path) -> bool {
+pub(crate) fn is_packed(path: &Path) -> bool {
     path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(PACKED))
 }
 
@@ -539,11 +539,36 @@ fn stem_of(path: &Path) -> Option<&str> {
 
 /// A rollout to be read as bytes of lines: the file, or, where it is packed, what it unpacks to. None for what is not a regular file.
 fn open_rollout(path: &Path) -> Option<Box<dyn Read>> {
+    open_rollout_within(path, MOST_READ)
+}
+
+/// The same for a reader that takes up to `most` bytes of the lines (`take(most)` is the reader's own: a packed file is not unpacked past it).
+pub(crate) fn open_rollout_within(path: &Path, most: u64) -> Option<Box<dyn Read>> {
     let file = open_regular(path)?;
     if is_packed(path) {
-        return Some(Box::new(unpacked(file, MOST_READ, Some(path.to_path_buf()))));
+        return Some(Box::new(unpacked(file, most, Some(path.to_path_buf()))));
     }
     Some(Box::new(file))
+}
+
+/// The last `tail` bytes of what a packed file unpacks to, and whether that is all of it. The end of a packed file is reached by unpacking all of it, so
+/// where that is more than `MOST_BASE` bytes the end is not found, and there is none.
+pub(crate) fn packed_tail(path: &Path, tail: u64) -> Option<(Vec<u8>, bool)> {
+    let mut reader = unpacked(open_regular(path)?, MOST_BASE + 1, Some(path.to_path_buf()));
+    let tail = usize::try_from(tail).ok()?;
+    let (mut kept, mut chunk, mut seen) = (Vec::new(), [0u8; 64 * 1024], 0u64);
+    while let Ok(read @ 1..) = reader.read(&mut chunk) {
+        seen += read as u64;
+        kept.extend_from_slice(&chunk[..read]);
+        if kept.len() > 2 * tail {
+            kept.drain(..kept.len() - tail);
+        }
+    }
+    if seen > MOST_BASE {
+        return None;
+    }
+    kept.drain(..kept.len().saturating_sub(tail));
+    Some((kept, seen <= tail as u64))
 }
 
 /// A packed rollout, read from `source`, as far as `most` bytes of what it unpacks to and no further than those and a window's worth take: a few bytes
@@ -856,6 +881,11 @@ pub(crate) fn run_within(mut command: Command, within: Duration) -> Option<Vec<u
     let said = reader.join().ok()?;
     status.filter(|status| status.success()).map(|_| said)
 }
+
+// A session that Codex packed, listed and read as the file it was; one that cannot be unpacked; one that is large.
+#[cfg(test)]
+#[path = "codex_packed_tests.rs"]
+mod packed_tests;
 
 #[cfg(test)]
 mod tests {

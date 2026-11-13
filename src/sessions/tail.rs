@@ -65,6 +65,10 @@ fn open_regular(path: &Path) -> Option<File> {
 
 /// The last `TAIL_BYTES` of the file, and whether that is the whole of it (the first line is then whole too).
 pub(crate) fn tail_of(path: &Path) -> Option<(Vec<u8>, bool)> {
+    // A rollout that Codex packed has its end where it unpacks to, which is read through all of it.
+    if super::codex::is_packed(path) {
+        return super::codex::packed_tail(path, TAIL_BYTES);
+    }
     let mut file = open_regular(path)?;
     let len = file.metadata().ok()?.len();
     let start = len.saturating_sub(TAIL_BYTES);
