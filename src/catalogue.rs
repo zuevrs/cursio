@@ -982,9 +982,14 @@ pub fn ways_of(result: &Value) -> Vec<Way> {
         .unwrap_or_default()
 }
 
-/// Whether the agent says that it answers `auth/status`.
+/// Whether the agent says that it answers `auth/status`. The schema's capability is an object (`{}` says that it does, omitted or `null` that it does not say so), so
+/// an object is a yes; a bool is the older shape that this was first written for, and is read still.
 fn answers_status(result: &Value) -> bool {
-    result.get("agentCapabilities").and_then(|can| can.get("auth")).and_then(|auth| auth.get("status")).and_then(Value::as_bool) == Some(true)
+    match result.get("agentCapabilities").and_then(|can| can.get("auth")).and_then(|auth| auth.get("status")) {
+        Some(Value::Object(_)) => true,
+        Some(Value::Bool(said)) => *said,
+        _ => false,
+    }
 }
 
 /// What the answer to `auth/status` says of whether the person has anything left to do. The unstable schema gives the answer as an object with a
@@ -2165,8 +2170,21 @@ mod tests {
         assert_eq!(who_of(&json!({"agentInfo": {"name": "gem", "title": "Gemini", "version": "1.2"}})).as_deref(), Some("Gemini 1.2"));
         assert_eq!(who_of(&json!({"agentInfo": {"name": "gem 1.2", "version": "1.2"}})).as_deref(), Some("gem 1.2"));
         assert_eq!(who_of(&json!({})), None);
-        assert!(answers_status(&json!({"agentCapabilities": {"auth": {"status": true}}})));
-        assert!(!answers_status(&json!({"agentCapabilities": {"auth": {}}})) && !answers_status(&json!({})));
+        // MENDED to the new fact: the schema's capability is an object, `agentCapabilities.auth.status`, and `{}` says that the agent answers `auth/status` (omitted or `null` says
+        // that it does not advertise it). This line took only the bool of an older draft, so an agent that says it as the schema does was never asked; the bool is read still.
+        assert!(answers_status(&json!({"agentCapabilities": {"auth": {"status": {}}}})), "the schema's shape: an empty object");
+        assert!(answers_status(&json!({"agentCapabilities": {"auth": {"status": {"_meta": {"by": "an agent"}}}}})), "an object that carries a `_meta` is the same capability");
+        assert!(answers_status(&json!({"agentCapabilities": {"auth": {"status": true}}})), "the older shape, a bool");
+        for none in [
+            json!({"agentCapabilities": {"auth": {}}}),
+            json!({"agentCapabilities": {"auth": {"status": null}}}),
+            json!({"agentCapabilities": {"auth": {"status": false}}}),
+            json!({"agentCapabilities": {"auth": {"status": "yes"}}}),
+            json!({"agentCapabilities": {"auth": {"logout": {}}}}),
+            json!({}),
+        ] {
+            assert!(!answers_status(&none), "{none}");
+        }
     }
 
     #[test]
@@ -2278,8 +2296,10 @@ mod tests {
     fn an_agent_that_can_say_whether_it_is_signed_in_is_asked_that_and_nothing_else() {
         let dir = temp("status");
         let log = dir.join("log");
-        let init = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"auth":{"status":true}},"authMethods":[{"id":"login","name":"Log in"}]}}"#;
-        let status = r#"{"jsonrpc":"2.0","id":2,"result":{"authenticated":true,"message":"Credentials are configured"}}"#;
+        // MENDED to the new fact: the capability and the answer are said as the schema gives them (`status` is `{}`, the answer has a `state`), which is what an agent sends; the
+        // older bool shapes of both are pinned where they are read (`answers_status`, `signed_in_of`).
+        let init = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"auth":{"status":{}}},"authMethods":[{"id":"login","name":"Log in"}]}}"#;
+        let status = r#"{"jsonrpc":"2.0","id":2,"result":{"state":"authenticated","accounts":[]}}"#;
         let agent = stand_in(
             &dir,
             "agent",
