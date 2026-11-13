@@ -403,8 +403,8 @@ fn plugin_form_of(version: Option<&str>) -> PluginForm {
 /// whose rail looks quieter than a colleague's should know why rather than think the file was not put in.
 fn two_line_note(version: &str) -> String {
     format!(
-        "(OpenCode {version} is of the 2 line: it reads this file too, but it tells a plugin less than OpenCode 1 does — no question of its own, \
-         no event when a turn fails as OpenCode 1 words it — so a few of the rail's states are not told there)"
+        "(OpenCode {version} is of the 2 line: it reads this file too, but it tells a plugin less than OpenCode 1 does (no question of its own, \
+         no event when a turn fails as OpenCode 1 words it), so a few of the rail's states are not told there)"
     )
 }
 
