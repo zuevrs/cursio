@@ -58,18 +58,17 @@ fn a_block_command_in_a_pane_that_marks_its_prompts_says_what_is_missing(cx: &mu
     let (_guard, handle, workspace) = window(cx, pane());
     let terminal = cx.update(|cx| workspace.read(cx).panes[&91].terminal.clone());
     cx.update(|cx| show_a_prompt(&terminal, cx));
-    let note = |said: Option<(String, bool)>| said.map(|(text, bad)| (text, bad));
     assert_eq!(
-        note(ask(cx, handle, &workspace, Command::PreviousPrompt)),
+        ask(cx, handle, &workspace, Command::PreviousPrompt),
         Some(("No earlier prompt in this pane; Go to the next prompt goes the other way".to_string(), false))
     );
     assert_eq!(
-        note(ask(cx, handle, &workspace, Command::NextPrompt)),
+        ask(cx, handle, &workspace, Command::NextPrompt),
         Some(("No later prompt in this pane; this is the end of it".to_string(), false))
     );
     for command in [Command::SelectLastOutput, Command::CopyLastOutput, Command::SelectBlockOutput] {
         let words = "No command has printed anything yet; run one, then try again";
-        assert_eq!(note(ask(cx, handle, &workspace, command)), Some((words.to_string(), false)), "{command:?}");
+        assert_eq!(ask(cx, handle, &workspace, command), Some((words.to_string(), false)), "{command:?}");
     }
 }
 
