@@ -52,7 +52,7 @@
 //! again), with `matrix_tests`: the table of what the console passes on and what it answers is the same with each of them, so none of them makes the console ask the terminal what it
 //! answers itself (the mode 2026 query, the device attributes, the cursor place), and none ends the lost line: a program that prints three hundred numbered lines while its pane is
 //! resized four times lost one or two of them in 12 of 50 runs with no flag and in 9, 12 and 18 of 40 with the passthrough, the win32 input mode and the quirk, a spread that a
-//! slow minute of the machine makes as well. The numbers that were missing were always about 22 to 32 or about 83 to 93, and a line was never said twice. `display_tests` were not
+//! slow minute of the machine makes as well. The numbers that were missing were always about 22 to 32 or about 80 to 93, and a line was never said twice. `display_tests` were not
 //! run with a flag, since no flag is worth taking. Whether a build newer than this one takes any of them is a run of `matrix_tests` with the 0 of `open_console` changed.
 
 #[cfg(any(windows, test))]
