@@ -89,7 +89,9 @@ pub(super) fn mark_room_of(count: usize, dot: bool) -> f32 {
     }
 }
 
-/// What the mark takes of the bar at this window width for `count` newer things: the dot alone in a narrow window (`dot_alone`), else the dot and its word.
+/// What the mark takes of the bar at this window width for `count` newer things: the dot alone in a narrow window (`dot_alone`), else the dot and its word. The bar asks `mark_room_of`
+/// once it knows the form (a head with no room for the word makes it the dot too); this is the form by the window's width alone, which the pins of the mark read.
+#[cfg(test)]
 pub(super) fn mark_room(count: usize, window_width: f32) -> f32 {
     mark_room_of(count, dot_alone(window_width))
 }
