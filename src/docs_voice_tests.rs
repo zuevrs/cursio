@@ -170,15 +170,15 @@ fn plain(block: &str) -> String {
         if chars[at] == '[' {
             let close = (at + 1..chars.len()).find(|index| chars[*index] == ']');
             let words_end = close.filter(|close| !chars[at + 1..*close].contains(&'[') && chars.get(close + 1) == Some(&'('));
-            if let Some(close) = words_end {
-                if let Some(end) = (close + 2..chars.len()).find(|index| chars[*index] == ')') {
-                    if linked.ends_with('!') {
-                        linked.pop();
-                    }
-                    linked.extend(&chars[at + 1..close]);
-                    at = end + 1;
-                    continue;
+            if let Some(close) = words_end
+                && let Some(end) = (close + 2..chars.len()).find(|index| chars[*index] == ')')
+            {
+                if linked.ends_with('!') {
+                    linked.pop();
                 }
+                linked.extend(&chars[at + 1..close]);
+                at = end + 1;
+                continue;
             }
         }
         linked.push(chars[at]);
