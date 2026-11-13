@@ -42,7 +42,7 @@ fn relation(id: u32, parent: Option<u32>) -> Relation {
 
 /// The refusal that a check of the adoption gives for `pane` dropped on `parent`.
 fn adoption_said(relations: &[Relation], pane: u32, parent: u32) -> String {
-    let orchestration = config::OrchestrationConfig { enabled: true, max_depth: 9, max_children: 9, max_tab_panes: 8 };
+    let orchestration = config::OrchestrationConfig { enabled: true, max_depth: 9, max_children: 9, max_tab_panes: 8, ..Default::default() };
     check_adoption(&orchestration, relations, pane, parent).expect_err("a drop that is refused")
 }
 
@@ -247,6 +247,6 @@ fn the_count_that_the_window_asks_for_is_still_in_the_new_words() {
 #[test]
 fn orchestration_that_is_off_is_refused_in_the_words_of_the_one_builder() {
     // They were three strings, two of them with no way at all. They are one builder now, which a start, a tab and a plugin that starts a pane all call.
-    let off = config::OrchestrationConfig { enabled: false, max_depth: 1, max_children: 6, max_tab_panes: 8 };
+    let off = config::OrchestrationConfig { enabled: false, max_depth: 1, max_children: 6, max_tab_panes: 8, ..Default::default() };
     assert_eq!(check_orchestration_caps(&off, &[], Some(1)), Err(orchestration_off_refusal()));
 }

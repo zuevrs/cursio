@@ -62,7 +62,7 @@ fn a_pane_whose_second_agent_has_not_spoken_is_at_work_at_the_server_as_it_is_in
     assert!(!server_says.at_work() && !window_says.at_work(), "an agent that spoke and left takes no place, on either side");
 
     // So the cap judges the two Managers as the window does: no room under the one whose second agent runs, room under the one whose agent left.
-    let caps = config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 1, max_tab_panes: 8 };
+    let caps = config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 1, max_tab_panes: 8, ..Default::default() };
     let relations = server.relations(&config::Config::default());
     assert!(check_orchestration_caps(&caps, &relations, Some(REUSED_MANAGER)).is_err());
     assert_eq!(check_orchestration_caps(&caps, &relations, Some(LEFT_MANAGER)), Ok(()));

@@ -2173,6 +2173,28 @@ pub struct ToolsConfig {
     pub set: ToolsSet,
 }
 
+/// Where the helpers that a Manager starts first stand, as `[orchestration] helpers_open` says it (`design38_helpers_fold`): in a tab of their own, listed under
+/// the Manager's row in the vertical tabs (`tab`, the default: the Manager keeps the whole of its window), or beside the Manager in its tab while there is room
+/// for them (`beside`, what the window did before: the first helper at the right of the Manager, the second under the first, the rest in tabs). A word that is
+/// neither is a mistake of the file, which is told with its line and read as the default, as every other key's is.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum HelpersOpen {
+    #[default]
+    Tab,
+    Beside,
+}
+
+impl HelpersOpen {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            HelpersOpen::Tab => "tab",
+            HelpersOpen::Beside => "beside",
+        }
+    }
+}
+
 /// Limits on how agents in panes may start other panes and subagents (`cursio agent start`, `cursio spawn`).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
@@ -2188,6 +2210,8 @@ pub struct OrchestrationConfig {
     /// How many panes one `cursio tab new` / `tab_open` call may open in a tab.
     #[serde(default = "default_max_tab_panes")]
     pub max_tab_panes: u32,
+    /// Where a helper opens when it was started from a pane: in a tab of its own under the Manager's row (`tab`), or beside the Manager (`beside`).
+    pub helpers_open: HelpersOpen,
 }
 
 fn default_max_tab_panes() -> u32 {
@@ -2196,7 +2220,7 @@ fn default_max_tab_panes() -> u32 {
 
 impl Default for OrchestrationConfig {
     fn default() -> Self {
-        Self { enabled: true, max_depth: 1, max_children: 6, max_tab_panes: default_max_tab_panes() }
+        Self { enabled: true, max_depth: 1, max_children: 6, max_tab_panes: default_max_tab_panes(), helpers_open: HelpersOpen::default() }
     }
 }
 
@@ -5148,10 +5172,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # helpers one Manager may have at work at once (an agent that is starting, working
 # or waiting for you counts; one that is done or has failed does not). The panes it
 # keeps open, finished ones too, are held to four times that many, and to 64 at most.
+# `helpers_open` says where a helper opens: "tab" is a tab of its own, listed under its
+# Manager's row; "beside" puts the first two beside the Manager in its tab.
 # [orchestration]
 # enabled = true
 # max_depth = 1
 # max_children = 6
+# helpers_open = "tab"
 
 # Whether Cursio's start-of-session hook tells an agent in a Cursio pane where it
 # is and what it can do. Off until an agent's Set up switch (Settings, Agents) is turned on,
@@ -8353,6 +8380,10 @@ mod key_runs_tests;
 // `tabs_side` (build187, b673): the edge the list of the vertical tabs stands at, and the width each edge keeps.
 #[cfg(test)]
 mod tabs_side_tests;
+
+// `[orchestration] helpers_open` (design38_helpers_fold): where a helper opens, in a tab of its own under its Manager's row or beside the Manager.
+#[cfg(test)]
+mod helpers_open_tests;
 
 #[cfg(test)]
 mod windows_roots_tests;
