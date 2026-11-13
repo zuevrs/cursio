@@ -110,7 +110,9 @@ fn session_of(wanted: &str) -> Option<String> {
 /// The home folder and the root of the disk are not projects: everything the person has would be "in" one.
 fn not_everything(root: &Path, home: Option<&Path>) -> Result<(), String> {
     let same = |other: &Path| crate::os_fs::canonical(root).ok().is_some_and(|root| Some(root) == crate::os_fs::canonical(other).ok());
-    if root == Path::new("/") || home.is_some_and(same) {
+    // The root of a disk: `/` on a Unix, `C:\` on Windows (where `/` is the root of the current disk).
+    let is_root = root.has_root() && root.parent().is_none();
+    if is_root || home.is_some_and(same) {
         return Err(format!("{} is not a project (it is the whole of a disk or of a home): open the folder of one", root.display()));
     }
     Ok(())
@@ -1208,6 +1210,14 @@ mod tests {
         assert!(not_everything(&inside_home, Some(&home)).is_ok());
         assert!(not_everything(&home, None).is_ok(), "with no home known, a folder is only itself");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn project_the_root_of_a_drive_is_no_project_as_the_root_of_a_unix_is_not() {
+        assert!(not_everything(Path::new(r"C:\"), None).is_err());
+        assert!(not_everything(Path::new(r"D:\"), None).is_err());
+        assert!(not_everything(Path::new(r"C:\work"), None).is_ok());
     }
 
     #[cfg(unix)]
