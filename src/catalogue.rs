@@ -1898,7 +1898,13 @@ mod tests {
         let entries = builtin();
         let by = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap();
         let claude = by("Claude Code");
-        assert_eq!(claude.how_to_install[0], InstallHint { label: "curl".into(), command: "curl -fsSL https://claude.ai/install.sh | bash".into() });
+        // Mended to the new fact (`build263b`): on Windows the page starts with the one line of the card that a PowerShell runs, its npm line, and not with the `curl ... | bash` before it.
+        let first = if cfg!(windows) {
+            InstallHint { label: "npm".into(), command: "npm install -g @anthropic-ai/claude-code".into() }
+        } else {
+            InstallHint { label: "curl".into(), command: "curl -fsSL https://claude.ai/install.sh | bash".into() }
+        };
+        assert_eq!(claude.how_to_install[0], first);
         assert!(claude.how_to_install.iter().any(|hint| hint.command == "npm install -g @anthropic-ai/claude-code"));
         assert!(claude.auth.contains(&AuthHint::EnvVar("ANTHROPIC_API_KEY".into())));
         assert!(claude.auth.contains(&AuthHint::Terminal("claude auth login".into())));

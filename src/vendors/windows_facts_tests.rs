@@ -105,10 +105,13 @@ fn on_windows_a_card_shows_the_line_it_names_for_it_one_with_no_native_way_shows
 }
 
 #[test]
-fn the_first_screen_offers_codex_the_npm_line_of_its_card_on_windows_as_everywhere_and_claude_the_first_of_its_card() {
+fn the_first_screen_offers_codex_the_npm_line_of_its_card_on_windows_as_everywhere_and_claude_the_line_its_card_names_for_the_system() {
     let codex = crate::firstrun::install_line(Agent::Codex);
     let claude = crate::firstrun::install_line(Agent::Claude);
-    assert_eq!(claude, Some(VendorId::Claude.spec().install[0].line), "an agent that names no line for Windows keeps the first line of its card");
+    // Mended to the new fact (`build263b`): Claude's first line is `curl ... | bash`, which a PowerShell cannot run, so its card names its npm line for Windows (`install_with`)
+    // and the first screen shows that one there; every other system keeps the first line of the card.
+    let want = if cfg!(windows) { "npm install -g @anthropic-ai/claude-code" } else { VendorId::Claude.spec().install[0].line };
+    assert_eq!(claude, Some(want), "an agent that names a line for Windows is shown it there, and the first line of its card elsewhere");
     assert_eq!(codex, Some(VendorId::Codex.spec().install[0].line), "Codex's card has one line, npm, and every system is shown it");
 }
 

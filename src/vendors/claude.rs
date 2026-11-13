@@ -212,7 +212,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         program_dirs: &[".local\\bin"],
         places: &[".local\\share\\claude", ".claude", ".claude.json"],
         needs: None,
-        install_with: None,
+        // The card's first line is `curl ... | bash`, for a Unix shell: a PowerShell reads `curl` as another command and has no `bash`, so the first screen gave a person on Windows a line that
+        // does nothing. Its npm line is the one that a PowerShell, a `cmd` and a Git Bash all run.
+        install_with: Some("npm"),
     },
     // Its transcript: a reply's model, a prompt's permission mode, and a `/model` or `/effort` typed with a word after it. `--permission-mode` is in its help; only the two modes
     // that every version of it takes go on a line (a mode that lifts what it asks before it acts, and the newer ones, begin the screen as its own default does).
