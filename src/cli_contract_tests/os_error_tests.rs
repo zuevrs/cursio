@@ -22,12 +22,13 @@ fn put(plan: &Plan, out: &mut dyn Write) -> Result<(), String> {
     put_in_place(Shell::Zsh, plan, true, &mut std::io::empty(), out)
 }
 
-/// An output whose reader has gone.
+/// An output whose reader has gone. A write to it is answered with `EPIPE` on a Unix and with `ERROR_NO_DATA` (232, `the pipe is being closed`) on Windows,
+/// where the number of a Unix is another failure (32 is `the process cannot access the file because it is being used by another process`).
 struct Closed;
 
 impl Write for Closed {
     fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-        Err(Error::from_raw_os_error(libc::EPIPE))
+        Err(Error::from_raw_os_error(if cfg!(windows) { 232 } else { libc::EPIPE }))
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -35,7 +36,6 @@ impl Write for Closed {
     }
 }
 
-#[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
 #[test]
 fn a_completions_script_that_cannot_be_put_in_place_says_which_path_and_why_in_words() {
     let dir = folder("completions");
@@ -60,7 +60,6 @@ fn a_completions_script_that_cannot_be_put_in_place_says_which_path_and_why_in_w
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg_attr(windows, ignore = "a write to a pipe that has gone fails with the Windows error, told in the words of the system's language, not as the connection was lost")]
 #[test]
 fn a_completions_script_printed_to_a_pipe_that_has_gone_says_so_in_words() {
     let dir = folder("completions-pipe");
