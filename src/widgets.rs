@@ -904,8 +904,11 @@ fn tip_warm_now() -> bool {
 /// element (it is told to wait nothing, so that the wait is the tooltip's own and the next of a run can have none): the tooltip is kept
 /// out of sight for `tip_delay`, which is nothing when it follows another.
 fn tip_arrives(tip: &mut Tip) {
+    let warm = tip_warm_now();
     tip.started = now();
-    tip.held = tip_delay(tip.cut, moves(), tip_warm_now());
+    tip.held = tip_delay(tip.cut, moves(), warm);
+    // A card that comes in a run is the card of the one before it, moved on (`tip_travel`): it is drawn from where that one was.
+    tip.follows = moves() && warm;
 }
 
 /// What shows beside a control when it is rested on: what the control does, said in a few words, and the key that does the
@@ -939,6 +942,10 @@ pub struct Tip {
     shown: Option<SharedString>,
     /// The gate of an element that opens a list, and what it said when this was built (`TipGate`).
     gate: Option<(Rc<Cell<TipGate>>, Admitted)>,
+    /// It was built while the run was warm, so it is the card of the one before it moved on (`tip_travel`) and not a new card.
+    follows: bool,
+    /// Its voyage from the place of the card before it, when it follows one.
+    voyage: Rc<RefCell<tip_travel::Voyage>>,
 }
 
 impl Tip {
@@ -964,6 +971,8 @@ impl Tip {
             beside: None,
             shown: None,
             gate: None,
+            follows: false,
+            voyage: Rc::default(),
         }
     }
 
@@ -1025,15 +1034,9 @@ impl Render for Tip {
         }
         let rows: Vec<TipRow> = std::iter::once((label, self.key.clone())).chain(more).collect();
         let card = tip_box_rows(theme, &rows, hint, wraps, most);
-        let placed = match self.beside {
-            Some(beside) => tip_beside(card, beside, window, most),
-            // GPUI puts what it is given a point from the pointer and flips it at the window's edge: the gap is part of what it is
-            // given, so the card is TIP_GAP from the pointer on whichever side it falls.
-            None => div().p(px(TIP_GAP)).child(card),
-        };
         if !moves() {
             self.comes_into_sight();
-            return placed.into_any_element();
+            return tip_stand(card, self.beside, window, most).into_any_element();
         }
         let elapsed = now().saturating_duration_since(self.started);
         if elapsed < self.held {
@@ -1045,6 +1048,18 @@ impl Render for Tip {
             return div().into_any_element();
         }
         self.comes_into_sight();
+        // A card that follows another goes from where that one was (and is as big as it was) to its own place and size: it is the same card (`tip_travel`).
+        let window_id = window.window_handle().window_id().as_u64();
+        let (travelling, size) = {
+            let mut voyage = self.voyage.borrow_mut();
+            voyage.begin(self.follows, window_id, now());
+            (voyage.travelling(), voyage.size(now()))
+        };
+        let card = match size {
+            Some((wide, high)) => card.w(raw(wide)).h(raw(high)).overflow_hidden(),
+            None => card,
+        };
+        let placed = tip_stand(tip_travel::Travelling::new(self.voyage.clone(), window_id, card), self.beside, window, most);
         let in_elapsed = elapsed.saturating_sub(self.held);
         let in_secs = crate::design::motion::TIP_IN.time.as_secs_f32();
         let done = if in_secs <= 0.0 {
@@ -1055,7 +1070,8 @@ impl Render for Tip {
         if done < 1.0 && !step_mode() {
             window.request_animation_frame();
         }
-        let opacity = crate::design::motion::TIP_IN.curve.at(done);
+        // A card that is moving on is not a new one: it does not come up from nothing.
+        let opacity = if travelling { 1.0 } else { crate::design::motion::TIP_IN.curve.at(done) };
         crate::probe::with_opacity(opacity, (0.0, 0.0), placed.opacity(opacity))
     }
 }
@@ -1797,6 +1813,9 @@ pub const SHIMMER_SPREAD: f32 = 0.4;
 mod shimmer;
 pub use shimmer::{Shimmer, pace as shimmer_pace};
 
+// A tooltip that follows another is the same card, moved on: one label glides along the bar and takes the size of what it says (`src/widgets/tip_travel.rs`, design42).
+mod tip_travel;
+
 // What a card of a stack is made of (`build147`; m1 of A681: the look's plate, a hairline rim and a shade deeper for each card behind).
 pub mod stack_card;
 
@@ -2169,8 +2188,18 @@ pub trait TipBeside: InteractiveElement + ParentElement + Sized {
 
 impl TipBeside for Stateful<Div> {}
 
+/// The card where its tooltip puts it: beside the element it is for where that is known, and a point from the pointer where it is not.
+fn tip_stand(card: impl IntoElement, beside: Option<Beside>, window: &Window, most: f32) -> Div {
+    match beside {
+        Some(beside) => tip_beside(card, beside, window, most),
+        // GPUI puts what it is given a point from the pointer and flips it at the window's edge: the gap is part of what it is
+        // given, so the card is TIP_GAP from the pointer on whichever side it falls.
+        None => div().p(px(TIP_GAP)).child(card),
+    }
+}
+
 /// The card standing where `tip_spot` puts it for the element it is for.
-fn tip_beside(card: Div, beside: Beside, window: &Window, most: f32) -> Div {
+fn tip_beside(card: impl IntoElement, beside: Beside, window: &Window, most: f32) -> Div {
     let (on, real) = (beside.on, window.viewport_size());
     let spot = tip_spot(
         (f32::from(on.origin.x), f32::from(on.origin.y), f32::from(on.size.width), f32::from(on.size.height)),
@@ -2186,7 +2215,7 @@ fn tip_beside(card: Div, beside: Beside, window: &Window, most: f32) -> Div {
 /// keep it in the window, and a root with no size is never out of it: so the card stays where it is put, whatever its size. A holder
 /// set from the corner puts it in its place; along the side it stands on, the card is centred on a line, wider than the line as it is,
 /// as far out on one side as on the other.
-fn tip_placed(card: Div, spot: Spot, corner: (f32, f32)) -> Div {
+fn tip_placed(card: impl IntoElement, spot: Spot, corner: (f32, f32)) -> Div {
     let (x, y) = corner;
     let holder = div().absolute().flex().flex_none();
     let holder = match spot.side {
@@ -2990,6 +3019,8 @@ mod tests {
                 beside: None,
                 shown: None,
                 gate: None,
+                follows: false,
+                voyage: Rc::default(),
             };
             let (_, cx) = cx.add_window_view(|_, _| Blank);
             let view = cx.new(|_| tip);
@@ -3063,6 +3094,8 @@ mod tests {
                 beside: Some(beside),
                 shown: None,
                 gate: None,
+                follows: false,
+                voyage: Rc::default(),
             };
             let view = cx.new(|_| tip);
             for _ in 0..8 {
@@ -3115,6 +3148,8 @@ mod tests {
                     beside: None,
                     shown: Some(shown.to_string().into()),
                     gate: None,
+                    follows: false,
+                    voyage: Rc::default(),
                 };
                 let view = cx.new(|_| tip);
                 let mut seen = false;
@@ -3302,6 +3337,10 @@ impl RoundButton {
         self
     }
 }
+
+// The voyage of a card that follows another, and the card's size and place on the way (`src/widgets/tip_travel_tests.rs`).
+#[cfg(test)]
+mod tip_travel_tests;
 
 // The card of a tooltip, its rows and the run of tooltips (`src/widgets/tip_tests.rs`).
 #[cfg(test)]

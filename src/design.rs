@@ -889,6 +889,10 @@ pub mod motion {
 /// The anatomy of a card: its corner, padding, gaps, head, facts and foot as numbers, and the frame that draws its edge.
 pub mod card;
 
+/// How things move: the table of springs (`SPEED`, `SETTLE`, `SOFT`, `POP`, `FADE`) and the move that can be turned half way and goes on
+/// from where it is (`Glide`). `motion` above holds the curves and times of the moves that are not springs yet.
+pub mod springs;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1454,6 +1458,8 @@ pub fn density_metrics(style: PaneStyle) -> (TopRow, PaneHead) {
 
 #[cfg(test)]
 mod wash_tests;
+#[cfg(test)]
+mod springs_tests;
 #[cfg(test)]
 mod pane_head_tests;
 #[cfg(test)]

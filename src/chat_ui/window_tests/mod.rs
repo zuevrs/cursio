@@ -405,6 +405,7 @@ mod ran_level_menu;
 mod report_row;
 mod family_head_buttons;
 mod command_exit;
+mod file_drop_quiet;
 mod files_row;
 mod printed_call;
 mod web_search;

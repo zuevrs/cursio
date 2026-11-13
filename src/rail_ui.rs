@@ -8,6 +8,7 @@
 
 use crate::assets;
 use crate::design::card as anatomy;
+use crate::design::springs;
 use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::menu::Kind as MenuKind;
@@ -39,6 +40,8 @@ use std::time::{Duration, Instant};
 mod runs;
 #[cfg(test)]
 mod word_tests;
+#[cfg(test)]
+mod reduce_motion_tests;
 
 /// How round the card's corners are: a panel's (`design::R_PANEL`).
 const RADIUS: f64 = design::R_PANEL as f64;
@@ -222,6 +225,10 @@ pub struct Pill {
     /// times a second: a ring that asked the window for every frame there is
     /// would cost the app more than all the rest of it.
     ticking: bool,
+    /// Where the lit square is, as a place among the slots (1.5 is half way from the second to the third): ONE plate that glides from the
+    /// tile whose card was open to the one whose card is open now, on the Settle spring (`design::springs::SETTLE`, 135 ms to its far end).
+    /// None while no card is open on a tile that is seated.
+    plate: Option<springs::Glide<1>>,
     _watch: Subscription,
 }
 
@@ -239,7 +246,7 @@ impl Pill {
             cx.notify();
         });
         let focus = cx.focus_handle();
-        let mut this = Pill { state, focus, since: Instant::now(), ticking: false, _watch: watch };
+        let mut this = Pill { state, focus, since: Instant::now(), ticking: false, plate: None, _watch: watch };
         this.keep_moving(cx);
         this
     }
@@ -497,9 +504,9 @@ fn level_tone(level: rail::Level, theme: &Theme) -> Hsla {
 }
 
 /// The item of an agent in the pill: a `DOT` (40) square with the agent's tile (`TILE`, 32) at its middle and how the agent stands as one mark
-/// at the tile's corner. Where the pointer is on its slot (`group`) the square takes a tone, and a stronger one when it is the one whose card is
-/// open: ONE lit square with the glyph on it (a tile that has only the neutral ground has none of its own then, `tile_fill`) and a point of ring
-/// inside its edge, as the landing's open tile is (build161 item 3). `kids` is how the panes that stand under it are (see
+/// at the tile's corner. Where the pointer is on its slot (`group`) the square takes a tone. The one whose card is open (`selected`) is lit by
+/// the pill's plate (`lit_plate`, one piece that glides from tile to tile) with the glyph on it: a tile that has only the neutral ground has none
+/// of its own then (`tile_fill`), as the landing's open tile is (build161 item 3). `kids` is how the panes that stand under it are (see
 /// `rail::arrange`): a dot on its lower left for each.
 fn item(
     agent: &Agent,
@@ -511,7 +518,6 @@ fn item(
     clock: Duration,
 ) -> gpui_kit::Div {
     let hover = design::hover(&theme, Tone::Floating);
-    let ring = open_ring(&theme);
     // The tile whose card is open has no ground of its own when it has only the neutral one: the lit plate is the one square (`tile_fill`).
     let mut tile = rail_tile(agent, TILE as f32, status_of(agent), theme, clock, selected);
     // The computer it is on, when that is not this Mac: a few letters on the tile's top left corner, for the same pane number and the same
@@ -570,7 +576,6 @@ fn item(
         .items_center()
         .justify_center()
         .rounded(px(design::R_CONTROL))
-        .when(selected, |this| this.selected_tone(&theme, Tone::Floating).shadow(vec![design::edge_ring(ring)]))
         .when(!selected, |this| this.group_hover(group.clone(), move |style| style.bg(hover)))
         .child(tile);
     for dot in satellites(kids, DOT as f32, group, &theme) {
@@ -584,6 +589,31 @@ fn item(
 /// The edge of the pill's tone (`design::edge(.., Floating)`) would be between the pill and the plate, and so no line against the plate at all.
 fn open_ring(theme: &Theme) -> Hsla {
     design::edge_on(theme, design::selected(theme, Tone::Floating))
+}
+
+/// How far a slot's square stands in from the left of the column of slots: the column is `PILL_WIDTH - 2` wide and the square is `DOT`.
+fn plate_left() -> f32 {
+    (PILL_WIDTH as f32 - 2.0 - DOT as f32) / 2.0
+}
+
+/// The lit square of the open tile: a `DOT` plate in the tone of what is picked with a point of ring inside its edge, standing in the column of the slots
+/// at `at` (the place among the slots, 0 for the first: a whole number is on a slot and a number between is on its way from one to the next). It is
+/// drawn first, so the slots and their tiles are over it, and it is the same square a slot drew for itself when it was the open one.
+fn lit_plate(at: f32, theme: Theme) -> gpui_kit::Div {
+    div()
+        .absolute()
+        .left(px(plate_left()))
+        .top(px(at * (DOT + rail::DOT_GAP) as f32))
+        .size(px(DOT as f32))
+        .rounded(px(design::R_CONTROL))
+        .selected_tone(&theme, Tone::Floating)
+        .shadow(vec![design::edge_ring(open_ring(&theme))])
+}
+
+/// The tile that the lit square is on at `at`: the one it is nearer to than to any other, so that the glyph of a tile that the square has reached is
+/// bare on it and the glyph of one it has left has its own ground back, half way, and not a frame before the square gets there.
+fn is_lit(at: Option<f32>, ix: usize) -> bool {
+    at.is_some_and(|at| (at - ix as f32).abs() < 0.5)
 }
 
 /// How far the letters of a computer and the number of helpers stand out of the corner of the tile they are on (the ring that turns is 5 out
@@ -704,7 +734,7 @@ fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_ki
 }
 
 fn forget_pill_probes() {
-    for prefix in ["rail-slot-", "rail-more"] {
+    for prefix in ["rail-slot-", "rail-more", "rail-lit"] {
         crate::probe::forget_named(prefix);
     }
 }
@@ -758,6 +788,18 @@ impl Render for Pill {
         let (shown, more) = rail::seats(agents.len());
         let pill = self.state.clone();
         let clock = if crate::widgets::moves() { self.since.elapsed() } else { Duration::ZERO };
+        // The lit square: one plate, on the tile whose card is open. It comes where it is to be at once, and goes from tile to tile along the pill.
+        let now = widgets::now();
+        let lit = open.as_ref().and_then(|key| agents.iter().take(shown).position(|agent| &agent.key == key));
+        match (lit, self.plate.as_mut()) {
+            (Some(ix), Some(plate)) => plate.retarget([ix as f32], now),
+            (Some(ix), None) => self.plate = Some(springs::Glide::resting(springs::SETTLE, [ix as f32], now)),
+            (None, _) => self.plate = None,
+        }
+        let plate_at = self.plate.as_ref().map(|plate| plate.drawn(now)[0]);
+        if self.plate.as_ref().is_some_and(|plate| plate.wants_frame(now)) {
+            window.request_animation_frame();
+        }
 
         // Where the pointer is, the shell looks for itself: a window that is
         // not the one in front, and is redrawn all the time, is told by the
@@ -781,7 +823,7 @@ impl Render for Pill {
         let chips = rail::host_chips(&agents);
         let circles = agents.iter().take(shown).enumerate().map(|(ix, agent)| {
             let key = agent.key.clone();
-            let selected = open.as_ref() == Some(&key);
+            let selected = is_lit(plate_at, ix);
             let pill = pill.clone();
             let hover_pill = pill.clone();
             let hover_key = key.clone();
@@ -831,10 +873,13 @@ impl Render for Pill {
                     div()
                         // The width of what the capsule holds: a slot is as wide as that.
                         .w(px(PILL_WIDTH as f32 - 2.0))
+                        .relative()
                         .flex()
                         .flex_col()
                         .items_center()
                         .gap(px(DOT_GAP as f32))
+                        // The lit square is the first thing in the column, so that every slot and its tile are drawn over it.
+                        .when_some(plate_at, |this, at| this.child(crate::probe::named(lit_plate(at, theme), || "rail-lit".into())))
                         .children(circles)
                         .when(more > 0, |this| this.child(rest)),
                 )
@@ -2438,6 +2483,17 @@ const STEPS: usize = 9;
 /// How far a panel comes from when it appears.
 const SLIDE: f64 = 26.0;
 
+/// The looks a panel passes on its way from `from` to `to`: the steps of `panel::glide`, or the one look it ends on where motion is not wanted (Reduce
+/// motion, a scripted run), so that the panel is there, and whole, in one step, as every other move of the window is.
+fn way(from: &PanelLook, to: &PanelLook, steps: usize) -> Vec<PanelLook> {
+    panel::glide(from, to, if widgets::moves() { steps } else { 1 })
+}
+
+/// Whether a panel that is put away goes moving: it is asked to (`animated`) and motion is wanted. Otherwise it is gone at once.
+fn leaves_moving(animated: bool) -> bool {
+    animated && widgets::moves()
+}
+
 /// The shell's part of the rail.
 pub struct Host {
     pub state: Entity<RailState>,
@@ -3106,7 +3162,8 @@ impl Host {
     /// Brings a panel to where it is to be, with the window moved by the
     /// system between two updates of the app. A panel that is asked to go
     /// where it is already going is left to get there; one that is not yet
-    /// fully there fades in on the way.
+    /// fully there fades in on the way. Where motion is not wanted (Reduce
+    /// motion) it is there, and whole, in one step (`way`).
     fn glide(panel: &mut Panel, to: PanelLook, cx: &mut Context<Shell>) {
         let first = panel.alpha.get() < 1.0;
         let going = panel.target == to;
@@ -3124,7 +3181,7 @@ impl Host {
         if from == to && !first {
             return;
         }
-        let steps = panel::glide(&from, &to, STEPS);
+        let steps = way(&from, &to, STEPS);
         let (at, alpha) = (panel.at.clone(), panel.alpha.clone());
         let started = alpha.get();
         panel.motion = Some(cx.spawn(async move |_, cx| {
@@ -3152,7 +3209,7 @@ impl Host {
             PANELS.with(|panels| panels.borrow_mut().remove(&id));
         };
         match native {
-            Some(native) if animated => {
+            Some(native) if leaves_moving(animated) => {
                 cx.spawn(async move |_, cx| {
                     let from = at.borrow().clone();
                     // It goes the way it came, fading.
@@ -3296,6 +3353,8 @@ mod tests {
     mod facts_line;
     #[cfg(feature = "offscreen")]
     mod quiet_card;
+    #[cfg(feature = "offscreen")]
+    mod lit_plate;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));

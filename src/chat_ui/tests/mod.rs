@@ -98,6 +98,7 @@ mod strip_card;
 mod forced_level_plan;
 mod ran_level_plan;
 mod command_exit;
+mod file_drop_quiet;
 mod files_row;
 mod printed_call;
 mod search_words;

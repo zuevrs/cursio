@@ -637,10 +637,7 @@ impl ChatView {
             .size_full()
             .rounded(px(radius))
             .border_1()
-            .border_color(to)
-            // A file that is dragged over the field is outlined, the whole of it, in the colour that says where it will go.
-            // accent: transient — the edge a file dragged over the field makes
-            .when(self.local, |this| this.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(theme.accent).border_2()));
+            .border_color(to);
         // Known by name while it is drawn, so that a script can see that the keyboard has the field.
         let outline = if ringed { named(outline, || "chat-ring".to_string()) } else { outline };
         let outline = if epoch == 0 {
@@ -665,7 +662,10 @@ impl ChatView {
             .rounded(px(radius))
             .bg(field_ground(theme))
             .when(self.local, |this| {
-                this.on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
+                // A file that is dragged over the field lifts its fill by the design's one wash (6 per cent of the text), as the card of a question that takes files does
+                // (`ask_dock`); the edge stays what it is, and nothing moves. It is no outline of the accent's colour any more, and no thicker line.
+                this.drag_over::<ExternalPaths>(move |style, _, _, _| ask_card::dropping(style, theme))
+                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
             })
             .child(inside)
             .child(outline)

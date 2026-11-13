@@ -2,15 +2,18 @@
 //! `layout::Node::layout_zoomed`), and the panes that are not drawn are still there and still run: their output is read, what their
 //! agents say of themselves reaches the rail, and `cursio read` reaches their screens. What a program is told of its size follows
 //! what is drawn (a view reports its bounds), so the zoomed pane grows and the others keep the size they last had. With
-//! motion wanted (`widgets::moves()`: not in a scripted run, not with reduced motion) the pane takes `ZOOM_TIME` to get there:
-//! a box that is what the pane was grows or shrinks to what it is, and the pane inside it is already the size it will be, so
-//! that its program is told of its size once and not on every frame of the way. Without motion the pane is as large as the
-//! tab on the frame after the key.
+//! motion wanted (`widgets::moves()`: not in a scripted run, not with reduced motion) the pane gets there on a spring (`SOFT` of
+//! `design::springs`: quick at first, no swing, about a quarter of a second): a box that is what the pane was grows or shrinks to
+//! what it is, and the pane inside it is already the size it will be, so that its program is told of its size once and not on every
+//! frame of the way. A zoom that is put back while it grows turns the box where it is drawn, at the speed it has, and does not
+//! begin from where the first move was meant to end. Without motion the pane is as large as the tab on the frame after the key.
 
 use super::*;
+use crate::design::springs::{self, Glide};
 
-/// How long a pane takes to grow to the size of the tab, or to go back to its place: Rex's zoom is a quarter of a second,
-/// and a pane on its way holds the eye for as long as this and no longer.
+/// How long a split, a close and the snap of a float take, on the curve of `eased_rect`: a quarter of a second, and a pane on
+/// its way holds the eye for as long as this and no longer. The zoom is on a spring and runs as long as its own move does
+/// (`Glide::run`: a longer way takes a little longer).
 pub(super) const ZOOM_TIME: Duration = Duration::from_millis(220);
 const ZOOM_DOT_TOP: f32 = 5.0;
 const ZOOM_DOT_RIGHT: f32 = 12.0;
@@ -24,7 +27,24 @@ pub(super) fn eased_rect(from: Rect, to: Rect, done: f32) -> Rect {
     Rect::new(step(from.x, to.x), step(from.y, to.y), step(from.w, to.w), step(from.h, to.h))
 }
 
+/// A pane's box as the four numbers that a move carries: where it begins and how big it is.
+pub(super) fn quad(rect: Rect) -> [f32; 4] {
+    [rect.x, rect.y, rect.w, rect.h]
+}
+
+/// The box that four numbers of a move say.
+pub(super) fn rect_of(quad: [f32; 4]) -> Rect {
+    Rect::new(quad[0], quad[1], quad[2], quad[3])
+}
+
 type DrawnPanes = Vec<(PaneId, Rect)>;
+
+/// A run of the zoom: the move of each pane that it moves, from where the pane was drawn to where it is, and its number (an animation is
+/// keyed by it, so that each run begins from its beginning).
+struct Run {
+    glides: Vec<(PaneId, Glide<4>)>,
+    number: u64,
+}
 
 /// What the transition of a zoom keeps between two frames. It lives in the window's keyed state, so that the workspace has
 /// no field for it.
@@ -32,19 +52,34 @@ type DrawnPanes = Vec<(PaneId, Rect)>;
 struct ZoomMemory {
     /// The tab in front on the last frame, the pane of it that was zoomed, and where its panes were drawn.
     seen: Option<(u64, Option<PaneId>, DrawnPanes)>,
-    /// The run that is on: when it began, where the panes were drawn before it, and its number (an animation is keyed by it).
-    run: Option<(Instant, DrawnPanes, u64)>,
+    /// The run that is on, or the last one that was.
+    run: Option<Run>,
     runs: u64,
 }
 
 impl ZoomMemory {
     /// Looks at a frame: a run begins when the pane that is zoomed in the tab in front is not the one that was on the frame
-    /// before, and a run is dropped when another tab comes to the front.
+    /// before, and a run is dropped when another tab comes to the front. A pane that the run before was still moving is turned
+    /// from where it is drawn now, with the speed it has (`Glide::retarget`); every other pane begins at rest where it was drawn.
     fn look(&mut self, tab: u64, zoomed: Option<PaneId>, drawn: &[(PaneId, Rect)], now: Instant) {
         match self.seen.take() {
             Some((was_tab, was_zoomed, was_drawn)) if was_tab == tab && was_zoomed != zoomed => {
                 self.runs += 1;
-                self.run = Some((now, was_drawn, self.runs));
+                let before = self.run.take();
+                let glides = drawn
+                    .iter()
+                    .filter_map(|(id, rect)| {
+                        let to = quad(*rect);
+                        let on_its_way = before.as_ref().and_then(|run| run.glides.iter().find(|(pane, _)| pane == id)).map(|(_, glide)| *glide);
+                        if let Some(mut glide) = on_its_way.filter(|glide| !glide.settled(now)) {
+                            glide.retarget(to, now);
+                            return Some((*id, glide));
+                        }
+                        let (_, from) = was_drawn.iter().find(|(pane, _)| pane == id)?;
+                        Some((*id, Glide::between(springs::SOFT, quad(*from), to, now)))
+                    })
+                    .collect();
+                self.run = Some(Run { glides, number: self.runs });
             }
             Some((was_tab, ..)) if was_tab != tab => self.run = None,
             _ => {}
@@ -52,14 +87,13 @@ impl ZoomMemory {
         self.seen = Some((tab, zoomed, drawn.to_vec()));
     }
 
-    /// Where `pane` was drawn before the run that is on, and the number of that run. None when no run is on or it is over,
-    /// and for a pane that was not drawn before (it has nothing to come from).
-    fn from(&self, pane: PaneId, now: Instant) -> Option<(Rect, u64)> {
-        let (began, was, run) = self.run.as_ref()?;
-        if now.saturating_duration_since(*began) >= ZOOM_TIME {
-            return None;
-        }
-        was.iter().find(|(id, _)| *id == pane).map(|(_, rect)| (*rect, *run))
+    /// The move of `pane` in the run that is on, and the number of that run. None when no run is on or it is over for the pane, for a pane that
+    /// was not drawn before (it has nothing to come from), and for a pane that is drawn somewhere else than the move is going (the window was
+    /// resized on the way: the pane is at its place at once).
+    fn from(&self, pane: PaneId, now: Instant, to: Rect) -> Option<(Glide<4>, u64)> {
+        let run = self.run.as_ref()?;
+        let (_, glide) = run.glides.iter().find(|(id, _)| *id == pane)?;
+        (glide.target() == quad(to) && !glide.settled(now)).then_some((*glide, run.number))
     }
 }
 
@@ -174,7 +208,7 @@ impl Workspace {
     }
 
     /// The panes of the tab in front, as the layer draws them. Where a pane has just been zoomed or put back, its card is
-    /// the size it will be inside a box that grows or shrinks from what the pane was to what it is (`ZOOM_TIME`); the box
+    /// the size it will be inside a box that grows or shrinks from what the pane was to what it is (a spring, `springs::SOFT`); the box
     /// is over the other panes, which stand where they will be. The panes of a split or a close are in boxes of the same kind
     /// (`split_motion`). Without motion every pane is its card.
     pub(super) fn render_panes(
@@ -184,7 +218,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<gpui_kit::AnyElement> {
-        let mut moving: Vec<(PaneId, Rect, Rect, u64)> = Vec::new();
+        let mut moving: Vec<(PaneId, Glide<4>, Rect, u64)> = Vec::new();
         if widgets::moves()
             && let Some(tab) = self.tabs.get(self.active)
         {
@@ -195,8 +229,8 @@ impl Workspace {
             memory.update(cx, |memory, _| memory.look(tab.id, zoomed, panes, now));
             let memory = memory.read(cx);
             for (id, rect) in panes {
-                if let Some((from, run)) = memory.from(*id, now).filter(|(from, _)| from != rect) {
-                    moving.push((*id, from, *rect, run));
+                if let Some((glide, run)) = memory.from(*id, now, *rect) {
+                    moving.push((*id, glide, *rect, run));
                 }
             }
         }
@@ -220,10 +254,13 @@ impl Workspace {
         } else {
             Vec::new()
         };
-        for (id, from, to, run) in moving {
+        for (id, glide, to, run) in moving {
             // The card is laid out at the size it will have, at the corner of the box: a box that shrinks or grows round
             // it shows more or less of it, and the program in it is asked to be one size.
             let card = self.render_pane(id, Rect::new(0.0, 0.0, to.w, to.h), id == focused, cx);
+            // The box is where the move is now, which is where the last run left it when this one turns it half way; the animation is as long as
+            // the move, and `done` of it is the same part of the move's time.
+            let (from, time) = (rect_of(glide.at(widgets::now())), glide.run().max(Duration::from_millis(1)));
             layer.push(
                 div()
                     .absolute()
@@ -235,8 +272,8 @@ impl Workspace {
                     .rounded(px(CARD_RADIUS))
                     .bg(theme.card)
                     .child(card)
-                    .with_animation(("pane-zooms", (run << 16) | u64::from(id)), Animation::new(ZOOM_TIME), move |boxed, done| {
-                        let at = eased_rect(from, to, done);
+                    .with_animation(("pane-zooms", (run << 16) | u64::from(id)), Animation::new(time), move |boxed, done| {
+                        let at = rect_of(glide.after(time.mul_f32(done.clamp(0.0, 1.0))));
                         boxed.left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h))
                     })
                     .into_any_element(),
@@ -260,6 +297,11 @@ mod tests {
 
     fn after(start: Instant, millis: u64) -> Instant {
         start + Duration::from_millis(millis)
+    }
+
+    /// Whether two boxes are one to a thousandth of a point (a move asked for at its beginning gives back what it began with, up to what a float costs).
+    fn near(a: [f32; 4], b: [f32; 4]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)
     }
 
     #[test]
@@ -287,26 +329,56 @@ mod tests {
         let (start, cell, whole) = (Instant::now(), rect(8.0, 8.0, 400.0, 300.0), rect(8.0, 8.0, 900.0, 600.0));
         let mut memory = ZoomMemory::default();
         memory.look(7, None, &[(1, cell), (2, rect(416.0, 8.0, 400.0, 300.0))], start);
-        assert!(memory.from(1, start).is_none(), "nothing has changed on the first frame");
+        assert!(memory.from(1, start, cell).is_none(), "nothing has changed on the first frame");
         memory.look(7, None, &[(1, cell), (2, rect(416.0, 8.0, 400.0, 300.0))], after(start, 16));
-        assert!(memory.from(1, after(start, 16)).is_none(), "a frame like the last one is not a run");
+        assert!(memory.from(1, after(start, 16), cell).is_none(), "a frame like the last one is not a run");
         memory.look(7, Some(1), &[(1, whole)], after(start, 32));
-        assert_eq!(memory.from(1, after(start, 40)), Some((cell, 1)), "the zoomed pane comes from its cell");
-        assert!(memory.from(3, after(start, 40)).is_none(), "a pane that was not drawn before has nothing to come from");
+        let (glide, run) = memory.from(1, after(start, 40), whole).expect("the zoomed pane comes from its cell");
+        assert_eq!(run, 1);
+        assert!(near(glide.at(after(start, 32)), quad(cell)), "it begins in its cell, at rest");
+        assert_eq!(glide.target(), quad(whole));
+        assert!(memory.from(3, after(start, 40), whole).is_none(), "a pane that was not drawn before has nothing to come from");
+        assert!(memory.from(1, after(start, 40), cell).is_none(), "a pane that is drawn somewhere else than the move goes is at its place at once");
     }
 
     #[test]
-    fn a_run_is_over_after_its_time_and_the_same_frame_does_not_begin_another() {
+    fn a_run_is_over_when_its_move_is_and_the_same_frame_does_not_begin_another() {
         let (start, cell, whole) = (Instant::now(), rect(8.0, 8.0, 400.0, 300.0), rect(8.0, 8.0, 900.0, 600.0));
         let mut memory = ZoomMemory::default();
         memory.look(7, Some(1), &[(1, whole)], start);
         memory.look(7, None, &[(1, cell)], after(start, 10));
-        let time = ZOOM_TIME.as_millis() as u64;
-        assert_eq!(memory.from(1, after(start, 10 + time - 1)), Some((whole, 1)), "put back: it comes from the whole tab");
+        let (glide, run) = memory.from(1, after(start, 11), cell).expect("put back: it comes from the whole tab");
+        assert!(run == 1 && near(glide.at(after(start, 10)), quad(whole)), "it begins as the whole tab");
+        let time = glide.run().as_millis() as u64;
+        assert!((200..=450).contains(&time), "the way from the whole tab to a cell is a quarter of a second or so: {time} ms");
+        assert!(memory.from(1, after(start, 10 + time / 2), cell).is_some(), "half way it is on");
         // Looking again at the same frame, as a second render of it does, keeps the run and its number.
         memory.look(7, None, &[(1, cell)], after(start, 100));
-        assert_eq!(memory.from(1, after(start, 100)), Some((whole, 1)));
-        assert!(memory.from(1, after(start, 10 + time)).is_none(), "after its time a pane is its card");
+        assert_eq!(memory.from(1, after(start, 100), cell).map(|(_, run)| run), Some(1));
+        assert!(memory.from(1, after(start, 12 + time), cell).is_none(), "after its move a pane is its card");
+    }
+
+    #[test]
+    fn a_zoom_put_back_half_way_turns_the_box_where_it_is_drawn_and_keeps_its_speed() {
+        let (start, cell, whole) = (Instant::now(), rect(8.0, 8.0, 400.0, 300.0), rect(8.0, 8.0, 900.0, 600.0));
+        let mut memory = ZoomMemory::default();
+        memory.look(7, None, &[(1, cell)], start);
+        memory.look(7, Some(1), &[(1, whole)], after(start, 10));
+        let (first, _) = memory.from(1, after(start, 11), whole).expect("the zoom");
+        let turned = after(start, 110);
+        let (drawn, speed) = (first.at(turned), first.state(turned).map(|state| state.velocity));
+        assert!(drawn[2] > 450.0 && drawn[2] < 890.0 && speed[2] > 100.0, "the box is on its way and goes on: {drawn:?} at {speed:?}");
+        memory.look(7, None, &[(1, cell)], turned);
+        let (second, run) = memory.from(1, after(start, 111), cell).expect("the run that puts it back");
+        assert_eq!(run, 2);
+        // At the moment it turns the box is where it was drawn, going as fast as it went: it does not begin again from the whole tab, which is where
+        // the first move was meant to end and the box never was, and it does not begin from rest.
+        assert!(near(second.at(turned), drawn), "{:?} against {drawn:?}", second.at(turned));
+        assert!(near(second.state(turned).map(|state| state.velocity), speed), "the speed is kept");
+        assert!(second.at(after(start, 111))[2] > drawn[2], "a moment later it has gone on the way it was going, and it comes back after that");
+        let from_rest = Glide::between(springs::SOFT, drawn, quad(cell), turned);
+        assert!(from_rest.at(after(start, 111))[2] < drawn[2], "a move that began from rest would turn back at once");
+        assert_eq!(second.target(), quad(cell));
     }
 
     #[test]
@@ -315,11 +387,12 @@ mod tests {
         let mut memory = ZoomMemory::default();
         memory.look(1, None, &[(5, cell)], start);
         memory.look(1, Some(5), &[(5, whole)], after(start, 10));
-        assert!(memory.from(5, after(start, 20)).is_some());
+        assert!(memory.from(5, after(start, 20), whole).is_some());
         memory.look(2, None, &[(6, cell)], after(start, 30));
-        assert!(memory.from(5, after(start, 40)).is_none(), "a tab that was left does not go on moving");
+        assert!(memory.from(5, after(start, 40), whole).is_none(), "a tab that was left does not go on moving");
         memory.look(2, Some(6), &[(6, whole)], after(start, 50));
-        assert_eq!(memory.from(6, after(start, 60)), Some((cell, 2)));
+        let (glide, run) = memory.from(6, after(start, 60), whole).expect("the next zoom");
+        assert!(run == 2 && near(glide.at(after(start, 50)), quad(cell)), "the next zoom is run 2 and begins in its cell");
     }
 
     #[test]

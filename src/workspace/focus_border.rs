@@ -6,15 +6,22 @@
 //! rings of `pane_ring` are: a stronger line takes no room from what the pane holds (the pane keeps its one point of border,
 //! in the colour of any pane that has not the keyboard), and a line that glides or fades may be on its way between two panes, which no border of one pane
 //! can be. Where motion is not wanted (`widgets::moves`) the line is at the new pane at once, whatever was chosen.
+//!
+//! The glide is a spring (`design::springs::SOFT`: quick at first, no swing, 90 per cent of the way in 120 ms and 99 in 200), so a line that is sent on to a third
+//! pane while it is on its way goes on from where it is drawn, at the speed it has. The fade is the table's Fade spring, which only changes a strength.
 
 use super::*;
 use crate::config::{FocusBorderAnimation, FocusBorderColor, FocusBorderStrength};
+use crate::design::springs::{self, Glide};
 use crate::layout::Rect;
 use std::time::{Duration, Instant};
 
-/// How long the line takes from a pane to the next, whether it glides or fades (a choice of the person's; at the default the line is at the new pane at once): one
-/// short move, about 120 ms, as a line that follows the keyboard is not waited for (A669, `build201_tabs_calm` t3; it was 180 ms).
-pub(super) const RUN: Duration = Duration::from_millis(120);
+/// How long the line takes to fade from a pane to the next (a choice of the person's; at the default the line is at the new pane at once): the run of the
+/// Fade spring, about 170 ms, of which the line is 90 per cent there at 80 ms and 99 per cent at 120, as a line that follows the keyboard is not waited for
+/// (A669, `build201_tabs_calm` t3: the fade was 180 ms and then 120 ms on a curve).
+fn fade_time() -> Duration {
+    springs::FADE.ease_run()
+}
 
 /// What was chosen, read from the settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -36,14 +43,27 @@ impl Look {
 }
 
 /// A line that is on its way from one pane to another: which pane it comes to and from, where it was (the pane's box, or where the line was drawn
-/// when this one began, if it was on its way already), which run it is (it names the animation, so each handoff begins from its beginning) and when it began.
+/// when this one began, if it was on its way already), the move of the glide (from there to the new pane's box, with the speed the line had if it was
+/// on its way), which run it is (it names the animation, so each handoff begins from its beginning) and when it began.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Cue {
     pub(super) to: PaneId,
     pub(super) from: PaneId,
     pub(super) from_rect: Rect,
+    glide: Glide<4>,
     run: u64,
     at: Instant,
+}
+
+impl Cue {
+    /// How long the line is on its way: as long as the glide, or the fade when that is longer (the cue does not know which of the two was chosen).
+    pub(super) fn lasts(&self) -> Duration {
+        self.glide.run().max(fade_time())
+    }
+
+    fn is_on(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.at) < self.lasts()
+    }
 }
 
 /// What the window remembers between frames to tell that the keyboard moved: the pane that had it last, in which tab, where each pane was drawn on the
@@ -62,27 +82,31 @@ impl Memory {
     pub(super) fn look(&mut self, tab: u64, focused: PaneId, panes: &[(PaneId, Rect)], now: Instant) -> Option<Cue> {
         let before = self.seen.replace((tab, focused));
         if before != Some((tab, focused)) {
-            let on_its_way = self.cue.filter(|cue| now.saturating_duration_since(cue.at) < RUN);
+            let on_its_way = self.cue.filter(|cue| cue.is_on(now));
             self.cue = None;
             if let Some((was_tab, was)) = before
                 && was_tab == tab
-                && panes.iter().any(|(pane, _)| *pane == focused)
+                && let Some((_, to_rect)) = panes.iter().find(|(pane, _)| *pane == focused)
             {
                 let rect_of = |drawn: &[(PaneId, Rect)], id: PaneId| drawn.iter().find(|(pane, _)| *pane == id).map(|(_, rect)| *rect);
-                // Where the line is now: at the old pane's box, or part of the way to it when it was still on its way there.
-                let from_rect = match on_its_way {
-                    Some(cue) if cue.to == was => rect_of(&self.drawn, was)
-                        .map(|there| zoom::eased_rect(cue.from_rect, there, now.saturating_duration_since(cue.at).as_secs_f32() / RUN.as_secs_f32())),
-                    _ => rect_of(&self.drawn, was),
-                };
-                if let Some(from_rect) = from_rect {
+                // Where the line is now and how it goes on: at the old pane's box and at rest, or, when it was still on its way there, where it is drawn and at the
+                // speed it has (`Glide::retarget`), toward the new pane.
+                let to = zoom::quad(*to_rect);
+                let carried = on_its_way.filter(|cue| cue.to == was).map(|cue| {
+                    let mut glide = cue.glide;
+                    glide.retarget(to, now);
+                    (zoom::rect_of(cue.glide.at(now)), glide)
+                });
+                let begun = carried
+                    .or_else(|| rect_of(&self.drawn, was).map(|there| (there, Glide::between(springs::SOFT, zoom::quad(there), to, now))));
+                if let Some((from_rect, glide)) = begun {
                     self.runs += 1;
-                    self.cue = Some(Cue { to: focused, from: was, from_rect, run: self.runs, at: now });
+                    self.cue = Some(Cue { to: focused, from: was, from_rect, glide, run: self.runs, at: now });
                 }
             }
         }
         self.drawn = panes.to_vec();
-        self.cue.filter(|cue| now.saturating_duration_since(cue.at) < RUN)
+        self.cue.filter(|cue| cue.is_on(now))
     }
 }
 
@@ -106,19 +130,22 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
     let cue = cue.filter(|_| moves);
     let mut drawn = Vec::with_capacity(2);
     match (look.animation, cue) {
-        (FocusBorderAnimation::Glide, Some(cue)) => {
+        // A glide goes to where the pane was when it began; a pane that is drawn somewhere else now (the window was resized on the way) has the line at once.
+        (FocusBorderAnimation::Glide, Some(cue)) if cue.glide.target() == zoom::quad(rect) => {
+            let time = cue.glide.run().max(Duration::from_millis(1));
             drawn.push(
-                widgets::eased(moves, named(line(rect, width, colour)), ("pane-focus-glide", cue.run), RUN, move |line: gpui_kit::Div, done| {
-                    let at = zoom::eased_rect(cue.from_rect, rect, done);
+                widgets::eased(moves, named(line(rect, width, colour)), ("pane-focus-glide", cue.run), time, move |line: gpui_kit::Div, done| {
+                    let at = zoom::rect_of(cue.glide.after(time.mul_f32(done.clamp(0.0, 1.0))));
                     line.left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h))
                 })
                 .into_any_element(),
             );
         }
         (FocusBorderAnimation::Fade, Some(cue)) => {
+            let time = fade_time();
             drawn.push(
-                widgets::eased(moves, named(line(rect, width, colour)), ("pane-focus-in", cue.run), RUN, move |line: gpui_kit::Div, done| {
-                    line.opacity(widgets::settle(done))
+                widgets::eased(moves, named(line(rect, width, colour)), ("pane-focus-in", cue.run), time, move |line: gpui_kit::Div, done| {
+                    line.opacity(springs::FADE.ease(done).min(1.0))
                 })
                 .into_any_element(),
             );
@@ -129,8 +156,8 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
                     moves,
                     probe::named(line(old, width, colour), || "pane-focus-line-out".into()),
                     ("pane-focus-out", cue.run),
-                    RUN,
-                    move |line: gpui_kit::Div, done| line.opacity(1.0 - widgets::settle(done)),
+                    time,
+                    move |line: gpui_kit::Div, done| line.opacity((1.0 - springs::FADE.ease(done)).max(0.0)),
                 )
                 .into_any_element(),
             );
@@ -219,7 +246,7 @@ mod tests {
         let cue = memory.look(7, 2, &panes, start + ms(100)).expect("the keyboard went to the pane on the right");
         assert_eq!((cue.from, cue.to, cue.from_rect), (1, 2, panes[0].1));
         assert_eq!(memory.look(7, 2, &panes, start + ms(150)), Some(cue), "it is on its way");
-        assert_eq!(memory.look(7, 2, &panes, start + ms(100) + RUN), None, "and over");
+        assert_eq!(memory.look(7, 2, &panes, start + ms(100) + cue.lasts()), None, "and over");
         let back = memory.look(7, 1, &panes, start + ms(2000)).expect("and back again");
         assert_ne!(back.run, cue.run, "each handoff is an animation of its own");
     }
@@ -247,8 +274,14 @@ mod tests {
         memory.look(7, 1, &panes, start);
         let first = memory.look(7, 2, &panes, start + ms(10)).expect("1 to 2");
         assert_eq!(first.from_rect, panes[0].1);
-        let second = memory.look(7, 3, &panes, start + ms(10) + RUN / 2).expect("2 to 3 while 1 to 2 is half done");
+        let turned = start + ms(10) + first.lasts() / 4;
+        let second = memory.look(7, 3, &panes, turned).expect("2 to 3 while 1 to 2 is on its way");
         assert!(second.from_rect.x > panes[0].1.x + 1.0 && second.from_rect.x < panes[1].1.x - 1.0, "between the two panes it was going from and to: {:?}", second.from_rect);
+        // The line is turned where it is drawn and keeps the speed it had: it neither goes back to pane 2 nor begins from rest.
+        let (here, was_going) = (first.glide.at(turned), first.glide.state(turned).map(|state| state.velocity));
+        assert!(zoom::quad(second.from_rect).iter().zip(here).all(|(a, b)| (a - b).abs() < 1e-3), "from where it was drawn");
+        assert!(second.glide.state(turned).map(|state| state.velocity).iter().zip(was_going).all(|(a, b)| (a - b).abs() < 1e-3), "at the speed it had");
+        assert!(was_going[0] > 100.0, "and it was going fast: {was_going:?}");
         assert_eq!((second.from, second.to), (2, 3));
     }
 }

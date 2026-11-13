@@ -98,6 +98,26 @@ mod theme_editor_tests;
 use point_words::{picture_added_to, picture_on_the_line};
 use watching::{FarJob, Watching};
 
+/// The frames of a slide of the window: `summon::slide`'s, or the one it ends on where motion is not wanted (Reduce motion, `widgets::moves`), so that
+/// the window is placed in one step, as the rest of the window's moves are.
+#[cfg(target_os = "macos")]
+fn slide_frames(from: Frame, to: Frame, steps: usize) -> Vec<Frame> {
+    summon::slide(from, to, if widgets::moves() { steps } else { 1 })
+}
+/// The frames of the way up: the way down run backwards, so that the window leaves slowly and gains speed, and ends out of sight (`hidden`). Where motion
+/// is not wanted that is the one frame out of sight.
+#[cfg(target_os = "macos")]
+fn leave_frames(here: Frame, hidden: Frame) -> Vec<Frame> {
+    let mut frames = slide_frames(hidden, here, 10);
+    frames.pop();
+    frames.reverse();
+    frames.push(hidden);
+    frames
+}
+// What the dropped window does under Reduce motion.
+#[cfg(all(test, feature = "offscreen", target_os = "macos"))]
+mod reduce_motion_tests;
+
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
 const CONFIG_POLL: Duration = Duration::from_millis(1000);
@@ -2311,6 +2331,7 @@ impl Shell {
 
     /// Lets the window drop from the top of the screen the pointer is on.
     /// `from_top` starts it out of sight; otherwise it goes from where it is.
+    /// Where motion is not wanted (Reduce motion) it is placed in one step.
     #[cfg(target_os = "macos")]
     fn drop_down(&mut self, from_top: bool, window: &mut Window, cx: &mut Context<Self>) {
         use crate::macos;
@@ -2333,7 +2354,7 @@ impl Shell {
         };
         cx.activate(true);
         window.activate_window();
-        let frames = summon::slide(start, geometry.shown, 14);
+        let frames = slide_frames(start, geometry.shown, 14);
         self.motion = Some(cx.spawn_in(window, async move |this, cx| {
             // The window is moved from here, and not from inside an update.
             let Some(native) = native else {
@@ -2362,7 +2383,7 @@ impl Shell {
         window.activate_window();
     }
 
-    /// Takes the dropped window back up, and then the app out of the way.
+    /// Takes the dropped window back up, and then the app out of the way. Where motion is not wanted it leaves in one step.
     #[cfg(target_os = "macos")]
     fn slide_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::macos;
@@ -2375,11 +2396,7 @@ impl Shell {
         let hidden = Frame { y: geometry.hidden.y, ..here };
         macos::sliding(true);
         let native = macos::native(window);
-        // The way down, run backwards: it leaves slowly and gains speed.
-        let mut frames = summon::slide(hidden, here, 10);
-        frames.pop();
-        frames.reverse();
-        frames.push(hidden);
+        let frames = leave_frames(here, hidden);
         self.motion = Some(cx.spawn_in(window, async move |this, cx| {
             // The window is moved from here, and not from inside an update.
             let Some(native) = native else {
