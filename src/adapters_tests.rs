@@ -669,7 +669,10 @@ fn an_agent_the_person_has_and_that_has_no_adapter_yet_is_put_on_the_computer_ah
     assert_eq!(ensure(&w, &codex, &mut |waited| sink.lock().unwrap().push(waited)), Ok("codex-0.9.1".to_string()));
     assert_eq!(machine.asked("install"), 1, "still one install: {}", machine.log());
     assert!(told.lock().unwrap().is_empty(), "the Thread of that agent is told of no wait: the first Thread is as quick as the second");
-    assert_eq!(ahead(&w, &["codex", "claude"]), ["claude"], "an agent that has its adapter is not wanted again");
+    // MENDED to the new fact (the owner's A741): `codex-0.9.1` is what a look for the newest put here (this `codex` has no pin), and the card pins another
+    // version, so the window moves it as it starts, which it did not before: only an agent with NO adapter was wanted. An agent that has the pin is the one that
+    // is not wanted again (`adapters_pin_tests`: `an_agent_the_person_has_whose_adapter_is_not_the_pin_is_wanted_ahead_and_is_not_wanted_again...`).
+    assert_eq!(ahead(&w, &["codex", "claude"]), ["claude", "codex"], "an adapter that is not the pin is moved, and one that is the pin is not wanted again");
 }
 
 #[cfg(unix)]
