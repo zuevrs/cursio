@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 /// The six facts of every agent, in the order of the Settings Agents page, as this computer shows them now.
 pub fn read() -> Vec<Health> {
     let (config, _) = crate::config::Config::load();
-    let updates = config.check_updates() && crate::update_check::release_repo().is_some();
+    // What the last look at the agents found is told where that look is made: with a repository told, or in a person's own run (`update_check::agents_half_runs`).
+    let updates = config.check_updates() && crate::update_check::agents_half_runs(crate::update_check::release_repo().is_some(), crate::update_check::own_run());
     read_in(&Where::here(updates), cfg!(windows))
 }
 

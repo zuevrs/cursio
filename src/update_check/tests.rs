@@ -322,3 +322,14 @@ fn a_record_names_a_newer_version_only_when_it_is_newer_than_the_one_that_runs()
     let junk = Record { newest: "latest".into(), ..Record::default() };
     assert_eq!(junk.newer_than("0.1.0-alpha.1"), None);
 }
+
+#[test]
+fn the_agents_half_runs_where_a_repository_is_told_or_the_run_is_a_persons_own_and_a_test_is_never_that() {
+    // The two facts, all four ways: only a run that is no person's and is told no repository leaves the agents alone.
+    assert!(agents_half_runs(true, true), "a person's window with a repository: both halves");
+    assert!(agents_half_runs(true, false), "a run that is driven, with a repository told: as it always was");
+    assert!(agents_half_runs(false, true), "a person's window with no repository (a build from the source): the agents' half needs none");
+    assert!(!agents_half_runs(false, false), "a test, a script or a run of pictures with no repository: nothing is looked at");
+    // This run is a unit test, which is no person's: the door that a person's window has is shut for it.
+    assert!(!own_run());
+}

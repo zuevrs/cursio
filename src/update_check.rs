@@ -16,15 +16,17 @@
 //! every file of Cursio's own is.
 //!
 //! WHICH repository is not in the code. `CURSIO_RELEASE_REPO` (`OWNER/NAME`) of the run, else what the build was given (`bundle.sh` passes
-//! it through when it is set, and the release workflow sets it to its own repository). With neither, which is every build a developer makes,
-//! every trial window and every test, the program is never started: `release_repo` is nothing and nobody asks.
+//! it through when it is set, and the release workflow sets it to its own repository). With neither, which is every build a developer makes
+//! and every test, `release_repo` is nothing and nobody asks which version of Cursio is the newest.
 //!
 //! The same pass also looks at the AGENTS (`agents.rs`, build34): for each agent that is installed on this Mac and whose card has a feed
 //! (`vendors::update_feed`: a page, a GitHub release or an npm package) it asks that one place for the agent's newest version, one
 //! request each, and runs the agent's own `--version` to learn which one is installed, one program at a time. What it found is kept in
 //! the same file, with a day of its own (`agents_answered`): while the repository is not open the app's own ask fails at every start, and
-//! that must not bring the agents' places back every time. The agents' part has the same gate (no repository told, no ask), the same
-//! switch and the same waiting for an agent at work.
+//! that must not bring the agents' places back every time. The agents' part needs no repository: it is made in every window that a person
+//! runs, told one or not (`agents_half_runs`), and only the app's part is behind it. A unit test and a run that a script or a picture drives
+//! make it only where a repository is told, so that nothing of theirs starts an agent or asks a network (`own_run`). It has the same switch
+//! and the same waiting for an agent at work as the app's part.
 //!
 //! Nothing here has a window; the window's side is `workspace/update_notice.rs`. What is decided is pure (`read_head`, `due`, `step`,
 //! `repo_from`) and has literal tests; what is run is `ask` and `run`, tested on a stand-in `curl` that is a script of the test's own.
@@ -75,6 +77,27 @@ const CURL_WORDS: [&str; 10] = ["-q", "--silent", "--head", "--max-time", "10", 
 /// and then nothing is asked. The run's own word wins over the build's, and an empty one is no word.
 pub fn release_repo() -> Option<String> {
     repo_from(std::env::var(REPO_VARIABLE).ok().as_deref(), option_env!("CURSIO_RELEASE_REPO"))
+}
+
+/// Whether the check of a window looks at the AGENTS: where a repository is told (as it always did), and where none is when the run is a person's own
+/// (`own_run`). The agents' part reads each agent's own `--version` and asks that agent's own place, so it needs no repository of Cursio's; a build made
+/// from the source has no repository and still has it, and only the app's part, the ask for the newest Cursio, stays behind the repository.
+pub fn agents_half_runs(repo_told: bool, own_run: bool) -> bool {
+    repo_told || own_run
+}
+
+/// Whether this run is a person's own window, and not a unit test or a run that a script (`CURSIO_SCRIPT`) or a run of pictures drives: the line that
+/// `chrome_buttons::calm_window` draws for the same reason, that nothing of a test's own starts an agent or asks a network of a machine that is not
+/// the person's.
+pub fn own_run() -> bool {
+    if cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some() {
+        return false;
+    }
+    #[cfg(feature = "offscreen")]
+    if crate::widgets::deterministic_clock() {
+        return false;
+    }
+    true
 }
 
 /// `release_repo` with the two words given, so that a test does not depend on the environment of its process.

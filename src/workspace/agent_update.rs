@@ -231,7 +231,7 @@ impl Workspace {
         for row in self.update.rows.iter_mut().filter(|row| row.action.agent() == Some(key)) {
             row.installed = now.to_string();
         }
-        if self.update.repo.is_some() {
+        if self.update.keeps_file() {
             self.update.record.save(&self.update.path);
         }
     }

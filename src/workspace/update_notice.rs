@@ -247,7 +247,8 @@ pub(super) struct Notice {
     pub(super) looked: Option<u64>,
     /// What `update.json` holds, as this window last read or wrote it.
     pub(super) record: Record,
-    /// The repository that is asked, once the check has started: none for a window that never asks.
+    /// The repository that is asked for the newest Cursio, once the check has started: none for a window whose build is told none (the agents' half of
+    /// the check does not need one).
     pub(super) repo: Option<String>,
     /// Where the record is kept.
     pub(super) path: PathBuf,
@@ -335,19 +336,16 @@ impl Notice {
         }
         // The last look of either part: a window whose repository is not open has only the agents'.
         self.looked = [record.answered, record.agents_answered].into_iter().filter(|at| *at != 0).max();
-        self.rows = match &self.repo {
-            Some(repo) => {
-                let mut rows = Vec::new();
-                if let Some(newest) = record.newer_than(&self.installed) {
-                    // A window that runs from the folders of the builds on Windows brings the new one in beside itself; any other opens the page of the release.
-                    let action = if self.install.is_some() { Action::InWindow } else { Action::OpenPage(update_check::latest_url(repo)) };
-                    rows.push(Newer { name: "Cursio".to_string(), installed: self.installed.clone(), newest: newest.to_string(), action });
-                }
-                rows.extend(agent_rows(&record));
-                rows
-            }
-            None => Vec::new(),
-        };
+        // Cursio's own row is the app's half and needs the repository (its button opens that repository's page); the agents' rows are the agents' half
+        // and need none, so a window of a build that is told no repository still has them.
+        let mut rows = Vec::new();
+        if let (Some(repo), Some(newest)) = (&self.repo, record.newer_than(&self.installed)) {
+            // A window that runs from the folders of the builds on Windows brings the new one in beside itself; any other opens the page of the release.
+            let action = if self.install.is_some() { Action::InWindow } else { Action::OpenPage(update_check::latest_url(repo)) };
+            rows.push(Newer { name: "Cursio".to_string(), installed: self.installed.clone(), newest: newest.to_string(), action });
+        }
+        rows.extend(agent_rows(&record));
+        self.rows = rows;
         // The card is for the rows that have not had it, and for the ones of a card that is up and not put away: a version that was put
         // away stays away when the next answer is the same.
         let kept = std::mem::take(&mut self.card);
@@ -357,8 +355,15 @@ impl Notice {
         self.see_download();
     }
 
+    /// Whether a half of the check is this window's, so that it has a file of its own to keep what it found and showed in: a repository was told (the
+    /// app's half) or places for agents were given (the agents' half). A window that asks nothing writes no file, and so never touches the data folder
+    /// of whoever runs a test.
+    pub(super) fn keeps_file(&self) -> bool {
+        self.repo.is_some() || !self.dirs.is_empty()
+    }
+
     /// The rows have had their card (or were answered by the list): kept in the file, so that a restart does not bring it again. A window
-    /// that asks nothing (no repository) has no file to keep it in.
+    /// that asks nothing has no file to keep it in (`keeps_file`).
     pub(super) fn mark_shown(&mut self, rows: &[Newer]) {
         let fresh: Vec<&Newer> = rows.iter().filter(|row| !shown_before(&self.record, row)).collect();
         let changed = !fresh.is_empty();
@@ -372,7 +377,7 @@ impl Notice {
                 }
             }
         }
-        if changed && self.repo.is_some() {
+        if changed && self.keeps_file() {
             self.record.save(&self.path);
         }
     }
@@ -390,27 +395,32 @@ impl Notice {
         self.inside = None;
         self.follows.clear();
         self.standing = update_check::download::Standing::Nothing;
-        if self.repo.is_some() {
+        if self.keeps_file() {
             self.record.save(&self.path);
         }
     }
 }
 
 impl Workspace {
-    /// Starts the check, when this window is the one of this Mac and a repository is told (`update_check::release_repo`): none is, for
-    /// every build that is not a release, and then nothing runs and nothing is asked.
+    /// Starts the check, when this window is the one of this Mac. The app's half asks for the newest Cursio and needs a repository
+    /// (`update_check::release_repo`): none is told to a build that is not a release, and then that half asks nothing. The agents' half needs none, so
+    /// it is given the places that agents are searched in in every window that a person runs (`update_check::agents_half_runs`); a test, a script
+    /// and a run of pictures that are told no repository are given none, and then nothing runs at all.
     pub(super) fn start_update_check(&mut self, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             return;
         }
         // Whether this window can bring a build in beside itself is known before the first row is made (`learn` gives Cursio's row its button by it).
         self.update.install = crate::win_install::beside::this_install();
-        self.update_check_with(update_check::release_repo(), crate::agents::on_path("curl").into_os_string(), Record::path(), crate::agents::search_dirs(), cx);
+        let repo = update_check::release_repo();
+        let places = if update_check::agents_half_runs(repo.is_some(), update_check::own_run()) { crate::agents::search_dirs() } else { Vec::new() };
+        self.update_check_with(repo, crate::agents::on_path("curl").into_os_string(), Record::path(), places, cx);
     }
 
     /// `start_update_check` with the repository, the program, the file and the places that agents are searched in given: a test's stand-in
     /// for `curl`, its own folder and a folder of its own stand-ins for agents (a test that gives none looks at no agent, so that a real
-    /// one on this Mac is never run by a test).
+    /// one on this Mac is never run by a test). With no repository the app's half asks nothing and the agents' half looks in the places given; with
+    /// neither, nothing is started.
     pub(super) fn update_check_with(
         &mut self,
         repo: Option<String>,
@@ -419,8 +429,10 @@ impl Workspace {
         agent_dirs: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let Some(repo) = repo else { return };
-        self.update.repo = Some(repo.clone());
+        if repo.is_none() && agent_dirs.is_empty() {
+            return;
+        }
+        self.update.repo = repo.clone();
         self.update.dirs = agent_dirs.clone();
         self.update.path = path.clone();
         self.update.program = Some(program.clone());
@@ -443,7 +455,10 @@ impl Workspace {
             let kept = Record::load(&path);
             self.update_learn(kept.clone(), false, cx);
             self.whats_new_learn(cx);
-            let asked = update_check::check_on(self.config.update_channel(), &program, &repo, kept, update_check::now());
+            let asked = match &repo {
+                Some(repo) => update_check::check_on(self.config.update_channel(), &program, repo, kept, update_check::now()),
+                None => kept,
+            };
             let asked = update_check::agents::check(&program, &agent_dirs, asked, update_check::now(), std::time::Duration::ZERO);
             self.update_learn(asked, true, cx);
             self.update_download_start(cx);
@@ -458,7 +473,7 @@ impl Workspace {
             // found, by giving up or by the switch.
             let started = this.update(cx, |this, cx| {
                 let now = update_check::now();
-                this.update.waiting = this.config.check_updates() && (update_check::due(&kept, now) || update_check::agents::due(&kept, now));
+                this.update.waiting = this.config.check_updates() && ((repo.is_some() && update_check::due(&kept, now)) || update_check::agents::due(&kept, now));
                 this.update_learn(kept, false, cx);
                 this.whats_new_learn(cx);
             });
@@ -472,7 +487,8 @@ impl Workspace {
                     // work in this window?
                     let Ok((on, app, agents, working)) = this.update(cx, |this, cx| {
                         let (now, record) = (update_check::now(), &this.update.record);
-                        (this.config.check_updates(), update_check::due(record, now), update_check::agents::due(record, now), this.any_agent_working(cx))
+                        // The app's ask is due only where a repository is told: with none, only the agents' look can be.
+                        (this.config.check_updates(), repo.is_some() && update_check::due(record, now), update_check::agents::due(record, now), this.any_agent_working(cx))
                     }) else {
                         return;
                     };
@@ -488,9 +504,9 @@ impl Workspace {
                         Step::GiveUp => break 'pass,
                     }
                 };
-                if app_due {
+                if let (true, Some(repo)) = (app_due, repo.clone()) {
                     let Ok(record) = this.update(cx, |this, _| this.update.record.clone()) else { return };
-                    let (curl, repo) = (program.clone(), repo.clone());
+                    let curl = program.clone();
                     let Ok(channel) = this.update(cx, |this, _| this.config.update_channel()) else { return };
                     let asked = cx.background_executor().spawn(async move { update_check::check_on(channel, &curl, &repo, record, update_check::now()) }).await;
                     let _ = this.update(cx, |this, cx| this.update_learn(asked, true, cx));
