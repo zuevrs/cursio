@@ -9,14 +9,17 @@ use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
 
 /// A stand-in `npm`: `view` says `latest`, `install --prefix DIR PACKAGE@VERSION` writes the package where a real install does, and every call is
-/// one line of `log`.
+/// one line of `log`. The words in a file `fail` make an install end with them, as npm does when the registry cannot be reached, and `path` keeps
+/// the `PATH` that the last call ran with.
 #[cfg(unix)]
 const NPM: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$@" >> "$here/log"
+echo "$PATH" > "$here/path"
 case "$1" in
   view) cat "$here/latest"; exit 0 ;;
   install)
+    if [ -f "$here/fail" ]; then cat "$here/fail" >&2; exit 1; fi
     shift
     prefix=""; spec=""
     while [ $# -gt 0 ]; do
@@ -75,6 +78,15 @@ impl Machine {
     /// How many calls of `npm VERB` the stand-in has had.
     fn asked(&self, verb: &str) -> usize {
         self.log().lines().filter(|line| line.split_whitespace().next() == Some(verb)).count()
+    }
+
+    /// Puts words in a file of the stand-in's folder (`fail`: the install ends with them).
+    fn set(&self, file: &str, text: &str) {
+        fs::write(self.bin.join(file), text).unwrap();
+    }
+
+    fn unset(&self, file: &str) {
+        let _ = fs::remove_file(self.bin.join(file));
     }
 }
 
@@ -138,8 +150,11 @@ fn a_computer_that_has_another_version_gets_the_pin_beside_it_and_takes_it_on_th
         let earlier = Adapter { pin: None, ..codex.clone() };
         assert_eq!(ensure(&w, &earlier, &mut nothing()), Ok(format!("codex-{had}")));
         let views = machine.asked("view");
-        // The look puts the pinned one beside it, and asks the registry nothing.
-        assert_eq!(update(&w, &codex, SystemTime::now(), true, &mut nothing()), Ok(Looked::Installed(format!("codex-{pin}"))), "{had}");
+        // The look puts the pinned one beside it, and asks the registry nothing. MENDED to the new fact (the owner's A741): this call, and the one under
+        // "the look of the next day", said `force`, the way past the day's gate that held a pinned move back; a start of a window or of a Thread does not
+        // say it. A pinned adapter has no newest to look for, so no day's gate stands before its move (only a try that failed lately is waited out,
+        // `a_pinned_move_that_failed_...`), and what a start does is what is pinned here: `false`.
+        assert_eq!(update(&w, &codex, SystemTime::now(), false, &mut nothing()), Ok(Looked::Installed(format!("codex-{pin}"))), "{had}");
         assert_eq!(machine.asked("view"), views, "{had}: {}", machine.log());
         assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), format!("codex-{had}"), "the old one is what is written until the pinned one has answered");
         assert_eq!(fs::read_to_string(w.home.join("codex.next")).unwrap().trim(), format!("codex-{pin}"));
@@ -148,9 +163,10 @@ fn a_computer_that_has_another_version_gets_the_pin_beside_it_and_takes_it_on_th
             Start::Direct { in_use, .. } => assert_eq!((in_use.folder.as_str(), in_use.trial), (format!("codex-{pin}").as_str(), true), "{had}"),
             other => panic!("{other:?}"),
         }
-        // The look of the next day finds the pin where it belongs and installs nothing.
+        // The look of the next day finds the pin where it belongs and installs nothing (MENDED with the call above: a start, not a forced look; the
+        // answer is that the pin is in place, where the old gate said that the day was not over).
         let installs = machine.asked("install");
-        assert_eq!(update(&w, &codex, SystemTime::now(), true, &mut nothing()), Ok(Looked::UpToDate), "{had}");
+        assert_eq!(update(&w, &codex, SystemTime::now(), false, &mut nothing()), Ok(Looked::UpToDate), "{had}");
         assert_eq!(machine.asked("install"), installs, "{had}");
     }
 }
@@ -193,4 +209,77 @@ fn the_listing_says_the_pin_of_each_adapter_in_its_table_and_in_its_data() {
     let json = serde_json::to_value(&listed).unwrap();
     let row = json.as_array().unwrap().iter().find(|row| row["name"] == "codex").unwrap();
     assert_eq!(row["pinned"], pin_of(&codex), "a script reads the pin by its name");
+}
+
+// ---- a pinned adapter is moved as the window starts, with no Thread needed (the owner's A741) ---------------------------------------------------
+// The Codex row of the Agents page said `The adapter is 2.3.0, this Cursio uses 2.6.0` and waited: the move came only after a Thread of that agent had started
+// and proved its adapter AND the day of a look for the newest had gone by, though a pinned adapter asks no registry and has no newest to look for.
+
+/// A computer that has an adapter of another version, as an earlier Cursio left it: that folder is the one that starts, and the card's pin is not on it.
+#[cfg(unix)]
+fn with_an_earlier_one(machine: &Machine, had: &str) -> (Where, Adapter) {
+    let (w, codex) = (machine.w(), pinned("codex"));
+    fs::write(machine.bin.join("latest"), had).unwrap();
+    assert_eq!(ensure(&w, &Adapter { pin: None, ..codex.clone() }, &mut nothing()), Ok(format!("codex-{had}")));
+    (w, codex)
+}
+
+/// The names of the agents that a window would put on the computer ahead, when the person has this one.
+#[cfg(unix)]
+fn wanted(w: &Where, has: &'static str) -> Vec<&'static str> {
+    wanted_ahead(w, &|adapter| adapter.name == has).into_iter().map(|adapter| adapter.name).collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn an_agent_the_person_has_whose_adapter_is_not_the_pin_is_wanted_ahead_and_is_not_wanted_again_once_the_pin_is_in_place() {
+    let machine = Machine::new("adapters_pin_ahead");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    let pin = pin_of(&codex);
+    assert_eq!(wanted(&w, "codex"), ["codex"], "another version starts and the person has the agent: the window moves it as it starts, whatever a Thread has done");
+    assert!(wanted_ahead(&w, &|_| false).is_empty(), "an agent that the person never had is not touched behind their back");
+    // The move made ahead puts the pin beside the old one, which stays the one that starts until the pin has answered.
+    assert_eq!(install_quietly(&w, &codex), Ok(Looked::Installed(format!("codex-{pin}"))), "{}", machine.log());
+    assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), "codex-1.0.0");
+    assert_eq!(fs::read_to_string(w.home.join("codex.next")).unwrap().trim(), format!("codex-{pin}"));
+    assert_eq!(machine.asked("view"), 0, "a pinned adapter asks the registry nothing: {}", machine.log());
+    assert!(wanted(&w, "codex").is_empty(), "the pin is in place as the one that is tried next: nothing is left to do");
+    // It answered: it is the one that starts, and nothing is left to do either.
+    proved(&w, &codex, &format!("codex-{pin}"));
+    assert!(wanted(&w, "codex").is_empty());
+
+    // A pin that was installed and did not start is not put in again behind the person's back, and neither is anything while a folder that did not start
+    // is on record: what did not start waits for the person's own press, or for a Thread that has started.
+    let machine = Machine::new("adapters_pin_ahead_skip");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    write_pointer(&w.home, "codex", "skip", &format!("codex-{}", pin_of(&codex))).unwrap();
+    assert!(wanted(&w, "codex").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pinned_move_is_not_held_back_by_the_stamp_of_a_look_for_the_newest_that_was_made_a_minute_ago() {
+    let machine = Machine::new("adapters_pin_not_held");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    let (pin, now) = (pin_of(&codex), SystemTime::now());
+    // What an earlier release left: the stamp of a daily look, and a start that has just come asks again.
+    write_pointer(&w.home, "codex", "checked", &unix_secs(now - Duration::from_secs(60)).to_string()).unwrap();
+    assert_eq!(update(&w, &codex, now, false, &mut nothing()), Ok(Looked::Installed(format!("codex-{pin}"))), "{}", machine.log());
+    assert_eq!(machine.asked("view"), 0, "{}", machine.log());
+    // An adapter that asks the registry which version is the newest still waits for its day.
+    let unpinned = Adapter { pin: None, ..codex };
+    write_pointer(&w.home, "codex", "checked", &unix_secs(now).to_string()).unwrap();
+    assert_eq!(update(&w, &unpinned, now + Duration::from_secs(3600), false, &mut nothing()), Ok(Looked::NotDue));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pinned_adapter_that_is_in_place_is_asked_about_with_a_few_reads_and_no_npm_and_leaves_nothing_written() {
+    let machine = Machine::new("adapters_pin_in_place");
+    let (w, codex) = (machine.w(), pinned("codex"));
+    ensure(&w, &codex, &mut nothing()).unwrap();
+    // A start that cannot find npm at all (a window opened from the Dock has a bare PATH) has nothing to move, and says so without a word of complaint.
+    let nowhere = Where { home: w.home.clone(), path: OsString::new() };
+    assert_eq!(update(&nowhere, &codex, SystemTime::now(), false, &mut nothing()), Ok(Looked::UpToDate), "no npm is needed to see that nothing is to be done");
+    assert!(!w.home.join("codex.checked").exists() && !w.home.join("codex.failed").exists(), "a start that finds nothing to do writes nothing for it");
 }
