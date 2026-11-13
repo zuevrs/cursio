@@ -1028,6 +1028,10 @@ pub(crate) struct ChildReport {
     /// The sentence of a report that is not about a change of state, said whole (two Worktrees that changed one file, `server_overlap`): it is
     /// the clause as it stands, with no pane number in front.
     pub said: Option<String>,
+    /// What the helper waits for, when it waits (`Waiting`): a question, a permission, a plan or a sign-in, as far as what can be seen of the ask says
+    /// (`Pane::wait_kind`). None where that is not known, and for a report that is not about a wait. The words that the Manager's agent is told say what
+    /// it may do about each (`format_child_clause`).
+    pub wait: Option<crate::waiting::Kind>,
 }
 
 /// Puts at the end of a report what a box of reports let go: nothing for none, `(+1 earlier report dropped)`, `(+N earlier reports dropped)`. A
@@ -1055,9 +1059,7 @@ fn format_child_clause(r: &ChildReport) -> String {
             let folder = r.folder.as_deref().map(|folder| format!(" (in {folder})")).unwrap_or_default();
             format!("pane {pane} ({who}) finished{folder} in {dur}. Its last answer: \"{detail}\" (read all of it: cursio read {pane})")
         }
-        AgentState::Waiting => format!(
-            "pane {pane} ({who}) is waiting for the person: \"{detail}\". Do not answer it yourself; tell the user."
-        ),
+        AgentState::Waiting => wait_kind::wait_clause(pane, who, &detail, r.wait),
         AgentState::Error => format!(
             "pane {pane} ({who}) failed in {dur}: \"{detail}\" (read all of it: cursio read {pane})"
         ),
@@ -1140,6 +1142,7 @@ pub(crate) fn format_wake_fallback(wake: &wire::SubagentWake) -> String {
             at: Instant::now(),
             folder: None,
             said: None,
+            wait: None,
         },
         0,
     )
@@ -1422,6 +1425,9 @@ pub(crate) struct AskSeen {
     /// The keys of the call are exactly what `cursio answer` presses for an option of the menu on the screen NOW, and that option
     /// refuses (true) or does not (false). None when they are not the keys of an answer, or no menu can be read.
     pub chosen_refuses: Option<bool>,
+    /// The input is the ONE line of why that follows the refusal this same agent just pressed (`wait_kind::Refusals`): one line of text, the
+    /// helper's status is still the one that was refused, and no list of offers is on its screen any more.
+    pub reason: bool,
 }
 
 /// The words that refuse an agent what only the user may do: allow what a helper asked to do. They name the two places where the user
@@ -1438,8 +1444,13 @@ pub(crate) fn permission_refusal(target: u32) -> String {
 /// - a permission ask: whatever the agent sends is refused with the words above, except the keys of an answer that REFUSES (`No`,
 ///   `Reject`), which are the user's wish in the agent's hands and are let go (a person typing in the pane first is still waited for);
 /// - a question: the keys of an answer, which `cursio answer` presses with the force, go through the same way; nothing else does,
-///   and it is refused as it always was (`answer it first`, which points at `cursio answer`).
+///   and it is refused as it always was (`answer it first`, which points at `cursio answer`);
+/// - the one line of why that follows an agent's own refusal (`AskSeen::reason`): it is typed, once, for the helper to read.
 pub(crate) fn guard_answer(seen: &AskSeen, force: bool, target: u32, human_typed_recently: bool) -> Option<InputDecision> {
+    if seen.reason {
+        // As if the pane were idle, as for an answer: only a person typing there holds it, and it is not kept for later.
+        return Some(decide_input(InputCaller::Agent, TargetInputState::Idle, human_typed_recently, false, false));
+    }
     let answer_goes = match seen.chosen_refuses {
         Some(refuses) => force && (refuses || !seen.permission),
         None => false,
@@ -1599,8 +1610,9 @@ impl Pane {
 
     /// What `held`, an agent's input at this pane that waits for the person, would be to the ask that is on it (`AskSeen`). It reads the
     /// screen as `cursio read` does, the offers of an ask that a program of the TSP made, and what the agent said of its wait, and is
-    /// asked only of an agent's input at a pane that waits (`gate_input`), after the screen was read once for the state.
-    fn ask_seen(inner: &PaneInner, held: &HeldInput) -> AskSeen {
+    /// asked only of an agent's input at a pane that waits (`gate_input`), after the screen was read once for the state. `refused_at` is the
+    /// serial of the status that this same agent refused a little ago, while a line of why may follow (`wait_kind::Refusals::open_for`).
+    fn ask_seen(inner: &PaneInner, held: &HeldInput, refused_at: Option<u64>) -> AskSeen {
         let menu = menu::find(&snapshot::text_marked(&inner.term, 0));
         let mut offers: Vec<&str> = menu.iter().flat_map(|menu| menu.options.iter().map(String::as_str)).collect();
         if let Some(ask) = &inner.ask {
@@ -1621,7 +1633,13 @@ impl Pane {
             }
             _ => None,
         };
-        AskSeen { permission: crate::waiting::asks_permission(&offers, words), chosen_refuses }
+        // The line of why after the agent's own refusal: a line of text, for the status that was refused, with no list of offers left on the
+        // screen (a text typed into a list could pick an offer, and a new ask has a new status and a list of its own).
+        let reason = matches!(held, HeldInput::Say { text, .. } if wait_kind::is_a_reason(text))
+            && menu.is_none()
+            && inner.ask.is_none()
+            && refused_at.is_some_and(|serial| inner.status.as_ref().is_some_and(|status| status.serial == serial));
+        AskSeen { permission: crate::waiting::asks_permission(&offers, words), chosen_refuses, reason }
     }
 }
 
@@ -1759,6 +1777,9 @@ pub struct Server {
     overlap: Mutex<overlap::Watch>,
     /// Per-pane inbox of inputs queued with `--when idle` (up to 16 per pane).
     held_inputs: Mutex<HashMap<u32, std::collections::VecDeque<HeldInput>>>,
+    /// Which agent refused at which helper's ask, at which of its statuses and when: what lets one line of why follow the refusal
+    /// (`wait_kind::Refusals`). Taken for a moment and never with a pane's lock held.
+    refusals: Mutex<wait_kind::Refusals>,
     /// What a window typed into a pane whose start line is not typed yet, in order, until it is (`window_typed`, `type_start_line`): a pane that
     /// is started with a line has an entry from before it can be typed into to the moment its line is typed, so that a key reaches the program
     /// of the line and not the shell that waits for it (`fix213`).
@@ -1994,6 +2015,7 @@ impl Server {
             parent_reports: Mutex::new(HashMap::new()),
             overlap: Mutex::new(overlap::Watch::default()),
             held_inputs: Mutex::new(HashMap::new()),
+            refusals: Mutex::new(wait_kind::Refusals::default()),
             early: Mutex::new(HashMap::new()),
             live_waits: Mutex::new(HashMap::new()),
             unwaited_wakes: Mutex::new(std::collections::HashSet::new()),
@@ -3413,7 +3435,9 @@ impl Server {
         let Some(target) = self.pane(target_id) else {
             return InputDecision::Send;
         };
-        let (state, human_typed_recently, seen) = {
+        // The status this same agent refused a little ago, while the line of why may follow (`wait_kind::Refusals`). Taken before the pane's lock.
+        let refused_at = from.and_then(|by| lock(&self.refusals).open_for(target_id, by, now));
+        let (state, human_typed_recently, seen, serial) = {
             let inner = lock(&target.inner);
             let recent = inner
                 .last_human_key_at
@@ -3422,10 +3446,23 @@ impl Server {
             // What a helper asks to be allowed is the user's to allow (`guard_answer`): an agent's input at a pane that waits is read
             // for what the ask is, under the one lock that read the state, so the keys are judged on the ask they would press.
             let seen = (caller == InputCaller::Agent && state == TargetInputState::WaitingForPerson)
-                .then(|| Pane::ask_seen(&inner, &held));
-            (state, recent, seen)
+                .then(|| Pane::ask_seen(&inner, &held, refused_at));
+            (state, recent, seen, inner.status.as_ref().map(|status| status.serial))
         };
         if let Some(decision) = seen.and_then(|seen| guard_answer(&seen, force, target_id, human_typed_recently)) {
+            // What came of it for the line of why: an answer that refuses opens it for this agent, the line itself closes it.
+            if decision == InputDecision::Send {
+                if let (Some(by), Some(seen)) = (from, seen) {
+                    let mut refusals = lock(&self.refusals);
+                    if seen.reason {
+                        refusals.used(target_id);
+                    } else if force && seen.chosen_refuses == Some(true) {
+                        if let Some(serial) = serial {
+                            refusals.note(target_id, by, serial, now);
+                        }
+                    }
+                }
+            }
             return decision;
         }
         let decision = decide_input(caller, state, human_typed_recently, when_idle, force);
@@ -3585,6 +3622,8 @@ impl Server {
             at: now,
             folder: report_folder(child_inner.cwd.as_deref(), parent_folder.as_deref()),
             said: None,
+            // What it waits for says what the Manager may do about it (`wait_kind::wait_clause`).
+            wait: (state == AgentState::Waiting).then(|| Pane::wait_kind(child_inner)),
         };
         let report_text = matches!(state, AgentState::Waiting | AgentState::Done | AgentState::Error)
             .then(|| format_single_child_report(&child_report, 0));
@@ -3945,14 +3984,23 @@ impl Server {
         wire::subtree_panes(root, &relations)
     }
 
-    /// Ends a single pane without traversing its descendants.
+    /// Ends a single pane without traversing its descendants. A helper that was at work is a helper that did not finish: its Manager's agent is told.
     fn close_one(&self, id: u32) -> bool {
+        self.close_pane(id, true)
+    }
+
+    /// `close_one`, where `tell` says whether the Manager of the pane is told that it was closed when it was at work (`server_ends`): it is not for a
+    /// pane that goes with the whole family that is closed (its Manager goes too), nor for one that is replaced by another (the work goes on there).
+    fn close_pane(&self, id: u32, tell: bool) -> bool {
         let Some(pane) = lock(&self.panes).remove(&id) else {
             return false;
         };
+        // What it was when it was at work, taken before anything of it is let go; the Manager is told when the rest is done.
+        let was = if tell { lock(&pane.inner).at_work() } else { None };
         self.prune_tabs();
         lock(&self.parent_reports).remove(&id);
         lock(&self.held_inputs).remove(&id);
+        lock(&self.refusals).used(id);
         lock(&self.early).remove(&id);
         lock(&self.feeds).remove(&id);
         // A helper that finished while its Manager was not waiting is remembered as a pair, until the Manager waits for it. A pane that is
@@ -3967,6 +4015,10 @@ impl Server {
         if let Some(parent_id) = pane.parent() {
             let called = lock(&pane.inner).name.clone().unwrap_or_default();
             self.note_feed(parent_id, id, &called, FeedKind::Ended, None, None);
+        }
+        // One line to its Manager's agent, which the Manager would otherwise not hear at all (the helper's own word is the only other thing it hears).
+        if let Some(was) = was {
+            self.tell_ending(&pane, was, ends::Ending::Closed, Instant::now());
         }
         if let Some(parent_id) = pane.parent()
             && let Some(parent) = self.pane(parent_id)
@@ -4061,7 +4113,7 @@ impl Server {
         if let Some(new_id) = into.filter(|&new_id| new_id != pane) {
             self.lineage_moved(pane, new_id);
         }
-        let closed = self.close_one(pane);
+        let closed = self.close_pane(pane, false);
         if let Some(new_id) = into.filter(|&new_id| new_id != pane) {
             for child in children {
                 self.tell_everyone(&Reply::Parent { pane: child, parent: Some(new_id) });
@@ -4087,7 +4139,8 @@ impl Server {
         ids.reverse();
         let mut closed = Vec::new();
         for id in ids {
-            if self.close_one(id) {
+            // Only the pane that was asked to close has a Manager that stays: the others go with it and have nobody to be told to.
+            if self.close_pane(id, id == root) {
                 closed.push(id);
             }
         }
@@ -5881,28 +5934,43 @@ fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: pty::Process) {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    let called = {
-        let mut inner = lock(&pane.inner);
-        inner.exited = Some(code);
-        inner.status = None;
-        // What the program said of its state ends with the program (`program_status`).
-        inner.voice.forget();
-        inner.stop_watch.done();
-        inner.trail.clear();
-        inner.tracker = Tracker::default();
-        inner.broadcast_reply(&Reply::Exited { pane: pane.id, code });
-        inner.name.clone().unwrap_or_default()
-    };
-    if let Some(parent) = pane.parent() {
-        server.note_feed(parent, pane.id, &called, FeedKind::Ended, None, None);
+    server.pane_exited(&pane, code);
+}
+
+impl Server {
+    /// The program of `pane` ended with `code`: the windows are told after the last of its output, and the feed of the pane that started it, the
+    /// memory of who started whom and the plugins that listen. The part of `wait_pane` that a test can reach, for it needs no program.
+    fn pane_exited(&self, pane: &Pane, code: i32) {
+        let (called, was) = {
+            let mut inner = lock(&pane.inner);
+            // What it was doing when its program ended, taken before the status goes with the program (`server_ends`).
+            let was = inner.at_work();
+            inner.exited = Some(code);
+            inner.status = None;
+            // What the program said of its state ends with the program (`program_status`).
+            inner.voice.forget();
+            inner.stop_watch.done();
+            inner.trail.clear();
+            inner.tracker = Tracker::default();
+            inner.broadcast_reply(&Reply::Exited { pane: pane.id, code });
+            (inner.name.clone().unwrap_or_default(), was)
+        };
+        if let Some(parent) = pane.parent() {
+            self.note_feed(parent, pane.id, &called, FeedKind::Ended, None, None);
+        }
+        self.lineage_ended(pane.id, false, Some(code));
+        // One line to its Manager's agent, for a helper that was at work. A pane that was closed was told as closed (`close_pane` took it out of the
+        // map first, and its program ends because it was hung up): not a second time.
+        if let Some(was) = was.filter(|_| self.pane(pane.id).is_some()) {
+            self.tell_ending(pane, was, ends::Ending::Exited(code), Instant::now());
+        }
+        self.prune_tabs();
+        self.notify_plugin_event(crate::plugin_proto::PluginEvent::PaneExited {
+            pane: pane.id,
+            ts: crate::plugin_host::now_ms(),
+            code,
+        });
     }
-    server.lineage_ended(pane.id, false, Some(code));
-    server.prune_tabs();
-    server.notify_plugin_event(crate::plugin_proto::PluginEvent::PaneExited {
-        pane: pane.id,
-        ts: crate::plugin_host::now_ms(),
-        code,
-    });
 }
 
 fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
@@ -6073,6 +6141,11 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             }
             // A helper that has gone quiet is told of to its parent: a pane with no parent costs one lock of its parent's name and no more.
             server.watch_quiet(pane, quiet_after);
+            // A Manager that has come back, in a pane of this run, hears once of each helper that the last server lost while it was at work
+            // (`server_ends`): there was no agent to tell until now.
+            if pane.is_manager() {
+                server.tell_lost(pane, Instant::now());
+            }
             let fd = terminal_fd(pane);
             let Some((process, cwd)) = procinfo::foreground(fd, looked.entry(pane.id).or_default()) else {
                 continue;
@@ -6115,6 +6188,9 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
                 inner.broadcast_native(pane.id, vec![crate::tsp::Native::Snapshot { structured: false, surfaces: Vec::new() }]);
             }
             let forgotten = at_the_prompt && inner.status.is_some();
+            // An agent that was at work and is gone, with its shell in front again, is a helper that stopped without a word (`server_ends`): the Manager is
+            // told after a short grace, for the word that ends a turn may still be on its way. A Thread is no shell: its own program is in front.
+            let back = if forgotten && pane.chat.is_none() { inner.at_work() } else { None };
             // What a program said of its own state goes with the program: the shell in front again is the end of it, as it is of a hook's word.
             if at_the_prompt {
                 inner.voice.forget();
@@ -6145,6 +6221,9 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
                 inner.broadcast_reply(&reply);
             }
             drop(inner);
+            if let Some(was) = back {
+                server.tell_shell_back(pane, was, ends::SHELL_BACK_GRACE);
+            }
             if let Some(dir) = cwd_changed_to {
                 server.notify_plugin_event(crate::plugin_proto::PluginEvent::CwdChanged {
                     pane: pane.id,
@@ -6743,6 +6822,24 @@ mod maker_tests;
 #[cfg(all(test, windows))]
 #[path = "server_windows_tests.rs"]
 mod windows_tests;
+
+/// What a Manager's agent is told when a helper ends in a way that is not its own word that it finished: closed, its program ended, lost, or never up.
+#[cfg(test)]
+#[path = "server_helper_end_tests.rs"]
+mod helper_end_tests;
+
+/// What a Manager's agent is told of a helper that is closed, whose program ends, or that is lost, each in one line with the cause (`research60` I08).
+#[path = "server_ends.rs"]
+mod ends;
+
+/// What a helper that waits waits for, what the Manager's agent may do about it, and the one line of why that may follow its refusal (`research60` I07).
+#[path = "server_wait_kind.rs"]
+mod wait_kind;
+
+/// The words of a wait by its kind, the memory of a refusal that a line of why follows, and that a saved session knows every sentence written of a wait.
+#[cfg(test)]
+#[path = "server_wait_kind_tests.rs"]
+mod wait_kind_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
@@ -9363,6 +9460,7 @@ sleep 6
                 at: now,
                 folder: None,
                 said: None,
+                wait: None,
             },
             0,
         );
@@ -9371,22 +9469,37 @@ sleep 6
             "[cursio] pane 7 (codex) finished in 4m12s. Its last answer: \"All tests pass.\" (read all of it: cursio read 7)"
         );
 
-        let waiting_report = format_single_child_report(
-            &ChildReport {
-                child_pane: 7,
-                child_name: "codex".into(),
-                state: AgentState::Waiting,
-                duration: Duration::from_secs(15),
-                detail: "Allow git push?".into(),
-                at: now,
-                folder: None,
-                said: None,
-            },
-            0,
-        );
+        let waiting = ChildReport {
+            child_pane: 7,
+            child_name: "codex".into(),
+            state: AgentState::Waiting,
+            duration: Duration::from_secs(15),
+            detail: "Allow git push?".into(),
+            at: now,
+            folder: None,
+            said: None,
+            wait: None,
+        };
+        // A wait of which the kind is not known (a wake that carries no report) says all of it, short; one that is known says what it is and
+        // what the Manager's agent may do about it (`wait_kind::wait_clause`, word for word in `wait_kind_tests`). It no longer says `Do not answer it
+        // yourself; tell the user` for every wait: a Manager may answer a plain question and refuse a permission with a reason.
         assert_eq!(
-            waiting_report,
-            "[cursio] pane 7 (codex) is waiting for the person: \"Allow git push?\". Do not answer it yourself; tell the user."
+            format_single_child_report(&waiting, 0),
+            "[cursio] pane 7 (codex) is waiting for the person: \"Allow git push?\". A plain question you may answer (cursio answer 7); a permission only the user can allow, though you may refuse it with a reason; if you cannot tell which it is, tell the user."
+        );
+        let permission = ChildReport { wait: Some(crate::waiting::Kind::Permission), ..waiting.clone() };
+        let permission_report = format_single_child_report(&permission, 0);
+        assert!(
+            permission_report.starts_with("[cursio] pane 7 (codex) needs permission: \"Allow git push?\". Only the user can allow it")
+                && permission_report.ends_with("Never allow it yourself."),
+            "{permission_report}"
+        );
+        let question = ChildReport { wait: Some(crate::waiting::Kind::Question), ..waiting };
+        let question_report = format_single_child_report(&question, 0);
+        assert!(
+            question_report.starts_with("[cursio] pane 7 (codex) asks: \"Allow git push?\". You may answer it: cursio answer 7")
+                && question_report.ends_with("If you cannot answer it, tell the user."),
+            "{question_report}"
         );
 
         let error_report = format_single_child_report(
@@ -9399,6 +9512,7 @@ sleep 6
                 at: now,
                 folder: None,
                 said: None,
+                wait: None,
             },
             0,
         );
@@ -9444,6 +9558,7 @@ sleep 6
                 at: now,
                 folder: None,
                 said: None,
+                wait: None,
             },
             ChildReport {
                 child_pane: 8,
@@ -9454,6 +9569,7 @@ sleep 6
                 at: now + Duration::from_millis(1500),
                 folder: None,
                 said: None,
+                wait: None,
             },
             ChildReport {
                 child_pane: 9,
@@ -9464,6 +9580,7 @@ sleep 6
                 at: now + Duration::from_millis(2500),
                 folder: None,
                 said: None,
+                wait: None,
             },
         ];
         let merged = merge_child_reports(&batch, 2);
@@ -9488,6 +9605,7 @@ sleep 6
             at: Instant::now(),
             folder,
             said: None,
+            wait: None,
         };
         let said = |folder: Option<String>| format_single_child_report(&child(AgentState::Done, folder), 0);
         let plain = "[cursio] pane 7 (builder) finished in 12s. Its last answer: \"Settings page written\" (read all of it: cursio read 7)";
@@ -9563,6 +9681,7 @@ sleep 6
             at,
             folder: None,
             said: None,
+            wait: None,
         };
 
         // 1. 15 s minimum interval and 5 s human typing cooldown.

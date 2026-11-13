@@ -140,6 +140,7 @@ impl Server {
             at: now,
             folder: None,
             said: None,
+            wait: None,
         };
         self.tell_parent(spell.parent, report, note, now);
     }

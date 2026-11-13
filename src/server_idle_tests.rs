@@ -53,6 +53,7 @@ fn report(detail: &str) -> ChildReport {
         at: Instant::now(),
         folder: None,
         said: None,
+        wait: None,
     }
 }
 
