@@ -39,9 +39,17 @@ const NEUTRAL_LIGHT: (f32, f32) = (0.04, 0.06);
 /// frames and is not drawn (a quarter of a per cent of alpha changes no pixel of the screen by a level).
 const MIN_ALPHA: f32 = 0.0025;
 
-/// The alpha of a cell that is lit as much as it can be, where the light is the text's own colour (`plain`) and where it is an agent's (`colour`).
-const LIT_PLAIN: f32 = 0.30;
-const LIT_COLOUR: f32 = 0.60;
+/// The alpha of a cell that is lit as much as it can be, where the light is the text's own colour (`plain`) and where it is an agent's (`colour`). They were 0.30
+/// and 0.60 in the first build, which with its swell made the lit letters bright and bold; the owner (2026-11-12 23:06) said the reference is warm and dim, and
+/// in the reference's frames the brightest per cent of the lit pixels is 12.6 to 14.8 levels of luma over the rest (the build drew 28.9). Plain is about half
+/// of colour for the same brightness, since the text's colour is brighter than an agent's.
+const LIT_PLAIN: f32 = 0.18;
+const LIT_COLOUR: f32 = 0.45;
+
+/// How much of its light a cell needs for its ink to be the light's whole colour: the hue comes up before the brightness does, so that a soft light is a warm
+/// one and not a grey one (the alpha goes on rising along the whole curve of the light). In the reference the lit letters are the colour of the agent at a low
+/// brightness, from the first of the band; the same numbers drawn with the hue and the brightness on one curve gave a grey that warmed only at the core.
+const TINT_FULL: f32 = 0.5;
 
 /// The inks of the field for a theme and a look of the agents' marks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,14 +96,15 @@ impl Inks {
 
 /// The ink of a cell of `weight` (0 to 1) whose neutral alpha is `gain` of its range (the room's depth and breath), that is lit `light` (0 to 1), as much of it
 /// as `share` shows (the soft edge a cell stands by, a letter's going out and its successor's coming in, the arrival and the departure of the field). The
-/// light comes in along a smooth curve, so a ring is a swell of ink that eases in at its front and out behind it and has no step in it.
+/// light comes in along a smooth curve, so a ring is a swell of ink that eases in at its front and out behind it and has no step in it; its hue comes in along
+/// another that is whole at `TINT_FULL` of the light, ahead of its brightness.
 pub fn ink(inks: &Inks, weight: f32, gain: f32, light: f32, share: f32) -> Hsla {
     let alpha = (inks.neutral_alpha.0 + (inks.neutral_alpha.1 - inks.neutral_alpha.0) * weight) * gain;
     if light <= 0.0 {
         return Hsla { a: alpha * share, ..inks.neutral };
     }
     let lit = engine::smooth(light);
-    let colour = mix(inks.neutral, inks.lit, lit);
+    let colour = mix(inks.neutral, inks.lit, engine::smooth(light / TINT_FULL));
     Hsla { a: (alpha + (inks.lit_alpha - alpha) * lit) * share, ..colour }
 }
 
@@ -417,6 +426,24 @@ mod tests {
         let (from, to) = (ink(&inks, 0.5, 1.0, 0.0, 1.0).a, inks.lit_alpha);
         assert!(ink(&inks, 0.5, 1.0, 0.25, 1.0).a - from < 0.25 * (to - from), "the front of a ring eases in");
         assert!(ink(&inks, 0.5, 1.0, 0.75, 1.0).a - from > 0.75 * (to - from), "and the crest eases out");
+    }
+
+    #[test]
+    fn the_hue_of_the_light_comes_up_before_its_brightness() {
+        // In the reference the lit letters are the agent's colour at a low brightness from the first of the band, and not a grey that warms at the core: at a
+        // third of the light the ink has more than half of the colour and under a third of the alpha, and from `TINT_FULL` of the light it is the colour whole.
+        let inks = Inks::of(&Theme::new(Appearance::Dark), Some(0xD97757));
+        let (neutral, lit) = (inks.neutral.to_rgb(), inks.lit.to_rgb());
+        let (from, to) = (ink(&inks, 0.5, 1.0, 0.0, 1.0).a, inks.lit_alpha);
+        let share_of = |light: f32| {
+            let seen = ink(&inks, 0.5, 1.0, light, 1.0);
+            ((neutral.b - seen.to_rgb().b) / (neutral.b - lit.b), (seen.a - from) / (to - from))
+        };
+        let (hue, brightness) = share_of(0.3);
+        assert!(hue > 0.5 && brightness < 0.3, "at 0.3 of the light the hue is {hue} of the colour and the alpha {brightness} of the way");
+        let (hue, brightness) = share_of(TINT_FULL);
+        assert!((hue - 1.0).abs() < 1e-5 && brightness <= 0.5 + 1e-5, "from {TINT_FULL} of the light the colour is whole ({hue}), the alpha at {brightness}");
+        assert_eq!(share_of(0.0).0, 0.0, "and no light has no hue");
     }
 
     #[test]

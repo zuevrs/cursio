@@ -9,16 +9,20 @@
 //! a slow WAVE of change passes it (`WAVES`: two families, each travelling across the pane in its own direction), the old letter fading out as the new one
 //! comes in (`FADE_SECONDS`), so that no letter pops; and the whole room breathes once in about nine seconds (`BREATH_PERIOD`), from the middle outwards.
 //! It is told the quietest ink the Thread's own words can bear at the top of that breath (`paint`). The LIGHT is a few rings that begin at a point of the
-//! pane, travel outwards and fade: a cell that one passes over stands more readily than the noise alone would let it (`LIGHT_PULL`), swells by a few steps
-//! of size (`SWELL_STEPS`) and takes the lit ink, easing in and out. Which rings there are is a function of the seed and of fixed slots of time
+//! pane, travel outwards and fade: a cell that one passes over stands more readily than the noise alone would let it (`LIGHT_PULL`), swells by a step of
+//! size at the most (`SWELL_STEPS`) and takes the lit ink, easing in and out. Which rings there are is a function of the seed and of fixed slots of time
 //! (`SLOT`), so the rings alive at any instant are found by looking at five slots, not by running the field forward from its birth.
 //!
+//! A ring is a SOFT band and never a line (the owner, 2026-11-12 23:06, of the first build's rings: he did not like circles that are sharp and bright, and in
+//! the reference of his video the light is a wide band of dim warm letters whose brightness rises and falls over many of them, with grain and gaps in it): its
+//! front and its tail are a hand's width and more, and a GRAIN (`Live::grain_at`: a smooth noise that takes the band away in places, another that thins it,
+//! and a share of each cell's own) breaks what is lit into arcs and patches, so that no frame holds a whole circle.
 //! The light never reaches the top of the pane (`FIRST_ROW_BAND`): the first message of a Thread stands there, and a lit patch under a row that is being
 //! read is a stranger to it.
 //!
 //! A CLICK on the room sends a ring of its own (`Wake`, the owner's video: what answers a hand there is the click, not the pointer's going about): a ring
-//! begins at the place of the click, travels out about seven times as fast as the calm ones, is thick and sharp at its front and drawn out behind it, and is
-//! gone in two seconds or when it has left the pane, so the field answers a hand and not a clock. It is the same kind of thing as the calm rings (`Ring`,
+//! begins at the place of the click, travels out about seven times as fast as the calm ones, is soft at its front and drawn out far behind it, and is gone in
+//! three seconds or when it has left the pane, so the field answers a hand and not a clock. It is the same kind of thing as the calm rings (`Ring`,
 //! with another speed, life and band) and lights the cells the same way; what the clicks have sent is told to the field by its caller
 //! (`Field::with_wake`), since it is what a person did and not a function of a seed. The calm rings go on under it as they were.
 
@@ -72,14 +76,17 @@ const GAIN_MIDDLE: f32 = 0.55;
 const DEPTH_SIZES: u8 = 3;
 
 /// The sizes the letters are drawn at, in points, from the smallest: the room's depth takes the first `DEPTH_SIZES` of them and a ring's swell the rest of
-/// the way up by `SWELL_STEPS` more (a letter that is lit comes up by a half point at a time, which the window draws as a swell and not as a jump). The
-/// widest letter's advance is a little over the cell's width, which a lit patch may be: it is the glow of the patch and not a collision.
+/// the way up by `SWELL_STEPS` more (a letter that is lit comes up by a half point, which the window draws as a swell and not as a jump). The first build
+/// swelled by three steps, a point and a half, and the lit letters stood out large and bold, which is much of what read as sharp; the reference's lit letters
+/// are the size of the rest, so a ring takes a letter up by one step and only where it is lit more than half. The widest letter's advance is a little over the
+/// cell's width, which a lit patch may be: it is the glow of the patch and not a collision.
 pub const SIZES: [f32; 6] = [10.0, 10.5, 11.0, 11.5, 12.0, 12.5];
-pub const SWELL_STEPS: u8 = 3;
+pub const SWELL_STEPS: u8 = 1;
 
-/// How much of a cell's light counts as noise when it is asked whether the cell stands: a lit cell stands more readily than a cell that is not, and at the most
-/// light about four in five of the cells of a region stand, a ring being a patch of letters and not a solid block.
-const LIGHT_PULL: f32 = 0.7;
+/// How much of a cell's light counts as noise when it is asked whether the cell stands: a lit cell stands more readily than a cell that is not, and where the
+/// light is a third of its most most of the cells of a region stand, a ring being a patch of letters and not a solid block. (The first build's 0.7 was for
+/// a light that reached 0.5 and 0.9 over a thin band; the soft band is lit less and wider, and it is still a few hundred letters that come up with it.)
+const LIGHT_PULL: f32 = 0.9;
 
 /// The waves of change that the neutral layer takes its letters by: each is a family of cells that change their letter once in a `period` of seconds, the
 /// moment of a cell being where the wave's front, which travels at `speed` points a second along `angle` (radians from the pane's width), is when it
@@ -131,14 +138,17 @@ const SLOT: f32 = 3.0;
 const JITTER: f32 = 0.7;
 const SKIP_ODDS: f32 = 0.25;
 
-/// How long a ring lives, how fast its edge travels (points a second) and how strong it is, each from the least to the most.
+/// How long a ring lives, how fast its edge travels (points a second) and how strong it is, each from the least to the most. The strength was 0.62 to 1.0 in
+/// the first build and the calm rings were bright round patches that came and went all the time, the circles that the owner did not like; they are the
+/// field's quiet life now, about half of what a click's ring is (`CLICK_STRENGTH`), so that what answers a hand is what is seen.
 const LIFE: (f32, f32) = (5.5, 8.5);
 const SPEED: (f32, f32) = (56.0, 96.0);
-const STRENGTH: (f32, f32) = (0.62, 1.0);
+const STRENGTH: (f32, f32) = (0.30, 0.52);
 
-/// A ring's soft edge is this many points to each side of its radius when it begins, and wider as it grows, by this share of the radius.
-const WIDTH0: f32 = 36.0;
-const WIDTH_GROWTH: f32 = 0.08;
+/// A ring's soft edge is this many points to each side of its radius when it begins, and wider as it grows, by this share of the radius (it was 36 and 0.08:
+/// a band a ring's width thin; a calm ring is a haze of a hundred and sixty points to a side at three hundred of radius).
+const WIDTH0: f32 = 80.0;
+const WIDTH_GROWTH: f32 = 0.20;
 
 /// The share of a ring's life in which it comes up from nothing, and the power of the share that is left that a calm ring's light goes down by.
 const ATTACK: f32 = 0.08;
@@ -151,20 +161,46 @@ pub const MAX_LIVE: usize = 8;
 /// the place where the pointer stood a moment before): its edge travels about 500 points a second (498 over the eight pairs, from 432 to 540), and the light
 /// of its band is 3.6, 2.5 and 1.4 of the video's units at 0.35, 0.85 and 1.35 seconds after the click, which goes down more slowly than a calm ring's
 /// (`(1 - age) ^ 0.65` of a life of 2.2 seconds, and over its last fifth the rest of the way to nothing). The band is 80 points thick at half its light at
-/// the first sighting and wider after: quick at the front (`CLICK_FRONT`: it was 64 points to nothing, a front that read as an edge; design37 gives it 96, a
-/// swell that comes up over a hand's width, since the letters now come up by a smooth step of size and of ink and not at a threshold) and drawn out behind it
-/// (`CLICK_TAIL`, 90 points to nothing when it begins and 16 more for each hundred it has travelled).
-pub const CLICK_LIFE: f32 = 2.2;
+/// the first sighting and wider after.
+///
+/// The owner (2026-11-12 23:06) did not like what the first build drew of it, a thin tight ring, sharp and bright, and said the reference is another thing.
+/// It was read again with numbers (`soft_measure.py`: what a press adds to the picture, less the same picture with none; the video at 0.24 to 0.3 seconds
+/// after a click and at 0.74 to 0.8): its band is as quick as ours (its radius 23 to 27 per cent of the pane's shorter side and then 60 to 66, so about 550
+/// points a second) and about as wide at the front (20 to 80 per cent of its height over 26 to 36 points), but half as bright (the brightest per cent of
+/// its pixels 12.6 to 14.8 levels over rest, then 10.1 to 11.3, where the first build drew 28.9 and 22.4), warm and dim, of letters the size of the rest, and
+/// it has a skirt behind it: at a fifth of its height it is 61 per cent of its radius wide, then 49 to 55 per cent. So the ring keeps its speed, is lit less
+/// and takes the agent's hue before it takes brightness (`paint::TINT_FULL`), has no swell (`SWELL_STEPS`), a tail that grows with the radius (`CLICK_TAIL`:
+/// 80 points to nothing when it begins and 42 more for each hundred it has travelled) and a front that grows a little (`CLICK_FRONT`), lives three seconds, and
+/// is broken by the grain (`CLICK_GRAIN`). The video holds no ring older than 1.3 seconds (the next click always comes first); this one has its front across
+/// a pane of a thousand points by about 1.8 seconds, and its long dim tail takes about as long again to go.
+pub const CLICK_LIFE: f32 = 3.0;
 pub const CLICK_SPEED: f32 = 500.0;
-const CLICK_FRONT: f32 = 96.0;
-const CLICK_TAIL: f32 = 90.0;
-const CLICK_TAIL_GROWTH: f32 = 0.16;
-const CLICK_DECAY: f32 = 0.65;
+const CLICK_FRONT: f32 = 70.0;
+const CLICK_FRONT_GROWTH: f32 = 0.08;
+const CLICK_TAIL: f32 = 80.0;
+const CLICK_TAIL_GROWTH: f32 = 0.42;
+const CLICK_DECAY: f32 = 1.2;
 const CLICK_CLOSE: f32 = 0.2;
-/// How bright a click's ring comes up, 0 to 1 (a calm ring's is `STRENGTH`). The ring is drawn in the field's own inks and the drawn orange goes with the
-/// square of the light, so 0.5 brings the first sighting of the ring to the level of the owner's video (3.06 against the 12.1 that 1.0 drew under the
-/// creature's colour, measured in pixels of the video's frames); this is the one number to move if the ring is too loud or too quiet.
-pub const CLICK_STRENGTH: f32 = 0.5;
+/// How bright a click's ring comes up, 0 to 1 (a calm ring's is `STRENGTH`). The light is lit ink by a smooth curve (`paint::ink`: the drawn orange goes with the
+/// square of the light at the low end), so a soft band that is to be as bright as the video's, 12.6 to 14.8 levels in the brightest per cent of its pixels
+/// under the creature's colour (measured the same way on the video's frames and on ours), wants a light that reaches 0.5 and more in the places the grain
+/// leaves whole; this is the one number to move if the ring is too loud or too quiet.
+pub const CLICK_STRENGTH: f32 = 0.75;
+
+/// How a ring's band is broken. `GRAIN_ARCS` and `GRAIN_PATCHES` are the sides, in points, of the lattices of two smooth noises laid over the pane: the band
+/// has `ARC_FLOOR` of its light where the first is under `ARC_GAP` and all of it from `ARC_GAP + ARC_RAMP` up (a ring is a few arcs and gaps and never a whole
+/// circle), the second takes it down to `PATCH_LEAST` of itself here and there, and each cell is lit by `OWN_LEAST` to all of the rest by a share of its own,
+/// so what is lit is grain and not a smooth wash. `CLICK_GRAIN` and `CALM_GRAIN` are how much of all that each kind of ring has (0 draws a clean band). The
+/// noises are made from the ring's own place and time, so a ring is the same wherever and whenever it is asked.
+const GRAIN_ARCS: f32 = 170.0;
+const GRAIN_PATCHES: f32 = 56.0;
+const ARC_GAP: f32 = 0.34;
+const ARC_RAMP: f32 = 0.26;
+const ARC_FLOOR: f32 = 0.45;
+const PATCH_LEAST: f32 = 0.65;
+const OWN_LEAST: f32 = 0.75;
+const CLICK_GRAIN: f32 = 1.0;
+const CALM_GRAIN: f32 = 0.7;
 
 /// The most rings of clicks that are alive at once: a fifth click takes the oldest away, which goes in `CULL_FADE` seconds and not at once.
 pub const MAX_CLICKS: usize = 4;
@@ -301,6 +337,8 @@ pub struct Ring {
     pub close: f32,
     /// When a newer ring began to take it away (`CULL_FADE`), or infinity where none has.
     pub culled: f32,
+    /// 0 to 1: how much of the ring's band the grain breaks into arcs and patches (`CLICK_GRAIN`, `CALM_GRAIN`); none draws a clean band.
+    pub grain: f32,
 }
 
 impl Ring {
@@ -319,9 +357,10 @@ impl Ring {
         decay: DECAY,
         close: 0.0,
         culled: f32::INFINITY,
+        grain: 0.0,
     };
 
-    /// The ring that a click at `x`, `y` sends out at `born`: whole, quick, sharp at its front and drawn out behind it (`CLICK_LIFE` and the rest).
+    /// The ring that a click at `x`, `y` sends out at `born`: whole, quick, soft at its front and drawn out far behind it (`CLICK_LIFE` and the rest).
     pub fn click(x: f32, y: f32, born: f32) -> Ring {
         Ring {
             x,
@@ -331,12 +370,13 @@ impl Ring {
             speed: CLICK_SPEED,
             strength: CLICK_STRENGTH,
             width: CLICK_FRONT,
-            growth: 0.0,
+            growth: CLICK_FRONT_GROWTH,
             tail: CLICK_TAIL,
             tail_growth: CLICK_TAIL_GROWTH,
             decay: CLICK_DECAY,
             close: CLICK_CLOSE,
             culled: f32::INFINITY,
+            grain: CLICK_GRAIN,
         }
     }
 
@@ -410,6 +450,7 @@ pub fn ring_of(seed: u64, slot: i64, size: (f32, f32)) -> Option<Ring> {
         decay: DECAY,
         close: 0.0,
         culled: f32::INFINITY,
+        grain: CALM_GRAIN,
     })
 }
 
@@ -426,6 +467,9 @@ struct Live {
     /// The squares of the nearest and the farthest distance at which a cell has any light from the ring.
     near_squared: f32,
     far_squared: f32,
+    /// What the ring's grain is made from (its own, from where and when it began) and how much of it the ring has.
+    key: u64,
+    grain: f32,
 }
 
 impl Live {
@@ -434,7 +478,21 @@ impl Live {
         let (radius, front, tail) = (ring.radius(time), ring.front(time), ring.behind(time));
         let near = (radius - tail).max(0.0);
         let far = radius + front;
-        Live { x: ring.x, y: ring.y, radius, front, tail, gain, near_squared: near * near, far_squared: far * far }
+        let key = mix(u64::from(ring.born.to_bits()) ^ (u64::from(ring.x.to_bits()) << 21) ^ (u64::from(ring.y.to_bits()) << 42));
+        Live { x: ring.x, y: ring.y, radius, front, tail, gain, near_squared: near * near, far_squared: far * far, key, grain: ring.grain }
+    }
+
+    /// 0 to 1: how much of the band's light the grain leaves at `x`, `y`. A smooth noise laid over the pane takes the band down to `ARC_FLOOR` of itself where
+    /// it is low (so a ring is some arcs with gaps between them and never a whole circle), a finer one thins it here and there, and each cell has a share of
+    /// its own, so the lit letters differ from their neighbours and the band reads as grain.
+    fn grain_at(&self, x: f32, y: f32) -> f32 {
+        if self.grain <= 0.0 {
+            return 1.0;
+        }
+        let arcs = ARC_FLOOR + (1.0 - ARC_FLOOR) * smooth((lattice_noise(self.key, x, y, GRAIN_ARCS) - ARC_GAP) / ARC_RAMP);
+        let patches = PATCH_LEAST + (1.0 - PATCH_LEAST) * lattice_noise(self.key ^ 0x5851_F42D_4C95_7F2D, x, y, GRAIN_PATCHES);
+        let own = (mix(self.key ^ (((y / CELL_H) as u64) << 32 | (x / CELL_W) as u64)) >> 40) as f32 / 16_777_216.0;
+        1.0 - self.grain * (1.0 - arcs * patches * (OWN_LEAST + (1.0 - OWN_LEAST) * own))
     }
 
     /// What is left dark of the point `x`, `y` by this ring: 1 where it has no light, less where its soft edge passes (the edge ahead of the radius and the
@@ -447,8 +505,20 @@ impl Live {
         }
         let off = distance_squared.sqrt() - self.radius;
         let band = 1.0 - (if off >= 0.0 { off / self.front } else { -off / self.tail }).min(1.0);
-        1.0 - self.gain * smooth(band)
+        1.0 - self.gain * smooth(band) * self.grain_at(x, y)
     }
+}
+
+/// A smooth value from 0 to 1 over the pane, the same for the same `key`: a value at every corner of a lattice of squares `step` points on a side, smoothly taken
+/// from one to the next both ways (the cheap cousin of `region_noise`, which is made for the cells and not for the points of a ring's band).
+fn lattice_noise(key: u64, x: f32, y: f32, step: f32) -> f32 {
+    let (across, down) = (x / step, y / step);
+    let (left, top) = (across.floor(), down.floor());
+    let (along, below) = (smooth(across - left), smooth(down - top));
+    let at = |i: f32, j: f32| (mix(key ^ (((j as i32 as u32 as u64) << 32) | (i as i32 as u32 as u64))) >> 40) as f32 / 16_777_216.0;
+    let upper = at(left, top) + (at(left + 1.0, top) - at(left, top)) * along;
+    let lower = at(left, top + 1.0) + (at(left + 1.0, top + 1.0) - at(left, top + 1.0)) * along;
+    upper + (lower - upper) * below
 }
 
 /// What the clicks have sent out, at one instant: the rings that are alive on the field's clock `now`, which may be finer than the picture's tick (a ring
@@ -877,11 +947,12 @@ mod tests {
             }
         }
         let mean = shares.iter().sum::<f32>() / shares.len() as f32;
-        // Where a ring is bright, most of the cells stand: well above the neutral layer's share.
+        // Where a ring is bright, most of the cells stand: well above the neutral layer's share. (MENDED to the new fact, design37: the calm rings are about
+        // half of what they were and reach 0.52 at the most before the grain and the envelope take their share of it, so what is "bright" here is 0.25.)
         let (mut lit, mut stood) = (0usize, 0usize);
         for tick in (0..1_200).step_by(9) {
             for cell in picture(11, Moment { tick, lit: 1.0 }, SIZE) {
-                if cell.light >= 0.5 {
+                if cell.light >= 0.25 {
                     lit += 1;
                     stood += usize::from(cell.glyph.is_some());
                 }
@@ -1002,27 +1073,37 @@ mod tests {
         let field = Field::new(1, QUIET, SIZE).with_wake(&wake);
         assert_eq!(field.clicks(), 1);
         assert!((ring.radius(10.5) - 250.0).abs() < 1e-3, "its edge has gone 250 points in half a second: {}", ring.radius(10.5));
-        // At the edge (250 points out, three ways) and 30 points behind it, where the tail still holds most of the light. (A light is the ring's strength
-        // times its share of the band, so the lights below are asked for as shares of `CLICK_STRENGTH`: the figures are those asked when it was 1.)
-        for (x, y) in [(750.0, 350.0), (500.0, 600.0), (500.0 - 177.0, 350.0 + 177.0), (720.0, 350.0)] {
-            assert!(field.light(x, y) > 0.4 * CLICK_STRENGTH, "the band, at {x} {y}: {}", field.light(x, y));
-        }
+        // Round the edge (250 points out) at thirty-six angles: a ring is broken by its grain (design37: MENDED to the new fact, where the first build asked
+        // four places for 0.4 of the strength and all four had it), so the band is some arcs and not the whole of the circle. What is asked is that most of the
+        // angles are lit (a gap is a few of them), that somewhere the band is bright, and that it is not the same everywhere. (A light is the ring's strength
+        // times its share of the band, so the lights below are shares of `CLICK_STRENGTH`.)
+        let around: Vec<f32> = (0..36)
+            .map(|step| {
+                let angle = step as f32 * std::f32::consts::TAU / 36.0;
+                field.light(500.0 + 250.0 * angle.cos(), 350.0 + 250.0 * angle.sin())
+            })
+            .collect();
+        let (lit_angles, brightest, dimmest) = (around.iter().filter(|&&light| light > 0.15 * CLICK_STRENGTH).count(), around.iter().cloned().fold(0.0f32, f32::max), around.iter().cloned().fold(f32::MAX, f32::min));
+        assert!(lit_angles >= 18, "the band is lit over most of the circle, and no more than a gap of it is dark: {around:?}");
+        assert!(brightest > 0.5 * CLICK_STRENGTH && dimmest < 0.6 * brightest, "it is bright somewhere and broken: {around:?}");
         assert_eq!(field.light(500.0, 350.0), 0.0, "the place of the click is dark once the ring has left it");
-        assert_eq!(field.light(560.0, 380.0), 0.0, "and so is what is near it");
-        assert_eq!(field.light(500.0 + 250.0 + CLICK_FRONT + 1.0, 350.0), 0.0, "a point that the front has not reached is dark");
+        // (MENDED to the new fact, design37: the hollow is 65 points wide and not 120, so what is near is 34 points from the click and not 67.)
+        assert_eq!(field.light(530.0, 365.0), 0.0, "and so is what is near it");
+        assert_eq!(field.light(500.0 + 250.0 + ring.front(10.5) + 1.0, 350.0), 0.0, "a point that the front has not reached is dark");
         assert_eq!(field.light(500.0, 70.0), 0.0, "the first message's band has none, though the band passes it");
         // The cells of the whole pane: a ring of letters around the place of the click and a bare middle.
         let cells = picture_with(1, QUIET, SIZE, &wake);
         let (cols, _) = grid(SIZE.0, SIZE.1);
         let middle = |col: u32, row: u32| cells[(row * cols + col) as usize];
         let (centre_col, centre_row) = ((500.0 / CELL_W) as u32, (350.0 / CELL_H) as u32);
-        // (130 points is how far behind its edge the band reaches at 250 points out; the box is 70 points from the click at its corners.)
-        for col in centre_col - 10..=centre_col + 10 {
-            for row in centre_row - 5..=centre_row + 5 {
+        // (MENDED to the new fact, design37: the tail reaches 185 points behind the edge at 250 points out, where it was 130, so the hollow is smaller, 65 points
+        // from the click; the box is 5 columns and 2 rows each way, 40 points from the click at its corners, where it was 10 and 5, 91.)
+        for col in centre_col - 5..=centre_col + 5 {
+            for row in centre_row - 2..=centre_row + 2 {
                 assert_eq!(middle(col, row).light, 0.0, "col {col} row {row}");
             }
         }
-        assert!(lit_cells(&cells, 0.3 * CLICK_STRENGTH) > 400, "{} cells are lit in its band", lit_cells(&cells, 0.3 * CLICK_STRENGTH));
+        assert!(lit_cells(&cells, 0.2 * CLICK_STRENGTH) > 400, "{} cells are lit in its band", lit_cells(&cells, 0.2 * CLICK_STRENGTH));
     }
 
     #[test]
@@ -1034,27 +1115,37 @@ mod tests {
         assert!(ring.envelope(0.2) > 0.7);
         assert!(ring.envelope(CLICK_LIFE) < 1e-6 && ring.envelope(CLICK_LIFE + 1.0) == 0.0);
         // The light of the video's rings at 0.35, 0.85 and 1.35 seconds was 3.6, 2.5 and 1.4: 0.69 and 0.39 of the first. What is drawn goes down faster than
-        // the envelope (the orange of a letter goes with the light twice over and the share of cells that stand), so the envelope itself goes 1 : 0.82 : 0.61.
+        // the envelope (the orange of a letter goes with the light twice over and the share of cells that stand), so the envelope itself goes 1 : 0.78 : 0.57
+        // (design37: it was 1 : 0.82 : 0.61 of a life of 2.2 seconds, and goes a hair quicker along three seconds, with the video's second sighting, 0.74 to 0.8
+        // seconds, 0.76 of its first in the brightest per cent of the pixels: 10.4 against 13.7).
         let (first, second, third) = (ring.envelope(0.35), ring.envelope(0.85), ring.envelope(1.35));
         assert!((0.75..0.9).contains(&(second / first)) && (0.5..0.7).contains(&(third / first)), "{} and {}", second / first, third / first);
         // It goes to nothing over its last fifth, not at a stroke: with a tenth of the life left it has half of what the plain power of that would give.
         assert!((ring.envelope(CLICK_LIFE * 0.9) / (0.1f32).powf(CLICK_DECAY) - 0.5).abs() < 1e-3, "{}", ring.envelope(CLICK_LIFE * 0.9));
-        // The band is quick at its front, 96 points to nothing (design37: it was 64, an edge; now a swell), and 118 behind it at 175 points out and 158 at 425.
-        assert_eq!((ring.front(0.1), ring.front(1.0)), (CLICK_FRONT, CLICK_FRONT));
-        assert!((ring.behind(0.35) - 118.0).abs() < 0.01 && (ring.behind(0.85) - 158.0).abs() < 0.01, "{} and {}", ring.behind(0.35), ring.behind(0.85));
-        // MENDED to the new fact (design37): at the very first instant the front, 96 points, is wider than the tail, 90, since a press is a swell that opens from
-        // a point; the tail is the longer from a tenth of a second on (the ring is then 50 points out and its tail 98), and it goes on being drawn out.
-        assert!(ring.behind(0.0) < ring.front(0.0) && ring.behind(0.1) > ring.front(0.1), "the swell opens from a point, then the tail is longer than the front");
-        assert!(ring.behind(0.85) > ring.behind(0.0) * 1.5, "the tail is drawn out as the ring goes");
+        // The band's front is 70 points to nothing when it begins and 8 more for each hundred that it has travelled, and its tail 80 and 42 more (design37: the
+        // front was 96 and did not grow and the tail 90 and 16, a ring that read as a line; the video's band is as quick but has a skirt, 61 per cent of its
+        // radius wide at a fifth of its height): 84 and 154 at 175 points out, 104 and 259 at 425.
+        assert!((ring.front(0.0) - CLICK_FRONT).abs() < 1e-4 && (ring.front(0.35) - 84.0).abs() < 0.01 && (ring.front(0.85) - 104.0).abs() < 0.01, "{} {}", ring.front(0.35), ring.front(0.85));
+        assert!((ring.behind(0.35) - 153.5).abs() < 0.01 && (ring.behind(0.85) - 258.5).abs() < 0.01, "{} and {}", ring.behind(0.35), ring.behind(0.85));
+        // MENDED to the new fact (design37): the tail was shorter than the front at the very first instant (90 against 96, a press that opens from a point);
+        // it is the longer from the first (80 against 70), as a skirt is, and it goes on being drawn out.
+        assert!(ring.behind(0.0) > ring.front(0.0) && ring.behind(0.85) > ring.front(0.85) * 2.0, "the tail is longer than the front, and more so as the ring goes");
+        assert!(ring.behind(0.85) > ring.behind(0.0) * 3.0, "the tail is drawn out as the ring goes");
     }
 
     #[test]
     fn the_light_of_a_click_goes_down_with_time_and_is_none_when_its_life_is_over() {
         let ring = Ring::click(300.0, 400.0, 10.0);
-        let at_edge = |age: f32| Field::new(2, QUIET, SIZE).with_wake(&Wake::new(10.0 + age, &[ring])).light(300.0 + ring.radius(10.0 + age), 400.0);
+        // The most light that the ring gives anywhere in the pane (MENDED to the new fact, design37: the grain takes the band away in places, so the light at one
+        // place does not go down by a rule, and the places move with the edge; the brightest place does).
+        let at_edge = |age: f32| {
+            let field = Field::new(2, QUIET, SIZE).with_wake(&Wake::new(10.0 + age, &[ring]));
+            let (cols, rows) = grid(SIZE.0, SIZE.1);
+            (0..rows).flat_map(|row| (0..cols).map(move |col| (col, row))).map(|(col, row)| field.light((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H)).fold(0.0f32, f32::max)
+        };
         let seen: Vec<f32> = [0.2, 0.6, 1.0, 1.4, 1.8, 2.1].iter().map(|&age| at_edge(age)).collect();
         assert!(seen.windows(2).all(|pair| pair[1] < pair[0]), "it only goes down: {seen:?}");
-        assert!(seen[0] > 0.7 * CLICK_STRENGTH && seen[5] < 0.1 * CLICK_STRENGTH, "{seen:?}");
+        assert!(seen[0] > 0.5 * CLICK_STRENGTH && seen[5] < 0.25 * CLICK_STRENGTH, "{seen:?}");
         assert_eq!(at_edge(CLICK_LIFE + 0.01), 0.0);
         assert_eq!(Field::new(2, QUIET, SIZE).with_wake(&Wake::new(10.0 + CLICK_LIFE + 0.01, &[ring])).clicks(), 0, "a ring that has ended is not alive");
         assert_eq!(Field::new(2, QUIET, SIZE).with_wake(&Wake::new(9.9, &[ring])).clicks(), 0, "nor one that has not begun");
@@ -1066,25 +1157,30 @@ mod tests {
         let now = 10.85;
         let field = Field::new(3, QUIET, SIZE).with_wake(&Wake::new(now, &[ring]));
         let edge = 100.0 + ring.radius(now);
-        let (ahead, behind) = (field.light(edge + 40.0, 400.0), field.light(edge - 40.0, 400.0));
-        // (design37: the front is 96 points and not 64, so the two sides differ by about a third where they differed by half: the pin is mended to 1.2.)
+        // The sum over a fan of nine rays (MENDED to the new fact, design37: the grain makes the light at one place a matter of its noise, so the two sides of the
+        // edge are asked over a fan and not at one place; the front is the wider and the tail the longer, so the near side is lit about a third more than the far).
+        let rays: Vec<f32> = (-4..=4).map(|step| step as f32 * 0.1).collect();
+        let sum_at = |distance: f32| rays.iter().map(|angle| field.light(100.0 + distance * angle.cos(), 400.0 + distance * angle.sin())).sum::<f32>();
+        let (ahead, behind, at_edge) = (sum_at(ring.radius(now) + 40.0), sum_at(ring.radius(now) - 40.0), sum_at(ring.radius(now)));
         assert!(behind > ahead * 1.2, "40 points behind the edge is lit {behind} and 40 ahead of it {ahead}");
-        assert!(field.light(edge, 400.0) >= behind.max(ahead), "the edge itself is the brightest");
-        assert_eq!(field.light(edge + CLICK_FRONT + 1.0, 400.0), 0.0, "nothing beyond the front");
+        assert!(at_edge >= behind.max(ahead) * 0.85, "the edge itself is the brightest, or very near it, where the grain has it: {at_edge} against {behind} and {ahead}");
+        assert_eq!(field.light(edge + ring.front(now) + 1.0, 400.0), 0.0, "nothing beyond the front");
         assert_eq!(field.light(edge - ring.behind(now) - 1.0, 400.0), 0.0, "nothing beyond the tail");
-        assert!(field.light(edge - ring.behind(now) + 8.0, 400.0) > 0.0, "and the tail is there to its end");
+        assert!((0..9).any(|step| field.light(edge - ring.behind(now) + 30.0 + step as f32 * 6.0, 400.0) > 0.0), "and the tail is there to its end");
     }
 
     #[test]
     fn a_ring_is_gone_when_its_life_is_over_a_newer_one_took_it_or_its_band_has_left_the_pane() {
         let middle = Ring::click(512.0, 350.0, 5.0);
         assert!(!middle.gone(5.0, SIZE) && !middle.gone(5.0 + 1.5, SIZE), "a band that is still crossing the pane");
-        assert!(middle.gone(5.0 + 1.72, SIZE), "the tail has passed the farthest corner (620 points) at about 1.69 s: it has left the pane");
-        assert!(!middle.gone(5.0 + 1.72, (0.0, 0.0)) && !middle.gone(5.0 + 1.72, (1024.0, 0.0)), "a pane that is not known says nothing of it");
+        // (MENDED to the new fact, design37: the tail is 80 points and 42 more for each hundred that the ring has travelled, so it has passed the farthest corner,
+        // 620 points away, at 2.42 seconds and not at 1.69; the ring's life is 3.)
+        assert!(!middle.gone(5.0 + 2.3, SIZE) && middle.gone(5.0 + 2.5, SIZE), "the tail has passed the farthest corner (620 points) at about 2.42 s: it has left the pane");
+        assert!(!middle.gone(5.0 + 2.5, (0.0, 0.0)) && !middle.gone(5.0 + 2.5, (1024.0, 0.0)), "a pane that is not known says nothing of it");
         assert!(middle.gone(5.0 + CLICK_LIFE, (0.0, 0.0)), "but a life is a life");
-        // From a corner the band has 1,240 points to go to the corner opposite and would take about three seconds: its life ends first.
+        // From a corner the band has 1,240 points to go to the corner opposite and would take about four and a half seconds: its life ends first.
         let corner = Ring::click(0.0, 0.0, 5.0);
-        assert!(!corner.gone(5.0 + 2.1, SIZE) && corner.gone(5.0 + CLICK_LIFE, SIZE), "a ring from a corner lives out its life");
+        assert!(!corner.gone(5.0 + 2.9, SIZE) && corner.gone(5.0 + CLICK_LIFE, SIZE), "a ring from a corner lives out its life");
         // A ring that a newer one has taken goes in `CULL_FADE` seconds, down in a straight line.
         let mut taken = Ring::click(300.0, 300.0, 5.0);
         let whole = taken.envelope(5.6);
@@ -1344,11 +1440,15 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_swells_the_letters_by_steps_of_size_and_they_never_pass_the_table() {
-        let mut swollen = 0usize;
+    fn a_ring_swells_the_letters_by_a_step_of_size_where_it_is_lit_most_and_they_never_pass_the_table() {
+        // MENDED to the new fact (design37): the swell is one step and not three, and the calm rings are about half of what they were (they reach 0.52 and the
+        // grain and the envelope take their share), so what lights a cell by more than half of the ceiling is a click's ring: the rings of this pin are clicks.
+        let (mut swollen, mut lit_a_little, mut stayed) = (0usize, 0usize, 0usize);
         for seed in 0..4u64 {
             for tick in (0..1_800).step_by(11) {
-                for cell in picture(seed, Moment { tick, lit: 1.0 }, SIZE) {
+                let now = seconds_of(tick);
+                let rings = [Ring::click(300.0, 300.0, now - 0.3), Ring::click(700.0, 450.0, now - 0.7)];
+                for cell in picture_with(seed, Moment { tick, lit: 1.0 }, SIZE, &Wake::new(now, &rings)) {
                     if cell.glyph.is_none() {
                         continue;
                     }
@@ -1356,14 +1456,20 @@ mod tests {
                     if cell.light == 0.0 {
                         assert!(cell.size < DEPTH_SIZES, "a cell with no light is of the room's depth: size {}", cell.size);
                     }
-                    if cell.light > LIGHT_MAX * 0.9 {
-                        assert!(cell.size >= SWELL_STEPS, "a cell at its most lit has swollen: size {} at light {}", cell.size, cell.light);
+                    if cell.light > LIGHT_MAX * 0.55 {
+                        let by_depth = cell.size.saturating_sub(SWELL_STEPS);
+                        assert!(cell.size >= SWELL_STEPS && by_depth < DEPTH_SIZES, "a cell lit more than half has swollen: size {} at light {}", cell.size, cell.light);
                         swollen += 1;
+                    }
+                    if cell.light > 0.0 && cell.light < LIGHT_MAX * 0.4 {
+                        lit_a_little += 1;
+                        stayed += usize::from(cell.size < DEPTH_SIZES);
                     }
                 }
             }
         }
-        assert!(swollen > 20, "no cell was seen at its most lit: {swollen}");
+        assert!(swollen > 20, "no cell was seen lit more than half: {swollen}");
+        assert!(stayed * 10 > lit_a_little * 9, "a cell lit a little has not swollen: {stayed} of {lit_a_little}");
     }
 
     #[test]
