@@ -798,7 +798,6 @@ mod tests {
         dir
     }
 
-    #[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
     #[test]
     fn build_env_allows_rust_toolchain_and_strips_secrets_and_cursio_pane() {
         let plugin_dir = PathBuf::from("/tmp/plugins/demo");
@@ -829,14 +828,16 @@ mod tests {
         assert_eq!(env.get("TMPDIR").map(String::as_str), Some("/var/folders/tmp"));
         assert!(env.contains_key("SDKROOT"));
         assert!(env.contains_key("DEVELOPER_DIR"));
+        // The letter that the system puts between the folders of a path (`\` on Windows), and the one between the folders of a list (`;` there).
+        let (slash, list) = (std::path::MAIN_SEPARATOR, crate::os_exec::path_separator());
         assert_eq!(
             env.get("CARGO_TARGET_DIR").map(String::as_str),
-            Some("/tmp/plugins/demo/target")
+            Some(format!("/tmp/plugins/demo{slash}target").as_str())
         );
         assert!(
             env.get("PATH")
                 .unwrap()
-                .starts_with("/Users/alice/.cargo/bin:"),
+                .starts_with(&format!("/Users/alice/.cargo{slash}bin{list}")),
             "expected ~/.cargo/bin prepended to PATH, got: {:?}",
             env.get("PATH")
         );
