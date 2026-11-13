@@ -320,6 +320,17 @@ impl Workspace {
         self.panes.contains_key(&parent).then(|| self.pane_name(parent, cx))
     }
 
+    /// The same pane as `tab_started_by` finds, as the tab it stands in and its number: what the list nests the row of the tab at `ix` under (`sidebar_nest`). None
+    /// where no pane of this window's other tabs began a pane of it.
+    pub(super) fn tab_parent_of(&self, ix: usize) -> Option<crate::sidebar::Parent> {
+        let tab = self.tabs.get(ix)?;
+        let mut ids = vec![tab.focused];
+        ids.extend(self.float.panes(tab).into_iter().filter(|id| *id != tab.focused));
+        let parent = ids.into_iter().find_map(|id| self.session.parent_pane(id).filter(|parent| *parent != id && !self.float.holds(tab, *parent)))?;
+        let holder = self.tab_of_pane(parent)?;
+        Some(crate::sidebar::Parent { tab: self.tabs[holder].id, pane: parent })
+    }
+
     /// The panes that the card of the tab at `ix` lists, as `facts::programs` takes them: the panes of the tab in the order they lie,
     /// and after them every pane that those began (`cursio agent start`), which stands in a tab of its own. `agents` is how every
     /// agent stands: the caller has it, and it costs a look at all of them.

@@ -201,8 +201,9 @@ pub(super) struct Card {
     menu: Option<session_rows::SessionMenu>,
     menu_focus: Option<FocusHandle>,
     /// What the person chose for the panes an agent began (by the agent's pane): open (true) or folded away (false). Where they chose
-    /// nothing, the panes are folded once all are done (`family::folded`).
-    family_open: HashMap<rail::Key, bool>,
+    /// nothing, the panes are folded once all are done (`family::folded`). The list of the tabs reads and writes the same word for the helpers under a
+    /// Manager's row (`Workspace::toggle_family`), so the two places show one fold.
+    pub(super) family_open: HashMap<rail::Key, bool>,
     /// A click on a row that waits to see whether a second one comes (a double click names the session).
     pending: Option<Task<()>>,
     /// What the agents used lately, in the projects that are worked in: read now and then.

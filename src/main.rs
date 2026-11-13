@@ -372,6 +372,8 @@ mod this_computer;
 #[cfg(feature = "gui")]
 mod sidebar;
 #[cfg(feature = "gui")]
+mod sidebar_nest;
+#[cfg(feature = "gui")]
 mod speech;
 #[cfg(feature = "gui")]
 mod summon;

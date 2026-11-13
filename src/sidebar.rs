@@ -209,6 +209,9 @@ pub struct Row {
     pub pinned: bool,
     /// What the pane that began a pane of it is called, when another pane began one (`cursio agent start`): the row has a branch for it.
     pub started_by: Option<String>,
+    /// The tab and the pane that began a pane of it, when that pane stands in another tab of this computer (`started_by` is its name): the list puts the row under the
+    /// row of that tab, where both are in one group (`sidebar_nest`, `design38_helpers_fold`).
+    pub parent: Option<Parent>,
     /// How many PANES the tab holds, counted as the strip and the overview count them (one card for each, so a shell at its prompt is a card too, the quiet `>_`
     /// one): from two the mark is a pile (`build201_tabs_calm` t1, A667: a Thread with a Terminal beside it was two cards in the strip and a lone tile here, for
     /// this field counted only the programs among them). A pane that one of them began and that stands in a tab of its own is not counted, it has its own row (with
@@ -228,6 +231,15 @@ pub struct Row {
     /// choice is on, for the list in front cannot ask a Thread that is in another window; a window's own rows are asked at the draw (`side_model_line`)
     /// and carry none.
     pub model: Option<String>,
+}
+
+/// The pane that began a pane of a tab, and the tab that holds it: what the list nests the tab's row by (`Row.parent`, `sidebar_nest`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parent {
+    /// The tab (`Row.tab`) of the pane that began it: the row that its row stands under.
+    pub tab: u64,
+    /// That pane, which the fold of the helpers under a Manager is remembered by (`sidebar_nest::Key`).
+    pub pane: u32,
 }
 
 /// One busy pane of a tab, as the line under the tab's name says it: a pane the window knows is busy, what it is, and how it stands.
@@ -417,6 +429,8 @@ pub struct Group {
     pub folded: bool,
     /// How many tabs a fold put away; the heading says how many.
     pub hidden: usize,
+    /// How each of `rows` stands in a family of Managers and their helpers, one for each (`sidebar_nest::nested`). Empty for a group that has no family: every row is alone.
+    pub nest: Vec<crate::sidebar_nest::Nest>,
 }
 
 /// What one machine has: its tabs, by project.
@@ -484,6 +498,7 @@ pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section>
                         pinned: row.pinned,
                         folded: false,
                         hidden: 0,
+                        nest: Vec::new(),
                     });
                 }
             }
@@ -624,6 +639,9 @@ mod need_tests;
 // A project's heading folds (`build130_tab_list_one_list`, group 5): what the fold leaves.
 #[cfg(test)]
 mod fold_tests;
+// The helpers of a Manager nested under its row, and the fold of them (`sidebar_nest`, `design38_helpers_fold`).
+#[cfg(test)]
+mod nest_tests;
 // The rows of a computer that is not in front, and the fold of a whole computer (`build131_tab_list_computers_and_eye`, b754).
 #[cfg(test)]
 mod far_tests;
@@ -666,6 +684,7 @@ mod tests {
             facts: Default::default(),
             pinned: false,
             started_by: None,
+            parent: None,
             panes: 0,
             idle: Idle::Nothing,
             each: Vec::new(),
