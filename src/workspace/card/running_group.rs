@@ -237,59 +237,6 @@ fn sources(files_here: bool) -> Vec<Source> {
     all.collect()
 }
 
-/// The stand-in readers of the tests: what a card's reader says, with no agent and no program, and the time it takes to say it.
-#[cfg(test)]
-pub(super) mod stand {
-    use super::*;
-    use std::cell::RefCell;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    /// A reader that answers `answer` after `delay` of the test's clock and counts the questions it was asked.
-    #[derive(Clone)]
-    pub(in crate::workspace) struct Stand {
-        pub delay: Duration,
-        pub answer: sessions::Reading,
-        pub asked: Arc<AtomicUsize>,
-    }
-
-    impl Stand {
-        pub(in crate::workspace) fn new(delay: Duration, answer: sessions::Reading) -> Stand {
-            Stand { delay, answer, asked: Arc::new(AtomicUsize::new(0)) }
-        }
-
-        /// How many times it was asked.
-        pub(in crate::workspace) fn questions(&self) -> usize {
-            self.asked.load(Ordering::SeqCst)
-        }
-
-        pub(super) fn count(&self) {
-            self.asked.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-
-    thread_local! {
-        static INSTALLED: RefCell<Option<Vec<Source>>> = const { RefCell::new(None) };
-    }
-
-    /// The stand-ins that stand in the place of every card's reader for the thread of a test, until the guard is dropped.
-    pub(in crate::workspace) struct Installed(Option<Vec<Source>>);
-
-    pub(in crate::workspace) fn install(readers: Vec<(Product, sessions::Way, Stand)>) -> Installed {
-        let sources = readers.into_iter().map(|(product, way, stand)| Source { product, way, ask: Ask::Stand(stand) }).collect();
-        Installed(INSTALLED.with(|slot| slot.replace(Some(sources))))
-    }
-
-    impl Drop for Installed {
-        fn drop(&mut self) {
-            INSTALLED.with(|slot| *slot.borrow_mut() = self.0.take());
-        }
-    }
-
-    pub(super) fn installed() -> Option<Vec<Source>> {
-        INSTALLED.with(|slot| slot.borrow().clone())
-    }
-}
-
 /// The face of an agent's tile: its logo, or its initials.
 fn agent_face(name: &str) -> widgets::Face {
     match crate::mark::auto_logo(name) {
@@ -658,5 +605,58 @@ impl Workspace {
         for (product, why) in unreadable {
             out.push_str(&format!("sessions running unreadable: {} ({why})\n", product.name()));
         }
+    }
+}
+
+/// The stand-in readers of the tests: what a card's reader says, with no agent and no program, and the time it takes to say it.
+#[cfg(test)]
+pub(super) mod stand {
+    use super::*;
+    use std::cell::RefCell;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A reader that answers `answer` after `delay` of the test's clock and counts the questions it was asked.
+    #[derive(Clone)]
+    pub(in crate::workspace) struct Stand {
+        pub delay: Duration,
+        pub answer: sessions::Reading,
+        pub asked: Arc<AtomicUsize>,
+    }
+
+    impl Stand {
+        pub(in crate::workspace) fn new(delay: Duration, answer: sessions::Reading) -> Stand {
+            Stand { delay, answer, asked: Arc::new(AtomicUsize::new(0)) }
+        }
+
+        /// How many times it was asked.
+        pub(in crate::workspace) fn questions(&self) -> usize {
+            self.asked.load(Ordering::SeqCst)
+        }
+
+        pub(super) fn count(&self) {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    thread_local! {
+        static INSTALLED: RefCell<Option<Vec<Source>>> = const { RefCell::new(None) };
+    }
+
+    /// The stand-ins that stand in the place of every card's reader for the thread of a test, until the guard is dropped.
+    pub(in crate::workspace) struct Installed(Option<Vec<Source>>);
+
+    pub(in crate::workspace) fn install(readers: Vec<(Product, sessions::Way, Stand)>) -> Installed {
+        let sources = readers.into_iter().map(|(product, way, stand)| Source { product, way, ask: Ask::Stand(stand) }).collect();
+        Installed(INSTALLED.with(|slot| slot.replace(Some(sources))))
+    }
+
+    impl Drop for Installed {
+        fn drop(&mut self) {
+            INSTALLED.with(|slot| *slot.borrow_mut() = self.0.take());
+        }
+    }
+
+    pub(super) fn installed() -> Option<Vec<Source>> {
+        INSTALLED.with(|slot| slot.borrow().clone())
     }
 }
