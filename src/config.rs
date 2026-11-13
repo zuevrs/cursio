@@ -1987,8 +1987,8 @@ impl TabsSide {
 
 /// Whether the window's top buttons stay drawn while the list of the vertical tabs is put away, as `chrome_when_list_away` says it (design40, the owner's A759:
 /// Rex shows its chrome only while the pointer is over it). `always` is the one row as it was: the head of the first pane wears the room of the window's buttons,
-/// the way back for the list and Sessions. `hover` draws the panes alone at rest, and those buttons come as a pill over the top left corner while the pointer is
-/// there (`workspace/chrome_pill.rs`). A window that is full screen or under 700 points keeps `always`, and so does everything while the list is shown.
+/// the way back for the list and Sessions. `hover` draws none of those buttons at rest, keeps their place clear at the left of the first head, and they come as a pill over the
+/// top left corner while the pointer is there (`workspace/chrome_pill.rs`). A window that is full screen or under 700 points keeps `always`, and so does everything while the list is shown.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum ChromeWhenListAway {
@@ -4441,8 +4441,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # pane_buttons_hidden = ["pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"]
 
 # "always" or "hover": what the window's top buttons do while the list of the vertical tabs is put away. "always" keeps the room of the window's
-# buttons, the way back for the list and Sessions in the head of the first pane. "hover" draws the panes alone and brings those buttons, as a pill
-# over the top left corner, while the pointer is in the top row there; the pill goes 1.2 seconds after the pointer has left it. A window in
+# buttons, the way back for the list and Sessions in the head of the first pane. "hover" draws none of those buttons, keeps their place clear in the head of the first pane and
+# brings them, as a pill over the top left corner, while the pointer is in the top row there; the pill goes 1.2 seconds after the pointer has left it. A window in
 # full screen or under 700 points wide keeps "always", and so does every window while the list is shown. Settings, Appearance, "Bar when the list
 # is away" and the palette's "Show the top buttons only on hover while the tab list is away" write this.
 # chrome_when_list_away = "hover"

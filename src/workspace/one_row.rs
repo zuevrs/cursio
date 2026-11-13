@@ -24,14 +24,15 @@ pub(super) struct OneRow {
     pub sessions: bool,
     /// The panes whose heads stand in the top row: the free part of their line takes the window by, as the free part of the bar did.
     pub top: Vec<PaneId>,
-    /// How far from the left edge of the first head the first control of the corner stands: clear of the window's buttons, or the head's own padding where there are none.
+    /// How far from the left edge of the first head the first control of the corner stands: clear of the window's buttons, clear of the pill where they come only as a pill
+    /// (`hover`), or the head's own padding where there are none (full screen).
     pub pad: f32,
     /// The same for the head of the panel of the sessions, which has no border of its own and a padding of its own.
     pub sessions_pad: f32,
-    /// The window's buttons stand at the left of the row (not in full screen), so that the room they take is a place to take the window by.
+    /// The window's buttons stand at the left of the row (not in full screen), so that the room they take is a place to take the window by. Not while they are the pill's.
     pub lights: bool,
-    /// The row has no corner at rest: the window's buttons, the way back for the list and Sessions are not drawn in the head and are the pill's, which comes with the pointer
-    /// (`chrome_pill.rs`, `chrome_when_list_away = "hover"`). The head of the first card keeps its own padding, and no room is kept for the window's buttons.
+    /// The window's buttons, the way back for the list and Sessions are not drawn in the head at rest: they are the pill's, which comes with the pointer (`chrome_pill.rs`,
+    /// `chrome_when_list_away = "hover"`). The head of the first card draws none of them, and still keeps the place where the pill comes empty (`pad`, fix390).
     pub hover: bool,
 }
 
@@ -128,18 +129,26 @@ impl Workspace {
         if self.one_row(window_width) || self.bar_goes_over_the_heads(window_width) { design::GLASS_GUTTER } else { self.bar_height() }
     }
 
-    /// What the head of this pane wears when it is the one at the top left of a window in one row.
+    /// What the head of this pane wears when it is the one at the top left of a window in one row. Where the buttons come only as a pill (`OneRow::hover`) it wears the room of
+    /// the pill and no button.
     pub(super) fn corner_of_pane(&self, id: PaneId) -> Option<Corner> {
         let frame = self.sidebar.one_row.frame.borrow();
         let row = frame.as_ref()?;
-        (row.first == Some(id) && !row.sessions && !row.hover).then_some(Corner { pad: row.pad, lights: row.lights })
+        (row.first == Some(id) && !row.sessions).then_some(Corner { pad: row.pad, lights: row.lights })
     }
 
     /// What the panel of the sessions wears when it is open at the left of a window in one row: it is the first card, and the panes begin after it.
     pub(super) fn corner_of_sessions(&self) -> Option<Corner> {
         let frame = self.sidebar.one_row.frame.borrow();
-        let row = frame.as_ref().filter(|row| row.sessions && !row.hover)?;
+        let row = frame.as_ref().filter(|row| row.sessions)?;
         Some(Corner { pad: row.sessions_pad, lights: row.lights })
+    }
+
+    /// How far from the left edge of its head the first control of the first card stands: clear of the window's buttons (`corner_padding`), or, where they come only as a pill
+    /// (`hover`), clear of the pill's right edge (`chrome_pill::head_padding`), so that the pill never lies over the words of the head when it comes (fix390, A786).
+    pub(super) fn corner_pad(&self, fullscreen: bool, hover: bool, own: f32, margin: f32, edge: f32) -> f32 {
+        let scale = crate::scale::factor();
+        if hover { chrome_pill::head_padding(self.chrome_shape().right, scale, own, margin, edge) } else { corner_padding(fullscreen, scale, own, margin, edge) }
     }
 
     /// Whether the head of this pane stands in the top row of a window in one row, or in the bar's row (`head_row.rs`), where its free part takes the window by.
@@ -148,14 +157,22 @@ impl Workspace {
             || self.sidebar.one_row.head_row.borrow().as_ref().is_some_and(|row| row.top.iter().any(|(pane, _)| *pane == id))
     }
 
-    /// How many buttons the corner draws: the way back for the list, and Sessions unless the person hid it. None where the row has no corner at rest (`OneRow::hover`): they are
-    /// the pill's then, and the head of the first card has all its room for itself.
+    /// How many buttons the corner draws: the way back for the list, and Sessions unless the person hid it. None where the corner draws none at rest (`OneRow::hover`): they are
+    /// the pill's then, and its room is the corner's padding.
     pub(super) fn corner_button_count(&self) -> usize {
         if self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.hover) { 0 } else { self.pill_button_count() }
     }
 
-    /// The buttons at the left of the corner, as the bar had them first.
+    /// The buttons at the left of the corner, as the bar had them first. None where they are the pill's (`OneRow::hover`).
     pub(super) fn corner_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        if self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.hover) {
+            return Vec::new();
+        }
+        self.pill_buttons(cx)
+    }
+
+    /// The way back for the list and Sessions (unless the person hid it): what the corner holds, and what the second capsule of the pill holds.
+    pub(super) fn pill_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let mut buttons = vec![self.show_toggle(cx).into_any_element()];
         if !self.config.bar_buttons().has("sessions") {
             buttons.push(self.sessions_toggle(cx).into_any_element());
@@ -207,14 +224,15 @@ impl Workspace {
         let fullscreen = window.is_fullscreen();
         // The card's own margin at the left: the list is away in a window in one row, so it is the gutter of 8 (`Margins::of`; a window of Windows has no one row).
         let margin = self.margins(window_width).left;
-        // The buttons that come only under the pointer (`chrome_pill.rs` decided it this frame): no room is kept for the window's buttons, so the head is what a head is.
+        // The buttons that come only under the pointer (`chrome_pill.rs` decided it this frame): none is drawn in the head, but the place where the pill comes is kept clear, so that
+        // it covers nothing when it comes (fix390, A786).
         let hover = self.sidebar.chrome.applies();
         let frame = OneRow {
             first,
             sessions: sessions_at_left,
             top: in_top_row.into_iter().map(|(id, _)| id).collect(),
-            pad: corner_padding(fullscreen, crate::scale::factor(), head.left, margin, PANE_EDGE),
-            sessions_pad: corner_padding(fullscreen, crate::scale::factor(), design::SM, margin, 0.0),
+            pad: self.corner_pad(fullscreen, hover, head.left, margin, PANE_EDGE),
+            sessions_pad: self.corner_pad(fullscreen, hover, design::SM, margin, 0.0),
             lights: !fullscreen && !hover,
             hover,
         };
