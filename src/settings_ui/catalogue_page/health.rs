@@ -105,10 +105,11 @@ pub(in crate::settings_ui) struct Told {
 /// hooks. None for the buttons of the card (Set up and Take out say what they did in the head of the row), and for a press that failed: that one is told in the
 /// colour of a fault, under the line (`health_failed`).
 pub(in crate::settings_ui) fn told_of(press: Press, course: &Course, fresh: bool, extension: bool) -> Option<Told> {
-    let (what, is) = if extension { ("the extension", "The extension is") } else { ("hooks", "Hooks are") };
+    let (subject, thing, is) = agents_health::hooks_words(extension);
+    let installing = if extension { format!("Installing the {thing}") } else { format!("Installing {thing}") };
     let (kind, words, going) = match (press, course) {
-        (Press::Hooks, Course::Going(_)) => (Of::Hooks, format!("Installing {what}"), true),
-        (Press::Hooks, Course::Done(_)) => (Of::Hooks, format!("{is} installed"), false),
+        (Press::Hooks, Course::Going(_)) => (Of::Hooks, installing, true),
+        (Press::Hooks, Course::Done(_)) => (Of::Hooks, format!("{subject} {is} installed"), false),
         (Press::Move, Course::Going(Some(to))) => (Of::Adapter, format!("Moving to {to}"), true),
         (Press::Move, Course::Done(Some(version))) => (Of::Adapter, format!("Version {version}"), false),
         _ => return None,
