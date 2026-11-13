@@ -359,6 +359,7 @@ fn a_report_with_its_own_sentence_is_told_as_it_stands_alone_and_among_others() 
         at: Instant::now(),
         folder: None,
         said: said.map(str::to_string),
+        wait: None,
     };
     let sentence = "builder and tester both changed a.txt: their Worktrees will clash when they are merged";
     assert_eq!(format_single_child_report(&report(Some(sentence)), 0), format!("[cursio] {sentence}"));

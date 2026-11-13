@@ -406,3 +406,153 @@ fn a_refusal_of_cursio_answer_begins_with_the_word_that_makes_it_exit_five() {
     assert!(said.starts_with("refused:"), "{said}");
     assert_eq!(control::EXIT_REFUSED, 5);
 }
+
+// ---- what the Manager is told a helper waits for, and the one line of why that may follow its refusal (`research60` I07) ----------------------
+
+/// A second agent: not the Manager that refused.
+const OTHER: u32 = 2012;
+
+/// A line of why: words, on one line.
+const WHY: &str = "No: the migration must not run in production.";
+
+/// The helper waits at `screen`, as its hooks say it: a status of its own, with `words`.
+fn waits_at(server: &Server, screen: &str, words: &str) {
+    show(server, screen);
+    server.say_test_pane(HELPER, AgentState::Waiting, Some("claude"), Some(words));
+}
+
+/// What the server decides for the line `text` that `from` types at the helper (`cursio send`), at the time `now`.
+fn says_at(server: &Server, from: Option<u32>, text: &str, now: Instant) -> InputDecision {
+    server.gate_input(HELPER, from, false, false, HeldInput::Say { text: text.into(), enter: true }, now)
+}
+
+fn says(server: &Server, from: Option<u32>, text: &str) -> InputDecision {
+    says_at(server, from, text, Instant::now())
+}
+
+/// The Manager's agent refuses the ask on the helper's screen with the option that says no (the third of Claude's list), as `cursio answer` does.
+fn refuses(server: &Server) {
+    assert_eq!(answers(server, Some(AGENT), "3"), InputDecision::Send, "the refusal goes through");
+}
+
+#[test]
+fn what_the_manager_is_told_a_helper_waits_for_is_read_from_its_screen_and_its_words() {
+    use crate::waiting::Kind;
+    let permission = crate::ttyio::Choice::new("Permission: Run `cargo test`".into(), vec!["Allow once".into(), "Reject".into()]);
+    let question = crate::ttyio::Choice::new("Question: Which database?".into(), vec!["Postgres".into(), "SQLite".into()]);
+    let (permission, question) = (permission.lines().join("\n"), question.lines().join("\n"));
+    let table = [
+        ("Claude's list of three", CLAUDE_ASK, "Claude needs your permission to use Bash", Kind::Permission),
+        ("Claude's list, in words that say nothing of it", CLAUDE_ASK, "Needs input", Kind::Permission),
+        ("Codex's list", CODEX_ASK, "Codex wants to run cargo test", Kind::Permission),
+        ("a question with names for its offers", QUESTION, "Question: which database?", Kind::Question),
+        ("a yes-or-no, which the guard reads as an offer to allow", YES_NO, "Needs input", Kind::Permission),
+        ("a Thread's own list of a permission", permission.as_str(), "Permission: Run `cargo test`", Kind::Permission),
+        ("a Thread's own question", question.as_str(), "Question: Which database?", Kind::Question),
+        ("a plan, with a list that lets it write", CLAUDE_ASK, "Plan: ship it", Kind::Plan),
+        ("nothing on the screen, words of a permission", QUIET, "Claude needs your permission to use Bash", Kind::Permission),
+        ("nothing on the screen, words of a question", QUIET, "Question: which database?", Kind::Question),
+        ("nothing on the screen, words of a plan", QUIET, "Plan: ship it", Kind::Plan),
+        ("nothing on the screen, words of a sign-in", QUIET, "Sign in to continue", Kind::SignIn),
+        ("nothing on the screen, words that say nothing", QUIET, "Needs input", Kind::Question),
+    ];
+    for (what, screen, words, expected) in table {
+        let server = seat(QUIET);
+        waits_at(&server, screen, words);
+        let kind = Pane::wait_kind(&lock(&server.pane(HELPER).unwrap().inner));
+        assert_eq!(kind, expected, "{what}");
+        // What the Manager is told is what the guard does: it is refused the words of the user's to allow at a permission and at a plan, and is
+        // refused as it always was (`answer it first`) at the rest.
+        let typed = says(&server, Some(AGENT), "go ahead and do it");
+        assert_eq!(is_the_guards_refusal(&typed), matches!(kind, Kind::Permission | Kind::Plan), "{what}: {typed:?}");
+    }
+}
+
+#[test]
+fn an_agents_refusal_of_a_helpers_ask_may_be_followed_by_one_line_of_why() {
+    let server = seat(QUIET);
+    waits_at(&server, CLAUDE_ASK, "Claude needs your permission to use Bash");
+    // Before it refused, a line typed at the ask is refused as any typing at a permission is.
+    assert!(is_the_guards_refusal(&says(&server, Some(AGENT), WHY)));
+    refuses(&server);
+    // The helper took the refusal and its list is gone; its status is still the one that waits (it says so a moment later than its screen).
+    show(&server, QUIET);
+    assert_eq!(says(&server, Some(AGENT), WHY), InputDecision::Send, "one line of why, for the helper to read");
+    assert!(is_the_guards_refusal(&says(&server, Some(AGENT), WHY)), "and once");
+}
+
+#[test]
+fn the_line_of_why_is_not_typed_while_a_list_of_offers_is_still_on_the_screen() {
+    let server = seat(QUIET);
+    waits_at(&server, CLAUDE_ASK, "Claude needs your permission to use Bash");
+    refuses(&server);
+    // Text typed into a list can pick an offer (a digit, a `y`), so it is not typed while the list is there.
+    for line in [WHY, "1 and then run it", "yes please run it"] {
+        assert!(is_the_guards_refusal(&says(&server, Some(AGENT), line)), "{line}");
+    }
+    show(&server, QUIET);
+    assert_eq!(says(&server, Some(AGENT), WHY), InputDecision::Send, "the list is gone: the line is let through, and the refusals did not use it up");
+}
+
+#[test]
+fn the_line_of_why_is_for_the_agent_that_refused_and_for_the_ask_it_refused() {
+    let server = seat(QUIET);
+    let _other = server.add_test_pane(OTHER, None, "claude", None);
+    waits_at(&server, CLAUDE_ASK, "Claude needs your permission to use Bash");
+    refuses(&server);
+    show(&server, QUIET);
+    assert!(is_the_guards_refusal(&says(&server, Some(OTHER), WHY)), "another agent did not refuse it");
+    assert!(is_the_guards_refusal(&says(&server, Some(control::UNNAMED_AGENT), WHY)), "nor did the agent of the MCP server");
+    // The helper asks again: a new ask has a new status, and the refusal was of the old one.
+    server.say_test_pane(HELPER, AgentState::Waiting, Some("claude"), Some("Claude needs your permission to use Bash"));
+    assert!(is_the_guards_refusal(&says(&server, Some(AGENT), WHY)), "a new ask");
+}
+
+#[test]
+fn the_line_of_why_is_one_line_of_words_and_comes_within_a_minute() {
+    let server = seat(QUIET);
+    waits_at(&server, CLAUDE_ASK, "Claude needs your permission to use Bash");
+    let at = Instant::now();
+    let keys = answer_keys(&server, "3");
+    assert_eq!(server.gate_input(HELPER, Some(AGENT), false, true, HeldInput::Keys { keys }, at), InputDecision::Send);
+    show(&server, QUIET);
+    let long = "w ".repeat(151);
+    for bad in ["y", "yes", "1", "two\nlines", "a key \x1b[B in it", long.as_str()] {
+        assert!(is_the_guards_refusal(&says_at(&server, Some(AGENT), bad, at)), "{bad:?}");
+    }
+    assert!(is_the_guards_refusal(&says_at(&server, Some(AGENT), WHY, at + Duration::from_secs(61))), "a minute later");
+    assert_eq!(says_at(&server, Some(AGENT), WHY, at + Duration::from_secs(59)), InputDecision::Send, "within it, and the refused lines did not use it up");
+}
+
+#[test]
+fn the_line_of_why_never_lets_an_allow_through_and_a_person_typing_in_the_pane_holds_it() {
+    let server = seat(QUIET);
+    waits_at(&server, CLAUDE_ASK, "Claude needs your permission to use Bash");
+    refuses(&server);
+    // While the line may follow, what allows is refused as ever: the Yes of the list, and keys that are no line of why.
+    for option in ["1", "2"] {
+        assert!(is_the_guards_refusal(&answers(&server, Some(AGENT), option)), "option {option}");
+    }
+    show(&server, QUIET);
+    for keys in [vec!["y"], vec!["enter"], vec!["1", "enter"]] {
+        let keys: Vec<String> = keys.into_iter().map(String::from).collect();
+        assert!(is_the_guards_refusal(&keys_from(&server, Some(AGENT), true, &keys)), "{keys:?}");
+    }
+    // A person who is typing in the pane is waited for, and the line is kept for after.
+    lock(&server.pane(HELPER).unwrap().inner).last_human_key_at = Some(Instant::now());
+    assert_eq!(
+        says(&server, Some(AGENT), WHY),
+        InputDecision::Refuse("refused: the user is typing in that pane; pass --when idle to queue until idle".into())
+    );
+    lock(&server.pane(HELPER).unwrap().inner).last_human_key_at = None;
+    assert_eq!(says(&server, Some(AGENT), WHY), InputDecision::Send, "the refusal did not use it up");
+}
+
+#[test]
+fn a_helper_that_asked_a_question_needs_no_line_of_why_to_be_typed_to() {
+    // A question is answered with keys, and any text typed at it is refused as it always was; the line of why is for a refusal.
+    let server = seat(QUIET);
+    waits_at(&server, QUESTION, "Question: which database?");
+    assert_eq!(answers(&server, Some(AGENT), "2"), InputDecision::Send);
+    assert_eq!(says(&server, Some(AGENT), WHY), InputDecision::Refuse(OLD_REFUSAL.into()), "an answer to a question is not a refusal");
+}

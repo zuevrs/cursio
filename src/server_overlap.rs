@@ -254,6 +254,7 @@ impl Server {
                 at: now,
                 folder: None,
                 said: Some(said.clone()),
+                wait: None,
             };
             self.tell_parent(family, report, said, now);
         }
