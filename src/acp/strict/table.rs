@@ -1,6 +1,7 @@
 //! The schema documents and what a method is checked against (`strict`, fix135 `s1`).
 //!
-//! There are two copies of the schema of the Agent Client Protocol (version 1, from the SDK 2.1.0 that `claude-agent-acp` 0.99.0 ships), kept in
+//! There are two copies of the schema of the Agent Client Protocol that are read (version 1, from the SDK 2.6.0, schema 1.31.0; the copies of the
+//! SDK 2.1.0 that `claude-agent-acp` 0.99.0 ships stay beside them, unread), kept in
 //! `src/acp/schema/`: the STABLE one, and the UNSTABLE one that adds the methods and fields that are not settled yet (`session/fork`,
 //! `providers/*`, `mcp/message`). A method is checked against the stable one first. One that only the unstable one has is checked against that,
 //! and the verdict says it needs the unstable schema: an agent that was not told to speak it answers that it has no such method.
@@ -15,9 +16,9 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The stable schema, as the SDK ships it.
-const STABLE: &str = include_str!("../schema/v1.schema.sdk-2.1.0.json");
+const STABLE: &str = include_str!("../schema/v1.schema.sdk-2.6.0.json");
 /// The same with the methods and the fields that are not settled.
-const UNSTABLE: &str = include_str!("../schema/v1.schema.unstable.sdk-2.1.0.json");
+const UNSTABLE: &str = include_str!("../schema/v1.schema.unstable.sdk-2.6.0.json");
 
 /// What a message is, in the schema's own sorting: a request that is answered, the answer, or a notice that is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
