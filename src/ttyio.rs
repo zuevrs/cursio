@@ -445,6 +445,8 @@ impl Line {
         match key {
             Key::Enter => {
                 let said: String = self.text.iter().collect();
+                // A line of nothing, or of nothing but blanks, is no line to send: a bare Return does nothing here, so a prompt with no words never
+                // comes from the keyboard (it comes from a first prompt given blank, or from a message whose words are blank and whose files are gone).
                 if said.trim().is_empty() {
                     return Edit::Same;
                 }
@@ -854,6 +856,9 @@ impl Choice {
         format!("\x1b[{}A\r\x1b[J", self.options.len() + 2 + more)
     }
 }
+
+#[cfg(test)]
+mod return_tests;
 
 #[cfg(test)]
 mod tests {
