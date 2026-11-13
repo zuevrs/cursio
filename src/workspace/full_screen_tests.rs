@@ -61,7 +61,14 @@ fn the_palette_and_the_view_menu_take_the_window_to_full_screen_and_back_and_eac
     assert!(fills_the_screen(cx, handle), "the row took the window to full screen");
     assert_eq!(row_of(cx, &workspace).as_deref(), Some("Exit full screen"), "the row now offers the way out");
     assert_eq!(menu_words(cx).as_deref(), Some("Exit Full Screen"), "and so does the line");
-    // The menu's door: the action of its line, sent to the window, takes the window back.
+    // The menu's door: the action of its line, sent to the window, takes the window back. A window that a person uses has the keyboard in a pane, and the line is sent to what has the
+    // keyboard (as in `header_split_tests`): with the keyboard nowhere, the line met no handler of the workspace here and the window stayed as it was.
+    cx.update_window(handle, |_, window, cx| {
+        let focus = workspace.read(cx).panes[&1].view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    })
+    .unwrap();
+    frame(cx, handle);
     let (_, action) = line_of(cx).expect("the line of the menu");
     cx.update_window(handle, |_, window, cx| window.dispatch_action(action, cx)).unwrap();
     frame(cx, handle);
