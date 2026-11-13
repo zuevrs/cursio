@@ -140,6 +140,14 @@ pub struct Kin {
     /// still open when a server starts again is `Lost`, whatever its turn said.
     #[serde(skip)]
     turn: Option<End>,
+    /// Whether it was at work (it worked, or asked) when it was last heard. Kept in the file: a server that is gone says nothing, so this is
+    /// what tells a helper that was lost in the middle of its turn, which its Manager still waits for, from one that had said it was done.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub busy: bool,
+    /// Whether its Manager's agent was told that it is over. Only a helper that was lost is told this way, when its Manager comes back
+    /// (`Lineage::lost_unheard`); the others are told as they end, by the pane's own word.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub told: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -370,6 +378,8 @@ impl Lineage {
             ended: None,
             said: None,
             turn: None,
+            busy: false,
+            told: false,
         });
         self.prune(now);
         id
@@ -420,6 +430,18 @@ impl Lineage {
     pub fn turn(&mut self, pane: u32, turn: Option<End>) {
         if let Some(kin) = self.find_mut(pane).filter(|kin| kin.ended.is_none()) {
             kin.turn = turn.filter(|how| matches!(how, End::Done | End::Failed));
+        }
+    }
+
+    /// A helper is at work (`true`: it works or it asks) or has stopped (`false`: its turn is done or failed). What is kept for the server
+    /// that is gone: only a helper that was at work is one whose Manager is owed word of its loss. Whether anything changed.
+    pub fn at_work(&mut self, pane: u32, busy: bool) -> bool {
+        match self.find_mut(pane).filter(|kin| kin.ended.is_none()) {
+            Some(kin) if kin.busy != busy => {
+                kin.busy = busy;
+                true
+            }
+            _ => false,
         }
     }
 
@@ -536,6 +558,28 @@ impl Lineage {
         found.sort_by_key(|kin| std::cmp::Reverse((kin.at(), kin.id)));
         found.truncate(most);
         found
+    }
+
+    /// The helpers of one lead that the server lost while they were at work and whose lead's agent has not been told yet, the oldest first.
+    /// A helper that had said it was done, or had never been heard, is not one: it was told when it ended, or there is nothing to tell.
+    pub fn lost_unheard(&self, lead_pane: u32, lead_session: Option<&str>) -> Vec<&Kin> {
+        let mut found: Vec<&Kin> = self
+            .kin
+            .iter()
+            .filter(|kin| kin.busy && !kin.told && kin.ended.is_some_and(|ended| ended.how == End::Lost) && self.belongs(kin, lead_pane, lead_session))
+            .collect();
+        found.sort_by_key(|kin| (kin.at(), kin.id));
+        found
+    }
+
+    /// The lead's agent was told that these helpers are over: each is told once. Whether anything changed.
+    pub fn heard_ending(&mut self, ids: &[u64]) -> bool {
+        let mut changed = false;
+        for kin in self.kin.iter_mut().filter(|kin| !kin.told && ids.contains(&kin.id)) {
+            kin.told = true;
+            changed = true;
+        }
+        changed
     }
 
     /// Takes the entry of a helper that is over out of the memory when `line` is exactly what starts it again (`Kin::way_back`) under
