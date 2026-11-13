@@ -82,6 +82,17 @@ pub(crate) use live::homes_for_test;
 mod everywhere;
 #[cfg(feature = "gui")]
 pub use everywhere::earlier_everywhere;
+// The sessions that run right now on this computer, whoever started them, for the group `Running` of the Sessions panel (design41):
+// what each source says as plain data, and the one `merge` that makes a list of them.
+#[cfg(feature = "gui")]
+mod running;
+#[cfg(feature = "gui")]
+pub use running::{Memory, Running, Scope, by_asked, file_clock, merge, read_running, roots_of};
+// Only the tests of the group name how a session is known: the window reads it as a word (`Known::word`).
+#[cfg(all(test, feature = "gui"))]
+pub use running::Known;
+#[cfg(all(test, feature = "gui"))]
+mod running_tests;
 // What a person typed in omp's sessions, for the history window of a Thread (`ctrl+r`).
 #[cfg(feature = "gui")]
 mod prompts;

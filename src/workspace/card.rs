@@ -27,6 +27,8 @@ pub(in crate::workspace) use session_marks::Archiving;
 mod session_rows;
 mod session_tail;
 mod list_earlier;
+// The group `Running` over the earlier sessions: the sessions that run on this computer now, whoever started them (design41).
+mod running_group;
 // The Branch view: what it says as data (`branch_view`) and the block that draws it in the panel and in a popover (`branch_block`).
 mod branch_block;
 pub(in crate::workspace) mod branch_view;
@@ -139,6 +141,8 @@ pub(super) struct Card {
     /// their answers is read when the sessions are shown, and the agents that are due are asked in the background.
     heard: Option<Heard>,
     hearing: Option<Task<()>>,
+    /// The sessions that run now, as the files of the agents said: the group `Running` over the earlier ones (`running_group`).
+    running: running_group::Group,
     /// What the computer the project is on says of the agents it can be asked about (when it is another computer than this
     /// one: here the chat list is this one's), read now and then.
     there: Option<There>,
@@ -1208,6 +1212,7 @@ impl Workspace {
             self.card_read_marks(cx);
             self.card_read_earlier(&sessions_root, cx);
             self.card_hear_agents(&sessions_root, cx);
+            self.card_read_running(&sessions_root, cx);
             self.card_read_spend(&sessions_root, cx);
             self.card_read_limits(cx);
         }
@@ -1928,13 +1933,16 @@ impl Workspace {
     /// file did not tell of already), the newest first. None while there is something that is not read yet.
     fn earlier_all(&self, root: &Path, cx: &gpui_kit::App) -> Option<Vec<Seen>> {
         let files = self.earlier_now(root, cx)?;
-        let mut rows: Vec<Seen> = files.into_iter().cloned().map(Seen::File).collect();
+        // A session of the group `Running` is told there, and not again here (a file that was written to a moment ago is going on, and a
+        // session that an agent said it had is the same one).
+        let running = self.running_ids(root, cx);
+        let mut rows: Vec<Seen> = files.into_iter().filter(|past| !running.contains(&past.id)).cloned().map(Seen::File).collect();
         // On this computer, or over there: the agents that are asked are the ones of the computer the project is on, and their
         // sessions meet the files' by id and by time all the same.
         if !self.card_askers().is_empty() {
             let at_work = self.sessions_at_work(cx);
             for said in self.asked_shown(root)?.rows {
-                if !at_work.contains(&said.id.as_str()) {
+                if !at_work.contains(&said.id.as_str()) && !running.contains(&said.id) {
                     rows.push(Seen::Said(said));
                 }
             }
@@ -2020,6 +2028,13 @@ impl Workspace {
             let feed = self.feed_section(ix, line, rect.w, window, cx);
             before += 1 + usize::from(feed.is_some());
             list = list.children(feed);
+        }
+        // The sessions that run on this computer and that no pane of this window holds stand under those, in a group of their own: the word
+        // `Running` and how many, then a row each. The earlier ones that follow have the word `Earlier` over them for as long as the group is
+        // there (and no word over them when it is not, as before). Two children of the list, both over the section (`section_above`).
+        if let Some(group) = self.running_group(&root, rect, window, cx) {
+            list = list.child(group).child(self.earlier_under_running());
+            before += 2;
         }
         let above = self.files.card.section_above(before);
         // What was before follows, the pinned ones first and then the others, the newest first: one list with no word over a part of it.
@@ -2645,6 +2660,8 @@ impl Workspace {
                             self.feed_describe(line.agent.key.1, out, cx);
                         }
                     }
+                    // The sessions that run and that no pane here holds: the group over the earlier ones.
+                    self.running_describe(root, out, cx);
                 }
                 // What the foot of the sessions says and what the card behind it holds: a line each.
                 out.push_str(&self.usage_describe());
