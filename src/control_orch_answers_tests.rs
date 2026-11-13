@@ -116,6 +116,7 @@ fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_childre
         max_depth: 2,
         max_children: 1,
         max_tab_panes: 8,
+        ..Default::default()
     };
     // Mended to the new fact (fix92, t1): the cap counts the helpers at work, and its refusal says which kind counts and names the key; it no
     // longer tells the Manager to close a helper, because a finished one takes no place of it. `pane_close` is in the words of the second

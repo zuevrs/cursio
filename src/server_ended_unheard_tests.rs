@@ -35,7 +35,7 @@ fn waited_for(mut done: impl FnMut() -> bool) -> bool {
 
 #[cfg(unix)]
 fn orch(max_children: u32) -> config::OrchestrationConfig {
-    config::OrchestrationConfig { enabled: true, max_depth: 1, max_children, max_tab_panes: 8 }
+    config::OrchestrationConfig { enabled: true, max_depth: 1, max_children, max_tab_panes: 8, ..Default::default() }
 }
 
 /// A helper of `manager` that is started with the line `line`, as `cursio agent start` does.

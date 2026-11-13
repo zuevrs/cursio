@@ -11,7 +11,7 @@ const MANAGER: u32 = 4800;
 const CARRIED: u32 = 4899;
 
 fn orch(max_children: u32) -> config::OrchestrationConfig {
-    config::OrchestrationConfig { enabled: true, max_depth: 1, max_children, max_tab_panes: 8 }
+    config::OrchestrationConfig { enabled: true, max_depth: 1, max_children, max_tab_panes: 8, ..Default::default() }
 }
 
 /// A pane under the Manager.

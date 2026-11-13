@@ -4662,7 +4662,7 @@ mod tests {
         exited_child.exited = Some(0);
         let panes = vec![root, child, exited_child];
         let mut config = Config::default();
-        config.orchestration = crate::config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 4, max_tab_panes: 8 };
+        config.orchestration = crate::config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 4, max_tab_panes: 8, ..Default::default() };
 
         let root_val = whoami_value(&panes, Some(1), &config);
         assert_eq!(root_val["pane"], 1);

@@ -9326,7 +9326,7 @@ sleep 6
             _ => unreachable!(),
         };
         let cfg = config::Config::default();
-        let orch = config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 6, max_tab_panes: 8 };
+        let orch = config::OrchestrationConfig { enabled: true, max_depth: 1, max_children: 6, max_tab_panes: 8, ..Default::default() };
 
         // Plain shell pane 1 (not an agent): spawning a child from it gives depth 0, not 1.
         let (shell, _) = seated_without_pty(&server, &spec_of(1, None, None));
@@ -9391,7 +9391,7 @@ sleep 6
             _ => unreachable!(),
         };
         let cfg = config::Config::default();
-        let orch = config::OrchestrationConfig { enabled: true, max_depth: 2, max_children: 2, max_tab_panes: 8 };
+        let orch = config::OrchestrationConfig { enabled: true, max_depth: 2, max_children: 2, max_tab_panes: 8, ..Default::default() };
         let (_parent, _) = seated_without_pty(&server, &spec_of(1, None, Some("claude\r")));
 
         // First two children succeed.
@@ -9410,7 +9410,7 @@ sleep 6
         assert!(check_orchestration_caps(&orch, &server.relations(&cfg), Some(1)).is_ok());
 
         // When orchestration.enabled = false, any spawn with parent_pane = Some(_) is refused, while None works.
-        let disabled = config::OrchestrationConfig { enabled: false, max_depth: 2, max_children: 6, max_tab_panes: 8 };
+        let disabled = config::OrchestrationConfig { enabled: false, max_depth: 2, max_children: 6, max_tab_panes: 8, ..Default::default() };
         let err = check_orchestration_caps(&disabled, &server.relations(&cfg), Some(1)).unwrap_err();
         // Mended to the NEW fact (fix132 r1): the refusal no longer tells an agent to set `orchestration.enabled = true`; it names the switch and says it is the person's.
         assert!(err.starts_with("refused:") && err.contains("`orchestration.enabled`") && !err.contains("= true"), "{err}");
@@ -10134,7 +10134,7 @@ sleep 6
 
     #[test]
     fn a_pane_is_put_under_another_unless_that_is_a_circle_or_over_the_depth_or_over_the_children_of_the_settings() {
-        let orch = |max_depth: u32, max_children: u32| config::OrchestrationConfig { enabled: true, max_depth, max_children, max_tab_panes: 8 };
+        let orch = |max_depth: u32, max_children: u32| config::OrchestrationConfig { enabled: true, max_depth, max_children, max_tab_panes: 8, ..Default::default() };
         // 1 leads: it began 2 and 3 (agents). 5 is an agent that began 6 (an agent) and 7 (a shell); 8 is a shell; 9 is another lead.
         let relations = vec![
             relation(1, None, true),
@@ -10189,7 +10189,7 @@ sleep 6
         assert_eq!(check_adoption(&orch(1, 2), &after_end_of(6), 6, 1), Ok(()), "a pane that ended takes no room");
 
         // The switch of the agents that start agents is not what the person is asked: it is the person's own doing.
-        let off = config::OrchestrationConfig { enabled: false, max_depth: 1, max_children: 6, max_tab_panes: 8 };
+        let off = config::OrchestrationConfig { enabled: false, max_depth: 1, max_children: 6, max_tab_panes: 8, ..Default::default() };
         assert_eq!(ok(&off, 8, 1), Ok(()));
         // And what a start is told is the same sentence: the one that names the setting.
         let start = check_orchestration_caps(&orch(1, 2), &relations, Some(1)).unwrap_err();
@@ -10269,7 +10269,7 @@ sleep 6
         // The caps are those of the settings it is given (the handler reads the config of the computer; this is the same call with
         // the settings in hand): 192 has an agent under it, which would be two agents down from 190.
         let settings = |max_depth: u32, max_children: u32| config::Config {
-            orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children, max_tab_panes: 8 },
+            orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children, max_tab_panes: 8, ..Default::default() },
             ..config::Config::default()
         };
         let said = server.adopt(192, 190, &settings(1, 6)).unwrap_err();
@@ -10308,7 +10308,7 @@ sleep 6
 
     /// The settings of the computer as a test wants them: what `orchestration` says, and the rest as it is by default.
     fn caps(max_depth: u32, max_children: u32) -> config::Config {
-        config::Config { orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children, max_tab_panes: 8 }, ..config::Config::default() }
+        config::Config { orchestration: config::OrchestrationConfig { enabled: true, max_depth, max_children, max_tab_panes: 8, ..Default::default() }, ..config::Config::default() }
     }
 
     #[test]
@@ -10437,7 +10437,7 @@ sleep 6
         let dir = folder("adopt-race");
         let Some((_path, server)) = serve_with(&dir, None) else { return };
         let settings = config::Config {
-            orchestration: config::OrchestrationConfig { enabled: true, max_depth: 9, max_children: 9, max_tab_panes: 8 },
+            orchestration: config::OrchestrationConfig { enabled: true, max_depth: 9, max_children: 9, max_tab_panes: 8, ..Default::default() },
             ..config::Config::default()
         };
         let mut seated = Vec::new();

@@ -14,7 +14,7 @@ const MANAGER: u32 = 4200;
 const FIRST_HELPER: u32 = 4201;
 
 fn orch(max_children: u32) -> config::OrchestrationConfig {
-    config::OrchestrationConfig { enabled: true, max_depth: 1, max_children, max_tab_panes: 8 }
+    config::OrchestrationConfig { enabled: true, max_depth: 1, max_children, max_tab_panes: 8, ..Default::default() }
 }
 
 /// What a helper of a Manager is, for a test that builds the family.
