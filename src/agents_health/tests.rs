@@ -144,11 +144,13 @@ fn an_adapter_is_needed_by_the_cards_that_start_through_a_package_and_is_judged_
     assert_eq!(judged(OnDisk::Nothing, None), Grade::Ok, "every agent stands so until its first Thread: that is no fault");
     assert_eq!(fact_of(claude, Found { adapter: None, ..fine(claude) }, Kind::Adapter).grade, Grade::Unknown);
 
-    // A version that is not the pin has the line that puts the pinned one in place, and the details say why the two differ (fix365, the owner's A741: the row
-    // said that they differ and had nothing to press); a fact that no line mends has no fix, and one that says all in its words has no clause after them.
+    // A version that is not the pin has `Move now`, which puts the pinned one in place (the owner's A741: the row said that they differ and had nothing to press;
+    // fix365's first answer typed a line into a tab and is gone), and the details say why the two differ; a fact that no button mends has no fix, and one that says
+    // all in its words has no clause after them.
     let fact = |disk: OnDisk| fact_of(claude, Found { adapter: Some(AdapterFound { disk, cached: None }), ..fine(claude) }, Kind::Adapter);
     let off = fact(OnDisk::Installed { version: Some("0.0.1".into()), trial: false });
-    assert_eq!(off.fix, Some(Fix::ShowAdapterLine));
+    assert_eq!(off.fix, Some(Fix::MoveAdapter));
+    assert_eq!(off.note, "It moves to the pinned one a moment after a window starts");
     assert_eq!(off.details(), format!("The adapter is 0.0.1, this Cursio uses {pin}: another release of Cursio put it here, and each release uses the adapter it was tried with"));
     let did_not_start = fact(OnDisk::DidNotStart);
     assert_eq!((did_not_start.fix.as_ref(), did_not_start.details().as_str()), (None, "The adapter that was installed did not start"), "no line puts an adapter in again that did not start");
@@ -211,13 +213,11 @@ fn a_fix_says_in_the_cards_own_words_what_to_do_by_hand() {
     assert_eq!(Fix::InstallHooks.says(claude), "run `cursio hooks install claude`");
     assert_eq!(Fix::ShowUpdateLine.says(claude), "run `claude update`");
     assert_eq!(Fix::OpenFolder(PathBuf::from("/s")).says(claude), "look at its folder");
-    assert_eq!(Fix::ShowAdapterLine.says(claude), "run `cursio adapters update claude`");
-    assert_eq!(Fix::ShowAdapterLine.label(claude), "Update adapter");
-    let keys: Vec<&str> = [Fix::SignIn, Fix::InstallHooks, Fix::ShowUpdateLine, Fix::OpenFolder(PathBuf::new()), Fix::ShowAdapterLine].iter().map(Fix::key).collect();
-    assert_eq!(keys, ["sign_in", "install_hooks", "show_update_line", "open_folder", "show_adapter_line"]);
-    // The line that is typed into a terminal of Cursio's own names its program as every pane has it, and only an agent that has an adapter has one.
-    assert_eq!(adapter_update_line(claude).as_deref(), Some("\"$CURSIO_BIN\" adapters update claude"));
-    assert_eq!(adapter_update_line(VendorId::Cursor.spec()), None, "Cursor Agent starts its own program");
+    // What the doctor says by hand is the command that `Move now` does for a person who has a window.
+    assert_eq!(Fix::MoveAdapter.says(claude), "run `cursio adapters update claude`");
+    assert_eq!(Fix::MoveAdapter.label(claude), "Move now");
+    let keys: Vec<&str> = [Fix::SignIn, Fix::InstallHooks, Fix::ShowUpdateLine, Fix::OpenFolder(PathBuf::new()), Fix::MoveAdapter].iter().map(Fix::key).collect();
+    assert_eq!(keys, ["sign_in", "install_hooks", "show_update_line", "open_folder", "move_adapter"]);
 }
 
 #[cfg(unix)]

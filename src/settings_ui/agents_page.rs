@@ -448,6 +448,15 @@ enum Doing {
     HooksOnly,
 }
 
+/// How a `Move now` of an agent stands (the owner's A741): the line under its row says where the adapter goes while npm works and the version when it is there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Move {
+    /// The adapter that this Cursio uses is being put in place, in the background: the version it goes to.
+    Going(String),
+    /// It is in place beside the old one, and the next Thread tries it: the version that was put there.
+    Done(String),
+}
+
 /// What the steps of the list remember between frames.
 #[derive(Default)]
 pub(super) struct SetUp {
@@ -461,9 +470,13 @@ pub(super) struct SetUp {
     /// The agent whose files are being changed, and what it is being changed to: its row says so until the change is over, and no other
     /// press is heard meanwhile.
     busy: Option<(welcome::Agent, bool)>,
-    /// What went wrong when an agent was last set up or taken out, a line each, until the page is opened again or it is tried again.
+    /// What went wrong when an agent was last set up or taken out, or its adapter was last moved, a line each, until the page is opened again or it is tried again.
     said: HashMap<welcome::Agent, Vec<String>>,
     task: Option<Task<()>>,
+    /// How the `Move now` of each agent stands, and the tasks that are making the moves that go on: a move does not hold up the other presses of the page, for
+    /// its files are the adapters' and not the agent's.
+    moves: HashMap<welcome::Agent, Move>,
+    move_tasks: HashMap<welcome::Agent, Task<()>>,
 }
 
 impl SettingsView {
@@ -476,6 +489,8 @@ impl SettingsView {
         if self.setup.busy.is_none() {
             self.setup.said.clear();
         }
+        // A move that is over is let go as what a change said is; one that goes on is not: its row goes on saying where it goes.
+        self.setup.moves.retain(|_, now| matches!(now, Move::Going(_)));
     }
 
     /// The row of an agent as the person is told it: its state, whether it can be set up and how far that has gone, and how it opens.
@@ -609,9 +624,55 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// What went wrong the last time this agent was set up or taken out, for its panel.
+    /// What went wrong the last time this agent was set up or taken out, or its adapter was moved, for its panel.
     pub(super) fn setup_said(&self, agent: welcome::Agent) -> &[String] {
         self.setup.said.get(&agent).map_or(&[], Vec::as_slice)
+    }
+
+    /// How the `Move now` of this agent stands, where it was pressed since the page was opened.
+    pub(super) fn setup_moving(&self, agent: welcome::Agent) -> Option<&Move> {
+        self.setup.moves.get(&agent)
+    }
+
+    /// `Move now` of the line under a row was pressed: the adapter that this Cursio uses is put beside the one that is on this computer, away from the interface's
+    /// thread and with no Thread needed (`adapters::move_to_pin`: no day's gate, and no wait after a failure that a start makes). The row says where it goes
+    /// meanwhile (`Move::Going`) and then the version (`Move::Done`), or what stopped it (`setup.said`: the first cause under the row, all of them in its panel).
+    pub(super) fn setup_move(&mut self, agent: welcome::Agent, cx: &mut Context<Self>) {
+        if matches!(self.setup.moves.get(&agent), Some(Move::Going(_))) {
+            return;
+        }
+        let Some(adapter) = crate::agents_health::adapter_of(VendorId::from(agent).spec()) else { return };
+        let Some(pin) = adapter.pin.clone() else { return };
+        let place = self.adapter_place();
+        self.setup.said.remove(&agent);
+        self.setup.moves.insert(agent, Move::Going(pin.clone()));
+        self.setup.move_tasks.insert(
+            agent,
+            cx.spawn(async move |this, cx| {
+                let moved = cx.background_executor().spawn(async move { crate::adapters::move_to_pin(&place, &adapter) }).await;
+                let _ = this.update(cx, |this, cx| this.setup_moved(agent, &pin, moved, cx));
+            }),
+        );
+        cx.notify();
+    }
+
+    /// The move of this agent's adapter ended: the version that is in place, or the words of what stopped it (the same ones that `cursio adapters update` prints,
+    /// which went through `io_words::why` where an `io::Error` was behind them), with a title over them that says what could not be done and for which agent.
+    fn setup_moved(&mut self, agent: welcome::Agent, pin: &str, moved: Result<String, crate::adapters::Failed>, cx: &mut Context<Self>) {
+        self.setup.move_tasks.remove(&agent);
+        match moved {
+            Ok(version) => {
+                self.setup.moves.insert(agent, Move::Done(version));
+            }
+            Err(why) => {
+                self.setup.moves.remove(&agent);
+                let title = format!("Cursio could not move the {} adapter to {pin}", agent.title());
+                self.setup.said.insert(agent, vec![title, format!("{}: {why}", agent.title())]);
+            }
+        }
+        // What the files say now: the line under the row is judged from them, and the adapter has just changed.
+        self.catalogue_ask_health(cx);
+        cx.notify();
     }
 
     /// The page is opened: this computer's session server is asked, off this thread, which panes have told it how they stand and how long ago

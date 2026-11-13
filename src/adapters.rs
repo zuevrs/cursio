@@ -854,8 +854,10 @@ fn put_the_pin_in_place(w: &Where, adapter: &Adapter, pin: &str, now: SystemTime
     if !is_folder_name(&wanted, adapter.name) {
         return Err(Failed(format!("the card of {} names a version of {} that is not one", adapter.display, adapter.package)));
     }
-    let have = |kind: &str| read_folder(&w.home, adapter.name, kind).as_deref() == Some(wanted.as_str());
-    if have("current") || have("next") || have("skip") {
+    // Nothing to do where the pinned folder is whole and is the one that starts or the one on trial, and where it was put in and did not start (`skip`: a start
+    // does not put in again what did not start, and nor does a press: it says so).
+    let in_place = || pin_is_in(&w.home, adapter, &wanted) || read_folder(&w.home, adapter.name, "skip").as_deref() == Some(wanted.as_str());
+    if in_place() {
         return Ok(Looked::UpToDate);
     }
     if !force && failed_lately(&w.home, adapter, now) {
@@ -866,7 +868,7 @@ fn put_the_pin_in_place(w: &Where, adapter: &Adapter, pin: &str, now: SystemTime
     let put: Result<Looked, Failed> = (|| {
         let _lock = Lock::take(&w.home, adapter.name, progress)?;
         // What waited for the lock may find the work done: another window, or a Thread, put the pin there while this one waited.
-        if have("current") || have("next") || have("skip") {
+        if in_place() {
             return Ok(Looked::UpToDate);
         }
         tidy(&w.home, adapter);
@@ -882,6 +884,12 @@ fn put_the_pin_in_place(w: &Where, adapter: &Adapter, pin: &str, now: SystemTime
         }
     }
     put
+}
+
+/// Whether the folder `wanted` (`NAME-PIN`) is here whole and is what starts or what is on trial: a pointer to a folder that was taken away, or that npm left
+/// half done, is no adapter in place, and the move puts it there again.
+fn pin_is_in(home: &Path, adapter: &Adapter, wanted: &str) -> bool {
+    bin_of(&home.join(wanted), &adapter.package).is_some() && ["current", "next"].iter().any(|kind| read_folder(home, adapter.name, kind).as_deref() == Some(wanted))
 }
 
 /// Whether a move to the pin failed less than `RETRY_AFTER` before `now`. A stamp of a time that has not come yet (a clock that was put back) is no reason to wait.
@@ -947,10 +955,7 @@ fn in_place(home: &Path, adapter: &Adapter) -> bool {
         return true;
     }
     match &adapter.pin {
-        Some(pin) => {
-            let wanted = format!("{}-{}", adapter.name, pin);
-            ["current", "next"].iter().any(|kind| read_folder(home, adapter.name, kind).as_deref() == Some(wanted.as_str()))
-        }
+        Some(pin) => pin_is_in(home, adapter, &format!("{}-{}", adapter.name, pin)),
         None => chosen(home, adapter).is_some(),
     }
 }
@@ -990,10 +995,14 @@ pub fn install_ahead() {
     }
     let _ = std::thread::Builder::new().name("adapters-ahead".into()).spawn(|| {
         let w = Where::of_window();
-        for adapter in wanted_ahead(&w, &|adapter| been_here(&w, adapter)) {
-            let _ = install_quietly(&w, &adapter);
-        }
+        let _ = put_ahead(&w, &|adapter| been_here(&w, adapter));
     });
+}
+
+/// What `install_ahead` does on its own thread: the adapter of each agent that `wanted_ahead` names is put on the computer, one after the other, and what
+/// each came to is given back for a test to read, and told to no one else.
+pub(crate) fn put_ahead(w: &Where, been_here: &dyn Fn(&Adapter) -> bool) -> Vec<(&'static str, Result<Looked, Failed>)> {
+    wanted_ahead(w, been_here).into_iter().map(|adapter| (adapter.name, install_quietly(w, &adapter))).collect()
 }
 
 /// Looks for a newer one in the background, once a day (an adapter with a pin has none to look for: its pin is put in place if it is not, the way a window does as

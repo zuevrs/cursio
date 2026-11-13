@@ -362,3 +362,36 @@ fn npm_is_run_with_the_folder_of_its_own_node_first_whatever_path_the_window_has
     let path = fs::read_to_string(machine.bin.join("path")).unwrap();
     assert_eq!(path.trim().split(':').next().map(Path::new), Some(machine.bin.as_path()), "{path}");
 }
+
+#[cfg(unix)]
+#[test]
+fn what_a_window_does_as_it_starts_moves_a_pinned_adapter_with_no_thread_and_no_day_that_has_to_pass() {
+    // The owner's A741: `The adapter is 1.0.0, this Cursio uses 2.6.0` stood on the Agents page until a Thread of that agent had started and a day had gone by.
+    let machine = Machine::new("adapters_pin_put_ahead");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    let pin = pin_of(&codex);
+    write_pointer(&w.home, "codex", "checked", &unix_secs(SystemTime::now()).to_string()).unwrap();
+    let only_codex = |adapter: &Adapter| adapter.name == "codex";
+    assert_eq!(put_ahead(&w, &only_codex), vec![("codex", Ok(Looked::Installed(format!("codex-{pin}"))))], "{}", machine.log());
+    assert_eq!(fs::read_to_string(w.home.join("codex.next")).unwrap().trim(), format!("codex-{pin}"), "the next Thread tries it");
+    assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), "codex-1.0.0", "the one that has been tried stays until it has answered");
+    // The window that starts after it finds nothing to do, and npm is not run.
+    let installs = machine.asked("install");
+    assert_eq!(put_ahead(&w, &only_codex), Vec::new());
+    assert_eq!(machine.asked("install"), installs, "{}", machine.log());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pointer_to_a_pinned_folder_that_is_gone_is_no_adapter_in_place_and_the_move_puts_it_there_again() {
+    let machine = Machine::new("adapters_pin_gone");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    let pin = pin_of(&codex);
+    assert_eq!(update(&w, &codex, SystemTime::now(), false, &mut nothing()), Ok(Looked::Installed(format!("codex-{pin}"))));
+    fs::remove_dir_all(w.home.join(format!("codex-{pin}"))).unwrap();
+    // The pointer says `next` is the pin and nothing is there: the person's press, a window's start and a Thread are all asked to make it whole.
+    assert_eq!(wanted(&w, "codex"), ["codex"]);
+    assert_eq!(update(&w, &codex, SystemTime::now(), false, &mut nothing()), Ok(Looked::Installed(format!("codex-{pin}"))));
+    assert_eq!(move_to_pin(&w, &codex), Ok(pin.clone()));
+    assert_eq!(wanted(&w, "codex"), Vec::<&str>::new());
+}

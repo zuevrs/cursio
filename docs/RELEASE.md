@@ -108,7 +108,7 @@ Claude Code, Codex and pi speak ACP through an npm adapter, and the card of each
 3. Change the number in the card. `cargo test adapter_pin_tests` fails when a card names another version than its frame, when the table of agents starts an adapter at another version than its card, or when a card names no exact version. Then `rg` the old number and mend the places that quote it (the docs, and the tests of `src/agents.rs` that name a line).
 4. Whoever makes the release does ONE real check of the new version with the real agent, and writes its result in the commit.
 
-A computer that has another version installed (an older one, or a newer one that an earlier Cursio took) gets the pinned one installed beside it by the daily look after a Thread of that agent has started, and takes it on the start after that; the old folder is tidied away by the same rule as before. `cursio adapters update NAME` does the same at once.
+A computer that has another version installed (an older one, or a newer one that an earlier Cursio took) gets the pinned one installed beside it in the background as a window starts (no Thread is needed and no day's gate stands before it: a try that failed is waited out for half an hour), and takes it on the start after that; the old folder is tidied away by the same rule as before. `cursio adapters update NAME` does the same at once, and so does **Move now** on the Agents page, which also says why when it cannot.
 
 ## Bumping the version
 
