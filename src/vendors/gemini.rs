@@ -138,7 +138,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
     // The plan's table (section 4) did not check Gemini CLI on Windows: nothing is written.
-    windows: super::windows::OnWindows::UNKNOWN,
+    // No page was read that says how Gemini CLI is had on Windows (`Way::Unknown`), but the card's second line is for Homebrew, which Windows has not: its npm line is the one for it.
+    windows: super::windows::OnWindows { install_with: Some("npm"), ..super::windows::OnWindows::UNKNOWN },
     session_picks: super::session_picks::NO_PICKS,
 };
 
