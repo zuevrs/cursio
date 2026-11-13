@@ -226,6 +226,27 @@ fn painted(name: &str, at: Seen) {
     });
 }
 
+// What each name was painted at last, cut to what the elements round it let through (an `overflow_hidden` box clips what lies outside it): a test of the window asks whether a
+// control that is laid out past the edge of its card is drawn past it (`visible_part`). The box that `mark` and `spots` read is the control's layout box, which no clip changes.
+#[cfg(all(test, feature = "offscreen"))]
+std::thread_local! {
+    static VISIBLE: std::cell::RefCell<BTreeMap<String, [f32; 4]>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+fn visible_through(name: &str, bounds: gpui_kit::Bounds<gpui_kit::Pixels>, window: &gpui_kit::Window) {
+    let seen = bounds.intersect(&window.content_mask().bounds);
+    let at = [f32::from(seen.origin.x), f32::from(seen.origin.y), f32::from(seen.size.width), f32::from(seen.size.height)];
+    VISIBLE.with(|all| all.borrow_mut().insert(name.to_string(), at));
+}
+
+/// Where the control of this name was painted last, cut to what the elements round it let through: left, top, width and height, none if it was never painted. A control that is
+/// wholly outside such a box has no width or no height left.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn visible_part(name: &str) -> Option<[f32; 4]> {
+    VISIBLE.with(|all| all.borrow().get(name).copied())
+}
+
 /// Starts the count of the places that names are painted at: the frame that is drawn next is the first of it.
 #[cfg(all(test, feature = "offscreen"))]
 #[cfg(unix)]
@@ -283,7 +304,7 @@ pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
                 with_seen(|seen| put(seen, prepaint_name, at));
                 (ox, oy)
             },
-            move |bounds, (ox, oy), _, _| {
+            move |bounds, (ox, oy), window, _| {
                 let (opacity, mdx, mdy) = current_motion();
                 let at = (
                     f32::from(bounds.origin.x),
@@ -297,6 +318,10 @@ pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
                 );
                 #[cfg(test)]
                 painted(&name, at);
+                #[cfg(test)]
+                visible_through(&name, bounds, window);
+                #[cfg(not(test))]
+                let _ = window;
                 with_seen(|seen| put(seen, name, at));
             },
         )
