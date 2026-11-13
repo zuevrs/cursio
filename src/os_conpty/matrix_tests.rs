@@ -104,9 +104,36 @@ struct Case {
     passes: &'static [&'static str],
     /// What the program reads if what was typed came whole (what was typed, when this is `None`).
     reads_as: Option<&'static str>,
+    /// What this Windows does with the row, as it was measured (the words of the table): what the terminal gets of what was written, then what the
+    /// program reads of what was typed. A `-` is a way that the row does not use.
+    expect: (&'static str, &'static str),
+    /// What the console says to the program of its own accord, before the terminal has typed anything.
+    early: Early,
+    /// The key records that a program that reads them is told of what was typed, in the words of the table, joined by spaces: none at all is `""`.
+    records: Option<&'static str>,
 }
 
-const NONE: Case = Case { name: "", writes: "", types: "", reader: Reads::Bytes, input: 0, passes: &[], reads_as: None };
+/// What the console tells the program at once.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Early {
+    Nothing,
+    /// An answer of its own, whatever it says (what it says of itself changes from one build of Windows to the next).
+    Something,
+    Exactly(&'static str),
+}
+
+const NONE: Case = Case {
+    name: "",
+    writes: "",
+    types: "",
+    reader: Reads::Bytes,
+    input: 0,
+    passes: &[],
+    reads_as: None,
+    expect: ("-", "-"),
+    early: Early::Nothing,
+    records: None,
+};
 
 /// Shift and Enter pressed and let go of, as the win32 input mode writes keys: `Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`. The state is 0x10 while Shift is down.
 const SHIFT_ENTER_WIN32: &str = "\x1b[16;42;0;1;16;1_\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_\x1b[16;42;0;0;0;1_";
@@ -114,40 +141,40 @@ const SHIFT_ENTER_WIN32: &str = "\x1b[16;42;0;1;16;1_\x1b[13;28;13;1;16;1_\x1b[1
 const CASES: &[Case] = &[
     // What the console says at its start and in answer to nothing: taken off the rows that follow.
     Case { name: "nothing is written or typed", ..NONE },
-    Case { name: "kitty keyboard: ask for the flags", writes: "\x1b[?u", types: "\x1b[?0u", passes: &["\x1b[?u"], ..NONE },
-    Case { name: "kitty keyboard: turn on, then ask", writes: "\x1b[>1u\x1b[?u", types: "\x1b[?1u", passes: &["\x1b[>1u", "\x1b[?u"], ..NONE },
-    Case { name: "Shift+Enter as the kitty keyboard types it", types: "\x1b[13;2u", ..NONE },
-    Case { name: "Shift+Enter as the kitty keyboard types it (key records)", types: "\x1b[13;2u", reader: Reads::Keys, ..NONE },
-    Case { name: "Shift+Enter as the win32 input mode types it", types: SHIFT_ENTER_WIN32, reads_as: Some("\r"), ..NONE },
-    Case { name: "Shift+Enter as the win32 input mode types it (key records)", types: SHIFT_ENTER_WIN32, reader: Reads::Keys, ..NONE },
-    Case { name: "Enter typed as a carriage return (key records)", types: "\r", reader: Reads::Keys, ..NONE },
-    Case { name: "synchronized update: ask for the mode", writes: "\x1b[?2026$p", types: "\x1b[?2026;2$y", passes: &["\x1b[?2026$p"], ..NONE },
-    Case { name: "synchronized update: a frame", writes: "\x1b[?2026hFRAME\x1b[?2026l", passes: &["\x1b[?2026h", "\x1b[?2026l"], ..NONE },
-    Case { name: "clipboard: OSC 52 write", writes: "\x1b]52;c;aGVsbG8=\x07", passes: &["\x1b]52;c;aGVsbG8=\x07"], ..NONE },
-    Case { name: "link: OSC 8", writes: "\x1b]8;;https://example.com\x07link\x1b]8;;\x07", passes: &["\x1b]8;;https://example.com\x07", "\x1b]8;;\x07"], ..NONE },
+    Case { name: "kitty keyboard: ask for the flags", expect: ("works", "works"), writes: "\x1b[?u", types: "\x1b[?0u", passes: &["\x1b[?u"], ..NONE },
+    Case { name: "kitty keyboard: turn on, then ask", expect: ("works", "works"), writes: "\x1b[>1u\x1b[?u", types: "\x1b[?1u", passes: &["\x1b[>1u", "\x1b[?u"], ..NONE },
+    Case { name: "Shift+Enter as the kitty keyboard types it", expect: ("-", "works"), types: "\x1b[13;2u", ..NONE },
+    Case { name: "Shift+Enter as the kitty keyboard types it (key records)", records: Some(""), types: "\x1b[13;2u", reader: Reads::Keys, ..NONE },
+    Case { name: "Shift+Enter as the win32 input mode types it", expect: ("-", "works"), types: SHIFT_ENTER_WIN32, reads_as: Some("\r"), ..NONE },
+    Case { name: "Shift+Enter as the win32 input mode types it (key records)", records: Some("kd-10-2a-0000-0010 kd-0d-1c-000d-0010 ku-0d-1c-000d-0010 ku-10-2a-0000-0000"), types: SHIFT_ENTER_WIN32, reader: Reads::Keys, ..NONE },
+    Case { name: "Enter typed as a carriage return (key records)", records: Some("kd-0d-1c-000d-0000 ku-0d-1c-000d-0000"), types: "\r", reader: Reads::Keys, ..NONE },
+    Case { name: "synchronized update: ask for the mode", expect: ("filtered", "works"), early: Early::Exactly("\x1b[?2026;0$y"), writes: "\x1b[?2026$p", types: "\x1b[?2026;2$y", passes: &["\x1b[?2026$p"], ..NONE },
+    Case { name: "synchronized update: a frame", expect: ("works", "-"), writes: "\x1b[?2026hFRAME\x1b[?2026l", passes: &["\x1b[?2026h", "\x1b[?2026l"], ..NONE },
+    Case { name: "clipboard: OSC 52 write", expect: ("works", "-"), writes: "\x1b]52;c;aGVsbG8=\x07", passes: &["\x1b]52;c;aGVsbG8=\x07"], ..NONE },
+    Case { name: "link: OSC 8", expect: ("works", "-"), writes: "\x1b]8;;https://example.com\x07link\x1b]8;;\x07", passes: &["\x1b]8;;https://example.com\x07", "\x1b]8;;\x07"], ..NONE },
     Case {
-        name: "prompt marks: OSC 133 A, B, C, D",
+        name: "prompt marks: OSC 133 A, B, C, D", expect: ("works", "-"),
         writes: "\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C\x07\x1b]133;D;0\x07",
         passes: &["\x1b]133;A\x07", "\x1b]133;B\x07", "\x1b]133;C\x07", "\x1b]133;D;0\x07"],
         ..NONE
     },
     Case {
-        name: "bracketed paste: turn on, then a paste of two lines",
+        name: "bracketed paste: turn on, then a paste of two lines", expect: ("works", "works"),
         writes: "\x1b[?2004h",
         types: "\x1b[200~one\rtwo\x1b[201~",
         passes: &["\x1b[?2004h"],
         ..NONE
     },
-    Case { name: "cursor shape: steady underline", writes: "\x1b[4 q", passes: &["\x1b[4 q"], ..NONE },
-    Case { name: "cursor shape: blinking bar", writes: "\x1b[5 q", passes: &["\x1b[5 q"], ..NONE },
-    Case { name: "cursor shape: steady bar", writes: "\x1b[6 q", passes: &["\x1b[6 q"], ..NONE },
-    Case { name: "alternate screen", writes: "\x1b[?1049hALT\x1b[?1049l", passes: &["\x1b[?1049h", "\x1b[?1049l"], ..NONE },
-    Case { name: "device attributes: DA1", writes: "\x1b[c", types: "\x1b[?62;22c", passes: &["\x1b[c"], ..NONE },
-    Case { name: "terminal version: XTVERSION", writes: "\x1b[>q", types: "\x1bP>|probe 1\x1b\\", passes: &["\x1b[>q"], ..NONE },
-    Case { name: "cursor place: ask with DSR 6", writes: "\x1b[6n", types: "\x1b[5;7R", passes: &["\x1b[6n"], ..NONE },
-    Case { name: "background colour: OSC 11 query", writes: "\x1b]11;?\x07", types: "\x1b]11;rgb:0000/0000/0000\x07", passes: &["\x1b]11;?\x07"], ..NONE },
+    Case { name: "cursor shape: steady underline", expect: ("works", "-"), writes: "\x1b[4 q", passes: &["\x1b[4 q"], ..NONE },
+    Case { name: "cursor shape: blinking bar", expect: ("works", "-"), writes: "\x1b[5 q", passes: &["\x1b[5 q"], ..NONE },
+    Case { name: "cursor shape: steady bar", expect: ("works", "-"), writes: "\x1b[6 q", passes: &["\x1b[6 q"], ..NONE },
+    Case { name: "alternate screen", expect: ("works", "-"), writes: "\x1b[?1049hALT\x1b[?1049l", passes: &["\x1b[?1049h", "\x1b[?1049l"], ..NONE },
+    Case { name: "device attributes: DA1", expect: ("filtered", "works"), early: Early::Something, writes: "\x1b[c", types: "\x1b[?62;22c", passes: &["\x1b[c"], ..NONE },
+    Case { name: "terminal version: XTVERSION", expect: ("works", "works"), writes: "\x1b[>q", types: "\x1bP>|probe 1\x1b\\", passes: &["\x1b[>q"], ..NONE },
+    Case { name: "cursor place: ask with DSR 6", expect: ("filtered", "works"), early: Early::Something, writes: "\x1b[6n", types: "\x1b[5;7R", passes: &["\x1b[6n"], ..NONE },
+    Case { name: "background colour: OSC 11 query", expect: ("filtered", "filtered"), writes: "\x1b]11;?\x07", types: "\x1b]11;rgb:0000/0000/0000\x07", passes: &["\x1b]11;?\x07"], ..NONE },
     Case {
-        name: "mouse: turn on button reports in SGR form, then a click",
+        name: "mouse: turn on button reports in SGR form, then a click", expect: ("works", "works"),
         writes: "\x1b[?1000h\x1b[?1006h",
         types: "\x1b[<0;10;5M\x1b[<0;10;5m",
         input: ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS,
@@ -262,7 +289,7 @@ fn the_program_that_asks_the_console_and_reads_what_the_terminal_types_is_this_t
     let (reads, handle) = (case.reader, input as usize);
     std::thread::spawn(move || read_input(reads, handle, send));
     say(case.writes);
-    for piece in gather(&receive, Duration::from_millis(400), Duration::from_millis(150)) {
+    for piece in gather(&receive, Duration::from_millis(500), Duration::from_millis(150)) {
         say(&format!("EARLY {piece}\r\n"));
     }
     say("ASKED\r\n");
@@ -543,8 +570,35 @@ fn what_a_program_writes_reaches_the_terminal_or_not_and_what_the_terminal_types
         row.came = without(std::mem::take(&mut row.came), &start);
     }
     let rows: Vec<(&Case, Measured)> = CASES.iter().zip(measured).collect();
+    let told = table(&rows, &start);
     println!("modes of the program's console (input, output): {}", rows[1].1.modes);
-    println!("{}", table(&rows, &start));
+    println!("{told}");
+    let mut changed = Vec::new();
+    for (case, measured) in &rows {
+        let (got, read) = (word(got_verdict(case, &measured.came)), word(read_verdict(case, &measured.late)));
+        if (got, read) != case.expect {
+            changed.push(format!("{}: the terminal gets {got} and the program reads {read}; it was {} and {}", case.name, case.expect.0, case.expect.1));
+        }
+        let at_once = bytes_of(&measured.early);
+        match case.early {
+            Early::Nothing if !measured.early.is_empty() => changed.push(format!("{}: the console answered at once with {}; it did not", case.name, shown(&at_once))),
+            Early::Something if measured.early.is_empty() => changed.push(format!("{}: the console no longer answers at once; it did", case.name)),
+            Early::Exactly(said) if at_once != said.as_bytes() => {
+                changed.push(format!("{}: the console answered at once with {}; it said {}", case.name, shown(&at_once), shown(said.as_bytes())))
+            }
+            _ => {}
+        }
+        if let Some(records) = case.records
+            && measured.late.join(" ") != records
+        {
+            changed.push(format!("{}: the program read the key records [{}]; it read [{records}]", case.name, measured.late.join(" ")));
+        }
+    }
+    assert!(
+        changed.is_empty(),
+        "this Windows answers where the notes on what a terminal understands say that it did not (a new build of Windows changes what its console passes on):\n{}\n\n{told}",
+        changed.join("\n")
+    );
 }
 
 /// What the lines of a count of them that were printed came to on the screen of a pane: the numbers of the rows that say `LINE N`, from the oldest.
@@ -608,16 +662,20 @@ fn resized_while_printing() -> (Vec<u32>, Vec<u32>) {
     (missing, twice)
 }
 
+/// How many runs of the resize lost a line is what the notes on the console's resize carry (`os_conpty`, the top of the file): it is told, not asserted, since
+/// it is a matter of the moment at which the console takes its new size and changes from run to run. What is asserted is what no moment changes: no line is
+/// ever shown twice, and a run that was resized always ends.
 #[test]
 fn a_pane_resized_four_times_while_a_program_prints_is_measured_for_the_lines_it_loses() {
-    let mut lost = 0;
     let runs = 10;
+    let mut lost = 0;
     for run in 1..=runs {
         let (missing, twice) = resized_while_printing();
         println!("run {run}: missing {missing:?}, twice {twice:?}");
-        if !missing.is_empty() || !twice.is_empty() {
+        assert!(twice.is_empty(), "run {run}: the lines {twice:?} are on the screen twice");
+        if !missing.is_empty() {
             lost += 1;
         }
     }
-    println!("{lost} of {runs} runs lost or doubled a line");
+    println!("{lost} of {runs} runs lost a line");
 }
