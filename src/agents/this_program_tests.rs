@@ -20,20 +20,22 @@ fn this_program() -> String {
     path
 }
 
-#[cfg_attr(windows, ignore = "a command line that begins with the program's Windows path is not told as this program's, so its power is read as Safe, not Full")]
 #[test]
 fn a_command_that_starts_the_program_that_runs_is_a_thread_whatever_its_file_is_called() {
     let exe = this_program();
-    let line = format!("{exe} acp --name \"omp\" -- omp acp");
+    // The path is spelled as a line that is typed in a shell spells it (`handoff::shell_word`): bare where every letter is plain, as the path of a
+    // Unix is, and in single quotes where it has a backslash, as every path of Windows has (a shell reads a backslash outside quotes as an escape).
+    let word = crate::handoff::shell_word(&exe);
+    let line = format!("{word} acp --name \"omp\" -- omp acp");
     assert_eq!(acp_command_of(&line), Some("omp acp"), "{line}");
     assert_eq!(form_of(&line), Form::Chat);
     // As a shell is told it, in quotes; and what is made of the line keeps it a Thread's.
     assert_eq!(acp_command_of(&format!("'{exe}' acp -- omp acp")), Some("omp acp"));
     assert_eq!(form_of(&with_chat_tools(&line, ChatTools::Panes)), Form::Chat);
-    let fresh = fresh_chat_command(&format!("{exe} acp --resume abc-123 -- omp acp")).expect("a Thread's line has a fresh one");
+    let fresh = fresh_chat_command(&format!("{word} acp --resume abc-123 -- omp acp")).expect("a Thread's line has a fresh one");
     assert_eq!(form_of(&fresh), Form::Chat, "{fresh}");
     // What the line asks for is read as a Thread's: `--approve all` of Cursio's own is not an agent's word (the power of a helper follows it).
-    assert_eq!(level_by(&format!("{exe} acp --approve all -- claude")), Level::Full);
+    assert_eq!(level_by(&format!("{word} acp --approve all -- claude")), Level::Full);
     assert_eq!(level_by("cursio acp --approve all -- claude"), Level::Full);
 }
 
