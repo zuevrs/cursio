@@ -114,7 +114,20 @@ impl Transcript {
             Some("markdown") => self.document(plan),
             // A helper's checklist is not the Thread's list (`is_helpers_plan`): it draws nothing, and the list that the Thread has stays as it is.
             Some("items") if is_helpers_plan(text(plan, "planId")) => Vec::new(),
-            Some("items") => self.steps_update(plan),
+            Some("items") => {
+                self.list_id = text(plan, "planId").map(str::to_string);
+                self.steps_update(plan)
+            }
+            // A plan of a kind that is not read (a file, or one that nobody here knows yet) still REPLACES the plan that has its id (ACP): the steps that
+            // were drawn for that plan are not the plan any more, so they go, as they do when the plan is removed. Another id is another plan.
+            Some(_) if text(plan, "planId").is_some_and(|id| self.list_id.as_deref() == Some(id)) => {
+                self.list_id = None;
+                if self.plan.is_empty() {
+                    return Vec::new();
+                }
+                self.plan.clear();
+                vec![Draw::Plan(Vec::new())]
+            }
             _ => Vec::new(),
         }
     }

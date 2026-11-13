@@ -241,6 +241,9 @@ pub struct Transcript {
     left_out_notes: usize,
     last_subagent: Option<String>,
     plan: Vec<Step>,
+    /// The id of the plan that the steps in `plan` were drawn for, when a typed `plan_update` of the kind `items` drew them: a plan of that id that comes
+    /// in a kind that is not read replaces them (`plan_update`). The older `plan` update has no id.
+    list_id: Option<String>,
     message: Option<String>,
     /// What it said since its last step: the answer, if this is the last.
     said: String,
@@ -1363,6 +1366,7 @@ impl Transcript {
                     return Vec::new();
                 }
                 self.plan.clear();
+                self.list_id = None;
                 vec![Draw::Plan(Vec::new())]
             }
             Some("subagent_progress") => {

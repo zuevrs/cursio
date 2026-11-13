@@ -273,13 +273,22 @@ pub struct McpServerSpec {
 
 impl McpServerSpec {
     /// The server as the requests carry it. The variables are a list of `{name, value}` pairs and not an object: an agent that
-    /// is given an object does not take the request. `args` and `env` are there even when empty, as the schema wants them.
+    /// is given an object does not take the request. `args` and `env` are there even when empty, as the schema wants them. A variable that is named
+    /// twice goes once, in the place of its first, with the value of the later: an environment has one value for a name, and ACP has an agent refuse a
+    /// server that names one twice, which fails the whole request that begins the session.
     pub fn to_json(&self) -> Value {
+        let mut env: Vec<(&String, &String)> = Vec::new();
+        for (name, value) in &self.env {
+            match env.iter_mut().find(|(seen, _)| *seen == name) {
+                Some(slot) => slot.1 = value,
+                None => env.push((name, value)),
+            }
+        }
         json!({
             "name": self.name,
             "command": self.command,
             "args": self.args,
-            "env": self.env.iter().map(|(name, value)| json!({"name": name, "value": value})).collect::<Vec<_>>(),
+            "env": env.iter().map(|(name, value)| json!({"name": name, "value": value})).collect::<Vec<_>>(),
         })
     }
     /// Converts an enabled stdio `library::Server` into an `McpServerSpec`.
