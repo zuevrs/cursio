@@ -3,7 +3,7 @@
 //! The layer is ONE `canvas`, the first child of the pane's root, so it is under everything and takes no room in the layout: it cannot push a row or
 //! hold one back, and the greeting, the tiles and the field of the Thread are painted over it. It gives the window one glyph for each cell that the engine
 //! says stands (`Window::paint_glyph`, a sprite of the atlas: the 62 letters and digits are shaped once for each of the six sizes the field has and kept,
-//! with the statics of the cells, in `Cache`), so a frame costs the engine's arithmetic and a thousand and a half sprites, and a frame of a field that rests
+//! with the statics of the cells, in `Cache`), so a frame costs the engine's arithmetic and about two and a half thousand sprites at 1,024 x 700, and a frame of a field that rests
 //! is not made at all. A cell whose letter is being changed by a wave is two sprites for the second or so that the old letter goes out and the new one
 //! comes in.
 //!

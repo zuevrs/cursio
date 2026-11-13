@@ -48,12 +48,14 @@ const REGION_ROWS: f32 = 8.0;
 const REGION_SHARE: f32 = 0.65;
 
 /// The noise (0 to 1) that a cell needs to stand with no light on it, at the rim of the room (`PRESENT_EDGE`) and at its middle (`PRESENT_MIDDLE`), and how
-/// far from that value, either way, the cell is only part there (`SOFT`): about a quarter of the neutral layer stands, in the regions where the noise is
-/// highest, and fewer where the Thread's own words are. A letter costs the window a sprite (measured at a third of a microsecond: 0.45 ms for the field awake
-/// at 1,024 x 700 when one cell in eight of 7.5 by 15 points stood, 0.87 ms when one in three did, 1.21 ms with the cells of 6.5 by 12 and three in ten,
-/// about three thousand and a half letters), so the layer is as dense as the study's budget of a frame and a half lets it be; a layer that was most of the
-/// pane would not be, and the depth below takes its letters from where nobody is reading.
-const PRESENT_EDGE: f32 = 0.53;
+/// far from that value, either way, the cell is only part there (`SOFT`): about a third of the cells stand in all (0.32 over six seeds, the cells at the soft
+/// edge counted), in the regions where the noise is highest, and fewer where the Thread's own words are. A letter costs the window a sprite (design30 measured
+/// a third of a microsecond: 0.45 ms for the field awake at 1,024 x 700 when one cell in eight of 7.5 by 15 points stood, 0.87 ms when one in three did, 1.21 ms
+/// with the cells of 6.5 by 12 and three in ten), so the layer is as dense as the study's budget of a frame and a half lets it be. The rim's bar was 0.53 in
+/// design37's first build: about 3,070 sprites a frame at 1,024 x 700 (letters of three sizes and the old letters going out cost about 0.55 microseconds
+/// each), 1.7 ms of the thread over Off, which is 0.2 over the budget; today's field draws 2,270 and costs 1.1. At 0.57 it draws about 2,540. A layer that
+/// was most of the pane would not do, and the depth below takes its letters from where nobody is reading.
+const PRESENT_EDGE: f32 = 0.57;
 const PRESENT_MIDDLE: f32 = 0.75;
 const SOFT: f32 = 0.05;
 
@@ -886,9 +888,10 @@ mod tests {
             }
         }
         let told = format!("mean {mean} of the cells {shares:?}, {bare} regions bare, {busy} busy, {stood} of {lit} brightly lit cells stand");
-        // MENDED to the new law (design37): the share was 0.30 and is 0.38 on these six seeds (0.27 to 0.45 one by one), because a cell at the soft edge of the
+        // MENDED to the new law (design37): the share was 0.30 and is 0.32 on these six seeds (0.22 to 0.40 one by one), because a cell at the soft edge of the
         // depth's bar counts as standing here though it is drawn at a part of its ink; the rim stands about as often as the old field did and the middle, which is
-        // where the depth hushes the ink, less. (The first law, with its bars at 0.60 and 0.84, drew 0.10 and the room looked bare.)
+        // where the depth hushes the ink, less. (The first law, with its bars at 0.60 and 0.84, drew 0.10 and the room looked bare; the second, with the rim's bar
+        // at 0.53, drew 0.38 and cost 1.7 ms a frame over Off, over the budget of 1.5: the bar is 0.57, which keeps the pins' ranges below as they were.)
         assert!((0.25..0.45).contains(&mean), "the neutral layer fills a share of the cells it should not: {told}");
         assert!(bare >= 10 && busy >= 6, "the layer is spread evenly: {told}");
         assert!(lit > 500, "too little light was seen: {told}");
