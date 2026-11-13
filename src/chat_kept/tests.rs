@@ -284,6 +284,6 @@ fn the_name_that_the_window_let_go_of_is_filed_and_comes_back_and_a_file_without
     // A file that an earlier build wrote has no such word: it reads as none, and a file that has it is still a file of version 1 to a build that does not know it.
     save_in(folder, "stale-b", &three_agents(), MOST_FILES).unwrap();
     let text = std::fs::read_to_string(folder.join("stale-b.json")).unwrap();
-    assert!(!text.contains("stale"), "no word of it where there is none: {text}");
+    assert!(!text.contains("\"stale\""), "no key of it where there is none: {text}");
     assert_eq!(load_in(folder, "stale-b").expect("the file is read").stale, None);
 }
