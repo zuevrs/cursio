@@ -67,9 +67,10 @@ impl Workspace {
         self.split_page_beside(axis, window, cx)
     }
 
-    /// What a split of a Thread does where a new tab is a Thread, for a scripted run (`startpage split`), whose new tab is a Terminal unless the config says otherwise.
-    pub fn start_page_split_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.split_page_beside(Axis::Columns, window, cx);
+    /// What a split of a Thread does where a new tab is a Thread, for a scripted run (`startpage split`, and `startpage split down` for the pane under it), whose new tab is a
+    /// Terminal unless the config says otherwise.
+    pub fn start_page_split_here(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
+        self.split_page_beside(axis, window, cx);
     }
 
     /// `split_as_page` without the setting.
