@@ -256,7 +256,9 @@ fn a_ring_asks_for_frames_only_while_it_lives_and_the_field_goes_back_to_its_twe
     let ring = rings(with_ring[0].1)[0];
     assert_eq!((rings(with_ring[0].1).len(), ring.strength), (1, CLICK_STRENGTH), "one ring, whole");
     // It lives `CLICK_LIFE` (the pane's far corner is 1,600 points away, so it has not left the pane), and the frames it asked for go with it.
-    let frames = live(cx, handle, &asked, &mut at, Duration::from_millis(2200));
+    // MENDED to the new fact, design37: the soft press lives three seconds, not two, so the watch after the first half second is `CLICK_LIFE` long (2.2 s
+    // ended before the ring's end, and its last frame was seen at 2.67 s); what the test asks of the end of the life is as it was.
+    let frames = live(cx, handle, &asked, &mut at, Duration::from_secs_f32(CLICK_LIFE));
     let alive = |(_, frame): &(Duration, &Painted)| !rings(frame).is_empty();
     let last_alive = drawn(&frames).filter(alive).last().expect("it lives on past half a second").1.wake.now() - ring.born;
     assert!(last_alive <= CLICK_LIFE && last_alive > CLICK_LIFE - 0.1, "its last frame is at the end of its life: {last_alive} s");

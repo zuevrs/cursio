@@ -101,11 +101,13 @@ mod tests {
     fn a_ring_that_has_left_the_pane_is_let_go_and_a_pane_that_is_not_known_does_not_say() {
         let mut track = Track::default();
         track.clicked(512.0, 350.0, 5.0);
-        assert_eq!(track.wake(6.5, SIZE).rings().len(), 1, "its band is still crossing the pane at 1.5 s");
-        assert!(track.wake(6.72, SIZE).rings().is_empty(), "and at 1.72 s the tail has passed the farthest corner");
+        // (MENDED to the new fact, design37: the tail is 80 points and 42 more for each hundred that the ring has travelled, so it passes the farthest corner,
+        // 620 points away, at about 2.42 seconds and not at 1.69.)
+        assert_eq!(track.wake(7.3, SIZE).rings().len(), 1, "its band is still crossing the pane at 2.3 s");
+        assert!(track.wake(7.5, SIZE).rings().is_empty(), "and at 2.5 s the tail has passed the farthest corner");
         let mut unknown = Track::default();
         unknown.clicked(512.0, 350.0, 5.0);
-        assert_eq!(unknown.wake(6.72, (0.0, 0.0)).rings().len(), 1, "with no size the ring lives its life");
+        assert_eq!(unknown.wake(7.5, (0.0, 0.0)).rings().len(), 1, "with no size the ring lives its life");
         assert!(unknown.wake(5.0 + CLICK_LIFE + 0.01, (0.0, 0.0)).rings().is_empty());
     }
 
