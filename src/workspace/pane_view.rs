@@ -1955,6 +1955,9 @@ impl Workspace {
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
         // Every card has its line on all four sides and a round corner at all four corners, wherever it stands (`one_surface.rs`).
         let card = div().flex().flex_col().border_1().rounded(px(CARD_RADIUS))
+            // A card shows what is in it and nothing past its edge: a Thread that is given less room than its card and its field ask for (a sign-in card has its least height) is
+            // cut at the card and is not drawn over the card below (fix390, A790). A glide's box clips the same way (`split_motion::slide_card`).
+            .overflow_hidden()
             .bg(ground.unwrap_or(theme.card).opacity(clear))
             // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
             .border_color(self.card_edge(focused).opacity(clear))

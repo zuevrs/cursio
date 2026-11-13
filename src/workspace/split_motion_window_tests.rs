@@ -393,3 +393,123 @@ fn the_boxes_are_there_while_a_run_is_on_and_gone_when_it_is_over_on_every_frame
         assert!(boxes(cx, handle).is_empty(), "and none when the time is up, on this frame and the next");
     }
 }
+
+/// Where the eye sees each card of the tab in front: a pane that is in a box on its way is the box (the card is laid out at the size it will have and the box clips it to as much as it
+/// has grown to), any other pane is its card where the tree puts it. Each is the left, top, width and height that the frame drew.
+fn visible_cards(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> Vec<(PaneId, [f32; 4])> {
+    let boxed = boxes(cx, handle);
+    let panes = cx.update(|cx| view.read(cx).layout.panes.clone());
+    panes.into_iter().map(|(id, rect)| (id, boxed.get(&format!("pane-motion-{id}")).copied().unwrap_or([rect.x, rect.y, rect.w, rect.h]))).collect()
+}
+
+/// Whether two boxes share some area, by more than the rounding of a point that a box is read to.
+fn over_each_other(a: [f32; 4], b: [f32; 4]) -> bool {
+    const ROUND: f32 = 1.0;
+    a[0] + ROUND < b[0] + b[2] && b[0] + ROUND < a[0] + a[2] && a[1] + ROUND < b[1] + b[3] && b[1] + ROUND < a[1] + a[3]
+}
+
+/// The visible cards of this frame are apart, each from every other; the least room between two that stand one above the other is given back.
+fn cards_are_apart(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, when: &str) -> f32 {
+    let mut cards = visible_cards(cx, handle, view);
+    for (ix, (first, a)) in cards.iter().enumerate() {
+        for (second, b) in &cards[ix + 1..] {
+            assert!(!over_each_other(*a, *b), "{when}: the cards of {first} and {second} are over one another: {a:?} and {b:?} (all: {cards:?})");
+        }
+    }
+    cards.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
+    cards.windows(2).map(|pair| pair[1].1[1] - (pair[0].1[1] + pair[0].1[3])).fold(f32::MAX, f32::min)
+}
+
+/// A tab of one pane is split down, and the pane that came is split down: on every frame of the glide of the first and of the second, step by step of 20 ms, no two cards that the
+/// eye sees are over each other. `wait` is how long the first glide has gone when the second split comes (the glide is 220 ms: 400 is after it, 60 is on the way).
+fn split_down_twice(cx: &mut TestAppContext, wait: u64) -> f32 {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, view) = open(cx, &[&[A]]);
+    let _ = boxes(cx, handle);
+    let mut least = f32::MAX;
+    split(cx, handle, &view, Axis::Rows);
+    for (when, step) in [("the first split", wait), ("the second split", 400)] {
+        let mut gone = 0;
+        loop {
+            least = least.min(cards_are_apart(cx, handle, &view, &format!("{when}, {gone} ms in")));
+            if gone >= step {
+                break;
+            }
+            pass(cx, 20);
+            gone += 20;
+        }
+        if when == "the first split" {
+            split(cx, handle, &view, Axis::Rows);
+        }
+    }
+    assert_eq!(cx.update(|cx| view.read(cx).layout.panes.len()), 3, "the tab has its three panes");
+    assert!(boxes(cx, handle).is_empty(), "and every pane is its card when the time is up");
+    least
+}
+
+/// fix390, A790 (his picture of three Threads of one tab with their cards drawn one over the other): on no step of two splits down, one after the other, is a card over its neighbour.
+#[gpui_kit::test]
+fn the_cards_of_a_tab_split_down_twice_are_never_over_one_another_when_the_first_glide_has_ended(cx: &mut TestAppContext) {
+    let least = split_down_twice(cx, 400);
+    assert!(least >= -1.0, "{least}");
+}
+
+#[gpui_kit::test]
+fn the_cards_of_a_tab_split_down_twice_are_never_over_one_another_when_the_second_split_comes_on_the_way(cx: &mut TestAppContext) {
+    let least = split_down_twice(cx, 60);
+    assert!(least >= -1.0, "{least}");
+}
+
+/// A tab split down twice and settled: three cards one above the other, the first the half of the room and the two under it a quarter each, as the owner's picture has them.
+fn three_in_a_column(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let (guard, handle, view) = open(cx, &[&[A]]);
+    split(cx, handle, &view, Axis::Rows);
+    pass(cx, 400);
+    split(cx, handle, &view, Axis::Rows);
+    pass(cx, 400);
+    super::glass_edges_window_tests::resize(cx, handle, (1000.0, 660.0));
+    (guard, handle, view)
+}
+
+/// fix390, A790: the cards were apart (the two tests above), but the Thread in the middle one, which is asked to sign in and is given less room than its card and its field ask for,
+/// stood past the foot of its card and was drawn over the card below. A card shows nothing past its edge: what of the Thread is drawn lies inside the card.
+#[gpui_kit::test]
+fn a_thread_that_has_less_room_than_it_asks_for_is_cut_at_its_card_and_not_drawn_over_the_card_below(cx: &mut TestAppContext) {
+    use crate::chat::{AskKind, Event as Said, Shape};
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, view) = three_in_a_column(cx);
+    let mut panes = cx.update(|cx| view.read(cx).layout.panes.clone());
+    panes.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+    assert_eq!(panes.len(), 3, "three cards one above the other");
+    let middle = panes[1].0;
+    let folder = std::env::temp_dir();
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&middle].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.process = Some("claude".to_string());
+            terminal.cwd = Some(folder.clone());
+            let ask = Said::Ask {
+                id: 41,
+                what: AskKind::Question,
+                title: "pi is not signed in".to_string(),
+                details: Vec::new(),
+                offers: vec!["Sign in in a terminal".to_string()],
+                shape: Shape { notes: vec!["runs pi's own login".to_string()], sign_in: true, ..Shape::default() },
+            };
+            terminal.hears(&[Said::Reset, Said::Hello { who: "pi".to_string(), cwd: folder.to_string_lossy().into_owned(), ready: true, session: Some("fix390-middle".to_string()) }, ask], cx);
+        });
+    });
+    cx.run_until_parked();
+    let laid = spots(cx, handle, "chat-");
+    let card = place(cx, &view, middle);
+    let foot = card.y + card.h;
+    let field = *laid.get("chat-field").unwrap_or_else(|| panic!("the Thread of the middle card has its field: {:?}", laid.keys().collect::<Vec<_>>()));
+    assert!(field[1] + field[3] > foot + 1.0, "the scene is one where the field is laid out past the foot of its card ({field:?}, the card ends at {foot})");
+    for name in ["chat-field", "chat-ask-41-0"] {
+        let Some(shown) = crate::probe::visible_part(name) else { panic!("{name} was drawn: {:?}", laid.keys().collect::<Vec<_>>()) };
+        if shown[2] <= 0.0 || shown[3] <= 0.0 {
+            continue;
+        }
+        assert!(shown[1] >= card.y - 0.5 && shown[1] + shown[3] <= foot + 0.5, "{name} is drawn from {} to {}, past the card that holds it ({} to {foot})", shown[1], shown[1] + shown[3], card.y);
+    }
+}
