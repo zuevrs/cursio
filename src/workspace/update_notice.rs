@@ -950,9 +950,7 @@ impl Workspace {
                 let wide_versions = versions.chars().count() > VERSIONS_BESIDE;
                 let is_beside = !said && versions_beside(wide, &row.name, &versions);
                 let kit = card_kit::Row::new(lead, row.name.clone()).parts(format!("update-list-{key}"));
-                let kit = if said {
-                    kit.note(self.update_versions_line(row))
-                } else if wide_versions && wide < LIST_WIDTH {
+                let kit = if said || (wide_versions && wide < LIST_WIDTH) {
                     kit.note(self.update_versions_line(row))
                 } else if !is_beside {
                     kit.note_mono(self.update_versions_line(row), mono.clone())
