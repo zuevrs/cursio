@@ -28,6 +28,14 @@ pub(super) const HEAD_LEAST: f32 = 160.0;
 /// the card that the head stands inside. Under it the buttons would lie over the way to put the card away, which is never covered.
 pub(super) const DOCK_HEAD_LEAST: f32 = card::HEAD_BARE + 2.0 * one_row::PANE_EDGE;
 
+/// Whether the head of the card of Files and Changes, `card_width` wide with the bar's buttons lying over `under_group` of it, has room for the way to put the card away beside the
+/// switch (`extra` wider than Files and Changes alone: the tabs of plugins that stand in it). Where it has not, the way is not drawn (fix390, A791): a button under another cannot be
+/// pressed, and one that is half covered shows what is not true. The bar gives way first (the mark is the dot alone, then the menu's button is all that is left, `bar_draws`), so this
+/// holds in every card that has its least; it is the net under a card that has less than that.
+pub(super) fn dock_close_fits(card_width: f32, under_group: f32, extra: f32) -> bool {
+    card_width - under_group >= card::HEAD_BARE + extra + 2.0 * one_row::PANE_EDGE
+}
+
 /// What one frame decided about the heads in the bar's row (`Workspace::note_head_row`): written when the window is laid out, read by what draws the heads, the bar and
 /// the menus that hang from a head. None while every head is inside its card and no bar's buttons stand over one.
 #[derive(Clone, Debug, PartialEq)]
@@ -237,6 +245,19 @@ mod tests {
         assert_eq!(taken_by_the_group(12.0, 700.0, 100.0, 160.0), 700.0 - 12.0 - 160.0);
         // A head narrower than its least has nothing to give.
         assert_eq!(taken_by_the_group(12.0, 100.0, 50.0, 160.0), 0.0);
+    }
+
+    /// fix390, A791: the way to put the card of Files away is drawn only where the head has room for it beside the switch once the bar's buttons are taken off its width.
+    #[test]
+    fn the_close_of_the_files_head_is_drawn_only_where_the_head_has_room_for_it_beside_the_switch() {
+        // The card at its least with the menu's button over it (the bar's last button and its rim) keeps the way, and so does the card with nothing over it.
+        assert!(dock_close_fits(files_panel::CHANGES_LEAST, 0.0, 0.0));
+        assert!(dock_close_fits(files_panel::CHANGES_LEAST, design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS, 0.0));
+        // The least of the head is the width at which it just does, and a point under it does not.
+        assert!(dock_close_fits(DOCK_HEAD_LEAST, 0.0, 0.0) && !dock_close_fits(DOCK_HEAD_LEAST - 1.0, 0.0, 0.0));
+        // What the buttons lie over is taken off, and the tabs of plugins that stand in the switch keep their room first.
+        assert!(!dock_close_fits(DOCK_HEAD_LEAST + 10.0, 30.0, 0.0));
+        assert!(!dock_close_fits(DOCK_HEAD_LEAST, 0.0, 20.0) && dock_close_fits(DOCK_HEAD_LEAST + 20.0, 0.0, 20.0));
     }
 
     /// The head of the Files card keeps what it cannot do without: its margins, the switch and the way to put the card away, inside the card's line. The card at its own least holds that

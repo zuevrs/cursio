@@ -216,7 +216,8 @@ impl Workspace {
         // Where the bar's buttons stand over the head of this card (the Glass of a Mac, `head_row.rs`) the head has that much less room, and keeps clear of them.
         let under_group = self.dock_under_the_group(rect);
         let shown = plugin_panels::tabs_in_switch(rect.w - under_group, &tabs);
-        let fit = card::head_fit_with(rect.w - under_group, digits, self.files.card.ship.pr().is_some(), plugin_panels::switch_extra(&tabs, shown));
+        let extra = plugin_panels::switch_extra(&tabs, shown);
+        let fit = card::head_fit_with(rect.w - under_group, digits, self.files.card.ship.pr().is_some(), extra);
         let close_button = probe::named(
             controls::icon_button("files-close", assets::CLOSE, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
@@ -233,14 +234,17 @@ impl Workspace {
             .child(div().flex_1().min_w_0())
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
-            .child(div().flex_none().ml(px(design::SM)).child(self.card_stop(
-                "files-close",
-                close_button,
-                controls::RADIUS,
-                window,
-                cx,
-                |this, window, cx| this.toggle_files(window, cx),
-            )));
+            // Not where the bar's buttons lie over the place it would stand in (`dock_close_fits`): a button that cannot be pressed is not drawn.
+            .when(super::head_row::dock_close_fits(rect.w, under_group, extra), |header| {
+                header.child(div().flex_none().ml(px(design::SM)).child(self.card_stop(
+                    "files-close",
+                    close_button,
+                    controls::RADIUS,
+                    window,
+                    cx,
+                    |this, window, cx| this.toggle_files(window, cx),
+                )))
+            });
         // What the panel says when it has nothing to list is one thing wherever it is said (`controls::state_block`).
         let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);
         // Where a file is looked for by a few letters of its name.
