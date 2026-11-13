@@ -12,15 +12,16 @@ use crate::waiting::Kind;
 
 /// The sentence that a Manager's agent is told of a helper that waits, by what the helper waits for. It says what the Manager may do: answer a
 /// question, refuse a permission with a reason, and for a permission also that only the user allows it. `None` is a kind that is not known (a
-/// report from a build before this one, or a wake that carries no report): it says all of it, short. The ends of the words are the ones that
-/// `acp::transcript::is_subagent_wake_prompt` knows a report by, so that a saved session draws no second bubble for it.
+/// wait that shows nothing and says nothing of what it is, a report from a build before this one, or a wake that carries no report): it says
+/// all of it, short. The ends of the words are the ones that `acp::transcript::is_subagent_wake_prompt` knows a report by, so that a saved
+/// session draws no second bubble for it.
 pub(crate) fn wait_clause(pane: u32, who: &str, detail: &str, kind: Option<Kind>) -> String {
     match kind {
         Some(Kind::Question) => format!(
             "pane {pane} ({who}) asks: \"{detail}\". You may answer it: cursio answer {pane} lists its options and cursio answer {pane} NUMBER picks one. If you cannot answer it, tell the user."
         ),
         Some(Kind::Permission | Kind::Plan) => format!(
-            "pane {pane} ({who}) needs permission: \"{detail}\". Only the user can allow it, on the Board or in pane {pane}: tell the user. You may refuse it: cursio answer {pane} NUMBER with the number of the option that says no, then one line of why with cursio send {pane} \"REASON\". Never allow it yourself."
+            "pane {pane} ({who}) needs permission: \"{detail}\". Only the user can allow it, on the Board or in pane {pane}: tell the user. You may refuse it: cursio answer {pane} NUMBER with the number of the option that says no, then one line of why with cursio send {pane} --when idle \"REASON\". Never allow it yourself."
         ),
         Some(Kind::SignIn) => format!("pane {pane} ({who}) needs the user to sign in: \"{detail}\". Tell the user; you cannot sign in for them."),
         None => format!(
@@ -33,9 +34,11 @@ impl Pane {
     /// What the helper in a pane that waits waits for, as far as what can be seen of the ask says: a permission when the guard reads the ask as one
     /// (`ask_seen`: one of the offers on its screen or in its Ask lets the agent do what it asked, or the words it said of its wait are a permission's
     /// or a plan's; it is the guard's own reading, so the words told to the Manager and what the guard refuses cannot disagree), told as a plan when
-    /// the words say a plan; a sign-in when the words say so; and else a question, which an agent may answer for the person. It is advice in words and
-    /// no more: what an agent may PRESS is decided by the guard, from the screen as it is when the keys come.
-    pub(super) fn wait_kind(inner: &PaneInner) -> Kind {
+    /// the words say a plan; a sign-in when the words say so; a question when a list of offers shows and none of them lets the agent do what it asked,
+    /// or the words begin with `Question` (the Thread's own); and else NOT KNOWN, for a wait that shows nothing and says nothing (the hook of an agent
+    /// that only says it needs input, before its list is drawn) is not claimed to be a question. It is advice in words and no more: what an agent may
+    /// PRESS is decided by the guard, from the screen as it is when the keys come.
+    pub(super) fn wait_kind(inner: &PaneInner) -> Option<Kind> {
         let words = inner
             .status
             .as_ref()
@@ -43,12 +46,14 @@ impl Pane {
             .and_then(|status| status.message.as_deref());
         let by_words = words.map(Kind::of_words);
         if Pane::ask_seen(inner, &HeldInput::Keys { keys: Vec::new() }, None).permission {
-            if by_words == Some(Kind::Plan) { Kind::Plan } else { Kind::Permission }
-        } else if by_words == Some(Kind::SignIn) {
-            Kind::SignIn
-        } else {
-            Kind::Question
+            return Some(if by_words == Some(Kind::Plan) { Kind::Plan } else { Kind::Permission });
         }
+        if by_words == Some(Kind::SignIn) {
+            return Some(Kind::SignIn);
+        }
+        let listed = inner.ask.is_some() || menu::find(&snapshot::text_marked(&inner.term, 0)).is_some();
+        let said = words.is_some_and(|words| words.trim().to_lowercase().starts_with("question"));
+        (listed || said).then_some(Kind::Question)
     }
 }
 
