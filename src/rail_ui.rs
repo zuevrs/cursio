@@ -225,9 +225,10 @@ pub struct Pill {
     /// times a second: a ring that asked the window for every frame there is
     /// would cost the app more than all the rest of it.
     ticking: bool,
-    /// Where the lit square is, as a place among the slots (1.5 is half way from the second to the third): ONE plate that glides from the
-    /// tile whose card was open to the one whose card is open now, on the Settle spring (`design::springs::SETTLE`, 135 ms to its far end).
-    /// None while no card is open on a tile that is seated.
+    /// Where the top of the lit square is, in points from the top of the column of slots (`slot_top`): ONE plate that glides from the tile whose
+    /// card was open to the one whose card is open now, on the Settle spring (`design::springs::SETTLE`, 135 ms to its far end). In points and
+    /// not in slots, so that the spring's own measure of being at rest (a tenth of a unit) is a tenth of a point. None while no card is open on
+    /// a tile that is seated.
     plate: Option<springs::Glide<1>>,
     _watch: Subscription,
 }
@@ -504,70 +505,88 @@ fn level_tone(level: rail::Level, theme: &Theme) -> Hsla {
 }
 
 /// The item of an agent in the pill: a `DOT` (40) square with the agent's tile (`TILE`, 32) at its middle and how the agent stands as one mark
-/// at the tile's corner. Where the pointer is on its slot (`group`) the square takes a tone. The one whose card is open (`selected`) is lit by
-/// the pill's plate (`lit_plate`, one piece that glides from tile to tile) with the glyph on it: a tile that has only the neutral ground has none
-/// of its own then (`tile_fill`), as the landing's open tile is (build161 item 3). `kids` is how the panes that stand under it are (see
-/// `rail::arrange`): a dot on its lower left for each.
+/// at the tile's corner. Where the pointer is on its slot (`group`) the square takes a tone. The one whose card is open is lit by the pill's plate
+/// (`lit_plate`, one piece that glides from tile to tile) with the glyph on it: a tile that has only the neutral ground has none of its own then
+/// (`tile_fill`), as the landing's open tile is (build161 item 3). `ground` is how much of its own ground the tile has (`ground_of`): all of it (1),
+/// none (0: the plate is under it), or a part while the plate goes by, which is the tile with its ground over the tile without, as clear as the
+/// plate is far. `kids` is how the panes that stand under it are (see `rail::arrange`): a dot on its lower left for each.
 fn item(
     agent: &Agent,
     chip: Option<&str>,
     kids: &[Look],
-    selected: bool,
+    ground: f32,
     group: &SharedString,
     theme: Theme,
     clock: Duration,
 ) -> gpui_kit::Div {
     let hover = design::hover(&theme, Tone::Floating);
-    // The tile whose card is open has no ground of its own when it has only the neutral one: the lit plate is the one square (`tile_fill`).
-    let mut tile = rail_tile(agent, TILE as f32, status_of(agent), theme, clock, selected);
-    // The computer it is on, when that is not this Mac: a few letters on the tile's top left corner, for the same pane number and the same
-    // program on two computers are two items that look alike. (build161 item 2: they stand on the TILE's corners, as the state's dot and the
-    // ring that turns do, and not on the slot's, which are 4 points farther out now that the tile is a size up in it.)
-    if let Some(chip) = chip {
-        tile = tile.child(
-            div()
-                .absolute()
-                .left(px(-STANDS_OUT))
-                .top(px(-STANDS_OUT))
-                .h(px(14.0))
-                .min_w(px(14.0))
-                .px(px(3.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(crate::controls::RADIUS))
-                .bg(theme.text_dim)
-                .text_size(px(8.0))
-                .line_height(px(10.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(theme.overlay)
-                .child(SharedString::from(chip.to_string())),
-        );
-    }
-    // The helpers it has at work (its subagents): how many, as a number on the lower right corner of its tile.
-    let helpers = agent.helpers_at_work();
-    if helpers > 0 {
-        tile = tile.child(
-            div()
-                .absolute()
-                .right(px(-STANDS_OUT))
-                .bottom(px(-STANDS_OUT))
-                .h(px(16.0))
-                .min_w(px(16.0))
-                .px(px(2.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                // accent: press — the number badge of the notch
-                .bg(theme.accent)
-                .text_size(px(9.5))
-                .line_height(px(12.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(theme.on_fill)
-                .child(SharedString::from(helpers.min(99).to_string())),
-        );
-    }
+    let tile_with = |bare: bool| {
+        // The tile whose card is open has no ground of its own when it has only the neutral one: the lit plate is the one square (`tile_fill`).
+        let mut tile = rail_tile(agent, TILE as f32, status_of(agent), theme, clock, bare);
+        // The computer it is on, when that is not this Mac: a few letters on the tile's top left corner, for the same pane number and the same
+        // program on two computers are two items that look alike. (build161 item 2: they stand on the TILE's corners, as the state's dot and the
+        // ring that turns do, and not on the slot's, which are 4 points farther out now that the tile is a size up in it.)
+        if let Some(chip) = chip {
+            tile = tile.child(
+                div()
+                    .absolute()
+                    .left(px(-STANDS_OUT))
+                    .top(px(-STANDS_OUT))
+                    .h(px(14.0))
+                    .min_w(px(14.0))
+                    .px(px(3.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(crate::controls::RADIUS))
+                    .bg(theme.text_dim)
+                    .text_size(px(8.0))
+                    .line_height(px(10.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme.overlay)
+                    .child(SharedString::from(chip.to_string())),
+            );
+        }
+        // The helpers it has at work (its subagents): how many, as a number on the lower right corner of its tile.
+        let helpers = agent.helpers_at_work();
+        if helpers > 0 {
+            tile = tile.child(
+                div()
+                    .absolute()
+                    .right(px(-STANDS_OUT))
+                    .bottom(px(-STANDS_OUT))
+                    .h(px(16.0))
+                    .min_w(px(16.0))
+                    .px(px(2.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    // accent: press — the number badge of the notch
+                    .bg(theme.accent)
+                    .text_size(px(9.5))
+                    .line_height(px(12.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme.on_fill)
+                    .child(SharedString::from(helpers.min(99).to_string())),
+            );
+        }
+        tile
+    };
+    let tile = if ground <= 0.0 {
+        tile_with(true)
+    } else if ground >= 1.0 {
+        tile_with(false)
+    } else {
+        // The plate is coming to this tile or leaving it: the tile as it is with its ground, over the tile as it is without, as clear as the plate is far, so the ground
+        // goes as the plate comes and is back as it has gone, and is not taken away in one frame half way.
+        div()
+            .relative()
+            .size(px(TILE as f32))
+            .flex_none()
+            .child(tile_with(true))
+            .child(div().absolute().top_0().left_0().opacity(ground).child(tile_with(false)))
+    };
     let mut item = div()
         .relative()
         .size(px(DOT as f32))
@@ -576,7 +595,7 @@ fn item(
         .items_center()
         .justify_center()
         .rounded(px(design::R_CONTROL))
-        .when(!selected, |this| this.group_hover(group.clone(), move |style| style.bg(hover)))
+        .when(ground > 0.0, |this| this.group_hover(group.clone(), move |style| style.bg(hover)))
         .child(tile);
     for dot in satellites(kids, DOT as f32, group, &theme) {
         item = item.child(dot);
@@ -596,24 +615,46 @@ fn plate_left() -> f32 {
     (PILL_WIDTH as f32 - 2.0 - DOT as f32) / 2.0
 }
 
+/// How far from the top of the column of slots slot `ix` begins, in points: the slots are `DOT` high with `DOT_GAP` between.
+fn slot_top(ix: usize) -> f32 {
+    ix as f32 * slot_pitch()
+}
+
+/// The distance from one slot to the next, in points.
+fn slot_pitch() -> f32 {
+    (DOT + rail::DOT_GAP) as f32
+}
+
 /// The lit square of the open tile: a `DOT` plate in the tone of what is picked with a point of ring inside its edge, standing in the column of the slots
-/// at `at` (the place among the slots, 0 for the first: a whole number is on a slot and a number between is on its way from one to the next). It is
-/// drawn first, so the slots and their tiles are over it, and it is the same square a slot drew for itself when it was the open one.
-fn lit_plate(at: f32, theme: Theme) -> gpui_kit::Div {
+/// with its top `top` points from the top of the column (`slot_top`: on a slot, or on its way from one to the next). It is drawn first, so the slots and
+/// their tiles are over it, and it is the same square a slot drew for itself when it was the open one.
+fn lit_plate(top: f32, theme: Theme) -> gpui_kit::Div {
     div()
         .absolute()
         .left(px(plate_left()))
-        .top(px(at * (DOT + rail::DOT_GAP) as f32))
+        .top(px(top))
         .size(px(DOT as f32))
         .rounded(px(design::R_CONTROL))
         .selected_tone(&theme, Tone::Floating)
         .shadow(vec![design::edge_ring(open_ring(&theme))])
 }
 
-/// The tile that the lit square is on at `at`: the one it is nearer to than to any other, so that the glyph of a tile that the square has reached is
-/// bare on it and the glyph of one it has left has its own ground back, half way, and not a frame before the square gets there.
-fn is_lit(at: Option<f32>, ix: usize) -> bool {
-    at.is_some_and(|at| (at - ix as f32).abs() < 0.5)
+/// How near the lit square must be to a tile for the tile to have no ground of its own, in slots: the plate is a `DOT` over a `TILE`, so it stands 4 points (a tenth of
+/// a slot of 46) beyond the tile's ground on each side, and from that near the ground is hidden by it as far as it can be seen.
+const GROUND_GONE_WITHIN: f32 = 0.1;
+
+/// How far the lit square must be from a tile for the tile to have all of its ground, in slots: a little over half a slot, so the tile that the square has just
+/// left has its ground back by the time the square is half way to the next one.
+const GROUND_BACK_BEYOND: f32 = 0.6;
+
+/// How much of its own ground the tile of slot `ix` has when the top of the lit square is `top` points down the column (none when no card is open): 1 for all of it,
+/// 0 for none. The square is under the tiles, so a tile that is drawn with its ground hides it, and the ground goes (and comes back) over the part of the way that the
+/// square is near, so that the tiles the square passes do not lose their ground in one frame and the one it comes to is the same as when the square is at rest.
+fn ground_of(top: Option<f32>, ix: usize) -> f32 {
+    let Some(top) = top else { return 1.0 };
+    let apart = (top - slot_top(ix)).abs() / slot_pitch();
+    let far = ((apart - GROUND_GONE_WITHIN) / (GROUND_BACK_BEYOND - GROUND_GONE_WITHIN)).clamp(0.0, 1.0);
+    far * far * (3.0 - 2.0 * far)
 }
 
 /// How far the letters of a computer and the number of helpers stand out of the corner of the tile they are on (the ring that turns is 5 out
@@ -661,7 +702,7 @@ fn slot(
     agent: &Agent,
     chip: Option<&str>,
     kids: &[Look],
-    selected: bool,
+    ground: f32,
     theme: Theme,
     clock: Duration,
 ) -> Stateful<gpui_kit::Div> {
@@ -677,7 +718,7 @@ fn slot(
             .flex_col()
             .items_center()
             .cursor_pointer()
-            .child(item(agent, chip, kids, selected, &group, theme, clock)),
+            .child(item(agent, chip, kids, ground, &group, theme, clock)),
         move || format!("rail-slot-{}", ix + 1),
     )
 }
@@ -792,11 +833,11 @@ impl Render for Pill {
         let now = widgets::now();
         let lit = open.as_ref().and_then(|key| agents.iter().take(shown).position(|agent| &agent.key == key));
         match (lit, self.plate.as_mut()) {
-            (Some(ix), Some(plate)) => plate.retarget([ix as f32], now),
-            (Some(ix), None) => self.plate = Some(springs::Glide::resting(springs::SETTLE, [ix as f32], now)),
+            (Some(ix), Some(plate)) => plate.retarget([slot_top(ix)], now),
+            (Some(ix), None) => self.plate = Some(springs::Glide::resting(springs::SETTLE, [slot_top(ix)], now)),
             (None, _) => self.plate = None,
         }
-        let plate_at = self.plate.as_ref().map(|plate| plate.drawn(now)[0]);
+        let plate_top = self.plate.as_ref().map(|plate| plate.drawn(now)[0]);
         if self.plate.as_ref().is_some_and(|plate| plate.wants_frame(now)) {
             window.request_animation_frame();
         }
@@ -823,12 +864,12 @@ impl Render for Pill {
         let chips = rail::host_chips(&agents);
         let circles = agents.iter().take(shown).enumerate().map(|(ix, agent)| {
             let key = agent.key.clone();
-            let selected = is_lit(plate_at, ix);
+            let ground = ground_of(plate_top, ix);
             let pill = pill.clone();
             let hover_pill = pill.clone();
             let hover_key = key.clone();
             let kids: Vec<Look> = rail::kid_rows(&key).iter().map(|kid| kid.look).collect();
-            slot(ix, agent, chips[ix].as_deref(), &kids, selected, theme, clock)
+            slot(ix, agent, chips[ix].as_deref(), &kids, ground, theme, clock)
                 .on_hover(move |&hovered, _, cx| {
                     emit(&hover_pill, RailEvent::Over(ix, hovered), cx);
                     if hovered {
@@ -879,7 +920,7 @@ impl Render for Pill {
                         .items_center()
                         .gap(px(DOT_GAP as f32))
                         // The lit square is the first thing in the column, so that every slot and its tile are drawn over it.
-                        .when_some(plate_at, |this, at| this.child(crate::probe::named(lit_plate(at, theme), || "rail-lit".into())))
+                        .when_some(plate_top, |this, top| this.child(crate::probe::named(lit_plate(top, theme), || "rail-lit".into())))
                         .children(circles)
                         .when(more > 0, |this| this.child(rest)),
                 )
