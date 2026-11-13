@@ -126,8 +126,9 @@ const HOSTS: &[(&str, &str)] = &[
     // Build259: where `Install Chrome` goes. The page is opened in the person's own browser by a click; Cursio itself never fetches it.
     ("www.google.com", "the page of Chrome that `Install Chrome` opens in the person's own browser (`settings_ui/browser_card.rs`, `workspace/browser_view.rs`) and that the line for an agent names when no browser was found (`browser/standing.rs`): opened by a click or shown, never fetched by Cursio"),
     ("claude.ai", "an install line that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`firstrun.rs`; never run by Cursio)"),
-    ("cursor.com", "an install line (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`), and the download page of the Cursor editor (`editor/table.rs`: the link of the \
-        Editor row of Settings, Projects, when no editor is installed; opened in the person's own browser by a click, never fetched)"),
+    ("cursor.com", "an install line (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`), the download page of the Cursor editor (`editor/table.rs`: the link of the \
+        Editor row of Settings, Projects, when no editor is installed; opened in the person's own browser by a click, never fetched), and, on Windows, the address of Cursor Agent's page in the \
+        words that say where to look in the place of a line (`vendors/cursor.rs`)"),
     ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
     ("aider.chat", "a homepage of the catalogue of agents (`catalogue.rs`): shown, opened by a click"),
     // Windows (build183, t5): where Git for Windows is got. The address is in the words that say git is missing, and nothing is sent to it.

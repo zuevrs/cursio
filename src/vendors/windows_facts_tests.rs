@@ -78,20 +78,24 @@ fn codex_and_opencode_have_native_windows_builds_and_each_card_gives_its_npm_lin
     }
 }
 
+// Mended to the new fact (build264, item 1): a card may also say where to look in the place of a line (`install_words`: Cursor Agent, whose card has a line for a
+// Unix shell only), and then Windows shows no line. Claude Code now names its npm line, as Codex and OpenCode do.
 #[test]
-fn on_windows_a_card_shows_the_line_it_names_for_it_one_with_no_native_way_shows_none_and_every_other_card_is_as_it_was() {
+fn on_windows_a_card_shows_the_line_it_names_for_it_one_that_says_where_to_look_or_has_no_native_way_shows_none_and_every_other_card_is_as_it_was() {
     let names = |lines: &[InstallWay]| lines.iter().map(|way| (way.label, way.line)).collect::<Vec<_>>();
     for id in VendorId::ALL {
         let spec = id.spec();
         assert_eq!(names(install_for(spec, false)), names(spec.install), "{id:?}: another system has the card's lines");
         let on_windows = names(install_for(spec, true));
-        match spec.windows.install_with {
-            Some(label) => {
+        match (spec.windows.install_with, spec.windows.install_words) {
+            (Some(label), None) => {
                 assert_eq!(on_windows.len(), 1, "{id:?}: a card names ONE line for Windows: {on_windows:?}");
                 assert_eq!(on_windows[0].0, label, "{id:?}");
                 assert!(names(spec.install).contains(&on_windows[0]), "{id:?}: the line is one the card holds, word for word");
             }
-            None => assert_eq!(on_windows, names(spec.install), "{id:?}: a card that names no line is as it was on Windows too"),
+            (None, Some(_)) => assert!(on_windows.is_empty(), "{id:?}: a card that says where to look has no line for Windows, and none is made up: {on_windows:?}"),
+            (None, None) => assert_eq!(on_windows, names(spec.install), "{id:?}: a card that names no line is as it was on Windows too"),
+            (Some(_), Some(_)) => panic!("{id:?}: a card names a line for Windows or says where to look, not both"),
         }
     }
     // The ways of a card that says it has no native way (no card says it today; the machinery stays for the next agent that a page says it of) and of one that
@@ -102,29 +106,36 @@ fn on_windows_a_card_shows_the_line_it_names_for_it_one_with_no_native_way_shows
     assert_eq!(names(install_for(&card, false)), names(card.install), "and every other system has the card's lines");
     card.windows = OnWindows { install_with: Some("brew"), ..OnWindows::NATIVE };
     assert!(install_for(&card, true).is_empty(), "a name that the card does not hold offers no line");
+    // Words that say where to look stand in the place of a line, whatever else the slice says: nothing is shown beside them, and every other system has the lines.
+    card.windows = OnWindows { install_with: Some("npm"), install_words: Some("Look there."), ..OnWindows::NATIVE };
+    assert!(install_for(&card, true).is_empty(), "words in the place of a line, so no line");
+    assert_eq!(card.windows.words(), Some("Look there."));
+    assert_eq!(names(install_for(&card, false)), names(card.install), "and every other system has the card's lines");
 }
 
 /// On Windows no card shows a line that only a Unix shell runs (`... | bash`, `brew ...`): `curl` there is the PowerShell command that fetches a page, and Homebrew is not there. Cursor's card has one such
-/// line and no other: the line of its own installer for Windows could not be read where this was written, so none is made up for it. It stands in the list, so that the next card with such a line
-/// fails here, and so that the card that is known gets out of it.
+/// line and no other, and the line of its own installer for Windows could not be read, so none is made up for it: its card says where to look in the place of a line (`install_words`) and Windows
+/// shows it no line. A card that gets such a line fails here.
 #[test]
-fn no_card_shows_a_line_on_windows_that_only_a_unix_shell_runs_but_the_one_whose_line_for_windows_is_not_known() {
-    const NOT_KNOWN_YET: [VendorId; 1] = [VendorId::Cursor];
+fn no_card_shows_a_line_on_windows_that_only_a_unix_shell_runs() {
     for id in VendorId::ALL {
         let lines = install_for(id.spec(), true);
         let unix_only = lines.iter().any(|way| way.line.contains("| bash") || way.line.contains("| sh") || way.line.starts_with("brew "));
-        assert_eq!(unix_only, NOT_KNOWN_YET.contains(&id), "{id:?}: {lines:?}");
+        // Mended to the new fact (build264, item 1): Cursor's card was the one exception here, its line for a Unix shell being shown on Windows; it now says where to look in the place of that
+        // line, so no card is an exception any more.
+        assert!(!unix_only, "{id:?}: {lines:?}");
     }
 }
 
+// Mended to the new fact (build264, item 1): the card of Claude Code names its npm line for Windows, so the first screen offers Claude Code that line there and the first
+// line of its card (`curl ... | bash`) on every other system; Codex's card has one line, npm, which every system is shown.
 #[test]
-fn the_first_screen_offers_codex_the_npm_line_of_its_card_on_windows_as_everywhere_and_claude_the_line_its_card_names_for_the_system() {
+fn the_first_screen_offers_codex_the_npm_line_of_its_card_on_windows_as_everywhere_and_claude_that_line_there_and_the_first_of_its_card_elsewhere() {
     let codex = crate::firstrun::install_line(Agent::Codex);
     let claude = crate::firstrun::install_line(Agent::Claude);
-    // Mended to the new fact (`build263b`): Claude's first line is `curl ... | bash`, which a PowerShell cannot run, so its card names its npm line for Windows (`install_with`)
-    // and the first screen shows that one there; every other system keeps the first line of the card.
-    let want = if cfg!(windows) { "npm install -g @anthropic-ai/claude-code" } else { VendorId::Claude.spec().install[0].line };
-    assert_eq!(claude, Some(want), "an agent that names a line for Windows is shown it there, and the first line of its card elsewhere");
+    let claude_card = VendorId::Claude.spec();
+    let wanted = if cfg!(windows) { claude_card.install.iter().find(|way| way.label == "npm").map(|way| way.line) } else { Some(claude_card.install[0].line) };
+    assert_eq!(claude, wanted, "an agent that names its line for Windows is offered that one there, and the first line of its card elsewhere");
     assert_eq!(codex, Some(VendorId::Codex.spec().install[0].line), "Codex's card has one line, npm, and every system is shown it");
 }
 
@@ -137,7 +148,14 @@ fn no_row_of_the_agents_page_says_it_needs_wsl_and_a_card_that_has_no_native_way
         let Some(entry) = page.iter().find(|entry| entry.name == spec.display_name) else { continue };
         seen += 1;
         assert!(!entry.notes.contains("Needs WSL"), "{}: {:?}", spec.display_name, entry.notes);
-        assert_eq!(super::windows::words_here(spec), None, "{}: every card of the nine has a way of its own, or none that a page says", spec.display_name);
+        // Mended to the new fact (build264, item 1): every card of the nine has a way of its own, or none that a page says; Cursor Agent's card says where to look on
+        // Windows (it has no line there), and the note of its row on the Agents page starts with those words there.
+        let wanted = spec.windows.install_words.filter(|_| cfg!(windows));
+        assert_eq!(super::windows::words_here(spec), wanted, "{}", spec.display_name);
+        assert_eq!(wanted.is_some(), id == VendorId::Cursor && cfg!(windows), "{}: only Cursor Agent says where to look", spec.display_name);
+        if let Some(words) = wanted {
+            assert!(entry.notes.starts_with(words), "{}: the note of its row on the Agents page: {:?}", spec.display_name, entry.notes);
+        }
     }
     assert!(seen >= 7, "the Agents page lists the agents it knows: {seen}");
     let mut card = *VendorId::Codex.spec();

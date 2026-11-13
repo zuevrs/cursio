@@ -39,11 +39,14 @@ pub struct OnWindows {
     /// The word that heads the ONE line of the card that gets the agent on Windows (`npm`, which a PowerShell, a `cmd` and a Git Bash all run),
     /// where the card's other lines are for a Unix shell (`curl ... | bash`); none says that every line of the card is for Windows too.
     pub install_with: Option<&'static str>,
+    /// Where no line of the card is for Windows and none is known to be right there (the agent has a program for Windows, and no page that was read says how
+    /// it is put there): the words that are shown in the place of a line, and that say where to look. No line is shown then, and none is made up.
+    pub install_words: Option<&'static str>,
 }
 
 impl OnWindows {
     /// What a card says when no page was read for it.
-    pub const UNKNOWN: OnWindows = OnWindows { way: Way::Unknown, program_dirs: &[], places: &[], needs: None, install_with: None };
+    pub const UNKNOWN: OnWindows = OnWindows { way: Way::Unknown, program_dirs: &[], places: &[], needs: None, install_with: None, install_words: None };
 
     /// A native agent with nothing known of its places yet.
     pub const NATIVE: OnWindows = OnWindows { way: Way::Native, ..OnWindows::UNKNOWN };
@@ -51,12 +54,13 @@ impl OnWindows {
     /// An agent that runs in WSL only.
     pub const NEEDS_WSL: OnWindows = OnWindows { way: Way::NeedsWsl, ..OnWindows::UNKNOWN };
 
-    /// What the agent's row says on Windows in the place where a line that installs it would be: that it needs WSL. None for every other way,
-    /// which has nothing to add to what the row says everywhere.
+    /// What the agent's row says on Windows in the place where a line that installs it would be: that it needs WSL, or, for a card that has no line
+    /// for Windows and says where to look (`install_words`), those words. None for every other card, which has nothing to add to what the row says
+    /// everywhere.
     pub const fn words(&self) -> Option<&'static str> {
-        match self.way {
-            Way::NeedsWsl => Some("Needs WSL on Windows: it has no native way there."),
-            Way::Unknown | Way::Native => None,
+        match (self.way, self.install_words) {
+            (Way::NeedsWsl, _) => Some("Needs WSL on Windows: it has no native way there."),
+            (Way::Unknown | Way::Native, words) => words,
         }
     }
 }
@@ -68,17 +72,18 @@ pub fn words_here(spec: &VendorSpec) -> Option<&'static str> {
 
 /// The lines that get an agent, as they are shown on a computer that is Windows or is not: the card's own, except that on Windows an agent with
 /// no native way there has none (`Way::NeedsWsl`), so the first screen, the Thread's band and the Agents page send a person to the agent's
-/// homepage and not to a line that does not give what it says, and an agent whose card names the line that is for Windows (`install_with`)
-/// has that line only, in place of one for a Unix shell that PowerShell cannot run. Every other card, and every other system, is as the card has it.
+/// homepage and not to a line that does not give what it says, and so has an agent whose card says where to look instead (`install_words`: the
+/// words are shown, see `OnWindows::words`), and an agent whose card names the line that is for Windows (`install_with`) has that line only, in
+/// place of one for a Unix shell that PowerShell cannot run. Every other card, and every other system, is as the card has it.
 pub fn install_for(spec: &VendorSpec, windows: bool) -> &'static [InstallWay] {
     let lines: &'static [InstallWay] = spec.install;
     if !windows {
         return lines;
     }
-    match (spec.windows.way, spec.windows.install_with) {
-        (Way::NeedsWsl, _) => &[],
-        (_, Some(label)) => lines.iter().position(|way| way.label == label).map_or(&[], |at| &lines[at..=at]),
-        (_, None) => lines,
+    match (spec.windows.way, spec.windows.install_words, spec.windows.install_with) {
+        (Way::NeedsWsl, _, _) | (_, Some(_), _) => &[],
+        (_, None, Some(label)) => lines.iter().position(|way| way.label == label).map_or(&[], |at| &lines[at..=at]),
+        (_, None, None) => lines,
     }
 }
 

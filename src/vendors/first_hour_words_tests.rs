@@ -1,0 +1,54 @@
+//! What a PC is shown to get an agent, and what it is told of Node.js (`build264`): the first screen and the band of a Thread that is not installed show the
+//! line that a PowerShell can run, or, where no line has been proved for Windows, words that say where to look, and never a line that was made up. Each
+//! function here takes the system as a value, so that these tests read the Windows shape on every system.
+
+use super::VendorId;
+use super::first_hour::InstallWay;
+use super::windows::install_for;
+use crate::firstrun::{GetIt, get_it_for};
+use crate::welcome::Agent;
+
+fn names(lines: &[InstallWay]) -> Vec<(&'static str, &'static str)> {
+    lines.iter().map(|way| (way.label, way.line)).collect()
+}
+
+/// The first of the two things a PC was shown wrongly: the first line of Claude Code's card is `curl ... | bash` and the only line of Cursor Agent's is the same,
+/// and a PowerShell can run neither. Claude Code is shown its npm line (its card has it); Cursor Agent has no line that anyone here has proved for Windows, so it
+/// is shown where its page is and the word that says to look there. Another system is shown the cards as they were.
+#[test]
+fn a_pc_is_shown_the_npm_line_of_claude_code_and_the_page_of_cursor_agent_never_a_line_for_a_unix_shell() {
+    let claude = VendorId::Claude.spec();
+    assert_eq!(names(install_for(claude, true)), [("npm", "npm install -g @anthropic-ai/claude-code")], "Windows: the npm line and no other");
+    assert_eq!(get_it_for(Agent::Claude, true), Some(GetIt::Line("npm install -g @anthropic-ai/claude-code")), "the first screen and the band of a Thread read this");
+    assert!(names(claude.install).contains(&("npm", "npm install -g @anthropic-ai/claude-code")), "it is a line the card holds, word for word");
+    assert_eq!(names(install_for(claude, false)), names(claude.install), "another system: the card as it was");
+    assert_eq!(get_it_for(Agent::Claude, false), Some(GetIt::Line(claude.install[0].line)), "another system: the first line of the card, as ever");
+
+    let cursor = VendorId::Cursor.spec();
+    assert!(install_for(cursor, true).is_empty(), "no line that nobody here has proved for Windows: {:?}", names(install_for(cursor, true)));
+    let words = cursor.windows.words().expect("a card that has no line for Windows has words that say where to look");
+    assert_eq!(get_it_for(Agent::Cursor, true), Some(GetIt::Words(words)), "the first screen and the band of a Thread are given the words");
+    assert_eq!(names(install_for(cursor, false)), names(cursor.install), "another system: the card as it was");
+    assert_eq!(get_it_for(Agent::Cursor, false), Some(GetIt::Line(cursor.install[0].line)), "another system: its line");
+
+    // The agents that have no way anywhere are shown nothing on either system.
+    for agent in [Agent::Grok, Agent::Dsh] {
+        for windows in [false, true] {
+            assert_eq!(get_it_for(agent, windows), None, "{agent:?} on windows={windows}");
+        }
+    }
+}
+
+/// The words of Cursor Agent say where its page is (the one the Agents page gives it) and the word that says to look there; they hold nothing that could be run
+/// or typed, and no way that has not been proved.
+#[test]
+fn the_words_of_cursor_agent_name_its_page_and_say_to_look_there_and_hold_nothing_to_run() {
+    let words = VendorId::Cursor.spec().windows.words().expect("words");
+    let page = crate::catalogue::builtin().into_iter().find(|entry| entry.name == "Cursor Agent").expect("Cursor Agent is on the Agents page").homepage;
+    assert!(!page.is_empty() && words.contains(&page), "the page is the homepage of the Agents page ({page}): {words:?}");
+    assert_eq!(words.matches("://").count(), 1, "one address: {words:?}");
+    assert!(words.starts_with("Look at") && words.contains("Windows"), "it says to look there, and that it is for Windows: {words:?}");
+    for command in ["curl", "irm ", "iex", "|", "&&", "bash", "powershell", "winget", "npm", "scoop"] {
+        assert!(!words.to_lowercase().contains(command), "no way that nobody here has proved: {command} in {words:?}");
+    }
+}

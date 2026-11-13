@@ -23,9 +23,11 @@ fn held(vendor: VendorId) -> Vec<(&'static str, &'static str)> {
     vendor.spec().install.iter().map(|way| (way.label, way.line)).collect()
 }
 
-/// The lines the places show on THIS system: the card's own, except that on Windows a card that names its line for it (`install_with`: OpenCode's npm line,
-/// where its first line is for a Unix shell) shows that line only, and one that says it has no native way (`NeedsWsl`, no card today) is shown none
-/// (`windows::install_here`, `build180` t1, `build228` t1b). A Mac and Linux show what `held` is.
+/// The lines the places show on THIS system: the card's own, except that on Windows a card that names its line for it (`install_with`: the npm line of Claude Code
+/// and of OpenCode, where their first line is for a Unix shell) shows that line only, one that says where to look in the place of a line (`install_words`: Cursor Agent,
+/// whose card has a line for a Unix shell only) is shown none, and so is one that says it has no native way (`NeedsWsl`, no card today)
+/// (`windows::install_here`, `build180` t1, `build228` t1b, mended to the new fact by `build264` item 1: the pins below read this function, so they follow it).
+/// A Mac and Linux show what `held` is.
 fn shown_here(vendor: VendorId) -> Vec<(&'static str, &'static str)> {
     windows::install_here(vendor.spec()).iter().map(|way| (way.label, way.line)).collect()
 }

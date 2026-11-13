@@ -46,9 +46,20 @@ fn the_button_types_the_first_line_of_the_agents_card_and_asks_for_nothing_else(
     ] {
         let room = not_installed(cx, who);
         let seen = spots(cx, room.handle);
-        // An agent that has no line on this system has no button; every one of these seven has a line on every system, Windows too (`vendors::windows`, `build228` t1b).
+        // An agent that has no line on this system has no button that types one; every one of these seven has a line on every system, Windows too (`vendors::windows`,
+        // `build228` t1b), but Cursor Agent on Windows (mended to the new fact, `build264` item 1): its card has a line for a Unix shell only and says where to look, so it has
+        // the button that shows those words (`chat-ended-install`) and none that types.
         if crate::vendors::windows::install_here(vendor.spec()).is_empty() {
-            assert!(!seen.contains_key(probe) && !seen.contains_key("chat-ended-install"), "{who}: no line on this system, so no button: {seen:?}");
+            let words = crate::vendors::windows::words_here(vendor.spec());
+            assert!(!seen.contains_key(probe), "{who}: no line on this system, so no button that types it: {seen:?}");
+            assert_eq!(seen.contains_key("chat-ended-install"), words.is_some(), "{who}: the button that shows is there for words only: {seen:?}");
+            if let Some(words) = words {
+                let asked = asked_of(cx, &room);
+                click(cx, room.handle, "chat-ended-install");
+                assert!(spots(cx, room.handle).contains_key("chat-ended-install-line"), "{who}: the words are drawn where the line would be");
+                assert!(asked.borrow().is_empty(), "{who}: showing words asks the window for nothing: {:?}", asked.borrow());
+                assert!(words.contains("https://"), "{who}: {words}");
+            }
             continue;
         }
         assert!(seen.contains_key(probe) && seen.contains_key("chat-ended-install"), "{who}: {seen:?}");

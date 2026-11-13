@@ -493,8 +493,12 @@ impl WelcomeView {
         } else if readiness.none_found() {
             out.push_str(&format!("  line: {} [{}]\n", plan::none_found(), firstrun::SHOW_HOW_TO_INSTALL));
             if self.installing {
-                for (agent, line) in firstrun::install_lines() {
-                    out.push_str(&format!("    install: {}: {line} [{}]\n", agent.title(), firstrun::INSTALL_IN_A_TERMINAL));
+                for (agent, how) in firstrun::get_its() {
+                    match how {
+                        firstrun::GetIt::Line(line) => out.push_str(&format!("    install: {}: {line} [{}]\n", agent.title(), firstrun::INSTALL_IN_A_TERMINAL)),
+                        // Where the card has no line for this system and says where to look: the words, and no control to type them.
+                        firstrun::GetIt::Words(words) => out.push_str(&format!("    install: {}: {words}\n", agent.title())),
+                    }
                 }
             }
         } else if let Some(line) = plan::ready_line(&readiness.ready) {
@@ -910,19 +914,23 @@ impl WelcomeView {
 
     /// How each agent is installed, under the action that shows them: its name with the one control that the Agents page has for a line,
     /// and the line whole under them. The control types the line into a new shell tab and leaves its Return to the person: nothing is run
-    /// from here, and the controls are stops of the Tab key as the card's other buttons are.
+    /// from here, and the controls are stops of the Tab key as the card's other buttons are. An agent that has no line for this system and whose
+    /// card says where to look has those words in the box and no control: there is nothing to type.
     fn install_lines(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
-        div().flex_none().w_full().flex().flex_col().gap(px(10.0)).pt(px(10.0)).children(firstrun::install_lines().into_iter().map(|(agent, line)| {
+        div().flex_none().w_full().flex().flex_col().gap(px(10.0)).pt(px(10.0)).children(firstrun::get_its().into_iter().map(|(agent, how)| {
             let slug = probe::slug(agent.title(), String::new);
             let id = format!("agent-install-terminal-{slug}");
             let name = id.clone();
             let title_id = format!("first-tab-install-name-{slug}");
-            let control = named(
-                widgets::button(SharedString::from(id), firstrun::INSTALL_IN_A_TERMINAL, Kind::Quiet, theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.type_in_new_tab(line, cx))),
-                move || name,
-            );
+            let control = match how {
+                firstrun::GetIt::Line(line) => Some(named(
+                    widgets::button(SharedString::from(id), firstrun::INSTALL_IN_A_TERMINAL, Kind::Quiet, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.type_in_new_tab(line, cx))),
+                    move || name,
+                )),
+                firstrun::GetIt::Words(_) => None,
+            };
             div()
                 .flex()
                 .flex_col()
@@ -941,9 +949,9 @@ impl WelcomeView {
                         // The button's own padding is pulled back so that its word ends where the line's box ends; where the row is too
                         // narrow for the name and the word, the word goes under the name and starts where the name does (the name is
                         // never cut: at 300 pt it was "Claud...").
-                        .child(div().flex_none().mx(px(-14.0)).child(control)),
+                        .children(control.map(|control| div().flex_none().mx(px(-14.0)).child(control))),
                 )
-                .child(command_box(&theme, line))
+                .child(command_box(&theme, how.text()))
         }))
     }
 

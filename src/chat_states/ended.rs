@@ -238,7 +238,9 @@ pub fn state_buttons(kind: DeadEnd, who: &str, has_install: bool, program_missin
     state_buttons_of(kind, who, has_install, program_missing, false, local)
 }
 
-/// Like `state_buttons`, with `held` telling whether a `DeadEnd::DidNotOpen` state failed because another program holds the session.
+/// Like `state_buttons`, with `held` telling whether a `DeadEnd::DidNotOpen` state failed because another program holds the session. `has_install` is
+/// whether something stands where the install line does: the line, or the words that say where to look where the card has no line for this system. The
+/// window draws the button that types for a line only (`chat_states`: nothing is typed from words).
 pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_missing: bool, held: bool, local: bool) -> Vec<DeadEndButton> {
     let has_screen = Product::named(who).is_some_and(|product| product.has_screen(local));
     let mut out = Vec::new();
@@ -297,6 +299,15 @@ pub fn action_here(action: Action, who: &str, local: bool) -> Action {
 /// program its command starts.
 pub fn install_line_of(who: &str, command: Option<&str>) -> Option<&'static str> {
     crate::firstrun::install_line(Agent::from(vendor_of(who, command)?))
+}
+
+/// The words that stand in the place of that line where the agent's card has none for this system and says where to look instead (Cursor Agent on
+/// Windows), by the name the Thread has for it or by the program its command starts. They are shown and nothing is typed from them.
+pub fn install_words_of(who: &str, command: Option<&str>) -> Option<&'static str> {
+    match crate::firstrun::get_it(Agent::from(vendor_of(who, command)?))? {
+        crate::firstrun::GetIt::Words(words) => Some(words),
+        crate::firstrun::GetIt::Line(_) => None,
+    }
 }
 
 /// The card of the agent that a Thread named `who` is, or that the program of its command is.
@@ -597,7 +608,23 @@ mod tests {
         assert_eq!(install_line_of("Claude Code", None), crate::firstrun::install_line(Agent::Claude));
         assert_eq!(install_line_of("", Some("/tmp/cursio acp -- codex acp")), crate::firstrun::install_line(Agent::Codex));
         assert_eq!(install_line_of("omp", None), crate::firstrun::install_line(Agent::Omp));
-        assert!(install_line_of("Claude Code", None).is_some_and(|line| line.contains("claude.ai")));
+        // Mended to the new fact (build264, item 1): on Windows the line of Claude Code is its npm line; the one with its address is for a Unix shell.
+        assert!(install_line_of("Claude Code", None).is_some_and(|line| line.contains(if cfg!(windows) { "@anthropic-ai/claude-code" } else { "claude.ai" })));
         assert_eq!(install_line_of("A custom agent", Some("/tmp/cursio acp -- /opt/mine/agent")), None);
+    }
+
+    /// The words that stand where the line would be (build264, item 1): Cursor Agent's on Windows, by its name and by its program; nothing for an agent that has a line, an agent
+    /// that has none anywhere, one that is not a card's, or on another system.
+    #[test]
+    fn where_the_card_has_no_line_but_says_where_to_look_the_band_has_those_words_by_the_name_or_the_program_and_no_line() {
+        let cursor = crate::vendors::VendorId::Cursor.spec();
+        let words = cursor.windows.install_words.filter(|_| cfg!(windows));
+        assert_eq!(install_words_of("Cursor Agent", None), words);
+        assert_eq!(install_words_of("", Some("/tmp/cursio acp -- cursor-agent acp")), words);
+        assert_eq!(install_line_of("Cursor Agent", None).is_none(), cfg!(windows), "on Windows the band has the words in the place of a line, and nowhere else");
+        for who in ["Claude Code", "Codex", "omp", "Grok", "dsh"] {
+            assert_eq!(install_words_of(who, None), None, "{who}");
+        }
+        assert_eq!(install_words_of("A custom agent", Some("/tmp/cursio acp -- /opt/mine/agent")), None);
     }
 }

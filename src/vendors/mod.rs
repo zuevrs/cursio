@@ -123,6 +123,9 @@ mod windows_paths_tests;
 // What the cards know of their agents on Windows (build180, t1).
 #[cfg(test)]
 mod windows_facts_tests;
+// What a PC is shown to get an agent, and what it is told of Node.js (build264).
+#[cfg(test)]
+mod first_hour_words_tests;
 // What Claude Code's hook says of the level that its last turn ran at (build203, item 1).
 #[cfg(test)]
 mod claude_level_tests;
@@ -462,7 +465,8 @@ pub struct VendorSpec {
     /// What the card knows of the agent on Windows (`windows::OnWindows`, `build180` t1): whether it has a program of its own there or runs in
     /// WSL only, where its program and its files stand under the profile, and what it asks of the computer. Only what a saved page of the plan
     /// says is written; an agent that none was read for is `OnWindows::UNKNOWN`. A card that says `NeedsWsl` has no install line on Windows
-    /// (`windows::install_here`).
+    /// (`windows::install_here`), and neither has one that says where to look in the place of a line (`OnWindows::install_words`); a card that
+    /// names the line that is for Windows (`install_with`) is shown that one there.
     pub windows: windows::OnWindows,
     /// How a switch between the agent's own screen and its Thread keeps what the person picked on either side (`session_picks`): how the agent's own files say what they set on the
     /// screen since it began (laid over what the pane held, so that the Thread shows what the screen did), and the flag that starts the screen in the Thread's mode. `NO_PICKS` where no

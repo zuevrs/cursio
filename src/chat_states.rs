@@ -28,7 +28,7 @@ use gpui_kit::{
 
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, Why, action_here, ended_from_log, ended_line, end_thread, install_line_of, install_probe_of,
+    DeadEnd, DeadEndButton, Ended, Why, action_here, ended_from_log, ended_line, end_thread, install_line_of, install_probe_of, install_words_of,
     is_ended_item, is_ended_note, program_missing, state_buttons_of, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
@@ -1286,6 +1286,8 @@ impl States {
             )
         };
         let install = (kind == DeadEnd::NotInstalled).then(|| install_line_of(who, command.as_deref())).flatten();
+        // An agent whose card has no line for this system and says where to look (Cursor Agent on Windows) has those words where the line would be, and nothing to type.
+        let look_at = (kind == DeadEnd::NotInstalled).then(|| install_words_of(who, command.as_deref())).flatten();
         let missing = match kind {
             DeadEnd::NotInstalled => command.as_deref().is_none_or(program_missing),
             _ => command.as_deref().is_some_and(program_missing),
@@ -1330,7 +1332,7 @@ impl States {
             div().min_w_0().child(SharedString::from(reason)).into_any_element()
         };
         let mut buttons: Vec<AnyElement> = Vec::new();
-        for button in state_buttons_of(kind, who, install.is_some(), missing, held, self.local) {
+        for button in state_buttons_of(kind, who, install.is_some() || look_at.is_some(), missing, held, self.local) {
             match button {
                 DeadEndButton::TryAgain => {
                     buttons.push(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session.clone()), cx));
@@ -1359,7 +1361,7 @@ impl States {
                     buttons.push(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
                 }
                 DeadEndButton::InstallInTerminal => {
-                    // The first line of the agent's card is typed into a new tab of the window and not run (`Way::TypeInstall`).
+                    // The first line of the agent's card is typed into a new tab of the window and not run (`Way::TypeInstall`); words that say where to look are not typed.
                     if let (Some(line), Some(name)) = (install, install_probe_of(who, command.as_deref())) {
                         buttons.push(self.button(name, crate::firstrun::INSTALL_IN_A_TERMINAL, Way::TypeInstall(line.to_string()), cx));
                     }
@@ -1375,7 +1377,7 @@ impl States {
             buttons.push(self.button("chat-state-carry", words::CONTINUE_FROM_SUMMARY, Way::Carry(summary.clone()), cx));
         }
         let ways = div().pt(px(S1)).flex().flex_wrap().items_center().gap(px(S2)).children(buttons);
-        let how = install.filter(|_| self.how);
+        let how = install.or(look_at).filter(|_| self.how);
         let card = div()
             .w_full()
             .max_w(px(460.0))

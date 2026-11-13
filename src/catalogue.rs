@@ -1898,14 +1898,12 @@ mod tests {
         let entries = builtin();
         let by = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap();
         let claude = by("Claude Code");
-        // Mended to the new fact (`build263b`): on Windows the page starts with the one line of the card that a PowerShell runs, its npm line, and not with the `curl ... | bash` before it.
-        let first = if cfg!(windows) {
-            InstallHint { label: "npm".into(), command: "npm install -g @anthropic-ai/claude-code".into() }
-        } else {
-            InstallHint { label: "curl".into(), command: "curl -fsSL https://claude.ai/install.sh | bash".into() }
-        };
-        assert_eq!(claude.how_to_install[0], first);
+        // Mended to the new fact (build264, item 1): the first hint is the first line of the card on this system, `curl ... | bash` on a Mac and its npm line on Windows, where
+        // the other is for a Unix shell and is not shown at all.
+        let (label, command) = if cfg!(windows) { ("npm", "npm install -g @anthropic-ai/claude-code") } else { ("curl", "curl -fsSL https://claude.ai/install.sh | bash") };
+        assert_eq!(claude.how_to_install[0], InstallHint { label: label.into(), command: command.into() });
         assert!(claude.how_to_install.iter().any(|hint| hint.command == "npm install -g @anthropic-ai/claude-code"));
+        assert_eq!(claude.how_to_install.len(), if cfg!(windows) { 1 } else { 2 }, "{:?}", claude.how_to_install);
         assert!(claude.auth.contains(&AuthHint::EnvVar("ANTHROPIC_API_KEY".into())));
         assert!(claude.auth.contains(&AuthHint::Terminal("claude auth login".into())));
         assert_eq!(by("Gemini CLI").how_to_install[0].command, "npm install -g @google/gemini-cli");
