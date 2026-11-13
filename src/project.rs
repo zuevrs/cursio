@@ -767,7 +767,41 @@ fn direct_children(pid: u32) -> Vec<u32> {
         .collect()
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The programs that `rows` (the list that Windows gives of the programs that run: number, the number of the program that started it, name) say were started by `pid`. Windows has no
+/// `/proc`, and its list is asked once for a whole tree of a pane (`pane_process_stats`), not once for each program in it.
+#[cfg(any(windows, test))]
+fn children_in(rows: &[(u32, u32, String)], pid: u32) -> Vec<u32> {
+    if pid == 0 {
+        return Vec::new();
+    }
+    rows.iter().filter(|(child, parent, _)| *parent == pid && *child != pid && *child != 0).map(|(child, _, _)| *child).collect()
+}
+
+/// What the list `rows` and the system say of the program `pid` that `ppid` started: its name as a person calls it, the memory it holds and the processor time it has used. The arguments that
+/// started a program are read where the system lets them be (`procinfo::process_args`), and where they are not (Windows says none yet) what is typed to start it is its name from the list, and a
+/// program that is called `cursio` is taken for one of Cursio's own helpers, which a person is not shown.
+#[cfg(windows)]
+fn stat_in(rows: &[(u32, u32, String)], pid: u32, ppid: u32) -> Option<ProcStat> {
+    let (_, _, fallback) = rows.iter().find(|(number, _, _)| *number == pid)?;
+    let args = crate::procinfo::process_args(pid as crate::os_process::Pid);
+    let name = args.as_deref().map(|args| crate::procinfo::friendly_name(args, fallback)).unwrap_or_else(|| fallback.clone());
+    let command = args.as_deref().map_or_else(|| fallback.clone(), |args| command_words(args, fallback));
+    let own = args.as_deref().map_or_else(|| fallback.eq_ignore_ascii_case("cursio"), is_cursio_helper);
+    let machinery = args.as_deref().is_some_and(is_agent_machinery);
+    let (rss_bytes, cpu_ms) = crate::procinfo::program_usage(pid).unwrap_or((0, 0));
+    Some(ProcStat { pid, ppid, name, rss_bytes, cpu_ms, command, cwd: None, own, machinery })
+}
+
+/// Reads the live [`ProcStat`] for a single `pid` from the list of the programs that run (`procinfo::program_list`) and what Windows says of its memory and time.
+#[cfg(windows)]
+pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
+    if pid == 0 {
+        return None;
+    }
+    stat_in(&crate::procinfo::program_list(), pid, ppid)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn direct_children(pid: u32) -> Vec<u32> {
     if pid == 0 {
         return Vec::new();
@@ -844,7 +878,7 @@ fn cwd_of(pid: u32) -> Option<String> {
 }
 
 /// The folder a process works in (`/proc/<pid>/cwd`).
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn cwd_of(pid: u32) -> Option<String> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok().map(|path| path.to_string_lossy().into_owned()).filter(|path| !path.is_empty())
 }
@@ -867,7 +901,7 @@ fn cpu_ms_of(ticks: u64) -> u64 {
 }
 
 /// Reads the live [`ProcStat`] for a single `pid` via `/proc/<pid>` on Linux.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn proc_stat_of(pid: u32, ppid: u32) -> Option<ProcStat> {
     if pid == 0 {
         return None;
@@ -926,7 +960,19 @@ pub fn collect_process_stats(
 /// Returns a snapshot of active child/descendant processes under `shell_pid` (excluding `shell_pid` itself),
 /// reading PIDs, RSS memory, and friendly command names via in-process OS APIs without spawning external processes.
 pub fn pane_process_stats(shell_pid: u32) -> Vec<ProcStat> {
-    collect_process_stats(shell_pid, direct_children, proc_stat_of)
+    // Windows is asked for the list of the programs that run once for the whole tree, and the tree is read from that list.
+    #[cfg(windows)]
+    {
+        if shell_pid == 0 {
+            return Vec::new();
+        }
+        let rows = crate::procinfo::program_list();
+        collect_process_stats(shell_pid, |pid| children_in(&rows, pid), |pid, ppid| stat_in(&rows, pid, ppid))
+    }
+    #[cfg(not(windows))]
+    {
+        collect_process_stats(shell_pid, direct_children, proc_stat_of)
+    }
 }
 
 /// Stops a runaway child process `target_pid` under `shell_pid` with `SIGTERM`, refusing to touch `shell_pid` itself
