@@ -18,6 +18,9 @@ pub(crate) const CLEAN_DAYS_ON: u32 = 7;
 /// How many models may be starred for one agent, and how long the value of a model may be (a hand-made file is held to what a list can hold).
 pub(crate) const MOST_STARS: usize = 64;
 const MOST_MODEL_CHARS: usize = 200;
+/// The word of the `editor` key that leaves the choice of the editor to Cursio (`editor::auto` in the window). The key left out says the same, and
+/// the settings never write this word: Auto is the key taken out (`config_edit`, `Pick::Editor`). It lives here because `editor.rs` is the window's.
+pub(crate) const EDITOR_AUTO: &str = "auto";
 
 /// Whether a value that names a model (a star, the model for small jobs) can be one: not empty, short, one line.
 fn usable_model_value(value: &str) -> bool {
