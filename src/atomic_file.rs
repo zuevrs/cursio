@@ -254,7 +254,9 @@ pub(crate) fn clean_after_crashes(target: &Path) {
     static LOOKED_AT: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
     let Some(file) = target.file_name().and_then(|name| name.to_str()) else { return };
     let folder = target.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let first = LOOKED_AT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(target.to_path_buf());
+    // By the plain spelling of the path: a file that is not there yet is told as it was written, and once it is there as its real place, which
+    // Windows says as `\\?\C:\...`; they are one file and its folder is looked through once.
+    let first = LOOKED_AT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(crate::os_fs::plain(target));
     if !first {
         return;
     }
