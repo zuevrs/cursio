@@ -120,13 +120,14 @@ fn the_words_left_under_a_number_that_no_pane_has_after_a_restart_are_gone_befor
     let made = numbers_made(cx, 2);
     let (a_now, b_now) = (made[0], made[1]);
     let free = made.iter().copied().max().unwrap() + 1;
+    let further = free + 3;
     write_words(drafts.path(), format!("chat-pane::{a_now}"), "words of a pane that kept its number");
     write_words(drafts.path(), format!("chat-pane::{free}"), "words of a pane that was replaced");
-    write_words(drafts.path(), format!("chat-pane::{free + 3}"), "words of another pane that was replaced");
-    let (_guard, _handle, workspace) = restored(cx, layout(&[a_now, free + 9]));
+    write_words(drafts.path(), format!("chat-pane::{further}"), "words of another pane that was replaced");
+    let (_guard, _handle, workspace) = restored(cx, layout(&[a_now, further + 6]));
     let ids: Vec<PaneId> = cx.update(|cx| workspace.read(cx).tabs.iter().map(|tab| tab.focused).collect());
     assert_eq!(ids, vec![a_now, b_now], "the restart made the two panes again, in the order of the tabs");
     assert_eq!(words_under(drafts.path(), a_now).as_deref(), Some("words of a pane that kept its number"), "a pane that was made again under its own number keeps its words");
     assert_eq!(words_under(drafts.path(), free), None, "the number that the next new pane is given holds nothing");
-    assert_eq!(words_under(drafts.path(), free + 3), None, "and so does a number further on that no pane has");
+    assert_eq!(words_under(drafts.path(), further), None, "and so does a number further on that no pane has");
 }
