@@ -50,6 +50,12 @@ const VERSIONS_BESIDE: usize = 17;
 /// button (68) and the two gaps, which leaves about 87 for the name, and `Claude Code` takes 80. A longer name (`Cursor Agent`) has the versions under it, and it is never cut.
 const NAME_BESIDE: usize = 11;
 
+/// Whether the versions of a row stand beside its name, before the button: the list is at its full width, the name leaves them their place and they are short. Anything else has them
+/// as the quiet line under the name, so that a name is never cut to make room for them.
+fn versions_beside(wide: f32, name: &str, versions: &str) -> bool {
+    wide >= LIST_WIDTH && name.chars().count() <= NAME_BESIDE && versions.chars().count() <= VERSIONS_BESIDE
+}
+
 /// A word with its first letter in capitals: the word of a download (`downloaded`) as the quiet line of a row says it.
 fn capitalised(word: &str) -> String {
     let mut letters = word.chars();
@@ -942,20 +948,20 @@ impl Workspace {
                 // most `NAME_BESIDE` letters: "Claude Code" with room, never "Claude C..."). Two alpha versions are too wide for any row, and a row that has no room, are the quiet line
                 // under the name instead; in mono where the list is at its full width (29 letters take 200 of the 212 that the words have there), else in the face of the words.
                 let wide_versions = versions.chars().count() > VERSIONS_BESIDE;
-                let room_beside = wide >= LIST_WIDTH && row.name.chars().count() <= NAME_BESIDE;
+                let is_beside = !said && versions_beside(wide, &row.name, &versions);
                 let kit = card_kit::Row::new(lead, row.name.clone()).parts(format!("update-list-{key}"));
                 let kit = if said {
                     kit.note(self.update_versions_line(row))
                 } else if wide_versions && wide < LIST_WIDTH {
                     kit.note(self.update_versions_line(row))
-                } else if wide_versions || !room_beside {
+                } else if !is_beside {
                     kit.note_mono(self.update_versions_line(row), mono.clone())
                 } else if let Some(word) = word {
                     kit.note(capitalised(word))
                 } else {
                     kit
                 };
-                let beside = (!said && !wide_versions && room_beside).then(|| {
+                let beside = is_beside.then(|| {
                     div()
                         .flex_none()
                         .text_size(px(card_kit::NOTE))
@@ -1102,5 +1108,21 @@ impl Workspace {
                 && (terminal.chat().is_some_and(|log| log.working.is_some())
                     || terminal.status.as_ref().is_some_and(|status| status.state == AgentState::Working))
         })
+    }
+}
+
+#[cfg(test)]
+mod room_tests {
+    use super::*;
+
+    /// A name is never cut to make room for the versions of its row (the first picture of the updates card had `Claude C...` at 420 points).
+    #[test]
+    fn the_versions_stand_beside_a_short_name_in_a_full_list_and_under_it_everywhere_else() {
+        let short = "2.1.295 \u{2192} 2.1.322";
+        assert!(versions_beside(LIST_WIDTH, "Claude Code", short), "the list at its full width has the room for the longest name that stands beside");
+        assert!(!versions_beside(LIST_WIDTH - 10.0, "Claude Code", short), "a pane of 300 points gives the list 334, and the name is not cut");
+        assert!(!versions_beside(LIST_WIDTH, "Cursor Agent", short), "a name of twelve letters has the versions under it");
+        assert!(!versions_beside(LIST_WIDTH, "Cursio", "0.1.0-alpha.4 \u{2192} 0.1.0-alpha.5"), "two alpha versions are wider than any row has");
+        assert!(NAME_BESIDE >= "Claude Code".chars().count(), "the card of the agent that people have most keeps its versions beside the name");
     }
 }
