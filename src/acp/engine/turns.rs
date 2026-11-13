@@ -720,8 +720,7 @@ impl Engine {
                 if let Some(turn_id) = text(result, "turnId").map(str::trim).filter(|s| !s.is_empty()) {
                     self.agent_turn_id = Some(turn_id.to_string());
                 }
-                // The agent took the message into the turn: if that was a compaction, what it says now answers the message.
-                self.shut_compaction(out);
+                self.steer_taken(out);
             }
             SteerWay::Session => match text(result, "outcome") {
                 Some("promptRequired") => self.give_back_steer(steer, out),
@@ -732,12 +731,18 @@ impl Engine {
                     self.note(out, &shown);
                     self.window(out, chat::Event::Note { text: words, bad: false });
                 }
-                // `injected`: the message is in the turn that goes on, and if that is a compaction, what the agent says now answers it.
-                _ => {
-                    self.shut_compaction(out);
-                }
+                // `injected`: the message is in the turn that goes on.
+                _ => self.steer_taken(out),
             },
         }
+    }
+
+    /// The agent took the message into the turn that goes on. If that was a compaction, what it says now answers the message; and for any turn, what
+    /// was said before the message is not the answer to it: an agent that names no message (`messageId`) has no other mark between the two halves of
+    /// a reply that the message cut, and what is told at the end of the turn ran the two together.
+    fn steer_taken(&mut self, out: &mut Vec<Out>) {
+        self.shut_compaction(out);
+        self.transcript.stepped();
     }
 
     /// When a steer request is refused by the agent or goes unanswered, the message is not lost: it goes back to
