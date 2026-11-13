@@ -9,6 +9,8 @@
 
 use super::*;
 use crate::chat_options::ModelRow;
+use crate::chat_ui::model_name::{self, Shown};
+use crate::graphemes;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -111,6 +113,90 @@ pub(super) fn id_note(repeats: &Repeats, row: &ModelRow) -> Option<String> {
         Reading::Unreadable => return None,
     };
     (!words.is_empty() && words != row.title.trim()).then_some(words)
+}
+
+/// The ellipsis that stands where the middle of a name was taken out.
+const MIDDLE: &str = "\u{2026}";
+
+/// How few chars of a name a cut leaves, its head and its tail together: `De…` tells nothing, so a name is never cut to a letter or two. Where the room is
+/// smaller than these take, the name keeps them and the row clips at its own edge, as every row does where its words are too wide.
+const NAME_LEAST: usize = 8;
+
+/// What stands between the name and the second text of a row: the gap that the children of a row are set apart by (`S2 - 2`) and the second text's own padding.
+pub(super) const BETWEEN: f32 = (S2 - 2.0) + S2;
+
+/// The fewest chars of a second text that is cut and still said, the ellipsis among them: a stub of a letter or two tells nothing, so the row says none of it
+/// (its tooltip says all).
+const SECOND_LEAST: usize = 4;
+
+/// The name of `name` as it is when `kept` of its chars stay: the start of it, the ellipsis, and the end of it. The end takes the smaller half, as the end of a
+/// file's name does (`graphemes::middle`), and both are whole clusters (`graphemes::head`, `tail`), so a family of emoji or a letter with its accents is never
+/// torn. A space or a mark of punctuation that the cut leaves before the ellipsis, or a space after it, is not kept.
+fn without_middle(name: &str, kept: usize) -> String {
+    let end = kept / 2;
+    let start = graphemes::head(name, kept - end).trim_end_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation());
+    format!("{start}{MIDDLE}{}", graphemes::tail(name, end).trim_start())
+}
+
+/// The name as a row shows it in `room` points, where `measure` is the width of a text in the row's own font. A name that fits is whole. Only a name that is
+/// wider than the room ALONE is cut, and in the middle: its start and its end stay (what tells `…Flash (official API)` from `…Flash (z.ai)` is at the end),
+/// the most of them that fit with the ellipsis between, and never fewer than `NAME_LEAST` chars of them.
+fn name_in(name: &str, room: f32, measure: &dyn Fn(&str) -> f32) -> Shown {
+    let total = name.chars().count();
+    if measure(name) <= room || total <= NAME_LEAST + 1 {
+        return Shown { text: name.to_string(), whole: true };
+    }
+    // The width of a cut grows with the count that stays, so the count is found by halves: `fits` is one that fits (or the least that a cut may leave), `over`
+    // one that does not (the whole name was too wide).
+    let (mut fits, mut over) = (NAME_LEAST, total);
+    while over - fits > 1 {
+        let middle = fits + (over - fits) / 2;
+        if measure(&without_middle(name, middle)) <= room {
+            fits = middle;
+        } else {
+            over = middle;
+        }
+    }
+    Shown { text: without_middle(name, fits), whole: false }
+}
+
+/// What a row says in the room it has for its words: the name as `name_in` makes it, the second text after it where the row has one (cut at its end with the
+/// ellipsis to what the name leaves, and never past `ID_MAX`; none where not even a few letters of it fit), and the tooltip.
+pub(super) struct Told {
+    pub(super) name: Shown,
+    pub(super) second: Option<String>,
+    pub(super) tip: Option<String>,
+}
+
+/// What a row of the list says. The NAME has its room first (`room` is all that the row has for its name and its second text, with the mark, the brain and the
+/// star taken off): the second text gets what is left. `name_width` and `second_width` measure a text in the font of each, the window's own in a window.
+pub(super) fn told(
+    title: &str,
+    description: Option<&str>,
+    value: &str,
+    second: Option<&str>,
+    room: f32,
+    name_width: &dyn Fn(&str) -> f32,
+    second_width: &dyn Fn(&str) -> f32,
+) -> Told {
+    let name = name_in(title, room, name_width);
+    let said = second.and_then(|words| {
+        let left = (room - name_width(&name.text) - BETWEEN).min(ID_MAX - S2);
+        let cut = model_name::shown(words, left, second_width);
+        (cut.whole || cut.text.chars().count() >= SECOND_LEAST).then_some(cut.text)
+    });
+    Told { tip: tip_of(&name, title, value, description, second.is_some()), name, second: said }
+}
+
+/// What the tooltip of a row says. A row that has a second text says all that tells it apart: the whole name, the value as the agent has it, and then what the
+/// agent says of it. Any other row says what `model_name::tip_for` does: the whole name where it was cut, and then what the agent says of it.
+fn tip_of(name: &Shown, title: &str, value: &str, description: Option<&str>, has_second: bool) -> Option<String> {
+    if !has_second {
+        return model_name::tip_for(name, title, description);
+    }
+    let (title, value) = (title.trim(), value.trim());
+    let lines: Vec<&str> = [Some(title), Some(value).filter(|value| *value != title), description].into_iter().flatten().filter(|line| !line.is_empty()).collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// The id of a row, as it is drawn at the right of the row: small, in the faint ink, never wider than `ID_MAX` and never a part of the name, with
