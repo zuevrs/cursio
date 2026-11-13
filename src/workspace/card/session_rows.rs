@@ -2457,7 +2457,8 @@ mod session_dsh_tests;
 #[path = "session_resume_tests.rs"]
 mod session_resume_tests;
 
-// The group `Running` over the earlier sessions: its place, its rows, its press and what a pane holds, at 300 and 420 points (design41).
+// The group `Running` over the earlier sessions: its place, its rows, its press, what a pane holds and the six cases of a reader, at the three widths of the panel
+// (180, 244 and 420 points; design41, build272).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "running_group_tests.rs"]
 mod running_group_tests;
