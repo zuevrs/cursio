@@ -35,6 +35,7 @@ pub use ended::{
 #[cfg(test)]
 pub use ended::ended_details_in;
 pub mod continue_with;
+pub(crate) mod cold;
 pub(crate) mod starters;
 
 // The scale that chat_ui sets the conversation on, so that these stand in its rhythm.
@@ -108,6 +109,10 @@ pub(crate) mod words {
     pub const OPEN_IN_TERMINAL: &str = "Open in Terminal";
     pub const CONTINUE_FROM_SUMMARY: &str = "Continue from a summary";
     pub const DETAILS: &str = "Details";
+
+    // A resume of a Claude session that has been quiet for an hour (`cold.rs`, b1425): one clause, in the tip of its row in the Sessions panel and under the
+    // words of the wait while the Thread loads.
+    pub const COLD_RESUME: &str = "Resuming reads the whole session again";
 
     /// The line of a limit: which one it is, and when it lifts where the program said (`wait` is how long: `2h`, `45m`). Where it did
     /// not say, a rate limit lifts soon enough to try again later, and a plan limit is for the person's plan to settle.
@@ -691,6 +696,8 @@ pub struct Holder {
 
 pub type HolderSource = std::rc::Rc<dyn Fn(&App, &str) -> Option<Holder>>;
 pub type HolderOpen = std::rc::Rc<dyn Fn(u32, &mut Window, &mut App)>;
+/// How long ago the session of a given id was last written to, as the window's Sessions list knows it: none where it does not (`cold`).
+pub type AgeSource = std::rc::Rc<dyn Fn(&App, &str) -> Option<std::time::Duration>>;
 
 /// The view over the list of messages that draws a state, when there is one.
 pub struct States {
@@ -718,6 +725,10 @@ pub struct States {
     focus: FocusHandle,
     holder_source: Option<HolderSource>,
     on_holder: Option<HolderOpen>,
+    /// Where the age of the session that loads is read (`cold`), and what was decided of it: once a resume has been found cold or not it stays so for
+    /// this wait, so that the Sessions list read again while the Thread loads does not take the line away.
+    age_source: Option<AgeSource>,
+    cold: std::cell::Cell<Option<bool>>,
     /// What the files of the agent said of the session that did not open, for the button that goes on from a summary of it (`find_summary`).
     carry: Carry,
 }
@@ -896,6 +907,8 @@ impl States {
             focus: cx.focus_handle(),
             holder_source: None,
             on_holder: None,
+            age_source: None,
+            cold: std::cell::Cell::new(None),
             carry: Carry::Unasked,
         };
         states.find_out(cx);
@@ -912,6 +925,24 @@ impl States {
         let source = self.holder_source.as_ref()?;
         let session = self.terminal.read(cx).session()?;
         source(cx, session)
+    }
+
+    pub fn set_age_source(&mut self, source: AgeSource) {
+        self.age_source = Some(source);
+    }
+
+    /// Whether the resume that is loading reads the whole session again (`cold::cold_resume`): a Claude session that has been quiet for an hour. It is decided
+    /// from the first age that is known and is not decided again for this wait; an age that is not known (no source, a session the list does not have) is no
+    /// line and is asked again in the next frame.
+    fn cold_resume_now(&self, who: &str, cx: &App) -> bool {
+        if let Some(decided) = self.cold.get() {
+            return decided;
+        }
+        let (Some(source), Some(product)) = (self.age_source.as_ref(), Product::named(who)) else { return false };
+        let Some(age) = self.terminal.read(cx).session().and_then(|session| source(cx, session)) else { return false };
+        let decided = cold::cold_resume(Some(age), product);
+        self.cold.set(Some(decided));
+        decided
     }
 
     /// The handle that the band of an ended Thread is tracked by (see `focus`).
@@ -1257,6 +1288,13 @@ impl States {
                     || "chat-state-refusal".to_string(),
                 )
             }));
+        }
+        // A Claude session that has been quiet for an hour is read whole when it is gone back to: the wait says so in one dim line under its words (`cold`).
+        if !held && self.cold_resume_now(who, cx) {
+            room = room.child(named(
+                div().max_w_full().text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(words::COLD_RESUME)),
+                || "chat-state-cold".to_string(),
+            ));
         }
         // The lines to come, under the words. They are drawn only here, and when the first row is there the list is drawn and this
         // is not: they are gone in that frame, and nothing fades.
@@ -2857,6 +2895,8 @@ mod carry_tests;
 mod install_terminal_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod start_timeout_tests;
+#[cfg(test)]
+mod cold_window_tests;
 #[cfg(test)]
 mod switch_account_here_tests;
 #[cfg(test)]

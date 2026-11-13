@@ -449,6 +449,24 @@ pub(super) fn row_tip(back: bool, cut: bool, all: bool, title: String, more: &st
     }
 }
 
+/// The tip of a row as it is drawn: `row_tip`, and where the resume of the session reads the whole session again (`cold`, `chat_states::cold`) the one clause
+/// of that last, as the thing to know before pressing. A row that has no tip otherwise has this one for its title.
+pub(super) fn tip_of_row(back: bool, cut: bool, all: bool, title: String, more: &str, folder: &str, cold: bool) -> Option<(String, String)> {
+    match row_tip(back, cut, all, title.clone(), more, folder) {
+        Some((label, hint)) => Some((label, crate::chat_states::cold::with_clause(&hint, cold))),
+        None => cold.then(|| (title, crate::chat_states::cold::with_clause("", true))),
+    }
+}
+
+impl Workspace {
+    /// How long ago the session `session` was last written to, as the Sessions list already knows it (`b1425`, `chat_states::cold`): no file is read for it. None where
+    /// the list has not been read, has no such session, or says it was written later than now.
+    pub(in crate::workspace) fn session_age_of(&self, session: &str) -> Option<std::time::Duration> {
+        let past = self.files.card.earlier.as_ref()?.list.iter().find(|past| past.id == session)?;
+        crate::chat_states::cold::age_of(sessions::wall_now(), past.at)
+    }
+}
+
 /// What the foot of the list and its tip say about archiving, once: the agent keeps the session, only the list of this panel lets go.
 const ARCHIVING_IS_NOT_DELETING: &str = "Archiving is not deleting: the agent keeps these sessions";
 /// What the tip of the row `No title (N)` says: they are all there, only not named.
@@ -1568,7 +1586,13 @@ impl Workspace {
                     }));
                 // A session that is back says why, whether or not its title was cut: the mark at the end of the row is a word and a dot
                 // (never while a menu of the panel is open: the menu and the tooltip are never up together).
-                match row_tip(back, cut, self.session_all(), tip, &hint, &folder).filter(|_| !menu_open) {
+                // A Claude session that has been quiet for an hour or more is read whole when it is resumed: the tip says so, last and dim, and a row whose
+                // title is whole and that is not back has a tip for that alone (`tip_of_row`, `chat_states::cold`).
+                let cold = match seen {
+                    Seen::File(past) => crate::chat_states::cold::cold_resume(crate::chat_states::cold::age_of(now, past.at), past.product),
+                    Seen::Said(_) => false,
+                };
+                match tip_of_row(back, cut, self.session_all(), tip, &hint, &folder, cold).filter(|_| !menu_open) {
                     Some((label, hint)) => row.tooltip(calm::beside(rect.x + rect.w, widgets::tip_with(label, hint, theme))),
                     None => row,
                 }
@@ -2428,6 +2452,10 @@ mod session_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_hand_tests.rs"]
 mod session_hand_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_cold_tests.rs"]
+mod session_cold_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "empty_sessions_tests.rs"]

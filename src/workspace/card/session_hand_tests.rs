@@ -20,7 +20,7 @@ fn point_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)
 
 /// The tooltip that comes up when the pointer rests where `at` says, as a hand rests: past the half second that GPUI keeps before it builds
 /// a tooltip, and past the time of the window's own clock of motion. Gives its box when one is up. The pointer stays where it is.
-fn rest_on(cx: &mut TestAppContext, handle: AnyWindowHandle, at: (f32, f32)) -> Option<[f32; 4]> {
+pub(super) fn rest_on(cx: &mut TestAppContext, handle: AnyWindowHandle, at: (f32, f32)) -> Option<[f32; 4]> {
     point_to(cx, handle, at);
     let time = Duration::from_millis(1500);
     cx.executor().advance_clock(time);
