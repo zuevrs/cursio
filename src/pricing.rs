@@ -13,8 +13,9 @@ pub struct Rate {
     /// The model's id, without the date a dated version of it ends in: `claude-opus-4-6` is also `claude-opus-4-6-20260101`.
     pub id: &'static str,
     /// What the model is given that it has not read before. A Claude session says what it wrote to the model's cache in the same
-    /// count (`Usage::fresh`), and that is priced as input here: the page charges 1.25 times that for a write that lasts five
-    /// minutes and twice for one that lasts an hour, so the amount of a Claude session is a little low.
+    /// count (`Usage::fresh`), and the page charges 1.25 times this for a write that lasts five minutes and twice this for one that
+    /// lasts an hour (`WRITE_5M_QUARTERS`, `WRITE_1H_QUARTERS`): a session that says which of the two a write was is priced so, and a
+    /// write that a file says nothing of is priced as this, as it was before the two were counted apart.
     pub input: f64,
     /// What the model wrote.
     pub output: f64,
@@ -151,10 +152,25 @@ pub fn cost_cents(model: &str, usage: &Usage) -> Option<u64> {
     let rate = rate_of(model)?;
     // Thousandths of a dollar for a million tokens: whole numbers, so that half a cent is half a cent and not what a float makes of it.
     let mills = |dollars: f64| (dollars * 1000.0).round() as u128;
-    let thousandths = usage.fresh as u128 * mills(rate.input) + usage.out as u128 * mills(rate.output) + usage.cached as u128 * mills(rate.cached);
-    // A cent is 10 of those thousandths of a dollar, and the tokens are counted by the million.
-    u64::try_from((thousandths + 5_000_000) / 10_000_000).ok()
+    // The writes are parts of `fresh`: the parts are never taken for more than it, and what is left of it is plain input.
+    let wrote_5m = usage.wrote_5m.min(usage.fresh);
+    let wrote_1h = usage.wrote_1h.min(usage.fresh - wrote_5m);
+    let plain = usage.fresh - wrote_5m - wrote_1h;
+    // In quarters of a thousandth, for a write of five minutes costs five quarters of the input and one of an hour eight: whole numbers
+    // whatever the price.
+    let quarters = plain as u128 * 4 * mills(rate.input)
+        + wrote_5m as u128 * WRITE_5M_QUARTERS * mills(rate.input)
+        + wrote_1h as u128 * WRITE_1H_QUARTERS * mills(rate.input)
+        + usage.out as u128 * 4 * mills(rate.output)
+        + usage.cached as u128 * 4 * mills(rate.cached);
+    // A cent is 10 thousandths of a dollar, and the tokens are counted by the million.
+    u64::try_from((quarters + 20_000_000) / 40_000_000).ok()
 }
+
+/// What a write to a Claude model's cache costs, in quarters of the input price: 1.25 times it for a write that is kept five minutes
+/// and twice it for one that is kept an hour (Anthropic's pricing page, "Prompt caching").
+const WRITE_5M_QUARTERS: u128 = 5;
+const WRITE_1H_QUARTERS: u128 = 8;
 
 /// An amount of money in a few characters: `$0.42`, `$14.20`, and from a hundred dollars on whole dollars, with a comma for the
 /// thousands: `$128`, `$1,284`.
@@ -284,7 +300,7 @@ mod tests {
     use std::time::Duration;
 
     fn usage(fresh: u64, out: u64, cached: u64) -> Usage {
-        Usage { fresh, out, cached }
+        Usage { fresh, out, cached, ..Default::default() }
     }
 
     /// A moment in the day with this number of days from 1970, at noon.
@@ -304,6 +320,33 @@ mod tests {
         assert_eq!(cost_cents("claude-haiku-5-5", &usage(3_000_000, 1_000_000, 10_000_000)), Some(90));
         // Nothing used costs nothing, and that is a price.
         assert_eq!(cost_cents("claude-opus-4-6", &usage(0, 0, 0)), Some(0));
+    }
+
+    #[test]
+    fn a_cache_write_is_priced_by_how_long_it_lasts_and_one_that_is_not_said_is_input() {
+        // Sonnet 4.6 is $3 in a million: 1M written for five minutes is 1.25 times that ($3.75, 375 cents), and for an hour twice that
+        // ($6, 600 cents). Both are parts of `fresh`, so `fresh` is what it was.
+        let written = |five: u64, hour: u64| Usage { fresh: five + hour, wrote_5m: five, wrote_1h: hour, ..Default::default() };
+        assert_eq!(cost_cents("claude-sonnet-4-6", &written(1_000_000, 0)), Some(375));
+        assert_eq!(cost_cents("claude-sonnet-4-6", &written(0, 1_000_000)), Some(600));
+        assert_eq!(cost_cents("claude-sonnet-4-6", &written(1_000_000, 1_000_000)), Some(975));
+        // What is given besides them is plain input, and what is said and read is priced as it was: 2M given is 600 cents, 0.5M written
+        // for five minutes 187.5, 0.1M for an hour 60, 0.1M said at $15 is 150, 3M read at $0.30 is 90: 1087.5, which is a cent more.
+        let all = Usage { fresh: 2_600_000, out: 100_000, cached: 3_000_000, wrote_5m: 500_000, wrote_1h: 100_000 };
+        assert_eq!(cost_cents("claude-sonnet-4-6", &all), Some(1088));
+        // Haiku 3.5 is $0.80: a million written for five minutes is $1.00 and for an hour $1.60.
+        assert_eq!(cost_cents("claude-3-5-haiku", &written(1_000_000, 0)), Some(100));
+        assert_eq!(cost_cents("claude-3-5-haiku", &written(0, 1_000_000)), Some(160));
+        // A session that says nothing of how long its writes last (an older file, another agent) is priced on `fresh` alone, as it was.
+        assert_eq!(cost_cents("claude-sonnet-4-6", &usage(1_000_000, 0, 0)), Some(300));
+        // The parts are never taken for more than the whole they are parts of, whatever a file says: here 0.4M of the hour's writes is
+        // all that is left of the 1M after the five minutes' 0.6M.
+        let over = Usage { fresh: 1_000_000, wrote_5m: 600_000, wrote_1h: 900_000, ..Default::default() };
+        assert_eq!(cost_cents("claude-sonnet-4-6", &over), Some(465));
+        let more = Usage { fresh: 1_000_000, wrote_5m: u64::MAX, wrote_1h: u64::MAX, ..Default::default() };
+        assert_eq!(cost_cents("claude-sonnet-4-6", &more), Some(375));
+        // A model that has no price has none, with writes or without.
+        assert_eq!(cost_cents("acme-1", &written(1_000_000, 1_000_000)), None);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use crate::install::{
     Hooked, agent_folder, hooks_add, hooks_has, hooks_remove, json_command, read_for_status, shown, status_json,
 };
 use crate::sessions::{
-    ByModel, HEAD, Homes, Past, Product, Reach, TAIL, Usage, asked, count, head_lines, last_words, model_named, name_of, parts_of,
+    ByModel, HEAD, Homes, Past, Product, Reach, TAIL, Usage, asked, claude_used, head_lines, last_words, model_named, name_of, parts_of,
     read_small, tail_lines, within,
 };
 use crate::wire::{AgentState, SubagentNote};
@@ -1417,11 +1417,7 @@ impl SessionFold for ClaudeFold {
             .find_map(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let used = Usage {
-            fresh: count(usage, "input_tokens").saturating_add(count(usage, "cache_creation_input_tokens")),
-            out: count(usage, "output_tokens"),
-            cached: count(usage, "cache_read_input_tokens"),
-        };
+        let used = claude_used(usage);
         let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(|model| {
             self.models.iter().position(|known| known == model).unwrap_or_else(|| {
                 self.models.push(model.to_string());
@@ -1521,6 +1517,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn the_fold_of_a_claude_file_counts_the_two_kinds_of_cache_write_apart_and_in_fresh() {
+        // The shape of a message that Claude Code writes now, with the numbers made up: 1,500 written to the cache, 300 of them for five
+        // minutes and 1,200 for an hour. A message with only the old single count is the same file read as it always was.
+        let message = |id: &str, usage: &str| {
+            format!(r#"{{"type":"assistant","message":{{"id":"{id}","model":"claude-sonnet-4-6","content":[],"usage":{usage}}}}}"#)
+        };
+        let mut fold = ClaudeFold::default();
+        fold.line(&message("m1", r#"{"input_tokens":12,"output_tokens":250,"cache_read_input_tokens":40000,"cache_creation_input_tokens":1500,"cache_creation":{"ephemeral_5m_input_tokens":300,"ephemeral_1h_input_tokens":1200}}"#));
+        fold.line(&message("m2", r#"{"input_tokens":3,"output_tokens":4,"cache_read_input_tokens":5,"cache_creation_input_tokens":60}"#));
+        let (total, parts, _) = Box::new(fold).done();
+        let all = Usage { fresh: 12 + 1500 + 3 + 60, out: 254, cached: 40_005, wrote_5m: 300, wrote_1h: 1200 };
+        assert_eq!(total, Some(all));
+        assert_eq!(parts, vec![ByModel { model: Some("claude-sonnet-4-6".into()), usage: all }]);
     }
 
     #[test]

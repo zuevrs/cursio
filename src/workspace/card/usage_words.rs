@@ -197,7 +197,7 @@ pub(super) fn cost_per_use(spend: &sessions::Spend, rows: &[ModelRow], now: Syst
             && row
                 .ids
                 .first()
-                .is_some_and(|id| pricing::cost_cents(id, &sessions::Usage { fresh: 1_000, out: 1_000, cached: 0 }).is_none())
+                .is_some_and(|id| pricing::cost_cents(id, &sessions::Usage { fresh: 1_000, out: 1_000, cached: 0, ..Default::default() }).is_none())
         {
             worth.cents = worth.cents.saturating_add(cents);
             worth.priced = true;
@@ -431,7 +431,7 @@ mod tests {
                 product: sessions::Product::Cursor,
                 root: root.clone(),
                 at: now - Duration::from_secs(60),
-                usage: sessions::Usage { fresh: 8_000, out: 2_000, cached: 0 },
+                usage: sessions::Usage { fresh: 8_000, out: 2_000, cached: 0, ..Default::default() },
                 models: Vec::new(),
                 cost_nanos: 0,
             },
@@ -439,7 +439,7 @@ mod tests {
                 product: sessions::Product::Gemini,
                 root: root.clone(),
                 at: now - Duration::from_secs(120),
-                usage: sessions::Usage { fresh: 4_000, out: 1_000, cached: 0 },
+                usage: sessions::Usage { fresh: 4_000, out: 1_000, cached: 0, ..Default::default() },
                 models: Vec::new(),
                 cost_nanos: 0,
             },
@@ -485,7 +485,7 @@ mod tests {
                 product: sessions::Product::OpenCode,
                 root: root.clone(),
                 at: now - Duration::from_secs(60),
-                usage: sessions::Usage { fresh: 9_000, out: 3_000, cached: 0 },
+                usage: sessions::Usage { fresh: 9_000, out: 3_000, cached: 0, ..Default::default() },
                 models: Vec::new(),
                 cost_nanos: 420_000_000,
             },
@@ -494,7 +494,7 @@ mod tests {
                 product: sessions::Product::Dsh,
                 root: root.clone(),
                 at: now - Duration::from_secs(3 * 86_400 + 60),
-                usage: sessions::Usage { fresh: 5_000, out: 1_000, cached: 0 },
+                usage: sessions::Usage { fresh: 5_000, out: 1_000, cached: 0, ..Default::default() },
                 models: Vec::new(),
                 cost_nanos: 180_000_000,
             },
@@ -503,7 +503,7 @@ mod tests {
                 product: sessions::Product::Cursor,
                 root: root.clone(),
                 at: now - Duration::from_secs(15 * 86_400 + 60),
-                usage: sessions::Usage { fresh: 10_000, out: 2_000, cached: 0 },
+                usage: sessions::Usage { fresh: 10_000, out: 2_000, cached: 0, ..Default::default() },
                 models: Vec::new(),
                 cost_nanos: 300_000_000,
             },
@@ -512,7 +512,7 @@ mod tests {
                 product: sessions::Product::Gemini,
                 root,
                 at: now - Duration::from_secs(120),
-                usage: sessions::Usage { fresh: 4_000, out: 1_000, cached: 0 },
+                usage: sessions::Usage { fresh: 4_000, out: 1_000, cached: 0, ..Default::default() },
                 models: Vec::new(),
                 cost_nanos: 0,
             },

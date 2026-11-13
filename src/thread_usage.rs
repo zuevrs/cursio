@@ -130,13 +130,13 @@ pub fn parse_usage_update(update: &Value) -> Option<(Usage, u64)> {
         let out = report.output_tokens;
         let cached = report.cache_read_tokens;
         if input + write + out + cached > 0 {
-            Usage { fresh: input + write, out, cached }
+            Usage { fresh: input + write, out, cached, ..Default::default() }
         } else {
-            Usage { fresh: report.used_tokens(), out: 0, cached: 0 }
+            Usage { fresh: report.used_tokens(), out: 0, cached: 0, ..Default::default() }
         }
     } else {
         let used = update.get("used").and_then(Value::as_u64)?;
-        Usage { fresh: used, out: 0, cached: 0 }
+        Usage { fresh: used, out: 0, cached: 0, ..Default::default() }
     };
     let cost_usd = update
         .get("cost")
@@ -202,6 +202,7 @@ pub fn record_in(
             fresh: cur_usage.fresh.saturating_sub(prev_usage.fresh),
             out: cur_usage.out.saturating_sub(prev_usage.out),
             cached: cur_usage.cached.saturating_sub(prev_usage.cached),
+            ..Default::default()
         }
     } else {
         Usage::default()

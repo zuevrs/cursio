@@ -31,7 +31,7 @@ fn choose(cx: &mut TestAppContext, view: &Entity<Workspace>, rows: ListRows) {
 fn read(cx: &mut TestAppContext, view: &Entity<Workspace>, id: &str, model: &str) {
     let digest = Digest {
         usage: None,
-        models: vec![ByModel { model: Some(model.to_string()), usage: Usage { fresh: 900, out: 10, cached: 0 } }],
+        models: vec![ByModel { model: Some(model.to_string()), usage: Usage { fresh: 900, out: 10, cached: 0, ..Default::default() } }],
         recap: None,
         cost_nanos: 0,
     };

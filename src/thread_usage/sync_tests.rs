@@ -11,12 +11,12 @@ fn a_record_that_changes_what_was_used_is_on_the_disk_once_and_one_that_changes_
     let (now, work) = (SystemTime::now(), Path::new("/work"));
     let mut prev = None;
     let before = kit::synced_here();
-    let first = Usage { fresh: 10, out: 1, cached: 0 };
+    let first = Usage { fresh: 10, out: 1, cached: 0, ..Default::default() };
     record_in(&dir, Product::Cursor, "s1", work, None, first, 0, &mut prev, now);
     assert_eq!(kit::synced_here() - before, 1, "a new session is one write");
     record_in(&dir, Product::Cursor, "s1", work, None, first, 0, &mut prev, now);
     assert_eq!(kit::synced_here() - before, 1, "what is said again as it was is no write, and no wait");
-    record_in(&dir, Product::Cursor, "s1", work, None, Usage { fresh: 20, out: 2, cached: 0 }, 0, &mut prev, now);
+    record_in(&dir, Product::Cursor, "s1", work, None, Usage { fresh: 20, out: 2, cached: 0, ..Default::default() }, 0, &mut prev, now);
     assert_eq!(kit::synced_here() - before, 2, "more used is one more");
     record_in(&dir, Product::Cursor, "", work, None, first, 0, &mut None, now);
     assert_eq!(kit::synced_here() - before, 2, "a record of no session is none");

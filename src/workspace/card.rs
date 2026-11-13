@@ -2895,7 +2895,7 @@ mod tests {
         assert_eq!(label, title);
         assert_eq!(hint, "");
         // With what it used: one sentence.
-        let used = sessions::Usage { fresh: 9_000, out: 3_100, cached: 40_000 };
+        let used = sessions::Usage { fresh: 9_000, out: 3_100, cached: 40_000, ..Default::default() };
         let (_, hint) = earlier_tip(title, title, false, None, Some(used));
         assert_eq!(hint, "Used 12k tokens (3.1k written, 9.0k read for the first time), and read 40k more from its cache.");
         // Named: the name is the label and what was asked first is under it; how it ended comes next, with a stop made.

@@ -13,7 +13,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn record(dir: &Path, session: &str) {
-    let usage = Usage { fresh: 10, out: 1, cached: 0 };
+    let usage = Usage { fresh: 10, out: 1, cached: 0, ..Default::default() };
     record_in(dir, Product::Cursor, session, Path::new("/work"), None, usage, 0, &mut None, SystemTime::now());
 }
 

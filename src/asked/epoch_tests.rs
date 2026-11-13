@@ -40,7 +40,7 @@ fn what_the_days_of_the_spend_are_counted_on_cannot_wrap_for_a_time_that_time_of
         product: Product::Cursor,
         root: PathBuf::from("/work/app"),
         at: time_of(secs),
-        usage: Usage { fresh: 5, out: 1, cached: 0 },
+        usage: Usage { fresh: 5, out: 1, cached: 0, ..Default::default() },
         models: Vec::new(),
         cost_nanos: 0,
     };
