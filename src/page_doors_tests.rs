@@ -36,7 +36,7 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
 /// Every place that hands an address or a file to the system, outside the tests, with how many times and where the address comes from.
 /// `links::open` shows a file of this Mac in Finder and never runs it, but it opens ANY other address, so what is given to it is checked at
 /// the door that gives it (the third column) or is a fixed address.
-const OPEN_DOORS: [(&str, usize, &str); 16] = [
+const OPEN_DOORS: [(&str, usize, &str); 17] = [
     // A deliberate change of `t4` (`build98_g2_threads_small_hands`): a press on the picture of an ask or of a tool's card looks at the picture in
     // the window's own sheet (`PictureViewer`) and no longer hands its address to `links::open`; the two rows that said so are gone.
     // Mended in r141 to the new fact: the twelve rows of main and the one row that `t3` of `build97` brought (`Open this page in your browser`), 13.
@@ -65,6 +65,12 @@ const OPEN_DOORS: [(&str, usize, &str); 16] = [
         "src/settings_ui/customize/empty.rs",
         1,
         "the `Documentation` button of an empty list of subagents or plugins: one of two fixed https addresses of the program's own (`DOCS_SUBAGENTS`, `DOCS_PLUGINS`)",
+    ),
+    // Mended to the new fact (build261, r259): the choice of the editor, in Settings, when no editor is installed.
+    (
+        "src/settings_ui/editor_row.rs",
+        1,
+        "`Get Cursor` of the Editor row when no editor is installed: `Editor::download`, a fixed https address of the editor's own site from the table of `src/editor/table.rs`",
     ),
     ("src/settings_ui/tools_page.rs", 1, "a pane of System Settings: a fixed address"),
     // Mended to the new fact (build186, l1): the press on a link of a terminal moved from `src/view.rs` to `src/view/app_link.rs`, which gives the address to `links::open` in

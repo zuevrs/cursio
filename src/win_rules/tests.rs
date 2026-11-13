@@ -74,7 +74,6 @@ const SLASH_LAST: Table = Table {
     places: |line, code| count(line, code, ".rsplit('/')", false),
     rows: &[
         ("src/acp/strict/walk.rs", 1, "`variant_name` reads a JSON schema reference (`#/definitions/Name`), which is not a place"),
-        ("src/acp/transcript.rs", 1, "`last_part` names a link of an agent by the last part of its `uri`, an address with `/` on every system (`https://`, `file:///C:/...`)"),
         ("src/chat_offer.rs", 2, "`title` shows a path below the project, which the file list gives as git does, with `/`"),
         ("src/checkpoint.rs", 1, "`next_number` reads the last part of a git ref name"),
         ("src/complete.rs", 1, "`complete_in_process_with` asks the completions of zsh and fish, and those are not on Windows"),

@@ -1,6 +1,6 @@
 //! The facts about each editor Cursio knows, one row for each, in the order that Auto takes the first that is installed: Cursor and the
-//! VS Code family, then Zed, then the others. It is the order that the products that rank editors use (T3 Code, Synara, Paseo, Agent
-//! Orchestrator: Cursor, VS Code, Zed, then Sublime and JetBrains), with Xcode last because it opens a folder only where there is a
+//! VS Code family, then Zed, then the others. It is the order that the products that rank editors use (T3 Code, Synara and Paseo:
+//! Cursor, VS Code, Zed, then Sublime and JetBrains), with Xcode last because it opens a folder only where there is a
 //! project. A new editor is a new variant of `Editor` (at the end of its group in `ALL`) and a new row here at the same place: nothing
 //! else changes, and `table_tests.rs` says what a row must hold.
 //!

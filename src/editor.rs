@@ -233,7 +233,7 @@ fn runs(path: &Path) -> bool {
 
 /// A program on the `PATH` that has an editor's name and is not the editor. Cursor Agent's installer puts a `cursor` in `~/.local/bin`
 /// that without the Cursor app answers anything but `cursor agent` with "No Cursor IDE installation found" and ends (the agent
-/// CLI's own text, which Agent Orchestrator skips on too): a Mac with the agent and no Cursor was told it had Cursor, and took it
+/// CLI's own text, which other products that open editors skip on too): a Mac with the agent and no Cursor was told it had Cursor, and took it
 /// as its default. OpenZFS's event daemon is also called `zed` and lives in an `sbin` folder (T3 Code looks for the app first for it).
 fn impostor(editor: Editor, launcher: &Path) -> bool {
     match editor {
