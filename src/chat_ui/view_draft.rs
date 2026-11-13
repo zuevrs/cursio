@@ -176,6 +176,11 @@ impl ChatView {
         self.states.update(cx, |states, _| states.set_holder_source(source, on_open));
     }
 
+    /// Where the wait of this Thread for a session reads how long ago the session was last written to (`chat_states::cold`).
+    pub fn set_age_source(&mut self, source: chat_states::AgeSource, cx: &mut Context<Self>) {
+        self.states.update(cx, |states, _| states.set_age_source(source));
+    }
+
     /// Types, as the input method would.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if text.is_empty() {

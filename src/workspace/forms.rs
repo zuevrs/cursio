@@ -24,6 +24,8 @@ impl Workspace {
             // What those panes did, for the strip over its field when its agent is a manager.
             let feed = workspace.clone();
             let holder = workspace.clone();
+            // How long ago the session that this Thread loads was last written to, where the Sessions list knows (`chat_states::cold`).
+            let quiet_for = workspace.clone();
             // Whether the head of the pane has a hand-off door for this chat's agent: the row over the field of the empty Thread shows the agent
             // as that door, or as plain words where there is none.
             let door = workspace.clone();
@@ -68,6 +70,7 @@ impl Workspace {
                     }),
                     cx,
                 );
+                chat.set_age_source(std::rc::Rc::new(move |cx: &gpui_kit::App, session: &str| quiet_for.upgrade()?.read(cx).session_age_of(session)), cx);
                 chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_head_door(id, cx))));
                 chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));
                 chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));
