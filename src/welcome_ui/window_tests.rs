@@ -80,7 +80,8 @@ fn finish(home: &Path) {
 /// The welcome over these agents, whose files are in `places` when there are any, in a window of this size.
 fn open_welcome_window(cx: &mut TestAppContext, rows: Vec<Row>, places: Option<Places>, size: (f32, f32)) -> (AnyWindowHandle, Entity<WelcomeView>) {
     let theme = Theme::new(Appearance::Dark);
-    let facts = Facts { rows, places };
+    // Node.js is found, so the first screen of these tests has no line about it (`welcome::plan` tests the words of that line).
+    let facts = Facts { rows, places, node_found: true };
     // The window is made this size, as the test platform gives one 1536 by 1080 when it is not asked.
     let options = WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(

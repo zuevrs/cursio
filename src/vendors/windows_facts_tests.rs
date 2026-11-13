@@ -16,9 +16,10 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// (`.local\bin\claude.exe`, `.local\share\claude`, `.claude`, `.claude.json`). Codex and OpenCode are native too, by the npm registry of 2026-11-10: `@openai/codex`
 /// lists `@openai/codex-win32-x64` and `-win32-arm64`, and `opencode-ai` lists `opencode-windows-x64`, `-windows-arm64` and a baseline build (the saved page that
 /// said they ran in WSL2 only was old). Nothing else is known, so nothing else is written: the places of the others stay empty.
+/// Mended to the new fact (build264, item 2): the Thread of Claude Code and of Codex starts an npm adapter with `node`, as pi's does, so their cards say they need Node.js.
 const PAGES: [Page; 9] = [
-    (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], None),
-    (VendorId::Codex, Way::Native, &[], &[], None),
+    (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
+    (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
     (VendorId::Omp, Way::Native, &[], &[], None),
     (VendorId::Pi, Way::Native, &[], &[], Some("Node.js 22.19 or newer")),
     (VendorId::Cursor, Way::Native, &[], &[], None),

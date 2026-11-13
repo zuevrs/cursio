@@ -258,11 +258,14 @@ fn why_not(agent: Agent, lines: &[String]) -> String {
 struct Facts {
     rows: Vec<Row>,
     places: Option<Places>,
+    /// Whether `node` was found where programs are looked for (`firstrun::node_is_here`): on a PC that has none, the Thread of Claude Code, Codex and pi cannot start, and where
+    /// one of them is offered the screen says so (`plan::node_line`).
+    node_found: bool,
 }
 
 impl Facts {
     fn here() -> Facts {
-        Facts { rows: firstrun::rows(), places: None }
+        Facts { rows: firstrun::rows(), places: None, node_found: firstrun::node_is_here() }
     }
 }
 
@@ -294,6 +297,8 @@ pub struct WelcomeView {
     _asking: Option<Task<()>>,
     /// Where the agents' folders are, for what Continue writes (none: this Mac as it is).
     places: Option<Places>,
+    /// Whether `node` was found, when the card opened (`Facts`).
+    node_found: bool,
     scroll: ScrollHandle,
     /// Which child of the body "What exactly?" was in the last frame: where the body is taken when the table opens.
     exactly_at: usize,
@@ -348,7 +353,7 @@ impl WelcomeView {
     pub fn new(theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         #[cfg(all(test, feature = "offscreen"))]
         if let Some(rows) = STAND_INS.with(|stand_ins| stand_ins.borrow().clone()) {
-            return Self::with(theme, Facts { rows, places: None }, window, cx);
+            return Self::with(theme, Facts { rows, places: None, node_found: true }, window, cx);
         }
         let mut view = Self::with(theme, Facts::here(), window, cx);
         view.ask(cx);
@@ -374,6 +379,7 @@ impl WelcomeView {
             asking: false,
             _asking: None,
             places: facts.places,
+            node_found: facts.node_found,
             scroll: ScrollHandle::new(),
             exactly_at: 0,
             edges_seen: Rc::new(Cell::new(None)),
@@ -508,6 +514,12 @@ impl WelcomeView {
             if !self.asking {
                 out.push_str(&format!("  line: {} [Sign in]\n", plan::sign_in_line(*agent)));
             }
+        }
+        // Where a Thread is offered on a PC and `node` was not found: the line that says the Thread needs it.
+        if !self.asking
+            && let Some(line) = plan::node_line(&readiness, cfg!(windows), self.node_found)
+        {
+            out.push_str(&format!("  line: {line}\n"));
         }
         if !self.done.is_empty() {
             let names: Vec<&str> = self.done.iter().map(|agent| agent.title()).collect();
@@ -1015,6 +1027,10 @@ impl Render for WelcomeView {
                     line.into_any_element()
                 });
             }
+        }
+        // Where a Thread is offered on a PC and `node` was not found, one line says that the Thread needs Node.js and where to get it.
+        if settled && let Some(line) = plan::node_line(&readiness, cfg!(windows), self.node_found) {
+            parts.push(self.line(line).text_color(theme.text_dim).into_any_element());
         }
         for (_, why) in &self.failed {
             parts.push(

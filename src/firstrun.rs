@@ -391,6 +391,12 @@ pub fn get_its() -> Vec<(Agent, GetIt)> {
     Agent::all().iter().copied().filter_map(|agent| get_it(agent).map(|how| (agent, how))).collect()
 }
 
+/// Whether `node` is among the programs that Cursio looks for, by the search that `cursio doctor` uses too (`agents::search_dirs`): the adapters of the Threads
+/// of Claude Code, Codex and pi are started with it (`adapters`), and nothing in the app puts Node.js on a computer.
+pub fn node_is_here() -> bool {
+    agents::find("node", &agents::search_dirs()).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +413,13 @@ mod tests {
     #[cfg(unix)]
     fn stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
         crate::testkit::stage::executable(&dir.join(name), format!("#!/bin/sh\n{body}\n"))
+    }
+
+    /// `node` is found as any program is, by the search of the doctor: a stand-in that the test puts first (`testkit::programs_first`) is found.
+    #[test]
+    fn node_is_here_where_a_program_of_that_name_is_found_by_the_search_of_the_doctor() {
+        let _node = crate::testkit::programs_first::with(&["node"]);
+        assert!(node_is_here());
     }
 
     #[test]
