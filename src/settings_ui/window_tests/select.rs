@@ -73,9 +73,9 @@ fn the_list_has_a_row_for_each_word_with_the_chosen_one_ticked_and_stays_inside_
     for row in &rows {
         assert!(row.x >= list.x - 0.5 && row.right() <= list.right() + 0.5, "{row:?} is not inside {list:?}");
     }
-    // The chosen word (Alt, which the settings start with) is the one that is ticked, and no other.
-    let tick = boxes.at("select-option-as-meta-tick");
-    assert!(tick.y >= rows[0].y - 0.5 && tick.bottom() <= rows[0].bottom() + 0.5 && tick.x >= rows[0].x, "the tick is not in the row of Alt: {tick:?} {:?}", rows[0]);
+    // The chosen word (Auto, which the settings start with since b1423: it was Alt) is the one that is ticked, and no other.
+    let (tick, auto) = (boxes.at("select-option-as-meta-tick"), &rows[4]);
+    assert!(tick.y >= auto.y - 0.5 && tick.bottom() <= auto.bottom() + 0.5 && tick.x >= auto.x, "the tick is not in the row of Auto: {tick:?} {auto:?}");
     assert_eq!(boxes.0.keys().filter(|name| name.ends_with("-tick")).count(), 1, "one tick");
     assert!(same(list.right(), chip.right()), "the list's right edge is the chip's: {list:?} {chip:?}");
     assert!(list.w >= chip.w - 0.5, "the list is as wide as the chip at the least: {list:?} {chip:?}");
@@ -94,7 +94,9 @@ fn down_and_return_take_the_next_word_and_escape_puts_the_list_away_and_leaves_t
     tap(cx, handle, "enter");
     let boxes = drawn(cx, handle);
     assert!(!boxes.has("option-as-meta-alt"), "the list is put away when a word is taken");
-    assert_eq!(picked.borrow().as_slice(), [Pick::OptionKey(config::OptionKey::Special)], "Down went to the second word and Return took it");
+    // Mended to the new fact (b1423): the keys start on the word that is chosen, and that is Auto now, the last of the five (it was Alt, the first), so Down
+    // comes round to the first.
+    assert_eq!(picked.borrow().as_slice(), [Pick::OptionKey(config::OptionKey::Alt)], "Down came round from the last word to the first and Return took it");
     // Escape: the list goes, no choice is made, and the sheet stays.
     tap(cx, handle, "enter");
     assert!(drawn(cx, handle).has("option-as-meta-alt"), "Return on the chip opens the list (the keyboard is on it)");
