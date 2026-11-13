@@ -2142,7 +2142,9 @@ fn shorten(text: &str, most: usize) -> String {
 mod fuzz;
 #[cfg(test)]
 mod text_tests;
-#[cfg(test)]
+// It prices what it reads with `crate::pricing`, which is the window's (`#[cfg(feature = "gui")]` in `main.rs`): in the headless test build the
+// import does not resolve (E0432 in the Linux job of CI).
+#[cfg(all(test, feature = "gui"))]
 mod cache_write_reading_tests;
 
 #[cfg(test)]
