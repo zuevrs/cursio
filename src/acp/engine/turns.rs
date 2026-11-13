@@ -98,6 +98,11 @@ impl Engine {
     /// `echo`: the prompt is written on the screen (it was not typed there).
     /// `announce`: a window is told what was said (it was not, as it was said).
     fn begin_turn(&mut self, prompt: Saying, echo: bool, announce: bool, out: &mut Vec<Out>) {
+        // ACP: a client never sends an empty prompt. A message with no words and no file is let go of, and what is next goes. `said` takes none in, so this
+        // is for an empty first prompt (`--prompt ''`) and for what a queue that came back holds.
+        if prompt.text.trim().is_empty() && prompt.files.is_empty() {
+            return self.next(out);
+        }
         // Every turn begins here, whatever sent it (a message, a retry, words that waited, a report of a helper), so this is the one place that
         // looks at the account in use. Where it is not the one the agent runs on, the agent is begun again first and the turn goes when it is up.
         if self.session.is_some()
@@ -1080,7 +1085,9 @@ impl Engine {
             blocks.extend(self.file_block(path, takes, &mut pictures));
         }
         if blocks.is_empty() {
-            blocks.push(json!({"type": "text", "text": message.text}));
+            // The words are blank and every file is gone by now (taken away while the message waited). The prompt is not sent empty: the agent is told which
+            // files the person meant, in the words that an agent whose links lose their address is given, and can say that they are not there.
+            blocks.extend(message.files.iter().map(|path| json!({"type": "text", "text": format!("Attached file: {path}")})));
         }
         Value::Array(blocks)
     }
