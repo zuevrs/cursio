@@ -75,12 +75,34 @@ fn canonical(value: &Value) -> String {
 /// Nothing else counts (a message to show while it runs does not), and
 /// what is left out is what it is by default.
 pub fn hash_of(event: &str, entry: &Value, hook: &Value) -> String {
+    hash_for(event, entry, hook, cfg!(windows))
+}
+
+/// The command of a hook that Codex runs, and so hashes, when it is built for Windows (`windows`) or for another
+/// system. On Windows it is the hook's `commandWindows` (`command_windows`) if it has one, and its `command`
+/// otherwise; Codex picks it before it hashes anything (`append_matcher_groups` of `hooks/src/engine/discovery.rs`),
+/// and what it hashes is a hook with no `command_windows` left, so that the field counts for nothing of itself.
+/// Elsewhere it is `command`. A hook that Cursio writes has no `commandWindows` (its `command` is the line for the
+/// system it is written on), so this is for the entry of a hook that someone else added a Windows line to.
+fn command_for(hook: &Value, windows: bool) -> Value {
+    let own = hook.get("command").cloned().unwrap_or(Value::Null);
+    if !windows {
+        return own;
+    }
+    ["commandWindows", "command_windows"]
+        .into_iter()
+        .find_map(|key| hook.get(key).and_then(Value::as_str))
+        .map_or(own, |windows| Value::String(windows.to_string()))
+}
+
+/// `hash_of`, for Codex on Windows or on another system (so that a test asks both).
+fn hash_for(event: &str, entry: &Value, hook: &Value, windows: bool) -> String {
     let timeout = seconds_of(event, hook);
     let mut known = json!({
         "event_name": snake(event),
         "hooks": [{
             "type": "command",
-            "command": hook.get("command").cloned().unwrap_or(Value::Null),
+            "command": command_for(hook, windows),
             "timeout": timeout,
             "async": hook.get("async").and_then(Value::as_bool).unwrap_or(false),
         }],
@@ -454,6 +476,47 @@ mod tests {
             hash_of("PostToolUse", &json!({}), &words),
             "sha256:343fe2bcdd1eea0e1782c8fd19754036e3712848309bdc94017b2a5581e34efe"
         );
+    }
+
+    /// Codex built for Windows runs the `commandWindows` of a hook where it has one, and its hash is of that
+    /// command and not of `command`; elsewhere `commandWindows` is read past (Codex source, commits 9ab7f4e and
+    /// 75a4146, `append_matcher_groups`: `command_windows.unwrap_or(command)` under `cfg!(windows)`, then a hook
+    /// whose `command_windows` is none is hashed). The two hashes below are of what that makes, written out the way
+    /// Codex writes it (the keys in order, no spaces) and hashed by a program that is not Cursio's, with `echo unix` and
+    /// `echo windows` for the commands and three seconds, the event `Stop`:
+    /// `{"event_name":"stop","hooks":[{"async":false,"command":"echo windows","timeout":3,"type":"command"}]}`.
+    #[test]
+    fn a_windows_command_is_hashed_on_windows_and_read_past_elsewhere() {
+        const UNIX: &str = "sha256:796dcb88f08fa17826da518f592ce6fe0e6ab5c777d0d87e2c8c292ab4baaffe";
+        const WINDOWS: &str = "sha256:a70e9ac300bb140a6d549cae4660e34a7c0a5825ebd5f7807067fda91d68ccc8";
+        let entry = json!({});
+        let both = json!({ "type": "command", "command": "echo unix", "commandWindows": "echo windows", "timeout": 3 });
+        assert_eq!(hash_for("Stop", &entry, &both, false), UNIX);
+        assert_eq!(hash_for("Stop", &entry, &both, true), WINDOWS);
+
+        // The name in snake case is read as well, as Codex does, and the key that says Windows is not part of what it hashes.
+        let snake_case = json!({ "type": "command", "command": "echo unix", "command_windows": "echo windows", "timeout": 3 });
+        assert_eq!(hash_for("Stop", &entry, &snake_case, false), UNIX);
+        assert_eq!(hash_for("Stop", &entry, &snake_case, true), WINDOWS);
+
+        // A hook with only a command, which is every hook of Cursio's, is the same hash on both.
+        let unix = json!({ "type": "command", "command": "echo unix", "timeout": 3 });
+        let windows = json!({ "type": "command", "command": "echo windows", "timeout": 3 });
+        for on_windows in [false, true] {
+            assert_eq!(hash_for("Stop", &entry, &unix, on_windows), UNIX);
+            assert_eq!(hash_for("Stop", &entry, &windows, on_windows), WINDOWS);
+        }
+        assert_eq!(codex_hook().get("commandWindows"), None);
+        assert_eq!(codex_hook().get("command_windows"), None);
+        let ours = hash_for("Stop", &entry, &codex_hook(), true);
+        assert_eq!(ours, hash_for("Stop", &entry, &codex_hook(), false));
+        assert_eq!(ours, hash_of("Stop", &entry, &codex_hook()));
+
+        // A `commandWindows` that is not text is no line (Codex would not read the file, so there is nothing to follow): the command is hashed.
+        let odd = json!({ "type": "command", "command": "echo unix", "commandWindows": 7, "timeout": 3 });
+        assert_eq!(hash_for("Stop", &entry, &odd, true), UNIX);
+        // And what `hash_of` is asked is what this build of Cursio is, as Codex is built for the system it runs on.
+        assert_eq!(hash_of("Stop", &entry, &both), if cfg!(windows) { WINDOWS } else { UNIX });
     }
 
     /// What `hooks/list` of Codex's app server says of a hook that has no timeout,
