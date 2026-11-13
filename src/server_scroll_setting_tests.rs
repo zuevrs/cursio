@@ -69,7 +69,10 @@ fn a_server_whose_setting_is_on_keeps_the_pane_that_has_been_quiet_and_takes_not
     let dir = kit::folder("scroll-setting-on");
     let server = Server::new_test_server();
     let (_quiet, _a) = printed_ago(&server, 1, QUIET_BEFORE_SAVING + Duration::from_secs(1));
-    let (_busy, _b) = printed_ago(&server, 2, Duration::ZERO);
+    let (busy, _b) = printed_ago(&server, 2, Duration::ZERO);
+    // A pane that is still printing: the look writes the quiet pane first, and that takes as long as the disk takes (seconds, on a machine that scans what is written), so
+    // a pane that printed at the start of the test is no longer a pane that printed a moment ago when the look comes to it.
+    lock(&busy.inner).printed = Instant::now() + Duration::from_secs(3600);
     kept_before(&dir, 9);
     let on = setting("[terminal]\nscrollback_saved = 5000\n");
     let mut cleared = false;
