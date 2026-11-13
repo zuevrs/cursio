@@ -244,7 +244,7 @@ fn part_of(command: Command) -> Part {
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
         | RailOverFullScreen | ZoomInterfaceIn | ZoomInterfaceOut | ZoomInterfaceReset | ToggleDensity | TogglePaneStyle | ToggleExtendedPalette | ShowScheduleRuns | AddChatAgent
         | TeachAgents | OpenPlugins | OpenCustomize | CustomizeSkills | CustomizeServers | CustomizeRules | CustomizeHooks | ToggleSecureKeyboardEntry | ForwardPort | UpdateThere | SendFile | FetchFile | CopyPaneNumber
-        | CopyVersionInfo | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide => Part::Out(SHELL_ONLY),
+        | CopyVersionInfo | CopySettingsPath | ChangeOptionKeyBehavior | ChangeCursorBlinkInterval | ToggleActivityIdle | ToggleEachProcess | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | ChromeOnHover => Part::Out(SHELL_ONLY),
         // The list put away is the window's own memory (`SidebarState::away`), and the bar draws the way back for it: the walk takes it in.
         HideTabList | ShowTabList => Part::In(2),
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.

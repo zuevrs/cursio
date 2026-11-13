@@ -503,6 +503,11 @@ pub enum Command {
     /// words (`app::full_screen_words`). A Mac has the green button as well, and a window of Windows has no other door to it. It has no key of its own. This is the
     /// window itself, not `RailOverFullScreen`, which is where the rail shows over the full-screen windows of other apps.
     ToggleFullScreen,
+    /// The window's top buttons come only under the pointer while the list of the vertical tabs is put away (`chrome_when_list_away`, design40): `Show the top
+    /// buttons only on hover while the tab list is away` while they stay drawn, `Always show the top buttons while the tab list is away` while they hide
+    /// (`title_while_on`, the same way as the other switches). Listed while the tabs are vertical. It has no key of its own, and it is the same write as
+    /// the choice `Bar when the list is away` of Settings, Appearance.
+    ChromeOnHover,
 }
 
 impl Command {
@@ -700,6 +705,7 @@ impl Command {
         Command::PreviousComputer,
         Command::OpenConfigFile,
         Command::ToggleFullScreen,
+        Command::ChromeOnHover,
     ];
 
     pub fn title(self) -> &'static str {
@@ -897,6 +903,7 @@ impl Command {
             Command::PreviousComputer => "Previous computer",
             Command::OpenConfigFile => "Open config file",
             Command::ToggleFullScreen => "Enter full screen",
+            Command::ChromeOnHover => "Show the top buttons only on hover while the tab list is away",
         }
     }
 
@@ -915,6 +922,7 @@ impl Command {
             Command::ToggleFileIcons => "Use calm file icons",
             Command::ToggleActivity => "Show every tab in the tab list",
             Command::TabsSide => "Put the tab list on the left",
+            Command::ChromeOnHover => "Always show the top buttons while the tab list is away",
             Command::TogglePromptBar => "Disable prompt bar",
             Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
             Command::ToggleFullScreen => "Exit full screen",
@@ -1134,6 +1142,7 @@ impl Command {
             | Command::PreviousComputer
             | Command::OpenConfigFile
             | Command::ArchivedSessions
+            | Command::ChromeOnHover
             | Command::RestartShell
             | Command::ToggleFullScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
@@ -1431,6 +1440,7 @@ impl Command {
             Command::PreviousComputer => "previous computer machine remote switch other host ssh back",
             Command::OpenConfigFile => "open config file settings toml edit text editor configuration",
             Command::ToggleFullScreen => "full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation",
+            Command::ChromeOnHover => "top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet",
         }
     }
 }
@@ -5780,6 +5790,9 @@ mod version_info_tests;
 mod rex_commands_tests;
 #[cfg(test)]
 mod tabs_hide_tests;
+// The command for the window's top buttons while the list is away (`chrome_when_list_away`, design40): its words, and that it has no key or list.
+#[cfg(test)]
+mod chrome_on_hover_tests;
 #[cfg(test)]
 mod tab_mark_tests;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape (as `chat_ui::window_tests`).

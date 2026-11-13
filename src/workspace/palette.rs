@@ -368,6 +368,8 @@ impl Workspace {
             Command::TabsSide if self.config.tabs_side == TabsSide::Right => while_on(command, entry),
             // The title says where a press goes: out of full screen while the window fills the screen, into it otherwise. The last frame noted which.
             Command::ToggleFullScreen if self.full_screen.get() => while_on(command, entry),
+            // The same for the choice of two ways to show the top buttons while the list is away: the title says the way a press goes to.
+            Command::ChromeOnHover if self.config.chrome_when_list_away() == crate::config::ChromeWhenListAway::Hover => while_on(command, entry),
             // Opening the pull request is updating it once the branch has one, and the row says which.
             Command::AskPullRequest => match self.git_ask_title(command) {
                 Some(title) => Entry { title, ..entry },
@@ -515,6 +517,8 @@ impl Workspace {
                     Command::ToggleActivity => self.vertical(),
                     // The side of the list is said where the list is: with the tabs along the top the key stays in the file and nothing is offered.
                     Command::TabsSide => self.vertical(),
+                    // The top buttons have a list that can be away only where the tabs are vertical: with the tabs along the top the key stays in the file and nothing is offered.
+                    Command::ChromeOnHover => self.vertical(),
                     // The lens that folds a long output has no door in the palette while its switch is off (`terminal.lens_long`).
                     Command::FoldLongOutput => self.config.terminal.lens_long,
                     // The lenses of a program are listed where the pane in front has a block of one: a command line that starts with it.

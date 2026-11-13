@@ -1605,6 +1605,7 @@ impl SettingsView {
             + &self.describe_interface_style()
             + &self.describe_tabs_hide()
             + &self.describe_tabs_side()
+            + &self.describe_chrome_away()
             + &self.describe_model_rows()
             + &self.describe_links()
     }
@@ -3862,6 +3863,13 @@ impl SettingsView {
                     "Hide the tab list",
                     terminal_page::tabs_hide_words_on(self.config.tabs == crate::config::TabsLayout::Vertical, self.config.tabs_side).to_string(),
                     terminal_page::TABS_HIDE_WORDS,
+                    None,
+                ),
+                // The row `Bar when the list is away` stands right after `Hide the tab list` (design40; the page's order, `terminal_page.rs`).
+                (
+                    "Bar when the list is away",
+                    terminal_page::chrome_away_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
+                    terminal_page::CHROME_AWAY_WORDS,
                     None,
                 ),
                 ("Model under Threads", terminal_page::MODEL_ROWS_ABOUT.to_string(), terminal_page::MODEL_ROWS_WORDS, None),
