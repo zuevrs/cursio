@@ -3,7 +3,9 @@
 //! options, copied here word for word (no wire is read), through the way the window reads them: what each row says after its name, how the room is shared
 //! between the name and that text, and what the row's tooltip holds. Pure: no window and no agent.
 
-use super::repeats::{id_note, repeating};
+use super::name_room;
+use super::repeats::{BETWEEN, Told, id_note, repeating, told};
+use crate::chat_ui::MODEL_MENU_MAX;
 use crate::chat_options::{self, ModelRow, fixtures};
 use serde_json::{Value, json};
 
@@ -115,4 +117,118 @@ fn a_model_part_that_is_the_name_says_nothing_and_a_value_that_is_not_json_is_sa
     // A value that is not JSON text is said as it is, provider and all (omp's `provider/id`).
     let plain = [row("openai/gpt-5", "Other"), row("azure/gpt-5", "Other")];
     assert_eq!(said(&plain), [some("openai/gpt-5"), some("azure/gpt-5")]);
+}
+
+// ---- the room the name and the second text share (fix370, change 2) ----
+
+/// A stand-in for the width of a text in the face of the name (12.5 points): six points for each `char`.
+fn six(text: &str) -> f32 {
+    text.chars().count() as f32 * 6.0
+}
+
+/// The same for the second text (11 points): five points for each `char`.
+fn five(text: &str) -> f32 {
+    text.chars().count() as f32 * 5.0
+}
+
+/// The room that the real list gives a row that has no mark, no brain and no star (`MODEL_MENU_MAX` less what stands round the words).
+fn the_room() -> f32 {
+    name_room(MODEL_MENU_MAX, false, false, false)
+}
+
+/// What the row at `at` of dsh's list says in `room` points, as the menu makes it.
+fn told_of(at: usize, room: f32) -> Told {
+    let rows = dsh_rows();
+    let repeats = repeating(&rows);
+    let second = id_note(&repeats, &rows[at]);
+    told(&rows[at].title, rows[at].tip.as_deref(), &rows[at].value, second.as_deref(), room, &six, &five)
+}
+
+const WHOLE: &str = "DeepSeek-V4.1-Flash (official API)";
+
+#[test]
+fn in_the_room_the_real_list_has_the_three_names_are_whole_and_the_second_text_takes_only_what_the_name_leaves() {
+    let room = the_room();
+    for at in 1..=3 {
+        let told = told_of(at, room);
+        assert_eq!((told.name.text.as_str(), told.name.whole), (WHOLE, true), "row {at}: the name is whole");
+        let second = told.second.as_deref().expect("the row has a second text");
+        assert!(six(&told.name.text) + BETWEEN + five(second) <= room, "row {at}: the name and the second text fit the room together: {second:?}");
+    }
+    // The shorter two are whole, the longest is cut at its END with the ellipsis (a head of the whole text) and never at its start.
+    assert_eq!(told_of(1, room).second.as_deref(), Some("deepseek"));
+    assert_eq!(told_of(2, room).second.as_deref(), Some("deepseek-flash"));
+    let longest = told_of(3, room).second.expect("a second text");
+    assert!(longest.ends_with('\u{2026}') && "deepseek-official".starts_with(longest.trim_end_matches('\u{2026}')), "cut at its end: {longest:?}");
+}
+
+#[test]
+fn the_name_has_its_room_first_and_the_second_text_gives_way_where_the_name_only_just_fits() {
+    // The name is 34 chars, 204 points. Where little more than that is left the second text gets almost nothing, and a stub of a letter or two is not drawn
+    // (it was a name cut to a few letters and a raw value).
+    for room in [205.0, 210.0, 230.0] {
+        let told = told_of(2, room);
+        assert_eq!((told.name.text.as_str(), told.name.whole), (WHOLE, true), "{room}: the name is whole");
+        assert_eq!(told.second, None, "{room}: a second text with no room is not drawn as a stub");
+        let tip = told.tip.expect("a row that has a second text has a tooltip");
+        assert!(tip.contains("[\"deepseek-official\",\"deepseek-flash\"]"), "{room}: the value that was not drawn is in the tooltip: {tip:?}");
+    }
+}
+
+#[test]
+fn a_name_is_cut_only_when_it_alone_is_wider_than_the_row_and_then_in_its_middle_and_never_to_a_letter() {
+    // 120 points hold twenty of the six-point chars: the start and the end stay and the ellipsis stands between them.
+    let told = told_of(2, 120.0);
+    let cut = told.name.text.as_str();
+    assert!(!told.name.whole, "{cut:?}");
+    let (start, end) = cut.split_once('\u{2026}').expect("the ellipsis stands in the middle");
+    assert!(WHOLE.starts_with(start) && WHOLE.ends_with(end) && !start.is_empty() && !end.is_empty(), "both ends of the name stay: {cut:?}");
+    assert!(end.ends_with("API)"), "the end is what tells the routes apart: {cut:?}");
+    assert!(six(cut) <= 120.0 && six(cut) > 108.0, "the most that fits: {cut:?}");
+    assert_eq!(told.second, None, "the name took the row");
+    // However small the room, a cut leaves some of both ends and never a letter or two: the row clips at its own edge instead.
+    for room in [0.0, 12.0, 30.0, 50.0] {
+        let cut = told_of(2, room).name.text;
+        let (start, end) = cut.split_once('\u{2026}').expect("a cut name has its ellipsis");
+        assert!(start.chars().count() >= 3 && end.chars().count() >= 3, "{room}: {cut:?}");
+    }
+}
+
+#[test]
+fn the_cut_of_a_name_never_tears_a_family_of_emoji_and_a_short_name_is_never_cut() {
+    // Five `char`s each (three people and two joiners): a cut keeps whole families on both sides of the ellipsis, or none.
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    let name = format!("{family}-model-{family}-{family}-big-{family}");
+    let persons = |text: &str| text.chars().filter(|c| matches!(c, '\u{1f468}' | '\u{1f469}' | '\u{1f467}')).count();
+    let joiners = |text: &str| text.chars().filter(|c| *c == '\u{200d}').count();
+    for room in [60.0, 66.0, 72.0, 90.0, 120.0] {
+        let cut = told_name(&name, room);
+        let (start, end) = cut.split_once('\u{2026}').expect("a long name is cut in its middle");
+        for side in [start, end] {
+            assert_eq!((persons(side) % 3, joiners(side) % 2), (0, 0), "{room}: whole families only: {cut:?}");
+        }
+    }
+    // A name of nine chars or fewer is whole whatever the room, and one of ten is cut to the least that a cut may leave: its start, the ellipsis and its end.
+    assert_eq!(told_name("GPT-5-min", 1.0), "GPT-5-min");
+    assert_eq!(told_name("GPT-5-mini", 1.0), "GPT\u{2026}mini");
+}
+
+/// The name that a row of this name has in `room` points.
+fn told_name(name: &str, room: f32) -> String {
+    told(name, None, "v", None, room, &six, &five).name.text
+}
+
+#[test]
+fn the_tooltip_of_a_row_that_has_a_second_text_holds_the_whole_name_the_value_and_what_the_agent_says() {
+    let told = told_of(2, the_room());
+    assert_eq!(
+        told.tip.as_deref(),
+        Some("DeepSeek-V4.1-Flash (official API)\n[\"deepseek-official\",\"deepseek-flash\"]\nSame route as `deepseek`; spelling kept for existing configs.")
+    );
+    // A row whose name is in the list once keeps what it had: the agent's words where the name is whole, and the name before them where it was cut.
+    let glm = told_of(4, the_room());
+    assert_eq!(glm.tip.as_deref(), Some("The larger GLM through llm-router. z.ai limits concurrency per model, so this and Flash have separate budgets."));
+    assert_eq!(glm.second, None);
+    let narrow = told_of(4, 50.0);
+    assert!(!narrow.name.whole && narrow.tip.as_deref().is_some_and(|tip| tip.starts_with("GLM-5.3 (z.ai)\nThe larger GLM")), "{:?}", narrow.tip);
 }
