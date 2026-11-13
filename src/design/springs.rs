@@ -128,9 +128,10 @@ impl<const N: usize> Glide<N> {
         self.state_after(elapsed).map(|state| state.position)
     }
 
-    /// Where each number is at `now`, or its end where motion is not wanted: what a window draws.
+    /// Where each number is at `now`, or its end where motion is not wanted and once the move is over (its own measure of over, `WITHIN`, is a tenth of a unit, which
+    /// the window must not show as a place a tenth short): what a window draws.
     pub fn drawn(&self, now: Instant) -> [f32; N] {
-        if widgets::moves() { self.at(now) } else { self.to }
+        if widgets::moves() && !self.settled(now) { self.at(now) } else { self.to }
     }
 
     /// Where the move is going.
