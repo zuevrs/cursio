@@ -1,35 +1,52 @@
-//! The "Editor" row of the Projects page: which of Cursor, Zed and VS Code "Open in Editor" means, in the palette, in the menu of
-//! the Files panel and in the head of a file. The ones that are not installed are there, greyed, and say so; when none is
-//! installed there is nothing to pick, so the row has no control and says what to install. Under its name it says what it is for
-//! (the calm Projects page), and the line about a project on another computer comes under it only where the config has a computer.
+//! The "Editor" row of the Projects page: which editor "Open in Editor" means, in the palette, in the menu of the Files panel and in the
+//! head of a file. Its first choice is Auto, which is lit while the config says nothing, and the line under its name says which editor
+//! Auto takes and why (`Auto: Cursor, the one you opened last`, `Auto: Cursor, the first found`). The others are the editors that are
+//! installed, and only those: one that is not installed is not a choice (`Not installed here` says which they are, when there are few,
+//! or when the person asks). With one installed there is nothing to choose between, so the row has a button, `Choose another…`, that
+//! opens the choice and the whole of that line; with none it says what to install and has a link to get the first of the table. A project
+//! on another computer has its line under the row, only where the config has a computer.
 
 use super::*;
-use crate::editor::{self, Editor};
+use crate::editor::{self, Editor, Word};
 
-/// What the Editor row says when none of the three is installed: it has nothing to pick from, so this line stands where a control
-/// would, and tells what to do.
+/// What the Editor row says when none is installed: it has nothing to pick from, so this line stands where a control would, and tells what to do.
 pub(super) const NO_EDITOR: &str = "No editor found. Install VS Code, Cursor or Zed.";
 
-/// What the row says under its name when there is something to pick: what the choice is for.
+/// What the row says under its name when a named editor is the choice: what the choice is for.
 pub(super) const EDITOR_SAYS: &str = "Open in Editor uses this one.";
 
 /// The words that find the row, which it does not say itself.
-pub(super) const EDITOR_WORDS: &str = "editor open in cursor zed vs code vscode ide folder file project ssh remote computer";
+pub(super) const EDITOR_WORDS: &str = "editor open in cursor zed vs code vscode ide folder file project ssh remote computer auto";
 
-/// What the row has where its control is: the three to pick from, or, with none installed, only the line that says what to do.
+/// The most editors that are not installed whose names the row lists by itself; more are a wall of names that is no help, and the button that
+/// opens the choice lists them all.
+const MOST_NOT_INSTALLED_LISTED: usize = 5;
+
+/// The most choices a pill holds (Auto and three editors); with more the choice is a list that opens (`controls::select`).
+const MOST_IN_A_PILL: usize = 4;
+
+/// What the row has where its control is.
 #[derive(Debug, PartialEq, Eq)]
 enum Stands {
-    Pick,
-    Line(&'static str),
+    /// None is installed: the line that says what to do, and a link to get the first editor of the table.
+    Nothing,
+    /// One is installed: there is nothing to choose between, only what Auto takes and the button that opens the rest.
+    One,
+    /// Two or more are installed: Auto and each of them.
+    Many,
 }
 
-/// What the Editor row stands at, given the editors that are installed: a control that picks is only for a row that has something to pick.
+/// What the Editor row stands at, given the editors that are installed.
 fn stands(found: &[editor::Found]) -> Stands {
-    if found.is_empty() { Stands::Line(NO_EDITOR) } else { Stands::Pick }
+    match found.len() {
+        0 => Stands::Nothing,
+        1 => Stands::One,
+        _ => Stands::Many,
+    }
 }
 
 /// The editors that are installed, as the row asks. A test says its own (`set_test_editors`): which editors a Mac has is whose Mac it is
-/// (a runner has none that the `PATH` finds), the row is its three or one line by that, and a test of the page must not depend on it.
+/// (a runner has none that the `PATH` finds), and a test of the page must not depend on it.
 fn found_now() -> Vec<editor::Found> {
     #[cfg(test)]
     if let Some(found) = TEST_EDITORS.with(|slot| slot.borrow().clone()) {
@@ -49,93 +66,201 @@ pub(super) fn set_test_editors(found: Option<Vec<editor::Found>>) {
     TEST_EDITORS.with(|slot| *slot.borrow_mut() = found);
 }
 
-/// What the row says under its name: what to install when there is nothing to pick, and what the choice is for when there is. The
-/// table a search reads says the same words (it builds no control), so both ask here.
-pub(super) fn editor_detail() -> &'static str {
-    match stands(&found_now()) {
-        Stands::Line(said) => said,
-        Stands::Pick => EDITOR_SAYS,
+/// What the row says under its name. With none installed, what to install. Where Auto is the choice, which editor it takes and why. Where an editor is
+/// named and installed, what the choice is for; named and gone (the file came from another Mac, or the editor was taken off), that it is gone and
+/// what Auto takes instead, once, and the file is left as it is. Another word (an app, a program of a terminal) is not one of these editors; the
+/// head of a file still takes it, and the doors go by Auto.
+fn line_of(ask: &editor::Ask, found: &[editor::Found]) -> String {
+    let Some((auto, why)) = editor::auto(ask, found) else { return NO_EDITOR.to_string() };
+    let takes = editor::auto_line(auto.editor, why);
+    match editor::word_of(ask.word) {
+        Word::Auto => takes,
+        Word::Named(named) if found.iter().any(|have| have.editor == named) => EDITOR_SAYS.to_string(),
+        Word::Named(named) => format!("{} is not installed here; {takes}", named.name()),
+        Word::Other => format!("\u{201c}{}\u{201d} is not one of these editors; {takes}", ask.word.unwrap_or_default().trim()),
     }
 }
 
+/// What the row offers: Auto (`None`) and then each installed editor, in the order of the table.
+fn choices(found: &[editor::Found]) -> Vec<Option<Editor>> {
+    std::iter::once(None).chain(found.iter().map(|have| Some(have.editor))).collect()
+}
+
+/// Which of the choices is lit: the editor the config names when it is one of them, else Auto (the key left out, `auto`, a word that is no
+/// editor's, or an editor that is gone).
+fn lit_of(word: Option<&str>, choices: &[Option<Editor>]) -> usize {
+    match editor::word_of(word) {
+        Word::Named(named) => choices.iter().position(|choice| *choice == Some(named)).unwrap_or(0),
+        Word::Auto | Word::Other => 0,
+    }
+}
+
+/// What a choice is called, and the word a press on it writes.
+fn label_of(choice: Option<Editor>) -> &'static str {
+    choice.map_or("Auto", Editor::name)
+}
+
+fn word_of_choice(choice: Option<Editor>) -> String {
+    choice.map_or(editor::AUTO, Editor::word).to_string()
+}
+
+/// The names of the editors that are not installed, in the order of the table.
+fn not_installed(found: &[editor::Found]) -> Vec<&'static str> {
+    Editor::ALL.iter().filter(|editor| !found.iter().any(|have| have.editor == **editor)).map(|editor| editor.name()).collect()
+}
+
+/// The line `Not installed here: ...` under the row, or none: with few of them it is listed by itself, with many only when the button that
+/// opens the choice was pressed (`everything`).
+fn not_installed_line(found: &[editor::Found], everything: bool) -> Option<String> {
+    let names = not_installed(found);
+    let few = names.len() <= MOST_NOT_INSTALLED_LISTED;
+    (!names.is_empty() && (few || everything) && !found.is_empty()).then(|| format!("Not installed here: {}", names.join(", ")))
+}
+
+/// A line that depends on what is installed, as the `&'static str` that `Item::About` takes: kept once for each text that was asked for (the
+/// set of editors a Mac has changes only with an install, so there are few).
+fn kept(text: String) -> &'static str {
+    static KEPT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let Ok(mut kept) = KEPT.lock() else { return "" };
+    if let Some(known) = kept.iter().find(|known| **known == text) {
+        return known;
+    }
+    let leaked: &'static str = Box::leak(text.into_boxed_str());
+    kept.push(leaked);
+    leaked
+}
+
 impl SettingsView {
-    /// The row, and under it, at the width of the page and not in the column of the row's words, what a project on another computer
-    /// needs, said only where the config names a computer (with none it is a line about nothing the person has). The row is the three, as words in a pill. The one that is lit is the one that is chosen, or, when none is named, the one
-    /// that is taken (the first that is installed); what the config names that is none of the three (an app or a program of a terminal,
-    /// as the head of a file still takes) lights none. An editor that is not installed cannot be picked. With none installed the row
-    /// has no control at all (`NO_EDITOR`).
+    /// What decides which editor Auto takes here: the config's word, the editor that a door started last (the window says it when it opens the
+    /// settings), and the editor that `$VISUAL` or `$EDITOR` names.
+    fn editor_ask(&self) -> editor::Ask<'_> {
+        let env = match editor::environment() {
+            editor::Environment::Is(editor, name) => Some((editor, name)),
+            _ => None,
+        };
+        editor::Ask { word: self.config.editor.as_deref(), last: self.last_editor, env }
+    }
+
+    /// The editor that a door started last, as the window knows it.
+    pub fn set_last_editor(&mut self, last: Option<Editor>, cx: &mut Context<Self>) {
+        if self.last_editor != last {
+            self.last_editor = last;
+            cx.notify();
+        }
+    }
+
+    /// What the row says under its name: the table that a search reads says the same words (it builds no control), so both ask here.
+    pub(super) fn editor_detail(&self) -> String {
+        line_of(&self.editor_ask(), &found_now())
+    }
+
+    /// The row, and under it, at the width of the page and not in the column of the row's words, what a project on another computer needs, said
+    /// only where the config names a computer (with none it is a line about nothing the person has). The choice is Auto and the editors that are
+    /// installed, as words in a pill, or a list that opens when they are many. With none installed the row has a link and no choice.
     pub(super) fn editor_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let found = found_now();
-        let remote = (!self.config.machines.is_empty()).then_some(Item::About(editor::REMOTE_LINE));
-        if let Stands::Line(said) = stands(&found) {
-            let line = Some((SharedString::from(said), self.theme.text_dim));
-            let nothing = named(div().flex_none(), || "editor-none".to_string());
-            return std::iter::once(self.row_told("Editor", line, EDITOR_WORDS, nothing)).chain(remote).collect();
-        }
-        let installed: Vec<bool> = Editor::ALL.iter().map(|editor| found.iter().any(|have| have.editor == *editor)).collect();
-        let lit = match self.config.editor.as_deref() {
-            Some(word) => Editor::from_word(word),
-            None => found.first().map(|have| have.editor),
-        };
         let theme = self.theme;
-        let tabs = Editor::ALL.iter().zip(installed.clone()).map(|(editor, here)| {
-            let slug = probe::slug(editor.name(), || editor.word().to_string());
-            let tab = Tab::new().label(editor.name()).disabled(!here).when(!here, |tab| {
-                tab.suffix(div().text_size(px(11.0)).text_color(theme.text_faint).child("Not found"))
-            });
-            named(tab, move || format!("editor-{slug}"))
+        let line = Some((SharedString::from(line_of(&self.editor_ask(), &found)), theme.text_dim));
+        let remote = (!self.config.machines.is_empty()).then_some(Item::About(editor::REMOTE_LINE));
+        let opened = self.editor_more;
+        let mut items = Vec::new();
+        match stands(&found) {
+            Stands::Nothing => {
+                let first = Editor::ALL[0];
+                let url = first.download();
+                let get = widgets::button(SharedString::from("editor-get"), format!("Get {}", first.name()), Kind::Quiet, theme)
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(url)));
+                let control = named(div().flex_none().child(named(get, || "editor-get".to_string())), || "editor-none".to_string());
+                items.push(self.row_told("Editor", line, EDITOR_WORDS, control));
+            }
+            Stands::One if !opened => {
+                let more = widgets::button(SharedString::from("editor-choose-another"), "Choose another\u{2026}", Kind::Quiet, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.editor_more = true;
+                        cx.notify();
+                    }));
+                let control = div().flex_none().child(named(more, || "editor-choose-another".to_string()));
+                items.push(self.row_told("Editor", line, EDITOR_WORDS, control));
+            }
+            Stands::One | Stands::Many => {
+                let choices = choices(&found);
+                let lit = lit_of(self.config.editor.as_deref(), &choices);
+                let control = if choices.len() > MOST_IN_A_PILL { self.editor_select(&choices, lit, cx) } else { self.editor_pill(&choices, lit, cx) };
+                items.push(self.row_told("Editor", line, EDITOR_WORDS, control));
+            }
+        }
+        items.extend(not_installed_line(&found, opened).map(|line| Item::About(kept(line))));
+        items.extend(remote);
+        items
+    }
+
+    /// The choices as words in a pill: Auto, then each editor that is installed. One stop of the Tab key for it, and the arrows go by the one rule
+    /// (`controls::walk`).
+    fn editor_pill(&self, choices: &[Option<Editor>], lit: usize, cx: &mut Context<Self>) -> AnyElement {
+        let picks: Vec<Pick> = choices.iter().map(|choice| Pick::Editor(word_of_choice(*choice))).collect();
+        let tabs = choices.iter().map(|choice| {
+            let slug = probe::slug(label_of(*choice), || "editor".to_string());
+            named(Tab::new().label(label_of(*choice)), move || format!("editor-{slug}"))
         });
-        let lit_at = lit.and_then(|lit| Editor::ALL.iter().position(|editor| *editor == lit));
-        let (installed_keys, installed_click) = (installed.clone(), installed);
+        let for_clicks = picks.clone();
         let bar = TabBar::new("editor")
             .segmented()
             .with_size(Size::Small)
-            .when_some(lit_at, |bar, at| bar.selected_index(at))
+            .selected_index(lit)
             .on_click(cx.listener(move |this, ix: &usize, _, cx| {
-                if let Some(editor) = Editor::ALL.get(*ix).filter(|_| installed_click.get(*ix).copied().unwrap_or(false)) {
-                    this.pick(Pick::Editor(editor.word().to_string()), cx);
+                if let Some(pick) = for_clicks.get(*ix) {
+                    this.pick(pick.clone(), cx);
                 }
             }))
             .children(tabs);
-        // One stop of the Tab key for the row, and the arrows go by the one rule (`controls::walk`), over the editors that are not found.
-        let control = div().flex_none().child(self.stop_of(
-            "editor",
-            controls::RADIUS_CARD,
-            move |this, event, _, cx| {
-                let key = event.keystroke.key.as_str();
-                let Some(mut to) = keys::choice_key(key, lit_at.unwrap_or(0), Editor::ALL.len(), event.is_held) else { return false };
-                for _ in 0..Editor::ALL.len() {
-                    if installed_keys.get(to).copied().unwrap_or(false) {
-                        break;
+        let count = choices.len();
+        div()
+            .flex_none()
+            .child(self.stop_of(
+                "editor",
+                controls::RADIUS_CARD,
+                move |this, event, _, cx| {
+                    let Some(to) = keys::choice_key(event.keystroke.key.as_str(), lit, count, event.is_held) else { return false };
+                    if to != lit
+                        && let Some(pick) = picks.get(to)
+                    {
+                        this.pick(pick.clone(), cx);
                     }
-                    match keys::choice_key(key, to, Editor::ALL.len(), event.is_held) {
-                        Some(next) if next != to => to = next,
-                        _ => return true,
-                    }
-                }
-                if let Some(editor) = Editor::ALL.get(to).filter(|_| Some(to) != lit_at && installed_keys.get(to).copied().unwrap_or(false)) {
-                    this.pick(Pick::Editor(editor.word().to_string()), cx);
-                }
-                true
-            },
-            bar,
-            cx,
-        ));
-        std::iter::once(self.row("Editor", EDITOR_SAYS, EDITOR_WORDS, control)).chain(remote).collect()
+                    true
+                },
+                bar,
+                cx,
+            ))
+            .into_any_element()
     }
 
-    /// What the Editor row stands at, for a script: that none is installed, or which are and which is lit.
+    /// The choices as a list that opens, for a Mac with many editors: the chip says the one that is lit, and each row of the list is named
+    /// `editor-WORD` (`controls::select`).
+    fn editor_select(&self, choices: &[Option<Editor>], lit: usize, cx: &mut Context<Self>) -> AnyElement {
+        let labels: Vec<SharedString> = choices.iter().map(|choice| SharedString::from(label_of(*choice))).collect();
+        let picks: Vec<Pick> = choices.iter().map(|choice| Pick::Editor(word_of_choice(*choice))).collect();
+        let this = cx.entity();
+        let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
+            if let Some(pick) = picks.get(at) {
+                let pick = pick.clone();
+                this.update(cx, |this, cx| this.pick(pick, cx));
+            }
+        };
+        let select = controls::select("editor", labels, Some(lit), self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop("editor", cx));
+        div().flex_none().child(select).into_any_element()
+    }
+
+    /// What the Editor row stands at, for a script: that none is installed, or which are, which is lit and what Auto takes.
     pub(super) fn editor_describe(&self) -> String {
         let found = found_now();
         if found.is_empty() {
             return "  editor: none found\n".to_string();
         }
+        let ask = self.editor_ask();
         let names: Vec<&str> = found.iter().map(|have| have.editor.name()).collect();
-        let lit = match self.config.editor.as_deref() {
-            Some(word) => Editor::from_word(word),
-            None => found.first().map(|have| have.editor),
-        };
-        format!("  editor: found {}; lit {}\n", names.join(", "), lit.map_or("none", |editor| editor.name()))
+        let lit = label_of(choices(&found)[lit_of(ask.word, &choices(&found))]);
+        let auto = editor::auto(&ask, &found).map_or_else(String::new, |(have, why)| format!("; {}", editor::auto_line(have.editor, why)));
+        format!("  editor: found {}; lit {lit}{auto}\n", names.join(", "))
     }
 }
 
@@ -143,15 +268,66 @@ impl SettingsView {
 mod tests {
     use super::*;
 
+    fn have(editors: &[Editor]) -> Vec<editor::Found> {
+        editors.iter().map(|&editor| editor::Found { editor, launcher: "/bin/true".into() }).collect()
+    }
+
+    fn ask(word: Option<&str>) -> editor::Ask<'_> {
+        editor::Ask { word, ..editor::Ask::default() }
+    }
+
     #[test]
-    fn an_editor_row_with_none_installed_has_no_control_and_says_what_to_install_in_one_line() {
-        assert_eq!(stands(&[]), Stands::Line("No editor found. Install VS Code, Cursor or Zed."));
-        let one = [editor::Found { editor: Editor::Zed, launcher: "/usr/local/bin/zed".into() }];
-        assert_eq!(stands(&one), Stands::Pick, "one that is installed is something to pick");
-        // The line names the three that the control would have offered, and nothing else is on it.
-        for editor in Editor::ALL {
-            assert!(NO_EDITOR.contains(editor.name()), "{NO_EDITOR} does not name {}", editor.name());
-        }
+    fn the_row_stands_by_how_many_editors_are_installed() {
+        assert_eq!(stands(&[]), Stands::Nothing, "none: a line and a link, no choice");
+        assert_eq!(stands(&have(&[Editor::Zed])), Stands::One, "one: nothing to choose between");
+        assert_eq!(stands(&have(&[Editor::Zed, Editor::Cursor])), Stands::Many);
         assert!(!NO_EDITOR.contains('\n') && !NO_EDITOR.contains("ssh"), "the ssh help is a line of its own, under the row");
+        for named in ["VS Code", "Cursor", "Zed"] {
+            assert!(NO_EDITOR.contains(named), "{NO_EDITOR} does not name {named}");
+        }
+    }
+
+    #[test]
+    fn the_line_says_what_auto_takes_and_why_and_what_a_named_editor_that_is_gone_comes_to() {
+        let found = have(&[Editor::Cursor, Editor::Zed]);
+        assert_eq!(line_of(&ask(None), &found), "Auto: Cursor, the first found");
+        assert_eq!(line_of(&ask(Some("auto")), &found), "Auto: Cursor, the first found");
+        let last = editor::Ask { last: Some(Editor::Zed), ..ask(None) };
+        assert_eq!(line_of(&last, &found), "Auto: Zed, the one you opened last");
+        assert_eq!(line_of(&ask(Some("zed")), &found), EDITOR_SAYS);
+        assert_eq!(line_of(&ask(Some("vscode")), &found), "VS Code is not installed here; Auto: Cursor, the first found", "said once, in one line");
+        assert_eq!(line_of(&ask(Some("BBEdit")), &found), "\u{201c}BBEdit\u{201d} is not one of these editors; Auto: Cursor, the first found");
+        assert_eq!(line_of(&ask(None), &[]), NO_EDITOR);
+        for line in [line_of(&last, &found), line_of(&ask(Some("vscode")), &found)] {
+            assert!(!line.contains('\n') && line.chars().count() < 70, "{line}");
+        }
+    }
+
+    #[test]
+    fn auto_is_lit_where_the_key_is_left_out_and_for_a_word_that_is_gone_and_an_editor_that_is_named_is_lit_where_it_stands() {
+        let found = have(&[Editor::Cursor, Editor::Zed]);
+        let all = choices(&found);
+        assert_eq!(all, [None, Some(Editor::Cursor), Some(Editor::Zed)], "Auto is the first choice and only what is installed follows");
+        assert_eq!(lit_of(None, &all), 0);
+        assert_eq!(lit_of(Some("auto"), &all), 0);
+        assert_eq!(lit_of(Some("zed"), &all), 2);
+        assert_eq!(lit_of(Some("vscode"), &all), 0, "gone: Auto is lit, and the line says so");
+        assert_eq!(lit_of(Some("nvim"), &all), 0);
+        assert_eq!(word_of_choice(None), "auto");
+        assert_eq!(word_of_choice(Some(Editor::VsCode)), "vscode");
+    }
+
+    #[test]
+    fn the_names_of_the_editors_that_are_not_here_are_listed_when_they_are_few_or_when_they_are_asked_for() {
+        let eighteen = have(&Editor::ALL);
+        assert_eq!(not_installed_line(&eighteen, false), None, "all are installed: nothing to say");
+        let most = have(&Editor::ALL[..Editor::ALL.len() - 3]);
+        let line = not_installed_line(&most, false).expect("three are missing, which is few");
+        assert!(line.starts_with("Not installed here: ") && line.matches(", ").count() == 2, "{line}");
+        let one = have(&[Editor::Cursor]);
+        assert_eq!(not_installed_line(&one, false), None, "seventeen are not here: a wall of names that is no help");
+        let all = not_installed_line(&one, true).expect("asked for");
+        assert!(all.starts_with("Not installed here: VS Code, ") && all.contains("Xcode") && !all.contains("Cursor"), "{all}");
+        assert_eq!(not_installed_line(&[], true), None, "with none installed the row says what to install, not what is missing");
     }
 }
