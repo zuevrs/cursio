@@ -6,7 +6,7 @@
 //! The places to look in are a value (`Where`), so that a test gives a home of its own and what it finds does not depend on whose Mac it runs
 //! on; `Where::here` is the person's computer.
 
-use super::{AdapterFound, Found, Newest, Sessions};
+use super::{AdapterFound, Another, Found, Newest, Place, Sessions};
 use crate::adapters;
 use crate::sessions::Homes;
 use crate::update_check::agents::{AgentLook, installed_in};
@@ -29,6 +29,9 @@ const DEEPEST: usize = 5;
 
 /// The most folders of `npx`'s cache that are looked into for a package.
 const MOST_CACHED: usize = 400;
+
+/// The most other copies of a program that are told: a person has two, rarely three, and a longer list is not a help.
+const MOST_COPIES: usize = 4;
 
 /// Where to look.
 #[derive(Clone, Debug)]
@@ -132,13 +135,15 @@ pub fn read_all(w: &Where) -> Vec<(VendorId, Found)> {
 
 /// What is found of one agent.
 pub fn read(card: &VendorSpec, w: &Where) -> Found {
-    let program = crate::agents::find(card.tui_binary, &w.dirs);
+    // The copy that a start finds is the first folder's; the copies in the folders after it are told too (the owner's A741: Claude Code was on his Mac twice).
+    let programs = crate::agents::find_all(card.tui_binary, &w.dirs);
+    let program = programs.first();
     let here = program.is_some();
     let folder = w.folder_of(card);
     Found {
         here,
-        version: program.as_deref().and_then(version_at),
-        place: None,
+        version: program.map(PathBuf::as_path).and_then(version_at),
+        place: program.and_then(|first| place_of(first, &programs[1..])),
         signed_in: if here { evidence(card, w) } else { None },
         hooks: hooks_standing(card, &folder),
         adapter: super::adapter_of(card).map(|adapter| AdapterFound {
@@ -152,6 +157,12 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
         }),
         folder: Some(folder),
     }
+}
+
+/// The folder of the copy that is read and the folders of the other copies, each with the version that its own place says. None where a copy has no folder to name.
+fn place_of(first: &Path, others: &[PathBuf]) -> Option<Place> {
+    let others = others.iter().take(MOST_COPIES).filter_map(|copy| Some(Another { folder: copy.parent()?.to_path_buf(), version: version_at(copy) })).collect();
+    Some(Place { folder: first.parent()?.to_path_buf(), others })
 }
 
 /// Whether a file or a variable of the card says that the agent is signed in. Nothing else says anything: the agent is not asked.

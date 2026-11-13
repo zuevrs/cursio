@@ -709,6 +709,11 @@ pub fn find(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     crate::os_exec::find_in(binary, dirs)
 }
 
+/// Every copy of a program that the directories have, in their order, each file once: the first is what `find` says (`os_exec::find_all_in`).
+pub fn find_all(binary: &str, dirs: &[PathBuf]) -> Vec<PathBuf> {
+    crate::os_exec::find_all_in(binary, dirs)
+}
+
 /// The program to run for `program`, as a way from the root, or none (fix114 q1). A name with a slash is the caller's own: a setting or a
 /// file of the person's said it, and it is run as it says. A bare name is looked for in `dirs` by `find` and by nothing else; it is never
 /// handed on as a bare name for the system to look up, which would search the PATH of whatever started this program (the entry's own
