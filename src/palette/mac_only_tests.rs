@@ -13,7 +13,9 @@ use crate::win_rules::mac_words_tests::names_the_mac as names_a_mac;
 #[test]
 fn no_row_of_the_palette_that_windows_lists_names_a_dock_a_menu_bar_or_the_mac() {
     let mut named = Vec::new();
-    for command in Command::ALL.iter().filter(|command| command.listed_when(true)) {
+    // Every row that a Windows can list: the two of the glass too, which a window of a test never lists (it asks the system what it can wear, and a test is told it can wear nothing)
+    // but a Windows that blurs what is behind a window does (`listed_with`; mended with build266, so that the lint holds the words of those two rows as it did).
+    for command in Command::ALL.iter().filter(|command| command.listed_with(true, true)) {
         for line in [Some(command.title()), command.title_while_on(), command.detail()].into_iter().flatten() {
             if let Some(word) = names_a_mac(line) {
                 named.push(format!("{command:?}: `{line}` says {word}"));
@@ -26,22 +28,21 @@ fn no_row_of_the_palette_that_windows_lists_names_a_dock_a_menu_bar_or_the_mac()
 #[test]
 fn the_commands_that_only_a_mac_can_do_are_these_and_windows_lists_every_other_row() {
     let only: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.only_on_a_mac()).collect();
-    let expected = [
-        Command::PointAtScreen,
-        Command::ToggleGlass,
-        Command::RailOverFullScreen,
-        Command::QuickEntry,
-        Command::ToggleSecureKeyboardEntry,
-        Command::ChangeInterfaceStyle,
-    ];
+    // Mended to the NEW fact (build266): four rows are a Mac's alone, and not six. The two rows of the glass (`Enable translucent window`, `Change interface style...`) came off
+    // the list once Windows could wear the glass (`build213`); they are held back on a Windows that cannot (`needs_the_glass`, counted by the test below).
+    let expected = [Command::PointAtScreen, Command::RailOverFullScreen, Command::QuickEntry, Command::ToggleSecureKeyboardEntry];
     for command in expected {
         assert!(only.contains(&command), "{command:?} does nothing on Windows, and the table says so");
     }
     assert_eq!(only.len(), expected.len(), "no other row is flagged: {only:?}");
+    let glass: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.needs_the_glass()).collect();
+    assert_eq!(glass, [Command::ToggleGlass, Command::ChangeInterfaceStyle], "the two rows that are seen only where the glass can be worn");
     for command in Command::ALL {
-        assert_eq!(command.listed_when(true), !command.only_on_a_mac(), "{command:?}: Windows lists every row but the Mac's own");
+        // Where the glass can be worn, Windows lists every row but the Mac's own.
+        assert_eq!(command.listed_with(true, true), !command.only_on_a_mac(), "{command:?}: Windows lists every row but the Mac's own");
         assert_eq!(command.listed_when(false), !command.stands_in_for_the_menu(), "{command:?}: a Mac's palette is the list it was");
         assert!(!(command.only_on_a_mac() && command.stands_in_for_the_menu()), "{command:?}: a row is a Mac's own or a stand-in for its menu, not both");
+        assert!(!(command.only_on_a_mac() && command.needs_the_glass()), "{command:?}: a row is a Mac's own or needs the glass, not both");
     }
 }
 
@@ -66,5 +67,30 @@ fn the_switch_rows_of_windows_leave_out_those_that_only_a_mac_has_and_a_mac_has_
     for fact in mac.iter().filter(|fact| fact.id == "dock-badge") {
         assert_eq!(names_a_mac(&fact.title), Some("dock"), "a Mac's row says what it is");
         assert!(windows.contains(fact), "Windows has the same switch of the Dock badge, in the same words");
+    }
+}
+
+/// The two rows of the glass (`Enable translucent window` and `Change interface style...`) do something only where the window can let the desktop through: a Mac, and a Windows
+/// from the build that blurs what is behind a window (`theme::glass_supported`). Where it cannot, a pick of the style is kept and nothing is seen (the window says `asked for,
+/// which this build cannot show`), so the palette does not offer the rows; where it can, the rows are the same as on a Mac. They were left out of every Windows, with the four
+/// rows that only a Mac can do, after Windows could wear the glass and the row of the style in Settings came to it (`build213`).
+#[test]
+fn the_palette_of_windows_counts_the_two_rows_of_the_glass_only_where_the_window_can_wear_it() {
+    let rows = |glass: bool| Command::ALL.iter().copied().filter(|command| command.listed_with(true, glass)).collect::<Vec<Command>>();
+    let (with_glass, without_glass) = (rows(true), rows(false));
+    assert_eq!(with_glass.len(), Command::ALL.len() - 4, "a Windows that can wear the glass lists every row but the four that only a Mac can do");
+    assert_eq!(without_glass.len(), Command::ALL.len() - 6, "one that cannot leaves out the two rows of the glass as well");
+    for row in [Command::ToggleGlass, Command::ChangeInterfaceStyle] {
+        assert!(with_glass.contains(&row), "{row:?} is offered where the glass can be worn");
+        assert!(!without_glass.contains(&row), "{row:?} is not offered where it cannot");
+    }
+    // A Mac's palette and a Linux one do not ask: they are the lists they were, whatever the glass says.
+    for command in Command::ALL {
+        assert_eq!(command.listed_with(false, false), command.listed_with(false, true), "{command:?}: the list of a system that is not Windows");
+        assert_eq!(command.listed_with(false, true), command.listed_when(false), "{command:?}: a Mac's palette is the list it was");
+    }
+    // What the window asks on Windows is the answer of `theme::glass_supported`.
+    for command in Command::ALL {
+        assert_eq!(command.listed_when(true), command.listed_with(true, crate::theme::glass_supported()), "{command:?}");
     }
 }
