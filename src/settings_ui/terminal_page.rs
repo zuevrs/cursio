@@ -54,11 +54,14 @@ pub(super) const FORCE_PALETTE: (&str, &str) = (
 /// What the minimum contrast's line says while the forced palette is on: it is included then, whatever its own switch says.
 const MIN_CONTRAST_INCLUDED: &str = "Included automatically while Force theme palette for text is on";
 
-/// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones). The last
-/// sentence is its scope: the window hands the choice to every Terminal pane it has, and to the panes of each Computer too, since the key is
-/// turned into bytes here and not on the computer (`workspace::settings::apply_config`, `Shell::apply_config`); Rex says the same of its own.
+/// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones). The sentence
+/// of Auto, which is what the row has been since b1423, says what it leaves to the layout (`OptionKey::Auto`: a key whose character under Option is
+/// a plain sign, as the German `@`, `|` and `[`, is typed and is not sent as Alt) and does not name the key, which a Mac calls Option and a PC Alt (only
+/// the title goes through `os_words::system_words`). The last sentence is its scope: the window hands the choice to every Terminal pane it has, and
+/// to the panes of each Computer too, since the key is turned into bytes here and not on the computer (`workspace::settings::apply_config`,
+/// `Shell::apply_config`); Rex says the same of its own.
 pub(super) const OPTION_KEY: (&str, &str) = (
-    "Alt sends Escape before the key; Special types the layout\u{2019}s characters. Applies to every Terminal, also on another computer",
+    "Alt sends Escape before the key; Special types the layout\u{2019}s characters. Auto sends Alt, except where the layout types a plain sign, as the German @, | and [. Applies to every Terminal, also on another computer",
     "alt escape keyboard shells expect meta option special characters accents left right side one auto layout sign",
 );
 

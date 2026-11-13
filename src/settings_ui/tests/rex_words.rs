@@ -32,10 +32,14 @@ fn the_note_and_set_up_say_that_a_change_reaches_new_sessions_and_the_caps_do_no
 #[test]
 fn the_option_row_says_which_terminals_it_covers() {
     // `Shell::apply_config` hands the choice to every computer's panes and `add_pane` to each new one: the key is turned into bytes in this window.
+    // b1445: the row also says what Auto does, the default since b1423, in a sentence before the scope; the pin follows the new words and the scope is still the last.
     assert_eq!(
         terminal_page::OPTION_KEY.0,
-        "Alt sends Escape before the key; Special types the layout\u{2019}s characters. Applies to every Terminal, also on another computer"
+        "Alt sends Escape before the key; Special types the layout\u{2019}s characters. Auto sends Alt, except where the layout types a plain sign, as the German @, | and [. Applies to every Terminal, also on another computer"
     );
+    // The search still finds the row by `auto`, and the line does not name the key: a Mac calls it Option and a PC Alt, and only the row's title is said both ways.
+    assert!(terminal_page::OPTION_KEY.1.split_whitespace().any(|word| word == "auto"), "{}", terminal_page::OPTION_KEY.1);
+    assert!(!terminal_page::OPTION_KEY.0.contains("Option"), "{}", terminal_page::OPTION_KEY.0);
 }
 
 #[test]
