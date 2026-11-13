@@ -554,7 +554,6 @@ fn write_store(base: &Path, store: &Store, to_disk: bool) -> std::io::Result<()>
 }
 
 struct StoreLock {
-    #[cfg(unix)]
     file: std::fs::File,
 }
 
@@ -565,6 +564,14 @@ impl Drop for StoreLock {
         unsafe {
             libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
         }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        // Let go by name: the next writer must not wait for the handle to be closed (`os_socket::unlock`).
+        crate::os_socket::unlock(&self.file);
     }
 }
 
@@ -595,9 +602,19 @@ fn lock_store(base: &Path) -> Result<StoreLock, String> {
         }
         Ok(StoreLock { file })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        Ok(StoreLock {})
+        // The same lock as `flock` gives, waited for in the same way: `LockFileEx` for the whole file (`File::lock`, which `os_socket::try_lock` asks the other way).
+        let lock_path = base.join("accounts.lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|e| format!("{}: {}", lock_path.display(), crate::io_words::why(&e)))?;
+        file.lock().map_err(|e| format!("{}: {}", lock_path.display(), crate::io_words::why(&e)))?;
+        Ok(StoreLock { file })
     }
 }
 
@@ -1956,7 +1973,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(windows, ignore = "the store is locked with flock, which Windows has not (lock_store gives no lock there), so eight threads that change it at once replace each other's file and an update is lost")]
     fn concurrent_store_mutations_preserve_all_updates_under_flock() {
         let base = temp_dir("concurrent-lock");
         let now = 1_760_000_000;
