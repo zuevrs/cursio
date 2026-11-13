@@ -37,3 +37,4 @@ mod resources;
 mod resource_script;
 mod manifest;
 mod told;
+mod first_pages;

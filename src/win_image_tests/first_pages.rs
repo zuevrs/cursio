@@ -1,0 +1,73 @@
+//! The first pages of the Windows build say what is true (`build264`, item 3). The README's part for Windows, the first lines of `docs/WINDOWS.md` and the changelog of the version
+//! were written while a thing was not done yet, and went on saying so after the code did it. What the code can be asked is held to it here, as the text of the pages and of the
+//! cards, and every system reads it.
+
+use super::{read, unix};
+use crate::vendors::VendorId;
+use std::collections::BTreeSet;
+
+/// The text of a page after `heading`, up to the next `next`.
+fn part<'a>(text: &'a str, heading: &str, next: &str) -> &'a str {
+    let rest = text.split(heading).nth(1).unwrap_or_else(|| panic!("the page has no {heading:?}"));
+    rest.split(next).next().unwrap_or(rest)
+}
+
+/// The agents whose card names a way for Windows: those that name their `npm` line, and those that say where to look in the place of a line.
+fn cards_named_for_windows() -> (BTreeSet<&'static str>, Vec<&'static str>) {
+    let cards = VendorId::ALL.iter().map(|id| id.spec());
+    let npm = cards.clone().filter(|spec| spec.windows.install_with == Some("npm")).map(|spec| spec.display_name).collect();
+    let look = cards.filter(|spec| spec.windows.install_words.is_some()).map(|spec| spec.display_name).collect();
+    (npm, look)
+}
+
+#[test]
+fn the_first_pages_say_that_windows_runs_it_which_cards_offer_what_and_that_open_and_reveal_are_written_and_not_that_they_do_nothing() {
+    let readme = unix(&read("README.md"));
+    let windows = part(&readme, "\n## On Windows\n", "\n## ");
+    let gaps = windows.split("What does not work on Windows yet:\n").nth(1).expect("the Windows part lists what does not work yet");
+
+    // The code has a door for Windows: Explorer shows a path or opens a file that does not run, Notepad shows a program, a script or a shortcut as text, and the editor that
+    // was named opens the file (`files.rs`). The list says that it is written and not seen, and no longer that Open in Editor, Reveal and Open do nothing.
+    assert!(read("src/files.rs").contains("fn windows_door("), "src/files.rs has no door for Windows any more: the line of the README about Reveal, Open and Open in Editor is to be read again");
+    assert!(!gaps.contains("do nothing yet"), "the list says that something does nothing on Windows: it said so of Open in Editor, Reveal and Open, which `files.rs` does for Windows");
+    let line = gaps.lines().find(|line| line.contains("Reveal, Open and Open in Editor")).expect("a line of the list says what Reveal, Open and Open in Editor do on Windows");
+    assert!(line.contains("written for Windows") && line.contains("not seen on a PC") && line.contains("Explorer") && line.contains("Notepad"), "{line}");
+
+    // What the cards offer a PC is what the README says they offer: the cards that name their `npm` line for it, and the one that names its page and no line.
+    let (npm, look) = cards_named_for_windows();
+    let sentence = windows.lines().find(|line| line.contains(" offer their `npm` line")).expect("a line says which cards offer their npm line");
+    let clause = sentence.split("The cards of ").nth(1).and_then(|rest| rest.split(" offer their `npm` line").next()).expect("the cards, in a clause");
+    let named: BTreeSet<&str> = clause.split(", ").flat_map(|names| names.split(" and ")).collect();
+    assert_eq!(named, npm, "the cards that the README says offer their npm line are the cards that name it for Windows");
+    assert!(!look.is_empty(), "a card says where to look for Windows");
+    for name in look {
+        assert!(sentence.contains(&format!("{name}'s card names its page and no line")), "{name}: the README says what its card offers on Windows");
+    }
+
+    // The files that tell the state of pi and OpenCode have a way for Windows, and the README names them and says what it is only while they do (`plugins.rs` pins the same in
+    // their text).
+    let files: Vec<&str> = crate::plugins::Which::all().iter().map(|which| which.title()).collect();
+    for which in crate::plugins::Which::all() {
+        let source = which.source();
+        assert!(source.contains("process.platform === \"win32\"") && source.contains("process.stdout.write("), "{}: its file has no way for Windows any more: the README says that it sends the state through standard output", which.word());
+    }
+    let said = format!("The files that tell the state of {} send it through standard output on Windows", crate::firstrun::and_list(&files));
+    assert!(sentence.contains(&said), "{said:?} is not in {sentence}");
+
+    // The page for whoever writes the code no longer says that Windows does not run it.
+    let page = unix(&read("docs/WINDOWS.md"));
+    let first = page.split("\n\n").nth(1).expect("the first paragraph after the title");
+    assert!(!first.contains("does not run it") && first.contains("runs on Windows") && first.contains("README.md"), "{first}");
+
+    // The changelog of the version says in one line what a PC is shown to get an agent and what it is told of Node.js, and its older line about the cards that offer their
+    // `npm` line names Claude Code with the other two.
+    let changelog = unix(&read("CHANGELOG.md"));
+    let version = part(&changelog, "\n## ", "\n## ");
+    let section = part(version, "\n### Windows\n", "\n### ");
+    let node: Vec<&str> = section.lines().filter(|line| line.contains("Node.js")).collect();
+    let [one] = node.as_slice() else { panic!("one line of the Windows part of the changelog speaks of Node.js: {node:?}") };
+    let cursor_page = crate::catalogue::builtin().into_iter().find(|entry| entry.name == "Cursor Agent").expect("Cursor Agent is on the Agents page").homepage;
+    assert!(one.contains(&cursor_page) && one.contains("`npm` line") && one.contains("`node`"), "{one}");
+    let older = section.lines().find(|line| line.contains(" offer their `npm` line")).expect("the line of the changelog that names the cards with an npm line");
+    assert!(older.contains("the cards of Claude Code, Codex and OpenCode offer their `npm` line"), "{older}");
+}
