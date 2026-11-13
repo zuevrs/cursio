@@ -4,8 +4,10 @@
 //! between the name and that text, and what the row's tooltip holds. Pure: no window and no agent.
 
 use super::name_room;
-use super::repeats::{BETWEEN, Told, id_note, repeating, told};
+use super::repeats::{BETWEEN, Told, id_note, repeating, second_ink, second_of, told};
 use crate::chat_ui::MODEL_MENU_MAX;
+use crate::theme::Theme;
+use crate::vendors::{self, VendorAcpQuirks};
 use crate::chat_options::{self, ModelRow, fixtures};
 use serde_json::{Value, json};
 
@@ -231,4 +233,59 @@ fn the_tooltip_of_a_row_that_has_a_second_text_holds_the_whole_name_the_value_an
     assert_eq!(glm.second, None);
     let narrow = told_of(4, 50.0);
     assert!(!narrow.name.whole && narrow.tip.as_deref().is_some_and(|tip| tip.starts_with("GLM-5.3 (z.ai)\nThe larger GLM")), "{:?}", narrow.tip);
+}
+
+// ---- a row that is another spelling of a row is quiet (fix370, change 3) ----
+
+fn dsh_card() -> &'static dyn VendorAcpQuirks {
+    vendors::by_name("dsh").expect("dsh has a card").spec().acp_quirks
+}
+
+const SPELLING: &str = "Same route as `deepseek`; spelling kept for existing configs.";
+
+#[test]
+fn dshs_card_says_that_a_description_that_begins_same_route_as_is_a_spelling_of_another_row_and_no_other_card_does() {
+    let card = dsh_card();
+    let spelled: Vec<bool> = dsh_rows().iter().map(|row| row.tip.as_deref().is_some_and(|tip| card.is_spelling_of_another(tip))).collect();
+    assert_eq!(spelled, [false, false, true, false, false, false], "only the second spelling of the route says `Same route as`");
+    assert!(card.is_spelling_of_another("  Same route as `x`."), "the spaces before the words do not matter");
+    assert!(!card.is_spelling_of_another("Pinned to the same route as `x`."), "it is what the description BEGINS with");
+    for &id in vendors::all() {
+        if id != vendors::VendorId::Dsh {
+            assert!(!id.spec().acp_quirks.is_spelling_of_another(SPELLING), "{}: a fact of one agent is its card's alone", id.spec().key);
+        }
+    }
+}
+
+#[test]
+fn a_row_that_is_a_spelling_of_another_is_quiet_but_stays_a_row_with_its_second_text() {
+    let rows = dsh_rows();
+    let repeats = repeating(&rows);
+    let seconds = |card: Option<&dyn VendorAcpQuirks>| -> Vec<Option<(String, bool)>> {
+        rows.iter().map(|row| second_of(&repeats, row, card).map(|second| (second.words, second.quiet))).collect()
+    };
+    let with_card = seconds(Some(dsh_card()));
+    let words: Vec<Option<&str>> = with_card.iter().map(|second| second.as_ref().map(|(words, _)| words.as_str())).collect();
+    assert_eq!(words, [None, Some("deepseek"), Some("deepseek-flash"), Some("deepseek-official"), None, None], "nothing is hidden: the spelling keeps its second text");
+    let quiet: Vec<Option<bool>> = with_card.iter().map(|second| second.as_ref().map(|(_, quiet)| *quiet)).collect();
+    assert_eq!(quiet, [None, Some(false), Some(true), Some(false), None, None], "the row of `deepseek-flash` is the quiet one");
+    // An agent that is none of the cards has no quiet row.
+    assert!(seconds(None).iter().flatten().all(|(_, quiet)| !quiet));
+}
+
+#[test]
+fn the_second_text_of_a_quiet_row_is_in_the_faintest_ink_and_the_others_are_one_step_clearer() {
+    for scheme in crate::theme::schemes::all() {
+        let theme = Theme::from_scheme(scheme);
+        assert_eq!(second_ink(&theme, true), theme.text_faint, "{}", scheme.name);
+        assert_eq!(second_ink(&theme, false), theme.text_dim, "{}", scheme.name);
+        assert_ne!(theme.text_dim, theme.text_faint, "{}: the two inks must differ for the quiet row to be quiet", scheme.name);
+    }
+}
+
+#[test]
+fn the_files_that_draw_the_list_name_no_agent_and_ask_the_card() {
+    for (file, source) in [("model_menu.rs", include_str!("../model_menu.rs")), ("repeats.rs", include_str!("repeats.rs"))] {
+        assert!(!source.to_lowercase().contains("deepseek"), "{file} names an agent: a fact of one agent is its card's");
+    }
 }

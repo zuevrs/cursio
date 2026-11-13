@@ -11,6 +11,8 @@ use super::*;
 use crate::chat_options::ModelRow;
 use crate::chat_ui::model_name::{self, Shown};
 use crate::graphemes;
+use crate::theme::Theme;
+use crate::vendors::VendorAcpQuirks;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -199,7 +201,29 @@ fn tip_of(name: &Shown, title: &str, value: &str, description: Option<&str>, has
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-/// The id of a row, as it is drawn at the right of the row: small, in the faint ink, never wider than `ID_MAX` and never a part of the name, with
+/// What a row says after its name, and whether the row is quiet.
+pub(super) struct Second {
+    pub(super) words: String,
+    /// Whether the card of the agent says that the row is only another spelling of a row the list has (`VendorAcpQuirks::is_spelling_of_another`): it stays a row
+    /// and says its second text, in the quietest ink.
+    pub(super) quiet: bool,
+}
+
+/// What a row says after its name (`id_note`) and whether it is quiet. `card` is the word of the agent's card on its models' rows, none for an agent that is none
+/// of the cards: the window never names an agent itself.
+pub(super) fn second_of(repeats: &Repeats, row: &ModelRow, card: Option<&dyn VendorAcpQuirks>) -> Option<Second> {
+    let words = id_note(repeats, row)?;
+    let quiet = card.is_some_and(|card| row.tip.as_deref().is_some_and(|description| card.is_spelling_of_another(description)));
+    Some(Second { words, quiet })
+}
+
+/// The ink of the second text of a row. What tells a row from its twins is read to choose by, so it is `text_dim`; the second text of a row that is only another
+/// spelling of a twin is `text_faint`, the faintest ink that words may have (`FAINT_LEAST`): nothing is dimmer, and the row stays where it is.
+pub(super) fn second_ink(theme: &Theme, quiet: bool) -> gpui::Hsla {
+    if quiet { theme.text_faint } else { theme.text_dim }
+}
+
+/// The id of a row, as it is drawn at the right of the row: small, in the ink that the caller gives it (`second_ink`), never wider than `ID_MAX` and never a part of the name, with
 /// the room of one step of the ladder before it so that it does not touch the name of the longest row. Named `name` (`chat-menu-{id}-{value}-id`),
 /// for a script to read that a row has one.
 pub(super) fn quiet_id(words: SharedString, name: String, ink: impl Into<gpui::Hsla>) -> impl IntoElement {
