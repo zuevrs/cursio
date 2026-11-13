@@ -156,7 +156,7 @@ mod tests {
             program,
             name: "Cursio",
             version: "0.1.0-alpha.3",
-            copyright: "Copyright (c) 2026 Cursio contributors",
+            copyright: "Copyright (c) 2026 zuevrs",
         }
     }
 
@@ -212,7 +212,7 @@ mod tests {
                 "VALUE \"FileDescription\", \"Cursio\"\r\n",
                 "VALUE \"ProductName\", \"Cursio\"\r\n",
                 "VALUE \"CompanyName\", \"Cursio\"\r\n",
-                "VALUE \"LegalCopyright\", \"Copyright (c) 2026 Cursio contributors\"\r\n",
+                "VALUE \"LegalCopyright\", \"Copyright (c) 2026 zuevrs\"\r\n",
                 "VALUE \"Translation\", 0x0409, 0x04B0\r\n",
             ] {
                 assert!(script.contains(line), "{program}: no {line:?} in\n{script}");
@@ -245,8 +245,21 @@ mod tests {
 
     #[test]
     fn the_holder_of_the_copyright_is_the_first_line_of_the_licence_that_names_one() {
-        assert_eq!(copyright_in("MIT License\n\nCopyright (c) 2026 Cursio contributors\n\nPermission is hereby granted"), Some("Copyright (c) 2026 Cursio contributors"));
-        assert_eq!(copyright_in("MIT License\r\n\r\nCopyright (c) 2026 Cursio contributors\r\n"), Some("Copyright (c) 2026 Cursio contributors"));
+        assert_eq!(copyright_in("MIT License\n\nCopyright (c) 2026 zuevrs\n\nPermission is hereby granted"), Some("Copyright (c) 2026 zuevrs"));
+        assert_eq!(copyright_in("MIT License\r\n\r\nCopyright (c) 2026 zuevrs\r\n"), Some("Copyright (c) 2026 zuevrs"));
         assert_eq!(copyright_in("no holder here"), None);
+    }
+
+    #[test]
+    fn the_copyright_that_the_programs_take_from_the_licence_of_the_tree_names_zuevrs_and_not_contributors() {
+        // The holder is the one person whose name the history of the tree carries, and the line of the licence is what the Details of both programs show.
+        let licence = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("LICENSE-MIT")).expect("LICENSE-MIT is in the tree");
+        let copyright = copyright_in(&licence).expect("LICENSE-MIT says who holds the copyright");
+        assert_eq!(copyright, "Copyright (c) 2026 zuevrs");
+        for program in PROGRAMS {
+            let script = Resource { copyright, ..resource(program) }.script();
+            assert!(script.contains("VALUE \"LegalCopyright\", \"Copyright (c) 2026 zuevrs\"\r\n"), "{program}: {script}");
+        }
+        assert!(!licence.to_lowercase().contains("contributors"), "LICENSE-MIT names a group of contributors as the holder");
     }
 }
