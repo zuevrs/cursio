@@ -230,6 +230,12 @@ impl Typed {
         let pane = Some(PaneWriter::start(&handle));
         let mut shell = Typed { process, handle, pane, screen: Screen::new(100, 30, 5000) };
         shell.quiet(500);
+        // A shell that is slow to come up (PowerShell 5.1 on a machine that scans what it starts) is quiet for seconds before it draws its prompt, and the half second of
+        // quiet above is not the prompt: what is typed is looked for on the screen only once the shell has drawn something.
+        let until = Instant::now() + patience();
+        while shell.screen.text().trim().is_empty() && Instant::now() < until {
+            shell.quiet(500);
+        }
         shell
     }
 
