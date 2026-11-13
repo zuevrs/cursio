@@ -21,13 +21,16 @@ fn helper_of(parent: Option<PaneId>, id: PaneId, process: &str, name: &str) -> P
     }
 }
 
-/// Opens a window of `size` points with `tabs`, the first pane of `tabs[manager_tab]` running `process` as a Manager.
+/// Opens a window of `size` points with `tabs`, the first pane of `tabs[manager_tab]` running `process` as a Manager. The window follows the
+/// rule these tests are about, `helpers_open = "beside"`: a helper joins its Manager's tab (the default is a tab of its own for each helper,
+/// which `kids_beside`'s own tests pin).
 fn open_manager(cx: &mut TestAppContext, size: (f32, f32), tabs: &[&[PaneId]], manager_tab: usize, process: &str) -> Opened {
     let tabs: Vec<Vec<PaneId>> = tabs.iter().map(|ids| ids.to_vec()).collect();
     let lead = tabs[manager_tab][0];
     let proc_name = process.to_string();
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
+        ws.config.orchestration.helpers_open = crate::config::HelpersOpen::Beside;
         for (ix, ids) in tabs.iter().enumerate() {
             let title = if ix == manager_tab { proc_name.clone() } else { format!("tab {ix}") };
             tab_of(&mut ws, ids, &title, window, cx);
@@ -315,6 +318,7 @@ fn restore_places_stray_helpers_on_the_same_server_beside_their_manager_instead_
         window.resize(gpui_kit::size(gpui_kit::px(1440.0), gpui_kit::px(900.0)));
         window.bounds_changed(cx);
         let mut ws = quiet_workspace(window, cx);
+        ws.config.orchestration.helpers_open = crate::config::HelpersOpen::Beside;
         ws.session = session;
         ws.restore(&state, window, cx);
         ws.session.unregister(4);
