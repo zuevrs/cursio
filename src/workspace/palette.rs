@@ -365,6 +365,8 @@ impl Workspace {
             Command::ToggleActivity if self.sidebar.activity => while_on(command, entry).showing(Show::On),
             // The title says the side a press goes to; there is no `On` for a choice of two places.
             Command::TabsSide if self.config.tabs_side == TabsSide::Right => while_on(command, entry),
+            // The title says where a press goes: out of full screen while the window fills the screen, into it otherwise. The last frame noted which.
+            Command::ToggleFullScreen if self.full_screen.get() => while_on(command, entry),
             // Opening the pull request is updating it once the branch has one, and the row says which.
             Command::AskPullRequest => match self.git_ask_title(command) {
                 Some(title) => Entry { title, ..entry },

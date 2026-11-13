@@ -53,7 +53,7 @@ pub(super) fn ripple(at: f32, late: f32) -> (f32, f32) {
 
 /// The actions of the keys and the menus that the window with no tab does NOT hear, by the action's name, and why. Every other one that a key or
 /// a menu line can send is heard: by `render_empty` (the handlers of the window with tabs, the same functions), or by the shell's own root
-/// (`Shell::render`: Settings, Welcome, Minimize, Zoom, Close Pane for a sheet, Quit, the other computer), or is the application's
+/// (`Shell::render`: Settings, Welcome, Minimize, Zoom, Full Screen, Close Pane for a sheet, Quit, the other computer), or is the application's
 /// (`app::run`: Hide, About ...). `empty_window_keys_tests` asks the real window for each action that the key map and the menus offer, so an
 /// action that is added later and is heard by neither shows up there as a choice: heard here, or named here with its reason. Only that test
 /// reads the list, so it is not in the program that runs.
@@ -171,7 +171,7 @@ impl Workspace {
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(Self::on_toggle_palette))
             // What else a key or a menu line can ask of a window with no tab, by the handlers of the window with tabs (`NOT_HEARD` has the
-            // rest, with its reasons; Settings, Welcome, Minimize and Zoom are the shell's own and heard above this).
+            // rest, with its reasons; Settings, Welcome, Minimize, Zoom and Full Screen are the shell's own and heard above this).
             .on_action(cx.listener(Self::on_toggle_appearance))
             .on_action(cx.listener(Self::on_reopen_closed_tab))
             .on_action(cx.listener(Self::on_zoom_interface_in))

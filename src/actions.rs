@@ -152,6 +152,8 @@ actions!(
         // The keys between the person's own messages in a Thread, with the keyboard on the Thread and not in its field (`chat_ui/prompt_walk.rs`).
         ThreadPreviousPrompt,
         ThreadNextPrompt,
+        // The View menu's Enter Full Screen and Exit Full Screen: the window goes to full screen and back (`palette::Command::ToggleFullScreen`). It has no key.
+        ToggleFullScreen,
     ]
 );
 

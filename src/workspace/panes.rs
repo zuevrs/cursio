@@ -140,6 +140,7 @@ impl Workspace {
             spare: Rc::default(),
             strip_folded: Default::default(),
             strip_listed: Default::default(),
+            full_screen: Default::default(),
             bar_away: Default::default(),
             chip_width: Rc::default(),
             files: {

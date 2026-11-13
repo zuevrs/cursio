@@ -358,6 +358,7 @@ impl Workspace {
                     cx.emit(WorkspaceEvent::Tell(format!("The settings file could not be opened: {}", crate::io_words::why(&error))));
                 }
             }
+            Command::ToggleFullScreen => window.toggle_fullscreen(),
         }
     }
 
@@ -650,6 +651,21 @@ impl Workspace {
 
     pub(super) fn on_zoom(&mut self, _: &Zoom, window: &mut Window, _: &mut Context<Self>) {
         window.zoom_window();
+    }
+
+    /// The View menu's `Enter Full Screen` or `Exit Full Screen`: the window goes to full screen, or back, as the palette's row does (`Command::ToggleFullScreen`).
+    pub(super) fn on_toggle_full_screen(&mut self, _: &ToggleFullScreen, window: &mut Window, _: &mut Context<Self>) {
+        window.toggle_fullscreen();
+    }
+
+    /// What this frame found of the window: whether it fills the screen. The palette's row says `Exit full screen` while it does, and the View menu's line says
+    /// `Exit Full Screen`. The menu is the application's and has one state for all its windows, so it is built again when THIS window changes (`app::show_full_screen`):
+    /// with two windows in two states it shows the one that changed last.
+    pub(super) fn note_full_screen(&self, window: &Window, cx: &mut Context<Self>) {
+        let now = window.is_fullscreen();
+        if self.full_screen.replace(now) != now {
+            cx.defer(move |cx| crate::app::show_full_screen(now, cx));
+        }
     }
 
     pub(super) fn on_new_thread(&mut self, _: &NewThread, window: &mut Window, cx: &mut Context<Self>) {
