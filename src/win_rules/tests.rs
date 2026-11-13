@@ -150,7 +150,21 @@ const MAC_KEY_WORDS: Table = Table {
     ],
 };
 
-const TABLES: [&Table; 11] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &MAC_KEYS, &FILE_MANAGER_WORDS, &MAC_KEY_WORDS];
+const NOT_UNIX: Table = Table {
+    what: "an item behind `cfg(not(unix))`, the stand-in that a Windows is given for what a Unix does",
+    why: "a stand-in builds and is then wrong without a word where it leaves out what the Unix side does (the store of the accounts had one that took no lock, and an update was lost); give Windows the thing itself behind `cfg(windows)` or in an `os_*` module, and for a stand-in that is right say in the row what it leaves out",
+    places: |line, code| count(line, code, "cfg(not(unix))", false),
+    rows: &[
+        ("src/acp/warm.rs", 2, "`elsewhere` holds no warm adapter (a Unix holds it on a socket), so every Thread of a Windows starts cold"),
+        ("src/complete.rs", 1, "`is_executable` asks `os_fs::is_executable`, which reads the extension of the name against `PATHEXT` where a Unix reads the mode bits: the same answer"),
+        ("src/config/project.rs", 1, "`identity` has no inode to give, so two names of one folder are told apart by their words alone"),
+        ("src/plugin_install.rs", 3, "a link in the folder of a plugin is read and not made again in the copy: it is left out of it, as the comment says"),
+        ("src/region.rs", 1, "`make_dir` makes the folder of the pictures with the access that its parent gives, where a Unix makes it for its owner alone"),
+        ("src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
+    ],
+};
+
+const TABLES: [&Table; 12] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &NOT_UNIX, &MAC_KEYS, &FILE_MANAGER_WORDS, &MAC_KEY_WORDS];
 
 /// The width in bytes of the Mac modifier glyph that starts `rest`, as itself or as the escape `\u{2318}` in program text, or 0 when none does.
 fn mac_glyph_at(rest: &str) -> usize {
@@ -1111,6 +1125,23 @@ fn a_rename_of_the_standard_library_is_a_place_and_the_same_words_in_a_comment_o
         "}\n",
     );
     assert_eq!(found_in("src/a.rs", text, &RENAME), vec![2, 3, 3], "{:?}", blanked(text).0);
+}
+
+#[test]
+fn a_stand_in_for_what_a_unix_does_is_a_place_and_the_same_words_in_a_comment_a_string_or_beside_a_gate_for_a_unix_are_not() {
+    let text = concat!(
+        "#[cfg(not(unix))]\n",
+        "fn a() {}\n",
+        "fn f() {\n",
+        "    // #[cfg(not(unix))] in a comment\n",
+        "    let s = \"#[cfg(not(unix))]\";\n",
+        "    #[cfg(not(unix))]\n",
+        "    let _ = target;\n",
+        "}\n",
+        "#[cfg(unix)]\n",
+        "fn b() {}\n",
+    );
+    assert_eq!(found_in("src/a.rs", text, &NOT_UNIX), vec![1, 6], "{:?}", blanked(text).0);
 }
 
 #[test]
