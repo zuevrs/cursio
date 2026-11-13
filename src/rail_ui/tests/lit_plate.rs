@@ -142,19 +142,19 @@ fn a_tile_has_no_ground_while_the_square_is_on_it_and_all_of_it_when_the_square_
         }
     }
     let first = slot_top(1);
-    assert_eq!(ground_of(Some(first + 2.0), 1), 0.0, "two points from it the plate still covers the tile's ground, which is all that is seen of it");
-    assert_eq!(ground_of(Some(first + slot_pitch() * (GROUND_BACK_BEYOND + 0.01)), 1), 1.0, "and when it is over half a slot away the ground is whole again");
+    assert_eq!(ground_of(Some(first + 2.0), 1), 0.0, "two points from it the plate is on the tile and the tile has none of its own");
+    assert_eq!(ground_of(Some(first + slot_pitch() * (GROUND_BACK_BEYOND + 0.01)), 1), 1.0, "and when it is nearly a slot away the ground is whole again");
 }
 
 #[test]
 fn the_ground_goes_and_comes_back_by_how_near_the_square_is_and_not_all_at_once_half_way() {
-    // Between slot 1 and slot 2 the two tiles have the same part of their ground, a fair part and not none: the tile that a square has not reached keeps most of it.
+    // Between slot 1 and slot 2 the two tiles have the same part of their ground, and the square is seen between them: some of it, neither all nor none.
     let between = slot_top(1) + slot_pitch() / 2.0;
     let (a, b) = (ground_of(Some(between), 1), ground_of(Some(between), 2));
     assert!((a - b).abs() < 1e-5, "half way between, the two are the same: {a} and {b}");
-    assert!(a > 0.7 && a < 1.0, "most of the ground is there half way: {a}");
+    assert!(a > 0.05 && a < 0.5, "a part of the ground is there half way, not the most of it: {a}");
     // The nearer the square, the less of it, in one smooth run and never a step back.
     let run: Vec<f32> = (0..=60).map(|step| ground_of(Some(slot_top(1) + slot_pitch() * step as f32 / 60.0), 1)).collect();
     assert!(run.windows(2).all(|pair| pair[0] <= pair[1] + 1e-6), "the farther the square, the more ground: {run:?}");
-    assert!(run.windows(2).all(|pair| pair[1] - pair[0] < 0.12), "no step bigger than a tenth: {run:?}");
+    assert!(run.windows(2).all(|pair| pair[1] - pair[0] < 0.06), "no step bigger than a twentieth: {run:?}");
 }
