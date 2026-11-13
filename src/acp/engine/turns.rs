@@ -1357,7 +1357,7 @@ fn pasted_ask_choice(pending: &Pending, raw: &str) -> Option<usize> {
             }
         }
         What::Form { form, at, stage: Stage::Field, .. }
-            if matches!(form.fields.get(*at).map(|field| &field.kind), Some(elicit::Kind::Yes)) =>
+            if matches!(form.fields.get(*at).map(|field| &field.kind), Some(elicit::Kind::Yes { .. })) =>
         {
             if yes {
                 return Some(0);
