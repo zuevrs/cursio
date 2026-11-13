@@ -696,6 +696,15 @@ fn search_dirs_of_the_process() -> Vec<PathBuf> {
             }
         }
     }
+    // The global programs of npm are in `npm` under the roaming folder (`%APPDATA%`), its default prefix there. The installer of Node puts that folder on the PATH, but a program that began before
+    // Node was there never saw it: an agent that npm had installed was said not to be installed, and the card gave its install line again.
+    #[cfg(windows)]
+    {
+        let npm = crate::os_paths::config_dir().join("npm");
+        if npm.is_absolute() && !dirs.contains(&npm) {
+            dirs.push(npm);
+        }
+    }
     #[cfg(unix)]
     for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
         dirs.push(PathBuf::from(dir));
