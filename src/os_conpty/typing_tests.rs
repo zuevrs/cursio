@@ -257,6 +257,20 @@ impl Typed {
         self.quiet(ms);
     }
 
+    /// Types `text`, and takes what the program draws until the screen says what is wanted of it (`done`) or the patience is over. A shell that is slow to
+    /// run a line (PowerShell 5.1 builds the cache of its modules when it finds none, and a line that is typed meanwhile waits for it) is waited for, and
+    /// not given up on after a quiet half second.
+    fn type_until(&mut self, text: &str, done: impl Fn(&Typed) -> bool) {
+        self.pane.as_ref().expect("the pane is not ended").write(text.as_bytes().to_vec());
+        let until = Instant::now() + patience();
+        loop {
+            self.quiet(300);
+            if done(self) || Instant::now() >= until {
+                break;
+            }
+        }
+    }
+
     /// Everything on the screen and in its history with no blank in it, so that what a row of 100 columns cut in two, and the empty cell that follows a wide
     /// letter, are not in the way.
     fn compact(&self) -> String {
@@ -294,9 +308,10 @@ fn a_cyrillic_name_an_emoji_and_japanese_typed_into_cmd_and_powershell_are_said_
     let mut wrong = Vec::new();
     for (name, program, arguments) in the_shells() {
         let mut shell = Typed::start(&program, &arguments, &folder, &environment);
-        shell.type_in(&format!("echo \"{said}\"\r"), 800);
-        shell.type_in(if name == "cmd" { "echo %CURSIO_TYPED_NAME%\r" } else { "echo $env:CURSIO_TYPED_NAME\r" }, 800);
-        let (screen, wanted) = (shell.compact(), without_blanks(&said));
+        let (wanted, petr) = (without_blanks(&said), without_blanks(PETR));
+        shell.type_until(&format!("echo \"{said}\"\r"), |shell| shell.compact().matches(&wanted).count() >= 2);
+        shell.type_until(if name == "cmd" { "echo %CURSIO_TYPED_NAME%\r" } else { "echo $env:CURSIO_TYPED_NAME\r" }, |shell| shell.compact().contains(&petr));
+        let screen = shell.compact();
         let (folder_said, said_back, variable) =
             (screen.contains(&without_blanks(IVAN)), screen.matches(&wanted).count(), screen.matches(&without_blanks(PETR)).count());
         if !folder_said || said_back < 2 || variable < 1 {
