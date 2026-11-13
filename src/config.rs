@@ -6033,7 +6033,9 @@ impl State {
         let mut projects: Vec<std::path::PathBuf> = Vec::with_capacity(self.projects.len());
         for path in self.projects.drain(..) {
             let main = crate::projects::main_project_of(&path, home);
-            if main != std::path::Path::new("/")
+            // The root of a disk is no project: `/` on a Unix, and `C:\` on Windows, where `/` is looked at as the root of the current disk.
+            let is_root = main.has_root() && main.parent().is_none();
+            if !is_root
                 && home.is_none_or(|h| !crate::projects::same_folder(&main, h))
                 && !projects.iter().any(|known| crate::projects::same_folder(known, &main))
             {
@@ -7944,7 +7946,6 @@ mod tests {
         assert!(TEMPLATE.contains("# scrollback_saved = 5000"));
     }
 
-    #[cfg_attr(windows, ignore = "the copies of a project are told apart by paths that the test writes with slashes and Windows spells with backslashes (two projects, not one)")]
     #[test]
     fn migrate_projects_collapses_live_and_archived_copies_to_main_project_and_preserves_pane_cwd() {
         use std::path::PathBuf;
