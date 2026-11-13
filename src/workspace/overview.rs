@@ -868,27 +868,33 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// The panes of `tab` as the cards of its stack on the Board: the pane that names the tab (`naming_pane`) in front, as it is in the strip (b1444) and in the vertical list (b1373),
+    /// and the others behind it in the order of the layout. Not the pane that has the keyboard: where a page beside a Thread has it, that would put the page's neutral plus in front of
+    /// the Thread the tab is called by (b1457).
+    pub(super) fn card_badges(&self, tab: &Tab, agents: &[rail::Agent]) -> Vec<Badge> {
+        let mut badges = self.badges(&self.float.panes(tab), agents);
+        let naming = self.naming_pane(tab);
+        badges.sort_by_key(|badge| badge.pane != naming);
+        badges
+    }
+
     /// How the tab at `ix` stands, as the list of tabs puts it: what asks, else what failed, else what is at work. The card tells it in its
     /// title.
     fn card_stand(&self, ix: usize, agents: &[rail::Agent]) -> Stand {
         let theme = self.theme;
-        let tab = &self.tabs[ix];
-        let mut badges = self.badges(&self.float.panes(tab), agents);
-        badges.sort_by_key(|badge| badge.pane != tab.focused);
+        let badges = self.card_badges(&self.tabs[ix], agents);
         // What it asks, then what failed, then what is at work, as every list of agents puts them (`activity::rank`); of two alike the
         // pane in front, which the badges begin with. A failure that was seen is still what the card says (`trays::card_looks`).
         let looks: Vec<(PaneId, rail::Look)> = badges.iter().map(|badge| (badge.pane, badge.look)).collect();
         let stands = trays::card_looks(&looks, self.failed_pane(ix, agents));
         let look = stands.map(|(look, _)| look);
         // The tile has no ring: where the agent stands is said by the place of the card and by the words at its foot.
-        // The first is the pane in front of the tab, and its colour shows as the rule of `tab_icon_colour` says for it.
-        let colour = self.tab_in_colour(ix, true);
-        // The mark of a tab is the strip's stack of cards in every look (`build147`, t3; m2), and the colour of each card follows the rule for its own pane (the one in
-        // front is the keyboard's).
-        let behind = self.tab_in_colour(ix, false);
+        // The mark of a tab is the strip's stack of cards in every look (`build147`, t3; m2), and the colour of each card follows the rule of `tab_icon_colour` for its own pane:
+        // the one that has the keyboard, which is not always the card in front (`stack_colours`, b1457).
+        let colours = self.stack_colours(ix, &badges);
         let disc = (!badges.is_empty()).then(|| {
             let cards = mark::stack::stack(mark::stack::STRIP, badges.len(), |slot| match badges.get(slot.depth) {
-                Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, if slot.depth == 0 { colour } else { behind }, theme).into_any_element(),
+                Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], theme).into_any_element(),
                 None => div().into_any_element(),
             });
             // The stack has a name of its own: its box is as wide as the cards it holds, and a test reads how many (`stack_count_tests`, A621).

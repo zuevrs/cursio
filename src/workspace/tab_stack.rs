@@ -1,5 +1,5 @@
-//! The marks of a tab in the strip, in every look (`build147`, t2; m2 of A681 took the look out of the rule): a stack of cards, one for each pane up to three, the pane that has the
-//! keyboard in front and the others behind it, each card `mark::stack::STRIP.peek` further right and smaller than the one before it (Rex Beta's and MonoCode's
+//! The marks of a tab in the strip, in every look (`build147`, t2; m2 of A681 took the look out of the rule): a stack of cards, one for each pane up to three, the pane that names the
+//! tab in front (the one that has the keyboard, unless that is a page beside a Thread: `naming_pane`) and the others behind it, each card `mark::stack::STRIP.peek` further right and smaller than the one before it (Rex Beta's and MonoCode's
 //! tab). The geometry and the box are `mark::stack`; the paint of a card is `widgets::stack_card`; this file is what a press on the stack does and the one dot of
 //! how the tab stands, which sits at the corner of the front card (the pane that most wants a look, `Status::most_pressing`, as the single tile had it).
 //!
@@ -18,6 +18,14 @@ pub(super) fn more_label(words: String, theme: Theme) -> gpui_kit::Div {
 }
 
 impl Workspace {
+    /// Whether each card of the stack of the tab at `ix` shows its colour, in the order of `badges`: the rule of `tab_in_colour`, asked of each card by its own pane (whether it is the one
+    /// that has the keyboard in its tab) and not by its place in the stack. The card in front is the pane that names the tab (`naming_pane`), which is not the pane with the keyboard where
+    /// a page beside a Thread has it, or a float: so the vertical list asks it of its one card by the pane (`badge.pane == tab.focused`), and the strip and the Board's card ask it here (b1457).
+    pub(super) fn stack_colours(&self, ix: usize, badges: &[Badge]) -> Vec<bool> {
+        let focused = self.tabs.get(ix).map(|tab| tab.focused);
+        badges.iter().map(|badge| self.tab_in_colour(ix, Some(badge.pane) == focused)).collect()
+    }
+
     /// The stack of cards for the tab at `ix` (`badges`, the pane in front first; at least one). `status` is the one mark of how the tab stands, `lift` how far
     /// the whole stack is up while the tab hops (`tab_bounce`), `number` the key's number that hangs out of the front card's corner while Cmd is held.
     #[allow(clippy::too_many_arguments)]
@@ -35,8 +43,8 @@ impl Workspace {
     ) -> gpui_kit::Div {
         let theme = self.theme;
         let shape = stack::STRIP;
-        // The front card says whether the colour shows by the rule of the pane in front, the cards behind by the rule of a pane that has not the keyboard.
-        let (colour_front, colour_behind) = (self.tab_in_colour(ix, true), self.tab_in_colour(ix, false));
+        // Each card says whether its colour shows by the rule for its own pane: the one that has the keyboard, which is the card in front unless a page or a float has it (`stack_colours`).
+        let colours = self.stack_colours(ix, badges);
         // The doors of a card take the pane and its words by value and borrow the context from here: a closure that is given a reference to hand back a listener
         // made from it cannot say how long the listener lives.
         let focus_on = |pane: PaneId, said: String| {
@@ -77,12 +85,12 @@ impl Workspace {
         // like what moved when the keyboard went to another pane of the tab). A tab behind that hops (`tab_bounce`) is the one move left, and it is made for another tab.
         let cards = stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
             Some(badge) if slot.depth == 0 => {
-                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colour_front)
+                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colours[0])
                     .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)));
                 front_door(slot.place, badge, tile.into_any_element())
             }
             // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
-            Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colour_behind, theme).into_any_element(),
+            Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], theme).into_any_element(),
             None => div().into_any_element(),
         });
         let slivers = stack::slots(shape, panes).into_iter().filter_map(|slot| {
