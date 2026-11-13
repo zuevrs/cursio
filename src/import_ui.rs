@@ -38,9 +38,9 @@ const WIDTH: f32 = 600.0;
 
 /// What the import reads, said under a file that it could not read (`build134_rex_small_words`, row 27 of Rex's 40 small things): only the
 /// formats `import::load` really reads. Ghostty, WezTerm and Alacritty keep text that is read as UTF-8 (Alacritty's is TOML, or YAML when the
-/// file ends in `.yml` or `.yaml`), and iTerm2 and Terminal.app keep a property list, XML or binary (a binary one is turned into XML by
-/// macOS's `plutil`). `import_ui/reads_words_tests.rs` pins that it names every terminal of `Source::ALL`.
-pub(crate) const READS: &str = "Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), and the XML or binary property lists of iTerm2 and Terminal.app.";
+/// file ends in `.yml` or `.yaml`), Windows Terminal keeps JSON (its comments and trailing commas are allowed), and iTerm2 and Terminal.app keep a property
+/// list, XML or binary (a binary one is turned into XML by macOS's `plutil`). `import_ui/reads_words_tests.rs` pins that it names every terminal of `Source::ALL`.
+pub(crate) const READS: &str = "Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), the JSON settings of Windows Terminal, and the XML or binary property lists of iTerm2 and Terminal.app.";
 
 /// What was read of one terminal.
 struct Read {

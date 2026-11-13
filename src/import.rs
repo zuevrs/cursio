@@ -1,5 +1,5 @@
 //! Bringing along what a person already set up in another terminal: its font and size, its colours, how much it keeps above
-//! the screen, whether Option is Meta. Ghostty, WezTerm, iTerm2, Alacritty and Terminal.app each have a reader (a pure
+//! the screen, whether Option is Meta. Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app and Windows Terminal each have a reader (a pure
 //! function of the file's text, in `import/`) that puts what it understands into one neutral `Imported`, and says, with a
 //! reason, what it left. Nothing is executed (a WezTerm file is Lua, and is read as text), nothing is read from a place the
 //! person did not agree to (what is on this Mac is found by whether its file exists), and nothing is written without a
@@ -13,6 +13,7 @@ mod alacritty;
 mod ghostty;
 mod plist;
 mod wezterm;
+mod windows_terminal;
 mod herdr;
 mod key_files;
 mod keys;
@@ -61,10 +62,12 @@ pub enum Source {
     Iterm,
     Alacritty,
     Terminal,
+    /// Microsoft's terminal for Windows: one `settings.json` (JSON with comments) in the folder of its package.
+    WindowsTerminal,
 }
 
 impl Source {
-    pub const ALL: [Source; 5] = [Source::Ghostty, Source::WezTerm, Source::Iterm, Source::Alacritty, Source::Terminal];
+    pub const ALL: [Source; 6] = [Source::Ghostty, Source::WezTerm, Source::Iterm, Source::Alacritty, Source::Terminal, Source::WindowsTerminal];
 
     /// What `--from` says.
     pub fn word(self) -> &'static str {
@@ -74,6 +77,8 @@ impl Source {
             Source::Iterm => "iterm",
             Source::Alacritty => "alacritty",
             Source::Terminal => "terminal",
+            // What Windows Terminal is called by the program that starts it (`wt`): a short word, as the name of a look that is made of its colours has room for.
+            Source::WindowsTerminal => "wt",
         }
     }
 
@@ -85,6 +90,7 @@ impl Source {
             Source::Iterm => "iTerm2",
             Source::Alacritty => "Alacritty",
             Source::Terminal => "Terminal.app",
+            Source::WindowsTerminal => "Windows Terminal",
         }
     }
 
@@ -95,6 +101,7 @@ impl Source {
             "iterm" | "iterm2" => Some(Source::Iterm),
             "alacritty" => Some(Source::Alacritty),
             "terminal" | "terminal.app" => Some(Source::Terminal),
+            "wt" | "windowsterminal" | "windows-terminal" | "windows terminal" => Some(Source::WindowsTerminal),
             _ => None,
         }
     }
@@ -119,6 +126,19 @@ impl Source {
                 home.join(".alacritty.yml"),
             ],
             Source::Terminal => vec![home.join("Library").join("Preferences").join("com.apple.Terminal.plist")],
+            // The folder of each package that Microsoft publishes (the Store's, the preview's, the canary's: `Packages\Microsoft.<name>_<publisher>`, where the
+            // publisher is the same for all of them) holds `LocalState\settings.json`; a copy that is not a package (a zip, a package manager's) keeps its file in
+            // `Microsoft\Windows Terminal`. They are below the home as the system puts them (`%LOCALAPPDATA%` is `AppData\Local`), and are looked for in that order.
+            Source::WindowsTerminal => {
+                let local = home.join("AppData").join("Local");
+                let package = |name: &str| local.join("Packages").join(format!("Microsoft.{name}_8wekyb3d8bbwe")).join("LocalState").join("settings.json");
+                vec![
+                    package("WindowsTerminal"),
+                    package("WindowsTerminalPreview"),
+                    package("WindowsTerminalCanary"),
+                    local.join("Microsoft").join("Windows Terminal").join("settings.json"),
+                ]
+            }
         }
     }
 }
@@ -989,6 +1009,7 @@ pub fn load(source: Source, path: &Path, home: &Path) -> Result<Imported, String
         }
         Source::Iterm => plist::parse_iterm(&plist::read_xml(path)?)?,
         Source::Terminal => plist::parse_terminal(&plist::read_xml(path)?, &plist::plutil_xml)?,
+        Source::WindowsTerminal => windows_terminal::parse(&read_text(path)?),
     };
     Ok(imported.finish())
 }
@@ -1216,7 +1237,7 @@ pub fn undo() -> Result<String, String> {
 // ---- the command line -----------------------------------------------------------------------------------------------
 
 const USAGE: &str = "usage: cursio import                      which terminals left settings on this Mac (looks at which files exist, reads none)
-       cursio import --from ghostty|wezterm|iterm|alacritty|terminal [--file PATH] [--dry-run] [--json]
+       cursio import --from ghostty|wezterm|iterm|alacritty|terminal|wt [--file PATH] [--dry-run] [--json]
                               read that terminal's settings and bring them along: its font, size,
                               colours (as a look of Cursio's own, named \"Imported: ...\"), scrollback,
                               Option key, the cursor's shape and blink and, from Ghostty, the width of a cell and
@@ -1304,7 +1325,7 @@ pub fn command(args: &[String]) -> i32 {
             "--from" => match words.next() {
                 Some(name) => from = Some(name.clone()),
                 None => {
-                    eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty or terminal\n\n{USAGE}");
+                    eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty, terminal or wt (Windows Terminal)\n\n{USAGE}");
                     return 2;
                 }
             },
@@ -1346,7 +1367,7 @@ pub fn command(args: &[String]) -> i32 {
     }
     let from = match from.as_deref().map(Source::from_word) {
         Some(None) => {
-            eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty or terminal\n\n{USAGE}");
+            eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty, terminal or wt (Windows Terminal)\n\n{USAGE}");
             return 2;
         }
         Some(Some(source)) => Some(source),
@@ -1370,10 +1391,10 @@ pub fn command(args: &[String]) -> i32 {
             let list: Vec<_> = list.iter().map(|found| serde_json::json!({ "source": found.source.word(), "path": found.path })).collect();
             println!("{}", serde_json::Value::Array(list));
         } else if list.is_empty() {
-            println!("no settings of another terminal were found (looked for Ghostty, WezTerm, iTerm2, Alacritty and Terminal.app)");
+            println!("no settings of another terminal were found (looked for Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app and Windows Terminal)");
         } else {
             for found in &list {
-                println!("{:<13} {}", found.source.title(), crate::install::shown(&found.path));
+                println!("{:<16} {}", found.source.title(), crate::install::shown(&found.path));
             }
             println!("\nNothing was read. `cursio import --from NAME --dry-run` says what would come along.");
         }
@@ -1762,3 +1783,5 @@ mod cell_tests;
 mod rex_text_tests;
 #[cfg(test)]
 mod palette_tests;
+#[cfg(test)]
+mod windows_terminal_tests;
