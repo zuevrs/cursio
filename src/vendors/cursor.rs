@@ -257,6 +257,12 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             level: super::power::Level::Safe,
             why: "not raised: `cursor-agent --help` (read on 2026-10-28): \"Add an additional workspace root directory\"; it widens where the agent works and not whether it asks",
         },
+        super::power::PowerWord {
+            flags: &["-w", "--worktree"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `cursor-agent --help` (read on 2026-10-28): `-w, --worktree [name]` \"Start in an isolated git worktree\"; the agent works in another checkout and asks for what its other words say, so it is named and not counted",
+        },
     ],
     // What each mode of a Cursor Agent Thread means (build76): the three modes of its ACP, in its own words (`chat_options.rs` fixture
     // `cursor_select`; `cursor_boolean` offers the same three). Plan and Ask are read only. Agent is wide and says nothing of asking, so it is

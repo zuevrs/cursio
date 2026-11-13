@@ -50,6 +50,8 @@ mod power_words_tests;
 #[cfg(test)]
 mod power_new_flags_tests;
 #[cfg(test)]
+mod power_worktree_tests;
+#[cfg(test)]
 mod update_feed_tests;
 #[cfg(test)]
 mod version_args_tests;

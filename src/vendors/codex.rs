@@ -342,6 +342,12 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: `codex --help` (read on 2026-10-28): \"Additional directories that should be writable alongside the primary workspace\"; it widens where the sandbox lets the agent write and not whether it asks, and what that sandbox is stays the word of `-s` above",
         },
         super::power::PowerWord {
+            flags: &["--worktree"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `codex --help` (read on 2026-10-28): `--worktree` \"Run the session in a new managed Git worktree\"; the session works in another checkout and what its sandbox lets it do stays the word of `-s` above, so it is named and not counted",
+        },
+        super::power::PowerWord {
             flags: &["--search"],
             value: None,
             level: super::power::Level::Safe,

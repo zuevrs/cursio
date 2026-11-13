@@ -391,6 +391,12 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: `claude --help` (read on 2026-10-28): \"Additional directories to allow tool access to\"; it widens where the tools may work and not whether they ask",
         },
         super::power::PowerWord {
+            flags: &["-w", "--worktree"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: `claude --help` (read on 2026-10-28): `-w, --worktree [name]` \"Create a new git worktree for this session (optionally specify a name)\"; the session works in another checkout and asks for what its other words say, so it is named and not counted",
+        },
+        super::power::PowerWord {
             flags: &["--permission-prompts"],
             value: Some("none"),
             level: super::power::Level::Safe,
