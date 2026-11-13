@@ -64,6 +64,8 @@ mod ask_dock;
 // What the bar under the field has at rest and where the rest of it is (`build16_form_calm`): the rule as data, and its rows in the menu of the model.
 mod calm;
 mod calm_rows;
+// The rows of the mode menus as rows of the kit of cards: a picture of each mode's kind before its name (`design39`).
+mod mode_rows;
 // The chip over the field that says where the branch stands: the window gives the Thread a source for what it says (`set_branch_source`).
 mod branch_chip;
 pub use branch_chip::{BranchChip, BranchTone, branch_dot};
@@ -361,9 +363,9 @@ const MODE_MENU_MAX: f32 = 352.0;
 /// What the padding of a row and the place of its check take of the width of a menu: a line of words is told how wide it may be (a
 /// menu is as wide as its widest row, and a row that is told nothing is as wide as its words are long).
 const MENU_ROW_AROUND: f32 = 44.0;
-/// The dot of a mode, and how wide its note may be: what is left of the menu when the padding, the dot and its gap are taken.
-const MODE_DOT: f32 = 6.0;
-const MODE_NOTE_MAX: f32 = MODE_MENU_MAX - MENU_ROW_AROUND - MODE_DOT - S2;
+/// The dot of a mode that no card names a kind for (`controls::card_kit::DOT`). How wide the note of a mode may be is `mode_rows::NOTE_MAX`: what is left of the menu when the
+/// padding, the picture and its gap are taken.
+const MODE_DOT: f32 = crate::controls::card_kit::DOT;
 /// The marker of a chip of an option that is on, or of a mode that edits without asking: the size of the dot of a mode in its menu.
 const CHIP_MARK: f32 = MODE_DOT;
 /// How many characters of the command that failed its suggestion shows (the one line it begins with), and the most that a chip of a

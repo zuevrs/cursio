@@ -189,6 +189,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // reader looks at again by the file's time (`file_clock`) whenever the window has the list that it said.
     #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: dsh_running }),
+    mode_look: MODE_LOOK,
+};
+
+/// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook { modes: &[("agent", Other), ("plan", Plan)], others: &[] }
 };
 
 /// dsh's reader of what runs now: what it said it had, and the clock of its log (`sessions::asked_clock`).

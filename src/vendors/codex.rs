@@ -190,6 +190,33 @@ pub const SPEC: VendorSpec = VendorSpec {
     // server: not read (build272).
     #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: codex_running }),
+    mode_look: MODE_LOOK,
+};
+
+/// What kind each of Codex's modes is (`mode_look`), from the words of its own presets (the adapter's options in `chat_options.rs`): Read-only, Workspace access "edit
+/// workspace files; ask before writing outside the workspace or accessing the network" (the older adapter called that preset `auto`), Auto review `agent` "only ask for
+/// actions detected as potentially unsafe" (a judge of its own) and Full access "unrestricted access to the internet and any file on your computer" (`full-access` in the
+/// older adapter). Its collaboration mode `plan` is a plan, and the words of `-s` in the recorded `codex --help` name the three levels of a sandbox that a person may have as
+/// a setting of its own.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook {
+        modes: &[
+            ("read-only", ReadOnly),
+            ("workspace-write", EditsOnly),
+            ("auto", EditsOnly),
+            ("agent", Auto),
+            ("full-access", FullAccess),
+            ("agent-full-access", FullAccess),
+        ],
+        others: &[
+            ("collaboration_mode", "plan", Plan),
+            ("sandbox", "read-only", ReadOnly),
+            ("sandbox", "workspace-write", EditsOnly),
+            ("sandbox", "danger-full-access", FullAccess),
+            ("approval", "on-request", AsksFirst),
+        ],
+    }
 };
 
 /// Codex's reader of what runs now: the clock of its rollout files (`sessions::write_clock`).

@@ -128,6 +128,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No reader (build272): Grok keeps no list of what runs that a program which only looks can read.
     #[cfg(feature = "gui")]
     running: None,
+    // Nothing is known of Grok's modes (see the note at the top of its power table): every row is a quiet dot.
+    mode_look: super::mode_look::NO_MODE_LOOK,
 };
 
 impl VendorHooks for GrokHooks {

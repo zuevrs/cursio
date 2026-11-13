@@ -2,7 +2,9 @@
 //! the context ring menu: `T3-12`; the card of `Undo off` went with its chip, fix227). The ground of a menu follows the look at once, so words that kept the
 //! look of the moment the card opened were white on a white card.
 
-use super::super::cards::{choice_row_element, mode_row_element, quiet_label_element};
+use super::super::cards::{choice_row_element, quiet_label_element};
+// Mended for design39: the mode row is the kit's row now (`mode_rows`), and it takes the agent's `mode_look`; a card that names no kind is the row of a dot.
+use super::super::mode_rows::mode_row_element;
 use super::super::cursor::{tools_row, usage_breakdown_row, usage_compact_row, usage_value_row};
 use super::super::view_strips::quiet_row;
 use super::*;
@@ -105,6 +107,7 @@ fn the_model_menu_mode_menu_and_context_ring_rows_follow_the_look_when_it_change
         let mode_row = mode_row_element(
             "mode",
             &ModeRow { value: "default".into(), title: "Default".into(), note: "Asks before running commands".into(), current: true },
+            crate::vendors::NO_MODE_LOOK,
             live.clone(),
         );
         let breakdown_row = usage_breakdown_row((50, 30, 20), 12.0, live.clone());

@@ -228,6 +228,18 @@ pub const SPEC: VendorSpec = VendorSpec {
     // agents is made from, so a session begun in the background is in it too): read, never written, and a program that is gone is no session that runs.
     #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: claude_running }),
+    mode_look: MODE_LOOK,
+};
+
+/// What kind each of Claude Code's modes is (`mode_look`), from the adapter's own words for them (the frame of `chat_options.rs`): Default "prompts for dangerous
+/// operations", Accept Edits "auto-accept file edit operations", Plan, Auto ("Claude handles permission decisions": a judge of its own decides what is asked) and
+/// Bypass Permissions "bypass all permission checks". Don't Ask never asks and refuses what it was not told it may do (b190), which no kind says: it is `Other`.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook {
+        modes: &[("default", AsksFirst), ("acceptEdits", EditsOnly), ("plan", Plan), ("auto", Auto), ("dontAsk", Other), ("bypassPermissions", FullAccess)],
+        others: &[],
+    }
 };
 
 /// Claude Code's reader of what runs now (`sessions::claude_registry`): its pid files.

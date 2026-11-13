@@ -115,12 +115,10 @@ impl ChatView {
             // colour of a warning and its shield, so that it is not missed.
             let tone = mode_tone_of(&setting.current, setting.current_name());
             let (ink, fill, hover) = mode_chip_look(tone, theme);
+            // Where the agent's card names the kind of the mode (`vendors::mode_look`) the chip wears the picture of that kind, as the rows of the mode's menu do; where it names
+            // none the chip is what it was (`mode_rows::chip_lead`).
             let mut parts = Vec::new();
-            match mode_lead(&setting.current, setting.current_name()) {
-                ModeLead::Shield => parts.push(glyph(SHIELD, crate::controls::ICON_SMALL, ink).into_any_element()),
-                ModeLead::Mark => parts.push(chip_mark(&setting.id, theme).into_any_element()),
-                ModeLead::Nothing => {}
-            }
+            parts.extend(mode_rows::chip_lead(mode_rows::look_of(&setup.who), &setting.id, &setting.current, setting.current_name(), ink, theme));
             parts.push(chip_words(control.bar.clone()).text_color(ink).into_any_element());
             let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, newroom::menus::mode(control, room), mode_menu(control, live.clone(), &view));
             // The mode has no title in its menu (the chip says what it is), and in a list among others it needs one.

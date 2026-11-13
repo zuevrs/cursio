@@ -108,6 +108,12 @@ pub const FILE_LOCK: &str = "cursio/file-lock.svg";
 /// A padlock, on its own: what says that a project is locked (`workspace/project_lock.rs`), beside its name in the chip and in the sidebar's
 /// group, and before the row that locks it. It is the shape that `FILE_LOCK` is: the file's name is only where it came from.
 pub const LOCK: &str = FILE_LOCK;
+/// The same padlock with its shackle lifted on one side: the mode that asks about nothing (`vendors::mode_look::ModeKind::FullAccess`), drawn by hand on the grid of the set from
+/// `FILE_LOCK`'s body.
+pub const LOCK_OPEN: &str = "cursio/lock-open.svg";
+/// Two four-pointed stars, a large one and a small one: what an agent decides for itself (`ModeKind::Auto`: the mode whose own judge says what is asked). It is the file of the
+/// mark that a person may give a tab (`mark::GLYPHS`), named once more here for the window's own use.
+pub const SPARKLES: &str = "cursio/mark-sparkles.svg";
 /// A page with a grid on it: a file of rows and columns, in the Files tree and on the pill that shows a text as a table.
 pub const FILE_TABLE: &str = "cursio/file-table.svg";
 /// Pages one over the other: a PDF, in the Files tree.
@@ -285,6 +291,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("palette"),
     icon_file!("keyboard"),
     icon_file!("information-circle"),
+    icon_file!("lock-open"),
     // The pictures a mark can have (`mark::GLYPHS`).
     icon_file!("mark-bot"),
     icon_file!("mark-brain"),

@@ -178,6 +178,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its session file is written as the session goes, as omp's is (and in the same folder when both are told to keep their sessions in one: then they are omp's).
     #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: pi_running }),
+    // pi has no mode row: the `modes` of its ACP repeat its thinking levels (see `POWER` below), so there is no mode to draw.
+    mode_look: super::mode_look::NO_MODE_LOOK,
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).
