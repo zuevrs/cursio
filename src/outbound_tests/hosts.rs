@@ -126,11 +126,24 @@ const HOSTS: &[(&str, &str)] = &[
     // Build259: where `Install Chrome` goes. The page is opened in the person's own browser by a click; Cursio itself never fetches it.
     ("www.google.com", "the page of Chrome that `Install Chrome` opens in the person's own browser (`settings_ui/browser_card.rs`, `workspace/browser_view.rs`) and that the line for an agent names when no browser was found (`browser/standing.rs`): opened by a click or shown, never fetched by Cursio"),
     ("claude.ai", "an install line that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`firstrun.rs`; never run by Cursio)"),
-    ("cursor.com", "an install line (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`)"),
+    ("cursor.com", "an install line (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`), and the download page of the Cursor editor (`editor/table.rs`: the link of the \
+        Editor row of Settings, Projects, when no editor is installed; opened in the person's own browser by a click, never fetched)"),
     ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
     ("aider.chat", "a homepage of the catalogue of agents (`catalogue.rs`): shown, opened by a click"),
     // Windows (build183, t5): where Git for Windows is got. The address is in the words that say git is missing, and nothing is sent to it.
     ("git-scm.com", "the page of Git for Windows (`win_git.rs`, `worktree.rs`): its address is SHOWN in the words that say Git is missing, never fetched or opened by Cursio"),
+    // build261: where each editor is got (`editor/table.rs`, one page for each of the eighteen). The Editor row of Settings, Projects, links the first editor of the table
+    // (`cursor.com`, above) when none is installed; the other addresses are the table's data and no row shows them yet. Shown or opened by a click, never fetched.
+    ("code.visualstudio.com", "the download pages of VS Code and of VS Code Insiders (`editor/table.rs`): data of the table of editors, opened in the person's own browser only by a click, never fetched"),
+    ("windsurf.com", "the download page of Windsurf (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("zed.dev", "the download pages of Zed and of Zed Preview (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("kiro.dev", "the download page of Kiro (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("antigravity.google", "the download page of Antigravity (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("www.sublimetext.com", "the download page of Sublime Text (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("www.jetbrains.com", "the download pages of the JetBrains editors: IntelliJ IDEA, WebStorm, PyCharm, GoLand, RustRover and CLion (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("developer.android.com", "the download page of Android Studio (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("nova.app", "the page of Nova (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("developer.apple.com", "the page of Xcode (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("ampcode.com", "a homepage of the catalogue"),
     ("app.factory.ai", "an install line of the catalogue (shown, copied or typed, never run)"),
     ("block.github.io", "a homepage of the catalogue"),

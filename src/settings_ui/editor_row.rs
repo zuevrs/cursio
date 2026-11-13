@@ -22,8 +22,16 @@ pub(super) const EDITOR_WORDS: &str = "editor open in cursor zed vs code vscode 
 /// opens the choice lists them all.
 const MOST_NOT_INSTALLED_LISTED: usize = 5;
 
-/// The most choices a pill holds (Auto and three editors); with more the choice is a list that opens (`controls::select`).
-const MOST_IN_A_PILL: usize = 4;
+/// The most choices that stand as a pill, and the most letters in their names together. A control at the right of a title is no wider than 260
+/// points (`window_tests/row_kit.rs`), and the kit gives a choice of four words or more a list that opens (`controls::select`): Auto and three short
+/// names were 262 points in the test renderer (Auto, Cursor, VS Code and Zed), and three long names are as wide as four short ones.
+const MOST_IN_A_PILL: usize = 3;
+const MOST_LETTERS_IN_A_PILL: usize = 20;
+
+/// Whether the choices fit in a pill; with more of them, or with longer names, they are a list that opens.
+fn fits_a_pill(choices: &[Option<Editor>]) -> bool {
+    choices.len() <= MOST_IN_A_PILL && choices.iter().map(|choice| label_of(*choice).chars().count()).sum::<usize>() <= MOST_LETTERS_IN_A_PILL
+}
 
 /// What the row has where its control is.
 #[derive(Debug, PartialEq, Eq)]
@@ -156,7 +164,8 @@ impl SettingsView {
 
     /// The row, and under it, at the width of the page and not in the column of the row's words, what a project on another computer needs, said
     /// only where the config names a computer (with none it is a line about nothing the person has). The choice is Auto and the editors that are
-    /// installed, as words in a pill, or a list that opens when they are many. With none installed the row has a link and no choice.
+    /// installed, as words in a pill while they fit in one (`fits_a_pill`), else a list that opens. With none installed the row has a link and
+    /// no choice.
     pub(super) fn editor_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let found = found_now();
         let theme = self.theme;
@@ -185,7 +194,7 @@ impl SettingsView {
             Stands::One | Stands::Many => {
                 let choices = choices(&found);
                 let lit = lit_of(self.config.editor.as_deref(), &choices);
-                let control = if choices.len() > MOST_IN_A_PILL { self.editor_select(&choices, lit, cx) } else { self.editor_pill(&choices, lit, cx) };
+                let control = if fits_a_pill(&choices) { self.editor_pill(&choices, lit, cx) } else { self.editor_select(&choices, lit, cx) };
                 items.push(self.row_told("Editor", line, EDITOR_WORDS, control));
             }
         }
@@ -234,8 +243,8 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// The choices as a list that opens, for a Mac with many editors: the chip says the one that is lit, and each row of the list is named
-    /// `editor-WORD` (`controls::select`).
+    /// The choices as a list that opens, for a Mac with more editors than a pill holds: the chip (`select-editor`) says the one that is lit, and
+    /// each row of the list is named `editor-WORD` (`controls::select`).
     fn editor_select(&self, choices: &[Option<Editor>], lit: usize, cx: &mut Context<Self>) -> AnyElement {
         let labels: Vec<SharedString> = choices.iter().map(|choice| SharedString::from(label_of(*choice))).collect();
         let picks: Vec<Pick> = choices.iter().map(|choice| Pick::Editor(word_of_choice(*choice))).collect();
@@ -315,6 +324,18 @@ mod tests {
         assert_eq!(lit_of(Some("nvim"), &all), 0);
         assert_eq!(word_of_choice(None), "auto");
         assert_eq!(word_of_choice(Some(Editor::VsCode)), "vscode");
+    }
+
+    #[test]
+    fn the_choices_are_a_pill_while_they_fit_in_260_points_and_a_list_that_opens_when_they_do_not() {
+        let of = |editors: &[Editor]| choices(&have(editors));
+        assert!(fits_a_pill(&of(&[Editor::Zed])), "Auto and one");
+        assert!(fits_a_pill(&of(&[Editor::Cursor, Editor::VsCode])), "Auto, Cursor and VS Code: 17 letters");
+        assert!(fits_a_pill(&of(&[Editor::SublimeText, Editor::Zed])), "Auto, Sublime Text and Zed: 19 letters");
+        // Mended to the new fact: Auto, Cursor, VS Code and Zed are four choices and 262 points in the test renderer, over the 260 that row_kit allows.
+        assert!(!fits_a_pill(&of(&[Editor::Cursor, Editor::VsCode, Editor::Zed])), "four choices are a list");
+        assert!(!fits_a_pill(&of(&[Editor::Cursor, Editor::VsCodeInsiders])), "Auto, Cursor and VS Code Insiders: 26 letters");
+        assert!(!fits_a_pill(&of(&Editor::ALL)));
     }
 
     #[test]

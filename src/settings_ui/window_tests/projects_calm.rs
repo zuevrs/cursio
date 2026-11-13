@@ -56,22 +56,23 @@ fn the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_f
     let inside = named_in_the_body(&boxes);
 
     // the calm Projects page (build6_settings_pages2): the page's pressable controls at rest are the usual place that is offered, the one
-    // quiet button, and Auto and the three editors (10 became 8 with the card, the row's name and the empty block, which are words and a ground;
-    // Auto is a choice more since build261).
+    // quiet button, and the Editor row's control (10 became 8 with the card, the row's name and the empty block, which are words and a ground).
+    // Mended to the new fact (build261): Auto and the three editors are four choices, which stand as a list that opens, so the control at rest is
+    // its one chip (`select-editor`) where it was the three tabs.
     let pressable: Vec<&str> = inside
         .iter()
         .map(String::as_str)
-        .filter(|name| name.starts_with("root-") || name.starts_with("editor-") || name.starts_with("add-") || name.starts_with("open-"))
+        .filter(|name| name.starts_with("root-") || name.starts_with("editor-") || name.starts_with("select-editor") || name.starts_with("add-") || name.starts_with("open-"))
         .filter(|name| !name.starts_with("editor-none"))
         .collect();
-    assert_eq!(pressable, ["editor-auto", "editor-cursor", "editor-vs-code", "editor-zed", "root-suggest-0", "root-type"], "{inside:?}");
+    assert_eq!(pressable, ["root-suggest-0", "root-type", "select-editor"], "{inside:?}");
     // The design's own count leaves out the words that only mark a place (the title and the hint of the empty block). Eight were the calm page's;
     // b872 added the Worktrees group at the end of the page (its heading, its card, its row and the row's switch), which made twelve; build170 p5
     // took the heading that stood over that one row away and let the row stand in the card of the Editor row (two rows in one card), so the group
     // is its row and the row's switch and the page has ten.
     let counted = inside.iter().filter(|name| !name.ends_with("-title") && !name.ends_with("-hint")).count();
-    // Mended to the new fact (build261): eleven, Auto's choice is one more than the ten.
-    assert_eq!(counted, 11, "eleven named boxes at rest, the nine of the calm page (Auto and the three editors) and the two of the Worktrees row (no heading and no card of its own since build170 p5): {inside:?}");
+    // Mended to the new fact (build261): the chip of the list is one box where the three tabs were three, so eight and not ten.
+    assert_eq!(counted, 8, "eight named boxes at rest, the six of the calm page (the Editor row's one chip) and the two of the Worktrees row (no heading and no card of its own since build170 p5): {inside:?}");
     assert!(["clean-merged", "settings-row-clean-up-merged-tasks"].iter().all(|name| inside.iter().any(|have| have == name)), "{inside:?}");
     assert!(!inside.iter().any(|have| have == "settings-header-worktrees"), "the head over the one row is gone: {inside:?}");
     // The field of a typed path, its Add, and the button that opened a folder are not on the page until they are asked for.
@@ -285,4 +286,64 @@ fn with_one_editor_installed_the_row_says_what_auto_takes_and_offers_to_choose_a
     click(cx, handle, "editor-zed");
     click(cx, handle, "editor-auto");
     assert_eq!(*picked.borrow(), [Pick::Editor("zed".to_string()), Pick::Editor("auto".to_string())]);
+}
+
+#[gpui_kit::test]
+fn with_three_editors_installed_the_choice_is_a_list_that_opens_with_auto_first_and_a_pick_writes_its_word(cx: &mut TestAppContext) {
+    // The window's Mac has Cursor, VS Code and Zed (`stand_in_computer`): with Auto that is four choices, which a pill cannot hold in 260 points,
+    // so the choice is the kit's list that opens (`controls::select`), the chip says Auto and the rows are there only while it is open.
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let closed = drawn(cx, handle);
+    assert!(closed.has("select-editor"), "{:?}", named_in_the_body(&closed));
+    for name in ["editor-auto", "editor-cursor", "editor-vs-code", "editor-zed", "editor-choose-another", "editor-none"] {
+        assert!(!closed.has(name), "{name} is on the page with the list shut: {:?}", named_in_the_body(&closed));
+    }
+    assert!(said(cx, &view).contains("editor: found Cursor, VS Code, Zed; lit Auto; Auto: Cursor, the first found"), "{}", said(cx, &view));
+    super::keyboard_page::touch(cx, handle, &view, "select-editor");
+    let open = drawn(cx, handle);
+    for name in ["editor-auto", "editor-cursor", "editor-vs-code", "editor-zed"] {
+        assert!(open.has(name), "{name} is not in the list: {:?}", named_in_the_body(&open));
+    }
+    click(cx, handle, "editor-zed");
+    assert_eq!(*picked.borrow(), [Pick::Editor("zed".to_string())]);
+}
+
+#[gpui_kit::test]
+fn with_two_editors_installed_the_choice_is_a_pill_of_auto_and_the_two_and_each_press_writes_its_word(cx: &mut TestAppContext) {
+    use crate::editor::Editor;
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = editor_row_with(cx, handle, &view, &[Editor::Cursor, Editor::Zed]);
+    for name in ["editor-auto", "editor-cursor", "editor-zed"] {
+        assert!(boxes.has(name), "{name} is not on the page: {:?}", named_in_the_body(&boxes));
+    }
+    for name in ["editor-vs-code", "select-editor", "editor-choose-another", "editor-none"] {
+        assert!(!boxes.has(name), "{name} is on the page: {:?}", named_in_the_body(&boxes));
+    }
+    click(cx, handle, "editor-zed");
+    click(cx, handle, "editor-auto");
+    assert_eq!(*picked.borrow(), [Pick::Editor("zed".to_string()), Pick::Editor("auto".to_string())]);
+}
+
+#[gpui_kit::test]
+fn the_editor_rows_control_is_no_wider_than_260_points_whichever_editors_the_mac_has(cx: &mut TestAppContext) {
+    use crate::editor::Editor;
+    // `row_kit` measures the page with the window's three editors; this is the row with the sets that sit at each edge of a pill and of a list.
+    let _probing = super::row_kit::Probing::on();
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    let sets: [&[Editor]; 7] = [
+        &[],
+        &[Editor::Zed],
+        &[Editor::SublimeText, Editor::Zed],
+        &[Editor::ZedPreview, Editor::Kiro],
+        &[Editor::Cursor, Editor::VsCodeInsiders],
+        &Editor::ALL[..4],
+        &Editor::ALL,
+    ];
+    for set in sets {
+        let boxes = editor_row_with(cx, handle, &view, set);
+        let control = boxes.at("settings-control-editor");
+        assert!(control.w <= 260.0, "the Editor row's control is {} points wide with {set:?} installed", control.w);
+    }
 }
