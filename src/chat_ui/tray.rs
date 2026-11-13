@@ -109,7 +109,7 @@ pub(super) fn may_stand(over: bool, kept: bool, asking: bool) -> bool {
 }
 
 /// Whether the tray stands in the place of the chip `Running 2` of the row over the field. It does: the same programs are listed in the open, and
-/// the chip is for where they are not (retired with its card when the tray is kept; `foot_chips.rs` asks `chip_count`).
+/// the chip is for where they are not (retired with its card when the tray is kept; `running_count`, which the chip counts with, asks `chip_count`).
 const REPLACES_CHIP: bool = true;
 
 #[cfg(test)]
