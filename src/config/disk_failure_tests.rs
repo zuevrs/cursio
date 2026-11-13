@@ -114,7 +114,6 @@ fn a_layout_path_that_is_a_folder_is_not_replaced_and_the_save_says_so_in_words(
     assert_eq!(State::load_from(&path), State::default());
 }
 
-#[cfg_attr(windows, ignore = "the test takes process number 1 for a live process, as it is on Unix; there is none on Windows, so its piece is taken away")]
 #[test]
 fn a_piece_that_a_crash_left_is_taken_away_by_the_first_save_of_the_next_run_and_a_live_one_is_not() {
     let dir = Folder::new("state-crash-piece");
@@ -125,16 +124,19 @@ fn a_piece_that_a_crash_left_is_taken_away_by_the_first_save_of_the_next_run_and
     // and failed under `/private/tmp` (b592). Here the pieces are in the folder before the first save, as the crash of the run before left them,
     // and the path is the real one from that save on, so the test is the same under either.
     let path = crate::os_fs::canonical(&*dir).unwrap().join("state.json");
-    // The piece of a process that is gone (a pid that no machine has), the piece of this process, of process 1 (always running, and not
-    // ours to signal), and a name that is no piece's.
+    // The piece of a process that is gone (a pid that no machine has), the piece of this process, of the process that is always running and
+    // not ours to signal (the first on a Unix; `System` on Windows, which the system keeps from being opened and which is there all the same),
+    // and a name that is no piece's.
+    let always = if cfg!(windows) { 4 } else { 1 };
+    let theirs = format!("state.json.{always}-0.tmp");
     let own = format!("state.json.{}-99999.tmp", std::process::id());
-    for name in ["state.json.4000000-0.tmp", own.as_str(), "state.json.1-0.tmp", "state.json.tmp", "other.json.4000000-0.tmp"] {
+    for name in ["state.json.4000000-0.tmp", own.as_str(), theirs.as_str(), "state.json.tmp", "other.json.4000000-0.tmp"] {
         std::fs::write(dir.join(name), vec![b'x'; 4096]).unwrap();
     }
     std::fs::write(dir.join("not-a-piece.txt"), b"theirs\n").unwrap();
 
     layout(1).save_to(&path).unwrap();
-    let mut want = vec!["not-a-piece.txt".to_string(), "other.json.4000000-0.tmp".into(), "state.json".into(), "state.json.1-0.tmp".into(), "state.json.tmp".into(), own];
+    let mut want = vec!["not-a-piece.txt".to_string(), "other.json.4000000-0.tmp".into(), "state.json".into(), theirs, "state.json.tmp".into(), own];
     // The piece of ANOTHER file's name in the folder is that file's to take away, and is left here: only this file's pieces are swept.
     want.sort();
     assert_eq!(names_in(&dir), want, "the dead process's piece of this file is gone and nothing else is");
