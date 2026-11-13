@@ -43,6 +43,14 @@ impl Which {
             Which::Week => "Weekly limit",
         }
     }
+
+    /// The window as the quiet line under the field says it.
+    fn short(self) -> &'static str {
+        match self {
+            Which::Five => "5h",
+            Which::Week => "Week",
+        }
+    }
 }
 
 /// The colour of a window's bar: a DOT token by how full the window is and whether it goes faster than its time (the rail's levels).
@@ -54,6 +62,24 @@ pub fn bar_tone(part: &Part, theme: &Theme) -> Hsla {
     }
 }
 
+/// A window's bar: a thin pill, the track a shade over what it stands on and the fill in the window's token. `width` is a fixed one for the quiet line under the field, none for the
+/// card's, which is as wide as its block.
+pub fn meter(part: &Part, width: Option<f32>, height: f32, on: Tone, theme: &Theme) -> Div {
+    let tone = bar_tone(part, theme);
+    div()
+        .when_some(width, |this, width| this.w(px(width)).flex_none())
+        .when(width.is_none(), |this| this.w_full())
+        .h(px(height))
+        .rounded_full()
+        .bg(design::pressed(theme, on))
+        .child(div().h_full().w(gpui_kit::relative(part.fill.clamp(0.0, 1.0))).rounded_full().bg(tone))
+}
+
+/// The words of the quiet line under the field: `5h 46%` and `Week 71%` with a middle dot between, a window for each one the agent told, in the card's order.
+pub fn strip_words(said: &Said) -> String {
+    told(said).iter().map(|(which, part)| format!("{} {}%", which.short(), part.percent)).collect::<Vec<_>>().join(" \u{b7} ")
+}
+
 /// The words after `Resets`: `in 3h 30m`, or `now` when it is time.
 fn resets_words(part: &Part) -> String {
     if part.resets_in == "now" { "Resets now".to_string() } else { format!("Resets in {}", part.resets_in) }
@@ -62,7 +88,6 @@ fn resets_words(part: &Part) -> String {
 /// One window as a block, the `at`th of those the agent told: its name at the left and `N% used` at the right, the bar, `N% remaining` and when it resets. The block is named
 /// `{stem}-{at}` and its parts `{stem}-{at}-title`, `-used`, `-bar`, `-left` and `-resets`: a script reads the first window as the first block, whichever window it is.
 fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, theme: &Theme) -> Div {
-    let tone = bar_tone(part, theme);
     let name = |part: &str, element: Div| crate::probe::named(element, { let name = if part.is_empty() { format!("{stem}-{at}") } else { format!("{stem}-{at}-{part}") }; move || name });
     let used = format!("{}% used", part.percent);
     let top = div()
@@ -85,16 +110,7 @@ fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, them
                 .when(part.pace == Pace::Over, |this| this.child(crate::widgets::dot(theme.waiting, 5.0)))
                 .child(name("used", div().text_color(theme.text).child(SharedString::from(used)))),
         );
-    let track = design::pressed(theme, on);
-    let bar = name(
-        "bar",
-        div()
-            .w_full()
-            .h(px(BAR))
-            .rounded_full()
-            .bg(track)
-            .child(div().h_full().w(gpui_kit::relative(part.fill.clamp(0.0, 1.0))).rounded_full().bg(tone)),
-    );
+    let bar = name("bar", meter(part, None, BAR, on, theme));
     let foot = div()
         .w_full()
         .flex()
@@ -208,6 +224,15 @@ mod tests {
         let faster = height(&said(Some(part(10, Pace::Over)), None));
         assert_eq!(faster - one, design::SM + card_kit::NOTE_LINE, "the line that says the pace is counted once, not for each window");
         assert_eq!(height(&said(Some(part(10, Pace::Over)), Some(part(20, Pace::Over)))) - two, design::SM + card_kit::NOTE_LINE);
+    }
+
+    #[test]
+    fn the_line_under_the_field_names_each_window_told_in_the_cards_order() {
+        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, resets: None, old: None };
+        assert_eq!(strip_words(&said(Some(part(46, Pace::On)), Some(part(71, Pace::On)))), "5h 46% \u{b7} Week 71%");
+        assert_eq!(strip_words(&said(None, Some(part(71, Pace::On)))), "Week 71%", "a window that was not told is not there");
+        assert_eq!(strip_words(&said(Some(part(0, Pace::Under)), None)), "5h 0%");
+        assert_eq!(strip_words(&said(None, None)), "");
     }
 
     #[test]

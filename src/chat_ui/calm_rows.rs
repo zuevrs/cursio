@@ -82,6 +82,44 @@ impl ChatView {
     }
 }
 
+/// How wide the meter of the quiet line under the field is, and how thick: a thin pill beside the words, the thickness of the rail's meters.
+const STRIP_METER: f32 = 36.0;
+const STRIP_METER_THICK: f32 = 4.0;
+
+impl ChatView {
+    /// The plan under the field, quietly (`design39_rich_cards_modes_limits_hover`, the owner's picture b01, MonoCode's line at the foot of its window): a small meter of the window that
+    /// is the most used and the words `5h 46%` and `Week 71%` with a middle dot between, for a Thread whose agent told its limits on this computer, and only where the chip of the bar does not say them (`calm::plan`:
+    /// it does from the danger level, and always for an agent with no model to choose). A press opens the card of the plan over it (`left_card`), the same card as the chip's. Nothing
+    /// is read for it but what the chip and the card read. None where nothing was told or where the chip stands in the bar.
+    pub(super) fn limits_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let setup = self.setup_for_count(cx);
+        let left = setup.left.as_ref()?;
+        if calm::plan(&setup.facts()).has(slots::Slot::Left) {
+            return None;
+        }
+        let tightest = crate::limits::tightest(&left.said)?;
+        let words = crate::controls::limits_card::strip_words(&left.said);
+        let meter = crate::controls::limits_card::meter(tightest, Some(STRIP_METER), STRIP_METER_THICK, crate::design::Tone::Raised, &theme);
+        let bare = theme.pill_hover.opacity(0.0);
+        let look = ButtonCustomVariant::new(cx).color(bare).foreground(dim(theme)).hover(theme.pill_hover).active(crate::design::press(&theme));
+        let button = Button::new("chat-footer-limits-pill")
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(CHIP))
+            .px(px(S2))
+            .rounded(px(design::R_SMALL))
+            .text_size(px(META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context("chat-footer-limits"))
+            .child(div().flex().items_center().gap(px(S2)).child(meter).child(SharedString::from(words)));
+        let tip = widgets::tip_with("Plan limits".to_string(), left.tip.clone(), theme);
+        let chip = widgets::list_button("chat-footer-limits", button, Anchor::BottomLeft, left_menu(left, self.card_theme.clone()), tip);
+        Some(named(chip, || "chat-footer-limits".to_string()).into_any_element())
+    }
+}
+
 /// The card of the plan's limits of the agent in `left` (`controls::limits_card`): its mark and name, when it told, and a block for each window it told, as the list beside the row
 /// of the plan and as the menu of the chip in the bar. The blocks are `chat-plan-left-{n}`, the first window it told being the first. It is one disabled item of the menu, drawn in
 /// `live` at every frame.

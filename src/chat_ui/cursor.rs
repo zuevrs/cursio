@@ -1910,6 +1910,11 @@ impl ChatView {
                 }
             }
         }
+        // The plan, quietly, where the chip of the bar does not say it (`calm_rows::limits_strip`).
+        match self.limits_strip(cx) {
+            Some(strip) => chips.push(strip),
+            None => forget_named("chat-footer-limits"),
+        }
         if chips.is_empty() {
             forget_named("chat-footer-bar");
             return None;
