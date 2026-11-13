@@ -28,7 +28,6 @@ fn a_text_that_is_not_json_says_where_it_stops_and_not_in_the_parsers_words() {
     assert!(said.starts_with("is not valid JSON (line 2, column "), "{said}");
 }
 
-#[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
 #[test]
 fn a_list_of_servers_that_is_not_json_says_where_it_stops_for_both_shapes_of_file() {
     let dir = folder("listed");
@@ -45,7 +44,7 @@ fn a_list_of_servers_that_is_not_json_says_where_it_stops_for_both_shapes_of_fil
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
+#[cfg_attr(windows, ignore = "a path through a file is answered by Windows as a path that is not there, so the settings file is taken for none and the failure comes at the write, not at the read")]
 #[test]
 fn a_settings_file_that_cannot_be_read_says_why_in_plain_words() {
     let dir = folder("read");
@@ -86,7 +85,6 @@ fn a_settings_file_that_cannot_be_written_says_why_and_that_it_was_left_as_it_wa
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
 #[test]
 fn the_status_line_that_was_set_aside_says_why_it_cannot_be_put_back() {
     let dir = folder("status-line");
