@@ -24,6 +24,7 @@
 use super::agent_list::{self, AgentList, AgentRow};
 use super::narrow::AROUND;
 use super::*;
+use gpui_kit::Keystroke;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -514,18 +515,31 @@ impl StartPage {
         cx.notify();
     }
 
-    /// A key that went down while the page has the keyboard (or one of its tiles has). The arrows, Return and the digits are the page's; a letter starts the conversation; and
-    /// everything with Command, Control or Option is the keymap's and the terminal's, as ever. Escape is nobody's here: the page has nothing to leave.
+    /// The words on the clipboard start the conversation, as typed ones do, and the key that pasted them is taken. Where the clipboard has no words, or only space, nothing
+    /// is taken and the key goes on as it did.
+    fn paste(&mut self, cx: &mut Context<Self>) {
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) && self.typed(&text, cx) {
+            cx.stop_propagation();
+        }
+    }
+
+    /// A key that went down while the page has the keyboard (or one of its tiles has). The arrows, Return and the digits are the page's; a letter starts the conversation; a
+    /// paste key (Command-V, and on a PC Control-V and Shift-Insert) pastes; and everything else with Command, Control or Option is the keymap's and the terminal's, as ever.
+    /// Escape is nobody's here: the page has nothing to leave.
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         let modifiers = keys.modifiers;
+        // The keys that a PC person presses to paste come before the rule for Control, which lets every other chord of it go on to the keymap.
+        if crate::keymap::windows::windows_keys() && pastes_as_a_pc(keys) {
+            self.paste(cx);
+            return;
+        }
         if modifiers.control || modifiers.alt || modifiers.function {
             return;
         }
         if modifiers.platform {
-            // Command-V pastes: the words start the conversation as typed ones do.
-            if keys.key == "v" && !modifiers.shift && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) && self.typed(&text, cx) {
-                cx.stop_propagation();
+            if keys.key == "v" && !modifiers.shift {
+                self.paste(cx);
             }
             return;
         }
@@ -556,6 +570,20 @@ impl StartPage {
     /// A press on a tile: it is chosen (⌥ for a new tab).
     fn pressed(&mut self, id: &str, alt: bool, cx: &mut Context<Self>) {
         self.chose(id.to_string(), alt, String::new(), cx);
+    }
+}
+
+/// Whether this key is the paste of a PC: Control-V, or Shift-Insert, each with nothing else held. Control-Shift-V is the Terminal's paste (`keymap::windows`), and it and every
+/// other chord of these keys are the keymap's, as they were. Command-V is a Mac's, and the page reads it apart.
+fn pastes_as_a_pc(keys: &Keystroke) -> bool {
+    let held = &keys.modifiers;
+    if held.function {
+        return false;
+    }
+    match keys.key.as_str() {
+        "v" => crate::keymap::windows::secondary_alone_as(true, held),
+        "insert" => held.shift && !held.control && !held.alt && !held.platform,
+        _ => false,
     }
 }
 
@@ -1111,5 +1139,17 @@ mod tests {
         assert_eq!(hint_words(Form::Grid { per_row: 4 }), "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts \u{b7} type to start with the lit one");
         assert!(hint_words(Form::Two).starts_with('\u{2191}') && !hint_words(Form::Two).contains("type to start"));
         assert!(!hint_words(Form::List).contains('\u{2191}') && !hint_words(Form::Bare).contains('\u{2191}'), "plain words where the pane is narrow");
+    }
+
+    #[test]
+    fn the_paste_of_a_pc_is_control_v_and_shift_insert_and_no_other_chord_of_those_keys() {
+        let pastes = |text: &str| pastes_as_a_pc(&crate::testkit::keys::parse(text).expect("a key"));
+        for key in ["ctrl-v", "shift-insert"] {
+            assert!(pastes(key), "{key} pastes on a PC");
+        }
+        // The Terminal's paste, the copy of a PC, a Mac's paste, the letter itself and the keys that carry another modifier too are the keymap's or the page's own.
+        for key in ["ctrl-shift-v", "ctrl-insert", "ctrl-shift-insert", "cmd-v", "ctrl-alt-v", "alt-shift-insert", "ctrl-cmd-v", "shift-cmd-insert", "v", "shift-v", "insert", "ctrl-c"] {
+            assert!(!pastes(key), "{key} does not paste on a PC");
+        }
     }
 }
