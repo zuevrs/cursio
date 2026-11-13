@@ -262,3 +262,30 @@ fn the_build_the_bundle_and_the_notices_follow_the_cpu_and_the_arm64_ones_are_as
     // The cache of the arm64 builds keeps its key (a new one would make the next release build from nothing); Intel has its own.
     assert!(code.contains("shared-key: ${{ env.CURSIO_MAC_ARCH == 'x86_64' && 'release-x86_64' || 'release' }}"), "the Intel build has a cache of its own and the arm64 one keeps `release`");
 }
+
+// ---- The pages that name the dmg of each CPU ----
+
+#[test]
+fn the_pages_name_the_dmg_of_each_cpu_as_the_program_asks_for_it_and_say_which_release_has_which() {
+    let (arm, intel) = (dmg_name("<version>"), intel_dmg_name("<version>"));
+    let readme = read("README.md");
+    // The Download paragraph is the Apple silicon one still: every release is arm64, and the line that says so keeps its words.
+    assert!(readme.contains(&format!("Take `{arm}` from the")), "the README no longer sends a Mac with Apple silicon to `{arm}`");
+    assert!(readme.contains("You need a Mac with Apple silicon (M1 or newer)"), "the README no longer says who the release is for");
+    // The sentence for a Mac with an Intel processor stands under its marker once, names the file that the program asks a release for, and says that a release has it
+    // only when it is on the page: the alphas that are made have none, and a page that said every release does would be wrong the day it was read.
+    assert_eq!(readme.matches("<!-- intel-dmg -->").count(), 1, "the README has the marker of the Intel sentence once");
+    let after = &readme[readme.find("<!-- intel-dmg -->").unwrap()..];
+    let sentence = after.split("\n\n").next().unwrap();
+    assert!(sentence.contains(&format!("`{intel}`")), "the sentence under the marker does not name `{intel}`: {sentence}");
+    assert!(sentence.contains("only when") && sentence.contains("on its page"), "the sentence under the marker does not say that a release has the Intel dmg only when it is on its page: {sentence}");
+    assert!(readme.contains("CURSIO_MAC_ARCH=x86_64 ./bundle.sh"), "the README does not say how a person builds the Intel app");
+    let release = read("docs/RELEASE.md");
+    let (arm_page, intel_page) = (dmg_name("X.Y.Z"), intel_dmg_name("X.Y.Z"));
+    assert!(release.contains(&format!("`{arm_page}`")) && release.contains(&format!("`{intel_page}`")), "RELEASE.md names the dmg of each CPU as `{arm_page}` and `{intel_page}`");
+    for word in ["`arch`", "`x86_64`", "Run workflow", "by hand", "`lipo -archs`"] {
+        assert!(release.contains(word), "RELEASE.md does not say {word} in its section about the Intel dmg");
+    }
+    // The five files of every release are the arm64 ones: the page says the Intel dmg is no part of them.
+    assert!(release.contains("always these five files: the dmg, its `.sha256`, `SHA256SUMS`, `THIRD-PARTY-LICENSES.txt` and `INSTALL.md`"), "RELEASE.md changed the five files of a release");
+}

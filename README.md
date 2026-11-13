@@ -50,6 +50,9 @@ The one search (⌘P) finds a tab, a command that was run, a file or a session b
 
 Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/cursio-dev/cursio/releases). You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. The window itself has been looked at on macOS 26; on macOS 15 the checks ran without a window (offscreen).
 
+<!-- intel-dmg -->
+A release has a build for Macs with an Intel processor only when `Cursio-<version>-x86_64.dmg` is on its page. That file is made when someone asks for it and is put there by hand, after the Apple silicon one, and only once it has been opened on an Intel Mac; when it is there, take it in place of the arm64 one and the rest of this page is the same.
+
 This is an alpha (`0.1.0-alpha.4`) and it is not signed with an Apple developer account yet, so macOS stops it the first time and you allow it once. [docs/INSTALL.md](docs/INSTALL.md) has the checksum, the steps, what macOS asks for later, and how to take Cursio off again.
 
 The coding agents are not in the app. Install the ones you use, such as Claude Code or Codex; Cursio finds them on your Mac.
@@ -107,7 +110,7 @@ cd cursio
 open target/Cursio.app
 ```
 
-`./bundle.sh` builds the release binary and wraps it as `target/Cursio.app`; with the two Linux Rust targets added (`rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`) it also builds the programs that "Install there" puts on a Linux server (`CURSIO_LINUX=0 ./bundle.sh` leaves them out). [docs/REFERENCE.md](docs/REFERENCE.md#working-on-the-code) says how the crate builds three ways and how it is tested.
+`./bundle.sh` builds the release binary and wraps it as `target/Cursio.app`; with the two Linux Rust targets added (`rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl`) it also builds the programs that "Install there" puts on a Linux server (`CURSIO_LINUX=0 ./bundle.sh` leaves them out). `CURSIO_MAC_ARCH=x86_64 ./bundle.sh`, with `rustup target add x86_64-apple-darwin` done first, makes the app for a Mac with an Intel processor, and stops if the program it made is not for that processor. [docs/REFERENCE.md](docs/REFERENCE.md#working-on-the-code) says how the crate builds three ways and how it is tested.
 
 ## When something is wrong
 
