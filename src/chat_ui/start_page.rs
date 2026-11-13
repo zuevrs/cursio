@@ -7,8 +7,9 @@
 //! The tiles are what the window's list of agents knows (`AgentList`, from `Workspace::start_list_for` and `Workspace::start_list_for_new_tab`; the order is the
 //! catalogue's and does not follow the choice, so that a tile never moves under the pointer when it is pressed). An agent that is not here has no tile (`Add an agent…`
 //! of the list is its way). Since `design35_start_page_compact` (the owner's words of 2026-11-12: «много места занимает все эти кнопки») a tile is a CHIP of 112 by 36 points: the
-//! agent's mark at the left and its name at the right, and a second quiet word under the name only where there is something to say, the short reason an agent is not ready (`Sign in`)
-//! and the key of the Terminal. An agent that is ready says nothing but its name. The lit tile is the agent that a new tab would take (`agent_for_new_thread`), and the ring of the
+//! agent's mark at the left and its name at the right, and a second quiet word under the name only where there is something to say, the short reason an agent is not ready (`Sign in`).
+//! An agent that is ready says nothing but its name. The key of the Terminal stands beside its name on the same line, in a chip that takes the room of its row (124 wide), and where the
+//! row has none (`key_beside`) it is in the tile's tip, as it always is. The lit tile is the agent that a new tab would take (`agent_for_new_thread`), and the ring of the
 //! keyboard stands on it until an arrow moves it.
 //!
 //! The page is a view of its own, so that the places that show it have ONE implementation: a Thread that is a page (`ChatView::set_page`: the tab the plus, the key
@@ -33,6 +34,8 @@ use std::rc::Rc;
 /// What a script knows the page by, and the beginning of the name of each tile (`chat-start-tile-codex`, `chat-start-tile-terminal`).
 pub(crate) const PAGE: &str = "chat-start-page";
 pub(crate) const TILE_PREFIX: &str = "chat-start-tile-";
+/// The name of the Terminal's key where it stands in its chip beside the name.
+pub(crate) const KEY_PROBE: &str = "chat-start-key";
 /// What the page calls itself, and what its tab, its head and the palette call it until a tile is chosen.
 pub(crate) const NEW_TAB: &str = "New tab";
 
@@ -63,6 +66,13 @@ const CHIP_GAP: f32 = 5.0;
 const CHIP_RIGHT: f32 = 2.0;
 /// The most letters of a name that a tile holds whole at its size: a longer name may be cut with an ellipsis, so the tip of that tile names it.
 const NAME_FITS: usize = 12;
+/// How wide the chip of the Terminal is where its key stands beside its name on ONE line: the mark, `Terminal` (47 points at the size of a name), a step, the key (27 points for `⌥⌘T`,
+/// up to `KEY_FITS` signs of it) and a little room at the right. The chip takes the room of its row for it (`key_beside`).
+const KEY_CHIP_W: f32 = 124.0;
+/// The step between the Terminal's name and its key.
+const KEY_GAP: f32 = 6.0;
+/// The most signs of a key that stand beside the name; a longer key (a person's own) is left to the tip of the tile.
+const KEY_FITS: usize = 3;
 /// The lines of a tile's words, set, so that the name and a second word stand in the chip's 36 points whatever the font's own leading is.
 const NAME_LINE: f32 = 15.0;
 const WORD_LINE: f32 = 12.0;
@@ -159,6 +169,18 @@ fn even_rows(tiles: usize, most: usize) -> (usize, usize) {
     (rows, tiles.div_ceil(rows).max(1))
 }
 
+/// Whether the key of the Terminal stands beside its name on one line, in the page of a pane `pane` points wide (`around` narrower) that holds `tiles` chips in rows of `per_row`:
+/// where the last row, which is the Terminal's, has the room for its last chip `KEY_CHIP_W` wide, the chips before it being `TILE_W` and `TILE_GAP` apart. Where it has not, the
+/// chip is as wide as the others and says its name and nothing more, and the key is in its tip, as the key of every tile that has one is. A pane no frame has measured is whole.
+pub(crate) fn key_beside(pane: Option<f32>, around: f32, per_row: usize, tiles: usize) -> bool {
+    if tiles == 0 {
+        return false;
+    }
+    let line = (pane.unwrap_or(f32::MAX) - around).min(COLUMN_MOST) - 2.0 * AIR_SIDE;
+    let in_last = tiles - (tiles.div_ceil(per_row.max(1)) - 1) * per_row.max(1);
+    (in_last - 1) as f32 * (TILE_W + TILE_GAP) + KEY_CHIP_W <= line
+}
+
 /// Whether the column in `form` stands whole in a page `tall` points high: the title is `PAD_LEAST` from the top at the least and the end of the column (the hint, where it is there)
 /// ends within the page. The column's own foot of air is not asked for: it may scroll, and nothing that is drawn is cut.
 fn fits(form: Form, tiles: usize, tall: f32) -> bool {
@@ -250,13 +272,13 @@ pub(crate) struct Tile {
     /// The agent is here but waits for something that the person does (a sign-in) or its last check failed: the tile is dim, and its tip says why.
     pub dim: bool,
     /// The second quiet word under the name, only where there is something to say: the word that the list of agents says of an agent that is not ready (`Sign in`, `Failed`,
-    /// `Not installed`), and for the shell its key. Empty for an agent that is ready, which says its name and nothing more.
+    /// `Not installed`). Empty for an agent that is ready, which says its name and nothing more, and for the shell, whose key stands beside its name (`keys`).
     pub status: String,
     /// What the tip says, one row for each, and where the tile has a key of its own the key at the right of the last one.
     pub says: Vec<String>,
     /// What is known of the agent besides: the default, how much of its plan is left, why its check failed (`AgentRow::note`). Empty where nothing is.
     pub note: String,
-    /// The key that does the same as the tile (`Terminal` only: New Terminal's), as a hint.
+    /// The key that does the same as the tile (`Terminal` only: New Terminal's): beside its name where the chip has the room (`key_beside`), and always in the tip.
     pub keys: Option<&'static str>,
     /// The shell's tile, which has the mark of a shell and no agent behind it.
     pub shell: bool,
@@ -292,7 +314,7 @@ impl Tile {
             name: "Terminal".to_string(),
             lit: false,
             dim: false,
-            status: keys.map(str::to_string).unwrap_or_default(),
+            status: String::new(),
             says: vec![sentence(agent_list::TERMINAL_NOTE)],
             note: String::new(),
             keys,
@@ -623,15 +645,17 @@ fn chips_row(chips: &Chips, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// What every tile of one frame is drawn against: the colours, and whether a menu of the pane is open (no tip comes then).
+/// What every tile of one frame is drawn against: the colours, whether a menu of the pane is open (no tip comes then), and whether the Terminal's key stands beside its name
+/// (`key_beside`).
 #[derive(Clone, Copy)]
 struct Setting {
     theme: Theme,
     menu_open: bool,
+    key_beside: bool,
 }
 
-/// The second quiet word of a tile, under its name: the short reason that an agent is not ready (`Sign in`) and the key of the Terminal. None for an agent that is ready, which
-/// says its name and nothing more.
+/// The second quiet word of a tile, under its name: the short reason that an agent is not ready (`Sign in`). None for an agent that is ready, which says its name and nothing more,
+/// and for the Terminal, whose key stands beside its name.
 fn second_word(tile: &Tile) -> Option<&str> {
     Some(tile.status.as_str()).filter(|word| !word.is_empty())
 }
@@ -639,7 +663,7 @@ fn second_word(tile: &Tile) -> Option<&str> {
 /// One tile, a chip: its mark at the left and its words at the right, the fill of a chosen choice for the lit one, the ring of the keyboard for the one that has it, the
 /// pointer's wash for the others. Each is a stop of the Tab key, and says in its tip what it is not told by its words.
 fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
-    let Setting { theme, menu_open } = setting;
+    let Setting { theme, menu_open, key_beside } = setting;
     let probe = format!("{TILE_PREFIX}{}", tile.id);
     // A name that the chip may cut is told by the first row of its tip.
     let shows_name = tile.name.chars().count() <= NAME_FITS;
@@ -657,22 +681,25 @@ fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: 
     let (over, down) = (design::hover(&theme, Tone::Panel), design::pressed(&theme, Tone::Panel));
     let rows: Vec<widgets::TipRow> = tile.tip_rows(shows_name).into_iter().map(|(line, key)| (SharedString::from(line), key.map(SharedString::from))).collect();
     let note = (!tile.note.is_empty()).then(|| SharedString::from(tile.note.clone()));
-    let words = div()
-        .min_w_0()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .justify_center()
-        .child(div().max_w_full().min_w_0().truncate().text_size(px(ROW)).line_height(px(NAME_LINE)).text_color(ink).child(SharedString::from(tile.name.clone())))
-        .children(second_word(tile).map(|word| {
+    // The key of the Terminal stands beside its name on ONE line, in a chip that takes the room of its row; where the row has none, or the key is too long for it, the chip is the size
+    // of the others and says its name and nothing more, and the key is in its tip. The name may shrink for the key, never the other way.
+    let key = tile.keys.filter(|keys| tile.shell && key_beside && keys.chars().count() <= KEY_FITS);
+    let name = div().max_w_full().min_w_0().truncate().text_size(px(ROW)).line_height(px(NAME_LINE)).text_color(ink).child(SharedString::from(tile.name.clone()));
+    let words = match key {
+        Some(key) => div().min_w_0().flex_1().flex().items_center().gap(px(KEY_GAP)).child(name).child(named(
+            div().flex_none().whitespace_nowrap().text_size(px(META)).line_height(px(WORD_LINE)).text_color(theme.text_faint).child(SharedString::from(key)),
+            || KEY_PROBE.to_string(),
+        )),
+        None => div().min_w_0().flex_1().flex().flex_col().justify_center().child(name).children(second_word(tile).map(|word| {
             div().max_w_full().min_w_0().truncate().text_size(px(META)).line_height(px(WORD_LINE)).text_color(theme.text_faint).child(SharedString::from(word.to_string()))
-        }));
+        })),
+    };
     let element = div()
         .id(("chat-start-tile", ix))
         .flex_none()
         .flex()
         .items_center()
-        .w(px(TILE_W))
+        .w(px(if key.is_some() { KEY_CHIP_W } else { TILE_W }))
         .h(px(TILE_H))
         .pl(px(CHIP_LEFT))
         .pr(px(CHIP_RIGHT))
@@ -711,11 +738,12 @@ impl Render for StartPage {
         let menu_open = (self.sources.menu_open)(cx);
         let chips = (self.sources.chips)(cx);
         let (form, count) = current.as_ref().map_or((form_of(pane, tall, self.around, 0), 0), |current| (current.form, current.tiles.len()));
+        let beside = key_beside(pane, self.around, form.per_row(), count);
         let ringed = current.as_ref().and_then(|current| self.ring_at(current)).filter(|_| keyboard);
         let tiles: Vec<AnyElement> = current
             .iter()
             .flat_map(|current| current.tiles.iter().enumerate())
-            .map(|(ix, tile)| tile_element(ix, tile, Setting { theme, menu_open }, ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
+            .map(|(ix, tile)| tile_element(ix, tile, Setting { theme, menu_open, key_beside: beside }, ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
             .collect();
         // The tiles stand in rows of `per_row`, each row centred, the last one holding what is left.
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -936,6 +964,33 @@ mod tests {
     }
 
     #[test]
+    fn the_key_of_the_terminal_stands_beside_its_name_where_its_row_has_the_room_for_a_wider_chip_and_is_left_to_its_tip_where_it_has_not() {
+        // The Terminal's chip is 124 wide where its key stands beside its name, and it is the last of its row: that row fits where the chips before it (112, 8 apart) and the wider one
+        // do. Four chips of a row are 484 points, which the line of a pane of 542 holds to the point, two of 112 and 124 are 244, which a pane of 302 holds to the point, and a row of one
+        // chip needs 124 (a pane of 182).
+        for (pane, tiles, want) in [
+            (1000.0, 8, true),
+            (1460.0, 8, true),
+            (560.0, 8, true),
+            (542.0, 8, true),
+            (541.9, 8, false),
+            (410.0, 8, true),
+            (410.0, 7, true),
+            (302.0, 8, true),
+            (301.9, 8, false),
+            (300.0, 8, false),
+            (300.0, 7, true),
+            (200.0, 8, true),
+            (180.0, 8, false),
+        ] {
+            let per_row = form_of(Some(pane), None, AROUND, tiles).per_row();
+            assert_eq!(key_beside(Some(pane), AROUND, per_row, tiles), want, "{tiles} tiles in a pane of {pane} points, {per_row} in a row");
+        }
+        assert!(key_beside(None, AROUND, 4, 8), "a pane that no frame has measured is whole");
+        assert!(!key_beside(Some(1000.0), AROUND, 4, 0), "no tile, no key to stand");
+    }
+
+    #[test]
     fn the_window_with_no_tab_has_no_border_round_its_page() {
         // A page in a pane is `AROUND` narrower than the pane; the window's page is as wide as the window. The column is 640 wide at most, 608 inside its air: five chips stand
         // in a row there (5 * 112 + 4 * 8 = 592) and four where the line is 502 (4 * 112 + 3 * 8 = 472), so a pane of 624 points holds five as the window's page and four as a tab's.
@@ -1102,7 +1157,7 @@ mod tests {
     }
 
     #[test]
-    fn the_second_word_of_a_chip_is_the_one_the_list_says_and_the_shells_is_its_key() {
+    fn the_second_word_of_a_chip_is_the_one_the_list_says_and_the_shell_has_none_its_key_standing_beside_its_name() {
         let list = list(
             vec![row("claude-code", "Claude Code", "", true), row("opencode", "OpenCode", "Sign in", false), row("gemini", "Gemini CLI", "Failed", false), row("grok", "Grok", "Not installed", false)],
             true,
@@ -1110,7 +1165,8 @@ mod tests {
         let tiles = tiles(&list);
         let says: Vec<Option<&str>> = tiles.iter().map(second_word).collect();
         assert_eq!(says[..4], [None, Some("Sign in"), Some("Failed"), Some("Not installed")], "an agent that is ready says its name and nothing more, the rest what the list knows");
-        assert_eq!(says[4], agent_list::terminal_keys(), "the shell says the key that does the same");
+        assert_eq!(says[4], None, "the shell has no second word under its name: its key stands beside the name on the same line, or is in its tip");
+        assert_eq!((tiles[4].keys, tiles[4].status.as_str()), (agent_list::terminal_keys(), ""), "the shell keeps its key for both");
     }
 
     #[test]
