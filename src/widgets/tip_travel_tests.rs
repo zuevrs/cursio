@@ -214,8 +214,11 @@ mod drawn {
         // On the way it is between the two, in place and in size.
         advance_clock(ms(90));
         let middle = frame(cx, &b).expect("drawn on its way");
-        assert!(middle[0] > start[0] + 20.0 && middle[0] < rest_two[0] - 5.0, "half way it is on its way: {start:?} .. {middle:?} .. {rest_two:?}");
-        assert!(middle[2] > rest_one[2] + 5.0 && middle[2] < rest_two[2] - 2.0, "and it is between the two sizes: {middle:?}");
+        // How far of the way from one to the other a number is (the way a card goes depends on where the test's pointer is, so a test does not say which way).
+        let along = |from: f32, to: f32, at: f32| (at - from) / (to - from);
+        let (place, width) = (along(start[0], rest_two[0], middle[0]), along(rest_one[2], rest_two[2], middle[2]));
+        assert!(place > 0.1 && place < 0.97, "half way it is on its way: {start:?} .. {middle:?} .. {rest_two:?}");
+        assert!(width > 0.1 && width < 0.97, "and it is between the two sizes: {middle:?}");
         // And in the end it is the card that comes alone to that control.
         advance_clock(ms(700));
         let mut end = None;
