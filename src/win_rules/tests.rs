@@ -164,7 +164,16 @@ const NOT_UNIX: Table = Table {
     ],
 };
 
-const TABLES: [&Table; 12] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &NOT_UNIX, &MAC_KEYS, &FILE_MANAGER_WORDS, &MAC_KEY_WORDS];
+const UNIX_ROOT: Table = Table {
+    what: "a path compared with the root of a Unix, `Path::new(\"/\")`",
+    why: "the root of a disk on Windows is `C:\\`, which is not equal to it, so a folder that is checked so and is the root of a disk is let through (the saved list of projects and the open of a project each kept `C:\\` for a project); ask `has_root() && parent().is_none()`, as `project::not_everything` and `State::migrate_projects` do",
+    places: |line, code| {
+        ["== Path::new(\"/\")", "!= Path::new(\"/\")", "== std::path::Path::new(\"/\")", "!= std::path::Path::new(\"/\")"].iter().map(|pattern| count(line, code, pattern, false)).sum()
+    },
+    rows: &[("src/workspace.rs", 1, "`start_directory` takes the folder the app was run from unless that is `/`, as it is when a Mac starts it from Finder; a Windows window run from `C:\\` opens its first shell in the root of the disk and not in the home folder")],
+};
+
+const TABLES: [&Table; 13] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &NOT_UNIX, &UNIX_ROOT, &MAC_KEYS, &FILE_MANAGER_WORDS, &MAC_KEY_WORDS];
 
 /// The width in bytes of the Mac modifier glyph that starts `rest`, as itself or as the escape `\u{2318}` in program text, or 0 when none does.
 fn mac_glyph_at(rest: &str) -> usize {
@@ -1142,6 +1151,21 @@ fn a_stand_in_for_what_a_unix_does_is_a_place_and_the_same_words_in_a_comment_a_
         "fn b() {}\n",
     );
     assert_eq!(found_in("src/a.rs", text, &NOT_UNIX), vec![1, 6], "{:?}", blanked(text).0);
+}
+
+#[test]
+fn a_path_that_is_compared_with_the_root_of_a_unix_is_a_place_and_the_same_words_in_a_comment_a_string_or_a_join_are_not() {
+    let text = concat!(
+        "fn f(dir: &Path) {\n",
+        "    if dir == Path::new(\"/\") {}\n",
+        "    if dir != std::path::Path::new(\"/\") {}\n",
+        "    // dir == Path::new(\"/\") in a comment\n",
+        "    let s = r#\"dir != Path::new(\"/\")\"#;\n",
+        "    let t = Path::new(\"/\").join(rest);\n",
+        "    let u = dir.parent().unwrap_or(Path::new(\"/\"));\n",
+        "}\n",
+    );
+    assert_eq!(found_in("src/a.rs", text, &UNIX_ROOT), vec![2, 3], "{:?}", blanked(text).0);
 }
 
 #[test]
