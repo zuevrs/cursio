@@ -762,6 +762,8 @@ mod omp_mounts;
 mod failure_secrets;
 mod folder_gone;
 mod kept_images;
+// Both of its tests start this test program again for tests that a Unix alone has (the folder of the pictures is shut by a mode), so on Windows the new run finds none.
+#[cfg(unix)]
 mod kept_images_order;
 mod turn_end_compaction;
 mod omp_steer_files;
