@@ -286,6 +286,14 @@ const ROWS: &[Row] = &[
         reason: "one more frame when the place or the width changed by more than half a point, so that the height is the window's new one",
     },
     Row {
+        file: "src/workspace/chrome_pill.rs",
+        calls: 1,
+        what: "the pill over the top left corner (design40) comes in or goes out while the pointer reaches the strip or leaves it: a glide of a few tenths of a second",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "the glide is dropped at the frame that finds it over (`glide.over(now)`), so a pill that is up or away asks nothing; where motion is not wanted there is no glide, and a stepped clock asks nothing",
+    },
+    Row {
         file: "src/workspace/drop_preview.rs",
         calls: 1,
         what: "the box over the panes that says where a carried pane would land: it glides, fades in, and a body dims",

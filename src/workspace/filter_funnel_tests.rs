@@ -162,7 +162,7 @@ fn the_funnel_stands_at_the_left_of_the_foot_and_the_plus_at_the_right_at_every_
 fn the_foot_of_a_list_at_the_right_edge_is_not_mirrored(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, |ws| {
         ws.config.tabs_side = TabsSide::Right;
-        ws.sidebar.width = Some(300.0);
+        ws.sidebar.choose(TabsSide::Right, 300.0);
     });
     let seen = boxes(cx, handle);
     assert!(seen["sidebar"][0] > 500.0, "the list is at the right edge: {:?}", seen["sidebar"]);

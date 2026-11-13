@@ -1,5 +1,4 @@
-//! Asking Codex for its plan limits again (`design39_rich_cards_modes_limits_hover`, item 5; the orchestrator's decision "a refresh sign for Codex ONLY", taken under A544a after
-//! `research64`). Codex writes its limits into its session files (`limits::newest_codex`), and what a person last saw there may be an hour old; the sign on the card of the plan asks
+//! Asking Codex for its plan limits again (a refresh sign for Codex ONLY). Codex writes its limits into its session files (`limits::newest_codex`), and what a person last saw there may be an hour old; the sign on the card of the plan asks
 //! Codex itself, once, when it is pressed: a short-lived `codex app-server` is started with no terminal, told `initialize`, then `account/rateLimits/read`, and ended with what it
 //! started. The answer goes into the same place the files' words go (`limits::read` takes the newer of the two), so the chip, the quiet line under the field, the rail and the
 //! card all say it.
