@@ -1017,7 +1017,7 @@ impl VendorSessionStore for CodexSessions {
     }
 }
 
-/// Whether `session_id` exists under `home/sessions/**/*.jsonl` (returns `true` if `sessions/` is absent or empty).
+/// Whether `session_id` exists under `home/sessions/**/*.jsonl`, or `*.jsonl.zst` where Codex packed it (returns `true` if `sessions/` is absent or empty).
 pub(crate) fn codex_session_exists(home: &Path, session_id: &str) -> bool {
     let sessions = home.join("sessions");
     if !sessions.is_dir() {
@@ -1036,7 +1036,7 @@ pub(crate) fn codex_session_exists(home: &Path, session_id: &str) -> bool {
                 if walk_codex(&path, session, depth + 1, any_files) {
                     return true;
                 }
-            } else if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+            } else if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".jsonl") || n.ends_with(".jsonl.zst")) {
                 *any_files = true;
                 if path
                     .file_name()
