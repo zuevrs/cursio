@@ -1,0 +1,499 @@
+//! The plugin that Cursio puts in OpenCode's `plugins` folder (`extensions/opencode.js`), run as OpenCode runs a plugin, and what Cursio does about
+//! the two forms in which the lines of OpenCode's versions take one.
+//!
+//! The plugin is a file of JavaScript, so it is run by node, once for all the tests of this file: the one function it exports is called with a host
+//! of the test's own (a directory and a client that answers `session.get` and `session.messages`), the events of a session are given to the hooks
+//! that it answers with, one by one, and what it says to the terminal is read back as the reports that it carries. Where there is no node here,
+//! the tests that need it say `SKIPPED` and end, as the other tests that run a file of JavaScript do (the extension of pi). Nothing is said to a
+//! terminal of a person's: the runner takes what the plugin says in both of the places that it says it in.
+
+use super::*;
+use serde_json::json;
+use std::sync::OnceLock;
+
+/// What the plugin says, as it says it: what every report has, and what is its own.
+fn report(event: &str, session: &str, more: Value) -> Value {
+    let mut said = json!({"v": 1, "agent": "opencode", "event": event, "session_id": session, "cwd": "/work/proj", "project": "proj"});
+    if let (Some(said), Some(more)) = (said.as_object_mut(), more.as_object()) {
+        said.extend(more.clone());
+    }
+    said
+}
+
+/// What the runner came to, as the one line of JSON that it ends on; none where there is no node here (said once, as `SKIPPED`).
+fn ran() -> Option<&'static Value> {
+    static RAN: OnceLock<Option<Value>> = OnceLock::new();
+    RAN.get_or_init(run_in_node).as_ref()
+}
+
+/// One part of what the runner came to; none where there is no node here, and the test ends.
+fn seen(part: &str) -> Option<&'static Value> {
+    ran().map(|all| &all[part])
+}
+
+fn run_in_node() -> Option<Value> {
+    let Some(node) = ["node", "/opt/homebrew/bin/node", "/usr/local/bin/node"]
+        .into_iter()
+        .find(|bin| std::process::Command::new(bin).arg("-v").output().is_ok_and(|done| done.status.success()))
+    else {
+        eprintln!("SKIPPED: no node here to run the plugin of OpenCode with");
+        return None;
+    };
+    let dir = crate::testkit::scratch::fresh("opencode-plugin");
+    // Both files are modules whatever the version of node and the folder they are in: `.mjs`.
+    let plugin = dir.join("cursio.mjs");
+    std::fs::write(&plugin, Which::OpenCode.source()).unwrap();
+    let runner = dir.join("run.mjs");
+    std::fs::write(&runner, RUNNER).unwrap();
+    let done = std::process::Command::new(node).arg(&runner).arg(&plugin).output().unwrap();
+    assert!(done.status.success(), "the runner failed: {}", String::from_utf8_lossy(&done.stderr));
+    let said = String::from_utf8_lossy(&done.stdout);
+    Some(serde_json::from_str(said.trim()).unwrap_or_else(|error| panic!("the runner did not end on a line of JSON ({error}): {said}")))
+}
+
+#[test]
+fn the_file_exports_one_function_and_nothing_beside_it() {
+    // OpenCode of the line that the file was written for takes every export of a plugin for a plugin: a second function would be a second plugin, and an
+    // object with an id and a setup beside the function would be one that the file has no hooks for.
+    let exports: Vec<&str> = Which::OpenCode.source().lines().filter(|line| line.starts_with("export ")).collect();
+    assert_eq!(exports.len(), 1, "{exports:?}");
+    assert!(exports[0].contains("CursioPlugin"), "{}", exports[0]);
+    let Some(seen) = ran() else { return };
+    assert_eq!(seen["exports"], json!(["CursioPlugin"]));
+    assert_eq!(seen["kind"], "function");
+}
+
+#[test]
+fn outside_a_pane_of_cursio_it_has_no_hooks_and_says_nothing() {
+    let Some(outside) = seen("outside") else { return };
+    assert_eq!(outside["hooks"], json!([]));
+    assert_eq!(outside["said"], json!([]));
+}
+
+#[test]
+fn a_turn_is_told_from_the_prompt_to_the_stop() {
+    let Some(turn) = seen("turn") else { return };
+    // The hooks that it gives to OpenCode: the ones that the file asks for, and no more.
+    let mut hooks: Vec<&str> = turn["hooks"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    hooks.sort_unstable();
+    assert_eq!(hooks, ["chat.message", "event", "tool.execute.after", "tool.execute.before"]);
+    // The prompt is said flat, on one line.
+    assert_eq!(turn["prompt"], json!([report("prompt_submit", "s1", json!({"query": "fix the bug please"}))]));
+    // What the agent put into the prompt itself, and a prompt with nothing in it, are no prompt of the user's.
+    assert_eq!(turn["synthetic"], json!([]));
+    assert_eq!(turn["empty"], json!([]));
+    assert_eq!(turn["tool"], json!([report("tool_complete", "s1", json!({"tool_name": "bash"}))]));
+    // A tool that is about to run says nothing; OpenCode's own tool for asking the user something is a question at once.
+    assert_eq!(turn["before_a_tool"], json!([]));
+    assert_eq!(turn["before_the_question_tool"], json!([report("question_asked", "s1", json!({"tool_name": "question"}))]));
+    // An event of no interest to Cursio says nothing.
+    assert_eq!(turn["other_event"], json!([]));
+    // The stop has what the user asked and what the agent answered last: the text of its answer, and none of what its tools said.
+    assert_eq!(turn["idle"], json!([report("stop", "s1", json!({"query": "fix the bug please", "response": "Fixed it."}))]));
+}
+
+#[test]
+fn what_the_agent_asks_of_the_user_is_told_under_the_names_of_the_events_of_both_versions() {
+    let Some(asks) = seen("asks") else { return };
+    let wants = |summary: &str, tool: &str| json!([report("permission_request", "s1", json!({"summary": summary, "tool_name": tool}))]);
+    assert_eq!(asks["asked"], wants("Wants to run bash: git push", "bash"));
+    assert_eq!(asks["updated"], wants("Wants to run edit: src/a.rs", "edit"));
+    // A list of patterns says the first of them.
+    assert_eq!(asks["patterns"], wants("Wants to run read: src/*", "read"));
+    assert_eq!(asks["bare"], wants("Wants to run a tool", "a tool"));
+    let replied = json!([report("permission_replied", "s1", json!({}))]);
+    assert_eq!(asks["allowed"], replied);
+    // A permission that is refused is not told.
+    assert_eq!(asks["rejected"], json!([]));
+    assert_eq!(asks["question"], json!([report("question_asked", "s1", json!({"tool_name": "question"}))]));
+    assert_eq!(asks["answered"], replied);
+    assert_eq!(asks["dismissed"], replied);
+}
+
+#[test]
+fn a_failure_is_told_once_and_the_escape_key_is_no_failure() {
+    let Some(said) = seen("failure") else { return };
+    let error = json!({"response": "rate limit reached", "error_type": "error"});
+    assert_eq!(said["failed"], json!([report("stop_failure", "s1", error)]));
+    // The idle that follows a failure is no stop; the next one is.
+    assert_eq!(said["idle_after_failure"], json!([]));
+    let stop = |query: &str| json!([report("stop", "s1", json!({"query": query, "response": "Done."}))]);
+    assert_eq!(said["idle_again"], stop("go"));
+    // The user's own Escape is an error to OpenCode: neither a failure nor a reason for the next idle to say nothing.
+    assert_eq!(said["escape"], json!([]));
+    assert_eq!(said["idle_after_escape"], stop("go"));
+    // A new prompt takes a failure that nothing idled after out of the way.
+    assert_eq!(said["idle_after_a_new_prompt"], stop("again"));
+    // An error that names no session is told all the same.
+    assert_eq!(said["error_of_no_session"], json!([report("stop_failure", "", json!({"response": "", "error_type": "error"}))]));
+}
+
+#[test]
+fn a_host_that_does_not_say_what_the_agent_answered_does_not_keep_a_turn_from_being_done() {
+    let Some(seen) = ran() else { return };
+    let stop = json!([report("stop", "s9", json!({"query": "", "response": ""}))]);
+    // A client that has no messages for the session.
+    assert_eq!(seen["no_answer"], stop);
+    // And one that never answers: the stop comes after the plugin's own wait for the answer, which is more than a second and not forever.
+    assert_eq!(seen["slow"]["said"], stop);
+    assert!(seen["slow"]["waited_ms"].as_u64().is_some_and(|ms| ms >= 1000), "{}", seen["slow"]);
+}
+
+#[test]
+fn a_subagent_is_told_by_its_own_session_and_never_as_the_agent() {
+    let Some(said) = seen("subagents") else { return };
+    assert_eq!(said["created"], json!([report("subagent_start", "c1", json!({"name": "explore", "query": "look at the parser"}))]));
+    // Once, and a session that has no parent is the user's own and a start of nothing.
+    assert_eq!(said["created_again"], json!([]));
+    assert_eq!(said["created_with_no_parent"], json!([]));
+    assert_eq!(said["step"], json!([report("subagent_step", "c1", json!({"tool_name": "grep"}))]));
+    assert_eq!(said["idle"], json!([report("subagent_stop", "c1", json!({"response": "Found three callers."}))]));
+    // One that is first heard of in a tool is found by asking the client whose session it is, and is told as begun before its step.
+    assert_eq!(
+        said["found_by_a_tool"],
+        json!([
+            report("subagent_start", "c2", json!({"name": "general", "query": "read the tests"})),
+            report("subagent_step", "c2", json!({"tool_name": "read"})),
+        ])
+    );
+    // Stopped by the user, or failed: it is done, and says in a few words why.
+    assert_eq!(said["stopped"], json!([report("subagent_stop", "c2", json!({"response": "Stopped"}))]));
+    assert_eq!(said["untitled_kind"], json!([report("subagent_start", "c3", json!({"name": "subagent", "query": "no kind of its own"}))]));
+    assert_eq!(said["failed"], json!([report("subagent_stop", "c3", json!({"response": "the model is gone"}))]));
+    // A prompt in a session that the client does not know is the user's own.
+    assert_eq!(said["prompt_of_a_session_that_is_unknown"], json!([report("prompt_submit", "c4", json!({"query": "count the files"}))]));
+}
+
+#[test]
+fn a_session_that_the_client_cannot_place_is_taken_for_the_users_own() {
+    let Some(said) = seen("unknown_session") else { return };
+    assert_eq!(said, &json!([report("tool_complete", "lost", json!({"tool_name": "bash"}))]));
+}
+
+#[test]
+fn it_speaks_through_standard_output_on_windows_and_to_the_terminal_device_on_the_others() {
+    let Some(ways) = seen("ways") else { return };
+    let told = json!([report("tool_complete", "s1", json!({"tool_name": "bash"}))]);
+    // Windows has no /dev/tty: the pseudo-console of a pane reads what goes out through standard output.
+    assert_eq!(ways["windows"], json!({"stdout": told, "tty": []}));
+    assert_eq!(ways["elsewhere"], json!({"stdout": [], "tty": told}));
+}
+
+#[test]
+fn the_runner_leaves_nothing_said_that_no_scenario_took() {
+    let Some(left) = seen("left_over") else { return };
+    assert_eq!(left, &json!({"stdout": [], "tty": []}));
+}
+
+#[test]
+fn the_file_that_is_installed_is_the_source_whole_and_its_first_line_is_the_mark() {
+    let first = Which::OpenCode.source().lines().next().unwrap_or_default();
+    // The number after the mark is never read, only that the mark is there: so only its form is said, and not the number.
+    let number = first.strip_prefix("// cursio-extension: ").unwrap_or_else(|| panic!("the first line is not the mark: {first}"));
+    assert!(!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()), "{first}");
+    let dir = crate::testkit::scratch::fresh("opencode-plugin-installed");
+    let hooks = VendorId::OpenCode.spec().hooks.unwrap();
+    let (lines, problem) = hooks.install_or_remove_in(&dir, "install", false, true);
+    assert_eq!(problem, None, "{lines:?}");
+    let path = Which::OpenCode.file_in(&dir);
+    assert_eq!(path, dir.join("plugins").join("cursio.js"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), Which::OpenCode.source());
+    assert_eq!(hooks.is_installed_in(&dir).0, Hooked::Yes);
+}
+
+#[test]
+fn an_older_mark_is_an_older_extension_that_install_replaces_and_status_says_so() {
+    let dir = crate::testkit::scratch::fresh("opencode-plugin-older");
+    let hooks = VendorId::OpenCode.spec().hooks.unwrap();
+    let path = Which::OpenCode.file_in(&dir);
+    // Nothing there yet.
+    std::fs::create_dir_all(&dir).unwrap();
+    let (lines, problem) = hooks.install_or_remove_in(&dir, "status", false, true);
+    assert_eq!((problem, lines.len()), (None, 1), "{lines:?}");
+    assert!(lines[0].starts_with("no extension in "), "{lines:?}");
+    assert_eq!(hooks.is_installed_in(&dir).0, Hooked::No);
+    // The mark with another text after it, as an older Cursio left it.
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "// cursio-extension: 0\nexport const CursioPlugin = async () => ({});\n").unwrap();
+    assert_eq!(hooks.is_installed_in(&dir).0, Hooked::Old);
+    let (lines, problem) = hooks.install_or_remove_in(&dir, "status", false, true);
+    assert_eq!((problem, lines.len()), (None, 1), "{lines:?}");
+    assert!(lines[0].starts_with("an older Cursio's extension is in ") && lines[0].ends_with("`cursio hooks install opencode` brings it up to date"), "{lines:?}");
+    // The install replaces it, and says so.
+    let (lines, problem) = hooks.install_or_remove_in(&dir, "install", false, true);
+    assert_eq!(problem, None, "{lines:?}");
+    assert!(lines[0].starts_with("replaced an older Cursio's extension in "), "{lines:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), Which::OpenCode.source());
+    assert_eq!(hooks.is_installed_in(&dir).0, Hooked::Yes);
+    // What stands is said as it is, and a second install says that the file is there.
+    let (lines, _) = hooks.install_or_remove_in(&dir, "status", false, true);
+    assert!(lines[0].starts_with("installed in "), "{lines:?}");
+    let (lines, _) = hooks.install_or_remove_in(&dir, "install", false, true);
+    assert!(lines[0].ends_with("already has Cursio's extension"), "{lines:?}");
+}
+
+#[test]
+fn the_form_of_plugin_that_an_opencode_reads_is_told_by_the_major_number_of_its_version() {
+    // The line of versions that the file was written for reads a function, as far back as the folder of plugins goes and as far on as there is one that
+    // reads it so; from 2.0.0 on, the types of OpenCode name an object with an id and a setup.
+    for version in ["0.15.31", "1.2.20", "1.19.5", "1.99.99-beta.1"] {
+        assert_eq!(plugin_form_of(Some(version)), PluginForm::Function, "{version}");
+    }
+    for version in ["2.0.0", "2.2.7", "v2.2.7", "2.0.0-dev.3+abc", "10.0.0"] {
+        assert_eq!(plugin_form_of(Some(version)), PluginForm::Object, "{version}");
+    }
+    // What is not read as a version is taken for the function, which is what the file is: a person whose OpenCode cannot be asked is told nothing that
+    // is not known of it.
+    for not_one in [None, Some(""), Some("latest"), Some("opencode"), Some("2.x"), Some("two"), Some("99999999999999999999.0.0")] {
+        assert_eq!(plugin_form_of(not_one), PluginForm::Function, "{not_one:?}");
+    }
+}
+
+#[test]
+fn the_note_is_put_after_what_was_said_for_an_opencode_that_reads_an_object_and_for_no_other() {
+    let said = || (vec!["put Cursio's extension in ~/plugins/cursio.js (a new file)".to_string()], None::<String>);
+    let (lines, problem) = with_the_object_form_note(said(), Some("2.2.7"));
+    assert_eq!(problem, None);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0], said().0[0]);
+    for words in ["OpenCode 2.2.7", "an object with an id and a setup", "this file is a function", "the rail stays dark"] {
+        assert!(lines[1].contains(words), "{words}: {}", lines[1]);
+    }
+    // One that reads a function, one that could not be asked and one that said nothing of itself are told nothing.
+    for version in [Some("1.19.5"), Some("1.2.20"), None, Some("latest")] {
+        assert_eq!(with_the_object_form_note(said(), version), said(), "{version:?}");
+    }
+}
+
+#[test]
+fn only_the_commands_that_put_the_file_in_or_say_how_it_stands_are_told_with_the_form() {
+    let fine = (vec!["installed in ~/plugins/cursio.js".to_string()], None::<String>);
+    let wrong = (Vec::new(), Some("~/plugins/cursio.js is somebody else's file, not Cursio's".to_string()));
+    assert!(tells_the_form("install", &fine) && tells_the_form("status", &fine));
+    // Taking the file out has nothing to do with its form, and a command that went wrong has words of its own.
+    assert!(!tells_the_form("uninstall", &fine));
+    assert!(!tells_the_form("install", &wrong) && !tells_the_form("status", &wrong));
+}
+
+#[test]
+fn no_program_is_started_for_the_version_when_a_test_runs() {
+    assert_eq!(opencode_version_asked(), None);
+}
+
+/// The runner, run by node with the path of the plugin as its one argument; it ends on one line of JSON that holds what each scenario saw.
+const RUNNER: &str = r#"import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { pathToFileURL } from "node:url";
+
+// What the plugin says goes to one of two places by the system it runs on: standard output on Windows, which has no /dev/tty, and /dev/tty on
+// the others. Both are taken here, and the platform is said to be what each scenario needs, so that nothing reaches the terminal of whoever runs this.
+const PREFIX = "\x1b]777;notify;warp://cli-agent;";
+const platform = (name) => Object.defineProperty(process, "platform", { value: name });
+platform("win32");
+
+const heard = [];
+const toTty = [];
+const realWrite = process.stdout.write.bind(process.stdout);
+process.stdout.write = (chunk) => {
+  heard.push(String(chunk));
+  return true;
+};
+const realWriteFile = fs.writeFileSync;
+fs.writeFileSync = (path, data, ...rest) => {
+  if (path !== "/dev/tty") return realWriteFile(path, data, ...rest);
+  toTty.push(String(data));
+};
+// The plugin takes `writeFileSync` by name from the module, which is told of the change here, before the plugin is loaded.
+syncBuiltinESMExports();
+
+// What was said since the last time, each as the report it carries; a chunk that is not framed as an escape sequence of Warp's is kept whole.
+const reportOf = (chunk) => (chunk.startsWith(PREFIX) && chunk.endsWith("\x07") ? JSON.parse(chunk.slice(PREFIX.length, -1)) : { unframed: chunk });
+const taken = () => heard.splice(0).map(reportOf);
+const takenFromTty = () => toTty.splice(0).map(reportOf);
+
+const loaded = await import(pathToFileURL(process.argv[2]).href);
+const plugin = loaded.CursioPlugin;
+
+// A host as OpenCode gives it: a directory and a client whose session.get and session.messages answer from what the scenario says.
+const host = (sessions = {}, answers = {}) => ({
+  directory: "/work/proj",
+  client: {
+    session: {
+      get: async ({ path }) => {
+        if (!(path.id in sessions)) throw new Error("no session " + path.id);
+        return { data: sessions[path.id] };
+      },
+      messages: async ({ path }) => ({ data: answers[path.id] ?? [] }),
+    },
+  },
+});
+const inside = (...args) => {
+  process.env.WARP_CLI_AGENT_PROTOCOL_VERSION = "1";
+  return plugin(host(...args));
+};
+const event = (hooks, type, properties) => hooks.event({ event: { type, properties } });
+const text = (words, more = {}) => ({ type: "text", text: words, ...more });
+
+const out = { exports: Object.keys(loaded), kind: typeof plugin };
+
+// Outside a pane of Cursio the plugin has no hooks and says nothing.
+delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
+{
+  const hooks = await plugin(host());
+  out.outside = { hooks: Object.keys(hooks), said: taken() };
+}
+
+// One turn of the user's own session, from the prompt to the stop.
+{
+  const answers = {
+    s1: [
+      { info: { role: "user" }, parts: [text("fix the bug")] },
+      { info: { role: "assistant" }, parts: [text("Fixed "), { type: "tool", text: "not said" }, text("it.")] },
+    ],
+  };
+  const hooks = await inside({}, answers);
+  const said = { hooks: Object.keys(hooks) };
+  await hooks["chat.message"]({ sessionID: "s1" }, { parts: [text("fix  the bug\nplease")] });
+  said.prompt = taken();
+  await hooks["chat.message"]({ sessionID: "s1" }, { parts: [text("added by the agent", { synthetic: true })] });
+  said.synthetic = taken();
+  await hooks["chat.message"]({ sessionID: "s1" }, { parts: [] });
+  said.empty = taken();
+  await hooks["tool.execute.after"]({ tool: "bash", sessionID: "s1" });
+  said.tool = taken();
+  await hooks["tool.execute.before"]({ tool: "bash", sessionID: "s1" });
+  said.before_a_tool = taken();
+  await hooks["tool.execute.before"]({ tool: "question", sessionID: "s1" });
+  said.before_the_question_tool = taken();
+  await event(hooks, "message.updated", { sessionID: "s1" });
+  said.other_event = taken();
+  await event(hooks, "session.idle", { sessionID: "s1" });
+  said.idle = taken();
+  out.turn = said;
+}
+
+// What the agent asks of the user, under the names of the events of each version.
+{
+  const hooks = await inside();
+  const said = {};
+  await event(hooks, "permission.asked", { sessionID: "s1", permission: "bash", metadata: { command: "git push" } });
+  said.asked = taken();
+  await event(hooks, "permission.updated", { sessionID: "s1", type: "edit", metadata: { filePath: "src/a.rs" } });
+  said.updated = taken();
+  await event(hooks, "permission.asked", { sessionID: "s1", permission: "read", patterns: ["src/*", "docs/*"] });
+  said.patterns = taken();
+  await event(hooks, "permission.asked", { sessionID: "s1" });
+  said.bare = taken();
+  await event(hooks, "permission.replied", { sessionID: "s1", response: "once" });
+  said.allowed = taken();
+  await event(hooks, "permission.replied", { sessionID: "s1", reply: "reject" });
+  said.rejected = taken();
+  await event(hooks, "question.asked", { sessionID: "s1" });
+  said.question = taken();
+  await event(hooks, "question.replied", { sessionID: "s1" });
+  said.answered = taken();
+  await event(hooks, "question.rejected", { sessionID: "s1" });
+  said.dismissed = taken();
+  out.asks = said;
+}
+
+// A turn that fails is told once; the idle after it is no stop, and the user's own Escape is no failure.
+{
+  const answers = { s1: [{ info: { role: "assistant" }, parts: [text("Done.")] }] };
+  const hooks = await inside({}, answers);
+  const said = {};
+  await hooks["chat.message"]({ sessionID: "s1" }, { parts: [text("go")] });
+  taken();
+  await event(hooks, "session.error", { sessionID: "s1", error: { name: "APIError", data: { message: "rate limit reached" } } });
+  said.failed = taken();
+  await event(hooks, "session.idle", { sessionID: "s1" });
+  said.idle_after_failure = taken();
+  await event(hooks, "session.idle", { sessionID: "s1" });
+  said.idle_again = taken();
+  await event(hooks, "session.error", { sessionID: "s1", error: { name: "MessageAbortedError" } });
+  said.escape = taken();
+  await event(hooks, "session.idle", { sessionID: "s1" });
+  said.idle_after_escape = taken();
+  await event(hooks, "session.error", { sessionID: "s1", error: { name: "APIError", message: "x" } });
+  taken();
+  await hooks["chat.message"]({ sessionID: "s1" }, { parts: [text("again")] });
+  taken();
+  await event(hooks, "session.idle", { sessionID: "s1" });
+  said.idle_after_a_new_prompt = taken();
+  await event(hooks, "session.error", {});
+  said.error_of_no_session = taken();
+  out.failure = said;
+}
+
+// A host that never answers what the agent said last: the turn is done all the same, after the plugin's own wait.
+{
+  const hooks = await inside();
+  await event(hooks, "session.idle", { sessionID: "s9" });
+  out.no_answer = taken();
+  const slow = await plugin({ directory: "/work/proj", client: { session: { messages: () => new Promise(() => {}) } } });
+  const began = Date.now();
+  await event(slow, "session.idle", { sessionID: "s9" });
+  out.slow = { said: taken(), waited_ms: Date.now() - began };
+}
+
+// A subagent is a session with a parent: told by its own session, and never as the agent.
+{
+  const sessions = {
+    c2: { id: "c2", parentID: "s1", title: "read the tests (@general subagent)" },
+    s1: { id: "s1", title: "the user's own" },
+  };
+  const answers = { c1: [{ info: { role: "assistant" }, parts: [text("Found three callers.")] }] };
+  const hooks = await inside(sessions, answers);
+  const said = {};
+  await event(hooks, "session.created", { info: { id: "c1", parentID: "s1", title: "look at the parser (@explore subagent)" } });
+  said.created = taken();
+  await event(hooks, "session.created", { info: { id: "c1", parentID: "s1", title: "look at the parser (@explore subagent)" } });
+  said.created_again = taken();
+  await event(hooks, "session.created", { info: { id: "s5", title: "a session of the user's own" } });
+  said.created_with_no_parent = taken();
+  await hooks["tool.execute.after"]({ tool: "grep", sessionID: "c1" });
+  said.step = taken();
+  await event(hooks, "session.idle", { sessionID: "c1" });
+  said.idle = taken();
+  // One that is first heard of in a tool, and found by asking the client.
+  await hooks["tool.execute.after"]({ tool: "read", sessionID: "c2" });
+  said.found_by_a_tool = taken();
+  await event(hooks, "session.error", { sessionID: "c2", error: { name: "MessageAbortedError" } });
+  said.stopped = taken();
+  await event(hooks, "session.created", { info: { id: "c3", parentID: "s1", title: "no kind of its own" } });
+  said.untitled_kind = taken();
+  await event(hooks, "session.error", { sessionID: "c3", error: { name: "APIError", data: { message: "the model is gone" } } });
+  said.failed = taken();
+  // A prompt in a session that the client does not know is the user's own.
+  await hooks["chat.message"]({ sessionID: "c4" }, { parts: [text("count the files")] });
+  said.prompt_of_a_session_that_is_unknown = taken();
+  out.subagents = said;
+}
+
+// A client that cannot say whose a session is: it is taken for the user's own.
+{
+  const hooks = await inside({}, {});
+  await hooks["tool.execute.after"]({ tool: "bash", sessionID: "lost" });
+  out.unknown_session = taken();
+}
+
+// Where it speaks: on Windows through standard output and never to /dev/tty, on the others to /dev/tty and never through standard output.
+{
+  const hooks = await inside({}, {});
+  const said = {};
+  platform("win32");
+  await hooks["tool.execute.after"]({ tool: "bash", sessionID: "s1" });
+  said.windows = { stdout: taken(), tty: takenFromTty() };
+  platform("darwin");
+  await hooks["tool.execute.after"]({ tool: "bash", sessionID: "s1" });
+  said.elsewhere = { stdout: taken(), tty: takenFromTty() };
+  platform("win32");
+  out.ways = said;
+}
+
+// Nothing was said that no scenario took.
+out.left_over = { stdout: taken(), tty: takenFromTty() };
+
+process.stdout.write = realWrite;
+console.log(JSON.stringify(out));
+"#;

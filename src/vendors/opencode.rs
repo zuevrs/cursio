@@ -489,3 +489,6 @@ mod tests {
         assert_eq!(agents[0].parent_call.as_deref(), Some("call-42"));
     }
 }
+
+#[cfg(test)]
+mod plugin_tests;
