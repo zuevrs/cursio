@@ -533,6 +533,10 @@ pub enum Pick {
     /// Whether a new Task starts with a Worktree (`task_worktree`: `ask` unless the file says otherwise, `always`, `never`): all three words are written,
     /// `ask` too, so that a press that goes back and forth changes one key in place.
     TaskWorktree(config::TaskWorktree),
+    /// Whether the window's top buttons stay drawn while the list of the vertical tabs is put away (`chrome_when_list_away`, design40): both words are written,
+    /// `always` too, so that a press and a command that go back and forth change one key in place, and a person's word is kept when what a window does until it
+    /// is said changes.
+    ChromeWhenListAway(config::ChromeWhenListAway),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -899,6 +903,7 @@ impl Pick {
             Pick::CleanMergedAfter(days) => one("", "worktree_clean_days", Setting::Int(i64::from((*days).min(config::MOST_CLEAN_DAYS)))),
             Pick::TabsSide(side) => one("", "tabs_side", Setting::Text(side.word().to_string())),
             Pick::TaskWorktree(how) => one("", "task_worktree", Setting::Text(how.word().to_string())),
+            Pick::ChromeWhenListAway(way) => one("", "chrome_when_list_away", Setting::Text(way.word().to_string())),
         }
     }
 

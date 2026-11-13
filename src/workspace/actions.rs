@@ -188,6 +188,8 @@ impl Workspace {
             Command::AlwaysShowTabList => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Never))),
             // The other side than the one it stands on: the same word of the file that the choice `Tab list side` of Settings writes (`tabs_side`, build187).
             Command::TabsSide => cx.emit(WorkspaceEvent::Setting(Pick::TabsSide(self.config.tabs_side.other()))),
+            // The other way than the one the window has now: the same word of the file that the choice `Bar when the list is away` of Settings writes (`chrome_when_list_away`).
+            Command::ChromeOnHover => cx.emit(WorkspaceEvent::Setting(Pick::ChromeWhenListAway(self.config.chrome_when_list_away().other()))),
             // The whole list put away or brought back is the window's own memory, as a swipe's (`sidebar_swipe.rs`): nothing is written.
             Command::HideTabList => self.put_the_list_away(cx),
             Command::ShowTabList => {

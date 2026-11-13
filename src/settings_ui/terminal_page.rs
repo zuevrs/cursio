@@ -196,6 +196,13 @@ pub(super) const TABS_SIDE_WORDS: &str =
 pub(super) fn tabs_side_words(vertical: bool) -> &'static str {
     if vertical { "The edge of the window the list stands at" } else { "Does nothing while Tabs is Horizontal: there is no list" }
 }
+/// What the search is matched against for the row `Bar when the list is away` (`chrome_when_list_away`, design40), beside its title.
+pub(super) const CHROME_AWAY_WORDS: &str =
+    "bar when the list is away top buttons chrome window lights traffic hover pointer mouse over hide show always quiet pill corner tab list put away hidden vertical tabs one row reveal appear rex";
+/// What the row says under its title: what the window does with its top buttons while the list is away, and why the choice does nothing where there is no list.
+pub(super) fn chrome_away_words(vertical: bool) -> &'static str {
+    if vertical { "Whether the top buttons stay drawn while the list is away" } else { "Does nothing while Tabs is Horizontal: there is no list" }
+}
 /// What the search is matched against for the row `Model under Threads` (`list_rows`, build138 t3), beside its title.
 pub(super) const MODEL_ROWS_WORDS: &str =
     "model under threads thread rows list second line agent name claude codex sonnet opus haiku vertical tabs sessions panel show hide quiet one more line";
@@ -338,6 +345,14 @@ impl SettingsView {
             Pick::TabsSide,
             cx,
         );
+        // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer.
+        let chrome_away = self.segments(
+            "chrome-when-list-away",
+            &[("Always", config::ChromeWhenListAway::Always), ("On hover", config::ChromeWhenListAway::Hover)],
+            config.chrome_when_list_away(),
+            Pick::ChromeWhenListAway,
+            cx,
+        );
         let model_rows = self.switch("model-under-threads", config.list_rows.shows_model(), model_rows_pick, cx);
         // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
         let shown = config.tab_facts;
@@ -423,6 +438,8 @@ impl SettingsView {
             // Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the
             // list at the side it may hide until the pointer is at the left edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide.
             self.row("Hide the tab list", tabs_hide_words_on(config.tabs == config::TabsLayout::Vertical, config.tabs_side), TABS_HIDE_WORDS, hide_list),
+            // What the window's top buttons do while the list is put away: after the rows about the list, as they all are (design40).
+            self.row("Bar when the list is away", chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
             self.row("Model under Threads", MODEL_ROWS_ABOUT, MODEL_ROWS_WORDS, model_rows),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
@@ -472,6 +489,13 @@ impl SettingsView {
     pub(super) fn describe_tabs_side(&self) -> String {
         let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to put on a side)" };
         format!("  tabs side: {}{idle}\n", self.config.tabs_side.word())
+    }
+
+    /// What the row `Bar when the list is away` says, for a script: the word the window has (the file's, or what it does until the file says) and, with the tabs along the top, that
+    /// there is no list to put away.
+    pub(super) fn describe_chrome_away(&self) -> String {
+        let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to put away)" };
+        format!("  chrome when list away: {}{idle}\n", self.config.chrome_when_list_away().word())
     }
 
     /// What the row `Hide the tab list` says, for a script: the word the file has and, with the tabs along the top, that there is no list to hide.

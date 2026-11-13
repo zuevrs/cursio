@@ -418,3 +418,5 @@ mod agent_icons_words;
 mod group_names;
 // The General page, first in the list: its four rows and where scripts find them, and the rows that Appearance no longer has (`build242`, item 3).
 mod general_first;
+// The row `Bar when the list is away` of Appearance: Always or On hover, in the group of the list (`chrome_when_list_away`, design40).
+mod chrome_away_row;
