@@ -1,6 +1,6 @@
 # Cursio on Windows: what to know when you write the code
 
-Cursio began on a Mac and most of its code was written for Unix. Windows does not run it yet. This page is for whoever adds or mends code: what is right for Windows, what the compiler tells you, and what it cannot. The [reference](REFERENCE.md) says how the code is put together.
+Cursio began on a Mac and most of its code was written for Unix. It runs on Windows now, as a first build that is not signed, and the part of `README.md` called On Windows says what does not work yet. This page is for whoever adds or mends code: what is right for Windows, what the compiler tells you, and what it cannot. The [reference](REFERENCE.md) says how the code is put together.
 
 The Windows work adds a family of small modules named `os_*` (paths, files, shells, programs, ptys, processes, sockets): each has a Unix side that does what the code does today and a Windows side. The rules below name them. Where one is not in the tree yet, the rule still stands, and the old code that breaks it is in the three numbers and in the tables of `src/win_rules/tests.rs`.
 
