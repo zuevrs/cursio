@@ -1,5 +1,5 @@
 //! What the compiler cannot say about Windows. `release/windows/check.sh` counts what does not build there (the numbers in
-//! `.github/windows-errors.txt`, which only go down); this module counts what builds and is then wrong without a word. Eleven kinds of
+//! `.github/windows-errors.txt`, which only go down); this module counts what builds and is then wrong without a word. Twelve kinds of
 //! place in the program (not in the tests), each a table of files, how many places, and a few words on what the place does:
 //! - `HOME`: a read of the variable. A Mac has it for every program; Windows has `USERPROFILE`, and `HOME` only under Git Bash.
 //! - `Command::new(`: a child program. From a program with no console of its own (a window on Windows) every child opens a console
@@ -14,6 +14,9 @@
 //! - `cfg(not(unix))`: the stand-in that a Windows is given for what a Unix does. It builds, and where it leaves out what the Unix side
 //!   does it is wrong without a word (the store of the accounts had one that took no lock, and an update was lost): each place says in
 //!   its row what it leaves out, or is mended with a Windows side of its own.
+//! - a path compared with `Path::new("/")`. The root of a disk on Windows is `C:\`, which is not equal to it, so a folder that is the
+//!   root of a disk and is told so by that comparison is let through (the saved list of projects and the open of a project each
+//!   kept `C:\` for a project): ask `has_root() && parent().is_none()`.
 //! - a Mac's key glyphs (the marks of Command, Option, Shift and Control) written in a string. A Windows window binds Ctrl and Alt keys
 //!   and has no such marks, so the text of a command's keys asks the key map (`keymap::live::keys_or`, `tip_keys`), which says the Mac's
 //!   words on a Mac and the window's own keys on a PC. This kind and the next are read in the strings, which no other kind is: a run of
