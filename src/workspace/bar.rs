@@ -809,6 +809,9 @@ impl Workspace {
         // The three buttons of a Windows window stand at the right end of this row, over it (`caption.rs`): the bar is the caption, and what it draws keeps clear of them. A list at
         // the right holds that corner (its head keeps clear: `side_column`), and the bar ends short of it.
         let caption = bar_caption_room(edges.right, crate::caption::room(window));
+        // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points, and over a head that has no room for the word.
+        let mark_dot = self.update_mark_is_dot(window_width, edges.list(), left, caption, merged);
+        let mark_room = update_notice::mark_room_of(self.update_mark_count(), mark_dot);
         // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, the layout
         // button (where the strip has it), the least of the tabs (the list of them and the plus), and the gap that the free space between
         // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
@@ -819,14 +822,13 @@ impl Workspace {
             + if layout_button || hides { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM } else { 0.0 }
             + if new_tab_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
-            // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points.
-            + update_notice::mark_room(self.update_mark_count(), window_width)
+            + mark_room
             + controls::SM
             + caption;
         // The heads that stand in this row take what the strip's tabs take along the top: the cards before the last head and its least (`head_row::HEAD_LEAST`), so that the buttons at
         // the right give way before that head does.
         let taken = if merged {
-            self.heads_take(left) + update_notice::mark_room(self.update_mark_count(), window_width) + controls::SM + caption + self.room_the_card_edge_takes()
+            self.heads_take(left) + mark_room + controls::SM + caption + self.room_the_card_edge_takes()
         } else {
             taken
         };
@@ -846,7 +848,7 @@ impl Workspace {
         }
         // The last head of the row stops short of where the buttons begin: the place the last frame measured, or until there is one what their slots say (`head_row.rs`).
         if merged {
-            self.note_group_left(window_width, &draws, update_notice::mark_room(self.update_mark_count(), window_width) + caption);
+            self.note_group_left(window_width, &draws, mark_room + caption);
         }
         // What is not drawn is a line of the one menu: the right side's, and what the person hid on the left (where the button would stand).
         let away: Vec<&'static str> = chrome_buttons::buttons(chrome_buttons::Place::Bar)
@@ -1085,7 +1087,7 @@ impl Workspace {
             // With the sessions beside the panes, the project is told there, at the head of their panel.
             .when(draws.project, |this| this.child(self.render_project_chip(cx)))
             // A newer Cursio is out: its mark stands before the buttons, at the right end of the bar.
-            .children(self.render_update_mark(window_width, window, cx))
+            .children(self.render_update_mark(mark_dot, window, cx))
             // A key mode is on (`keymap::modes`): its name stands there too, quietly, and a press on it turns the mode off.
             .children(self.render_key_mode_chip(window, cx))
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,

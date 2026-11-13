@@ -78,15 +78,32 @@ pub(super) fn dot_alone(window_width: f32) -> bool {
     window_width < crate::sidebar::WINDOW_LEAST
 }
 
-/// What the mark takes of the bar at this window width for `count` newer things (0 when it is not drawn): the bar keeps what is left
-/// (`bar_keeps`). One thing says `Update`, several say how many, which is a little wider.
-pub(super) fn mark_room(count: usize, window_width: f32) -> f32 {
-    match (count, dot_alone(window_width)) {
+/// What the mark takes of the bar for `count` newer things (0 when it is not drawn) in the form it is drawn in, the dot alone (`dot`) or the dot and its word: the bar keeps what is
+/// left (`bar_keeps`). One thing says `Update`, several say how many, which is a little wider.
+pub(super) fn mark_room_of(count: usize, dot: bool) -> f32 {
+    match (count, dot) {
         (0, _) => 0.0,
         (_, true) => MARK_DOT_ROOM,
         (1, false) => MARK_WORD_ROOM,
         (_, false) => MARK_COUNT_ROOM,
     }
+}
+
+/// What the mark takes of the bar at this window width for `count` newer things: the dot alone in a narrow window (`dot_alone`), else the dot and its word.
+pub(super) fn mark_room(count: usize, window_width: f32) -> f32 {
+    mark_room_of(count, dot_alone(window_width))
+}
+
+/// What the bar's own menu button and the rim at the window's edge keep at the right end of the row, whatever the bar has no room for: the buttons of the bar's right side give way to
+/// the head they stand over, but this one, the way to every line that gave way, does not (`bar::bar_draws`).
+const MENU_KEEPS: f32 = crate::design::rhythm::CONTROL + INSET;
+
+/// Whether the mark is the dot alone over a head that cannot spare the room for its word (fix390, A791: the way to put the card of Files away lay under the green dot of `4 updates`).
+/// The bar's buttons stand over the head of the card at the window's right edge, which gives them what it can spare beyond its least; `room_with_the_word` is what is left of that
+/// for the bar's right side when the mark has its word. Where it is less than the menu button needs, the word would lie over the head's own controls, and the dot alone, which is a
+/// button of the bar's own size, takes its place.
+pub(super) fn dot_over_a_head(count: usize, room_with_the_word: f32) -> bool {
+    count > 0 && room_with_the_word < MENU_KEEPS
 }
 
 /// The word on the mark: `Update` for one thing, `3 updates` for several.
@@ -625,9 +642,21 @@ impl Workspace {
         self.update_rows().len()
     }
 
-    /// The mark: a dot and the word `Update` (`2 updates` for several), or the dot alone in a narrow window. It is a button of the bar's own
-    /// size and kind, lit when pointed at and while its list is open; its tooltip says what the card said.
-    pub(super) fn render_update_mark(&self, window_width: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// Whether the mark is the dot alone in this frame's bar: in a narrow window (`dot_alone`), and, where the bar's buttons stand over the head of a card (`merged`), when that head
+    /// cannot spare the room for the word (`dot_over_a_head`). `list` is what the sidebars take of the row, `left` where the bar begins and `caption` what a Windows window keeps for its
+    /// own buttons: the same figures that the bar judges its buttons by.
+    pub(super) fn update_mark_is_dot(&self, window_width: f32, list: f32, left: f32, caption: f32, merged: bool) -> bool {
+        let count = self.update_mark_count();
+        if dot_alone(window_width) {
+            return count > 0;
+        }
+        let with_the_word = self.heads_take(left) + mark_room_of(count, false) + controls::SM + caption + self.room_the_card_edge_takes();
+        merged && dot_over_a_head(count, window_width - list - with_the_word)
+    }
+
+    /// The mark: a dot and the word `Update` (`2 updates` for several), or the dot alone (`alone`: a narrow window, or a head under it with no room for the word). It is a button of the bar's
+    /// own size and kind, lit when pointed at and while its list is open; its tooltip says what the card said.
+    pub(super) fn render_update_mark(&self, alone: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let rows = self.update_rows();
         if rows.is_empty() {
             return None;
@@ -635,7 +664,6 @@ impl Workspace {
         let (word, tip) = (mark_word(rows.len()), widgets::tip_with(headline(rows), detail_with(rows, self.config.agent_update_return()), self.theme));
         let theme = self.theme;
         let open = self.update.list;
-        let alone = dot_alone(window_width);
         let button = div()
             .id("update-mark")
             .h(px(crate::design::rhythm::CONTROL))
@@ -1122,5 +1150,21 @@ mod room_tests {
         assert!(!versions_beside(LIST_WIDTH, "Cursor Agent", short), "a name of twelve letters has the versions under it");
         assert!(!versions_beside(LIST_WIDTH, "Cursio", "0.1.0-alpha.4 \u{2192} 0.1.0-alpha.5"), "two alpha versions are wider than any row has");
         assert!(NAME_BESIDE >= "Claude Code".chars().count(), "the card of the agent that people have most keeps its versions beside the name");
+    }
+
+    /// fix390, A791: the word of the mark gives way to the dot where the room that is left for the bar's right side with the word would not hold the menu's button, which is over the head
+    /// of the card by then (the way to put the card of Files away lay under the green dot of `4 updates`).
+    #[test]
+    fn the_mark_is_the_dot_alone_where_the_word_would_leave_the_menu_button_no_room_over_the_head() {
+        assert!(!dot_over_a_head(0, -100.0), "no mark, no dot");
+        assert!(dot_over_a_head(1, MENU_KEEPS - 1.0) && dot_over_a_head(4, -30.0));
+        assert!(!dot_over_a_head(4, MENU_KEEPS) && !dot_over_a_head(1, 300.0), "where the menu's button has its room the word stays");
+        // The dot is narrower than the word of one thing and of several, and says the same for any count.
+        assert!(mark_room_of(1, true) < mark_room_of(1, false) && mark_room_of(4, false) > mark_room_of(1, false));
+        assert_eq!(mark_room_of(4, true), mark_room_of(1, true));
+        assert_eq!(mark_room_of(0, false), 0.0);
+        // A narrow window is the dot alone as it was, and a wide one has the word.
+        assert_eq!(mark_room(2, 360.0), mark_room_of(2, true));
+        assert_eq!(mark_room(2, 1440.0), mark_room_of(2, false));
     }
 }

@@ -224,3 +224,58 @@ fn in_a_narrow_window_the_menu_is_in_reach_and_the_search_is_drawn_or_in_it(cx: 
         }
     }
 }
+
+/// Whether two boxes (left, top, width, height) share some area, by more than the rounding of a point that a box is read to.
+fn cross(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] + SAME < b[0] + b[2] && b[0] + SAME < a[0] + a[2] && a[1] + SAME < b[1] + b[3] && b[1] + SAME < a[1] + a[3]
+}
+
+/// A newer Cursio, as a check that found one tells the window: the mark in the bar says `Update` for one thing and `4 updates` for four.
+fn newer() -> update_notice::Newer {
+    update_notice::Newer {
+        name: "Cursio".to_string(),
+        installed: "0.1.0-alpha.1".to_string(),
+        newest: "0.1.0-alpha.2".to_string(),
+        action: update_notice::Action::OpenPage("https://example.invalid/releases/latest".to_string()),
+    }
+}
+
+/// fix390, A791: with the card of Files and Changes open and `4 updates` known, the way to put the card away (`x`) lay over the dot of the mark: the mark stands in the bar's
+/// buttons over the right end of that head, and it was not counted in what the head keeps. Where the card is the one at the window's right edge, no two controls of its head (the
+/// switch, the way to put it away, the mark, the bar's buttons) share any area at any width of the window, and the way to put the card away is drawn only where nothing is over it.
+#[gpui_kit::test]
+fn with_updates_known_nothing_over_the_head_of_the_files_card_lies_over_another_control(cx: &mut TestAppContext) {
+    const HEAD: [&str; 10] = ["card-files", "card-changes", "files-close", "update-mark", "projects-chip", "palette", "bar-new-task", "bar-board", "files", "bar-more"];
+    let mut checked = 0;
+    for (name, style) in LOOKS {
+        if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
+            continue;
+        }
+        for width in [700.0, 900.0, 1100.0, 1400.0] {
+            for count in [1, 4] {
+                let size = (width, 760.0);
+                let look = format!("{name}, {width} points wide, {count} newer");
+                let (_guard, handle, view) = open_scene(cx, scene_named("one pane, Files dock at right"), style, false, size);
+                cx.update_window(handle, |_, _, cx| view.update(cx, |ws, _| ws.update.rows = vec![newer(); count])).unwrap();
+                resize(cx, handle, size);
+                let seen = spots(cx, handle, "");
+                let dock = cx.update(|cx| view.read(cx).card_room(size).files);
+                if let Some(dock) = dock {
+                    assert!(seen.contains_key("update-mark"), "{look}: the mark is drawn: {:?}", seen.keys().collect::<Vec<_>>());
+                    let drawn: Vec<(&str, [f32; 4])> = HEAD.iter().filter_map(|name| seen.get(*name).map(|spot| (*name, *spot))).collect();
+                    for (ix, (a_name, a)) in drawn.iter().enumerate() {
+                        for (b_name, b) in &drawn[ix + 1..] {
+                            assert!(!cross(*a, *b), "{look}: {a_name} {a:?} lies over {b_name} {b:?} (the card is {dock:?})");
+                        }
+                    }
+                    if let Some(close) = seen.get("files-close") {
+                        assert!(close[0] >= dock.x - SAME && close[0] + close[2] <= dock.right() + SAME, "{look}: the way to put the card away is inside the card: {close:?} in {dock:?}");
+                    }
+                    checked += 1;
+                }
+                cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+            }
+        }
+    }
+    assert!(checked >= 4, "the card of Files was drawn in too few of the windows to say anything: {checked}");
+}
