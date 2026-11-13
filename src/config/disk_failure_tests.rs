@@ -97,7 +97,6 @@ fn a_folder_that_refuses_a_thousand_saves_leaves_the_layout_whole_and_the_save_a
     assert_eq!(names_in(&dir), ["state.json"]);
 }
 
-#[cfg_attr(windows, ignore = "a save to a path that is a folder is answered with access denied (error 5) on Windows, in the words of the system, not as a folder")]
 #[test]
 fn a_layout_path_that_is_a_folder_is_not_replaced_and_the_save_says_so_in_words() {
     let dir = Folder::new("state-is-a-folder");
