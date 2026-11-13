@@ -42,3 +42,30 @@ fn a_thread_that_went_on_and_was_told_a_name_only_after_the_person_spoke_takes_i
     titled(cx, &terminal, "Doubling");
     assert_eq!(title_of(cx, &terminal).as_deref(), Some("Doubling"), "no name was seen before the person spoke: the first one is the title");
 }
+
+#[gpui_kit::test]
+fn a_name_that_was_let_go_of_before_the_person_spoke_is_let_go_of_again_by_the_window_that_is_opened_again(cx: &mut TestAppContext) {
+    // `build258`, F3 over a restart: `Across::stale` lived in the window only. A window that is opened again is told the session from its beginning, the rows and then the name that the
+    // session was given before the person spoke, and it took that name for a rename of the Thread (the tab went from the name it wore to an old one).
+    let _folder = crate::thread_usage::use_test_dir("late-title-reopen");
+    let (_first, terminal) = switched(cx, 7603, None);
+    hear(cx, &terminal, &up("Beta", "late-beta-c"));
+    hear(cx, &terminal, &[user(&pointer()), Event::Started]);
+    titled(cx, &terminal, "Quadrupling");
+    assert_eq!(title_of(cx, &terminal), None, "before the person spoke, the name is no title");
+    hear(cx, &terminal, &[said("Read it."), done(), user("double it"), Event::Started, said("Doubled."), done()]);
+    assert_eq!(title_of(cx, &terminal), None);
+
+    // The window is closed and opened again: a new pane goes back to the session and is told it from its beginning.
+    let (_again, reopened) = pane(7604, cx);
+    cx.update(|cx| reopened.update(cx, |terminal, _| terminal.resumes("late-beta-c".to_string())));
+    let [first_hello, ready_hello] = up("Beta", "late-beta-c");
+    hear(cx, &reopened, &[Event::Reset, first_hello, user(&pointer()), said("Read it."), done(), user("double it"), said("Doubled."), done(), ready_hello]);
+    titled(cx, &reopened, "Quadrupling");
+    assert_eq!(title_of(cx, &reopened), None, "the name that the window before let go of is the session's old name here too, and not a rename of the Thread");
+    // The agent's naming of its own first reply is still the title, and the old name does not take it back.
+    titled(cx, &reopened, "Doubling");
+    assert_eq!(title_of(cx, &reopened).as_deref(), Some("Doubling"));
+    titled(cx, &reopened, "Quadrupling");
+    assert_eq!(title_of(cx, &reopened).as_deref(), Some("Doubling"));
+}

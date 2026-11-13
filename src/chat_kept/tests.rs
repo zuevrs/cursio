@@ -25,6 +25,7 @@ fn note(text: &str) -> Item {
 fn three_agents() -> Kept {
     Kept {
         pointer: None,
+        stale: None,
         title: Some("Count the pelicans".to_string()),
         rows: vec![
             (user("How many pelicans are there?"), "Claude Code".to_string()),
@@ -89,7 +90,7 @@ fn a_user_row_keeps_its_files_and_every_hostile_text_survives_the_file() {
         rows.push((said(&text), "Codex".to_string()));
         rows.push((user(&text), "omp".to_string()));
     }
-    let kept = Kept { pointer: None, title: Some("\u{1f469}\u{200d}\u{1f4bb} \"quoted\" \\ title".to_string()), rows };
+    let kept = Kept { pointer: None, stale: None, title: Some("\u{1f469}\u{200d}\u{1f4bb} \"quoted\" \\ title".to_string()), rows };
     save_in(folder, "hostile", &kept, MOST_FILES).unwrap();
     assert_eq!(load_in(folder, "hostile"), Some(kept));
 }
@@ -109,6 +110,7 @@ fn what_belongs_to_the_session_that_made_it_is_not_kept() {
     let folder = scratch.create();
     let kept = Kept {
         pointer: None,
+        stale: None,
         title: None,
         rows: vec![
             (user("go"), "Claude Code".to_string()),
@@ -125,7 +127,7 @@ fn what_belongs_to_the_session_that_made_it_is_not_kept() {
 
 #[test]
 fn the_caps_cut_the_oldest_rows_and_the_thread_says_so_once_at_its_top() {
-    let kept = Kept { pointer: None, title: Some("T".to_string()), rows: (0..10).map(|n| (said(&format!("row {n}")), "Codex".to_string())).collect() };
+    let kept = Kept { pointer: None, stale: None, title: Some("T".to_string()), rows: (0..10).map(|n| (said(&format!("row {n}")), "Codex".to_string())).collect() };
     let by_rows = kept.capped_to(4, usize::MAX);
     assert_eq!(by_rows.rows.len(), 5, "the note and the newest four");
     assert_eq!(by_rows.rows[0].0, note(CUT_NOTE));
@@ -137,7 +139,7 @@ fn the_caps_cut_the_oldest_rows_and_the_thread_says_so_once_at_its_top() {
     assert_eq!(by_bytes.rows.len(), 3);
     assert_eq!(by_bytes.rows[1].0, said("row 8"));
     // A row that alone is over the room is not kept, and nothing older than it is either (a Thread is not made of pieces that skip a row).
-    let big = Kept { pointer: None, title: None, rows: vec![(said("old"), "A".to_string()), (said(&"x".repeat(100)), "A".to_string()), (said("new"), "A".to_string())] };
+    let big = Kept { pointer: None, stale: None, title: None, rows: vec![(said("old"), "A".to_string()), (said(&"x".repeat(100)), "A".to_string()), (said("new"), "A".to_string())] };
     let by_big = big.capped_to(usize::MAX, 50);
     assert_eq!(by_big.rows.iter().map(|(item, _)| item.clone()).collect::<Vec<_>>(), vec![note(CUT_NOTE), said("new")]);
     // Within the caps nothing is cut and no note is made; a second cut does not pile a second note.
@@ -151,7 +153,7 @@ fn a_file_that_is_cut_by_the_caps_is_read_back_cut_too() {
     let scratch = Scratch::new("kept-cut");
     let folder = scratch.create();
     let rows = (0..MOST_ROWS + 30).map(|n| (said(&format!("row {n}")), "Codex".to_string())).collect();
-    save_in(folder, "long", &Kept { pointer: None, title: None, rows }, MOST_FILES).unwrap();
+    save_in(folder, "long", &Kept { pointer: None, stale: None, title: None, rows }, MOST_FILES).unwrap();
     let back = load_in(folder, "long").unwrap();
     assert_eq!(back.rows.len(), MOST_ROWS + 1);
     assert_eq!(back.rows[0].0, note(CUT_NOTE));
@@ -205,7 +207,7 @@ fn an_id_that_cannot_be_the_name_of_a_file_makes_nothing_and_finds_nothing() {
 fn rows_that_are_none_make_no_file() {
     let scratch = Scratch::new("kept-empty");
     let folder = scratch.create();
-    save_in(folder, "none", &Kept { pointer: None, title: Some("T".to_string()), rows: Vec::new() }, MOST_FILES).unwrap();
+    save_in(folder, "none", &Kept { pointer: None, stale: None, title: Some("T".to_string()), rows: Vec::new() }, MOST_FILES).unwrap();
     assert!(plain_files(folder).is_empty());
 }
 
@@ -244,6 +246,7 @@ fn a_card_that_an_older_build_filed_twice_comes_back_once_and_another_hops_card_
     let by = |agent: &str, item: Item| (item, agent.to_string());
     let filed = Kept {
         pointer: None,
+        stale: None,
         title: None,
         rows: vec![
             by("Claude Code", user("what is two plus two")),
@@ -264,6 +267,23 @@ fn a_card_that_an_older_build_filed_twice_comes_back_once_and_another_hops_card_
     assert_eq!(pointers, [one.as_str(), two.as_str()], "one card for each hop");
     assert_eq!(back.rows.len(), filed.rows.len() - 1, "and only the second of the two equal cards went");
     // The person's own words that are the same twice are not cards: nothing of them is touched.
-    let words = Kept { pointer: None, title: None, rows: vec![by("Claude Code", user("again")), by("Claude Code", said("Done.")), by("Claude Code", user("again"))] };
+    let words = Kept { pointer: None, stale: None, title: None, rows: vec![by("Claude Code", user("again")), by("Claude Code", said("Done.")), by("Claude Code", user("again"))] };
     assert_eq!(words.clone().without_repeated_cards(), words);
+}
+
+#[test]
+fn the_name_that_the_window_let_go_of_is_filed_and_comes_back_and_a_file_without_it_reads_as_none() {
+    let scratch = Scratch::new("kept-stale");
+    let folder = scratch.create();
+    // `build258`: the name that the agent told before the person spoke, and the window let go of, goes into the file with the rows (`Across::stale`).
+    let mut kept = three_agents();
+    kept.stale = Some("Quadrupling".to_string());
+    save_in(folder, "stale-a", &kept, MOST_FILES).unwrap();
+    assert_eq!(load_in(folder, "stale-a").expect("the file is read").stale.as_deref(), Some("Quadrupling"), "the name comes back with the rows");
+    assert_eq!(kept.capped().stale.as_deref(), Some("Quadrupling"), "the caps cut rows, never the name");
+    // A file that an earlier build wrote has no such word: it reads as none, and a file that has it is still a file of version 1 to a build that does not know it.
+    save_in(folder, "stale-b", &three_agents(), MOST_FILES).unwrap();
+    let text = std::fs::read_to_string(folder.join("stale-b.json")).unwrap();
+    assert!(!text.contains("stale"), "no word of it where there is none: {text}");
+    assert_eq!(load_in(folder, "stale-b").expect("the file is read").stale, None);
 }

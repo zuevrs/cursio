@@ -41,6 +41,9 @@ pub struct Kept {
     /// The words that go first in the person's next message where the switch did not say the pointer to the brief at once (`workspace::quiet_switch`),
     /// kept so that a window that is closed before that message still tells the new agent where its work came from.
     pub pointer: Option<String>,
+    /// The name that the agent that went on told before the person had said a word to it, and the window let go of (`Across::stale`, `Terminal::takes_title`): kept so that a
+    /// window that is opened again lets it go of too when the session is told from its beginning, and the tab does not go from the name it wears to the name of an older session.
+    pub stale: Option<String>,
     /// The rows, each with the agent that said it (`ChatLog::put_by`): the earlier agents' words and the notes between them.
     pub rows: Vec<(Item, String)>,
 }
@@ -88,7 +91,7 @@ impl Kept {
             out.push((Item::Note { text: CUT_NOTE.to_string(), bad: false }, by));
         }
         out.extend(self.rows[from..].iter().cloned());
-        Kept { title: self.title.clone(), pointer: self.pointer.clone(), rows: out }
+        Kept { title: self.title.clone(), pointer: self.pointer.clone(), stale: self.stale.clone(), rows: out }
     }
 }
 
@@ -189,6 +192,9 @@ struct File {
     title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pointer: Option<String>,
+    /// Absent in a file that an earlier build wrote (it reads as none), and ignored by a build that does not know it: the version is the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stale: Option<String>,
     rows: Vec<Row>,
 }
 
@@ -221,6 +227,7 @@ fn save_in(folder: &Path, session: &str, kept: &Kept, most_files: usize) -> std:
         session: session.to_string(),
         title: kept.title.clone(),
         pointer: kept.pointer.clone(),
+        stale: kept.stale.clone(),
         rows: kept.rows.iter().filter_map(|(item, by)| Some(Row { by: by.clone(), item: Mirror::of(item)? })).collect(),
     };
     let bytes = serde_json::to_vec(&file).map_err(std::io::Error::other)?;
@@ -254,7 +261,7 @@ fn load_in(folder: &Path, session: &str) -> Option<Kept> {
     if file.version != VERSION || file.session != session {
         return None;
     }
-    let kept = Kept { title: file.title, pointer: file.pointer, rows: file.rows.into_iter().map(|row| (row.item.into_item(), row.by)).collect() }.without_repeated_cards();
+    let kept = Kept { title: file.title, pointer: file.pointer, stale: file.stale, rows: file.rows.into_iter().map(|row| (row.item.into_item(), row.by)).collect() }.without_repeated_cards();
     (!kept.is_empty()).then(|| kept.capped())
 }
 

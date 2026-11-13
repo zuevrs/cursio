@@ -30,6 +30,7 @@ fn a_card_that_was_answered_in_private_is_not_in_the_file_and_nor_is_a_copy_of_t
     let kept = Kept {
         title: None,
         pointer: None,
+        stale: None,
         rows: vec![
             (Item::User { text: "push it when the token is in".into(), queued: false, files: Vec::new() }, by()),
             (a_card(KEPT_PRIVATE, false), by()),
