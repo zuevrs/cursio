@@ -23,6 +23,9 @@ use crate::{library_skills, plugins};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+pub(in crate::settings_ui) mod press;
+use press::{Begin, Course, Press, Presses};
+
 /// What Cursio can put into an agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Can {
@@ -448,15 +451,6 @@ enum Doing {
     HooksOnly,
 }
 
-/// How a `Move now` of an agent stands (the owner's A741): the line under its row says where the adapter goes while npm works and the version when it is there.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Move {
-    /// The adapter that this Cursio uses is being put in place, in the background: the version it goes to.
-    Going(String),
-    /// It is in place beside the old one, and the next Thread tries it: the version that was put there.
-    Done(String),
-}
-
 /// What the steps of the list remember between frames.
 #[derive(Default)]
 pub(super) struct SetUp {
@@ -467,15 +461,14 @@ pub(super) struct SetUp {
     heard: HashMap<VendorId, Duration>,
     heard_at: Option<Instant>,
     _heard: Option<Task<()>>,
-    /// The agent whose files are being changed, and what it is being changed to: its row says so until the change is over, and no other
-    /// press is heard meanwhile.
-    busy: Option<(welcome::Agent, bool)>,
-    /// What went wrong when an agent was last set up or taken out, or its adapter was last moved, a line each, until the page is opened again or it is tried again.
-    said: HashMap<welcome::Agent, Vec<String>>,
-    task: Option<Task<()>>,
-    /// How the `Move now` of each agent stands, and the tasks that are making the moves that go on: a move does not hold up the other presses of the page, for
+    /// What each press of a button of the page is doing and what it came to (the owner's A741): the agent whose files are being changed says so in its row until the
+    /// change is over and no other press is heard meanwhile, a line under a row says where its move goes and then its version, what went wrong stands under the row, and
+    /// all of it is there after a visit to another page and back, for ten minutes after the press ended (`press.rs`). It is the window's own model: the files are the
+    /// person's, and the session server knows nothing of a press.
+    presses: Presses,
+    /// The job that changes the files of an agent, and the jobs that make the moves of adapters that go on: a move does not hold up the other presses of the page, for
     /// its files are the adapters' and not the agent's.
-    moves: HashMap<welcome::Agent, Move>,
+    task: Option<Task<()>>,
     move_tasks: HashMap<welcome::Agent, Task<()>>,
 }
 
@@ -486,21 +479,26 @@ impl SettingsView {
 
     /// A test's clock for what a press came to: the page keeps it for ten minutes, and a test does not wait for them.
     #[cfg(all(test, feature = "offscreen"))]
-    pub(super) fn setup_age(&mut self, _by: Duration) {}
+    pub(super) fn setup_age(&mut self, by: Duration) {
+        self.setup.presses.age(by);
+    }
 
     /// How many presses started a job since the window opened, in a test: a press that joins another one starts none.
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn setup_started(&self) -> usize {
-        0
+        self.setup.presses.began()
     }
 
-    /// The page is opened: what the last change said is let go.
+    /// The page is opened: what a press came to more than ten minutes ago is let go. What it came to since stays (the owner's A741: a press, a visit to another page
+    /// and back, and the answer was gone), and a press that goes on is never let go: its row goes on saying so.
     pub(super) fn setup_forget(&mut self) {
-        if self.setup.busy.is_none() {
-            self.setup.said.clear();
-        }
-        // A move that is over is let go as what a change said is; one that goes on is not: its row goes on saying where it goes.
-        self.setup.moves.retain(|_, now| matches!(now, Move::Going(_)));
+        let now = self.setup.presses.now();
+        self.setup.presses.forget(now);
+    }
+
+    /// The facts of the page were read again: what a press said when it ended gives way to them (`press::Record::fresh`).
+    pub(super) fn setup_facts_read(&mut self) {
+        self.setup.presses.facts_read();
     }
 
     /// The row of an agent as the person is told it: its state, whether it can be set up and how far that has gone, and how it opens.
@@ -513,7 +511,7 @@ impl SettingsView {
     /// Whether this agent's files are being changed now, and to what (`true` is Set up, `false` is Take out): its row says so in place of
     /// its word until the change is over, and has no button meanwhile.
     pub(super) fn setup_busy(&self, agent: welcome::Agent) -> Option<bool> {
-        self.setup.busy.filter(|(changing, _)| *changing == agent).map(|(_, now)| now)
+        self.setup.presses.files_going_of(agent).map(|press| press != Press::TakeOut)
     }
 
     /// The row's choice of how the agent opens, a Thread or the Terminal: Enter starts the first and Alt-Enter the other. It writes the
@@ -591,8 +589,17 @@ impl SettingsView {
         self.change_files(agent, Doing::HooksOnly, cx);
     }
 
+    /// The press asks to begin: it begins when no press changes any agent's files, and it JOINS the one that does for this agent (the same button pressed again, the
+    /// head's Set up after the line's Install hooks): one job for the files, whatever the number of presses. A press for another agent's files waits for it, as it did
+    /// (`press::Begin`).
     fn change_files(&mut self, agent: welcome::Agent, doing: Doing, cx: &mut Context<Self>) {
-        if self.setup.busy.is_some() {
+        let press = match doing {
+            Doing::SetUp => Press::SetUp,
+            Doing::TakeOut => Press::TakeOut,
+            Doing::HooksOnly => Press::Hooks,
+        };
+        let now = self.setup.presses.now();
+        if self.setup.presses.begin(agent, press, None, now) != Begin::Started {
             return;
         }
         let on = doing != Doing::TakeOut;
@@ -602,8 +609,6 @@ impl SettingsView {
         }
         let places = self.setup_places();
         let name_tabs = self.config.agents_name_tabs;
-        self.setup.busy = Some((agent, on));
-        self.setup.said.remove(&agent);
         self.setup.task = Some(cx.spawn(async move |this, cx| {
             let trouble = cx
                 .background_executor()
@@ -621,10 +626,8 @@ impl SettingsView {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let said = failed_lines(agent, !on, trouble);
-                if !said.is_empty() {
-                    this.setup.said.insert(agent, said);
-                }
-                this.setup.busy = None;
+                let now = this.setup.presses.now();
+                this.setup.presses.end(agent, press, if said.is_empty() { Course::Done(None) } else { Course::Failed(said) }, now);
                 this.setup.task = None;
                 // What the files say now: the line under the row is judged from them, and the hooks have just changed.
                 this.catalogue_ask_health(cx);
@@ -634,28 +637,30 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// What went wrong the last time this agent was set up or taken out, or its adapter was moved, for its panel.
+    /// What went wrong the last time a button of this agent's row was pressed (Set up, Take out, Install hooks or Install extension, Move now), a title and then a line
+    /// for each cause, for its panel: kept for ten minutes after it came, across a visit to another page, and let go when the agent is tried again.
     pub(super) fn setup_said(&self, agent: welcome::Agent) -> &[String] {
-        self.setup.said.get(&agent).map_or(&[], Vec::as_slice)
+        self.setup.presses.said(agent, self.setup.presses.now())
     }
 
-    /// How the `Move now` of this agent stands, where it was pressed since the page was opened.
-    pub(super) fn setup_moving(&self, agent: welcome::Agent) -> Option<&Move> {
-        self.setup.moves.get(&agent)
+    /// What the line under this agent's row tells of the press of its own buttons: the hooks or the extension that are being put in or were put in, or the move of the
+    /// adapter that goes on or is done; the one that goes on first, else the one that ended last, while it is kept.
+    pub(super) fn setup_told(&self, agent: welcome::Agent) -> Option<&press::Record> {
+        self.setup.presses.told(agent, self.setup.presses.now())
     }
 
     /// `Move now` of the line under a row was pressed: the adapter that this Cursio uses is put beside the one that is on this computer, away from the interface's
     /// thread and with no Thread needed (`adapters::move_to_pin`: no day's gate, and no wait after a failure that a start makes). The row says where it goes
-    /// meanwhile (`Move::Going`) and then the version (`Move::Done`), or what stopped it (`setup.said`: the first cause under the row, all of them in its panel).
+    /// meanwhile (`Course::Going`) and then the version (`Course::Done`), or what stopped it (`Course::Failed`: the first cause under the row, all of them in its panel);
+    /// a second press while it goes on joins it (`press::Begin::Joined`) and starts no second job.
     pub(super) fn setup_move(&mut self, agent: welcome::Agent, cx: &mut Context<Self>) {
-        if matches!(self.setup.moves.get(&agent), Some(Move::Going(_))) {
-            return;
-        }
         let Some(adapter) = crate::agents_health::adapter_of(VendorId::from(agent).spec()) else { return };
         let Some(pin) = adapter.pin.clone() else { return };
+        let now = self.setup.presses.now();
+        if self.setup.presses.begin(agent, Press::Move, Some(pin.clone()), now) != Begin::Started {
+            return;
+        }
         let place = self.adapter_place();
-        self.setup.said.remove(&agent);
-        self.setup.moves.insert(agent, Move::Going(pin.clone()));
         self.setup.move_tasks.insert(
             agent,
             cx.spawn(async move |this, cx| {
@@ -670,14 +675,12 @@ impl SettingsView {
     /// which went through `io_words::why` where an `io::Error` was behind them), with a title over them that says what could not be done and for which agent.
     fn setup_moved(&mut self, agent: welcome::Agent, pin: &str, moved: Result<String, crate::adapters::Failed>, cx: &mut Context<Self>) {
         self.setup.move_tasks.remove(&agent);
+        let now = self.setup.presses.now();
         match moved {
-            Ok(version) => {
-                self.setup.moves.insert(agent, Move::Done(version));
-            }
+            Ok(version) => self.setup.presses.end(agent, Press::Move, Course::Done(Some(version)), now),
             Err(why) => {
-                self.setup.moves.remove(&agent);
                 let title = format!("Cursio could not move the {} adapter to {pin}", agent.title());
-                self.setup.said.insert(agent, vec![title, format!("{}: {why}", agent.title())]);
+                self.setup.presses.end(agent, Press::Move, Course::Failed(vec![title, format!("{}: {why}", agent.title())]), now);
             }
         }
         // What the files say now: the line under the row is judged from them, and the adapter has just changed.

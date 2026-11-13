@@ -39,8 +39,10 @@ fn install_hooks_writes_them_into_the_agents_own_folder_and_the_next_look_takes_
     click(cx, handle, "agents-health-fix-gemini-cli");
     cx.run_until_parked();
     let seen = said(cx, &view);
-    assert!(seen.contains("  health gemini-cli: nothing to say\n"), "the hooks are in and the look that follows the step says so: {seen}");
-    assert!(!drawn(cx, handle).has("agents-health-fix-gemini-cli"), "the line is gone with its button");
+    // MENDED to the new fact (the owner's A741, a press keeps its answer): the look that follows the step finds the hooks in, and the line says what the press came to
+    // in place of vanishing, with no button.
+    assert!(seen.contains("  health gemini-cli: hooks -- Hooks are installed [no button] (details shut)\n"), "the hooks are in and the look that follows the step says so: {seen}");
+    assert!(!drawn(cx, handle).has("agents-health-fix-gemini-cli"), "the button is gone");
     assert!(seen.contains("  stand gemini-cli: Needs sign-in"), "the sign-in is still to do, and the head still says it: {seen}");
     let gemini = std::fs::read_to_string(&gemini_file).expect("the hooks were written into Gemini CLI's own settings file");
     assert!(gemini.contains("hooks"), "{gemini}");

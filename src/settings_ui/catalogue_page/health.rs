@@ -9,11 +9,14 @@
 //!
 //! A button of the row that could not do what it says (a Set up, a Take out, an `Install hooks`, an `Install extension` or a `Move now` that failed) leaves ONE
 //! more line under the row in the colour of a fault, the first cause that the try gave (`health_failed`): the opened panel of the row has all of them, and a
-//! press must never end in silence (the owner's A741: `Install extension` of OpenCode was pressed and nothing was said). It stays until the next try.
+//! press must never end in silence (the owner's A741: `Install extension` of OpenCode was pressed and nothing was said). It stays until the next try, and for ten
+//! minutes after it came, also after a visit to another page and back (`agents_page/press.rs`).
 //!
-//! `Move now` is the one button of the line `The adapter is 2.3.0, this Cursio uses 2.6.0` (the owner's A741): it puts the adapter that this Cursio uses in place
-//! at once, in the background, with no Thread and no terminal, and while it works the line says `Moving to 2.6.0` and has no button to press twice, and when it
-//! is done `Version 2.6.0` (`said_with_move`; `Move` in `agents_page.rs`).
+//! `Install hooks` and `Install extension` are the line's own buttons for the hooks: while the files are written the line says `Installing hooks` (`Installing the
+//! extension`) and has no button to press twice, and when it is done `Hooks are installed` (`The extension is installed`), kept ten minutes. `Move now` is the one
+//! button of the line `The adapter is 2.3.0, this Cursio uses 2.6.0` (the owner's A741): it puts the adapter that this Cursio uses in place at once, in the
+//! background, with no Thread and no terminal, and while it works the line says `Moving to 2.6.0` and has no button to press twice, and when it is done `Version
+//! 2.6.0` (`told_of`, `said_with_press`; the press's record is `press::Record` in `agents_page/press.rs`). A second press of a button that is at work joins the first.
 //!
 //! What the model needs of the computer is read out of the way of the window, once when the page is opened and again when a step ends
 //! (`catalogue_ask_health`: files only, no agent is run), and kept in `CataloguePage::health`; what the page knows better than the files (whether
@@ -23,7 +26,7 @@
 use super::card::{disclosure_words, Disclosure, Fit};
 use super::rows::{Step, MARK};
 use super::*;
-use crate::settings_ui::agents_page::Move;
+use crate::settings_ui::agents_page::press::{Course, Press};
 use crate::agents_health::{self, Fact, Fix, Found, Grade, Health, Kind as Of, Newest};
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
@@ -86,16 +89,43 @@ pub(in crate::settings_ui) fn said_of(health: &Health, head: &Head) -> Option<Sa
     })
 }
 
-/// What the line under a row says while a `Move now` of its agent goes on or has just ended (`Move`), over what the facts say (`said_of`): while it goes on, where
-/// it goes, whatever else was the worst thing (the row that moves has one thing to say, and no button for a second press); when it ended, the version, in place of
-/// no line at all and of the line of the adapter itself, which may not have been read again yet. A fault of another fact stays the line: a Done is no reason to
-/// hide it.
-pub(in crate::settings_ui) fn said_with_move(said: Option<Said>, now: Option<&Move>) -> Option<Said> {
-    let line = |words: String| Said { kind: Of::Adapter, words, missing: false, fix: None };
-    match (now, said) {
-        (Some(Move::Going(to)), _) => Some(line(format!("Moving to {to}"))),
-        (Some(Move::Done(to)), None) => Some(line(format!("Version {to}"))),
-        (Some(Move::Done(to)), Some(said)) if said.kind == Of::Adapter => Some(line(format!("Version {to}"))),
+/// What a press of one of the line's own buttons (`Install hooks`, `Install extension`, `Move now`) is doing or came to, in the line's own words (`told_of`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::settings_ui) struct Told {
+    /// The fact the words are about: where they give way to what the facts say.
+    pub kind: Of,
+    pub words: String,
+    /// The press goes on: the row has this one thing to say, whatever else is wrong, and no button for a second press.
+    pub going: bool,
+    /// The facts of the page were not read again since the press ended, so what they say may still be what they said before it.
+    pub fresh: bool,
+}
+
+/// The words of a press for the line under a row. `extension` is whether what the hooks' button puts in is an extension that the agent loads (pi, OpenCode) and not
+/// hooks. None for the buttons of the card (Set up and Take out say what they did in the head of the row), and for a press that failed: that one is told in the
+/// colour of a fault, under the line (`health_failed`).
+pub(in crate::settings_ui) fn told_of(press: Press, course: &Course, fresh: bool, extension: bool) -> Option<Told> {
+    let (what, is) = if extension { ("the extension", "The extension is") } else { ("hooks", "Hooks are") };
+    let (kind, words, going) = match (press, course) {
+        (Press::Hooks, Course::Going(_)) => (Of::Hooks, format!("Installing {what}"), true),
+        (Press::Hooks, Course::Done(_)) => (Of::Hooks, format!("{is} installed"), false),
+        (Press::Move, Course::Going(Some(to))) => (Of::Adapter, format!("Moving to {to}"), true),
+        (Press::Move, Course::Done(Some(version))) => (Of::Adapter, format!("Version {version}"), false),
+        _ => return None,
+    };
+    Some(Told { kind, words, going, fresh })
+}
+
+/// What the line under a row says while a press of its buttons goes on or has just ended (`told_of`), over what the facts say (`said_of`): while it goes on, what
+/// it does, whatever else was the worst thing (the row that works has one thing to say, and no button for a second press); when it ended, what it came to, in place
+/// of no line at all, and in place of a line about the same fact that the facts may not have been read again to unsay (`Told::fresh`); a fault of another fact stays
+/// the line: an ending is no reason to hide it, and neither is a fault that the facts show after they were read again, which the press did not mend.
+pub(in crate::settings_ui) fn said_with_press(said: Option<Said>, told: Option<&Told>) -> Option<Said> {
+    let line = |told: &Told| Said { kind: told.kind, words: told.words.clone(), missing: false, fix: None };
+    match (told, said) {
+        (Some(told), _) if told.going => Some(line(told)),
+        (Some(told), None) => Some(line(told)),
+        (Some(told), Some(said)) if told.fresh && said.kind == told.kind => Some(line(told)),
         (_, said) => said,
     }
 }
@@ -191,15 +221,16 @@ impl SettingsView {
         )
     }
 
-    /// What the line under a row says: what the facts say (`said_of`), and over it what a `Move now` of the row is doing or has done (`said_with_move`).
+    /// What the line under a row says: what the facts say (`said_of`), and over it what the press of the line's own buttons is doing or has done (`said_with_press`).
     fn row_said(&self, entry: &Entry, health: &Health, head: &Head) -> Option<Said> {
-        let moving = agents_page::follows(entry).and_then(|agent| self.setup_moving(agent));
-        said_with_move(said_of(health, head), moving)
+        let extension = crate::vendors::by_name(&entry.name).is_some_and(|vendor| agents_health::is_extension(vendor.spec()));
+        let told = agents_page::follows(entry).and_then(|agent| self.setup_told(agent)).and_then(|record| told_of(record.press, &record.course, record.fresh, extension));
+        said_with_press(said_of(health, head), told.as_ref())
     }
 
     /// What the last try of a button of this row said went wrong, as ONE line: the first cause that the try gave, after the title that only the opened panel
-    /// of the row shows (`setup_said`: it has all the lines). None where nothing failed, for an agent that Cursio cannot set up, and after the page is opened
-    /// again or the next try begins.
+    /// of the row shows (`setup_said`: it has all the lines). None where nothing failed, for an agent that Cursio cannot set up, ten minutes after the try failed
+    /// and when the next try begins.
     fn health_failed(&self, entry: &Entry) -> Option<String> {
         let said = self.setup_said(agents_page::follows(entry)?);
         said.get(1).or(said.first()).cloned()

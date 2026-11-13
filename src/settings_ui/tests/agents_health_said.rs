@@ -8,7 +8,8 @@ use crate::catalogue::State;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
 use crate::welcome::{Agent, Standing as Hooks};
-use catalogue_page::health::{found_for, said_of, said_with_move, Head};
+use agents_page::press::{Course, Press};
+use catalogue_page::health::{found_for, said_of, said_with_press, told_of, Head, Told};
 use catalogue_page::rows::Step;
 
 /// An agent with everything in place.
@@ -121,25 +122,53 @@ fn the_first_screen_and_the_page_say_one_thing_of_how_an_agent_stands_for_every_
 }
 
 #[test]
-fn a_move_that_goes_on_is_what_the_line_says_and_one_that_is_done_hides_no_fault_of_another_fact() {
-    use agents_page::Move;
+fn a_press_that_goes_on_is_what_the_line_says_and_one_that_is_done_hides_no_fault_of_another_fact() {
+    // MENDED to the new fact (the owner's A741, a press keeps its answer): `Move` is a `Press` with a `Course` now, `said_with_move` is `said_with_press`, and the line
+    // that a press leaves is the same words as before; what is new is `fresh`, below.
     let off = Found { adapter: Some(AdapterFound { disk: OnDisk::Installed { version: Some("0.0.1".into()), trial: false }, cached: None }), ..fine() };
     let no_hooks = Found { hooks: Some(Hooks::Open), ..off.clone() };
-    let said = |found: &Found, now: Option<&Move>| {
-        let line = said_with_move(said_of(&judge(VendorId::Claude.spec(), found, false), &RESTING), now);
+    let said = |found: &Found, told: Option<&Told>| {
+        let line = said_with_press(said_of(&judge(VendorId::Claude.spec(), found, false), &RESTING), told);
         line.map(|said| (said.kind, said.words, said.fix))
     };
-    let (going, done) = (Move::Going("0.4.2".into()), Move::Done("0.4.2".into()));
+    let moves = |course: Course, fresh: bool| told_of(Press::Move, &course, fresh, false);
+    let (going, done) = (moves(Course::Going(Some("0.4.2".into())), true), moves(Course::Done(Some("0.4.2".into())), true));
     // Nothing goes on: the line is what the facts say, and an adapter that is not the pinned one has `Move now`.
     let own = said(&off, None).expect("the adapter is not the one that this Cursio uses");
-    assert_eq!((own.0, own.2), (Kind::Adapter, Some(Fix::MoveAdapter)));
+    assert_eq!((own.0, own.2.clone()), (Kind::Adapter, Some(Fix::MoveAdapter)));
     // While it goes on the row has one thing to say, whatever else is wrong, and no button for a second press.
     let moving = Some((Kind::Adapter, "Moving to 0.4.2".to_string(), None));
-    assert_eq!(said(&off, Some(&going)), moving);
-    assert_eq!(said(&no_hooks, Some(&going)), moving);
+    assert_eq!(said(&off, going.as_ref()), moving);
+    assert_eq!(said(&no_hooks, going.as_ref()), moving);
     // When it is done the version is said in place of no line and of the adapter's own line, which may not have been read again yet; the fault of another fact stays.
     let version = Some((Kind::Adapter, "Version 0.4.2".to_string(), None));
-    assert_eq!(said(&fine(), Some(&done)), version);
-    assert_eq!(said(&off, Some(&done)), version);
-    assert_eq!(said(&no_hooks, Some(&done)), Some((Kind::Hooks, "Hooks are not installed".to_string(), Some(Fix::InstallHooks))));
+    assert_eq!(said(&fine(), done.as_ref()), version);
+    assert_eq!(said(&off, done.as_ref()), version);
+    assert_eq!(said(&no_hooks, done.as_ref()), Some((Kind::Hooks, "Hooks are not installed".to_string(), Some(Fix::InstallHooks))));
+    // Once the facts were read again (`fresh` is false) the version is kept, ten minutes, where nothing else is said; and a fault of the very fact that the press was
+    // about is the line again: what the files say now is not what the press hoped for, and its answer must not hide it.
+    let kept = moves(Course::Done(Some("0.4.2".into())), false);
+    assert_eq!(said(&fine(), kept.as_ref()), version);
+    assert_eq!(said(&off, kept.as_ref()), Some((own.0, own.1.clone(), own.2.clone())));
+    assert_eq!(said(&no_hooks, kept.as_ref()), Some((Kind::Hooks, "Hooks are not installed".to_string(), Some(Fix::InstallHooks))));
+}
+
+#[test]
+fn the_words_of_a_press_are_those_of_the_line_it_was_pressed_in_and_a_failed_one_has_none() {
+    let hooks = |press: Press, course: Course, extension: bool| told_of(press, &course, true, extension).map(|told| (told.kind, told.words, told.going));
+    // The line's own buttons for the hooks say `Installing hooks` and then `Hooks are installed`, or the same of the extension for the agents that load one.
+    assert_eq!(hooks(Press::Hooks, Course::Going(None), false), Some((Kind::Hooks, "Installing hooks".to_string(), true)));
+    assert_eq!(hooks(Press::Hooks, Course::Done(None), false), Some((Kind::Hooks, "Hooks are installed".to_string(), false)));
+    assert_eq!(hooks(Press::Hooks, Course::Going(None), true), Some((Kind::Hooks, "Installing the extension".to_string(), true)));
+    assert_eq!(hooks(Press::Hooks, Course::Done(None), true), Some((Kind::Hooks, "The extension is installed".to_string(), false)));
+    // The head's buttons say what they did in the head, and what failed is told in the colour of a fault under the line, not as a line of its own.
+    for press in [Press::SetUp, Press::TakeOut] {
+        assert_eq!(hooks(press, Course::Going(None), false), None);
+        assert_eq!(hooks(press, Course::Done(None), false), None);
+    }
+    for press in [Press::Hooks, Press::Move] {
+        assert_eq!(hooks(press, Course::Failed(vec!["no".into()]), false), None);
+    }
+    // A move that does not know where it goes or what it came to has nothing to say either.
+    assert_eq!(hooks(Press::Move, Course::Going(None), false), None);
 }

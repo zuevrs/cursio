@@ -152,13 +152,21 @@ exit 3
         assert!(log.contains(&format!("@agentclientprotocol/codex-acp@{pin}")), "{log}");
         assert!(tabs.borrow().is_empty(), "nothing is typed into a tab any more: {:?}", tabs.borrow());
 
-        // The page is opened again: the move is over, and the facts say nothing is wrong.
-        cx.update(|cx| {
-            view.update(cx, |view, cx| {
-                view.setup_forget();
-                cx.notify();
+        // The page is opened again: the move is over, the facts say nothing is wrong, and the answer is still there (MENDED to the new fact, the owner's A741: a press
+        // keeps its answer for ten minutes, where it used to be let go as the page was opened). When the ten minutes have passed the row has nothing to say.
+        let open_again = |cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                view.update(cx, |view, cx| {
+                    view.setup_forget();
+                    cx.notify();
+                })
             })
-        });
+        };
+        open_again(cx);
+        let seen = said(cx, &view);
+        assert!(seen.contains(&format!("  health {id}: adapter -- Version {pin} [no button] (details shut)\n")), "{seen}");
+        cx.update(|cx| view.update(cx, |view, _| view.setup_age(std::time::Duration::from_secs(11 * 60))));
+        open_again(cx);
         let seen = said(cx, &view);
         assert!(seen.contains(&format!("  health {id}: nothing to say\n")), "{seen}");
     }
