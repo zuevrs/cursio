@@ -1,5 +1,5 @@
-# The kinds of Tern Surface Protocol that omp names, in the order of its own list (`TSP_KINDS` of `packages/wire/src/tsp.ts` on omp's main branch,
-# read on 2026-11-13 from omp's own source; nothing was run). One kind a line. 18.16.0 had the first 45; `shell` is the one that is new.
+# The kinds of Tern Surface Protocol that omp names, in the order of its own list (`TSP_KINDS` of `packages/wire/src/tsp.ts` of omp 18.19.0, its main
+# branch of 2026-11-12, read from omp's own source; nothing was run). One kind a line. 18.16.0 had the first 45; `shell` is the one that is new.
 # A newer list goes into this file whole: a kind that the doc of `KINDS` in `src/tsp.rs` has neither as claimed nor as left out fails the canary of
 # `src/tsp/omp_kinds_tests.rs`.
 col

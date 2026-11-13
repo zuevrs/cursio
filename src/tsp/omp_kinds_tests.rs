@@ -1,6 +1,6 @@
 //! Which kinds of omp's published list the hello claims, which it does not, and which of the claimed are not omp's: the lists that the doc of
 //! `KINDS` gives, held against the code, against the doc itself and against omp's own list, which is a file of its own
-//! (`src/vendors/fixtures/omp_tsp_kinds.txt`: `TSP_KINDS` of omp's main branch of 2026-11-13, one kind a line, nothing was run). A kind that is drawn
+//! (`src/vendors/fixtures/omp_tsp_kinds.txt`: `TSP_KINDS` of omp 18.19.0, its main branch of 2026-11-12, one kind a line, nothing was run). A kind that is drawn
 //! and claimed moves out of the list of what is not claimed, here and there, in one change. The list had 43 kinds in omp 18.13.0, 45 in 18.16.0
 //! (`json` and `button` were new) and has 46 now (`shell` is new): the canary `every_kind_of_omps_list_is_claimed_or_named_in_the_doc` is
 //! what says that a newer list has a kind that the doc has not heard of.
@@ -41,7 +41,7 @@ fn the_tsp_kinds_are_the_ones_of_omps_published_list() {
     let list = kinds_of(OMP_LIST);
     let omps: BTreeSet<&str> = list.iter().copied().collect();
     assert_eq!(omps.len(), list.len(), "omp's list has no kind twice");
-    assert_eq!(list.len(), 46, "the published list of 2026-11-13");
+    assert_eq!(list.len(), 46, "the published list of omp 18.19.0");
     assert!(omps.contains("json") && omps.contains("button") && omps.contains("shell"), "the kinds that 18.13.0 had not: `json` and `button` of 18.16.0, `shell` after it");
     // The doc says the numbers of this list and of what is claimed, so that it cannot go on saying an older omp's.
     let doc = doc_of_kinds();
