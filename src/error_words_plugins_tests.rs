@@ -3,7 +3,9 @@
 //! Three kinds of test: the failures that a test makes for itself at the places that were changed, the hostile table of errnos through the
 //! one builder that is new, and a reading of the sources that fails when a place that formats an `io::Error` goes back to the raw text.
 
+#[cfg(unix)]
 use crate::io_words;
+#[cfg(unix)]
 use std::io::Error;
 use std::path::PathBuf;
 
@@ -15,6 +17,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// The seven that a disk or a folder gives most, as the owner's list names them, with what each is told as.
+#[cfg(unix)]
 const ERRNOS: [(i32, &str, &str); 7] = [
     (libc::EPERM, "EPERM", "permission was denied"),
     (libc::ENOENT, "ENOENT", "it is not there"),
@@ -26,6 +29,7 @@ const ERRNOS: [(i32, &str, &str); 7] = [
 ];
 
 /// No number, no full stop at the end, and no capital where a cause begins (after a colon, a bracket or the start).
+#[cfg(unix)]
 fn is_plain(text: &str) -> Result<(), String> {
     if text.contains("os error") || text.contains("(os ") {
         return Err("the system's number is in it".into());
@@ -42,7 +46,8 @@ fn is_plain(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg_attr(windows, ignore = "the number of a Unix error (EPERM) is another error on Windows, told in the words of the system")]
+// The numbers are those of a Unix (`EPERM` is 1): on Windows a number given to `from_raw_os_error` is another error, told in the words of the system.
+#[cfg(unix)]
 #[test]
 fn every_errno_of_the_list_is_told_in_words_by_why_and_by_the_builders_made_from_it() {
     let dir = folder("errnos");
