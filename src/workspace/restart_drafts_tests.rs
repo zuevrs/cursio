@@ -8,9 +8,9 @@
 
 use super::switch_quit_tests::restored;
 use super::*;
-use crate::chat::Event;
+use crate::chat::{Event, How};
 use crate::scrollsave::{self, ChatDraft};
-use gpui_kit::TestAppContext;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// A layout that another server saved: a tab of one plain shell for each of `old`, which are the numbers the panes had.
 fn layout(old: &[u32]) -> State {
@@ -36,9 +36,15 @@ fn words_under(drafts: &std::path::Path, number: u32) -> Option<String> {
 
 /// The Thread of the pane `id` comes up: its agent says hello (`session` is what a Thread that is being loaded does not know yet) and the window makes its view.
 fn comes_up(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId, session: Option<&str>) {
+    comes_up_with(cx, workspace, id, session, "/w-crossing", &[]);
+}
+
+/// `comes_up` for a Thread that stands in `folder` (a shell is not started in a folder that is not there) and has been told `more` after its hello.
+fn comes_up_with(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId, session: Option<&str>, folder: &str, more: &[Event]) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&id].terminal.clone();
-        let told = [Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w-crossing".into(), ready: session.is_some(), session: session.map(str::to_string) }];
+        let mut told = vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: folder.into(), ready: session.is_some(), session: session.map(str::to_string) }];
+        told.extend_from_slice(more);
         terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
     });
     cx.run_until_parked();
@@ -136,4 +142,148 @@ fn the_words_of_a_thread_that_went_on_with_another_agent_are_not_left_under_the_
     assert_eq!(words_under(drafts.path(), old), None, "and the number of the pane that was let go of holds nothing: the first new tab after a restart is given it");
     let session = scrollsave::read_chat_draft_in(drafts.path(), &["chat-session::session-of-the-first".to_string()]);
     assert_eq!(session, None, "nor does the session that the Thread was in");
+}
+
+/// The window is closed and opened again over what it saved, on a server that counts from the start again (`Workspace::restore` over the layout of another server).
+fn reopened(cx: &mut TestAppContext, guard: crate::probe::WindowGuard, workspace: &Entity<Workspace>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let mut state = cx.update(|cx| serde_json::to_value(workspace.read(cx).state(cx)).expect("the layout is written as json"));
+    state["server_id"] = serde_json::json!(4_000_000_023_u64);
+    let state: State = serde_json::from_value(state).expect("a layout this build reads");
+    // The window that is restored takes the window lock of its own: the first window's is given back before, or the test waits on itself for ever.
+    drop(guard);
+    restored(cx, state)
+}
+
+/// A new tab in the window (it is the tab that the window shows then), and the number of its pane.
+fn a_new_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> PaneId {
+    handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.open_tab(None, None, window, cx);
+                ws.tabs[ws.active].focused
+            })
+        })
+        .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_words_of_a_tab_that_was_closed_are_not_left_under_its_number_for_the_first_new_tab_after_a_restart(cx: &mut TestAppContext) {
+    // The first door that fix381 left open: `drop_pane` saves the field of the Thread of a tab that is closed under its session and under the number of its pane. A tab that is brought back
+    // goes back to the session, so nothing ever looks under the number again, and a restart numbers the panes again: the first new tab is given it and showed the words of a Thread that is gone.
+    let drafts = scrollsave::use_test_draft_dir("closed-tab-then-a-restart");
+    let (guard, handle, workspace) = restored(cx, layout(&[900, 901]));
+    let closed = cx.update(|cx| workspace.read(cx).tabs[1].focused);
+    comes_up(cx, &workspace, closed, Some("session-of-the-closed-tab"));
+    handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                let chat = ws.panes[&closed].chat.clone().expect("the pane shows a Thread");
+                chat.update(cx, |chat, cx| chat.type_text("words of a tab that is closed", window, cx));
+                ws.request_close_tab(1, window, cx);
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+    assert!(cx.update(|cx| !workspace.read(cx).panes.contains_key(&closed)), "the tab is closed");
+    let (_guard, handle, window) = reopened(cx, guard, &workspace);
+    let new = a_new_tab(cx, handle, &window);
+    assert_eq!(new, closed, "the first new tab after the restart is given the number of the tab that was closed");
+    comes_up(cx, &window, new, None);
+    assert_eq!(field_of(cx, &window, new), "", "the new tab shows nothing of the tab that was closed");
+    assert_eq!(words_under(drafts.path(), closed), None, "and the number holds nothing");
+    // What the closed tab kept stays for the Thread it belongs to: the key of its session holds the words, and a Thread that comes up in that session has them.
+    let kept = scrollsave::read_chat_draft_in(drafts.path(), &["chat-session::session-of-the-closed-tab".to_string()]);
+    assert_eq!(kept.map(|draft| draft.text).as_deref(), Some("words of a tab that is closed"), "the session of the closed tab keeps its words");
+    let back = a_new_tab(cx, handle, &window);
+    comes_up(cx, &window, back, Some("session-of-the-closed-tab"));
+    assert_eq!(field_of(cx, &window, back), "words of a tab that is closed", "a Thread that goes back to that session finds them");
+}
+
+#[gpui_kit::test]
+fn the_words_of_a_thread_put_aside_for_the_terminal_are_kept_for_its_session_and_not_under_its_number_after_a_restart(cx: &mut TestAppContext) {
+    // The second door: `pick_terminal` puts the Thread aside for a plain shell and keeps its field as a draft (`replace_with_shell`), under its session and under the number of the pane it was
+    // in. The shell is a pane of its own and nothing carries the number to it, so the number is nobody's; a restart numbers the panes again, and the number that no restored pane has (here the
+    // tab in front of the Thread was closed, so the shell is made after the hole) goes to the first new tab.
+    let drafts = scrollsave::use_test_draft_dir("put-aside-then-a-restart");
+    let folder = std::env::temp_dir().to_string_lossy().into_owned();
+    let (guard, handle, workspace) = restored(cx, layout(&[900, 901, 902]));
+    let thread = cx.update(|cx| workspace.read(cx).tabs[2].focused);
+    comes_up_with(cx, &workspace, thread, Some("session-put-aside"), &folder, &[]);
+    handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                let chat = ws.panes[&thread].chat.clone().expect("the pane shows a Thread");
+                chat.update(cx, |chat, cx| chat.type_text("words that are put aside", window, cx));
+                ws.request_close_tab(1, window, cx);
+                ws.pick_agent(thread, crate::chat_ui::agent_list::TERMINAL, false, window, cx);
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+    let shown: Vec<PaneId> = cx.update(|cx| workspace.read(cx).tabs.iter().map(|tab| tab.focused).collect());
+    assert_eq!(shown.len(), 2, "the tab in front of the Thread was closed");
+    assert!(cx.update(|cx| !workspace.read(cx).panes.contains_key(&thread) && workspace.read(cx).panes[&shown[1]].chat.is_none()), "the Thread was put aside for a plain shell");
+    let (_guard, handle, window) = reopened(cx, guard, &workspace);
+    let new = a_new_tab(cx, handle, &window);
+    assert_eq!(new, thread, "the first new tab after the restart is given the number of the Thread that was put aside");
+    comes_up(cx, &window, new, None);
+    assert_eq!(field_of(cx, &window, new), "", "the new tab shows nothing of the Thread that was put aside");
+    assert_eq!(words_under(drafts.path(), thread), None, "and the number holds nothing");
+    // What was kept stays for the Thread it belongs to: the key of its session holds the words, and a Thread that comes up in that session has them.
+    let kept = scrollsave::read_chat_draft_in(drafts.path(), &["chat-session::session-put-aside".to_string()]);
+    assert_eq!(kept.map(|draft| draft.text).as_deref(), Some("words that are put aside"), "the session of the Thread that was put aside keeps its words");
+    let back = a_new_tab(cx, handle, &window);
+    comes_up(cx, &window, back, Some("session-put-aside"));
+    assert_eq!(field_of(cx, &window, back), "words that are put aside", "a Thread that goes back to that session finds them");
+}
+
+#[gpui_kit::test]
+fn the_edit_of_a_message_of_a_thread_that_went_on_with_another_agent_goes_with_the_switch(cx: &mut TestAppContext) {
+    // What fix381 let go of with the words is the whole draft of the replaced Thread, which holds the edits of its messages and the one that is open (`ChatDraft::edits`): the Thread of the other
+    // agent is not that conversation and has no such message, so none of it stays under the number of the old pane or under its session.
+    let drafts = scrollsave::use_test_draft_dir("replaced-with-an-edit-open");
+    let (_guard, handle, workspace) = restored(cx, layout(&[900]));
+    let old = cx.update(|cx| workspace.read(cx).tabs[0].focused);
+    let said = [
+        Event::User { text: "first".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Answer.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    comes_up_with(cx, &workspace, old, Some("session-with-an-edit"), "/w-crossing", &said);
+    let new = handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                let chat = ws.panes[&old].chat.clone().expect("the pane shows a Thread");
+                chat.update(cx, |chat, cx| {
+                    chat.type_text("words in the field", window, cx);
+                    assert!(chat.open_edit(0, window, cx), "his message can be edited");
+                    chat.type_text(" and more", window, cx);
+                    assert_eq!(chat.editing_draft(cx), Some((0, "first and more".to_string())), "the words went into the box that edits his message");
+                });
+                ws.replace_chat_in_pane(old, "true", None, "Codex".to_string(), &[], String::new(), None, None, window, cx)
+            })
+        })
+        .expect("the window is open")
+        .expect("the Thread goes on in a pane of its own");
+    cx.run_until_parked();
+    let (field, edit) = cx.update(|cx| {
+        let chat = workspace.read(cx).panes[&new].chat.clone().expect("the new pane shows a Thread");
+        let chat = chat.read(cx);
+        (chat.draft(cx), chat.editing_draft(cx))
+    });
+    assert_eq!(field, "words in the field", "the words of the field went on");
+    assert_eq!(edit, None, "the box that edited a message of the old conversation did not");
+    let pane = scrollsave::read_chat_draft_in(drafts.path(), &[format!("chat-pane::{old}")]);
+    assert_eq!(pane, None, "nothing of the old Thread, its edit included, stays under the number of its pane");
+    let session = scrollsave::read_chat_draft_in(drafts.path(), &["chat-session::session-with-an-edit".to_string()]);
+    assert_eq!(session, None, "nor under its session");
+    // A Thread that comes up in that session shows no edit and no words.
+    let again = a_new_tab(cx, handle, &workspace);
+    comes_up_with(cx, &workspace, again, Some("session-with-an-edit"), "/w-crossing", &said);
+    let (field, edit) = cx.update(|cx| {
+        let chat = workspace.read(cx).panes[&again].chat.clone().expect("the pane shows a Thread");
+        let chat = chat.read(cx);
+        (chat.draft(cx), chat.editing_draft(cx))
+    });
+    assert_eq!((field.as_str(), edit), ("", None), "the Thread that comes up in the old session finds neither");
 }

@@ -948,6 +948,8 @@ impl Workspace {
         if let Some(pane) = self.panes.remove(&id) {
             if let Some(chat) = &pane.chat {
                 chat.read(cx).draft_save_now(cx);
+                // The words stay for the Thread's session (a tab that is brought back goes back to it); the number of a pane that is gone is nobody's.
+                chat.read(cx).draft_forget_pane_number(cx);
             }
             pane.terminal.read(cx).close();
         }

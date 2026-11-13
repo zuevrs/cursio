@@ -510,13 +510,19 @@ impl ChatView {
         }));
     }
 
-    pub(crate) fn draft_save_now(&self, cx: &App) {
+    /// The keys that `draft_save_now` writes the draft by: the ones this Thread has now, and every one it has looked under before.
+    fn draft_keys_all(&self, cx: &App) -> Vec<String> {
         let mut keys = self.current_draft_keys(cx);
         for old in &self.draft_keys {
             if !keys.contains(old) {
                 keys.push(old.clone());
             }
         }
+        keys
+    }
+
+    pub(crate) fn draft_save_now(&self, cx: &App) {
+        let keys = self.draft_keys_all(cx);
         let text = self.composer.read(cx).value().to_string();
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         // What waits for the agent is not lost with the window: it is saved as part of the draft, and comes back into the field (`with_held`).
@@ -552,13 +558,18 @@ impl ChatView {
     /// next window of the same folder of data, and in a Thread that is given this session.
     pub(crate) fn draft_forget(&self, cx: &App) {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else { return };
-        let mut keys = self.current_draft_keys(cx);
-        for old in &self.draft_keys {
-            if !keys.contains(old) {
-                keys.push(old.clone());
-            }
-        }
+        let keys = self.draft_keys_all(cx);
         crate::scrollsave::clear_draft_in(&state_dir, &keys);
+    }
+
+    /// What the field of this Thread has kept under the NUMBER of its pane is let go of, and what it kept under its session stays. For a Thread whose pane is gone (a tab that is closed:
+    /// `Workspace::drop_pane`; a Thread that is put aside for a shell: `replace_with_shell`): the session is what a tab that is brought back and a Thread that is resumed look under, but
+    /// nothing looks under the number of a pane that is gone except the first new tab that is given it after a restart (the new server numbers the panes again from the start), and
+    /// that tab would show words that are not its own.
+    pub(crate) fn draft_forget_pane_number(&self, cx: &App) {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else { return };
+        let numbers: Vec<String> = self.draft_keys_all(cx).into_iter().filter(|key| key.starts_with("chat-pane:")).collect();
+        crate::scrollsave::clear_draft_in(&state_dir, &numbers);
     }
 
     pub(super) fn restore_pending_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
