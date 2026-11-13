@@ -142,7 +142,8 @@ pub(crate) fn unstable() -> &'static Doc {
 }
 
 /// The names that the protocol owns: a method that stands in one of them and is in no copy of the schema is a slip.
-const PROTOCOL_NAMES: &[&str] = &["initialize", "authenticate", "logout", "session/", "fs/", "terminal/", "elicitation/", "providers/", "mcp/", "$/"];
+const PROTOCOL_NAMES: &[&str] =
+    &["initialize", "authenticate", "auth/", "logout", "session/", "fs/", "terminal/", "elicitation/", "providers/", "proxy/", "mcp/", "$/"];
 
 /// The methods that no copy of the schema has and that Cursio says or hears of agents that have them, each with why. A method of an
 /// agent's own name (`cursor/`, `omp/`) needs no row to pass; a row says what it is for, and keeps a slip from passing as one.
