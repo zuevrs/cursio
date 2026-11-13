@@ -28,6 +28,7 @@
 //! of the notice shows beside a sheet, dimmed and cut in half. The mark is the bar's, and stays.
 
 use super::*;
+use crate::controls::card_kit;
 use crate::design::{self, Surface as _, Tone, card as anatomy};
 use crate::update_check::{self, Record, Step};
 use crate::widgets::TipBeside as _;
@@ -42,8 +43,15 @@ const MARK_DOT_ROOM: f32 = crate::design::rhythm::CONTROL + controls::SM;
 const MARK_WORD_ROOM: f32 = 6.0 + controls::XS + 41.0 + 2.0 * controls::SM + controls::SM;
 /// The same for the word of several things, `2 updates`: nine characters at 12.5 points, 15 wider than `Update`.
 const MARK_COUNT_ROOM: f32 = MARK_WORD_ROOM + 15.0;
-/// How big the mark of an agent is in a row of the list: the size of the Agents page's own.
-const LIST_TILE: f32 = 28.0;
+/// The most letters of `2.1.295 → 2.1.322` that stand in mono beside the button of a row: two alpha versions are wider than a row of a narrow window has, and are the quiet
+/// line under the name instead.
+const VERSIONS_BESIDE: usize = 17;
+
+/// A word with its first letter in capitals: the word of a download (`downloaded`) as the quiet line of a row says it.
+fn capitalised(word: &str) -> String {
+    let mut letters = word.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
 
 /// The names of what the notice draws are known to a script only while they are drawn: each frame of the window says so first (a name
 /// that is not drawn now stays where it was in the scripts' list until it is told to go). `update-check` and `about-update` are the
@@ -715,6 +723,22 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `Update all` of the list: the line of each agent that has an Update button is typed into a tab of its own, as that button does one at a time, and the list is put
+    /// away. Cursio's own row is not part of it: pressing it opens a page or brings a build in beside this one, which is the person's to say.
+    pub(super) fn update_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rows = self.update_rows().to_vec();
+        for row in &rows {
+            if let Action::TypeLine { key, line } = &row.action
+                && self.agent_update_button(key)
+            {
+                self.agent_update(key, line, Some(row.installed.clone()), true, window, cx);
+            }
+        }
+        self.update_card_done();
+        self.close_update_list(window, cx);
+        cx.notify();
+    }
+
     /// What a script is told of the notice (`describe`): no line while nothing is newer (every window of a test and of a picture), else one
     /// line with each row and what is drawn of it: `card up`, `list open`, `card waits` (a card that a question, the overview or a sheet
     /// keeps back) or `mark only`.
@@ -823,17 +847,60 @@ impl Workspace {
                 return None;
             }
             let focus = self.update.focus.clone()?;
+            let mono = SharedString::from(self.config.font.family.clone());
+            // `Update all`: from two agents that have an update line to type (Cursio's own row has its button in its row and is not one of them).
+            let typed: Vec<usize> = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| matches!(row.action, Action::TypeLine { .. }) && self.agent_update_button(row.action.key()))
+                .map(|(at, _)| at)
+                .collect();
+            let all = (typed.len() >= 2).then(|| {
+                probe::named(
+                    widgets::button("update-list-all", "Update all", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.update_all(window, cx);
+                    })),
+                    || "update-list-all".to_string(),
+                )
+            });
+            let close = probe::named(
+                controls::icon_button("update-list-close", assets::CLOSE, theme)
+                    .on(Tone::Floating)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_update_list(window, cx))),
+                || "update-list-close".to_string(),
+            );
+            // The head: the title, and at the right `Update all` and the sign that puts the card away; a hairline under it as under every row.
+            let head = div()
+                .w_full()
+                .h(px(controls::ICON_BUTTON + 2.0 * design::SM))
+                .px(px(anatomy::PAD))
+                .flex()
+                .items_center()
+                .gap(px(design::SM))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(card_kit::TITLE))
+                        .line_height(px(card_kit::TITLE_LINE))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child("Updates available"),
+                )
+                .children(all)
+                .child(close);
             let mut list = anatomy::frame(&theme, Tone::Floating)
                 .absolute()
                 .top(px(top))
                 .right(px(INSET))
                 .w(px(wide.min(LIST_WIDTH)))
-                .p(px(anatomy::PAD))
-                .gap(px(anatomy::GAP))
                 // What is inside is not "anywhere else".
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                .child(anatomy::label(&theme, "Newer versions"));
+                .child(probe::named(head, || "update-list-head".to_string()))
+                .child(design::divider(&theme, Tone::Floating));
             for (at, row) in rows.iter().enumerate() {
                 if at > 0 {
                     list = list.child(design::divider(&theme, Tone::Floating));
@@ -855,47 +922,64 @@ impl Workspace {
                         move || format!("update-list-update-{key}"),
                     )
                 });
-                // An agent's row has its mark, as the Agents page draws it (the tile of its logo, with no dot: nothing is said of how it stands).
-                let tile = row.action.agent().map(|_| crate::welcome_ui::agent_tile(theme, &row.name, LIST_TILE, None));
-                list = list.child(probe::named(
+                // An agent's row has its mark, as the Agents page draws it (the tile of its logo, with no dot: nothing is said of how it stands); Cursio's own has the plate of a download.
+                let lead = match row.action.agent() {
+                    Some(_) => card_kit::Lead::Mark(crate::welcome_ui::agent_tile(theme, &row.name, card_kit::TILE, None).into_any_element()),
+                    None => card_kit::Lead::Tile(assets::ARROW_DOWN, theme.text_dim),
+                };
+                // The words of an update that is followed (`The version could not be read: it ended with an error`) are all that the person is to read, the reason after the
+                // colon too: they are the quiet line under the name and wrap, and the versions are not said beside them. Cursio's own row says the one word of its download there.
+                let said = row.action.agent().is_some_and(|key| self.agent_update_sentence(key).is_some());
+                let versions = row.versions();
+                let word = match row.action.agent() {
+                    None => self.update_inside_word(row).or_else(|| self.update_download_word()),
+                    Some(_) => None,
+                };
+                // `2.1.295 → 2.1.322` stands in mono before the button; two alpha versions are too wide for a row of a narrow window and are the quiet line instead.
+                let wide_versions = versions.chars().count() > VERSIONS_BESIDE;
+                let kit = card_kit::Row::new(lead, row.name.clone()).parts(format!("update-list-{key}"));
+                let kit = if said {
+                    kit.note(self.update_versions_line(row))
+                } else if wide_versions {
+                    kit.note_mono(self.update_versions_line(row), mono.clone())
+                } else if let Some(word) = word {
+                    kit.note(capitalised(word))
+                } else {
+                    kit
+                };
+                let beside = (!said && !wide_versions).then(|| {
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(design::MD))
-                        .children(tile)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_size(px(13.5))
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                        .text_color(theme.text)
-                                        .child(SharedString::from(row.name.clone())),
-                                )
-                                .child({
-                                    // The words of an update that is followed (`The version could not be read: it ended with an error`) are all that
-                                    // the person is to read, the reason after the colon too: they wrap to a second line where two versions are cut.
-                                    let said = row.action.agent().is_some_and(|key| self.agent_update_sentence(key).is_some());
-                                    anatomy::sub(theme.text_dim)
-                                        .when(!said, |sub| sub.truncate())
-                                        .child(SharedString::from(self.update_versions_line(row)))
-                                }),
-                        )
-                        .children(press),
+                        .flex_none()
+                        .text_size(px(card_kit::NOTE + 0.5))
+                        .font_family(mono.clone())
+                        .text_color(theme.text_dim)
+                        .whitespace_nowrap()
+                        .child(SharedString::from(versions.clone()))
+                });
+                let tail = div().flex().items_center().gap(px(design::SM)).children(beside).children(press);
+                list = list.child(probe::named(
+                    div().w_full().px(px(anatomy::PAD)).child(kit.tail(tail).build(&theme)),
                     move || format!("update-list-row-{key}"),
                 ));
             }
-            // When it was looked, in the words the app has for an age, and where the look is turned off.
+            // The foot, quiet: what a newer agent is for (only where an agent is in the list), when it was looked, in the words the app has for an age, and where the look is turned off.
             let looked = self
                 .update
                 .looked
                 .map_or_else(String::new, |at| format!("Looked {}. ", crate::elapsed::ago(update_check::now().saturating_sub(at))));
-            list = list.child(anatomy::sub(theme.text_faint).child(SharedString::from(format!("{looked}Settings, About turns the look off."))));
+            let foot = div()
+                .w_full()
+                .px(px(anatomy::PAD))
+                .py(px(design::SM))
+                .flex()
+                .flex_col()
+                .gap(px(design::XS))
+                .text_size(px(card_kit::NOTE))
+                .line_height(px(card_kit::NOTE_LINE))
+                .text_color(theme.text_faint)
+                .when(rows.iter().any(|row| row.action.agent().is_some()), |this| this.child("New models often need the latest version."))
+                .child(SharedString::from(format!("{looked}Settings, About turns the look off.")));
+            list = list.child(design::divider(&theme, Tone::Floating)).child(probe::named(foot, || "update-list-foot".to_string()));
             let close = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_update_list(window, cx));
             let close_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_update_list(window, cx));
             return Some(
