@@ -20,6 +20,9 @@ pub(super) mod paint;
 pub(super) mod rhythm;
 /// What the clicks have done over the pane: the rings they send out.
 pub(super) mod wake;
+/// The table that asks the strongest ink of the whole show of every scheme's words.
+#[cfg(test)]
+mod legibility_tests;
 
 /// What the process draws behind an empty Thread: the setting `thread_background`, which the window sets when it starts and again when the file changes
 /// (as it does the marks' look, `mark::set_shell_icons`), so that a frame never reads the config file. A test has one for each thread, as the marks do.
