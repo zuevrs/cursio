@@ -173,9 +173,11 @@ const SESSION_TRACES: &[SessionTraceCase] = &[
         title: "Refactor vendor session traits",
         named: false,
         archived: false,
-        usage: Usage { fresh: 520, out: 145, cached: 180, wrote_5m: 0, wrote_1h: 0 },
+        // b1446: omp says ONE count of tokens it wrote to the cache and no time, so the 40 of the first answer (`cacheWrite`) are priced as a write of five
+        // minutes (`wrote_5m`) as well as counted in `fresh`; the second answer wrote none.
+        usage: Usage { fresh: 520, out: 145, cached: 180, wrote_5m: 40, wrote_1h: 0 },
         models: &[
-            ("claude-sonnet-4-6", Usage { fresh: 340, out: 90, cached: 120, wrote_5m: 0, wrote_1h: 0 }),
+            ("claude-sonnet-4-6", Usage { fresh: 340, out: 90, cached: 120, wrote_5m: 40, wrote_1h: 0 }),
             ("gpt-5.4", Usage { fresh: 180, out: 55, cached: 60, wrote_5m: 0, wrote_1h: 0 }),
         ],
         recap: Some("The omp session digest and title padding are verified."),
