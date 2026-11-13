@@ -233,6 +233,8 @@ When the agent asks, the question is a card over the field: Allow, Reject or Alw
 
 At the end of a turn that changed files, the Thread lists them with Review, Undo all and Keep all ([Take a turn back](#take-a-turn-back)).
 
+A program that the agent started and did not wait for (a dev server, a watcher, a build left in the background) is listed in one quiet block over the message field for as long as it runs: a row for each, with its name, how long it has run and a *Stop* that shows when the pointer or the keyboard is on the row; five rows at most, and a line that says how many more. *Stop* tells that one program to end, as the program's own end signal, and never the agent or the program that started it; the row says that it was asked until the program is gone, and offers *Stop* again if it did not end. With nothing left running the block is not there and takes no room.
+
 In the field, `@` names a file, or one of the project's earlier Threads. A chip `Thread: NAME` goes in the field, and under your words the agent is given that Thread's first message, its last answer and the files it changed, and no more. ⌘F finds in the Thread and ⌘L quotes a selection. A Thread can be given Cursio's own tools, the panes and the browser, with `chat_tools` ([REFERENCE.md](REFERENCE.md#tools-for-agents)).
 
 *Ask on the side* (⌘;) opens a card over a Thread where you ask the agent a question in a read-only fork of the Thread's session, started in the Thread's own folder. Neither the question nor the answer is added to the Thread.

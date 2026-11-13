@@ -39,7 +39,7 @@ pub(super) fn how_long(now: u64, since: u64) -> String {
     crate::elapsed::span(now.saturating_sub(since))
 }
 
-fn now_secs() -> u64 {
+pub(super) fn now_secs() -> u64 {
     // `widgets::deterministic_clock` exists only where pictures are taken: the app as it ships (`gui` alone) has no such clock to ask, and r190's tip did not compile there.
     #[cfg(feature = "offscreen")]
     if widgets::deterministic_clock() {
@@ -87,7 +87,7 @@ impl ChatView {
 
 /// What a row says of a Stop that was pressed: the words, the colour of them, and the button that is left, if one is (its label and ink). The words
 /// are the table's (`words_running::PROCESSES`), the same for every card of processes.
-fn stop_words(stop: &StopState, theme: Theme) -> (Option<String>, gpui_kit::Hsla, Option<(&'static str, gpui_kit::Hsla)>) {
+pub(super) fn stop_words(stop: &StopState, theme: Theme) -> (Option<String>, gpui_kit::Hsla, Option<(&'static str, gpui_kit::Hsla)>) {
     let danger = legible(theme.danger, theme);
     match stop {
         StopState::Running => (None, dim(theme), Some((PROCESSES.stop, danger))),

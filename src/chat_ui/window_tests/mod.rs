@@ -364,6 +364,7 @@ mod calls_grouped;
 mod govern_folder;
 mod foot_undo;
 mod running_card;
+mod tray;
 mod secret_card;
 mod sign_in_card;
 mod quiet_start;

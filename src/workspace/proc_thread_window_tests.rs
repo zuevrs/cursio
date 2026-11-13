@@ -95,8 +95,9 @@ fn a_thread_has_no_head_chip_when_its_foot_has_one(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let left = cx.update(|cx| workspace.read(cx).panes[&THREAD].terminal.read(cx).chat().map_or(0, |log| log.running.len()));
     assert_eq!(left, 1, "the agent told what it left running, so the foot of the Thread has its chip");
-    let foot = drawn(cx, handle, "chat-foot-chip-");
-    assert!(foot.iter().any(|name| name == "chat-foot-chip-running"), "the foot has the one chip, `Running 1`: {foot:?}");
+    // Since b1422 the tray over the field says it (one row), and the chip is not drawn: still ONE place in the Thread that says what runs.
+    let foot = drawn(cx, handle, "chat-");
+    assert!(foot.iter().any(|name| name == "chat-tray-row-0") && !foot.iter().any(|name| name == "chat-foot-chip-running"), "the tray has the one row, and the chip is not there: {foot:?}");
     let shown = drawn(cx, handle, "pane-proc-");
     assert!(!shown.contains(&format!("pane-proc-{THREAD}")), "the head has no chip beside it: {shown:?}");
     assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(THREAD, 800.0, false, cx)), None, "nothing is counted in the head");
@@ -223,8 +224,8 @@ fn a_thread_at_384_points_has_no_line_of_processes_where_its_foot_has_the_chip(c
     });
     cx.run_until_parked();
     resize_to(cx, handle, 384.0);
-    let foot = drawn(cx, handle, "chat-foot-chip-");
-    assert!(foot.iter().any(|name| name == "chat-foot-chip-running"), "the foot has its chip at 384 points: {foot:?}");
+    let foot = drawn(cx, handle, "chat-");
+    assert!(foot.iter().any(|name| name == "chat-tray-row-0"), "the tray has its row at 384 points (b1422: it stands in the place of the chip): {foot:?}");
     assert_eq!(menu_line(cx, &workspace, THREAD), None, "so the menu has no line");
     open_head_menu(cx, handle, &workspace);
     let lines = drawn(cx, handle, "pane-menu-");

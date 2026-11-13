@@ -243,6 +243,8 @@ fn the_foot_card_and_the_head_card_list_the_same_rows(cx: &mut TestAppContext) {
     // window's own sample of its processes) both list a program that runs. They were two functions that drew two rows, the name at another size, the folder
     // at another, the Stop in another box and the words of a Stop in another place. Here ONE build is listed by both cards (the head's is the one that a row
     // of the tab's card opens in a Thread), and each part of its row has to stand where the same part of the other's does.
+    // Since b1422 the tray says what runs in the open and the chip is not drawn; this test is about the one drawing of the two cards, so the chip is put back.
+    let _chip = crate::chat_ui::ChipBack::put();
     let _clock = widgets::step_clock_in_test();
     let procs = the_agent_with_a_build();
     reach_the_stand_in(&procs);
