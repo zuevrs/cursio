@@ -13,7 +13,6 @@
 
 use super::*;
 use crate::switch_timeline::{self, Clock, GIVE_UP, Stage, Way};
-use alacritty_terminal::term::TermMode;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -177,13 +176,8 @@ impl Workspace {
             let (rows, ready, field, preview, swapped) = terminal.chat().map_or((false, false, false, false, false), |log| {
                 (!log.items.is_empty(), log.ready, log.ready || crate::chat_states::takes_words_while_starting(log), log.previewing(), log.swaps > 0)
             });
-            let mode = terminal.mode();
-            let screen_up = switch_cover::screen_is_up(
-                mode.contains(TermMode::ALT_SCREEN),
-                !mode.contains(TermMode::SHOW_CURSOR),
-                terminal.process.as_deref(),
-                terminal.drew_since_program_began(),
-            );
+            // The same look as the card's (`switch_seen`): a program that is over is no screen that came up.
+            let screen_up = switch_cover::terminal_screen_is_up(terminal);
             Seen { rows, ready, field, preview, swapped, screen_up }
         });
         let gone = seen.is_none();

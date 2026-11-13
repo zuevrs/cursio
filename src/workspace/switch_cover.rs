@@ -238,6 +238,19 @@ pub(super) fn screen_is_up(alt_screen: bool, cursor_hidden: bool, process: Optio
     alt_screen || (program && (cursor_hidden || drew))
 }
 
+/// Whether the agent's own screen is up in `terminal`, as the window sees it: the card's look at a pane and the clock of a start both ask this. A pane whose
+/// program is over (`exited`, or the shell said that its command is done: `Terminal::ended`) has no program in front, whatever process the window still has for
+/// it. The server looks at what is in front of a pane only every 700 ms (`watch_panes`), so a program that was seen in front and then stopped at once stays the
+/// pane's process until the next look, and the prompt that its shell drew in the meantime is a screen that "has changed since the program began". Taken for a
+/// screen that is up, a start that failed lost its card at that look and left the pane as an ended band, with the failure never said. What a program that took
+/// the whole screen left on it still counts.
+pub(super) fn terminal_screen_is_up(terminal: &Terminal) -> bool {
+    let mode = terminal.mode();
+    let over = terminal.exited.is_some() || terminal.ended().is_some();
+    let in_front = if over { None } else { terminal.process.as_deref() };
+    screen_is_up(mode.contains(TermMode::ALT_SCREEN), !mode.contains(TermMode::SHOW_CURSOR), in_front, terminal.drew_since_program_began())
+}
+
 /// Whether a pane that is switched to `to` ended before that form was up: its program is gone (`exited`), or the agent's own screen was
 /// asked for and what the pane tells is an ended Thread. The pane keeps the command of the Thread it came from, and a program that is
 /// started in it and stops at once (`omp` that does not know the session it was asked to go on from) is told as an ended Thread
@@ -383,10 +396,7 @@ impl Workspace {
         let terminal = pane.terminal.read(cx);
         let drawn = match held.to {
             Form::Chat => thread_is_drawn(pane.chat.is_some(), terminal.chat().is_some_and(|log| log.preparing.is_some())),
-            Form::Terminal => {
-                let mode = terminal.mode();
-                screen_is_up(mode.contains(TermMode::ALT_SCREEN), !mode.contains(TermMode::SHOW_CURSOR), terminal.process.as_deref(), terminal.drew_since_program_began())
-            }
+            Form::Terminal => terminal_screen_is_up(terminal),
         };
         let ended = ended_before_up(held.to, terminal.exited.is_some(), terminal.ended().is_some());
         (drawn && (held.cardless || card_has_come_in(held.since, Instant::now(), widgets::moves())), ended)
