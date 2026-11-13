@@ -1140,14 +1140,6 @@ pub(crate) fn strings_in<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
     }
 }
 
-/// A file to be read, if it is a regular one: a pipe that is named like a session file is none, and is not waited for (opening one that
-/// nobody writes to blocks for ever).
-fn open_regular(path: &Path) -> Option<std::fs::File> {
-    use crate::os_fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path).ok()?;
-    file.metadata().ok()?.is_file().then_some(file)
-}
-
 /// What one line of a session file adds to a brief.
 fn line_of(product: Product, line: &Value, into: &mut Builder) {
     let store = product.spec().sessions.unwrap_or(&crate::vendors::omp::SESSIONS);
@@ -1170,10 +1162,11 @@ fn for_each_line_of(product: Product, path: &Path, mut each: impl FnMut(&Value))
 
 /// Every line of a session file that is JSON, in order, with the bounds that reading a session has: a line that is not JSON, or is more
 /// than a few megabytes, is let go of, and so are bytes that are not UTF-8 (the words around them are kept). Only the first `limit` bytes
-/// of the file are read when it says. None where the file cannot be opened or read.
+/// of the file are read when it says. None where the file cannot be opened or read. The file is opened as a regular one only (a pipe that is named like a session
+/// file is none, and is not waited for), and one that Codex packed is read as what it unpacks to.
 fn for_each_line(path: &Path, limit: Option<u64>, mut each: impl FnMut(&Value)) -> Option<()> {
-    let file = open_regular(path)?;
-    let mut reader = std::io::BufReader::new(file.take(limit.map_or(MOST_READ, |limit| limit.min(MOST_READ))));
+    let most = limit.map_or(MOST_READ, |limit| limit.min(MOST_READ));
+    let mut reader = std::io::BufReader::new(crate::sessions::codex::open_rollout_within(path, most)?.take(most));
     let mut line: Vec<u8> = Vec::new();
     loop {
         line.clear();
