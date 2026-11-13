@@ -326,7 +326,7 @@ mod tests {
         assert_eq!(PAD_Y, design::HALF);
         assert_eq!(ICON, 16.0, "the picture is the icon size of the set");
         assert_eq!(TILE, ICON_BUTTON);
-        assert!(DOT < 8.0, "a dot under eight points is a round thing that the rule of the capsules allows");
-        assert!(TITLE > NOTE && TITLE_LINE > NOTE_LINE);
+        const { assert!(DOT < 8.0, "a dot under eight points is a round thing that the rule of the capsules allows") };
+        const { assert!(TITLE > NOTE && TITLE_LINE > NOTE_LINE) };
     }
 }
