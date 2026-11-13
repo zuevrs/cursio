@@ -78,7 +78,8 @@ pub(in crate::settings_ui) struct Said {
 }
 
 /// What the line under a row says: the worst of the facts that the head does not say. None where there is nothing: every fact is `Ok` or `Unknown`, or the
-/// head says all that is wrong.
+/// head says all that is wrong. The row itself asks `said_without`, which may hold one fact back; the tests ask this plain case.
+#[cfg(test)]
 pub(in crate::settings_ui) fn said_of(health: &Health, head: &Head) -> Option<Said> {
     said_without(health, head, None)
 }
