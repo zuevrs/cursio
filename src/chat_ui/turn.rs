@@ -256,7 +256,16 @@ pub(super) fn opens(details: &[Detail]) -> bool {
 pub(super) fn open_target(cwd: &Path, said: &str) -> Option<(PathBuf, Option<usize>)> {
     let bare = |c: char| matches!(c, '`' | '\'' | '"' | ',' | ';' | '(' | ')');
     let said = said.trim().trim_matches(bare);
-    let said = said.strip_prefix("file://").unwrap_or(said);
+    // A `file:` address is read as the terminal reads one (`osc::file_path`): the host is none or this computer's, the `%` escapes are the characters they stand for (`my%20proj`), and
+    // on Windows the drive is the first part of its path (`file:///C:/Users/me/a.rs`, which is `C:\Users\me\a.rs` and not a path under the folder of the Thread). An address that names
+    // another computer's file is no file of this one.
+    let decoded;
+    let said = if said.get(..7).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file://")) {
+        decoded = crate::osc::file_path(said.as_bytes())?;
+        decoded.as_str()
+    } else {
+        said
+    };
     if said.is_empty() || said.contains("://") {
         return None;
     }
