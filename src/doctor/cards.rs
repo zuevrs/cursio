@@ -75,7 +75,9 @@ const QUIRKS: [(VendorId, &[&str]); 9] = [
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
-    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands"]),
+    // Mended to the new fact (r259): `is_spelling_of_another` says that a model whose description begins `Same route as` is another spelling of a row
+    // the list has (the window draws it in the quietest ink; nothing is hidden).
+    (VendorId::Dsh, &["local_history", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another"]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.

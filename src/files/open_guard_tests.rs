@@ -119,7 +119,7 @@ const NEEDLES: [&str; 4] = ["files::open(", "\"/usr/bin/open\"", "cx.open_with_s
 
 /// Every place outside the tests that hands the Mac a path, with how many times and what the path is and how it is opened. A row says
 /// whether the Mac's `open` can RUN what it is given and what stops it.
-const FILE_DOORS: [(&str, &str, usize, &str); 15] = [
+const FILE_DOORS: [(&str, &str, usize, &str); 16] = [
     (
         "files::open(",
         "src/chat_ui/agent_sheet.rs",
@@ -175,6 +175,14 @@ const FILE_DOORS: [(&str, &str, usize, &str); 15] = [
         "src/control/open.rs",
         1,
         "`open -a` with Cursio's own app bundle, to start the window; no path of a person's folder goes to it",
+    ),
+    // Mended to the new fact (build261, r259): the start of an editor that is an app of this Mac with no command line of its own.
+    (
+        "\"/usr/bin/open\"",
+        "src/editor.rs",
+        1,
+        "`editor::plan`: an editor app that has no command of its own (`spec().app`) is started by `open -a APP` with the person's folder or file as \
+         its argument; the app is one that was found installed and the path is only opened BY it as a document, so the Mac runs nothing that the path names",
     ),
     ("\"/usr/bin/open\"", "src/files.rs", 1, "`files::open`: the one door for a path of a person's folder; its arguments are `open_arguments`'s"),
     ("\"/usr/bin/open\"", "src/region.rs", 1, "the Screen Recording pane of System Settings: a fixed address, no path"),
