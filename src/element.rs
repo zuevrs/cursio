@@ -1016,8 +1016,8 @@ impl Element for TerminalElement {
             // The glyphs that are drawn on their own: as wide as the font makes them, and no wider than the cell they are
             // in, or the two when the cell after is blank; a narrower one is centred; none spills into the next cell.
             for fit in &build.fits {
-                let face = if fit.bold { &bold } else { &regular };
-                let run_at = |font_size: Pixels| {
+                let own = if fit.bold { &bold } else { &regular };
+                let shaped_in = |face: &Font, font_size: Pixels| {
                     let run = TextRun {
                         len: fit.text.len(),
                         font: face.clone(),
@@ -1028,6 +1028,12 @@ impl Element for TerminalElement {
                     };
                     text_system.shape_line(SharedString::from(fit.text.clone()), font_size, &[run], None)
                 };
+                // A symbol that the pane's face draws as a box is drawn in the carried symbols where the text system cannot reach them by the list (`symbols::face_for`).
+                let carried = termfont::symbols::face_for(own, &look.fallbacks, |face| {
+                    shaped_in(face, font_size).runs.iter().flat_map(|run| run.glyphs.iter().map(|glyph| glyph.id.0)).collect()
+                });
+                let face = carried.as_ref().unwrap_or(own);
+                let run_at = |font_size: Pixels| shaped_in(face, font_size);
                 let natural = run_at(font_size);
                 let next_blank = build.chars.get(fit.col + 1).is_none_or(|next| *next == ' ');
                 let cells = if fit.span > 1 { fit.span } else { termfont::symbol_cells(f32::from(natural.width()), cell_w, next_blank) };

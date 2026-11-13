@@ -27,6 +27,30 @@ pub fn register(text_system: &gpui_kit::TextSystem) -> bool {
     }
 }
 
+/// The face to draw one symbol in where the text system cannot reach the carried font through a list of fallbacks: `own` is the face of the pane, `fallbacks` the
+/// pane's list (`termfont::fallbacks`) and `glyphs` the glyph numbers that a face draws the symbol with. DirectWrite looks the families of such a list up among the fonts
+/// that are installed, and the carried font was added to the text system and is not, so on Windows a symbol that the pane's own face has no glyph for comes out as that
+/// face's empty box (glyph 0) with the family on the list. The family as the face itself is looked up among the added fonts too, and is the answer when it has the glyph.
+/// None where the pane's face draws the symbol, where the list does not ask for the family (it was emptied), where the family has no glyph for it either, and on a Mac,
+/// whose CoreText was told of the font (`register`) and finds it by the list.
+pub fn face_for(own: &gpui_kit::Font, fallbacks: &[String], glyphs: impl Fn(&gpui_kit::Font) -> Vec<u32>) -> Option<gpui_kit::Font> {
+    #[cfg(windows)]
+    {
+        let boxed = |face: &gpui_kit::Font| glyphs(face).contains(&0);
+        if !fallbacks.iter().any(|name| name.as_str() == FAMILY) || !boxed(own) {
+            return None;
+        }
+        let mut carried = gpui_kit::font(FAMILY);
+        carried.weight = own.weight;
+        (!boxed(&carried)).then_some(carried)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (own, fallbacks, glyphs);
+        None
+    }
+}
+
 /// Registers the font with CoreText for the process: the calls of the system, with each object made here let go of here.
 #[cfg(all(target_os = "macos", not(test)))]
 fn with_core_text(bytes: &'static [u8]) -> bool {
@@ -196,5 +220,36 @@ mod tests {
         for ch in ['a', 'm', 'W', '0', ' ', '-', '|', '\u{2500}', '\u{e9}', '日', '\u{1f600}'] {
             assert!(!covers(BYTES, ch), "{ch:?} is not a picture, and the font has none");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_symbol_that_the_pane_draws_as_a_box_is_drawn_in_the_carried_family_where_that_has_it() {
+        use gpui_kit::{FontWeight, font};
+        let own = font("Cascadia Mono");
+        let list = vec!["Segoe UI Emoji".to_string(), FAMILY.to_string()];
+        // Glyph 0 is the box of a font: the pane's face draws it, and the carried family draws the glyph that it has.
+        let draws = |face: &gpui_kit::Font| if &*face.family == FAMILY { vec![42] } else { vec![0] };
+        let carried = face_for(&own, &list, draws).expect("the carried family draws what the pane's face has no glyph for");
+        assert_eq!(&*carried.family, FAMILY);
+        assert!(carried.fallbacks.is_none(), "the family is the face itself and has no list of its own");
+        // A heavier face asks for the family at its weight.
+        assert_eq!(face_for(&own.clone().bold(), &list, draws).map(|face| face.weight), Some(FontWeight::BOLD));
+        // Not where the pane's face has the glyph (a patched family), where the list does not ask for the family, or where the family has no glyph for it either.
+        assert!(face_for(&own, &list, |_| vec![42]).is_none());
+        assert!(face_for(&own, &[], draws).is_none());
+        assert!(face_for(&own, &["Segoe UI Emoji".to_string()], draws).is_none());
+        assert!(face_for(&own, &list, |_| vec![0]).is_none());
+        // A symbol of two glyphs is a box when either is.
+        assert!(face_for(&own, &list, |face| if &*face.family == FAMILY { vec![42, 43] } else { vec![7, 0] }).is_some());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn where_the_list_reaches_the_carried_font_a_symbol_keeps_the_face_of_its_pane() {
+        use gpui_kit::font;
+        let own = font("Menlo");
+        let list = vec![FAMILY.to_string()];
+        assert!(face_for(&own, &list, |_| vec![0]).is_none(), "CoreText was told of the font, and a box is not asked about");
     }
 }
