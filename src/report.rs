@@ -648,7 +648,37 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(path)?.write_all(text.as_bytes())
 }
 
-/// Writes the parts, redacted, as a folder in `out` and makes a zip of it when `zip` can; the folder goes when the zip is
+/// Makes `archive`, a zip of the folder `stem` in `out`: with the `zip` that a Mac and a Linux have and, where there is none,
+/// with the `tar` that comes with Windows (it writes a zip for a name that ends in `.zip`). True when the archive is there.
+fn make_zip(out: &Path, stem: &str, archive: &Path) -> bool {
+    let run = |mut command: std::process::Command| {
+        command.current_dir(out).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        command.status().is_ok_and(|status| status.success() && archive.exists())
+    };
+    let mut zip = crate::os_exec::command(crate::agents::on_path("zip"));
+    zip.args(["-q", "-r", "-X"]).arg(archive).arg(stem);
+    if run(zip) {
+        return true;
+    }
+    #[cfg(windows)]
+    if let Some(program) = windows_tar() {
+        let _ = std::fs::remove_file(archive);
+        let mut tar = crate::os_exec::command(program);
+        tar.args(["-a", "-c", "-f"]).arg(archive).arg(stem);
+        return run(tar);
+    }
+    false
+}
+
+/// The `tar` that Windows brings (`System32\tar.exe`), by its whole path: the first `tar` of the PATH may be the GNU one of a
+/// Git for Windows, and that one writes no zip for a name that ends in `.zip`.
+#[cfg(windows)]
+fn windows_tar() -> Option<PathBuf> {
+    let root = std::env::var_os("SystemRoot").map(PathBuf::from).filter(|root| root.is_absolute())?;
+    Some(root.join("System32").join("tar.exe")).filter(|tar| tar.is_file())
+}
+
+/// Writes the parts, redacted, as a folder in `out` and makes a zip of it when it can; the folder goes when the zip is
 /// there. The report is where it says.
 pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Report, String> {
     let folder = out.join(stem);
@@ -666,17 +696,7 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
         names.push(name.clone());
     }
     let archive = out.join(format!("{stem}.zip"));
-    let zipped = use_zip
-        && crate::os_exec::command(crate::agents::on_path("zip"))
-            .current_dir(out)
-            .args(["-q", "-r", "-X"])
-            .arg(&archive)
-            .arg(stem)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success() && archive.exists());
+    let zipped = use_zip && make_zip(out, stem, &archive);
     if zipped {
         let _ = std::fs::remove_dir_all(&folder);
         let _ = crate::os_fs::set_private(&archive, crate::os_fs::Private::File);
@@ -995,6 +1015,23 @@ mod tests {
             assert!(!config.contains(ANTHROPIC) && config.contains("theme = \"dark\""), "{config}");
         }
         assert!(explain(&report).contains("cursio-report-test.zip") && explain(&report).contains("Nothing was sent"));
+        let _ = std::fs::remove_dir_all(out);
+    }
+
+    /// Windows has no `zip`, but the `tar` that comes with it writes one: a report is one file there as well, and not a folder
+    /// that a person has to pack to send.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_report_is_a_zip_that_the_tar_of_windows_wrote() {
+        let out = temp("zip-windows");
+        let report = write(&out, "cursio-report-test", &parts(), true).unwrap();
+        assert!(report.zipped, "a zip, and not {:?}", report.path);
+        assert_eq!(report.path, out.join("cursio-report-test.zip"));
+        assert!(!out.join("cursio-report-test").exists(), "the folder goes when the zip is there");
+        let bytes = std::fs::read(&report.path).unwrap();
+        assert!(bytes.starts_with(b"PK\x03\x04"), "a zip begins with its own mark");
+        let holds = |name: &[u8]| bytes.windows(name.len()).any(|part| part == name);
+        assert!(holds(b"cursio-report-test/config.toml") && holds(b"cursio-report-test/logs/server.log"), "the files of the report, under the name of its folder");
         let _ = std::fs::remove_dir_all(out);
     }
 
