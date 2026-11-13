@@ -965,6 +965,8 @@ impl Workspace {
             Some(card.heard.as_ref().filter(|heard| heard.root == root)?.id)
         };
         let mut at_work: Vec<String> = self.sessions_at_work(cx).into_iter().map(str::to_string).collect();
+        // The sessions of the group `Running` are no earlier ones (`earlier_all`): the list is made again when they change.
+        at_work.extend(self.running_ids(root, cx));
         at_work.sort();
         let filter = self.session_filter(cx);
         let marks_version = card.marks_version;
@@ -2454,6 +2456,11 @@ mod session_dsh_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_resume_tests.rs"]
 mod session_resume_tests;
+
+// The group `Running` over the earlier sessions: its place, its rows, its press and what a pane holds, at 300 and 420 points (design41).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "running_group_tests.rs"]
+mod running_group_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "list_earlier_tests.rs"]

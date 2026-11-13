@@ -545,5 +545,6 @@ Where things are:
 - `src/config.rs`, `src/config_edit.rs`, `src/import.rs`, `src/theme.rs`, `src/theme/`: the config and its writer, the import of other terminals' settings, the looks.
 - `src/gitops.rs`, `src/worktree.rs`, `src/checkpoint.rs`, `src/scheduler.rs`: backends with a command line of their own.
 - `src/session_notes.rs`: the short notes a person writes on a session of the Sessions panel (the row's menu, or Session note in the palette), kept in `session-notes.json` in Cursio's data folder; no agent, hook or tool is ever told one.
+- `src/sessions/running.rs`, `src/workspace/card/running_group.rs`: the sessions that run on this computer right now, whoever started them, and the group `Running` of the Sessions panel that lists them. The model is data: Claude Code's pid files with the start of their program, a Codex, omp or pi session file written to in the last 30 seconds, a dsh session whose folder was; `merge` leaves out what a pane of this window holds. The panel reads it every 5 seconds while it is open and never while it is closed. Cursor Agent and OpenCode give a list with no running flag, so they are not listed as running. Nothing is stopped, attached or asked.
 - `src/harness.rs`: the scripts that drive the offscreen app ([scripts.md](scripts.md)).
 - `bundle.sh` makes `Cursio.app`; [RELEASE.md](RELEASE.md) says how a release is made.
