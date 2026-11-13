@@ -1,3 +1,4 @@
+use super::helper_doors::{Doors, PARENT_BASE, PARENT_LETTERS, TO_TAB_WIDTH};
 use super::panes::Running;
 use super::*;
 use crate::design;
@@ -60,6 +61,11 @@ pub(super) struct HeaderChips {
     pub find: bool,
     /// The Thread's agent was let go of while it was quiet (`asleep.rs`): the head has the quiet chip that says so and wakes it.
     pub asleep: bool,
+    /// The pane is a helper that stands in a tab of its own, and its Manager is in another one: the head has the chip that says whose it is (`<arrow> <Manager>`,
+    /// `helper_doors.rs`) and goes to the Manager. How many letters the Manager's name has (none: 0, the pane has no such Manager).
+    pub parent_chars: usize,
+    /// The pane is a helper that stands beside its Manager, in the Manager's tab: the head has the button `To tab`, which takes it out into a tab of its own.
+    pub to_tab: bool,
     /// The buttons the person hid (`chrome_buttons`): the head counts no room for them.
     pub hidden: PaneHide,
 }
@@ -134,6 +140,10 @@ pub(super) struct HeaderFit {
     /// The chip of a Thread whose agent was let go of: `Full` or `Hidden` (the tile's tooltip says it then, and the pane's menu has the line
     /// that wakes it).
     pub asleep: ChipFit,
+    /// The chip that says whose helper the pane is and goes to its Manager: `Full` or `Hidden` (the pane's menu has the line `Go to <Manager>` then).
+    pub parent: ChipFit,
+    /// The button that takes a helper beside its Manager out into a tab: `Full` or `Hidden` (the pane's menu has `Break pane out to a tab` as it always had).
+    pub to_tab: ChipFit,
 }
 
 /// What a line of the pane's menu does: the chips of the pane's header that had no room and went behind the menu, and what the
@@ -145,6 +155,8 @@ pub(super) enum HeaderMenuDo {
     Track(String),
     NotAnAgent(String),
     Info,
+    /// Goes to the pane that began this one, which the head's chip had no room for (`helper_doors.rs`).
+    GoToManager(PaneId),
     /// Opens the services of the pane's project.
     Services,
     /// Opens the programs that run in the pane.
@@ -455,6 +467,12 @@ enum Piece {
     /// that lost it is the head that never had it. It also asks for the room of a name's caret (`NAME_CARET`) before it stays. Its line is in
     /// the pane's menu, and the key is Command-F.
     Find,
+    /// The chip that says whose helper the pane is (`design38_helpers_fold`): the first to give way of all, with the button `To tab`, so that a head that lost
+    /// it is the head that never had it, and nothing the head showed before it is given up for it. The pane's menu has a line that goes to the Manager.
+    Parent,
+    /// The button that takes a helper out of its Manager's tab: the same place in the order as the chip (a pane never has both), and the pane's menu has
+    /// `Break pane out to a tab` for it.
+    ToTab,
 }
 
 /// In the order they give way as the head narrows: the buttons of plugins, what the agent said, the branch, what the head offers (a
@@ -474,8 +492,10 @@ enum Piece {
 /// reads the rest. A plugin's buttons are first, so that what comes after them goes in the order it always did, and as if they were
 /// not there. The sign of Find is before them (design19_find_strip): it came last into the head, from a strip over the Thread that took a
 /// row of its own, and it is one icon of 24 points that the pane's menu and Command-F say as well, so what the head had before it is
-/// never given up for it.
-const GIVEN_UP: [Piece; 14] = [
+/// never given up for it. The chip of a helper's Manager and the button `To tab` (`design38_helpers_fold`) are before all of them, for the same reason.
+const GIVEN_UP: [Piece; 16] = [
+    Piece::Parent,
+    Piece::ToTab,
     Piece::Find,
     Piece::Plugins,
     Piece::Sentence,
@@ -528,6 +548,8 @@ impl Piece {
             Piece::Form => drop_whole(&mut fit.form),
             Piece::Plugins => drop_whole(&mut fit.plugins),
             Piece::Find => drop_whole(&mut fit.find),
+            Piece::Parent => drop_whole(&mut fit.parent),
+            Piece::ToTab => drop_whole(&mut fit.to_tab),
         }
     }
 }
@@ -560,6 +582,8 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         plugins: present(plugin_buttons > 0),
         find: present(chips.find && !chips.hidden.find),
         asleep: present(chips.asleep),
+        parent: present(chips.parent_chars > 0),
+        to_tab: present(chips.to_tab),
     };
     // What the name asks for: its words, and after them the caret of a door (`NAME_CARET`), which the words do not count: a head that was full by the count
     // of the words alone cut the name's last letters where the caret stands (`golden_empty_turn_410` had `Claude C…` for `Claude Code`), and the pieces that
@@ -568,8 +592,10 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
     // What stands round the pieces: the padding, the tile, and the gap that is before every piece but the first. The line that
     // holds the folder, the branch and the sentence is always a piece (it is what is left over), like the name and the buttons.
     let others = |fit: &HeaderFit| -> f32 {
-        let chips_here =
-            [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find, fit.asleep].iter().filter(|chip| **chip != ChipFit::Hidden).count();
+        let chips_here = [fit.state, fit.running, fit.silence, fit.suggestion, fit.zoomed, fit.form, fit.manager, fit.find, fit.asleep, fit.parent, fit.to_tab]
+            .iter()
+            .filter(|chip| **chip != ChipFit::Hidden)
+            .count();
         // The padding and the gap are the style's (`design::pane_head`): one arithmetic, with the numbers of the head that is drawn.
         let head = crate::design::pane_head();
         head.pad() + TILE + (3 + chips_here) as f32 * head.gap
@@ -628,7 +654,9 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         };
         let find_w = if fit.find == ChipFit::Hidden { 0.0 } else { FIND_BUTTON };
         let asleep_w = if fit.asleep == ChipFit::Hidden { 0.0 } else { ASLEEP_WORD };
-        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w + find_w + asleep_w
+        let parent_w = if fit.parent == ChipFit::Hidden { 0.0 } else { PARENT_BASE + chips.parent_chars.min(PARENT_LETTERS) as f32 * LETTER };
+        let to_tab_w = if fit.to_tab == ChipFit::Hidden { 0.0 } else { TO_TAB_WIDTH };
+        state_w + running_w + silence_w + suggestion_w + zoomed_w + form_w + manager_w + find_w + asleep_w + parent_w + to_tab_w
     };
     // Each plugin button is an icon button of the head's own size, with the gap that the buttons have between them.
     let plugins_w = |fit: &HeaderFit| if fit.plugins == ChipFit::Hidden { 0.0 } else { plugin_buttons as f32 * PLUGIN_BUTTON };
@@ -789,6 +817,8 @@ impl Workspace {
         let pane_hidden = self.config.pane_buttons();
         let (plugin_buttons, plugins_off): (Vec<_>, Vec<_>) =
             self.pane_plugin_buttons(id, cx).into_iter().partition(|button| !pane_hidden.has(&button.pane_probe()));
+        // What the head has of the pane that began this one: the chip that goes to it, or the button that takes this one out of its tab.
+        let doors = self.head_doors(id, cx);
         let fit = header_fit_with(
             width,
             HeaderChips {
@@ -807,6 +837,11 @@ impl Workspace {
                 door: self.head_name_is_door(id, cx),
                 find: self.head_has_find(id, cx),
                 asleep: self.is_asleep(id, cx),
+                parent_chars: match &doors {
+                    Some(Doors::Parent { name, .. }) => name.chars().count(),
+                    _ => 0,
+                },
+                to_tab: doors == Some(Doors::ToTab),
                 hidden: PaneHide::of(&pane_hidden),
             },
             plugin_buttons.len(),
@@ -836,6 +871,12 @@ impl Workspace {
         // The chip of a Thread that sleeps, which the head had no room for: the line that wakes it.
         if self.is_asleep(id, cx) && fit.asleep == ChipFit::Hidden {
             rows.push(("Wake this Thread".to_string(), "wake-thread".to_string(), HeaderMenuDo::Wake, true));
+        }
+        // The chip that says whose helper the pane is, which the head had no room for: the line that goes to the Manager.
+        if fit.parent == ChipFit::Hidden
+            && let Some(Doors::Parent { manager, name }) = doors
+        {
+            rows.push((format!("Go to {name}"), "go-to-manager".to_string(), HeaderMenuDo::GoToManager(manager), true));
         }
         if fit.silence == ChipFit::Hidden
             && let Some(silence) = silence
@@ -946,6 +987,7 @@ impl Workspace {
             HeaderMenuDo::Track(program) => self.teach(&program, id, cx),
             HeaderMenuDo::NotAnAgent(program) => self.not_an_agent(&program, cx),
             HeaderMenuDo::Info => {}
+            HeaderMenuDo::GoToManager(manager) => self.go_to_manager(manager, window, cx),
             HeaderMenuDo::Services => self.toggle_pane_services_popover(id, cx),
             HeaderMenuDo::Processes => self.toggle_pane_proc_popover(id, cx),
             HeaderMenuDo::SplitRight => {
@@ -1282,6 +1324,8 @@ impl Workspace {
         // In the Glass of a Mac the head stays in its card and the bar's buttons stand over its right end: it is as much narrower (`head_row.rs`, `HeadRow::over`).
         let under_group = self.head_under_the_group(id, rect);
         let row_taken = in_row.map_or(0.0, |row| row.taken) + under_group;
+        // What the head has of the pane that began this one (`helper_doors.rs`): the chip that goes to it, or the button that takes this one out of its tab.
+        let doors = self.head_doors(id, cx);
         let fit = header_fit_with(
             (rect.w - corner_taken - row_taken).max(0.0),
             HeaderChips {
@@ -1300,6 +1344,11 @@ impl Workspace {
                 door,
                 find: self.head_has_find(id, cx),
                 asleep: asleep && !dead,
+                parent_chars: match &doors {
+                    Some(Doors::Parent { name, .. }) => name.chars().count(),
+                    _ => 0,
+                },
+                to_tab: doors == Some(Doors::ToTab),
                 hidden: hide,
             },
             plugin_buttons.len(),
@@ -1325,6 +1374,13 @@ impl Workspace {
         }
         if fit.manager == ChipFit::Hidden {
             probe::forget_exact(&format!("pane-manager-{id}"));
+        }
+        // The chip that goes to the Manager and the button that takes the pane out of its tab: where they are not drawn they are not where they were.
+        if fit.parent == ChipFit::Hidden {
+            probe::forget_exact(&format!("pane-parent-{id}"));
+        }
+        if fit.to_tab == ChipFit::Hidden {
+            probe::forget_exact(&format!("pane-to-tab-{id}"));
         }
         // The chip that offers to track a program: all of it, only its picture (which tracks), or nothing.
         if suggestion.is_none() || fit.suggestion == ChipFit::Hidden {
@@ -1361,6 +1417,8 @@ impl Workspace {
         // right edge and the `...` the second, whatever else is drawn: the switch is never alone in the middle of the head and the `...`
         // does not move when a pane gains or loses its switch (build127, t4). The sign of Find is the first of the group, as it was.
         let find_sign = (fit.find != ChipFit::Hidden).then(|| self.find_sign(id, group.clone(), menu_open, cx));
+        // A helper that stands beside its Manager has the way back to a tab of its own before the head's buttons, in words (`helper_doors.rs`).
+        let to_tab_button = (doors == Some(Doors::ToTab) && fit.to_tab != ChipFit::Hidden).then(|| self.to_tab_button(id, menu_open, cx));
         // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
         // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
         // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and shows with the pane as they do
@@ -1392,6 +1450,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
+            .children(to_tab_button)
             .children(find_sign)
             .children(plugin_icons)
             .when_some(zoom.filter(|_| zoom_on), |this, zoomed| {
@@ -1491,6 +1550,11 @@ impl Workspace {
         let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| self.state_chip_view(id, &chip, fit.state, cx));
         let running_view = running.as_ref().filter(|_| fit.running != ChipFit::Hidden).map(|running| self.running_word(id, running, cx));
         let asleep_view = (asleep && !dead && fit.asleep != ChipFit::Hidden).then(|| self.asleep_chip(id, cx));
+        // Whose helper the pane is, when it has a tab of its own and its Manager stands in another: a press goes to the Manager (`helper_doors.rs`).
+        let parent_view = match &doors {
+            Some(Doors::Parent { manager, name }) if fit.parent != ChipFit::Hidden => Some(self.parent_chip(id, *manager, name, cx)),
+            _ => None,
+        };
         // The pane's dot is the tile's: what the tab says of it, and that it ended when it did. What the head had no room for is the
         // tile's tooltip, with what the chip used to fold away.
         let tile_status = if dead { Some(mark::Status::Failed) } else { crate::notify::marks::keep(tile.status) };
@@ -1639,6 +1703,8 @@ impl Workspace {
                     move || format!("pane-head-name-{id}"),
                 )
             })
+            // Whose helper this pane is, when it stands in a tab of its own: the arrow and the name of its Manager, and a press goes there.
+            .children(parent_view)
             // The person's word that this agent leads the panes it started: a small badge, which says nothing more.
             .when(fit.manager != ChipFit::Hidden, |this| this.child(self.manager_badge(id, fit.manager == ChipFit::Icon)))
             // Said quietly, and a click puts the panes back.
@@ -2272,6 +2338,8 @@ mod tests {
             door: false,
             find: false,
             asleep: false,
+            parent_chars: 0,
+            to_tab: false,
             hidden: PaneHide::default(),
         };
         // The widest at which a piece is no longer whole, or None when it stays whole to the narrowest head.
@@ -2647,6 +2715,8 @@ mod tests {
                 door: false,
                 find: false,
                 asleep: false,
+                parent_chars: 0,
+                to_tab: false,
                 hidden: PaneHide::default(),
             },
         ];
@@ -2700,6 +2770,8 @@ mod tests {
             door: false,
             find: false,
             asleep: false,
+            parent_chars: 0,
+            to_tab: false,
             hidden: PaneHide::default(),
         }
     }
@@ -2918,6 +2990,72 @@ mod tests {
         for head in [an_agent_head(), a_crowded_head(), HeaderChips::default()] {
             for width in 100..1700 {
                 assert_eq!(header_fit_with(width as f32, head, 2).find, ChipFit::Hidden, "{head:?} at {width}");
+            }
+        }
+    }
+
+    /// The heads of the tests of the chip that says whose helper a pane is (`parent_chars`: the letters of its Manager's name).
+    fn heads_with_a_manager() -> [(&'static str, HeaderChips); 4] {
+        [
+            ("every chip a head has", HeaderChips { parent_chars: 6, ..a_crowded_head() }),
+            ("omp in a repository", HeaderChips { parent_chars: 6, ..an_agent_head() }),
+            ("claude code in a repository", HeaderChips { parent_chars: 14, ..a_thread_head() }),
+            ("a name and nothing else", HeaderChips { heading_chars: 3, parent_chars: 6, ..Default::default() }),
+        ]
+    }
+
+    #[test]
+    fn the_chip_of_a_helpers_manager_and_the_button_to_tab_are_the_first_things_the_head_gives_up_and_the_head_that_lost_one_is_the_head_that_never_had_it() {
+        for (name, head) in heads_with_a_manager() {
+            let bare = HeaderChips { parent_chars: 0, ..head };
+            // The chip of a helper in a tab of its own, and the button of one beside its Manager: a head has the one or the other.
+            for (door, with_door) in [("chip", head), ("button", HeaderChips { to_tab: true, ..bare })] {
+                let drawn = |fit: &HeaderFit| fit.parent != ChipFit::Hidden || fit.to_tab != ChipFit::Hidden;
+                let mut folded_at = None;
+                for width in (100..1700).rev() {
+                    let (with, without) = (header_fit_with(width as f32, with_door, 0), header_fit_with(width as f32, bare, 0));
+                    assert!(!drawn(&without), "{name}: a head with no Manager has neither");
+                    if !drawn(&with) {
+                        // The head that lost it is the head that never had it: every piece, and the room the name has.
+                        assert_eq!(with, without, "{name}, the {door} folded at {width}");
+                        folded_at.get_or_insert(width);
+                        continue;
+                    }
+                    assert!(folded_at.is_none(), "{name}: the {door} came back at {width}");
+                    // While it is drawn nothing else has given way, and the name has the less room for it.
+                    assert_eq!(
+                        HeaderFit { parent: ChipFit::Hidden, to_tab: ChipFit::Hidden, heading_max: without.heading_max, ..with },
+                        without,
+                        "{name}, the {door} at {width}"
+                    );
+                    assert_eq!(with.buttons, Buttons::Full, "{name}: the head's buttons are all there while the {door} is, at {width}");
+                    assert!(with.heading_max <= without.heading_max && with.heading_max >= 36.0, "{name}: the room of the name at {width}");
+                }
+                assert!(folded_at.is_some(), "{name}: the {door} has to fold in a narrow head");
+            }
+        }
+    }
+
+    #[test]
+    fn a_longer_name_of_a_manager_asks_for_the_room_of_its_letters_up_to_fourteen_and_not_beyond() {
+        let widest_without = |head: HeaderChips| (100..1700).rev().find(|width| header_fit(*width as f32, head).parent == ChipFit::Hidden).unwrap();
+        let head = a_thread_head();
+        let (six, fourteen, thirty) =
+            (widest_without(HeaderChips { parent_chars: 6, ..head }), widest_without(HeaderChips { parent_chars: 14, ..head }), widest_without(HeaderChips { parent_chars: 30, ..head }));
+        assert!(fourteen > six, "eight letters more are 46 points more: {six} and {fourteen}");
+        assert!(((fourteen - six) - (8.0 * LETTER) as i32).abs() <= 2, "by the letters it counts: {six} and {fourteen}");
+        assert_eq!(thirty, fourteen, "a name longer than the chip holds is cut by the chip and asks for no more");
+        // One point wider and the chip is there, whole; at the width it is not, the head is as if the pane had no Manager.
+        assert_eq!(header_fit(six as f32 + 1.0, HeaderChips { parent_chars: 6, ..head }).parent, ChipFit::Full);
+        assert_eq!(header_fit(six as f32, HeaderChips { parent_chars: 6, ..head }), header_fit(six as f32, head));
+    }
+
+    #[test]
+    fn a_pane_that_has_no_manager_has_neither_the_chip_nor_the_button_at_any_width() {
+        for head in [an_agent_head(), a_crowded_head(), a_thread_head(), HeaderChips::default()] {
+            for width in 100..1700 {
+                let fit = header_fit_with(width as f32, head, 2);
+                assert_eq!((fit.parent, fit.to_tab), (ChipFit::Hidden, ChipFit::Hidden), "{head:?} at {width}");
             }
         }
     }

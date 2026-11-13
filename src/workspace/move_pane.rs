@@ -197,6 +197,49 @@ impl Workspace {
         self.move_pane_to(id, None, Place::Alone, false, window, cx);
     }
 
+    /// The pane of the tab at `ix` that another pane of this window began, which stands in another tab, and the pane that began it: the tab of a helper, and
+    /// its Manager (`Show beside` in the tab's menu). None for a tab that is not a helper's.
+    pub(super) fn helper_of_tab(&self, ix: usize) -> Option<(PaneId, PaneId)> {
+        let tab = self.tabs.get(ix)?;
+        let mut ids = vec![tab.focused];
+        ids.extend(self.float.panes(tab).into_iter().filter(|id| *id != tab.focused));
+        ids.into_iter().find_map(|id| self.manager_of_pane(id).filter(|manager| !self.float.holds(tab, *manager)).map(|manager| (id, manager)))
+    }
+
+    /// The line of the menu of the tab `tab` that brings its helper beside the helper's Manager (`Show beside claude`); none for a tab that is not a helper's.
+    pub(super) fn beside_line(&self, tab: u64, cx: &gpui_kit::App) -> Option<String> {
+        let ix = self.tabs.iter().position(|candidate| candidate.id == tab)?;
+        let (_, manager) = self.helper_of_tab(ix)?;
+        Some(format!("Show beside {}", menu_name(&self.pane_name(manager, cx))))
+    }
+
+    /// The helper `id` brought beside its Manager: out of its tab into the Manager's, where the room that `kids_beside::beside` asks for is there (at most three
+    /// panes in the tab, each keeping the least width and height). The tab it leaves ends if the helper was all it had. Where there is no room nothing moves and
+    /// a quiet note says what the room must be, with the numbers.
+    pub(super) fn bring_beside(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(manager) = self.manager_of_pane(id) else {
+            return;
+        };
+        let (Some(from), Some(to)) = (self.tab_of_pane(id), self.tab_of_pane(manager)) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        let area = self.panes_area(window);
+        let Some((target, axis)) = kids_beside::beside(&self.tabs[to].root, manager, id, |pane| self.session.parent_pane(pane), area) else {
+            let name = menu_name(&self.pane_name(manager, cx));
+            let (width, height) = (kids_beside::BESIDE_WIDTH, kids_beside::BESIDE_HEIGHT);
+            self.say_here(format!("No room beside {name}: a tab holds three panes at most, each {width:.0} by {height:.0} points or more"), false, cx);
+            return;
+        };
+        let side = match axis {
+            Axis::Columns => Side::Right,
+            Axis::Rows => Side::Down,
+        };
+        self.move_pane_to(id, Some(to), Place::Beside(target, side), true, window, cx);
+    }
+
     /// The whole of a move. `to` is the tab it goes into (the place of it in the row), or none for a tab of its own.
     pub(super) fn move_pane_to(&mut self, id: PaneId, to: Option<usize>, place: Place, ends_tab: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(from) = self.tab_of_pane(id) else {
