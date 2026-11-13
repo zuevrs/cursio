@@ -175,7 +175,12 @@ pub(super) fn shown_path(full: &str, home: Option<&str>) -> String {
 
 /// The name of the folder: the last word of its path (`~` for the home folder, which has none).
 pub(super) fn folder_of(path: &str) -> String {
-    let path = if path.len() > 1 { path.trim_end_matches('/') } else { path };
+    // A path of Windows ends in a `\` as often as in a `/` (`C:\Users\me\work\`), which was left as the empty word after it, and the root of a drive has no name above it: it is said as it is.
+    let ends: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+    let path = if path.len() > 1 { path.trim_end_matches(ends) } else { path };
+    if cfg!(windows) && path.len() == 2 && path.ends_with(':') && path.as_bytes()[0].is_ascii_alphabetic() {
+        return format!("{path}\\");
+    }
     if path == "~" || path == "/" { path.to_string() } else { crate::os_paths::last_part(path).to_string() }
 }
 
