@@ -735,7 +735,7 @@ pub fn put_in_place(
     let read_rc = || match std::fs::read(&rc.file) {
         Ok(bytes) => Ok(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(crate::io_words::cannot("read", rc.file.display(), &error)),
+        Err(error) => Err(crate::io_words::cannot_at("read", &rc.file, &error)),
     };
     let old = read_rc()?;
     let seen = String::from_utf8_lossy(&old);
@@ -1008,7 +1008,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
-    #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
     #[test]
     fn an_rc_file_that_is_not_utf8_is_added_to_and_never_replaced() {
         let home = temp("latin1");
