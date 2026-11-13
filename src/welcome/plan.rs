@@ -280,6 +280,30 @@ pub fn sign_in_line(agent: Agent) -> String {
     format!("{} {}", agent.title(), Stand::SignIn.plain())
 }
 
+/// Where Node.js is got, for the line below (`node_line`). The address is SHOWN, never fetched or opened by Cursio (`outbound_tests::hosts`).
+pub const NODE_GET_IT: &str = "https://nodejs.org";
+
+/// The line that says Node.js was not found, on a PC where a Thread is offered: the Thread of Claude Code, Codex and pi goes through an npm adapter that is started with `node`
+/// (`adapters`), and nothing in the app puts Node.js on a computer. It names the agents of `here` whose Thread goes that way, in the order of the marks, and gives the place to get
+/// Node.js, as the line of a missing Git does (`win_git::missing_words`). None where the system is not Windows (`windows`, given and not read, so that a test asks for both), where
+/// `node` was found (`node_found`: `firstrun::node_is_here`) and where no agent that is here has such a Thread.
+pub fn node_line(here: &Readiness, windows: bool, node_found: bool) -> Option<String> {
+    if !windows || node_found {
+        return None;
+    }
+    let names: Vec<&str> = Agent::all()
+        .iter()
+        .filter(|agent| here.ready.contains(agent) || here.needs_sign_in.contains(agent))
+        .filter(|agent| agents_health::adapter_of(agent.spec()).is_some())
+        .map(|agent| agent.title())
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let (thread, needs) = if names.len() == 1 { ("Thread", "needs") } else { ("Threads", "need") };
+    Some(format!("Node.js was not found, and the {thread} of {} {needs} it: get it at {NODE_GET_IT}, then start Cursio again.", firstrun::and_list(&names)))
+}
+
 /// What is said once, as a quiet line, when Continue is over: which agents were set up, which could not be, and where each is undone or
 /// tried again. Nothing when nothing was done and nothing failed (the switch was off, or no agent was ready).
 pub fn told(done: &[Agent], failed: &[Agent]) -> Option<String> {
@@ -529,5 +553,36 @@ mod tests {
         // An agent that is not installed is not given one, and one that starts its own program has none.
         let some = vec![row(Agent::Claude, true, Some(true)), row(Agent::Codex, false, None), row(Agent::Cursor, true, Some(true))];
         assert_eq!(plan(&some, true).adapters(), ["claude"]);
+    }
+
+    /// The first screen about Node.js (build264, item 2): the Thread of Claude Code, Codex and pi starts an npm adapter with `node`, and nothing in the app puts Node.js on a
+    /// PC. Where a Thread is offered on Windows and `node` was not found, ONE line says so, names the agents whose Thread needs it, and shows where to get it.
+    #[test]
+    fn a_pc_where_node_was_not_found_is_told_so_once_by_the_names_of_the_agents_whose_thread_starts_with_it() {
+        let rows = vec![
+            row(Agent::Claude, true, Some(true)),
+            // An agent that has to sign in first is offered a Thread too.
+            row(Agent::Codex, true, Some(false)),
+            // Here, and its Thread has no adapter.
+            row(Agent::Cursor, true, None),
+            // Not here: not offered.
+            row(Agent::Pi, false, None),
+        ];
+        let line = node_line(&readiness(&rows), true, false).expect("a PC where node was not found is told");
+        assert_eq!(
+            line,
+            format!("Node.js was not found, and the Threads of Claude Code and Codex need it: get it at {NODE_GET_IT}, then start Cursio again.")
+        );
+        assert_eq!(line.matches(NODE_GET_IT).count(), 1, "the address once: {line}");
+        assert!(!line.contains("Cursor Agent") && !line.contains(" pi "), "an agent with no adapter, or one that is not here, is not named: {line}");
+        let one = node_line(&readiness(&[row(Agent::Pi, true, None)]), true, false).expect("one agent");
+        assert!(one.contains("the Thread of pi needs it"), "{one}");
+        let signing = node_line(&readiness(&[row(Agent::Codex, true, Some(false))]), true, false).expect("an agent that signs in first");
+        assert!(signing.contains("the Thread of Codex needs it"), "{signing}");
+        // Said nowhere else: another system, a PC where node was found, a PC where no Thread that needs it is offered.
+        assert_eq!(node_line(&readiness(&rows), false, false), None, "another system");
+        assert_eq!(node_line(&readiness(&rows), true, true), None, "node was found");
+        assert_eq!(node_line(&readiness(&[row(Agent::Claude, false, None)]), true, false), None, "no agent is here");
+        assert_eq!(node_line(&readiness(&[row(Agent::Cursor, true, None), row(Agent::Gemini, true, None)]), true, false), None, "no adapter");
     }
 }

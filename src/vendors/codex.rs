@@ -181,7 +181,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Native on Windows: the npm registry of 2026-11-10 lists `@openai/codex-win32-x64` and `@openai/codex-win32-arm64` for `@openai/codex` (the saved page that said
     // WSL2 only, which the plan's table had from it, was old). Its one line is npm's, which a PowerShell, a `cmd` and a Git Bash all run. No folder of its own
     // under the profile was read, so none is written (`.codex` is the card's home, as on every system).
-    windows: super::windows::OnWindows { install_with: Some("npm"), ..super::windows::OnWindows::NATIVE },
+    // Its Thread starts an npm adapter with `node` (`adapters`), and its npm line needs Node.js too (build264).
+    windows: super::windows::OnWindows { install_with: Some("npm"), needs: Some("Node.js"), ..super::windows::OnWindows::NATIVE },
     // Its rollout: the model and the level of each turn (`turn_context`) and of each change that took effect (`thread_settings_applied`).
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::CodexLines), mode: None },
 };

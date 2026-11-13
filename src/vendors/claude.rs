@@ -207,11 +207,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     }),
     // The plan's table (section 4): native on Windows. Its places are those of `claude_setup.html:1748-1793` of the plan's saved pages: the installer
     // puts `claude.exe` under `.local\bin` and the versions of the program under `.local\share\claude`; the agent keeps `.claude` and `.claude.json`.
+    // Its Thread starts an npm adapter with `node` (`adapters`), so it needs Node.js as pi's Thread does (build264).
     windows: super::windows::OnWindows {
         way: super::windows::Way::Native,
         program_dirs: &[".local\\bin"],
         places: &[".local\\share\\claude", ".claude", ".claude.json"],
-        needs: None,
+        needs: Some("Node.js"),
         // The card's first line is `curl ... | bash`, for a Unix shell: a PowerShell reads `curl` as another command and has no `bash`, so the first screen gave a person on Windows a line that
         // does nothing. Its npm line is the one that a PowerShell, a `cmd` and a Git Bash all run.
         install_with: Some("npm"),

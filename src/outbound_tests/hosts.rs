@@ -145,6 +145,8 @@ const HOSTS: &[(&str, &str)] = &[
     ("developer.android.com", "the download page of Android Studio (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("nova.app", "the page of Nova (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("developer.apple.com", "the page of Xcode (`editor/table.rs`; as `code.visualstudio.com`)"),
+    // Windows (build264, item 2): where Node.js is got, for the Thread of Claude Code, Codex and pi. Shown like the page of Git, and nothing is sent to it.
+    ("nodejs.org", "the page of Node.js (`welcome/plan.rs`): its address is SHOWN in the words that say Node.js was not found, never fetched or opened by Cursio"),
     ("ampcode.com", "a homepage of the catalogue"),
     ("app.factory.ai", "an install line of the catalogue (shown, copied or typed, never run)"),
     ("block.github.io", "a homepage of the catalogue"),

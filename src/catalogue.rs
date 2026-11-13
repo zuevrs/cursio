@@ -490,6 +490,10 @@ const META: &[Meta] = &[
     },
 ];
 
+/// The one sentence that the row of an agent whose Thread goes through an npm adapter says about Node.js (Claude Code, Codex and pi): the adapter is started with
+/// `node` (`adapters`), and nothing in the app puts Node.js on a computer.
+pub(crate) const NODE_NEEDED: &str = "The Thread needs Node.js: it is what starts the adapter.";
+
 /// What the first run knows of an agent, by the name it goes by: how to install it, the variables that hold its key and the
 /// command that signs in to it. These are the same lines the first run shows, so that the two say one thing.
 fn known_to_the_first_run(name: &str) -> Option<welcome::Agent> {
@@ -552,6 +556,10 @@ fn from_known(agent: &Agent) -> Entry {
     let mut notes = meta.map(|meta| meta.notes).unwrap_or_default().to_string();
     if let Some(words) = first_run.and_then(|agent| crate::vendors::windows::words_here(agent.spec())) {
         notes = if notes.is_empty() { words.to_string() } else { format!("{words} {notes}") };
+    }
+    // The Thread of an agent that goes through an npm adapter is started with `node`: one plain sentence says so, last (`NODE_NEEDED`), on every system.
+    if first_run.is_some_and(|agent| crate::agents_health::adapter_of(agent.spec()).is_some()) {
+        notes = if notes.is_empty() { NODE_NEEDED.to_string() } else { format!("{notes} {NODE_NEEDED}") };
     }
     Entry {
         id: slug(&agent.name),

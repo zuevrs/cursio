@@ -52,3 +52,30 @@ fn the_words_of_cursor_agent_name_its_page_and_say_to_look_there_and_hold_nothin
         assert!(!words.to_lowercase().contains(command), "no way that nobody here has proved: {command} in {words:?}");
     }
 }
+
+/// Item 2: the Thread of Claude Code, Codex and pi starts an npm adapter with `node`, and only the card of pi said that Node.js is needed. The cards of the other two
+/// say it in what they say of what is needed, and the row of each of the three on the Agents page says it once, in one plain sentence; no other card or row does.
+#[test]
+fn the_cards_and_rows_of_claude_code_codex_and_pi_say_the_thread_needs_node_js_once_in_one_plain_sentence_and_no_other_does() {
+    let sentence = crate::catalogue::NODE_NEEDED;
+    assert!(sentence.contains("Node.js") && sentence.ends_with('.') && !sentence.trim_end_matches('.').contains(". "), "ONE plain sentence: {sentence:?}");
+    let page = crate::catalogue::builtin();
+    let mut through_node = Vec::new();
+    for id in VendorId::ALL {
+        let spec = id.spec();
+        let starts_with_node = crate::agents_health::adapter_of(spec).is_some();
+        assert_eq!(spec.windows.needs.is_some_and(|needs| needs.contains("Node.js")), starts_with_node, "{id:?}: the card says what it needs: {:?}", spec.windows.needs);
+        let Some(entry) = page.iter().find(|entry| entry.name == spec.display_name) else {
+            assert!(!starts_with_node, "{id:?} has an adapter and is not on the Agents page");
+            continue;
+        };
+        assert_eq!(entry.notes.matches(sentence).count(), usize::from(starts_with_node), "{id:?}: the note of its row: {:?}", entry.notes);
+        if starts_with_node {
+            through_node.push(id);
+        }
+    }
+    assert_eq!(through_node.len(), 3, "{through_node:?}");
+    for id in [VendorId::Claude, VendorId::Codex, VendorId::Pi] {
+        assert!(through_node.contains(&id), "{id:?}: its Thread starts an npm adapter");
+    }
+}
