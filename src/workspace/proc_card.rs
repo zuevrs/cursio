@@ -125,11 +125,24 @@ pub(super) fn listed(row: &ProcRow, said: Option<Said>) -> proc_list::Row {
     }
 }
 
-/// One row of what runs in a pane for a place that names none of its parts (the hover card of a tab): the mark, the name with the folder
-/// quietly under it, and what the place puts at the end (`end`: the memory, or the words of how the program stands). The card of the pane
-/// and the foot of a Thread draw the same row (`proc_list::row`), with the names of their parts.
+/// One row of what runs in a pane for a place that names none of its parts (the hover card of a tab), a row of the kit of cards (`controls::card_kit`): the mark of the program
+/// or of the agent as a tile, the name with the folder quietly under it, and what the place puts at the end (`end`: the memory, or the words of how the program stands). The
+/// card of the pane and the foot of a Thread draw their rows in `proc_list::row`, which has the names of their parts and a Stop.
 pub(super) fn row_element(row: &ProcRow, theme: Theme, id: impl Into<ElementId>, end: impl IntoElement) -> Stateful<gpui_kit::Div> {
-    proc_list::row(&listed(row, None), theme.text_faint, theme, id, None, None, Some(end.into_any_element()))
+    let id = id.into();
+    let item = listed(row, None);
+    let mark = proc_list::mark_at(&item, controls::card_kit::TILE, theme, ElementId::from((id.clone(), "mark")));
+    let mut body = controls::card_kit::Row::new(controls::card_kit::Lead::Mark(mark.into_any_element()), row.name.clone()).tail(end);
+    if let Some(folder) = &row.folder {
+        body = body.note(folder.clone());
+    }
+    div()
+        .id(id)
+        .w_full()
+        .px(px(design::SM))
+        .rounded(px(design::R_SMALL))
+        .child(body.build(&theme))
+        .when(row.helper, |el| el.tooltip(widgets::tip("Includes Cursio's helper", None, None, theme)))
 }
 
 /// The same, for the press that does what the question asked: filled with the colour of danger (the second press of what is hard to take back).

@@ -3,7 +3,8 @@
 //! foot's from what the agent's own watch told (`running::Left`). The two know different things (the sample has the memory a process holds,
 //! the watch how long it has been there and the last lines it printed), so each makes a `Row` of what it knows and this is the one place that
 //! draws it: the mark, the name with the folder and the time quietly under it, the last lines it printed, how a Stop that was pressed has come
-//! to, and at its end what the card puts there (a Stop, the memory). The hover card of a tab draws its rows here too, with an end of its own.
+//! to, and at its end what the card puts there (a Stop, the memory). The hover card of a tab draws its rows in the kit of cards (`controls::card_kit`), with the mark of this
+//! one (`mark_at`) and an end of its own.
 
 use crate::design;
 use crate::probe;
@@ -88,6 +89,11 @@ fn named_as<E: gpui_kit::ParentElement>(element: E, names: Option<&Names>, part:
 
 /// The mark at the start of a row.
 fn mark_of(item: &Row, theme: Theme, id: ElementId) -> Div {
+    mark_at(item, MARK, theme, id)
+}
+
+/// The same mark at another size: the hover card of a tab draws its rows in the kit of cards (`controls::card_kit`), whose picture is a tile of 24 points.
+pub(crate) fn mark_at(item: &Row, size: f32, theme: Theme, id: ElementId) -> Div {
     let (tint, face) = match item.lead {
         Lead::Agent(vendor) => {
             let spec = vendor.spec();
@@ -98,7 +104,7 @@ fn mark_of(item: &Row, theme: Theme, id: ElementId) -> Div {
             (widgets::Tint { rgb: crate::workspace::SHELL_GREY, chosen: false }, widgets::Face::Glyph(mark::program_glyph(program).path()))
         }
     };
-    mark::tile(MARK, tint, face, None, theme, id)
+    mark::tile(size, tint, face, None, theme, id)
 }
 
 /// One row: the mark, the name with the folder and how long quietly under it (`quiet` is the colour of the quiet words on the card's ground), and
