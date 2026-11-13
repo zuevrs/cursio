@@ -2552,6 +2552,19 @@ pub fn looks(
     (pill, card)
 }
 
+/// Where a panel is opened: `SLIDE` out of its place toward the edge it is next to, for the system to move it in (`slides`), or in its place when
+/// nothing will move it (a window that the system cannot move stays where it began, and would be partly past the edge of the screen for good).
+fn edge_start(look: &PanelLook, toward: Side, slides: bool) -> PanelLook {
+    if !slides {
+        return look.clone();
+    }
+    let push = match toward {
+        Side::Right => SLIDE,
+        Side::Left => -SLIDE,
+    };
+    PanelLook { frame: Frame { x: look.frame.x + push, ..look.frame }, shapes: look.shapes.clone() }
+}
+
 /// Where the bubble of the tile at `slot` is, of a window as big as `size`: on the inner side of the rail and level with the
 /// tile, where its card would be, and kept inside `area`.
 pub fn tip_look(area: Frame, side: Side, at: f64, agents: &[Agent], slot: usize, size: (f64, f64)) -> PanelLook {
@@ -2909,13 +2922,10 @@ impl Host {
     }
 
     /// Where a panel comes from: the edge it is next to, `SLIDE` out of its
-    /// place.
+    /// place; or its place, where the system cannot move a panel once it is
+    /// open (`Native::moves_panels`).
     fn look_at_edge(&self, look: &PanelLook, toward: Side) -> PanelLook {
-        let push = match toward {
-            Side::Right => SLIDE,
-            Side::Left => -SLIDE,
-        };
-        PanelLook { frame: Frame { x: look.frame.x + push, ..look.frame }, shapes: look.shapes.clone() }
+        edge_start(look, toward, Native::moves_panels())
     }
 
     /// A window that cannot be moved by the system (a test has none) is
@@ -3484,6 +3494,69 @@ mod tests {
         assert_eq!(rail::dot_level(pill.frame, 1), centre);
         // In the middle of a tall screen nothing holds the card back: its middle is on the tile's.
         assert!((card.frame.y + card.frame.h / 2.0 - centre).abs() < 1.0, "{:?} {centre}", card.frame);
+    }
+
+    #[test]
+    fn a_panel_the_system_will_move_opens_a_little_out_and_one_it_cannot_move_opens_in_its_place() {
+        let agents = [agent(1, Look::Working)];
+        for side in [Side::Left, Side::Right] {
+            let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
+            let push = if side == Side::Right { SLIDE } else { -SLIDE };
+            let out = edge_start(&pill, side, true);
+            assert_eq!(out.frame, Frame { x: pill.frame.x + push, ..pill.frame }, "{side:?}");
+            assert_eq!(out.shapes, pill.shapes, "{side:?}: the glass goes with the window");
+            // Nothing slides it in where the system has no hand on it: it is where it is to stay from the first.
+            assert_eq!(edge_start(&pill, side, false), pill, "{side:?}");
+        }
+    }
+
+    #[test]
+    fn the_rail_and_its_card_keep_to_the_free_part_of_a_windows_monitor_at_every_scale_and_taskbar() {
+        use crate::windows::{Monitor, Rect, area_of, pixels_per_point};
+        let rect = |left, top, right, bottom| Rect { left, top, right, bottom };
+        // As the system tells of them: the whole monitor, the free part of it (the taskbar is the difference), and the dots per inch.
+        let monitors = [
+            ("100 percent, taskbar at the bottom", Monitor { whole: rect(0, 0, 1920, 1080), work: rect(0, 0, 1920, 1040), dpi: 96 }),
+            ("125 percent, taskbar at the top", Monitor { whole: rect(0, 0, 1920, 1200), work: rect(0, 48, 1920, 1200), dpi: 120 }),
+            ("150 percent, taskbar at the left", Monitor { whole: rect(0, 0, 3840, 2160), work: rect(96, 0, 3840, 2160), dpi: 144 }),
+            ("200 percent, taskbar at the right", Monitor { whole: rect(0, 0, 3840, 2160), work: rect(0, 0, 3648, 2160), dpi: 192 }),
+            ("125 percent, taskbar at the bottom", Monitor { whole: rect(0, 0, 1920, 1200), work: rect(0, 0, 1920, 1152), dpi: 120 }),
+        ];
+        let agents = [agent(1, Look::Working), agent(2, Look::Waiting)];
+        let asked = Card { agent: agents[1].clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
+        for (what, monitor) in monitors {
+            let (area, ceiling) = area_of(&monitor);
+            let area = Frame::from(area);
+            let scale = pixels_per_point(monitor.dpi);
+            for side in [Side::Left, Side::Right] {
+                let (pill, card) = looks(area, side, rail::MIDDLE, &agents, Some(&asked), false);
+                for (name, look) in [("pill", pill), ("card", card.expect("the card of an agent that is in the pill"))] {
+                    let [glass] = look.shapes[..] else { panic!("{what} {side:?} {name}: {:?}", look.shapes) };
+                    // The window as GPUI is asked to open it, and the pixels of the monitor that the glass in it is on.
+                    let Some(gpui_kit::WindowBounds::Windowed(bounds)) = panel::options(look.frame, ceiling, false).window_bounds else {
+                        panic!("{what} {side:?} {name}: a window");
+                    };
+                    let (x, y) = (f64::from(f32::from(bounds.origin.x)) + glass.x, f64::from(f32::from(bounds.origin.y)) + glass.y);
+                    let (left, top, right, bottom) = (x * scale, y * scale, (x + glass.w) * scale, (y + glass.h) * scale);
+                    let work = monitor.work;
+                    assert!(
+                        left >= f64::from(work.left) - 0.01
+                            && right <= f64::from(work.right) + 0.01
+                            && top >= f64::from(work.top) - 0.01
+                            && bottom <= f64::from(work.bottom) + 0.01,
+                        "{what}, {side:?}, {name}: the glass is at {left},{top} to {right},{bottom} pixels, and the free part is {work:?}"
+                    );
+                    if name == "pill" {
+                        // The pill is `EDGE` points from the edge of the free part that it is next to.
+                        let gap = match side {
+                            Side::Left => left - f64::from(work.left),
+                            Side::Right => f64::from(work.right) - right,
+                        };
+                        assert!((gap - rail::EDGE * scale).abs() < 0.01, "{what}, {side:?}: {gap} pixels from the edge");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
