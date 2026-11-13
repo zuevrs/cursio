@@ -618,8 +618,9 @@ impl Workspace {
         let scrollback = self.config.terminal.scrollback;
         let history_at_once = self.config.terminal.history_at_once;
         let shell_integration = self.config.terminal.shell_integration;
-        // A chat that is started from here is given the tools the settings say for its folder (none, unless they are switched on; a
-        // project may turn them down, never above the general level).
+        // A chat that is started from here is given the tools the settings say for its folder: `panes` where nothing says otherwise (`ToolsSet::default()`), which is `cursio mcp` with
+        // every group of the default, 44 tools in 42,105 bytes of list and 4,345 of instructions (`mcp/tests/list_budget.rs` pins both), and none where the person has turned them off;
+        // a project may turn them down, never above the general level. The `--tools none` that `cursio acp` has by itself is the command line's alone.
         let tools = self.settings_in(cwd.as_deref()).chat_tools;
         let input = input.map(|input| crate::agents::with_chat_tools(&input, tools));
         let tsp = crate::tsp::wanted(&self.config.tsp_agents, input.as_deref());
