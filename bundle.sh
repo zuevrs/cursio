@@ -4,6 +4,12 @@
 #
 #   ./bundle.sh          builds target/Cursio.app
 #   open target/Cursio.app
+#
+# The CPU of the app is CURSIO_MAC_ARCH. arm64 (Macs with Apple silicon) is the build of every release, and what cargo makes on such a Mac when
+# the variable is not set. x86_64 is the second build, for Macs with an Intel processor: cargo is told --target x86_64-apple-darwin (the target
+# must be installed: rustup target add x86_64-apple-darwin), and the app is the same in every other way. When the variable is set, lipo reads the
+# program that cargo made and the script stops if it is for another CPU; when it is not set, what cargo built for this Mac is bundled as it always
+# was, and nothing is checked.
 set -e
 cd "$(dirname "$0")"
 # The repository that the app asks which version of Cursio is the newest (src/update_check.rs reads it at build time with option_env!). Only a
@@ -14,12 +20,34 @@ if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
 else
     unset CURSIO_RELEASE_REPO
 fi
-cargo build --release
+arch="${CURSIO_MAC_ARCH:-}"
+case "${arch:-arm64}" in
+    arm64) cargo_target="" ;;
+    x86_64) cargo_target="x86_64-apple-darwin" ;;
+    *)
+        echo "bundle.sh: CURSIO_MAC_ARCH is arm64 or x86_64, not '$arch'" >&2
+        exit 1
+        ;;
+esac
 target="${CARGO_TARGET_DIR:-target}"
+if [ -z "$cargo_target" ]; then
+    program="$target/release/cursio"
+else
+    if [ ! -d "$(rustc --print target-libdir --target "$cargo_target" 2>/dev/null)" ]; then
+        echo "bundle.sh: the Rust target $cargo_target is not installed (rustup target add $cargo_target)" >&2
+        exit 1
+    fi
+    program="$target/$cargo_target/release/cursio"
+fi
+cargo build --release ${cargo_target:+--target "$cargo_target"}
+if [ -n "$arch" ] && [ "$(lipo -archs "$program" 2>/dev/null)" != "$arch" ]; then
+    echo "bundle.sh: the program is $(lipo -archs "$program" 2>/dev/null || echo 'not there'), and CURSIO_MAC_ARCH says $arch" >&2
+    exit 1
+fi
 app="$target/Cursio.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$target/release/cursio" "$app/Contents/MacOS/cursio"
+cp "$program" "$app/Contents/MacOS/cursio"
 # The icons are drawn by icon/make_icon.py; the results are kept next to it. The
 # Light one is the app's icon. The Dark one is for the Dock when the Mac is in
 # its dark look: the app sets it itself (src/dock_icon.rs), so it is only here.

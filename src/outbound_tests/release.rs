@@ -313,7 +313,9 @@ fn the_app_is_made_of_named_files_alone() {
     };
     let bundle = read("bundle.sh");
     let expected: BTreeSet<String> = [
-        r#"cp "$target/release/cursio" "$app/Contents/MacOS/cursio""#,
+        // The program is the one of the CPU that CURSIO_MAC_ARCH names, so its place is a variable that stands for one of the two named files below
+        // (it was `$target/release/cursio`, the one place, before the build for Intel Macs).
+        r#"cp "$program" "$app/Contents/MacOS/cursio""#,
         r#"cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns""#,
         r#"cp icon/AppIconDark.icns "$app/Contents/Resources/AppIconDark.icns""#,
         r#"cp "$target/linux/$triple/release/cursio" "$app/Contents/Resources/remote/cursio-linux-$arch""#,
@@ -322,6 +324,9 @@ fn the_app_is_made_of_named_files_alone() {
     .map(|line| line.to_string())
     .collect();
     assert_eq!(copies(&bundle, "cp "), expected, "bundle.sh copies something else into the app");
+    let programs: BTreeSet<String> =
+        [r#"program="$target/release/cursio""#, r#"program="$target/$cargo_target/release/cursio""#].iter().map(|line| line.to_string()).collect();
+    assert_eq!(copies(&bundle, "program="), programs, "bundle.sh takes the program of the app from a place that is not one of the two named ones");
     // The copy of the compiled icon moved out of bundle.sh into icon/put_icon.sh (fix322), and it has two ways now: the file that was just compiled
     // (the line that was in bundle.sh), and the finished file kept in the tree, for a Mac that has no actool. Both are named, and nothing else.
     let put_icon = read("icon/put_icon.sh");
