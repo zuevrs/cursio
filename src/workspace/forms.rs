@@ -1372,6 +1372,10 @@ mod switch_twice_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_ways_to_fail_tests.rs"]
 mod switch_ways_to_fail_tests;
+// A program that stopped at once while the window still had it in front: the card says that the start failed (`terminal_screen_is_up`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_stale_program_tests.rs"]
+mod switch_stale_program_tests;
 // A window that is closed or a server that starts again in the middle of a switch (`build221`, question 5).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_quit_tests.rs"]
