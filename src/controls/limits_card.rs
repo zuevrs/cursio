@@ -1,20 +1,22 @@
 //! The card of ONE agent's plan limits (`design39_rich_cards_modes_limits_hover`, the owner's picture b01 of MonoCode): the agent's mark and name with when what it told is from,
-//! then a block for each window it told (`5-hour limit`, `Weekly limit`; a month only where an agent tells one, and none does today): the window's name and `N% used`, a thin bar,
-//! `N% remaining` and `Resets in 3h 30m`. It is made of the kit (`card_kit`) and of what `limits::Said` already says, so the foot's card of the Usage panel and the list
-//! beside the plan's row of the Thread's menu draw the same card, and a number is said in one place.
+//! then a block for each window it told (`5-hour limit`, `Weekly limit`, `Monthly limit`, the month being where a plan has one in the week's place: Codex on Free and Go): the
+//! window's name and `N% used`, a thin bar, `N% remaining` and `Resets in 3h 30m`. It is made of the kit (`card_kit`) and of what `limits::Said` already says, so the foot's card
+//! of the Usage panel and the list beside the plan's row of the Thread's menu draw the same card, and a number is said in one place.
 //!
-//! The bar is a fill, so its colour is a DOT token (`done`, `waiting`, `danger`, by the same level as the rail's bars: `rail::Level`), never the accent. Nothing here reaches a
-//! network: the agent told these numbers a while ago and the card says how long (`Updated 4m ago`); there is no refresh sign, because nothing in Cursio can ask an agent for
-//! them again (Claude Code tells them in its status line, Codex writes them into its session files).
+//! The bar is a fill, so its colour is a DOT token (`done`, `waiting`, `danger`, by the same level as the rail's bars: `rail::Level`), never the accent. The card reaches no
+//! network: the agent told these numbers a while ago and the card says how long (`Updated 4m ago`). The one agent that can be asked again, Codex (`limits::can_ask`), has a refresh
+//! sign at the head's right end (`sign`): a press asks Codex's own server once, and the head says that it is asking, or why it could not (`head_note`). Claude Code tells its limits
+//! in its status line and has nothing to ask, so its card has no sign.
 
 use super::card_kit::{self, Lead, Row};
 use crate::design::{self, Tone};
-use crate::limits::{Pace, Part, Said};
+use crate::limits::{Ask, Pace, Part, Said};
 use crate::rail::Level;
 use crate::scale::px;
 use crate::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Div, FontWeight, Hsla, ParentElement, SharedString, Styled, div};
+use gpui_kit::StatefulInteractiveElement as _;
+use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
 
 /// How tall the bar of a window is: the thin one of the rail's meters, a little taller so that a block reads as a block.
 pub const BAR: f32 = 6.0;
@@ -27,13 +29,16 @@ pub struct Facts<'a> {
     pub said: &'a Said,
     /// How long ago the agent told them, as the window says an age (`4m ago`), where that is known.
     pub updated: Option<String>,
+    /// Where asking the agent again stands, for an agent that can be asked (`limits::can_ask`); none for the others, whose card says no more than its age.
+    pub ask: Option<Ask>,
 }
 
-/// The two windows that an agent can tell.
+/// The three windows that an agent can tell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Which {
     Five,
     Week,
+    Month,
 }
 
 impl Which {
@@ -41,6 +46,7 @@ impl Which {
         match self {
             Which::Five => "5-hour limit",
             Which::Week => "Weekly limit",
+            Which::Month => "Monthly limit",
         }
     }
 
@@ -49,8 +55,47 @@ impl Which {
         match self {
             Which::Five => "5h",
             Which::Week => "Week",
+            Which::Month => "Month",
         }
     }
+}
+
+/// The words under the agent's name in the head: when it told (`Updated 4m ago`), while Codex is being asked that it is (`Asking Codex...`), and when asking went wrong what went wrong
+/// in its place (it is for half a minute, and then the age is back). One line, whatever it says: the card's height is counted before it opens (`height`).
+pub fn head_note(name: &str, updated: Option<&str>, ask: Option<&Ask>) -> Option<String> {
+    match ask {
+        Some(Ask::Asking) => Some(format!("Asking {name}\u{2026}")),
+        Some(Ask::Failed(words)) => Some(words.clone()),
+        _ => updated.map(|ago| format!("Updated {ago}")),
+    }
+}
+
+/// The sign that asks the agent for its limits again: a refresh arrow at the head's right end. It waits (not pressable) while a question is out, and `stem` names it for a script
+/// (`{stem}-refresh`). A press asks Codex through `limits::ask_now` (`who` is the agent's name as the window says it) and looks at the window again at once, so that the head says
+/// it is asking, and again when the answer has come or has not, so that it says what the answer was: the card reads `limits::said_for` and `limits::ask_state` at each frame.
+pub fn sign(stem: &str, who: &str, asking: bool, on: Tone, theme: Theme) -> AnyElement {
+    let (name, who) = (format!("{stem}-refresh"), who.to_string());
+    let button = super::icon_button(SharedString::from(name.clone()), crate::assets::RELOAD, theme)
+        .on(on)
+        .disabled(asking)
+        .tip(if asking { "Asking" } else { "Refresh" }, None)
+        .on_click(move |_, window, cx| ask_again(&who, window, cx));
+    crate::probe::named(button, move || name).into_any_element()
+}
+
+/// What a press on the sign does.
+fn ask_again(who: &str, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    if !crate::limits::ask_now(who) {
+        return;
+    }
+    window.refresh();
+    cx.spawn(async move |cx| {
+        while crate::limits::ask_state() == Ask::Asking {
+            cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
+        }
+        cx.update(|cx| cx.refresh_windows());
+    })
+    .detach();
 }
 
 /// The colour of a window's bar: a DOT token by how full the window is and whether it goes faster than its time (the rail's levels).
@@ -126,16 +171,16 @@ fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, them
 }
 
 /// The card's body, without a frame (the caller's menu or card has one): the head, a block for each window told, and a quiet line when a window goes faster than its time.
-/// `mark` is the agent's own mark (the caller draws it: the card never draws a logo of its own), `back` an optional button that stands at the head's right end, `stem` names the
+/// `mark` is the agent's own mark (the caller draws it: the card never draws a logo of its own), `tail` the buttons that stand at the head's right end (the refresh `sign`, the way back), `stem` names the
 /// parts for a script (`{stem}-head`, `{stem}-five-block`, ...), and `on` is the tone of what the card stands on.
-pub fn body(facts: Facts<'_>, mark: AnyElement, back: Option<AnyElement>, stem: &str, on: Tone, theme: &Theme) -> Div {
-    let Facts { name, said, updated } = facts;
+pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, on: Tone, theme: &Theme) -> Div {
+    let Facts { name, said, updated, ask } = facts;
     let mut head = Row::new(Lead::Mark(mark), format!("{name} usage")).parts(format!("{stem}-head"));
-    if let Some(ago) = updated {
-        head = head.note(format!("Updated {ago}"));
+    if let Some(note) = head_note(name, updated.as_deref(), ask.as_ref()) {
+        head = head.note(note);
     }
-    if let Some(back) = back {
-        head = head.tail(back);
+    if !tail.is_empty() {
+        head = head.tail(div().flex().items_center().gap(px(design::XS)).children(tail));
     }
     let blocks: Vec<Div> = told(said).into_iter().enumerate().map(|(at, (which, part))| window_block(at, which, part, stem, on, theme)).collect();
     let faster = goes_faster(said);
@@ -164,7 +209,10 @@ pub fn body(facts: Facts<'_>, mark: AnyElement, back: Option<AnyElement>, stem: 
 
 /// The windows that the agent told, in the order the card draws them.
 fn told(said: &Said) -> Vec<(Which, &Part)> {
-    [(Which::Five, said.five.as_ref()), (Which::Week, said.week.as_ref())].into_iter().filter_map(|(which, part)| Some((which, part?))).collect()
+    [(Which::Five, said.five.as_ref()), (Which::Week, said.week.as_ref()), (Which::Month, said.month.as_ref())]
+        .into_iter()
+        .filter_map(|(which, part)| Some((which, part?)))
+        .collect()
 }
 
 /// Whether a window is used up faster than the time of it passes.
@@ -215,7 +263,7 @@ mod tests {
 
     #[test]
     fn the_height_counts_the_head_a_block_for_each_window_and_the_line_of_the_pace() {
-        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, resets: None, old: None };
+        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, month: None, resets: None, old: None };
         let none = height(&said(None, None));
         let one = height(&said(Some(part(10, Pace::On)), None));
         let two = height(&said(Some(part(10, Pace::On)), Some(part(20, Pace::On))));
@@ -228,11 +276,31 @@ mod tests {
 
     #[test]
     fn the_line_under_the_field_names_each_window_told_in_the_cards_order() {
-        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, resets: None, old: None };
+        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, month: None, resets: None, old: None };
         assert_eq!(strip_words(&said(Some(part(46, Pace::On)), Some(part(71, Pace::On)))), "5h 46% \u{b7} Week 71%");
         assert_eq!(strip_words(&said(None, Some(part(71, Pace::On)))), "Week 71%", "a window that was not told is not there");
         assert_eq!(strip_words(&said(Some(part(0, Pace::Under)), None)), "5h 0%");
         assert_eq!(strip_words(&said(None, None)), "");
+    }
+
+    #[test]
+    fn a_month_is_told_after_the_week_and_has_its_own_words() {
+        let said = Said { five: None, week: None, month: Some(part(8, Pace::On)), resets: None, old: None };
+        assert_eq!(strip_words(&said), "Month 8%");
+        assert_eq!(told(&said).len(), 1);
+        assert_eq!((Which::Month.title(), Which::Month.short()), ("Monthly limit", "Month"));
+        let all = Said { five: Some(part(46, Pace::On)), week: Some(part(71, Pace::On)), month: Some(part(8, Pace::On)), resets: None, old: None };
+        assert_eq!(strip_words(&all), "5h 46% \u{b7} Week 71% \u{b7} Month 8%");
+        assert_eq!(height(&all) - height(&Said { month: None, ..all.clone() }), design::SM + BLOCK, "a block for the month, counted as the others are");
+    }
+
+    #[test]
+    fn the_head_says_its_age_while_it_waits_that_it_asks_and_why_it_could_not() {
+        assert_eq!(head_note("Codex", Some("4m ago"), None), Some("Updated 4m ago".to_string()), "an agent that cannot be asked says its age");
+        assert_eq!(head_note("Codex", Some("4m ago"), Some(&Ask::Idle)), Some("Updated 4m ago".to_string()));
+        assert_eq!(head_note("Codex", None, Some(&Ask::Idle)), None);
+        assert_eq!(head_note("Codex", Some("4m ago"), Some(&Ask::Asking)), Some("Asking Codex\u{2026}".to_string()));
+        assert_eq!(head_note("Codex", Some("4m ago"), Some(&Ask::Failed("Codex did not answer".to_string()))), Some("Codex did not answer".to_string()));
     }
 
     #[test]

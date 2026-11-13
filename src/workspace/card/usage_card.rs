@@ -149,7 +149,7 @@ fn sections(ws: &Workspace, facts: &Facts, cx: &mut Context<Workspace>) -> Vec<g
     if !facts.told.is_empty() {
         sections.push(caption("Plan limits", None, theme).into_any_element());
         sections.extend(facts.told.iter().enumerate().map(|(ix, told)| limits_group(ix, told, cx, theme)));
-        let faster = facts.told.iter().any(|told| [&told.said.five, &told.said.week].into_iter().flatten().any(|part| part.pace == limits::Pace::Over));
+        let faster = facts.told.iter().any(|told| [&told.said.five, &told.said.week, &told.said.month].into_iter().flatten().any(|part| part.pace == limits::Pace::Over));
         if faster {
             sections.push(
                 div()
@@ -377,7 +377,8 @@ fn limits_group(ix: usize, told: &Told, cx: &mut Context<Workspace>, theme: Them
         }))
         .child(head)
         .children(window(words::Window::Five))
-        .children(window(words::Window::Week));
+        .children(window(words::Window::Week))
+        .children(window(words::Window::Month));
     probe::named(group, move || format!("card-limits-{agent}")).into_any_element()
 }
 
@@ -396,9 +397,14 @@ fn detail(ws: &Workspace, told: &Told, cx: &mut Context<Workspace>) -> gpui_kit:
         })),
         || "card-limits-back".to_string(),
     );
-    let facts = limits_card::Facts { name: told.name, said: &told.said, updated: limits_card::updated_words(seen, limits::now()) };
+    // What the agent told is read again at each frame, as the Thread's card reads it, so that the numbers that Codex says when it is asked again are here as they come.
+    let said = limits::said_for(told.name).unwrap_or_else(|| told.said.clone());
+    let ask = limits::can_ask(told.name).then(limits::ask_state);
+    let mut tail: Vec<gpui_kit::AnyElement> = ask.iter().map(|ask| limits_card::sign("card-limits-detail", told.name, *ask == limits::Ask::Asking, Tone::Floating, theme)).collect();
+    tail.push(back.into_any_element());
+    let facts = limits_card::Facts { name: told.name, said: &said, updated: limits_card::updated_words(seen, limits::now()), ask };
     probe::named(
-        limits_card::body(facts, agent_mark(told.name, card_kit::TILE, theme).into_any_element(), Some(back.into_any_element()), "card-limits-detail", Tone::Floating, &theme),
+        limits_card::body(facts, agent_mark(told.name, card_kit::TILE, theme).into_any_element(), tail, "card-limits-detail", Tone::Floating, &theme),
         || "card-limits-detail".to_string(),
     )
     .into_any_element()

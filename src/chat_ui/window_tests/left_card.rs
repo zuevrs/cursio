@@ -13,7 +13,7 @@ fn hello(who: &str) -> Event {
 fn told_of_the_plan(five: u32, week: u32, week_over: bool) -> crate::limits::Said {
     let part = |percent: u32, pace: crate::limits::Pace| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace, resets_in: "3h 30m".into(), at: "17:00".into() };
     let week_pace = if week_over { crate::limits::Pace::Over } else { crate::limits::Pace::On };
-    crate::limits::Said { five: Some(part(five, crate::limits::Pace::On)), week: Some(part(week, week_pace)), resets: Some("17:00".into()), old: None }
+    crate::limits::Said { five: Some(part(five, crate::limits::Pace::On)), week: Some(part(week, week_pace)), month: None, resets: Some("17:00".into()), old: None }
 }
 
 fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&mut Window, &mut App) -> R) -> R {
@@ -132,5 +132,76 @@ fn the_line_is_not_there_where_the_chip_stands_in_the_bar_or_the_agent_told_noth
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         assert!(!boxes.contains_key("chat-footer-limits") && !boxes.contains_key("chat-footer-bar"), "an agent that told nothing has no line: {:?}", names_with(&boxes, "chat-footer"));
+    });
+}
+
+/// What Codex says when it is asked: `five` and `week` used, and the month where one is given, told `ago` seconds ago, all resetting in the future.
+fn asked_of_codex(five: f32, week: f32, month: Option<f32>, ago: i64) -> crate::limits::Limits {
+    let now = crate::limits::now();
+    let window = |used: f32, after: i64| crate::limits::Window { used, resets_at: now + after };
+    crate::limits::Limits {
+        five_hour: Some(window(five, 3600)),
+        week: Some(window(week, 4 * 86_400)),
+        month: month.map(|used| window(used, 20 * 86_400)),
+        seen_at: now - ago,
+        plan: Some("plus".to_string()),
+    }
+}
+
+#[gpui_kit::test]
+fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on_the_card_at_once_and_the_card_of_claude_code_has_none(cx: &mut TestAppContext) {
+    {
+        let _told = crate::limits::told_in_test("Claude Code", told_of_the_plan(95, 45, true));
+        let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
+        step(cx, handle, |window, cx| {
+            drawn_at(window, cx, 860.0);
+            click_on(window, cx, "chat-plan-left");
+        });
+        step(cx, handle, |window, cx| {
+            let open = drawn_again(window, cx);
+            assert!(is_open(&open), "the card is open: {:?}", names_with(&open, "chat-plan-left"));
+            assert!(!open.contains_key("chat-plan-left-refresh"), "Claude Code tells its limits in its status line and has nothing to ask: {:?}", names_with(&open, "chat-plan-left"));
+            window.press("escape", cx);
+        });
+    }
+    // Codex told, a while ago, that its 5 hours are nearly gone: the chip of the bar, and the card with the sign.
+    let _first = crate::limits::answer_in_test(Ok(asked_of_codex(95.0, 15.0, None, 600)));
+    assert!(crate::limits::ask_now("Codex"), "what the sign would have brought is what stands on the card now");
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Codex"), Event::Settings { items: fixtures::learned(&fixtures::codex()) }]);
+    step(cx, handle, |window, cx| {
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(boxes.contains_key("chat-plan-left"), "a plan that is nearly gone is a chip of the bar: {:?}", names_with(&boxes, "chat-"));
+        click_on(window, cx, "chat-plan-left");
+    });
+    step(cx, handle, |window, cx| {
+        let open = drawn_again(window, cx);
+        assert!(is_open(&open), "the card is open: {:?}", names_with(&open, "chat-plan-left"));
+        assert!(open.contains_key("chat-plan-left-refresh"), "the card of Codex has the sign: {:?}", names_with(&open, "chat-plan-left"));
+        assert!(open.contains_key("chat-plan-left-head-note"), "and says how long ago it was told");
+        assert!(open.contains_key("chat-plan-left-1") && !open.contains_key("chat-plan-left-2"), "two windows were told: {:?}", names_with(&open, "chat-plan-left"));
+        let (head, sign) = (open["chat-plan-left-head-title"], open["chat-plan-left-refresh"]);
+        assert!((sign.1 - head.1).abs() <= 16.0 && sign.0 > head.0 + head.2, "the sign is at the head's right end, on its line: {sign:?} {head:?}");
+        assert!((sign.2 - 24.0).abs() <= 0.5 && (sign.3 - 24.0).abs() <= 0.5, "an icon button of 24 points: {sign:?}");
+    });
+    // Asked again, Codex says a month as well: the card has a block for it as soon as the answer is in (nothing is started: the answer is the test's own).
+    let _second = crate::limits::answer_in_test(Ok(asked_of_codex(97.0, 15.0, Some(8.0), 0)));
+    step(cx, handle, |window, cx| {
+        click_on(window, cx, "chat-plan-left-refresh");
+    });
+    step(cx, handle, |window, cx| {
+        let after = drawn_again(window, cx);
+        assert!(is_open(&after), "the card stays open while it is refreshed: {:?}", names_with(&after, "chat-plan-left"));
+        assert!(after.contains_key("chat-plan-left-2"), "the month Codex said is a third block: {:?}", names_with(&after, "chat-plan-left"));
+        assert_eq!(crate::limits::ask_state(), crate::limits::Ask::Idle, "and the sign is as it was");
+    });
+    // Asked once more, Codex is not signed in: the head says so, in the place of the age, and the numbers stay.
+    let _third = crate::limits::answer_in_test(Err(crate::limits::Failure::SignIn));
+    step(cx, handle, |window, cx| {
+        click_on(window, cx, "chat-plan-left-refresh");
+    });
+    step(cx, handle, |window, cx| {
+        let failed = drawn_again(window, cx);
+        assert_eq!(crate::limits::ask_state(), crate::limits::Ask::Failed("Sign in to Codex to refresh".to_string()));
+        assert!(failed.contains_key("chat-plan-left-head-note") && failed.contains_key("chat-plan-left-2"), "the head says why, and what was told is still there: {:?}", names_with(&failed, "chat-plan-left"));
     });
 }

@@ -90,7 +90,7 @@ impl QuotaStatus {
             return QuotaStatus::Ok;
         };
         let five = live.five_hour;
-        let week = live.week;
+        let week = live.long();
         let exhausted_reset = match (five.filter(|w| w.used >= 100.0), week.filter(|w| w.used >= 100.0)) {
             (Some(a), Some(b)) => Some(Some(a.resets_at.max(b.resets_at))),
             (Some(w), None) | (None, Some(w)) => Some(Some(w.resets_at)),
@@ -724,7 +724,7 @@ fn build_profile_info(
 
     let (five_hour, week, status) = match (stored, probed) {
         (Some(s), Some(p)) if s.updated_at.is_none_or(|u| p.seen_at >= u) => {
-            (p.five_hour, p.week, QuotaStatus::from_limits(&p, now))
+            (p.five_hour, p.long(), QuotaStatus::from_limits(&p, now))
         }
         (Some(s), _) => {
             let five = s.five_hour.map(Window::from);
@@ -734,7 +734,7 @@ fn build_profile_info(
                 effective
             } else if five.is_some() || seven.is_some() {
                 QuotaStatus::from_limits(
-                    &Limits { five_hour: five, week: seven, seen_at: s.updated_at.unwrap_or(now), plan: None },
+                    &Limits { five_hour: five, week: seven, month: None, seen_at: s.updated_at.unwrap_or(now), plan: None },
                     now,
                 )
             } else {
@@ -742,7 +742,7 @@ fn build_profile_info(
             };
             (five, seven, status)
         }
-        (None, Some(p)) => (p.five_hour, p.week, QuotaStatus::from_limits(&p, now)),
+        (None, Some(p)) => (p.five_hour, p.long(), QuotaStatus::from_limits(&p, now)),
         (None, None) => (None, None, probe_profile_error(&dir, now).unwrap_or(QuotaStatus::Ok)),
     };
 
@@ -940,7 +940,7 @@ pub fn record_limits_in(
     let ps = store.products.entry(product_slug(product).to_string()).or_default();
     let entry = ps.profiles.entry(profile.to_string()).or_default();
     entry.five_hour = limits.five_hour.map(StoredWindow::from);
-    entry.week = limits.week.map(StoredWindow::from);
+    entry.week = limits.long().map(StoredWindow::from);
     entry.status = status;
     entry.updated_at = Some(now);
     entry.exhausted_at = matches!(status, QuotaStatus::Exhausted { .. }).then_some(now);
@@ -1591,6 +1591,7 @@ mod tests {
         let ok_limits = Limits {
             five_hour: Some(Window { used: 42.0, resets_at: now + 3600 }),
             week: Some(Window { used: 30.0, resets_at: now + 86_400 }),
+            month: None,
             seen_at: now,
             plan: None,
         };
@@ -1599,6 +1600,7 @@ mod tests {
         let warn_limits = Limits {
             five_hour: Some(Window { used: 85.0, resets_at: now + 3600 }),
             week: Some(Window { used: 50.0, resets_at: now + 86_400 }),
+            month: None,
             seen_at: now,
             plan: None,
         };
@@ -1607,6 +1609,7 @@ mod tests {
         let exhausted_limits = Limits {
             five_hour: Some(Window { used: 100.0, resets_at: now + 1800 }),
             week: Some(Window { used: 60.0, resets_at: now + 86_400 }),
+            month: None,
             seen_at: now,
             plan: None,
         };
@@ -1614,6 +1617,14 @@ mod tests {
         assert_eq!(status, QuotaStatus::Exhausted { reset_at: Some(now + 1800) });
         assert_eq!(status.effective(now + 1799), QuotaStatus::Exhausted { reset_at: Some(now + 1800) });
         assert_eq!(status.effective(now + 1800), QuotaStatus::Ok);
+
+        // design39: Codex on Free and Go tells ONE window of a month (it stood in the week's place until the month had its own); a profile whose month is used up is as exhausted as one
+        // whose week is, and `long()` is the window the profiles keep as their "week".
+        let month_only = Limits { month: Some(Window { used: 100.0, resets_at: now + 20 * 86_400 }), seen_at: now, ..Limits::default() };
+        assert_eq!(month_only.long(), month_only.month);
+        assert_eq!(QuotaStatus::from_limits(&month_only, now), QuotaStatus::Exhausted { reset_at: Some(now + 20 * 86_400) });
+        let month_warm = Limits { month: Some(Window { used: 85.0, resets_at: now + 20 * 86_400 }), ..month_only.clone() };
+        assert_eq!(QuotaStatus::from_limits(&month_warm, now), QuotaStatus::Warning);
 
         let err = QuotaStatus::from_error_message("HTTP 429: rate limit exceeded, retry-after: 120", now);
         assert_eq!(err, Some(QuotaStatus::Exhausted { reset_at: Some(now + 120) }));
@@ -1985,6 +1996,7 @@ mod tests {
                     let limits = Limits {
                         five_hour: Some(Window { used: (10 + i * 5) as f32, resets_at: now + 3600 }),
                         week: None,
+                        month: None,
                         seen_at: now + i,
                         plan: None,
                     };

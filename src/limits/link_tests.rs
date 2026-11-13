@@ -12,7 +12,7 @@ const NOW: i64 = 1_800_000_000;
 
 #[cfg(unix)]
 fn told(used: f32) -> Limits {
-    Limits { five_hour: Some(Window { used, resets_at: NOW + 3_600 }), week: None, seen_at: NOW, plan: None }
+    Limits { five_hour: Some(Window { used, resets_at: NOW + 3_600 }), week: None, month: None, seen_at: NOW, plan: None }
 }
 
 #[cfg(unix)]

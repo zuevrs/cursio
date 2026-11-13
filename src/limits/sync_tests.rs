@@ -10,7 +10,7 @@ use crate::atomic_file::kit;
 fn what_the_status_line_keeps_is_written_without_a_wait_for_the_disk() {
     let dir = kit::folder("limits-sync");
     let usage = dir.join("usage");
-    let told = Limits { five_hour: Some(Window { used: 40.0, resets_at: 1_800_003_600 }), week: None, seen_at: 1_800_000_000, plan: None };
+    let told = Limits { five_hour: Some(Window { used: 40.0, resets_at: 1_800_003_600 }), week: None, month: None, seen_at: 1_800_000_000, plan: None };
     let before = kit::synced_here();
     save_claude(&usage, &told, 1_800_000_000).unwrap();
     save_claude(&usage, &told, 1_800_000_001).unwrap();

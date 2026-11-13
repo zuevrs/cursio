@@ -750,6 +750,7 @@ Final paragraph";
         crate::limits::Said {
             five: Some(part(five, "31m", "13:29")),
             week: Some(part(week, "3d 4h", "Tue 08:59")),
+            month: None,
             resets: Some("13:29".into()),
             old: old.map(str::to_string),
         }
@@ -765,7 +766,7 @@ Final paragraph";
         assert_eq!(old.words, "55% left, as of 12m ago", "a figure told a while ago says so on the chip");
         assert!(old.tip.ends_with(". As of 12m ago"), "{}", old.tip);
         assert_eq!(left_chip(None), None, "an agent that has not told has no chip");
-        let nothing = crate::limits::Said { five: None, week: None, resets: None, old: None };
+        let nothing = crate::limits::Said { five: None, week: None, month: None, resets: None, old: None };
         assert_eq!(left_chip(Some(&nothing)), None, "and one that told of no window has none");
     }
 

@@ -17,7 +17,7 @@ use gpui_kit::TestAppContext;
 /// The plan of an agent as it says it, with `percent` of its five hours used, told just now.
 fn plan_at(percent: f32) -> Said {
     let now = limits::now();
-    let told = Limits { five_hour: Some(Used { used: percent, resets_at: now + 3600 }), week: None, seen_at: now, plan: None };
+    let told = Limits { five_hour: Some(Used { used: percent, resets_at: now + 3600 }), week: None, month: None, seen_at: now, plan: None };
     limits::said(&told, now, 0).expect("a window that has not reset is said")
 }
 
@@ -43,7 +43,7 @@ fn what_the_agent_told_long_ago_does_not_lift_a_limit(cx: &mut TestAppContext) {
     let scene = at_its_limit(cx, "limit-continue-stale", "Claude Code", &THREE, false, true);
     // A plan that was told twenty minutes ago and had room then says nothing of now: the limit is taken to hold.
     let now = limits::now();
-    let told = Limits { five_hour: Some(Used { used: 12.0, resets_at: now + 3600 }), week: None, seen_at: now - 1200, plan: None };
+    let told = Limits { five_hour: Some(Used { used: 12.0, resets_at: now + 3600 }), week: None, month: None, seen_at: now - 1200, plan: None };
     let _old = limits::told_in_test("Claude Code", limits::said(&told, now, 0).expect("said"));
     let seen = controls(cx, &scene);
     assert!(seen.contains("chat-limit-continue:"), "an old word of room is not a lifted limit:\n{seen}");
