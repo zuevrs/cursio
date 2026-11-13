@@ -1,8 +1,23 @@
-# Driving the app from a script
+# Scripts
 
-`CURSIO_SCRIPT=file` runs a file of steps, one per line, through GPUI's real input path: it types, presses keys, clicks, takes
-pictures and writes what the window says of itself to files. It is how the interface is tested, how the pictures of these documents
-are drawn, and a way to look at the app without a person at the keyboard. The step list below is most of the header of `src/harness.rs`, which has all of the steps.
+You can run one command through Cursio and read what came of it with `cursio run -- COMMAND`, or drive the whole window from a file of steps, with no person at the keyboard.
+
+## Run a command and read what it wrote
+
+A shell script, or an agent's tool, can ask the session server for one command and what came of it with `cursio run`. It starts the command in a pane of its own, waits for it to end, prints what the command wrote and ends with the command's own exit code, so `if` and `&&` work on it as on the command:
+
+```sh
+cursio run --timeout 120 -- npm test                      # what the tests wrote, then npm's code
+cursio run --json -- sh -c 'echo built; exit 3'           # {"exit":3,"output":"built\n","truncated":false,"timed_out":false}
+```
+
+What comes back is what the pane showed: no colours, no spaces at the end of a row, and a line longer than the pane is wide (110 columns for a pane that no window has looked at) is broken at it. It keeps the last 64 KB when there is more (`truncated` says so, and so does a line on standard error without `--json`). When `--timeout` runs out the command is ended with its pane and the code is 124.
+
+As with `cursio spawn --run`, a command that asks for more power than the Manager that ran this has is refused with exit 5. `--machine NAME` runs it on another computer, and the MCP tool `run` is the same for an agent.
+
+## Drive the window from a file
+
+`CURSIO_SCRIPT=file` runs a file of steps, one per line, through GPUI's real input path: it types, presses keys, clicks, takes pictures and writes what the window says of itself to files. It is how the interface is tested and how the pictures of these documents are drawn. The step list below is most of the header of `src/harness.rs`, which has all of the steps.
 
 Scripts run on the offscreen build, which has the window and the PNG rendering:
 
@@ -10,12 +25,12 @@ Scripts run on the offscreen build, which has the window and the PNG rendering:
 cargo build --locked --release --features offscreen
 ```
 
-(Give each shape its own `--target-dir` when you alternate them, and say where the binary is with `OFF=` below.)
+Say where the binary is with `OFF=` below.
 
-## A first script
+### A first script
 
-Always give a script a home of its own, so that it never touches your real settings, sessions or agents. The variables are
-the ones that move everything Cursio reads or writes:
+Give a script a home of its own, so that it never touches your real settings, sessions or agents. These variables
+move everything Cursio reads or writes:
 
 ```sh
 OFF=${OFF:-target/release/cursio}
@@ -28,21 +43,17 @@ grep hello "$S/screen.txt"
 env HOME="$S/home" CURSIO_HOME="$S/data" CURSIO_CONFIG=/dev/null "$OFF" --kill-server
 ```
 
-- `CURSIO_HOME` is where the session server, its socket and the app's memory live; `CURSIO_CONFIG` is the config file (the looks
-  that `cursio import` makes are a folder `schemes` beside it).
-- `CURSIO_PERSIST=1` says that the session server is a process of its own and not inside the window; a script that leaves it
-  running ends it with `cursio --kill-server`, with the same `CURSIO_HOME`.
-- `CURSIO_PATH_ONLY=1` has the app run nothing that is not on `PATH`, so that a stand-in agent in a folder of the script's own is
+- `CURSIO_HOME` is where the session server, its socket and the app's memory live; `CURSIO_CONFIG` is the config file.
+- `CURSIO_PERSIST=1` makes the session server a process of its own, not inside the window; a script that leaves it
+  running ends it with `cursio --kill-server` and the same `CURSIO_HOME`.
+- `CURSIO_PATH_ONLY=1` has the app run nothing that is not on `PATH`, so that a fake agent in a folder of the script's own is
   all there is.
 - `CURSIO_THEME` is the look the window opens in (`dark`, `light`, or the id of a scheme).
-- A script never starts a real agent: stand-ins are shell scripts named after the agent, in a folder that is the only thing on `PATH`.
+- A script never starts a real agent: a fake one is a shell script named after the agent, in a folder that is the only thing on `PATH`.
 
-## Clicking a control by name
+### Clicking a control by name
 
-Give every control that a script must click a name with `probe::named(element, || "name".into())` (`probe::slug` makes names
-from labels), and click it with `ctl name`. `controls /tmp/c.txt` lists the controls with where they are drawn. `ctl` clicks the
-middle of the control's last drawn box, also when that box is under something else or scrolled out of view: scroll it into view
-first (`scroll X Y N`, then two `render` steps, since a scrolled body knows its length one frame late).
+Give every control that a script must click a name with `probe::named(element, || "name".into())`, and click it with `ctl name`. `controls /tmp/c.txt` lists the controls with where they are drawn. `ctl` clicks the middle of the control's last drawn box, also when it is covered or scrolled out of view. Scroll it into view first (`scroll X Y N`, then two `render` steps, since a scrolled body knows its length one frame late).
 
 ## The steps
 
@@ -144,23 +155,6 @@ wait_for dump 20000 TEXT   wait until TEXT is in what `dump` writes (or `describ
 
 ## Looking at the result
 
-`describe FILE` writes the tabs and panes and, when they are open, the settings, the welcome and the import dialog as lines of
-text, which is what the scripts of the test suite check. `render FILE [backdrop]` draws a frame to a PNG without showing the
-window. A script that checks a colour reads the PNG; one that checks behaviour reads `describe`.
+`describe FILE` writes the tabs and panes and, when they are open, the settings, the welcome and the import dialog as lines of text, which is what the scripts of the test suite check. `render FILE [backdrop]` draws a frame to a PNG without showing the window, for a script that checks a colour.
 
-## Running a command and reading what it wrote
-
-A shell script, or an agent's tool, that wants one command run and what came of it, can ask the session server with `cursio run`. It starts
-the command in a pane of its own, waits for it to end, prints what it wrote and ends with the command's own exit code, so `if` and `&&` work
-on it as on the command:
-
-```sh
-cursio run --timeout 120 -- npm test                      # what the tests wrote, then npm's code
-cursio run --json -- sh -c 'echo built; exit 3'           # {"exit":3,"output":"built\n","truncated":false,"timed_out":false}
-```
-
-What comes back is what the pane showed: no colours, a line longer than the pane is wide (110 columns for a pane that no window has looked at)
-broken at it, no spaces at the end of a row, and the last 64 KB of it when there is more (`truncated` says so, and so does a line on standard error
-without `--json`). When `--timeout` runs out the command is ended with its pane and the code is 124. The start is judged as `cursio spawn --run` is:
-a command that asks for more power than the Manager that ran this has is refused with exit 5, and `--machine NAME` runs it on another computer.
-The MCP tool `run` is the same for an agent.
+**Next:** [agents.md](agents.md) says how each agent is connected, and [remote.md](remote.md) puts another computer in the window.

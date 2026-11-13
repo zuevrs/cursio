@@ -1,5 +1,7 @@
 # Making a release
 
+> For us, the people who make a release. If you only want to use Cursio, start at the [README](../README.md).
+
 This page is for whoever makes a release of Cursio: a dmg for Macs with Apple silicon, on GitHub. A second dmg, for Macs with an Intel processor, is made by hand when somebody asks for it (section E); the release itself, its draft and its checks are the arm64 ones.
 
 A release starts with a **tag** `vX.Y.Z` (or `vX.Y.Z-alpha.N` for a test version) on a commit that is already on GitHub and already checked. The tag starts the workflow `Release` (`.github/workflows/release.yml`). It builds `Cursio-X.Y.Z-arm64.dmg` on a Mac (a GitHub Mac, or our own Mac mini: see "Where the dmg is built" below) and leaves a **draft** release in this same repository, made with the run's own token: there is no token to make. A person reads the draft and presses **Publish**. Nothing is public before that. While the repository is private, only the people who have access to it see the release.

@@ -1,5 +1,7 @@
 # The small Windows PC
 
+> For us, the people who set up the Windows PC that builds the zip. To use Cursio on Windows, start at [On Windows](../README.md#on-windows).
+
 One real Windows 11 PC is where the Windows work is tried for real: the compile check on the Mac (`release/windows/check.sh`,
 see [WINDOWS.md](WINDOWS.md)) says what does not build, and only a Windows machine can say what does not run. A person or a
 script reaches it over ssh, builds there, runs the tests there, and later the CI job `windows` can run on it as a self-hosted
