@@ -59,6 +59,8 @@ mod switch_cover;
 mod switch_picture;
 mod switch_timeline;
 mod managers;
+// What the vertical list draws for the helpers of a Manager: their rows 16 points in, the hairline, the count and the chevron (`sidebar_nest` is the model).
+mod nest_rows;
 pub(crate) mod plugins;
 pub(crate) mod plugin_panels;
 mod carry_on;
@@ -403,6 +405,9 @@ mod tab_list_rows_tests;
 // A project's heading folds on a press: the tab in front and what waits stay (`build130_tab_list_one_list`, group 5).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_list_fold_tests;
+// The helpers of a Manager stand under its row, 16 points in, with how many there are and how many ask, and fold to the ones that ask (`design38_helpers_fold`).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_list_nest_tests;
 // The whole list goes away from a button and comes back from one: the head's hide button, the bar's show button, the palette's two commands, the View
 // menu's line (`build130_tab_list_one_list`, group 6).
 #[cfg(all(test, feature = "offscreen"))]

@@ -964,7 +964,8 @@ impl Workspace {
     /// pointer the close comes at the right, and only then is its box laid out, so the name has its whole width at rest. How the agent stands, and for how
     /// long, is the second line of the eye's row (`two`, 46 points); what the tab knows of itself is in the card that opens when the row is rested on, and
     /// under the name only for a person who named `tab_facts` (`Config::list_facts`). All the rest a tab can do is in its menu (a right click) and in
-    /// the palette. `after` is what the row says after its title when another tab shares that title.
+    /// the palette. `after` is what the row says after its title when another tab shares that title. `nest` says whether the row is a Manager's, with its
+    /// helpers listed under it, or a helper's under its Manager (`sidebar_nest`, drawn by `nest_rows`).
     #[allow(clippy::too_many_arguments)]
     fn side_row(
         &self,
@@ -973,11 +974,14 @@ impl Workspace {
         after: Option<&str>,
         look: tab_hook::RowLook,
         number: Option<u8>,
+        nest: &crate::sidebar_nest::Nest,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (id, ix, picked) = (row.tab, row.place, row.front);
+        // A helper that stands under its Manager's row (`sidebar_nest`) is 16 points in and has no branch sign: it hangs from its Manager.
+        let nested = matches!(nest, crate::sidebar_nest::Nest::Kid { .. });
         // A row that was chosen with others wears the fill of the one in front (`tab_select.rs`).
         let selected = self.is_chosen(id);
         let field = self.renaming.as_ref().filter(|renaming| renaming.tab == id).map(|renaming| renaming.field.clone());
@@ -1034,7 +1038,7 @@ impl Workspace {
                 controls::SM,
                 (
                     SharedString::from(row.title.clone()),
-                    title_ink(row, picked || selected, theme),
+                    super::nest_rows::helper_ink(nest, row, title_ink(row, picked || selected, theme), picked || selected, theme),
                     if picked { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL },
                 ),
                 after.map(|place| (SharedString::from(place.to_string()), theme.text_faint)),
@@ -1048,7 +1052,9 @@ impl Workspace {
         });
         // A tab that another pane began (an agent started it) has a branch before its title, and says whose it is when it is rested on.
         let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
-        let kid = row.started_by.clone().filter(|_| !renaming).map(|who| {
+        let began = row.started_by.clone().filter(|_| !renaming);
+        // A helper under its Manager's row has no branch before its name; its mark says who began it instead (`Started by`, below).
+        let kid = began.clone().filter(|_| !nested).map(|who| {
             probe::named(
                 div()
                     .id(("side-kid", id))
@@ -1144,13 +1150,35 @@ impl Workspace {
             .then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx))
             .flatten()
             .map(|build| self.counted_card(build));
+        // The mark of the row. A helper under its Manager's row says who began it when its mark is rested on, where its branch sign said it before its name.
+        let mark = side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), theme);
+        let mark = match began.filter(|_| nested) {
+            Some(who) => probe::named(
+                div()
+                    .id(("side-kid", id))
+                    .flex_none()
+                    .when(!menu_open, |this| this.tooltip(widgets::tip_of(format!("Started by {who}"), None, theme)))
+                    .child(mark),
+                move || format!("side-kid-{ix}"),
+            )
+            .into_any_element(),
+            None => mark,
+        };
+        // A Manager's row ends with how many helpers it has and how many of them ask, and under the pointer the chevron that folds them.
+        let family = match nest {
+            crate::sidebar_nest::Nest::Head(family) if !renaming => Some(self.family_end(row, family, under_pointer, cx)),
+            _ => None,
+        };
+        // The row is as high as every row; a helper stands `NEST_IN` points in, and the hairline that the helpers of a Manager hang from is drawn in the rows.
+        let height = row_height(two || model_line.is_some(), with_facts);
+        let guide = super::nest_rows::guide(nest, height, theme);
         let body = div()
             .id(("side-tab", id))
             .relative()
             .w_full()
-            .pl(px(controls::MD))
+            .pl(px(controls::MD + if nested { super::nest_rows::NEST_IN } else { 0.0 }))
             .pr(px(controls::SM))
-            .h(px(row_height(two || model_line.is_some(), with_facts)))
+            .h(px(height))
             .flex_none()
             .flex()
             .items_center()
@@ -1216,8 +1244,10 @@ impl Workspace {
             // The thin edge at its left in the colour of its project, when the person gave it one (`project_colour.rs`).
             .when_some(self.project_edge(&self.tabs[ix], format!("side-colour-{ix}")), |this, edge| this.child(edge))
             .when_some(card, |this, card| this.hoverable_tooltip(card))
-            .child(side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), theme))
+            .children(guide)
+            .child(mark)
             .child(words)
+            .children(family)
             .children(close);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
         // The row of the tab in front is the one stop of the Tab key that the list has, and the arrow keys are heard at it (`focus_areas.rs`).
@@ -1746,7 +1776,7 @@ impl Workspace {
                             }
                             y += h;
                         }
-                        for at in &group.rows {
+                        for (n, at) in group.rows.iter().enumerate() {
                             let height = self.side_row_height(&rows[*at], cx);
                             let renaming = self.renaming.as_ref().is_some_and(|r| r.tab == rows[*at].tab);
                             if renaming || row_in_view(y, height, view_top, view_height) {
@@ -1755,7 +1785,7 @@ impl Workspace {
                                 // A tab that lists its busy panes has its name on one line: the second line is what the lines under it say.
                                 let two = activity && model::each_of(&rows[*at]).is_empty();
                                 let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
-                                list.push(self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, window, cx));
+                                list.push(self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx));
                             } else {
                                 spacer += height;
                             }
@@ -2468,12 +2498,12 @@ impl Workspace {
                         };
                         out.push_str(&format!("    heading {}{}{}\n", group.name, if locked { " [locked]" } else { "" }, folded));
                     }
-                    for at in &group.rows {
+                    for (n, at) in group.rows.iter().enumerate() {
                         let row = &rows[*at];
                         // What a row says after its title when another has that title.
                         let after = afters[*at].as_deref().map(|place| format!(" | after: {place}")).unwrap_or_default();
                         out.push_str(&format!(
-                            "      row {} tab {}: {} | {} | {}{}{}{}{}\n",
+                            "      row {} tab {}: {} | {} | {}{}{}{}{}{}\n",
                             row.place,
                             row.tab,
                             row.title,
@@ -2483,6 +2513,7 @@ impl Workspace {
                             if row.unread { " | unread" } else { "" },
                             if row.front { " | picked" } else { "" },
                             after,
+                            super::nest_rows::nest_words(crate::sidebar_nest::nest_of(group, n)),
                         ));
                     }
                 }
