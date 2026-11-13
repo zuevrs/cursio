@@ -671,7 +671,9 @@ mod tests {
         let lines = install_lines();
         let known: Vec<Agent> = Agent::all().iter().copied().filter(|agent| install_line(*agent).is_some()).collect();
         assert_eq!(lines.iter().map(|(agent, _)| *agent).collect::<Vec<_>>(), known);
-        assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains("claude.ai/install.sh")), "{lines:?}");
+        // Mended to the new fact (`build263b`): on Windows Claude's card names its npm line, for the first line is `curl ... | bash`, which a PowerShell cannot run.
+        let claude_line = if cfg!(windows) { "@anthropic-ai/claude-code" } else { "claude.ai/install.sh" };
+        assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains(claude_line)), "{lines:?}");
         // An agent that has no known way is not given a line made up for it.
         assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Grok | Agent::Dsh)), "{lines:?}");
     }
