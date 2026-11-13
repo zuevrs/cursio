@@ -19,6 +19,10 @@
 //! nothing run). The bridge speaks 48 of the commands (`RpcCommand::kind_name`) and does not speak the other 26, each of which has its reason in
 //! `src/acp/tests/omp_surface.rs`; it names all 12 methods (`ExtensionUiRequest`). That file holds this header and the code to its table: a command
 //! that omp adds, or that the bridge learns, is red there until the audit says it. The kinds of TSP (45 in 18.16.0) are held in `src/tsp/omp_kinds_tests.rs`.
+//!
+//! The other frames, which omp writes besides its answers and which a host writes back, are audited the same way against the list that omp itself
+//! publishes (18.6.1, the only one that has been kept: `src/vendors/fixtures/omp_wire_frames.txt`), in `src/acp/tests/omp_frames.rs`: it lists 117 frame types
+//! and the bridge does not name 29 of them (the 20 commands that are not spoken above, and 9 other frames, each with what becomes of a line of it).
 
 use super::*;
 use serde::{Deserialize, Serialize};
