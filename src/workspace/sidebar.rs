@@ -200,6 +200,9 @@ pub(super) struct SidebarState {
     pub(super) hiding: super::sidebar_hide::Hiding,
     /// What the last frame decided about the one row that a list put away leaves (`one_row.rs`): in memory, never saved.
     pub(super) one_row: super::one_row::OneRowState,
+    /// What the window keeps of the pill that shows the top buttons under the pointer while the list is away (`chrome_when_list_away`, `chrome_pill.rs`): the rule, its clock
+    /// and its glide. In memory, never saved.
+    pub(super) chrome: super::chrome_pill::Chrome,
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -258,6 +261,7 @@ impl SidebarState {
             bounces: Default::default(),
             hiding: super::sidebar_hide::Hiding::new(),
             one_row: Default::default(),
+            chrome: super::chrome_pill::Chrome::new(),
         }
     }
 
@@ -2473,6 +2477,10 @@ impl Workspace {
         // A list that hides itself says whether its drawer is up and what brought it, for a script that waits for it (`sidebar_hide.rs`).
         if self.tabs_hide_on() {
             out.push_str(&format!("  {}\n", self.describe_hiding()));
+        }
+        // The top buttons that show only under the pointer say whether the window hides them now and whether the pill is up (`chrome_pill.rs`); nothing is said for `always`.
+        if let Some(line) = self.describe_chrome() {
+            out.push_str(&format!("  {line}\n"));
         }
         // How far the list is scrolled and how far it can be, as the last frame left it: whether the open row was brought into view.
         out.push_str(&format!(

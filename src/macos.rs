@@ -18,7 +18,7 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSAutoresizingMaskOptions, NSColor, NSEvent,
     NSGlassEffectView, NSGlassEffectViewStyle, NSPanel, NSRunningApplication, NSScreen, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask,
+    NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask,
     NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
@@ -104,6 +104,22 @@ fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
 
 pub fn window_number(window: &Window) -> Option<u32> {
     ns_window(window).map(|window| window.windowNumber() as u32)
+}
+
+/// How clear the window's own three buttons (close, minimise, zoom) are, from 0 to 1 (`workspace/chrome_pill.rs`: with the list away and the buttons asked to show
+/// only under the pointer, they come and go with the pill). At 0 they are hidden and take no press; GPUI has no call for this (it moves them, `Window::set_traffic_light_position`,
+/// and that is all), so it is the system's own: each button is a view of the window, and a view has an alpha and can be hidden.
+pub fn set_lights_alpha(window: &Window, alpha: f32) {
+    let Some(ns_window) = ns_window(window) else {
+        return;
+    };
+    let alpha = alpha.clamp(0.0, 1.0);
+    for kind in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+        if let Some(button) = ns_window.standardWindowButton(kind) {
+            button.setAlphaValue(f64::from(alpha));
+            button.setHidden(alpha <= 0.0);
+        }
+    }
 }
 
 /// Asks AppKit to draw the window's view again, so that a window that is shown and whose display link was left stopped draws again (b945,

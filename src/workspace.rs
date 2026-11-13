@@ -806,6 +806,11 @@ mod closed_tab_worn_tests;
 // that asks) makes that pane the one that has the keyboard (`Workspace::sync_focus`).
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_focus_field_tests;
+// The window's top buttons that show only under the pointer while the list is away (`chrome_when_list_away`, design40): the window's side of the pill, its ears, its frame and its glide
+// (the rule is `sidebar::reveal`).
+mod chrome_pill;
+#[cfg(all(test, feature = "offscreen"))]
+mod chrome_pill_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2307,6 +2312,8 @@ impl Render for Workspace {
         let left = edges.left;
         // A list that hides is not in the layout (`edges` are 0); its drawer, when it is up, lies over the panes (`sidebar_hide.rs`).
         let drawer = self.hide_frame(window, cx);
+        // The top buttons that come only under the pointer while the list is away (`chrome_pill.rs`): decided before the one row is, which asks whether it has a corner.
+        let chrome = self.chrome_frame(window, cx);
         // The sessions take the left of what is left (beside the sidebar when there is one), the files and the changes
         // its right (beside the sidebar when it is at the right: from the window's edge, the list, then the panel), and the panes what is between them:
         // a panel that is open and has no room is not drawn (see `fit_docks`).
@@ -2515,7 +2522,9 @@ impl Render for Workspace {
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
             .children(self.swipe_ears(cx))
             // The ear of the drawer (`sidebar_hide.rs`): the pointer at the list's edge, a press, the pointer leaving; none while the list does not hide.
-            .children(self.hide_ears(cx));
+            .children(self.hide_ears(cx))
+            // The ear of the pill (`chrome_pill.rs`): the pointer in the strip at the top left corner, a press, the pointer leaving; none unless the buttons are asked to show on hover.
+            .children(self.chrome_ears(cx));
         // The bar, the panels and the panes are one layer: it slides when the sidebar comes or goes.
         self.follow_sidebar(edges.list(), cx);
         // The bar's buttons that stand OVER the heads of the cards (a window of a Mac) are laid after the cards, over them: see below.
@@ -2570,6 +2579,10 @@ impl Render for Workspace {
         // The ring that F6 drew round the area that got the keyboard.
         if let Some(ring) = self.render_focus_ring(&layout.panes, focused, window) {
             root = root.child(ring);
+        }
+        // The top buttons that came under the pointer while the list is away: over the panes and the panels, under every menu and sheet.
+        if let Some(pill) = chrome.and_then(|frame| self.render_chrome_pill(frame, cx)) {
+            root = root.child(pill);
         }
         // A change that is looked at is over the panes.
         if self.card_peeking() {

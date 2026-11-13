@@ -1,0 +1,644 @@
+//! The window's top buttons that show only under the pointer while the tab list is away (`chrome_when_list_away = "hover"`, design40), in a window of GPUI's test platform:
+//! what is drawn at rest and what a press on the place of the buttons does then, what the strip at the top left brings and for how long, what holds it and what puts it away at
+//! once, that nothing is laid out again when it comes, what a window that keeps its buttons (narrow, full screen, the list shown, the key at `always`) does, how the window's own
+//! buttons are asked to be as clear as the pill, motion off and on, and the palette's command. The rule alone is `sidebar::reveal_tests`.
+
+use super::door_tests::{quiet_workspace, tab_of};
+use super::popover_kit::spots;
+use super::*;
+use crate::config::{ChromeWhenListAway, TabsLayout};
+use crate::palette::Choice;
+use crate::sidebar::reveal;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, TestAppContext};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// The one gutter of a Mac's window (`design::GLASS_GUTTER`): the panes begin this far from the window's edge, with the pill there or not.
+const GUTTER: f32 = crate::design::GLASS_GUTTER;
+
+/// A place in the strip, one over the panes, and one beyond the strip's right edge in the strip's own height.
+const IN_THE_STRIP: (f32, f32) = (40.0, 20.0);
+const OVER_THE_PANES: (f32, f32) = (600.0, 400.0);
+
+/// How many presses a press is on a place that drags the window (the head of the first pane, the room of the window's own buttons): a double one, since a plain one asks GPUI's test
+/// window to move (`workspace::drag_window`: `start_window_move`), which it cannot do, and a double one asks for the title bar's double click, which it takes as nothing. Both go
+/// through the same layers of the window first.
+const ON_A_DRAG_PLACE: usize = 2;
+
+/// The window lock of a test of this file, and the pin of the motion clock (as `sidebar_hide_tests::Held`): the process's flag for motion is put back when the test ends, well or not,
+/// and the clock of the widgets moves only by `pass` and `settle`, so how fast the machine is changes nothing.
+struct Held {
+    _lock: crate::probe::WindowGuard,
+    _clock: crate::widgets::TestStepClockGuard,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        crate::widgets::forget_the_ask_for_less_in_test();
+    }
+}
+
+type Scene = (Held, AnyWindowHandle, Entity<Workspace>);
+
+/// A window `width` points wide with the tabs in a list, the list put away or not as `away` says, the key as `way` says, and a first tab of the panes `panes` (a second tab beside it).
+fn open(cx: &mut TestAppContext, width: f32, way: ChromeWhenListAway, away: bool, panes: &[u32]) -> Scene {
+    let clock = crate::widgets::step_clock_in_test();
+    let guard = Held { _lock: crate::probe::lock_window(), _clock: clock };
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)),
+        ))),
+        ..Default::default()
+    };
+    let first = panes.to_vec();
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| {
+                let mut ws = quiet_workspace(window, cx);
+                ws.config.tabs = TabsLayout::Vertical;
+                ws.config.chrome_when_list_away = Some(way);
+                ws.sidebar.away = away;
+                tab_of(&mut ws, &first, "tab 0", window, cx);
+                tab_of(&mut ws, &[300], "tab 1", window, cx);
+                ws.active = 0;
+                ws
+            })
+        })
+        .expect("a window")
+    });
+    // The window is in front and the front pane has the keyboard, as in a real window. Nothing glides unless a test asks for it.
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        view.update(cx, |ws, cx| ws.focus_current(window, cx));
+    })
+    .expect("the window is open");
+    let scene = (guard, handle, view);
+    motion(cx, false);
+    settle(cx);
+    scene
+}
+
+/// Time passes for what eases in, and what was asked away from the window comes back.
+fn settle(cx: &mut TestAppContext) {
+    let time = Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+}
+
+/// The window drawn once.
+fn draw(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+}
+
+/// `ms` pass (of the executor's clock and of the widgets', so that what was set to wake up wakes) and the window is drawn once, as a person's screen is while they wait.
+fn pass(cx: &mut TestAppContext, handle: AnyWindowHandle, ms: u64) {
+    let time = Duration::from_millis(ms);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+    draw(cx, handle);
+}
+
+/// What the system says about motion, as the window is told it (the flag is the process's: a test that turns it holds the window lock).
+fn motion(cx: &mut TestAppContext, wanted: bool) -> bool {
+    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
+    loop {
+        cx.update(|cx| {
+            cx.set_reduce_motion(!wanted);
+            crate::widgets::follow_the_system(cx);
+        });
+        if crate::widgets::moves() == wanted {
+            return true;
+        }
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Events through the window's real input path, and a frame after them.
+fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, events: Vec<PlatformInput>) {
+    cx.update_window(handle, |_, window, cx| {
+        for event in events {
+            window.dispatch_event(event, cx);
+        }
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+fn here(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
+    gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y))
+}
+
+/// The pointer is at (`x`, `y`) of the window with no button down.
+fn point_at(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+    send(cx, handle, vec![PlatformInput::MouseMove(MouseMoveEvent { position: here(x, y), pressed_button: None, modifiers: Modifiers::none() })]);
+}
+
+/// The pointer is at (`x`, `y`) with the left button down (something is being dragged or selected).
+fn drag_to(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+    send(cx, handle, vec![PlatformInput::MouseMove(MouseMoveEvent { position: here(x, y), pressed_button: Some(MouseButton::Left), modifiers: Modifiers::none() })]);
+}
+
+/// The pointer left the window through (`x`, `y`).
+fn leave(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+    send(cx, handle, vec![PlatformInput::MouseExited(MouseExitEvent { position: here(x, y), pressed_button: None, modifiers: Modifiers::none() })]);
+}
+
+/// A press and a lift of `button` at (`x`, `y`), `clicks` of them in a row.
+fn press_at(cx: &mut TestAppContext, handle: AnyWindowHandle, button: MouseButton, (x, y): (f32, f32), clicks: usize) {
+    let position = here(x, y);
+    send(
+        cx,
+        handle,
+        vec![
+            PlatformInput::MouseDown(MouseDownEvent { button, position, modifiers: Modifiers::none(), click_count: clicks, first_mouse: false }),
+            PlatformInput::MouseUp(MouseUpEvent { button, position, modifiers: Modifiers::none(), click_count: clicks }),
+        ],
+    );
+}
+
+/// Every control that a frame drew, with where it is (left, top, width, height).
+fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
+    spots(cx, handle, "")
+}
+
+fn middle_of(at: [f32; 4]) -> (f32, f32) {
+    (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0)
+}
+
+fn read<R>(cx: &mut TestAppContext, workspace: &Entity<Workspace>, f: impl FnOnce(&Workspace) -> R) -> R {
+    cx.update(|cx| f(workspace.read(cx)))
+}
+
+fn edit<R>(cx: &mut TestAppContext, workspace: &Entity<Workspace>, f: impl FnOnce(&mut Workspace, &mut Context<Workspace>) -> R) -> R {
+    cx.update(|cx| workspace.update(cx, f))
+}
+
+/// Whether the rule has the pill up.
+fn up(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+    read(cx, workspace, |ws| ws.sidebar.chrome.is_up())
+}
+
+/// How far in the last frame had the pill (1 where the buttons are not hidden).
+fn shown(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> f32 {
+    read(cx, workspace, |ws| ws.sidebar.chrome.shown())
+}
+
+/// How clear the window's own buttons were last asked to be.
+fn lights(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> f32 {
+    read(cx, workspace, |ws| ws.sidebar.chrome.lights())
+}
+
+/// Where each pane is, as the last frame laid it out.
+fn panes(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<(PaneId, crate::layout::Rect)> {
+    read(cx, workspace, |ws| ws.layout.panes.clone())
+}
+
+/// The pill is up in the strip, in the frame that brought it, and the places of its buttons are read. (Motion is off.)
+fn bring(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
+    point_at(cx, handle, IN_THE_STRIP);
+    names(cx, handle)
+}
+
+/// The config is told a way, as `apply_config` is when the shell has saved the pick.
+fn set_way(cx: &mut TestAppContext, workspace: &Entity<Workspace>, way: ChromeWhenListAway) {
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let config = Config { chrome_when_list_away: Some(way), ..ws.config.clone() };
+            ws.apply_config(&config, cx);
+        });
+    });
+    settle(cx);
+}
+
+// ---- at rest ------------------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn at_rest_none_of_the_buttons_is_drawn_and_the_head_of_the_first_pane_has_no_corner(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    let seen = names(cx, handle);
+    for name in ["side-show", "sessions", "chrome-pill", "chrome-pill-lights", "chrome-pill-buttons", "one-row-drag"] {
+        assert!(!seen.contains_key(name), "{name} is not drawn at rest: {seen:?}");
+    }
+    let first = panes(cx, &workspace).first().map(|(id, _)| *id).expect("a pane is laid out");
+    assert!(read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "the window hides its buttons at rest");
+    assert_eq!(read(cx, &workspace, |ws| ws.corner_button_count()), 0, "no button is the corner's: they are the pill's");
+    assert!(read(cx, &workspace, |ws| ws.corner_of_pane(first).is_none()), "the head of the first pane wears no corner");
+    assert_eq!(lights(cx, &workspace), 0.0, "the window's own buttons are asked to be away too");
+    let said = read(cx, &workspace, |ws| ws.describe_chrome()).expect("the key says hover");
+    assert!(said.contains("pill down") && said.contains("lights 0.00"), "{said}");
+    assert_eq!(panes(cx, &workspace).first().map(|(_, rect)| rect.x), Some(GUTTER), "the first pane begins at the gutter, as every pane of a Mac's window does");
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_place_of_a_hidden_button_falls_on_the_pane_under_it(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100, 101]);
+    // Where the two buttons stand when the pill is up is read once. Then the pill goes, and the second pane has the keyboard.
+    let seen = bring(cx, handle);
+    let (show, sessions) = (middle_of(seen["side-show"]), middle_of(seen["sessions"]));
+    leave(cx, handle, (0.0, 20.0));
+    pass(cx, handle, 1300);
+    assert!(!up(cx, &workspace), "the pill is away");
+    edit(cx, &workspace, |ws, _| ws.tabs[0].focused = 101);
+    // A press with no move before it (a touch, a script) comes while the pill is not there: the pane has it, and nothing came of a button.
+    for (name, place) in [("side-show", show), ("sessions", sessions)] {
+        edit(cx, &workspace, |ws, _| ws.tabs[0].focused = 101);
+        leave(cx, handle, (0.0, 20.0));
+        pass(cx, handle, 1300);
+        press_at(cx, handle, MouseButton::Left, place, ON_A_DRAG_PLACE);
+        assert!(read(cx, &workspace, |ws| ws.sidebar.away), "a press on the place of {name} did not bring the list back");
+        assert!(!read(cx, &workspace, |ws| ws.files.sessions.open), "nor did it open Sessions");
+        assert_eq!(read(cx, &workspace, |ws| ws.tabs[0].focused), 100, "the head of the first pane under the place of {name} had the press");
+    }
+}
+
+#[gpui_kit::test]
+fn the_cards_do_not_move_when_the_pill_comes_or_goes(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100, 101]);
+    names(cx, handle);
+    let at_rest = panes(cx, &workspace);
+    bring(cx, handle);
+    assert!(up(cx, &workspace));
+    assert_eq!(panes(cx, &workspace), at_rest, "a pill that comes lays nothing out again");
+    leave(cx, handle, OVER_THE_PANES);
+    pass(cx, handle, 1300);
+    assert!(!up(cx, &workspace));
+    assert_eq!(panes(cx, &workspace), at_rest, "nor does one that goes");
+}
+
+// ---- the strip and the pill ---------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_pointer_in_the_strip_brings_the_pill_with_its_buttons_over_the_head(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    let seen = bring(cx, handle);
+    assert!(up(cx, &workspace) && shown(cx, &workspace) == 1.0, "motion is off: it is there in the frame of the pointer");
+    for name in ["chrome-pill", "chrome-pill-buttons", "side-show", "sessions"] {
+        assert!(seen.contains_key(name), "{name} is drawn with the pill: {seen:?}");
+    }
+    assert_eq!(seen.contains_key("chrome-pill-lights"), cfg!(target_os = "macos"), "the room of the window's own buttons is drawn where there are such buttons");
+    // The two buttons stand inside the second capsule, whose middle is the middle of the head of the first card.
+    let [left, top, width, height] = seen["chrome-pill-buttons"];
+    for name in ["side-show", "sessions"] {
+        let [x, y, w, h] = seen[name];
+        assert!(x >= left && x + w <= left + width && y >= top && y + h <= top + height, "{name} {:?} is inside its capsule {:?}", seen[name], seen["chrome-pill-buttons"]);
+    }
+    let head = crate::design::pane_head().height;
+    // (A probe's box is read to whole points.)
+    assert!((top + height / 2.0 - (GUTTER + head / 2.0)).abs() < 1.5, "the capsule is as high as the middle of the head: {top} {height}");
+    assert!(seen["side-show"][0] < seen["sessions"][0], "the way back for the list stands first, as it did in the corner");
+    assert_eq!(lights(cx, &workspace), 1.0, "the window's own buttons are as clear as the pill");
+    let said = read(cx, &workspace, |ws| ws.describe_chrome()).expect("the key says hover");
+    assert!(said.contains("pill up (1.00)") && said.contains("lights 1.00"), "{said}");
+}
+
+#[gpui_kit::test]
+fn only_the_strip_at_the_top_left_brings_it(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    let zone = read(cx, &workspace, |ws| ws.chrome_zone());
+    for (what, at) in [
+        ("over the panes", OVER_THE_PANES),
+        ("at the top, beyond the strip's right edge", (zone.width + 2.0, 5.0)),
+        ("under the strip, in the head's lower edge or below it", (40.0, zone.height + 2.0)),
+        ("at the top right", (880.0, 10.0)),
+        ("in the middle of the top row", (450.0, 20.0)),
+    ] {
+        point_at(cx, handle, at);
+        assert!(!up(cx, &workspace), "{what} brings nothing");
+    }
+    // Its last point at each side brings it, and the one beyond does not.
+    for (what, at) in [("the corner of the window", (0.0, 0.0)), ("the right edge", (zone.width - 1.0, 20.0)), ("the foot", (40.0, zone.height - 1.0))] {
+        leave(cx, handle, OVER_THE_PANES);
+        pass(cx, handle, 1300);
+        assert!(!up(cx, &workspace));
+        point_at(cx, handle, at);
+        assert!(up(cx, &workspace), "{what} is in the strip");
+    }
+}
+
+#[gpui_kit::test]
+fn the_strip_reaches_the_foot_of_the_capsules_so_that_a_pointer_on_them_keeps_them(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    let seen = bring(cx, handle);
+    let [_, top, _, height] = seen["chrome-pill-buttons"];
+    let zone = read(cx, &workspace, |ws| ws.chrome_zone());
+    assert!(zone.height + 1.0 >= top + height, "the strip ({}) reaches the foot of the capsule ({})", zone.height, top + height);
+    assert_eq!(zone.height, 44.0, "the strip is 44 points high in the comfortable look (the bar's row): REFERENCE.md and the changelog say so");
+    assert!(zone.width >= reveal::ZONE_WIDTH, "and 160 points wide at least");
+    // A pointer on the capsule's last row is as much in the strip as one on its middle: the pill stays as long as it is there.
+    point_at(cx, handle, (seen["sessions"][0] + 4.0, top + height - 1.0));
+    pass(cx, handle, 5000);
+    assert!(up(cx, &workspace), "a pointer on the lowest edge of a capsule keeps it");
+}
+
+#[gpui_kit::test]
+fn it_goes_one_point_two_seconds_after_the_pointer_has_left_and_not_before(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    bring(cx, handle);
+    point_at(cx, handle, OVER_THE_PANES);
+    assert!(up(cx, &workspace), "a pointer that has just left is not enough");
+    pass(cx, handle, 1100);
+    assert!(up(cx, &workspace), "1.1 seconds after it left it is still there");
+    assert!(read(cx, &workspace, |ws| ws.sidebar.chrome.waits()), "and a timer is set for the end of the wait");
+    pass(cx, handle, 150);
+    assert!(!up(cx, &workspace), "1.25 seconds after it left it is gone");
+    assert_eq!(shown(cx, &workspace), 0.0, "with motion off at once and whole");
+    let seen = names(cx, handle);
+    for name in ["chrome-pill", "side-show", "sessions"] {
+        assert!(!seen.contains_key(name), "{name} is not drawn once it is gone");
+    }
+    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.waits()), "no timer runs for a pill that is gone");
+    assert_eq!(lights(cx, &workspace), 0.0, "and the window's own buttons are away with it");
+}
+
+#[gpui_kit::test]
+fn a_pointer_that_comes_back_in_time_starts_the_wait_again(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    bring(cx, handle);
+    point_at(cx, handle, OVER_THE_PANES);
+    pass(cx, handle, 1000);
+    point_at(cx, handle, IN_THE_STRIP);
+    pass(cx, handle, 1000);
+    assert!(up(cx, &workspace), "it was there when the pointer came back, and is there");
+    point_at(cx, handle, OVER_THE_PANES);
+    pass(cx, handle, 1100);
+    assert!(up(cx, &workspace), "the wait began again when the pointer left the second time");
+    pass(cx, handle, 150);
+    assert!(!up(cx, &workspace));
+}
+
+#[gpui_kit::test]
+fn the_pointer_leaving_the_window_begins_the_wait_too(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    bring(cx, handle);
+    leave(cx, handle, (30.0, 0.0));
+    pass(cx, handle, 1100);
+    assert!(up(cx, &workspace), "the pointer that left through the top edge is as one that left the strip: the wait is on");
+    pass(cx, handle, 150);
+    assert!(!up(cx, &workspace));
+}
+
+#[gpui_kit::test]
+fn a_press_anywhere_but_the_strip_puts_it_away_at_once(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    bring(cx, handle);
+    // In the strip a press stays (it is a press on a button, or on the head).
+    press_at(cx, handle, MouseButton::Left, (150.0, 20.0), ON_A_DRAG_PLACE);
+    assert!(up(cx, &workspace), "a press in the strip leaves it");
+    // Over the panes it goes, with no wait: the person went to the work.
+    press_at(cx, handle, MouseButton::Left, OVER_THE_PANES, 1);
+    assert!(!up(cx, &workspace), "a press over the panes puts it away");
+    assert_eq!(shown(cx, &workspace), 0.0);
+}
+
+#[gpui_kit::test]
+fn nothing_brings_it_while_a_button_is_down(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    // A drag that ends in the strip (a selection, a divider, the window being taken) is not a pointer that came to look at the buttons.
+    drag_to(cx, handle, IN_THE_STRIP);
+    assert!(!up(cx, &workspace), "a button down in the strip brings nothing");
+    point_at(cx, handle, IN_THE_STRIP);
+    assert!(up(cx, &workspace), "and the same pointer with no button down does");
+}
+
+#[gpui_kit::test]
+fn a_menu_of_one_of_its_buttons_holds_it_and_the_wait_begins_when_the_menu_closes(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    let seen = bring(cx, handle);
+    // A right press on a button of the pill opens the one line `Hide this button`.
+    press_at(cx, handle, MouseButton::Right, middle_of(seen["sessions"]), 1);
+    cx.run_until_parked();
+    draw(cx, handle);
+    assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_some()), "a right press on a button of the pill opens its menu");
+    // The pointer goes to the menu, and then over the panes: the menu holds the pill for as long as it is open, far beyond the wait.
+    point_at(cx, handle, OVER_THE_PANES);
+    pass(cx, handle, 6000);
+    assert!(up(cx, &workspace), "the menu holds the pill");
+    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.waits()), "and no clock runs while it does");
+    // It closes: the wait begins now, and ends 1.2 seconds after.
+    edit(cx, &workspace, |ws, cx| {
+        ws.sidebar.menu = None;
+        cx.notify();
+    });
+    draw(cx, handle);
+    assert!(up(cx, &workspace) && read(cx, &workspace, |ws| ws.sidebar.chrome.waits()), "the wait is on");
+    pass(cx, handle, 1100);
+    assert!(up(cx, &workspace), "1.1 seconds after the menu went it is still there");
+    pass(cx, handle, 150);
+    assert!(!up(cx, &workspace), "and goes after the wait");
+}
+
+// ---- motion -------------------------------------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn with_motion_it_comes_in_a_hundred_and_fifty_milliseconds_and_goes_in_three_hundred(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    assert!(motion(cx, true), "motion is on");
+    names(cx, handle);
+    assert_eq!(shown(cx, &workspace), 0.0);
+    point_at(cx, handle, IN_THE_STRIP);
+    assert!(up(cx, &workspace), "the rule has it up at once");
+    assert_eq!(shown(cx, &workspace), 0.0, "and the pill has not begun to come in the frame that started it");
+    pass(cx, handle, 75);
+    let half = shown(cx, &workspace);
+    assert!(half > 0.0 && half < 1.0, "half way in 75 ms: {half}");
+    assert_eq!(lights(cx, &workspace), half, "the window's own buttons are as clear as the pill, at every frame");
+    pass(cx, handle, 100);
+    assert_eq!(shown(cx, &workspace), 1.0, "all the way in by 150 ms, exactly");
+    point_at(cx, handle, OVER_THE_PANES);
+    pass(cx, handle, 1190);
+    assert_eq!(shown(cx, &workspace), 1.0, "it waits whole");
+    pass(cx, handle, 40);
+    assert!(!up(cx, &workspace), "the rule puts it away after the wait");
+    pass(cx, handle, 150);
+    let going = shown(cx, &workspace);
+    assert!(going > 0.0 && going < 1.0, "on its way out 150 ms after: {going}");
+    assert!(read(cx, &workspace, |ws| ws.describe_chrome()).is_some_and(|said| said.contains("pill down")));
+    pass(cx, handle, 200);
+    assert_eq!(shown(cx, &workspace), 0.0, "all the way out by 300 ms, exactly");
+    assert_eq!(lights(cx, &workspace), 0.0);
+    assert!(!names(cx, handle).contains_key("chrome-pill"), "nothing is drawn of it");
+}
+
+#[gpui_kit::test]
+fn with_motion_off_it_shows_and_hides_at_once_and_still_waits_its_time(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    assert!(motion(cx, false), "motion is off");
+    names(cx, handle);
+    point_at(cx, handle, IN_THE_STRIP);
+    assert_eq!(shown(cx, &workspace), 1.0, "it is whole in the first frame: nothing glides");
+    assert_eq!(lights(cx, &workspace), 1.0);
+    point_at(cx, handle, OVER_THE_PANES);
+    pass(cx, handle, 1190);
+    assert_eq!(shown(cx, &workspace), 1.0, "the wait is kept: what is off is the glide");
+    pass(cx, handle, 40);
+    assert_eq!(shown(cx, &workspace), 0.0, "and it is gone in one frame, with nothing in between");
+}
+
+#[gpui_kit::test]
+fn a_list_put_away_under_the_pointer_in_the_strip_leaves_the_buttons_where_they_were(cx: &mut TestAppContext) {
+    // The list is shown, so the window has its buttons as always. The pointer is in the strip.
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, false, &[100]);
+    assert!(motion(cx, true), "motion is on");
+    names(cx, handle);
+    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "the list is shown: the buttons are the window's as they always were");
+    point_at(cx, handle, IN_THE_STRIP);
+    // The list is put away: the pill is up in the first frame, with nothing that glides, because the buttons were under the pointer.
+    edit(cx, &workspace, |ws, cx| {
+        ws.sidebar.away = true;
+        cx.notify();
+    });
+    draw(cx, handle);
+    assert!(up(cx, &workspace) && shown(cx, &workspace) == 1.0, "up and whole in the first frame");
+    // The pointer then goes: the pill goes as it should, with a glide.
+    point_at(cx, handle, OVER_THE_PANES);
+    pass(cx, handle, 1260);
+    assert!(!up(cx, &workspace));
+}
+
+// ---- the places where it does not hide ---------------------------------------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn the_buttons_stay_drawn_in_a_window_that_is_narrow_or_in_full_screen(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 690.0, ChromeWhenListAway::Hover, true, &[100]);
+    let seen = names(cx, handle);
+    assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "under {} points the corner is drawn as it always was: {seen:?}", reveal::NARROW);
+    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()));
+    assert_eq!(lights(cx, &workspace), 1.0, "and the window's own buttons are as they were");
+    assert!(read(cx, &workspace, |ws| ws.describe_chrome()).is_some_and(|said| said.contains("the buttons are shown")));
+    // The window is made wide enough: they go.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(900.0), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx);
+    let seen = names(cx, handle);
+    assert!(!seen.contains_key("side-show") && !seen.contains_key("sessions"), "at 900 points they are away");
+    // Full screen has no window buttons to hide, and the corner it never had room for: the buttons are drawn.
+    cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
+    settle(cx);
+    let seen = names(cx, handle);
+    assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "in full screen they are drawn: {seen:?}");
+    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()));
+    cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
+    settle(cx);
+    assert!(!names(cx, handle).contains_key("side-show"), "and away again when the window is out of full screen");
+}
+
+#[gpui_kit::test]
+fn with_the_list_shown_the_strip_brings_nothing_because_nothing_is_hidden(cx: &mut TestAppContext) {
+    // The key says hover, the list is shown: the list's own head has the buttons, as ever.
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, false, &[100]);
+    let seen = names(cx, handle);
+    assert!(!seen.contains_key("chrome-pill") && !seen.contains_key("chrome-pill-buttons"), "no pill with the list shown");
+    point_at(cx, handle, IN_THE_STRIP);
+    assert!(!up(cx, &workspace) && !names(cx, handle).contains_key("chrome-pill"), "the strip brings nothing where nothing is hidden");
+}
+
+#[gpui_kit::test]
+fn with_the_key_at_always_the_corner_is_as_it_was_and_no_pill_comes(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Always, true, &[100]);
+    let seen = names(cx, handle);
+    assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "the corner is as it was: {seen:?}");
+    point_at(cx, handle, IN_THE_STRIP);
+    assert!(!names(cx, handle).contains_key("chrome-pill"), "and no pill comes");
+    assert!(read(cx, &workspace, |ws| ws.describe_chrome()).is_none(), "nothing is said of a way that is not on");
+    assert_eq!(lights(cx, &workspace), 1.0);
+}
+
+#[gpui_kit::test]
+fn the_list_comes_back_from_the_pill_and_the_buttons_are_the_corner_again(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    let seen = bring(cx, handle);
+    press_at(cx, handle, MouseButton::Left, middle_of(seen["side-show"]), ON_A_DRAG_PLACE);
+    settle(cx);
+    draw(cx, handle);
+    assert!(!read(cx, &workspace, |ws| ws.sidebar.away), "the way back for the list brought it back");
+    assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "a window with its list shown hides nothing");
+    assert_eq!(lights(cx, &workspace), 1.0, "and its own buttons are clear");
+    assert!(!names(cx, handle).contains_key("chrome-pill"));
+}
+
+#[gpui_kit::test]
+fn the_key_changed_to_always_gives_the_corner_back_with_the_pill_up(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    bring(cx, handle);
+    assert!(up(cx, &workspace));
+    set_way(cx, &workspace, ChromeWhenListAway::Always);
+    let seen = names(cx, handle);
+    assert!(!seen.contains_key("chrome-pill") && !seen.contains_key("chrome-pill-buttons"), "no pill: {seen:?}");
+    assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "the buttons are the corner of the head again: {seen:?}");
+    assert!(!up(cx, &workspace) && !read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "what the pill had is let go");
+    assert_eq!(lights(cx, &workspace), 1.0);
+    // And to hover again: they go to the pill, away at rest.
+    set_way(cx, &workspace, ChromeWhenListAway::Hover);
+    leave(cx, handle, OVER_THE_PANES);
+    let seen = names(cx, handle);
+    assert!(!seen.contains_key("side-show") && !seen.contains_key("sessions"), "away again: {seen:?}");
+}
+
+// ---- the palette --------------------------------------------------------------------------------------------------------------------------
+
+/// What the palette of the window lists for the command now: its title, where it is offered.
+fn offered(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<String> {
+    cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().find(|entry| entry.choice == Choice::Command(Command::ChromeOnHover)).map(|entry| entry.title.clone()))
+}
+
+/// What the window asks of its shell from now on: the settings that came out of it.
+fn listen(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<Vec<Pick>>> {
+    let picks: Rc<RefCell<Vec<Pick>>> = Rc::default();
+    let log = picks.clone();
+    cx.update(|cx| {
+        cx.subscribe(workspace, move |_, event: &WorkspaceEvent, _| {
+            if let WorkspaceEvent::Setting(pick) | WorkspaceEvent::RailPick(pick) = event {
+                log.borrow_mut().push(pick.clone());
+            }
+        })
+        .detach();
+    });
+    picks
+}
+
+#[gpui_kit::test]
+fn the_command_is_offered_with_a_list_says_the_state_it_goes_to_and_writes_the_one_key(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Always, true, &[100]);
+    assert_eq!(offered(cx, &workspace).as_deref(), Some("Show the top buttons only on hover while the tab list is away"), "with the key at always the command goes to hover");
+    let picks = listen(cx, &workspace);
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ChromeOnHover, window, cx))).expect("the window is open");
+    assert_eq!(*picks.borrow(), [Pick::ChromeWhenListAway(ChromeWhenListAway::Hover)], "one word for the file, and the layout of the tabs is not touched");
+    set_way(cx, &workspace, ChromeWhenListAway::Hover);
+    assert_eq!(offered(cx, &workspace).as_deref(), Some("Always show the top buttons while the tab list is away"), "with hover on it goes back");
+    picks.borrow_mut().clear();
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ChromeOnHover, window, cx))).expect("the window is open");
+    assert_eq!(*picks.borrow(), [Pick::ChromeWhenListAway(ChromeWhenListAway::Always)]);
+    // With the tabs along the top there is no list to put away: nothing to offer.
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let config = Config { tabs: TabsLayout::Horizontal, ..ws.config.clone() };
+            ws.apply_config(&config, cx);
+        });
+    });
+    settle(cx);
+    assert_eq!(offered(cx, &workspace), None, "the command is not offered with the tabs along the top");
+}

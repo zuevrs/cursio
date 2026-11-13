@@ -266,6 +266,10 @@ impl Workspace {
             // The list leaves the layout, or comes back to it: what the old way had (a list put away by a swipe, a drawer, a menu) is let go.
             self.tabs_hide_changed(new.tabs_hide, cx);
         }
+        if new.chrome_when_list_away() != old.chrome_when_list_away() {
+            // The top buttons are drawn at rest, or come with the pointer: what the old way had (a pill that was up, the clock that ends it) is let go.
+            self.chrome_when_list_away_changed(cx);
+        }
         if new.tabs_side != old.tabs_side {
             // The list goes to the other edge: the drawer, the swipe and the menu of the old edge are let go, and the width that the new edge kept is the list's.
             self.tabs_side_changed(new.tabs_side, cx);

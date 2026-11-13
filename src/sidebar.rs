@@ -623,6 +623,10 @@ pub fn anchor_of(rows: &[Row], sections: &[Section], at: usize) -> Option<(bool,
 pub mod swipe;
 // What is on show while the list hides itself: the drawer's one rule (`tabs_hide`, build124 t3).
 pub mod hide;
+// The window's top buttons that show only under the pointer while the list is away: the pill's one rule and its glide (`chrome_when_list_away`, design40).
+pub mod reveal;
+#[cfg(test)]
+mod reveal_tests;
 #[cfg(test)]
 mod hostile_tests;
 // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `build117` t1).
