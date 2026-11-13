@@ -57,3 +57,5 @@ mod kept_tests;
 mod verdicts_tests;
 #[cfg(test)]
 mod once_tests;
+#[cfg(test)]
+mod menu_words_tests;

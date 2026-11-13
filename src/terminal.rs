@@ -2521,6 +2521,12 @@ impl Terminal {
         true
     }
 
+    /// Whether the shell in this pane has said where any prompt is: what a block command that found nothing says depends on it (a pane
+    /// whose shell marks nothing is told what turns the marks on, one that marks them is told what is missing).
+    pub fn marks_prompts(&self) -> bool {
+        Blocks::of(&self.term.lock()).has_prompts()
+    }
+
     /// Selects the output, or the command, of the block that has this row in it, with the selection the terminal has for
     /// anything else (so it is copied, extended and cleared as any is), and says whether there was something to select.
     pub fn select_block(&self, line: Line, part: Part) -> bool {

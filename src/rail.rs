@@ -1584,6 +1584,12 @@ pub fn jump_order(queue: &[Key], agents: &[Agent]) -> Vec<Key> {
     order
 }
 
+/// What is said on the pill when the jump key had nowhere to go: that no agent waits, or that all that waits is in the tab in front, so that a key that
+/// did nothing is not taken for a broken one.
+pub fn jump_nowhere_words(any_waiting: bool) -> &'static str {
+    if any_waiting { "What waits for you is in this tab" } else { "No agent waits for you" }
+}
+
 /// How long the jump key remembers where it went, in seconds: a press after that starts again with the agent that has
 /// waited longest, as it would for someone who came back to their desk.
 pub const JUMP_MEMORY: u64 = 60;

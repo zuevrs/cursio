@@ -2614,11 +2614,13 @@ impl TerminalView {
 
     /// Scrolls to the prompt before or after the view. Where the shell has said of none that way, the key was not for the
     /// view, and goes on to the program (a full-screen one has no prompts to find).
-    fn step_to_prompt(&mut self, previous: bool, cx: &mut Context<Self>) {
+    fn step_to_prompt(&mut self, previous: bool, cx: &mut Context<Self>) -> bool {
         if self.terminal.read(cx).jump_to_prompt(previous) {
             cx.notify();
+            true
         } else {
             cx.propagate();
+            false
         }
     }
 
@@ -3468,13 +3470,15 @@ impl TerminalView {
 
     /// Selects the output of the block the pointer is on, or of the last command that printed any when it is on none
     /// (or is not on the pane): the key, and the palette entry.
-    fn select_output_at_pointer(&mut self, cx: &mut Context<Self>) {
+    fn select_output_at_pointer(&mut self, cx: &mut Context<Self>) -> bool {
         let at = self.pointer.map(|position| self.grid_point(position, cx).0.line);
         let terminal = self.terminal.read(cx);
         if at.is_some_and(|line| terminal.select_block(line, Part::Output)) || terminal.select_last_output() {
             cx.notify();
+            true
         } else {
             cx.propagate();
+            false
         }
     }
 
@@ -3590,19 +3594,22 @@ impl TerminalView {
         out
     }
 
-    /// What the palette asks of the pane in front for a shell that says where its commands are.
-    pub fn block_command(&mut self, command: Command, cx: &mut Context<Self>) {
+    /// What the palette asks of the pane in front for a shell that says where its commands are, and whether it took anything: the window says
+    /// why when it did not (`block_nothing`), where the keys of the same names go on to the program, which may want them.
+    pub fn block_command(&mut self, command: Command, cx: &mut Context<Self>) -> bool {
         match command {
             Command::PreviousPrompt => self.step_to_prompt(true, cx),
             Command::NextPrompt => self.step_to_prompt(false, cx),
             Command::SelectLastOutput | Command::CopyLastOutput => {
                 let copy = matches!(command, Command::CopyLastOutput);
-                if self.terminal.read(cx).select_last_output() && (!copy || self.copy_selection(cx)) {
+                let taken = self.terminal.read(cx).select_last_output() && (!copy || self.copy_selection(cx));
+                if taken {
                     cx.notify();
                 }
+                taken
             }
             Command::SelectBlockOutput => self.select_output_at_pointer(cx),
-            _ => {}
+            _ => true,
         }
     }
 }

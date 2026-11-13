@@ -23,7 +23,7 @@ pub(super) const ALREADY: &str = "Reviewed already";
 /// What the heading says of a turn whose review is still reading.
 pub(super) const UNDER_WAY: &str = "Review under way";
 /// What the list says where no agent is ready.
-pub(super) const NONE_READY: &str = "No agent is ready to review.";
+pub(super) const NONE_READY: &str = "No agent is ready to review; Settings, Agents shows which are installed and signed in";
 /// What the row of an agent whose card stands under the turn says at its right.
 pub(super) const REVIEWED: &str = "reviewed";
 

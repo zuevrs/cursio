@@ -172,3 +172,30 @@ fn an_agent_with_no_variable_for_its_folder_or_one_that_is_not_here_has_no_row(c
     assert!(boxes.has("agent-account-add-claude") && !boxes.has("agent-account-add-codex"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[gpui_kit::test]
+fn the_account_chip_with_no_account_or_one_says_there_is_nothing_to_move_to_and_two_move_to_the_next(cx: &mut TestAppContext) {
+    let base = kit::folder("window-account-chip");
+    let (_guard, handle, view) = the_page(cx, &base, "claude-code");
+    assert!(drawn(cx, handle).has("account-switch-claude"), "the chip is in the panel");
+    assert!(!said(cx, &view).contains("accounts claude nothing"), "{}", said(cx, &view));
+    // No account: the press made an empty one called `default` and moved to it, with the chip's words as they were and not a word said.
+    click_on(cx, handle, "account-switch-claude");
+    assert!(accounts::list_in(&base, Some(Product::Claude), 1).is_empty(), "the press makes no account");
+    let said_now = said(cx, &view);
+    assert!(said_now.contains("accounts claude nothing: No account is set up yet; Add account\u{2026} makes the first\n"), "{said_now}");
+    assert!(drawn(cx, handle).has("agent-account-said-claude"), "the line is drawn under the buttons of the panel");
+    // One account: there is nothing to move to either, and the press does not make it the one in use.
+    accounts::add_in(&base, Product::Claude, "work", 1).unwrap();
+    click_on(cx, handle, "account-switch-claude");
+    let said_now = said(cx, &view);
+    assert!(said_now.contains("accounts claude nothing: This is the only account; Add account\u{2026} makes another to switch to\n"), "{said_now}");
+    assert!(accounts::active_profile_in(&base, Product::Claude, 1).is_none(), "no account is made the one in use by it");
+    // Two accounts: the press moves to the next, and the line goes.
+    accounts::add_in(&base, Product::Claude, "home", 1).unwrap();
+    click_on(cx, handle, "account-switch-claude");
+    let moved = accounts::active_profile_in(&base, Product::Claude, 1).expect("an account is in use now");
+    assert!(["work", "home"].contains(&moved.profile.as_str()), "{moved:?}");
+    assert!(!said(cx, &view).contains("accounts claude nothing"), "{}", said(cx, &view));
+    let _ = std::fs::remove_dir_all(&base);
+}

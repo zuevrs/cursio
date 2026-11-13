@@ -10,7 +10,7 @@ use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
 use gpui_kit::TestAppContext;
 
 /// What a shell with marks says when a command printed the numbers 1 to `count`: the command began at `from`, and a prompt follows it.
-fn print_numbers(terminal: &Entity<Terminal>, count: usize, from: u64, cx: &mut gpui_kit::App) {
+pub(super) fn print_numbers(terminal: &Entity<Terminal>, count: usize, from: u64, cx: &mut gpui_kit::App) {
     terminal.update(cx, |terminal, _| {
         let mut term = terminal.term.lock();
         // The pane's own history of the test is 100 rows, which would let the block's marks go before it is asked for.
