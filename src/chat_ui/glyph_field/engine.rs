@@ -3,10 +3,14 @@
 //! same function, and a test can walk a minute of the field in a blink.
 //!
 //! Two layers share one grid of cells (`CELL_W` by `CELL_H` points, one letter or digit in each). The NEUTRAL layer is the cells that the noise lets stand,
-//! in runs of letters that gather in a few regions of the pane and leave the rest bare: each holds its letter for a few seconds (`RE_ROLL`) and then takes
-//! another, and it is told the quietest ink the Thread's own words can bear (`paint`). The LIGHT is a few rings that begin at a point of the pane, travel
-//! outwards and fade: a cell that one passes over stands more readily than the noise alone would let it (`LIGHT_PULL`), shows a new letter several times a
-//! second and takes the lit ink. Which rings there are is a function of the seed and of fixed slots of time
+//! in runs of letters that gather in a few regions of the pane and leave the rest bare, and it has DEPTH (design37): the room is quietest at its middle, where
+//! the Thread's own words stand, and comes up to its full density, size and ink toward the rim, as a lit room does (`DEPTH_REACH`, `PRESENT_MIDDLE`,
+//! `GAIN_MIDDLE`, `SIZES`), and a cell comes in and goes out by a soft edge of the noise (`SOFT`), never at one value of it. A cell takes another letter when
+//! a slow WAVE of change passes it (`WAVES`: two families, each travelling across the pane in its own direction), the old letter fading out as the new one
+//! comes in (`FADE_SECONDS`), so that no letter pops; and the whole room breathes once in about nine seconds (`BREATH_PERIOD`), from the middle outwards.
+//! It is told the quietest ink the Thread's own words can bear at the top of that breath (`paint`). The LIGHT is a few rings that begin at a point of the
+//! pane, travel outwards and fade: a cell that one passes over stands more readily than the noise alone would let it (`LIGHT_PULL`), swells by a few steps
+//! of size (`SWELL_STEPS`) and takes the lit ink, easing in and out. Which rings there are is a function of the seed and of fixed slots of time
 //! (`SLOT`), so the rings alive at any instant are found by looking at five slots, not by running the field forward from its birth.
 //!
 //! The light never reaches the top of the pane (`FIRST_ROW_BAND`): the first message of a Thread stands there, and a lit patch under a row that is being
@@ -18,7 +22,7 @@
 //! with another speed, life and band) and lights the cells the same way; what the clicks have sent is told to the field by its caller
 //! (`Field::with_wake`), since it is what a person did and not a function of a seed. The calm rings go on under it as they were.
 
-/// The width of one cell, in points: a little over the advance of the field's letters at `paint::FONT_SIZE`, and a multiple of half a point so that a
+/// The width of one cell, in points: a little over the advance of the field's letters at `SIZES`, and a multiple of half a point so that a
 /// column of a pane on a screen of twice the points falls on whole pixels and a letter has one way to be drawn, not four. The cell is the video's, which
 /// measures about 6.4 by 12 on its frames: a field of finer letters reads as a grain and not as lines of text.
 pub const CELL_W: f32 = 6.5;
@@ -43,23 +47,72 @@ const REGION_COLS: f32 = 20.0;
 const REGION_ROWS: f32 = 8.0;
 const REGION_SHARE: f32 = 0.65;
 
-/// The noise (0 to 1) that a cell needs to stand with no light on it: about three cells in ten of the neutral layer stand, in the regions where the noise is
-/// highest. A letter costs the window a sprite (measured at a third of a microsecond: 0.45 ms for the field awake at 1,024 x 700 when one cell in eight of
-/// 7.5 by 15 points stood, 0.87 ms when one in three did, 1.21 ms with the cells of 6.5 by 12 and three in ten, about three thousand and a half letters), so
-/// the layer is as dense as the study's budget of a frame and a half lets it be; a layer that was most of the pane would not be.
-const PRESENT_AT: f32 = 0.60;
+/// The noise (0 to 1) that a cell needs to stand with no light on it, at the rim of the room (`PRESENT_EDGE`) and at its middle (`PRESENT_MIDDLE`), and how
+/// far from that value, either way, the cell is only part there (`SOFT`): about a quarter of the neutral layer stands, in the regions where the noise is
+/// highest, and fewer where the Thread's own words are. A letter costs the window a sprite (measured at a third of a microsecond: 0.45 ms for the field awake
+/// at 1,024 x 700 when one cell in eight of 7.5 by 15 points stood, 0.87 ms when one in three did, 1.21 ms with the cells of 6.5 by 12 and three in ten,
+/// about three thousand and a half letters), so the layer is as dense as the study's budget of a frame and a half lets it be; a layer that was most of the
+/// pane would not be, and the depth below takes its letters from where nobody is reading.
+const PRESENT_EDGE: f32 = 0.53;
+const PRESENT_MIDDLE: f32 = 0.75;
+const SOFT: f32 = 0.05;
+
+/// How far from the middle of the pane the room's quiet reaches, as shares of its width and height: the room is at its full density and ink at a distance
+/// of one of these (the ellipse through the places that far along each way), and the quietest of it, `DEPTH_HUSH` of the way, is the middle. The ground
+/// of the depth is a smooth curve of the distance, so there is no edge to it, and it is a function of the pane's size, so a pane that is made wider keeps
+/// its quiet middle in the middle.
+const DEPTH_REACH: (f32, f32) = (0.62, 0.58);
+const DEPTH_HUSH: f32 = 0.12;
+
+/// The share of its ink that a letter of the neutral layer wears at the very middle of the room (the rim's is whole), and how many sizes of letter the
+/// room has between its middle and its rim (the first third of the way is the smallest, the last third the largest).
+const GAIN_MIDDLE: f32 = 0.55;
+const DEPTH_SIZES: u8 = 3;
+
+/// The sizes the letters are drawn at, in points, from the smallest: the room's depth takes the first `DEPTH_SIZES` of them and a ring's swell the rest of
+/// the way up by `SWELL_STEPS` more (a letter that is lit comes up by a half point at a time, which the window draws as a swell and not as a jump). The
+/// widest letter's advance is a little over the cell's width, which a lit patch may be: it is the glow of the patch and not a collision.
+pub const SIZES: [f32; 6] = [10.0, 10.5, 11.0, 11.5, 12.0, 12.5];
+pub const SWELL_STEPS: u8 = 3;
 
 /// How much of a cell's light counts as noise when it is asked whether the cell stands: a lit cell stands more readily than a cell that is not, and at the most
 /// light about four in five of the cells of a region stand, a ring being a patch of letters and not a solid block.
 const LIGHT_PULL: f32 = 0.7;
 
-/// How long a cell of the neutral layer keeps its letter, in seconds, from the shortest to the longest: each cell has a period of its own and a phase, so
-/// the field is never re-rolled all at once.
-const RE_ROLL: (f32, f32) = (3.0, 9.0);
+/// The waves of change that the neutral layer takes its letters by: each is a family of cells that change their letter once in a `period` of seconds, the
+/// moment of a cell being where the wave's front, which travels at `speed` points a second along `angle` (radians from the pane's width), is when it
+/// reaches the cell. So a letter's change is a slow stroke across the room, and no two cells of a neighbourhood change at one moment unless the wave is
+/// edge on to them. Two families, going two ways, so that the room is never a picture of one direction.
+struct Wave {
+    period: f32,
+    speed: f32,
+    cos: f32,
+    sin: f32,
+}
 
-/// How many times a second a lit cell takes another letter, and how lit it must be to do it.
-const FLICKER_HZ: f32 = 4.0;
-const FLICKER_FROM: f32 = 0.18;
+const WAVES: [Wave; 2] = [
+    Wave { period: 13.0, speed: 64.0, cos: 0.913_545_5, sin: 0.406_736_64 },
+    Wave { period: 17.0, speed: 52.0, cos: -0.469_471_56, sin: 0.882_947_6 },
+];
+
+/// How far a wave's front is bent by the region a cell is in, and how far a cell is early or late of its neighbours, both in shares of the wave's period
+/// (the front is a slow stroke with a ragged edge, not a ruled line).
+const WAVE_WARP: f32 = 0.24;
+const WAVE_JITTER: f32 = 0.03;
+
+/// How long the old letter and the new one stand together when a wave passes a cell, in seconds, of which the old one's share goes down and the new one's
+/// comes up along one smooth curve: the cell is never a gap and never a pop. A field that is going to rest settles every cell by the time `RESOLVED` of the
+/// calm is gone, so the picture that stays is one letter in each cell and not two over each other.
+const FADE_SECONDS: f32 = 1.4;
+const RESOLVED: f32 = 0.5;
+
+/// How the whole room breathes: its ink comes up and goes down about `BREATH` of itself along a sine of `BREATH_PERIOD` seconds, the phase of it going
+/// outwards from the middle by `BREATH_RIPPLE` of a period for each of the room's reaches (so the breath is a slow tide from the middle and not a blink of
+/// all of it at once). The share the breath adds at its top is what the quietest ink is told about (`paint::Inks`), so that it can never make the Thread's
+/// words harder to read.
+pub const BREATH: f32 = 0.30;
+const BREATH_PERIOD: f32 = 9.0;
+const BREATH_RIPPLE: f32 = 0.30;
 
 /// The most light a cell is given, as the share of the lit ink (0 to 1). The rings' own sum is under it; the number is the pinned ceiling that the ink's
 /// strongest alpha is chosen for.
@@ -96,11 +149,12 @@ pub const MAX_LIVE: usize = 8;
 /// the place where the pointer stood a moment before): its edge travels about 500 points a second (498 over the eight pairs, from 432 to 540), and the light
 /// of its band is 3.6, 2.5 and 1.4 of the video's units at 0.35, 0.85 and 1.35 seconds after the click, which goes down more slowly than a calm ring's
 /// (`(1 - age) ^ 0.65` of a life of 2.2 seconds, and over its last fifth the rest of the way to nothing). The band is 80 points thick at half its light at
-/// the first sighting and wider after: sharp at the front (`CLICK_FRONT`, to nothing in 64 points) and drawn out behind it (`CLICK_TAIL`, 90 points to nothing
-/// when it begins and 16 more for each hundred it has travelled).
+/// the first sighting and wider after: quick at the front (`CLICK_FRONT`: it was 64 points to nothing, a front that read as an edge; design37 gives it 96, a
+/// swell that comes up over a hand's width, since the letters now come up by a smooth step of size and of ink and not at a threshold) and drawn out behind it
+/// (`CLICK_TAIL`, 90 points to nothing when it begins and 16 more for each hundred it has travelled).
 pub const CLICK_LIFE: f32 = 2.2;
 pub const CLICK_SPEED: f32 = 500.0;
-const CLICK_FRONT: f32 = 64.0;
+const CLICK_FRONT: f32 = 96.0;
 const CLICK_TAIL: f32 = 90.0;
 const CLICK_TAIL_GROWTH: f32 = 0.16;
 const CLICK_DECAY: f32 = 0.65;
@@ -175,9 +229,10 @@ pub struct Static {
     key: u64,
     /// 0 to 1: how much of the neutral ink's range the cell wears.
     pub weight: f32,
-    /// How long the cell keeps a letter, in seconds, and where in that it begins.
-    period: f32,
-    phase: f32,
+    /// Which of the `WAVES` the cell's letters change by (0 or 1), and where in the wave's period its front reaches the cell, as a share of the period: the
+    /// place of the cell along the wave's way, less a little of the region's noise so that the front is not a straight line.
+    family: u8,
+    wave: f32,
     /// 0 to 1: the noise that lets the cell stand with no light on it.
     noise: f32,
 }
@@ -186,8 +241,14 @@ pub struct Static {
 pub fn static_of(seed: u64, col: u32, row: u32) -> Static {
     let key = mix(mix(seed ^ 0xA5A5_1F1F_0D0D_7B7B) ^ ((u64::from(row) << 32) | u64::from(col)));
     let at = |stream: u64| (mix(key ^ stream.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 40) as f32 / 16_777_216.0;
-    let noise = REGION_SHARE * region_noise(seed, col, row) + (1.0 - REGION_SHARE) * run_noise(seed, col, row);
-    Static { key, weight: at(1), period: between(RE_ROLL, at(2)), phase: at(3), noise }
+    let region = region_noise(seed, col, row);
+    let noise = REGION_SHARE * region + (1.0 - REGION_SHARE) * run_noise(seed, col, row);
+    let family = u8::from(at(2) >= 0.5);
+    let along = {
+        let wave = &WAVES[usize::from(family)];
+        ((col as f32 + 0.5) * CELL_W * wave.cos + (row as f32 + 0.5) * CELL_H * wave.sin) / (wave.speed * wave.period)
+    };
+    Static { key, weight: at(1), family, wave: along + (region - 0.5) * WAVE_WARP + (at(3) - 0.5) * WAVE_JITTER, noise }
 }
 
 /// The noise along a row: a value at every ninth cell or so, smoothly taken from one to the next, so that cells that stand come in runs.
@@ -456,7 +517,7 @@ impl Reach {
     }
 }
 
-/// The letter and the light of one cell at one moment.
+/// The letter, the light and the depth of one cell at one moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell {
     /// Which of `CHARS` the cell shows, or none where it is blank.
@@ -465,12 +526,24 @@ pub struct Cell {
     pub weight: f32,
     /// 0 to `LIGHT_MAX`: how lit it is.
     pub light: f32,
+    /// 0 to 1: how much of the cell stands, the soft edge of the noise at which a cell comes in and goes out (1 for a cell that is well inside it).
+    pub presence: f32,
+    /// How much of the neutral ink the room's depth and breath leave the cell: `GAIN_MIDDLE` at the middle of the room to 1 at its rim, times the breath
+    /// (up to `1 + BREATH` at its top).
+    pub gain: f32,
+    /// Which of `SIZES` the cell is drawn at: the depth's size and the ring's swell.
+    pub size: u8,
+    /// 0 to 1: how much of the cell's letter has come in, and, while it is under 1, the letter that it is taking the place of (drawn with the rest).
+    pub fresh: f32,
+    pub before: Option<u8>,
 }
 
 /// The field at one moment, ready to be asked about its cells.
 pub struct Field {
     time: f32,
     calm: f32,
+    /// The pane's size in points, which the depth is a function of.
+    size: (f32, f32),
     /// The calm rings first (the first `ambient` of them) and then the clicks'.
     live: [Live; MAX_RINGS],
     ambient: usize,
@@ -481,7 +554,7 @@ impl Field {
     /// The field of `seed` at `moment`, in a pane of `size` points. It has the calm rings alone: what the clicks have sent out is `with_wake`.
     pub fn new(seed: u64, moment: Moment, size: (f32, f32)) -> Field {
         let time = seconds_of(moment.tick);
-        let mut field = Field { time, calm: moment.lit.clamp(0.0, 1.0), live: [Live::default(); MAX_RINGS], ambient: 0, count: 0 };
+        let mut field = Field { time, calm: moment.lit.clamp(0.0, 1.0), size, live: [Live::default(); MAX_RINGS], ambient: 0, count: 0 };
         // A field with no calm has no calm rings (their light is the calm's share of it): the neutral layer alone costs the engine nothing.
         if field.calm > 0.0 {
             // The rings alive now began in a slot that is at most `LIFE.1` seconds back and `JITTER` ahead.
@@ -555,15 +628,49 @@ impl Field {
         ((1.0 - (1.0 - (1.0 - dark_by_calm) * self.calm) * dark_by_clicks) * guard).min(LIGHT_MAX)
     }
 
-    /// What the cell at `col`, `row` is at this moment: it stands where its noise and a share of its light reach `PRESENT_AT`. The painter asks for a whole
-    /// row at a time (`row`); this is the rule written for one cell, which the tests hold the row to.
+    /// What the cell at `col`, `row` is at this moment: it stands where its noise and a share of its light reach the bar that the room's depth sets for its
+    /// place (`standing`). The painter asks for a whole row at a time (`row`); this is the rule written for one cell, which the tests hold the row to.
     #[cfg(test)]
     pub fn cell(&self, col: u32, row: u32, own: &Static) -> Cell {
-        let light = self.light((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
-        if own.noise + light * LIGHT_PULL < PRESENT_AT {
-            return Cell { glyph: None, weight: own.weight, light: 0.0 };
+        let (x, y) = ((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
+        let light = self.light(x, y);
+        match self.standing(own, light, x, y) {
+            Some((presence, depth, distance)) => self.build(own, light, presence, depth, distance),
+            None => Cell { glyph: None, weight: own.weight, light: 0.0, presence: 0.0, gain: 0.0, size: 0, fresh: 1.0, before: None },
         }
-        Cell { glyph: Some(self.letter(own, light)), weight: own.weight, light }
+    }
+
+    /// How deep in the room the point `x`, `y` is, 0 at its middle to 1 at its rim (a smooth curve with the middle's hush at its foot), and how far it is from
+    /// the middle in the room's own reaches (the breath's way out).
+    fn depth(&self, x: f32, y: f32) -> (f32, f32) {
+        let (width, height) = (self.size.0.max(1.0), self.size.1.max(1.0));
+        let (across, down) = ((x - width * 0.5) / (width * DEPTH_REACH.0), (y - height * 0.5) / (height * DEPTH_REACH.1));
+        let distance = (across * across + down * down).sqrt();
+        (smooth((distance - DEPTH_HUSH) / (1.0 - DEPTH_HUSH)), distance)
+    }
+
+    /// Whether a cell with this noise and light stands at the point `x`, `y`, and then how much of it does, its depth and its distance from the middle. The
+    /// bar is `PRESENT_MIDDLE` at the room's middle and `PRESENT_EDGE` at its rim, and the cell comes in over `SOFT` of the noise either side of it.
+    fn standing(&self, own: &Static, light: f32, x: f32, y: f32) -> Option<(f32, f32, f32)> {
+        let noise = own.noise + light * LIGHT_PULL;
+        // The depth only ever raises the bar, so a cell under the rim's is out before the depth is asked.
+        if noise < PRESENT_EDGE - SOFT {
+            return None;
+        }
+        let (depth, distance) = self.depth(x, y);
+        let bar = PRESENT_MIDDLE + (PRESENT_EDGE - PRESENT_MIDDLE) * depth;
+        let presence = smooth((noise - bar + SOFT) / (2.0 * SOFT));
+        (presence > 0.0).then_some((presence, depth, distance))
+    }
+
+    /// The cell that stands, with its letters, its size and its ink.
+    fn build(&self, own: &Static, light: f32, presence: f32, depth: f32, distance: f32) -> Cell {
+        let (glyph, fresh, before) = self.letters(own);
+        let breath = 1.0 + BREATH * self.calm * ((self.time / BREATH_PERIOD - BREATH_RIPPLE * distance) * std::f32::consts::TAU).sin();
+        let gain = (GAIN_MIDDLE + (1.0 - GAIN_MIDDLE) * depth) * breath;
+        let by_depth = ((depth * f32::from(DEPTH_SIZES)) as u8).min(DEPTH_SIZES - 1);
+        let swell = (smooth(light / LIGHT_MAX) * f32::from(SWELL_STEPS) + 0.5) as u8;
+        Cell { glyph: Some(glyph), weight: own.weight, light, presence, gain, size: by_depth + swell, fresh, before }
     }
 
     /// Where along the row whose middle is at `y` a ring has any light: for each ring alive, the columns that its far edge reaches, less the hollow behind its
@@ -607,22 +714,27 @@ impl Field {
                 span += 1;
             }
             let held = span < reach.count && i64::from(col) >= reach.spans[span].0;
-            let light = if held { self.light((col as f32 + 0.5) * CELL_W, y) } else { 0.0 };
-            if own.noise + light * LIGHT_PULL < PRESENT_AT {
-                continue;
-            }
-            each(col, Cell { glyph: Some(self.letter(own, light)), weight: own.weight, light });
+            let x = (col as f32 + 0.5) * CELL_W;
+            let light = if held { self.light(x, y) } else { 0.0 };
+            let Some((presence, depth, distance)) = self.standing(own, light, x, y) else { continue };
+            each(col, self.build(own, light, presence, depth, distance));
         }
     }
 
-    /// The letter a cell shows: it keeps one for its own period, or, lit, takes another `FLICKER_HZ` times a second.
-    fn letter(&self, own: &Static, light: f32) -> u8 {
-        let round = if light >= FLICKER_FROM {
-            (1u64 << 40) | (self.time * FLICKER_HZ + own.phase * 3.0).floor() as u64
-        } else {
-            ((self.time + own.phase * own.period) / own.period).floor() as u64
-        };
-        (mix(own.key ^ round.wrapping_mul(0xD6E8_FEB8_6659_FD93)) % CHARS.len() as u64) as u8
+    /// The letters a cell shows: the one it has now, how much of it has come in (1 but for the moments a wave of change is passing the cell) and the one it
+    /// is taking the place of. A cell changes its letter once in its wave's period, at the moment the wave's front reaches it, and the change is a cross
+    /// fade of `FADE_SECONDS`; a field that has little of the calm left has done them all (`RESOLVED`), so that what is drawn at rest is one letter to a cell.
+    fn letters(&self, own: &Static) -> (u8, f32, Option<u8>) {
+        let wave = &WAVES[usize::from(own.family)];
+        let phase = self.time / wave.period - own.wave;
+        let epoch = phase.floor();
+        let letter = |n: f32| (mix(own.key ^ (n as i64 as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93)) % CHARS.len() as u64) as u8;
+        let fresh = smooth((phase - epoch) * wave.period / FADE_SECONDS);
+        let fresh = 1.0 + (fresh - 1.0) * smooth(self.calm / RESOLVED);
+        if fresh >= 1.0 {
+            return (letter(epoch), 1.0, None);
+        }
+        (letter(epoch), fresh, Some(letter(epoch - 1.0)))
     }
 }
 
@@ -744,8 +856,9 @@ mod tests {
 
     #[test]
     fn the_neutral_layer_gathers_in_regions_and_a_lit_cell_stands_far_oftener() {
-        // Three cells in ten or so stand with no light on it, and they are not spread evenly: some regions of the pane (`REGION_COLS` by `REGION_ROWS` cells)
-        // hold runs of letters and others are bare.
+        // A quarter of the cells or so stand with no light on them (the rim of the room more, its middle few: `the_room_is_thinner_smaller_and_fainter_...`;
+        // design37 moved the old three in ten to a share that depends on the depth), and they are not spread evenly: some regions of the pane (`REGION_COLS`
+        // by `REGION_ROWS` cells) hold runs of letters and others are bare.
         let (cols, rows) = grid(SIZE.0, SIZE.1);
         let (mut shares, mut bare, mut busy) = (Vec::new(), 0, 0);
         for seed in 1..=6u64 {
@@ -762,9 +875,7 @@ mod tests {
             }
         }
         let mean = shares.iter().sum::<f32>() / shares.len() as f32;
-        assert!((0.25..0.45).contains(&mean), "the neutral layer fills {mean} of the cells: {shares:?}");
-        assert!(bare >= 10 && busy >= 6, "{bare} regions are bare and {busy} are busy: the layer is spread evenly");
-        // Where a ring is bright, most of the cells stand: well above the neutral layer's three in ten.
+        // Where a ring is bright, most of the cells stand: well above the neutral layer's share.
         let (mut lit, mut stood) = (0usize, 0usize);
         for tick in (0..1_200).step_by(9) {
             for cell in picture(11, Moment { tick, lit: 1.0 }, SIZE) {
@@ -774,8 +885,14 @@ mod tests {
                 }
             }
         }
-        assert!(lit > 500, "too little light was seen: {lit} cells");
-        assert!(stood as f32 / lit as f32 > 0.6, "{stood} of {lit} brightly lit cells stand");
+        let told = format!("mean {mean} of the cells {shares:?}, {bare} regions bare, {busy} busy, {stood} of {lit} brightly lit cells stand");
+        // MENDED to the new law (design37): the share was 0.30 and is 0.38 on these six seeds (0.27 to 0.45 one by one), because a cell at the soft edge of the
+        // depth's bar counts as standing here though it is drawn at a part of its ink; the rim stands about as often as the old field did and the middle, which is
+        // where the depth hushes the ink, less. (The first law, with its bars at 0.60 and 0.84, drew 0.10 and the room looked bare.)
+        assert!((0.25..0.45).contains(&mean), "the neutral layer fills a share of the cells it should not: {told}");
+        assert!(bare >= 10 && busy >= 6, "the layer is spread evenly: {told}");
+        assert!(lit > 500, "too little light was seen: {told}");
+        assert!(stood as f32 / lit as f32 > 0.6, "too few brightly lit cells stand: {told}");
     }
 
     #[test]
@@ -803,6 +920,8 @@ mod tests {
 
     #[test]
     fn every_letter_is_in_the_table_and_the_neutral_layer_is_slow() {
+        // design37: a letter changes when a wave of its family passes the cell, once in 13 or 17 seconds (before: once in 3 to 9), so in a second about a
+        // fifteenth of the standing cells show another letter and not a fifth.
         let (cols, rows) = grid(SIZE.0, SIZE.1);
         let mut changed = 0usize;
         let mut stood = 0usize;
@@ -818,10 +937,11 @@ mod tests {
                 }
             }
         }
-        // A cell takes a new letter once in its period (3 to 9 s) and the new one may be the old one: a second of the field changes about a fifth of it.
+        // A cell takes a new letter once in its wave's period (13 or 17 s) and the new one may be the old one: a second of the field changes about a
+        // fifteenth of it.
         let share = changed as f32 / stood as f32;
-        assert!(share < 0.33, "{share} of the standing cells changed in one second");
-        assert!(share > 0.05, "the neutral layer does not move: {share}");
+        assert!(share < 0.12, "{share} of the standing cells changed in one second");
+        assert!(share > 0.03, "the neutral layer does not move: {share}");
     }
 
     #[test]
@@ -916,10 +1036,13 @@ mod tests {
         assert!((0.75..0.9).contains(&(second / first)) && (0.5..0.7).contains(&(third / first)), "{} and {}", second / first, third / first);
         // It goes to nothing over its last fifth, not at a stroke: with a tenth of the life left it has half of what the plain power of that would give.
         assert!((ring.envelope(CLICK_LIFE * 0.9) / (0.1f32).powf(CLICK_DECAY) - 0.5).abs() < 1e-3, "{}", ring.envelope(CLICK_LIFE * 0.9));
-        // The band is sharp at its front, 64 points to nothing, and 118 behind it at 175 points out and 158 at 425.
+        // The band is quick at its front, 96 points to nothing (design37: it was 64, an edge; now a swell), and 118 behind it at 175 points out and 158 at 425.
         assert_eq!((ring.front(0.1), ring.front(1.0)), (CLICK_FRONT, CLICK_FRONT));
         assert!((ring.behind(0.35) - 118.0).abs() < 0.01 && (ring.behind(0.85) - 158.0).abs() < 0.01, "{} and {}", ring.behind(0.35), ring.behind(0.85));
-        assert!(ring.behind(0.0) > ring.front(0.0) && ring.behind(0.85) > ring.behind(0.0) * 1.5, "the tail is longer than the front and is drawn out as the ring goes");
+        // MENDED to the new fact (design37): at the very first instant the front, 96 points, is wider than the tail, 90, since a press is a swell that opens from
+        // a point; the tail is the longer from a tenth of a second on (the ring is then 50 points out and its tail 98), and it goes on being drawn out.
+        assert!(ring.behind(0.0) < ring.front(0.0) && ring.behind(0.1) > ring.front(0.1), "the swell opens from a point, then the tail is longer than the front");
+        assert!(ring.behind(0.85) > ring.behind(0.0) * 1.5, "the tail is drawn out as the ring goes");
     }
 
     #[test]
@@ -935,13 +1058,14 @@ mod tests {
     }
 
     #[test]
-    fn a_click_ring_is_sharp_at_its_front_and_drawn_out_behind_it() {
+    fn a_click_ring_is_quick_at_its_front_and_drawn_out_behind_it() {
         let ring = Ring::click(100.0, 400.0, 10.0);
         let now = 10.85;
         let field = Field::new(3, QUIET, SIZE).with_wake(&Wake::new(now, &[ring]));
         let edge = 100.0 + ring.radius(now);
         let (ahead, behind) = (field.light(edge + 40.0, 400.0), field.light(edge - 40.0, 400.0));
-        assert!(behind > ahead * 1.5, "40 points behind the edge is lit {behind} and 40 ahead of it {ahead}");
+        // (design37: the front is 96 points and not 64, so the two sides differ by about a third where they differed by half: the pin is mended to 1.2.)
+        assert!(behind > ahead * 1.2, "40 points behind the edge is lit {behind} and 40 ahead of it {ahead}");
         assert!(field.light(edge, 400.0) >= behind.max(ahead), "the edge itself is the brightest");
         assert_eq!(field.light(edge + CLICK_FRONT + 1.0, 400.0), 0.0, "nothing beyond the front");
         assert_eq!(field.light(edge - ring.behind(now) - 1.0, 400.0), 0.0, "nothing beyond the tail");
@@ -1012,8 +1136,9 @@ mod tests {
         // The calm rings are no quieter for a click: where the click has no light the field is the calm field's, to the last bit.
         let far = Field::new(7, moment, SIZE).with_wake(&Wake::new(35.05, &[Ring::click(520.0, 380.0, 35.0)]));
         let hollow = Field::new(7, moment, SIZE);
-        // 0.05 seconds in, the ring has reached 25 points and its front 64 more: what is beyond 90 points of the click is the calm field's.
-        for (x, y) in [(900.0, 640.0), (700.0, 380.0), (100.0, 100.0), (520.0, 480.0)] {
+        // 0.05 seconds in, the ring has reached 25 points and its front 96 more: what is beyond 125 points of the click is the calm field's. (MENDED to the new
+        // fact: the front was 64 points and the last of these places 100 points from the click; design37's front is 96, so the place is now 140 points away.)
+        for (x, y) in [(900.0, 640.0), (700.0, 380.0), (100.0, 100.0), (520.0, 520.0)] {
             assert_eq!(far.light(x, y), hollow.light(x, y), "at {x} {y}");
         }
     }
@@ -1070,6 +1195,172 @@ mod tests {
         let most = (0..60).map(|seed| Field::new(seed, Moment { tick: 600, lit: 1.0 }, SIZE).with_wake(&wake).rings()).max().unwrap();
         assert!((CLICK_ROOM..=MAX_RINGS).contains(&most), "{most} rings");
         assert_eq!(Field::new(3, QUIET, SIZE).with_wake(&wake).clicks(), CLICK_ROOM);
+    }
+
+    /// The share of the cells of a region of the pane that stand, the mean gain and the mean size, at one moment, for the seeds `1..=6`.
+    fn region_of(region: impl Fn(f32, f32) -> bool, moment: Moment) -> (f32, f32, f32) {
+        let (cols, rows) = grid(SIZE.0, SIZE.1);
+        let (mut cells, mut stood, mut gain, mut size) = (0usize, 0usize, 0.0f32, 0.0f32);
+        for seed in 1..=6u64 {
+            let field = Field::new(seed, moment, SIZE);
+            for row in 0..rows {
+                for col in 0..cols {
+                    let (x, y) = ((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
+                    if !region(x, y) {
+                        continue;
+                    }
+                    cells += 1;
+                    let cell = field.cell(col, row, &static_of(seed, col, row));
+                    if cell.glyph.is_some() {
+                        stood += 1;
+                        gain += cell.gain;
+                        size += f32::from(cell.size);
+                    }
+                }
+            }
+        }
+        (stood as f32 / cells as f32, gain / stood as f32, size / stood as f32)
+    }
+
+    #[test]
+    fn the_room_is_thinner_smaller_and_fainter_at_its_middle_than_at_its_rim() {
+        // design37: the Thread's words stand in the middle of the room, so the middle has fewer letters, a little smaller and fainter than the rim has.
+        let rest = Moment { tick: 600, lit: 0.0 };
+        let middle = |x: f32, y: f32| (x - SIZE.0 / 2.0).abs() < SIZE.0 / 6.0 && (y - SIZE.1 / 2.0).abs() < SIZE.1 / 6.0;
+        let rim = |x: f32, y: f32| (x - SIZE.0 / 2.0).abs() > SIZE.0 / 3.0 || (y - SIZE.1 / 2.0).abs() > SIZE.1 / 3.0;
+        let ((in_share, in_gain, in_size), (out_share, out_gain, out_size)) = (region_of(middle, rest), region_of(rim, rest));
+        assert!(in_share < out_share * 0.5, "the middle has {in_share} of its cells and the rim {out_share}: not a vignette");
+        assert!(in_share > 0.02, "the middle is a hole: {in_share} of its cells stand, a vignette is not a hole");
+        assert!(in_gain < 0.72 && out_gain > 0.9, "the ink of the middle is {in_gain} of the neutral range and the rim's is {out_gain}");
+        assert!(in_size < 1.0 && out_size > 1.5, "the middle's letters are of size {in_size} and the rim's {out_size} (of {DEPTH_SIZES})");
+        // At the foot of the curve nothing is asked of the cell: the very middle is as quiet as the room gets, and the rim's corners are whole.
+        let field = Field::new(1, rest, SIZE);
+        assert_eq!(field.depth(SIZE.0 / 2.0, SIZE.1 / 2.0).0, 0.0);
+        assert_eq!(field.depth(0.0, 0.0).0, 1.0);
+        assert_eq!(field.depth(SIZE.0, SIZE.1).0, 1.0);
+        // The room is its pane's: made wider, it keeps its quiet middle in the middle.
+        for size in [(560.0, 700.0), (1600.0, 900.0), (300.0, 400.0)] {
+            assert_eq!(Field::new(1, rest, size).depth(size.0 / 2.0, size.1 / 2.0).0, 0.0, "{size:?}");
+        }
+    }
+
+    #[test]
+    fn a_letter_changes_once_in_its_waves_period_and_the_change_is_a_cross_fade_with_no_pop() {
+        let calm = 1.0;
+        for seed in [3u64, 8] {
+            for (col, row) in [(5, 5), (40, 20), (90, 33), (130, 50), (17, 41)] {
+                let own = static_of(seed, col, row);
+                let period = WAVES[usize::from(own.family)].period;
+                let ticks = (period * TICKS_A_SECOND as f32 * 3.0) as u32;
+                let mut changes = 0;
+                let mut last: Option<(u8, f32, Option<u8>)> = None;
+                for tick in 0..ticks {
+                    let field = Field::new(seed, Moment { tick, lit: calm }, SIZE);
+                    let now = field.letters(&own);
+                    assert!(now.0 < CHARS.len() as u8 && now.1 > 0.0 && now.1 <= 1.0, "{now:?}");
+                    assert_eq!(now.1 < 1.0, now.2.is_some(), "the old letter is there exactly while the new one is coming in: {now:?}");
+                    if let Some(before) = last {
+                        if before.0 != now.0 {
+                            changes += 1;
+                            assert_eq!(now.2, Some(before.0), "the new letter takes the place of the one that was there, seed {seed} cell {col} {row} tick {tick}");
+                            assert!(now.1 < 0.15, "a new letter begins from nothing: {now:?}");
+                        } else {
+                            assert!(now.1 + 1e-5 >= before.1, "a letter that is coming in only comes in more: {before:?} then {now:?}");
+                        }
+                        assert!((now.1 - before.1).abs() < 0.12 || before.0 != now.0, "no jump of a letter's share between two ticks: {before:?} then {now:?}");
+                    }
+                    last = Some(now);
+                }
+                assert!((2..=4).contains(&changes), "a letter changed {changes} times in three periods (cell {col} {row}, period {period})");
+            }
+        }
+    }
+
+    #[test]
+    fn a_field_with_little_calm_has_one_letter_in_each_cell_and_no_breath() {
+        for tick in [0, 55, 600, 6_000] {
+            let (cols, rows) = grid(SIZE.0, SIZE.1);
+            let field = Field::new(2, Moment { tick, lit: 0.0 }, SIZE);
+            for row in (0..rows).step_by(3) {
+                for col in (0..cols).step_by(2) {
+                    let cell = field.cell(col, row, &static_of(2, col, row));
+                    if cell.glyph.is_none() {
+                        continue;
+                    }
+                    let (depth, _) = field.depth((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
+                    assert_eq!((cell.fresh, cell.before), (1.0, None), "a field at rest draws one letter to a cell (tick {tick} cell {col} {row})");
+                    assert_eq!(cell.gain, GAIN_MIDDLE + (1.0 - GAIN_MIDDLE) * depth, "and has no breath on its ink");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_breath_comes_round_in_nine_seconds_goes_out_from_the_middle_and_never_passes_its_top() {
+        let seed = 5;
+        let (col, row) = (120, 10);
+        let own = static_of(seed, col, row);
+        let (x, y) = ((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
+        let gain_at = |tick: u32, lit: f32| {
+            let field = Field::new(seed, Moment { tick, lit }, SIZE);
+            let (depth, distance) = field.depth(x, y);
+            (field.build(&own, 0.0, 1.0, depth, distance).gain / (GAIN_MIDDLE + (1.0 - GAIN_MIDDLE) * depth), distance)
+        };
+        let ninth = (BREATH_PERIOD * TICKS_A_SECOND as f32) as u32;
+        let (mut least, mut most) = (f32::MAX, 0.0f32);
+        for tick in 0..ninth {
+            let (share, _) = gain_at(tick + 5_000, 1.0);
+            assert!((share - gain_at(tick + 5_000 + ninth, 1.0).0).abs() < 2e-3, "the breath comes round in nine seconds: tick {tick}");
+            least = least.min(share);
+            most = most.max(share);
+        }
+        assert!(most > 1.0 + BREATH * 0.97 && most <= 1.0 + BREATH + 1e-4, "the top of the breath is {most}");
+        assert!((1.0 - BREATH - 1e-4..1.0 - BREATH * 0.97).contains(&least), "the bottom of the breath is {least}");
+        // With half the calm the breath is half as deep, and with none it is not there.
+        let half = (0..ninth).map(|tick| gain_at(tick + 5_000, 0.5).0).fold(0.0f32, f32::max);
+        assert!((half - (1.0 + BREATH * 0.5)).abs() < 0.01, "{half}");
+        assert!((0..ninth).all(|tick| (gain_at(tick + 5_000, 0.0).0 - 1.0).abs() < 1e-6));
+        // It goes out from the middle: the top of the breath of a cell farther out comes later, by `BREATH_RIPPLE` of a period for each reach of the room.
+        let peak_of = |col: u32, row: u32| {
+            let (x, y) = ((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
+            let own = static_of(seed, col, row);
+            let mut best = (0u32, 0.0f32, 0.0f32);
+            for tick in 0..ninth {
+                let field = Field::new(seed, Moment { tick, lit: 1.0 }, SIZE);
+                let (depth, distance) = field.depth(x, y);
+                let share = field.build(&own, 0.0, 1.0, depth, distance).gain / (GAIN_MIDDLE + (1.0 - GAIN_MIDDLE) * depth);
+                if share > best.1 {
+                    best = (tick, share, distance);
+                }
+            }
+            (best.0 as f32 / TICKS_A_SECOND as f32, best.2)
+        };
+        let ((near_time, near), (far_time, far)) = (peak_of(79, 29), peak_of(5, 5));
+        let lag = ((far_time - near_time) - BREATH_RIPPLE * BREATH_PERIOD * (far - near)).rem_euclid(BREATH_PERIOD);
+        assert!(far > near + 0.5 && (lag < 0.3 || lag > BREATH_PERIOD - 0.3), "the top of the breath at {near_time} s ({near} reaches out) and at {far_time} s ({far}): off by {lag} s");
+    }
+
+    #[test]
+    fn a_ring_swells_the_letters_by_steps_of_size_and_they_never_pass_the_table() {
+        let mut swollen = 0usize;
+        for seed in 0..4u64 {
+            for tick in (0..1_800).step_by(11) {
+                for cell in picture(seed, Moment { tick, lit: 1.0 }, SIZE) {
+                    if cell.glyph.is_none() {
+                        continue;
+                    }
+                    assert!(usize::from(cell.size) < SIZES.len(), "size {} of {}", cell.size, SIZES.len());
+                    if cell.light == 0.0 {
+                        assert!(cell.size < DEPTH_SIZES, "a cell with no light is of the room's depth: size {}", cell.size);
+                    }
+                    if cell.light > LIGHT_MAX * 0.9 {
+                        assert!(cell.size >= SWELL_STEPS, "a cell at its most lit has swollen: size {} at light {}", cell.size, cell.light);
+                        swollen += 1;
+                    }
+                }
+            }
+        }
+        assert!(swollen > 20, "no cell was seen at its most lit: {swollen}");
     }
 
     #[test]
