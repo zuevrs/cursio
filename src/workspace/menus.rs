@@ -779,7 +779,12 @@ impl Workspace {
             FilesDo::Show => files::open(&path, files::Open::Show),
             // What the Mac does with a file that runs is decided in `files::open_arguments`, for every door and not for this one.
             FilesDo::Open => files::open(&path, files::Open::Default),
-            FilesDo::Edit(app) => files::open(&path, files::Open::With(app)),
+            // The program that was named may not be there: that is said, and not left as a menu line that does nothing.
+            FilesDo::Edit(app) => {
+                if let Some(words) = files::open_told(&path, files::Open::With(app)) {
+                    self.say_here(words, true, cx);
+                }
+            }
             // A file is opened at its first line, or at the line that was picked in it when it is the file that is read.
             FilesDo::OpenInEditor(dir) => {
                 let line = (!dir).then(|| line_to_open(self.preview_subject(), &path));

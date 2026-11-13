@@ -620,13 +620,24 @@ fn explorer_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
 }
 
 /// The program that `windows_door` names, by its whole path where it is a program of this computer that is found (`SystemRoot` for Explorer; the PATH for the one that was named): none where it is not
-/// there, and then nothing is started.
-#[cfg(not(feature = "offscreen"))]
+/// there, and then nothing is started. A program that was named with a place in it (`editor = "C:\Program Files\Notepad++\notepad++.exe"`) is the person's own way and is run as they wrote it
+/// (`agents::way_to`); a bare name is looked for in the folders of the PATH and nowhere else.
+#[cfg(any(not(feature = "offscreen"), test))]
 fn windows_program(program: WindowsProgram) -> Option<PathBuf> {
     match program {
         WindowsProgram::Explorer => Some(explorer_program()),
         WindowsProgram::Notepad => Some(crate::os_exec::text_editor()),
-        WindowsProgram::Named(app) => crate::agents::find(app, &crate::agents::search_dirs()),
+        WindowsProgram::Named(app) => crate::agents::way_to(app, &crate::agents::search_dirs()),
+    }
+}
+
+/// What a person is told when the program that was to open a path is not there: its name and that it was not found, as `editor::go` says it of an editor (`Zed was not found`).
+#[cfg(any(not(feature = "offscreen"), test))]
+fn missing_words(program: WindowsProgram) -> String {
+    match program {
+        WindowsProgram::Explorer => "Explorer was not found".to_string(),
+        WindowsProgram::Notepad => "Notepad was not found".to_string(),
+        WindowsProgram::Named(app) => format!("{app} was not found"),
     }
 }
 
@@ -653,38 +664,51 @@ pub fn opened() -> Vec<String> {
 /// Has the system open a path, as double-clicking it would; it is not waited for. The Mac's `open` does it there; on Windows Explorer shows a path or opens one that does not run, Notepad shows a
 /// file as text, and the program that was named opens the file that it was named for (`windows_door`).
 pub fn open(path: &Path, how: Open) {
+    let _ = open_told(path, how);
+}
+
+/// `open`, and the words for a person when nothing could be started: the program that was named for the path is not there, or the system would not start it (`start`). A door that a person
+/// presses for a program of their own choosing (`Open::With`: the `editor` of the config) says them, where a press that starts nothing and says nothing would look like a button that does
+/// nothing; Explorer and Notepad are in every Windows, and the Mac's `open` in every Mac, so the rest of the doors do not ask. An offscreen build starts nothing and has nothing to say.
+pub fn open_told(path: &Path, how: Open) -> Option<String> {
     let windows = crate::os_words::windows_words();
     let arguments = open_arguments_as(windows, path, how);
     #[cfg(feature = "offscreen")]
-    if !arguments.is_empty()
-        && let Ok(mut list) = OPENED.lock()
     {
-        list.push(arguments.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join(" "));
+        if !arguments.is_empty()
+            && let Ok(mut list) = OPENED.lock()
+        {
+            list.push(arguments.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join(" "));
+        }
+        None
     }
     #[cfg(not(feature = "offscreen"))]
-    start(windows.then(|| windows_door(path, how).0), arguments);
+    {
+        start(windows.then(|| windows_door(path, how).0), arguments).err()
+    }
 }
 
 /// Starts the program that does what `open_arguments_as` made the arguments for: the one that `windows_door` names on Windows (`windows`), `/usr/bin/open` elsewhere. Nothing is started for no
-/// arguments, nor for a program that is not there.
-#[cfg(not(feature = "offscreen"))]
-fn start(windows: Option<WindowsProgram>, arguments: Vec<std::ffi::OsString>) {
+/// arguments. A program that is not there, or that the system will not start, is told in words (`missing_words`, and what the system said, `io_words::not_started`) and not left as nothing.
+#[cfg(any(not(feature = "offscreen"), test))]
+fn start(windows: Option<WindowsProgram>, arguments: Vec<std::ffi::OsString>) -> Result<(), String> {
     use std::process::Stdio;
     if arguments.is_empty() {
-        return;
+        return Ok(());
     }
     let mut command = match windows {
         Some(program) => {
-            let Some(program) = windows_program(program) else { return };
-            crate::os_exec::command(program)
+            let Some(found) = windows_program(program) else { return Err(missing_words(program)) };
+            crate::os_exec::command(found)
         }
         None => std::process::Command::new("/usr/bin/open"),
     };
-    let _ = command.args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    command.args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command.spawn().map(|_| ()).map_err(|error| crate::io_words::not_started(command.get_program().to_string_lossy(), &error))
 }
 
 /// Explorer of this Windows by its whole path: it stands in the Windows folder that `SystemRoot` names, and a bare name is looked for in more places than that.
-#[cfg(not(feature = "offscreen"))]
+#[cfg(any(not(feature = "offscreen"), test))]
 fn explorer_program() -> PathBuf {
     std::env::var_os("SystemRoot").map(PathBuf::from).filter(|root| root.is_absolute()).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("explorer.exe")
 }
@@ -1302,3 +1326,6 @@ mod tests {
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod windows_editor_tests;
