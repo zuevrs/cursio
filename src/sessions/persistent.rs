@@ -10,6 +10,7 @@
 //!
 //! The decision of what an answer means is plain data (`reading_of`), and so is what a line says (`persistent_of`), so a test hands them literals; the
 //! one function that starts a program is `ask`, and a test gives it a stand-in `tmux`, never a real one.
+#![cfg_attr(windows, allow(dead_code))]
 
 use super::running::{Doing, Known, Look, Reading, Running};
 use super::*;
@@ -205,15 +206,19 @@ pub fn persistent_in(dirs: &[PathBuf], within: Duration) -> Reading {
     }
 }
 
-/// Cursor Agent's reader (`Way::Command`): its persistent sessions, asked of tmux. Nothing to read on a computer that has no tmux, and on Windows, where Cursor
-/// Agent has no such sessions.
+/// Cursor Agent's reader (`Way::Command`): its persistent sessions, asked of tmux. Nothing to read on a computer that has no tmux.
 pub fn cursor_persistent(_look: &Look) -> Reading {
-    #[cfg(unix)]
-    {
-        persistent_in(&crate::agents::search_dirs(), ASK_WITHIN)
-    }
-    #[cfg(not(unix))]
-    {
-        Reading::Absent
-    }
+    persistent_here()
+}
+
+/// The programs are looked for where the window finds agents.
+#[cfg(unix)]
+fn persistent_here() -> Reading {
+    persistent_in(&crate::agents::search_dirs(), ASK_WITHIN)
+}
+
+/// Cursor Agent's persistent sessions are tmux sessions, and a Windows has no tmux to ask: there is nothing to read there, so no row and no word.
+#[cfg(windows)]
+fn persistent_here() -> Reading {
+    Reading::Absent
 }

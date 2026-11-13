@@ -193,14 +193,15 @@ pub(super) fn state_ring(doing: Option<Doing>, theme: &Theme) -> Option<gpui_kit
     }
 }
 
-/// The one line that says a list could not be read, whatever the number of agents: `Could not read what runs in Cursor Agent and Codex.`
+/// The one line that says a list could not be read, whatever the number of agents, with the thing that was to be read as its subject: `What runs in Cursor
+/// Agent and Codex could not be read.`
 pub(super) fn unreadable_words(names: &[&str]) -> String {
     let who = match names {
         [] => String::new(),
         [one] => (*one).to_string(),
         [first @ .., last] => format!("{} and {last}", first.join(", ")),
     };
-    format!("Could not read what runs in {who}.")
+    format!("What runs in {who} could not be read.")
 }
 
 /// A reader and whose it is.
