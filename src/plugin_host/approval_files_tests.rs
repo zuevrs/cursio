@@ -262,7 +262,9 @@ fn the_host_pins_the_program_of_an_old_approval_at_its_first_look_and_that_of_a_
     let thread = std::thread::spawn(move || run_supervisor(setup, rx, tx_loop));
     let host = Handle { tx };
 
-    let _ = host.list();
+    // The host answers `list` after its first look. One that is slow to start (a disk that scans what is written) is asked again: `list` gives up after 3 s and says nothing.
+    let asked = Instant::now();
+    while host.list().is_empty() && asked.elapsed() < crate::testkit::slack_for(Duration::from_secs(60)) {}
     let table = ApprovalStore::load(&world.data());
     assert!(table.plugins["demo"].run_sha256.is_some(), "the host's first look pinned the program of the old approval");
     assert!(!table.plugins.contains_key("fresh"), "and approved nothing that nobody approved");
