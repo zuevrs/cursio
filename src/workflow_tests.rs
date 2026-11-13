@@ -421,6 +421,59 @@ fn the_macos_job_runs_in_every_run_when_the_switch_is_set() {
     assert_eq!(push, [r#"tags: ["v*"]"#], "the `push` of ci.yml is a version tag alone: a branch under it makes every landing on main start a run again");
 }
 
+/// The lines under a key of a workflow file, as they stand (`head` is the key's own line, its indentation and colon included), with the
+/// comment lines and the blank lines left out.
+fn under<'a>(text: &'a str, head: &str) -> Vec<&'a str> {
+    let depth = indent(head);
+    text.lines()
+        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .skip_while(|line| line.trim_end() != head)
+        .skip(1)
+        .take_while(|line| indent(line) > depth)
+        .collect()
+}
+
+#[test]
+fn a_newer_push_cancels_a_pull_requests_run_and_never_a_run_of_main() {
+    // One group for each workflow and ref, so that the next push to a pull request (its ref is `refs/pull/N/merge`) replaces that pull request's
+    // run, and `cancel-in-progress` is true for a pull request and for no other event. A run of main takes most of an hour on the one runner:
+    // cancelling one that had begun for a newer tip left no tip with a verdict. A run that has begun finishes, and the one that is still
+    // waiting is replaced by a newer one.
+    let ci = read(".github/workflows/ci.yml");
+    let block: Vec<&str> = under(&ci, "concurrency:").into_iter().map(str::trim).collect();
+    assert_eq!(
+        block,
+        ["group: ci-${{ github.workflow }}-${{ github.ref }}", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}"],
+        "the concurrency of ci.yml is one group for each ref, cancelled by a newer push for a pull request alone: a run of main that has begun is never cancelled"
+    );
+}
+
+#[test]
+fn the_macos_job_comes_after_the_short_jobs_and_a_dispatch_has_it_only_when_asked() {
+    let ci = read(".github/workflows/ci.yml");
+    let all = jobs(&ci);
+    // After the two short jobs and no other: Linux and the dependencies take minutes, macOS takes most of an hour or two on the one runner, so a
+    // change that either of them refuses is told at once and never holds the Mac for the long job. The short jobs need nothing (they start at
+    // once) and no job waits for macOS (a cycle is a file that GitHub refuses to read).
+    let needs = the_job(&all, "macos").key("needs").expect("the macos job has `needs:`");
+    let mut named: Vec<&str> = needs.trim_start_matches('[').trim_end_matches(']').split(',').map(str::trim).collect();
+    named.sort();
+    assert_eq!(named, ["dependencies", "linux"], "the macOS job waits for the two short jobs and for no other: `{needs}`");
+    for short in ["linux", "dependencies"] {
+        assert!(the_job(&all, short).key("needs").is_none(), "`{short}` is a short job: it needs nothing, so that it starts at once and macOS can wait for it");
+    }
+    // The box of a run begun by hand: the input `macos`, a boolean that is not ticked unless the person ticks it (or says `-f macos=true`).
+    let dispatch = under(&ci, "  workflow_dispatch:");
+    let at = dispatch.iter().position(|line| line.trim_end() == "      macos:").expect("workflow_dispatch has the input `macos`");
+    let own: Vec<&str> = dispatch[at + 1..].iter().take_while(|line| indent(line) > 6).map(|line| line.trim()).collect();
+    assert!(own.contains(&"type: boolean") && own.contains(&"default: false"), "the input `macos` is a boolean that is false unless it is given: {own:?}");
+    // And the job reads it: on our own runner (CI_RUNS_ON set) a run begun by hand has the job only with the box ticked; a pull request, a tag and the
+    // weekly cron are not workflow_dispatch and never read the box, and with no variable a run begun by hand has the job as it did.
+    let condition = the_job(&all, "macos").key("if").expect("the macos job has an `if:`");
+    let gate = "(vars.CI_RUNS_ON == '' || github.event_name != 'workflow_dispatch' || inputs.macos)";
+    assert!(condition.contains(gate), "the macOS job reads the box of a run begun by hand, on our own runner only; its `if:` must hold `{gate}`: {condition}");
+}
+
 /// The scripts of `release/runner/`, by name.
 #[cfg(unix)]
 fn runner_scripts() -> Vec<PathBuf> {
