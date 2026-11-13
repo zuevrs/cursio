@@ -64,15 +64,17 @@ Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/cu
 <!-- intel-dmg -->
 A release has a build for Macs with an Intel processor only when `Cursio-<version>-x86_64.dmg` is on its page. That file is made when someone asks for it. It is put there by hand, after the Apple silicon one, and only once it has been opened on an Intel Mac. When it is there, take it in place of the arm64 one; the rest of this page is the same.
 
+Intel Mac or Windows on ARM? Open an issue on the [Issues page](https://github.com/cursio-dev/cursio/issues). Cursio has not been tried on either, so you would be the first, and how many people ask tells us whether to build for them.
+
 This is an alpha (`0.1.0-alpha.4`) that is not signed with an Apple developer account yet, so macOS stops it once: [docs/INSTALL.md](docs/INSTALL.md) has the checksum and the steps.
 
 The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
 
-On a PC? There is a first build for Windows 10 and 11. It is unsigned and rough: [On Windows](#on-windows) has the steps and a list of what does not work yet.
+On a PC? There is a first build for 64-bit Windows 11, and it has been run on no other Windows. It is unsigned and rough: [On Windows](#on-windows) has the steps and a list of what does not work yet.
 
 ## On Windows
 
-There is a first build for 64-bit Windows 10 (version 1809 or newer) and Windows 11. It is unsigned and it is a rough first look: what does not work yet is listed below. A release has a Windows build only when `cursio-<version>-windows-x64.zip` is on its page (the Windows files are put there by hand, after the Mac ones).
+There is a first build for 64-bit Windows 11. It is unsigned and it is a rough first look: what does not work yet is listed below. It has been run on Windows 11 and on no other Windows. The program asks for Windows 10 version 1809 or newer, the first with the pseudo-console that a pane runs its shell on, and `cursio doctor` says so when that is missing. Nobody has run it on Windows 10, so 1809 is the lowest version the code allows and not a promise that it works there. A release has a Windows build only when `cursio-<version>-windows-x64.zip` is on its page (the Windows files are put there by hand, after the Mac ones).
 
 1. Take the zip from the [Releases page](https://github.com/cursio-dev/cursio/releases) and check it against its `.sha256` file: in PowerShell, `(Get-FileHash .\cursio-<version>-windows-x64.zip).Hash` is the number that the file holds. Unpack it.
 2. Double-click `cursio-launch.exe` (in a terminal, `cursio.cmd` starts it too). The first time, Windows stops it with "Windows protected your PC" (SmartScreen), because the build is not signed: click **More info**, then **Run anyway**. It asks once for each build.

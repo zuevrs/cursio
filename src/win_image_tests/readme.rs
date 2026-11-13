@@ -114,3 +114,34 @@ fn the_readme_names_the_crash_file_as_the_code_names_it_and_says_what_is_in_it()
     assert!(file.contains("version: 1.2.3") && file.contains("panic in the main thread at a/b.rs:1:2: words"), "{file}");
     assert!(windows.contains("with the version and the first words of the panic and never a path of yours"));
 }
+
+#[test]
+fn the_readme_says_that_windows_11_is_the_only_windows_it_has_run_on_and_does_not_promise_windows_10() {
+    let text = unix(&read(ROOT_README));
+    let windows = part(&text, "\n## On Windows\n");
+    let first = windows.trim_start().split("\n\n").next().expect("the Windows part has a first paragraph");
+    // What was run is Windows 11 (the build was tried on a Windows 11 PC). The floor of the code is named, and it is told not to be a promise: the README said "a first build for
+    // 64-bit Windows 10 (version 1809 or newer) and Windows 11" while nothing had run on Windows 10 (the 1809 is what the pseudo-console of a pane needs).
+    assert!(first.contains("There is a first build for 64-bit Windows 11."), "{first}");
+    assert!(first.contains("It has been run on Windows 11 and on no other Windows."), "{first}");
+    assert!(first.contains("Windows 10 version 1809 or newer") && first.contains("Nobody has run it on Windows 10"), "{first}");
+    assert!(first.contains("not a promise that it works there"), "{first}");
+    assert!(!first.contains("first build for 64-bit Windows 10") && !first.contains("Windows 10 (version 1809 or newer) and Windows 11"), "{first}");
+    // The pointer at the end of the Download part says the same in short.
+    let download = part(&text, "\n## Download\n");
+    let pointer = download.lines().find(|line| line.starts_with("On a PC?")).expect("the Download part points a person on a PC to the Windows part");
+    assert!(pointer.contains("64-bit Windows 11") && pointer.contains("no other Windows") && !pointer.contains("Windows 10"), "{pointer}");
+    // The floor that the README names is the one that the installer and the doctor name (the README of the folder holds the same line).
+    assert!(unix(&read("release/windows/cursio.iss")).contains("MinVersion=10.0.17763") && unix(&read("src/doctor/windows.rs")).contains("Windows 10 version 1809"));
+}
+
+#[test]
+fn the_download_part_asks_a_person_on_an_intel_mac_or_windows_on_arm_to_open_an_issue_and_says_they_would_be_the_first() {
+    let text = unix(&read(ROOT_README));
+    let download = part(&text, "\n## Download\n");
+    let line = download.lines().find(|line| line.starts_with("Intel Mac or Windows on ARM? Open an issue")).expect("the Download part has the line for the two kinds of machine that nobody has tried");
+    assert!(line.contains("https://github.com/cursio-dev/cursio/issues") && line.contains("has not been tried on either") && line.contains("you would be the first"), "{line}");
+    // It stands with the requirements, after the sentence that says who the release is for and before the words about the alpha, and not at the end of the page.
+    let at = |needle: &str| download.find(needle).unwrap_or_else(|| panic!("the Download part has no {needle:?}"));
+    assert!(at("You need a Mac with Apple silicon") < at("Intel Mac or Windows on ARM?") && at("Intel Mac or Windows on ARM?") < at("This is an alpha"));
+}
