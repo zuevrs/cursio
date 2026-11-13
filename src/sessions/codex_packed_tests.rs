@@ -269,22 +269,22 @@ fn a_packed_file_that_cannot_be_unpacked_is_no_row_and_no_panic_and_the_log_is_t
     let home = Home::new("packed-broken");
     let lines = |id: &'static str| text_of(&fx::lines(&Sess { id, ..SESSIONS[0] }));
     let frame = packed(&lines("whole"));
-    // Each is a file with a name that a packed session has: what is in it, whether it is a row, and the words that it is told to the log in (none: it is
-    // nothing that is wrong with the file, or nothing is reached of it).
-    let cases: Vec<(&str, Vec<u8>, bool, Option<&str>)> = vec![
-        ("garbage", "this is not packed data, and is not a session either\n".repeat(40).into_bytes(), false, Some(NOT_PACKED)),
-        ("empty", Vec::new(), false, None),
-        ("cut", frame[..frame.len() * 3 / 5].to_vec(), false, Some(ENDS_TOO_SOON)),
-        ("cut-short-of-the-end", frame[..frame.len() - 1].to_vec(), false, Some(ENDS_TOO_SOON)),
-        ("a-block-that-is-none", [frame_start(23), vec![0xFF; 8]].concat(), false, Some(ENDS_TOO_SOON)),
-        ("a-window-too-wide", [frame_start(27).as_slice(), &run_block(1 << 17, b'a', true)].concat(), false, Some(TOO_WIDE)),
-        ("not-a-session", packed("hello\nworld\n"), false, None),
-        ("nothing-asked", packed(&text_of(&[meta("nothing-asked")])), false, None),
-        ("head-and-then-damage", [packed(&lines("head-and-then-damage")), vec![0xDE; 64]].concat(), true, None),
-        ("head-in-a-frame-of-its-own", [packed(&text_of(&[meta("head-in-a-frame-of-its-own")])), vec![0xDE; 64]].concat(), false, Some(NOT_PACKED)),
-        ("whole", frame.clone(), true, None),
+    // Each is a file with a name that a packed session has: what is in it, and the words that it is told to the log in (none: nothing is wrong with the
+    // file, or nothing is reached of what is). The three that are sessions are listed, the rest are not.
+    let cases: Vec<(&str, Vec<u8>, Option<&str>)> = vec![
+        ("garbage", "this is not packed data, and is not a session either\n".repeat(40).into_bytes(), Some(NOT_PACKED)),
+        ("empty", Vec::new(), None),
+        ("cut", frame[..frame.len() * 3 / 5].to_vec(), Some(ENDS_TOO_SOON)),
+        ("cut-short-of-the-end", frame[..frame.len() - 1].to_vec(), Some(ENDS_TOO_SOON)),
+        ("a-block-that-is-none", [frame_start(23), vec![0xFF; 8]].concat(), Some(ENDS_TOO_SOON)),
+        ("a-window-too-wide", [frame_start(27).as_slice(), &run_block(1 << 17, b'a', true)].concat(), Some(TOO_WIDE)),
+        ("not-a-session", packed("hello\nworld\n"), None),
+        ("nothing-asked", packed(&text_of(&[meta("nothing-asked")])), None),
+        ("head-and-then-damage", [packed(&lines("head-and-then-damage")), vec![0xDE; 64]].concat(), None),
+        ("head-in-a-frame-of-its-own", [packed(&text_of(&[meta("head-in-a-frame-of-its-own")])), vec![0xDE; 64]].concat(), Some(NOT_PACKED)),
+        ("whole", frame.clone(), None),
     ];
-    for (n, (name, bytes, _, _)) in cases.iter().enumerate() {
+    for (n, (name, bytes, _)) in cases.iter().enumerate() {
         home.put(&format!("rollout-2026-09-20T10-00-{n:02}-{name}.jsonl.zst"), bytes);
     }
     home.put("rollout-2026-09-20T12-00-00-plain.jsonl", text_of(&fx::lines(&Sess { id: "plain", ..SESSIONS[1] })).as_bytes());
@@ -294,7 +294,7 @@ fn a_packed_file_that_cannot_be_unpacked_is_no_row_and_no_panic_and_the_log_is_t
     ids.sort_unstable();
     assert_eq!(ids, ["head-and-then-damage", "plain", "whole"]);
     let said = said_of_the_unlisted();
-    for (name, _, _, words) in &cases {
+    for (name, _, words) in &cases {
         let told: Vec<&String> = said.iter().filter(|line| line.contains(&format!("-{name}.jsonl.zst"))).collect();
         match words {
             Some(words) => {
