@@ -7,6 +7,7 @@
 
 use super::agent_sheet::{open as open_agent_sheet, resize, thread_of};
 use super::menus_and_slash::slash_window;
+use super::omp_field_stays::{hello as omp_hello, omp_window, Begins};
 use super::omp_sheet_kit::{as_omp, close_sheet, open_sheet, StandInOmp};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
@@ -311,16 +312,106 @@ fn the_sheet_of_another_agent_takes_the_field_away_and_putting_it_away_brings_it
 }
 
 #[gpui_kit::test]
-fn while_the_agent_starts_there_is_no_field_and_it_comes_when_the_agent_is_up(cx: &mut TestAppContext) {
+fn while_the_agent_starts_the_field_is_there_from_the_first_frame_and_goes_on_when_the_agent_is_up(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    // `Reset` and a `Hello` that is not ready: the program has been asked for and has not said it is up.
+    // `Reset` and a `Hello` that is not ready: the program has been asked for and has not said it is up. Nothing is said in the Thread and nothing covers its room.
     let starting = vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: None }];
     let (_guard, handle, terminal, view) = slash_window(cx, starting);
     key_to_the_field(cx, handle, &view);
+    // Mended by fix369 (his A754, «почему анимация в треде появляется не сразу, а только когда прогрузится агент»): this pinned that the room of a start has no
+    // field behind it and that the field comes when the agent is up, so a person who opened a Thread looked at a bare room for as long as the agent took (dsh:
+    // five to ten seconds) and the animation came with everything else. The room of a Thread in which nothing was said is alive from its first frame.
+    let first = cx.update_window(handle, |_, window, cx| sized(&view, window, cx, 1440.0, 900.0)).unwrap().expect("the room of a start has the field from its first frame");
+    assert_eq!(first.moment, Moment { tick: 0, lit: 0.0 }, "it is born with the start, at its first tick and with no light yet");
+    assert!(first.glyphs > 150, "{} cells stand in a pane of 1,440 by 900", first.glyphs);
+    assert!(asleep(cx, &view), "and it moves: a task is asleep for its next tick");
+    // The start takes its time, and the field lives through it on the tick of its own clock, arrived whole.
+    pass(cx, Duration::from_secs(6));
+    let waiting = cx
+        .update_window(handle, |_, window, cx| {
+            view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
+            painted()
+        })
+        .unwrap()
+        .expect("it is still there while the agent is still not up");
+    assert_eq!(waiting.fade, 1.0, "it has arrived whole");
+    assert!(waiting.moment.tick >= tick_of(Duration::from_secs(6)), "it is six seconds into its life: tick {}", waiting.moment.tick);
+    // The agent says that it is up: the field that stood goes on. It is not dissolved and born again (that would be a fade from nothing at the moment
+    // the agent is up, which is what a person saw before), so it is whole and on the tick it was on.
     cx.update_window(handle, |_, window, cx| {
-        assert!(sized(&view, window, cx, 1440.0, 900.0).is_none(), "the room is the start's: there is no field behind it");
         terminal.update(cx, |terminal, cx| terminal.hears(&[hello()], cx));
-        assert!(sized(&view, window, cx, 1440.0, 900.0).is_some(), "the field is there when the agent is up");
+        let up = sized(&view, window, cx, 1440.0, 900.0).expect("the field is there when the agent is up");
+        assert_eq!(up.fade, 1.0, "it is the same field and not a new one that arrives");
+        assert!(up.moment.tick >= waiting.moment.tick, "its clock went on: tick {} after {}", up.moment.tick, waiting.moment.tick);
+        assert!(box_of(MARK).is_some(), "and it is known by its name");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_start_that_a_card_covers_or_that_began_anew_has_no_field_before_the_agent_is_up(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    // The wait for a session that was asked for is the card's room, and a Thread that began anew has the room that it always had (`field_wants_middle`): the
+    // field is not behind either while the agent starts, as it never was. Only the room of a new Thread in which nothing is covered has it from the first frame.
+    for (what, begins) in [("a session was asked for: the card says that it loads", Begins::Asked("s-1")), ("it began anew", Begins::Anew)] {
+        let (_guard, handle, _terminal, view) = omp_window(cx, begins, vec![Event::Reset, omp_hello(false, None)]);
+        key_to_the_field(cx, handle, &view);
+        cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_none(), "{what}: no field in its first frame")).unwrap();
+        // The line of a start has come by now (`live_line::START_AFTER`), and the room is still not the field's.
+        widgets::advance_clock(crate::chat_ui::live_line::START_AFTER);
+        cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_none(), "{what}: and none when the line of the start has come")).unwrap();
+        assert!(!on(cx, &view) && !asleep(cx, &view), "{what}: no clock was read and no task was made");
+    }
+}
+
+#[gpui_kit::test]
+fn a_start_that_has_something_said_in_it_or_is_signing_in_or_is_over_has_no_field(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    // Not the room of a Thread in which nothing was said while its agent starts: a word of the agent, a failure that was told, the sign-in that goes on at the
+    // terminal, and a program that ended. (`chat_states::starts_empty` says the same of each log, and of a Thread with no agent, with no window.)
+    let cases: [(&str, Vec<Event>); 4] = [
+        ("the agent said something", vec![Event::Reset, omp_hello(false, None), Event::Said { text: "Working on it".into(), fresh: true }]),
+        ("a failure was told", vec![Event::Reset, omp_hello(false, None), Event::Note { text: "it failed".into(), bad: true }]),
+        ("the sign-in goes on at the terminal", vec![Event::Reset, omp_hello(false, None), Event::Login { on: true }]),
+        ("the program ended", vec![Event::Reset, omp_hello(false, None), Event::Over]),
+    ];
+    for (what, told) in cases {
+        let (_guard, handle, _terminal, view) = omp_window(cx, Begins::New, told);
+        key_to_the_field(cx, handle, &view);
+        cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_none(), "{what}: no field")).unwrap();
+        assert!(!on(cx, &view) && !asleep(cx, &view), "{what}: no clock was read and no task was made");
+    }
+}
+
+#[gpui_kit::test]
+fn the_sheet_of_the_agent_takes_the_field_of_a_start_away_and_putting_it_away_brings_it_back(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let home = TestHome::new("field-under-the-sheet-of-a-start");
+    let (_guard, handle, terminal, view) = thread_of(cx, "Codex", &home);
+    // The agent is on its way again: not up, nothing said in the Thread.
+    let project = home.project();
+    cx.update_window(handle, |_, _, cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::Reset, Event::Hello { who: "Codex".into(), cwd: project.to_string_lossy().into_owned(), ready: false, session: None }], cx)
+        });
+    })
+    .unwrap();
+    key_to_the_field(cx, handle, &view);
+    resize(cx, handle, 1440.0, 900.0);
+    assert!(painted().is_some(), "the start of a Codex Thread has the field");
+    open_agent_sheet(cx, handle, &view);
+    pass(cx, Duration::from_secs(1));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(painted().is_none(), "with the sheet of the agent up the layer is not made, as it is not for a Thread that is up");
+    })
+    .unwrap();
+    assert!(!on(cx, &view) && !asleep(cx, &view), "and no task is asleep for it");
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.close_settings(window, cx));
+        window.render_frame(cx);
+        assert!(painted().is_some(), "and it is back when the sheet is put away");
     })
     .unwrap();
 }

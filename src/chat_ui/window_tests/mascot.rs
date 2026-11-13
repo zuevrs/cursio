@@ -283,19 +283,22 @@ fn the_sheet_of_another_agent_takes_the_creature_away_and_putting_it_away_brings
 }
 
 #[gpui_kit::test]
-fn while_the_agent_starts_there_is_no_creature_and_it_comes_when_the_agent_is_up(cx: &mut TestAppContext) {
+fn while_the_agent_starts_the_creature_is_in_the_corner_from_the_first_frame_and_stays_when_the_agent_is_up(cx: &mut TestAppContext) {
     let _clock = creature_alone();
     // `Reset` and a `Hello` that is not ready: the program has been asked for and has not said it is up.
     let starting = vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: None }];
     let (_guard, handle, terminal, view) = slash_window(cx, starting);
     key_to_the_field(cx, handle, &view);
     cx.update_window(handle, |_, window, cx| {
-        assert!(sized(&view, window, cx, 1440.0, 900.0).is_none(), "the corner is the start's: there is no creature in it");
+        // Mended by fix369 (his A754, «почему анимация в треде появляется не сразу, а только когда прогрузится агент»): this pinned that the corner is the
+        // start's and has no creature in it until the agent is up. The room of a Thread in which nothing was said is alive from its first frame, with the field of
+        // letters behind it (`glyph_field`) and the creature in its corner where the corner is free.
+        assert!(sized(&view, window, cx, 1440.0, 900.0).is_some(), "the creature is in the corner from the first frame of the start");
         // Mended by build81 b3 and again by build240 (his A709): the line of the start comes two seconds after the start began (`live_line::START_AFTER`),
-        // so the first frame says nothing and the corner is still the start's; the line is there once it has come.
+        // so the first frame says nothing; the line is there once it has come, and the creature stands in the corner beside it, before and after.
         assert!(box_of("chat-starting").is_none(), "the first frame of the start has no line yet");
         widgets::advance_clock(crate::chat_ui::live_line::START_AFTER);
-        assert!(sized(&view, window, cx, 1440.0, 900.0).is_none(), "and the corner is still the start's when the line has come");
+        assert!(sized(&view, window, cx, 1440.0, 900.0).is_some(), "and it is in the corner when the line has come");
         assert!(box_of("chat-starting").is_some(), "this is the start: its line is drawn");
         terminal.update(cx, |terminal, cx| terminal.hears(&[hello()], cx));
         assert!(sized(&view, window, cx, 1440.0, 900.0).is_some(), "the creature is there when the agent is up");
