@@ -115,6 +115,21 @@ pub(super) fn level_of_chat(level: config::ChatTools) -> Option<config::ToolsSet
     LEVELS.iter().map(|card| card.set).find(|set| config::ChatTools::of(*set) == level)
 }
 
+/// What each of the three levels serves, in the order of `LEVELS`, counted once: the list of tools does not change while Cursio runs, and a page is drawn every frame.
+fn costs() -> &'static [crate::mcp::cost::Served; 3] {
+    static COSTS: std::sync::OnceLock<[crate::mcp::cost::Served; 3]> = std::sync::OnceLock::new();
+    COSTS.get_or_init(|| LEVELS.each_ref().map(|level| crate::mcp::cost::served_by(&level.set.options())))
+}
+
+/// The quiet line under the card of the levels, for the level that is chosen: what it adds to an agent that holds the tools, `Cursio adds 44 tools, about 11,600 tokens` (b1413). The
+/// count is the one the budget test holds to its lines (`mcp::cost::served_by`); the tokens are an estimate from the bytes of the list and of the instructions, so they are said to
+/// the nearest hundred and with `about`. None where no level is chosen (a project whose Threads have no tools) or where the level serves nothing: the page says nothing then.
+pub(super) fn cost_words(chosen: Option<config::ToolsSet>) -> Option<String> {
+    let served = costs()[LEVELS.iter().position(|level| Some(level.set) == chosen)?];
+    let tokens = (served.tokens() + 50) / 100 * 100;
+    (served.tools > 0).then(|| format!("Cursio adds {} tools, about {} tokens", crate::diff::thousands(served.tools), crate::diff::thousands(tokens)))
+}
+
 /// How one agent stands with the tools: what a row says of it and what can be done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Stands {
@@ -381,19 +396,26 @@ impl SettingsView {
         rows.extend(self.screen_access_row(cx));
         let at = LEVELS.iter().position(|level| Some(level.set) == chosen).unwrap_or(0);
         let sets: Vec<config::ToolsSet> = LEVELS.iter().map(|level| level.set).collect();
-        div().flex_none().child(self.stop_of(
-            "tools-set",
-            controls::RADIUS_SHEET,
-            move |this, event, _, cx| {
-                let Some(to) = keys::choice_key(event.keystroke.key.as_str(), at, sets.len(), event.is_held) else { return false };
-                if to != at {
-                    this.pick(Pick::Tools(sets[to]), cx);
-                }
-                true
-            },
-            self.list_card(rows),
-            cx,
-        ))
+        // Under the card, one quiet line of what the chosen level adds to an agent's list (`cost_words`, b1413); a level that is not chosen has none.
+        let cost = cost_words(chosen).map(|words| {
+            div().mt(px(controls::SM)).px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(SharedString::from(words))
+        });
+        div()
+            .flex_none()
+            .child(self.stop_of(
+                "tools-set",
+                controls::RADIUS_SHEET,
+                move |this, event, _, cx| {
+                    let Some(to) = keys::choice_key(event.keystroke.key.as_str(), at, sets.len(), event.is_held) else { return false };
+                    if to != at {
+                        this.pick(Pick::Tools(sets[to]), cx);
+                    }
+                    true
+                },
+                self.list_card(rows),
+                cx,
+            ))
+            .children(cost)
     }
 
     /// The level that the card stands on: the page's own (`tools.set`), and where `This project` is on show and the project says a level of
@@ -762,7 +784,11 @@ impl SettingsView {
             self.tools_open.map_or("none", |agent| agent.title()),
             if self.expanded_advanced.contains(ADVANCED_TOOLS) { "open" } else { "shut" },
         );
-        // A second line only while the row under `Also the screen` is drawn: at rest the page says what it always said.
+        // The line under the levels says what the chosen one adds to an agent's list; it is not there where no level is chosen.
+        if let Some(words) = cost_words(self.card_level()) {
+            line.push_str(&format!("  tools cost: {words}\n"));
+        }
+        // A line more only while the row under `Also the screen` is drawn: at rest the page says what it always said.
         if let Some(said) = self.screen_access_said() {
             line.push_str(&format!("  tools screen access: {said}\n"));
         }

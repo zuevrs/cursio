@@ -10,8 +10,12 @@
 //! group (the pane tools, the browser, the project and the tasks, the plugins' tools of a person who has some): 44 tools in 42,105 bytes of `tools/list`, and 4,345 bytes of
 //! `instructions` that `initialize` sends once, measured on 2026-11-13 with no plugin. The `--tools panes` of the command line is the pane tools alone, so it is not what a Thread
 //! pays for in every request, and until b1412 nothing pinned what it does pay.
+//!
+//! The count itself is the product's (`mcp::cost::served_by`, since b1413): the Tools page says it to a person as `Cursio adds N tools, about X tokens`, and this test holds the
+//! same numbers to their lines.
 
 use super::*;
+use crate::mcp::cost::{Served, served_by};
 
 /// What the list of `--tools all` may hold, in the bytes of the JSON of its tools (51,765 when it was measured, 52,875 after b855 and b860; 56 tools).
 /// MOVED from 56,000 to 56,500 in r191, on purpose: fix209 (`prompt` is the first turn of `agent_start`, and several helpers are waited for by ONE `pane_wait`) and
@@ -29,16 +33,8 @@ const NEW_THREAD: usize = 42_500;
 /// What `initialize` may hand a client of a NEW Thread as its `instructions`, in bytes (4,345 when it was measured). The 155 above buy a sentence, not a paragraph.
 const INSTRUCTIONS: usize = 4_500;
 
-/// What the server of `options` serves, built the way `tools/list` does it: how many tools, and the bytes of their JSON as the client is sent it.
-fn served_by(options: &Options) -> (usize, usize) {
-    let server = Server::new(options, Box::new(NoRunner));
-    let answer = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &Cancel::default()).expect("tools/list is answered");
-    let tools = answer["result"]["tools"].as_array().expect("a list of tools");
-    (tools.len(), serde_json::to_string(tools).expect("tools are JSON").len())
-}
-
 /// What a level of `--tools` serves (`served_by` the options that the level words make).
-fn served(level: &str) -> (usize, usize) {
+fn served(level: &str) -> Served {
     served_by(&Options::parse(&["--tools".to_string(), level.to_string()]).expect("a level of --tools"))
 }
 
@@ -50,15 +46,9 @@ fn new_thread() -> Options {
     Options::parse(&[]).expect("`cursio mcp` with no words")
 }
 
-/// What `initialize` hands a client of the server of `options` as its `instructions`, in bytes: sent once for each session, to a client that reads them at its start.
-fn instructions_of(options: &Options) -> usize {
-    let server = Server::new(options, Box::new(NoRunner));
-    let answer = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}), &Cancel::default()).expect("initialize is answered");
-    answer["result"]["instructions"].as_str().expect("the instructions are text").len()
-}
-
-/// The list that `what` names, `(tools, bytes)`, is no bigger than `most`, in words that say what the line protects and where it is moved.
-fn within_list(what: &str, (tools, bytes): (usize, usize), most: usize) {
+/// The list that `what` names is no bigger than `most`, in the bytes of its tools' JSON, in words that say what the line protects and where it is moved.
+fn within_list(what: &str, served: Served, most: usize) {
+    let Served { tools, list_bytes: bytes, .. } = served;
     assert!(tools >= 10, "{what} served {tools} tools: the test is not looking at a list");
     assert!(
         bytes <= most,
@@ -97,7 +87,7 @@ fn the_list_that_a_new_thread_starts_with_is_not_more_than_42500_bytes() {
 
 #[test]
 fn the_instructions_that_a_new_thread_is_sent_are_not_more_than_4500_bytes() {
-    let bytes = instructions_of(&new_thread());
+    let bytes = served_by(&new_thread()).instructions_bytes;
     assert!(bytes > 500, "the instructions are {bytes} bytes: the test is not looking at them");
     assert!(
         bytes <= INSTRUCTIONS,
@@ -111,8 +101,20 @@ fn the_instructions_that_a_new_thread_is_sent_are_not_more_than_4500_bytes() {
 #[test]
 fn a_shorter_level_is_never_the_bigger_list() {
     let (every, panes, read) = (served("all"), served("panes"), served("read"));
-    assert!(every.0 > panes.0 && every.0 > read.0, "`all` has the most tools: {every:?} {panes:?} {read:?}");
-    assert!(every.1 > panes.1 && every.1 > read.1, "`all` is the biggest list: {every:?} {panes:?} {read:?}");
+    assert!(every.tools > panes.tools && every.tools > read.tools, "`all` has the most tools: {every:?} {panes:?} {read:?}");
+    assert!(every.list_bytes > panes.list_bytes && every.list_bytes > read.list_bytes, "`all` is the biggest list: {every:?} {panes:?} {read:?}");
+}
+
+/// b1413: the Tools page says what a level costs by `ToolsSet::options`, and the Threads of that level are started with the words of `ChatTools::serve`. They are one list, or
+/// the page would say the cost of a list that no Thread has, and the budget above would hold a list that the page does not say.
+#[test]
+fn each_level_of_the_tools_page_is_the_list_that_the_threads_of_that_level_start_with() {
+    use crate::config::{ChatTools, ToolsSet};
+    for set in [ToolsSet::Panes, ToolsSet::Look, ToolsSet::Screen] {
+        let words: Vec<String> = ChatTools::of(set).serve().expect("a level of the page has tools").iter().map(|word| word.to_string()).collect();
+        let thread = Options::parse(&words).expect("the words that a Thread starts `cursio mcp` with");
+        assert_eq!(served_by(&set.options()), served_by(&thread), "{set:?}: the level of the page and the Threads' list are not one");
+    }
 }
 
 /// b881: one tool's text may not pass `MOST_ABOUT`, and three stood AT it (`tab_open` 697, `thread_read` 695, `worktree_new` 695), so the next clause that any of them

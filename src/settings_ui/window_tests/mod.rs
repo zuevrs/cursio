@@ -51,6 +51,7 @@ mod projects_calm;
 mod tools_calm;
 mod tools_screen;
 mod tools_marks;
+mod tools_cost;
 mod released;
 mod about;
 mod agents_update;
