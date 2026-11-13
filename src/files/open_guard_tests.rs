@@ -120,7 +120,7 @@ const NEEDLES: [&str; 5] = ["files::open(", "files::open_told(", "\"/usr/bin/ope
 
 /// Every place outside the tests that hands the Mac a path, with how many times and what the path is and how it is opened. A row says
 /// whether the Mac's `open` can RUN what it is given and what stops it.
-const FILE_DOORS: [(&str, &str, usize, &str); 16] = [
+const FILE_DOORS: [(&str, &str, usize, &str); 17] = [
     (
         "files::open(",
         "src/chat_ui/agent_sheet.rs",
