@@ -99,7 +99,7 @@ impl Row {
 
 /// Whether the Thread's second `n` (counted from when it was opened) is one at which the tray is drawn again.
 pub(super) fn is_read_second(n: u32) -> bool {
-    n % READ_EVERY == 0
+    n.is_multiple_of(READ_EVERY)
 }
 
 /// Whether a tray may stand: the agent's program is up (a Thread whose program ended has nobody to take a Stop, and what it listed is no longer
