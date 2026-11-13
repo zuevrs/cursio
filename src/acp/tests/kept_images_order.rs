@@ -42,7 +42,6 @@ fn said_by(child: Child) -> (bool, String) {
     (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
 }
 
-#[cfg_attr(windows, ignore = "this test starts the test program again to run two picture tests, and the new run finds none of them (running 0 tests)")]
 #[test]
 fn a_test_that_put_files_in_the_folder_of_the_pictures_leaves_it_as_the_tests_that_keep_a_picture_want_it() {
     let scratch = crate::testkit::scratch::fresh("kept-images-order");
@@ -52,7 +51,6 @@ fn a_test_that_put_files_in_the_folder_of_the_pictures_leaves_it_as_the_tests_th
     assert!(said.contains("3 passed; 0 failed"), "the child did not run the three tests that it was asked for, so it checked nothing:\n{said}");
 }
 
-#[cfg_attr(windows, ignore = "this test starts the test program again to run two picture tests, and the new run finds none of them (running 0 tests)")]
 #[test]
 fn two_processes_that_keep_the_same_picture_at_once_each_keep_it_in_a_folder_of_their_own() {
     // The gate gives all of its shards ONE `$TMPDIR` and the picture's file is named by what it is made of, so two shards that keep the test pixel at the same
