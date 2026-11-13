@@ -258,8 +258,9 @@ impl Workspace {
     fn first_card_least(&self, window_width: f32, room: f32) -> f32 {
         let Some(tab) = self.tabs.get(self.active) else { return PANES_LEAST };
         let head = crate::design::pane_head();
-        let fullscreen = self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| !row.lights);
-        let pad = super::one_row::corner_padding(fullscreen, crate::scale::factor(), head.left, self.margins(window_width).left, super::one_row::PANE_EDGE);
+        // Full screen is the row with no buttons of the window's; a row whose buttons come only as a pill (`hover`) is not that: its head keeps the pill's room (fix390).
+        let (fullscreen, hover) = self.sidebar.one_row.frame.borrow().as_ref().map_or((false, false), |row| (!row.lights && !row.hover, row.hover));
+        let pad = self.corner_pad(fullscreen, hover, head.left, self.margins(window_width).left, super::one_row::PANE_EDGE);
         let need = super::one_row::corner_head_least(pad, self.corner_button_count());
         let first = |width: f32| first_card_width(&tab.root.layout_zoomed(Rect::new(0.0, 0.0, width, 1000.0), GAP, tab.zoomed));
         if first(PANES_LEAST) >= need || first(room) < need {

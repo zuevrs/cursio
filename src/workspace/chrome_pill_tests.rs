@@ -223,7 +223,7 @@ fn set_way(cx: &mut TestAppContext, workspace: &Entity<Workspace>, way: ChromeWh
 // ---- at rest ------------------------------------------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
-fn at_rest_none_of_the_buttons_is_drawn_and_the_head_of_the_first_pane_has_no_corner(cx: &mut TestAppContext) {
+fn at_rest_none_of_the_buttons_is_drawn_and_the_head_of_the_first_pane_keeps_the_room_of_the_pill(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     let seen = names(cx, handle);
     for name in ["side-show", "sessions", "chrome-pill", "chrome-pill-lights", "chrome-pill-buttons", "one-row-drag"] {
@@ -232,11 +232,78 @@ fn at_rest_none_of_the_buttons_is_drawn_and_the_head_of_the_first_pane_has_no_co
     let first = panes(cx, &workspace).first().map(|(id, _)| *id).expect("a pane is laid out");
     assert!(read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "the window hides its buttons at rest");
     assert_eq!(read(cx, &workspace, |ws| ws.corner_button_count()), 0, "no button is the corner's: they are the pill's");
-    assert!(read(cx, &workspace, |ws| ws.corner_of_pane(first).is_none()), "the head of the first pane wears no corner");
+    // Mended to the new fact (fix390, A786): the head of the first pane used to wear no corner and keep its own padding, so the pill, when it came, lay over its mark and its name.
+    // It now keeps the room that the pill will lie over (`chrome_pill::head_padding`) and still draws no button and no place that takes the window by.
+    let corner = read(cx, &workspace, |ws| ws.corner_of_pane(first)).expect("the head of the first pane keeps the room of the pill");
+    assert!(!corner.lights, "the window's own buttons are not drawn in the head, so no place of it takes the window by: the pill's own capsule does");
     assert_eq!(lights(cx, &workspace), 0.0, "the window's own buttons are asked to be away too");
     let said = read(cx, &workspace, |ws| ws.describe_chrome()).expect("the key says hover");
     assert!(said.contains("pill down") && said.contains("lights 0.00"), "{said}");
     assert_eq!(panes(cx, &workspace).first().map(|(_, rect)| rect.x), Some(GUTTER), "the first pane begins at the gutter, as every pane of a Mac's window does");
+}
+
+/// fix390, A786: how far from its edge the head of the first card keeps its mark while the pill can come.
+#[test]
+fn the_head_clears_the_pill_by_the_clearance_at_every_scale_and_never_stands_nearer_its_edge_than_its_own_padding() {
+    // Scale 1: the pill ends at 148, the card is 8 in and its border is one point: the mark begins 148 + 8 from the window's edge, which is 147 inside the head.
+    assert_eq!(chrome_pill::head_padding(148.0, 1.0, 14.0, 8.0, 1.0), 147.0);
+    assert_eq!(8.0 + 1.0 + chrome_pill::head_padding(148.0, 1.0, 14.0, 8.0, 1.0), 148.0 + chrome_pill::HEAD_CLEARANCE);
+    // At 80 percent the border of one real point is 1.25 design points, and the mark stands as far clear.
+    let pad = chrome_pill::head_padding(180.0, 0.8, 14.0, 8.0, 1.0);
+    assert!((8.0 + 1.0 / 0.8 + pad - (180.0 + chrome_pill::HEAD_CLEARANCE)).abs() < 1e-4, "{pad}");
+    // A pill that ends before the head's own padding does leaves the padding.
+    assert_eq!(chrome_pill::head_padding(10.0, 1.0, 14.0, 8.0, 1.0), 14.0);
+}
+
+/// Whether two boxes (left, top, width, height) share some area, by more than the rounding of a point that a box is read to.
+fn cross(a: [f32; 4], b: [f32; 4]) -> bool {
+    const ROUND: f32 = 1.0;
+    a[0] + ROUND < b[0] + b[2] && b[0] + ROUND < a[0] + a[2] && a[1] + ROUND < b[1] + b[3] && b[1] + ROUND < a[1] + a[3]
+}
+
+/// fix390, A786: «New tab» stood under the pill (the mark and the name of the first head were covered by its capsules). While the pill CAN come, the mark and the name of the head
+/// of the first card begin clear of its right edge by `HEAD_CLEARANCE`, at rest as well as with the pill up, so that nothing is covered when it comes and nothing moves.
+#[gpui_kit::test]
+fn the_mark_and_the_name_of_the_first_head_stand_clear_of_the_pill_at_rest_and_with_it_up(cx: &mut TestAppContext) {
+    for width in [700.0, 1000.0] {
+        let (_guard, handle, workspace) = open(cx, width, ChromeWhenListAway::Hover, true, &[100]);
+        let shape = read(cx, &workspace, |ws| ws.chrome_shape());
+        let rest = names(cx, handle);
+        let raised = bring(cx, handle);
+        assert!(up(cx, &workspace), "{width} points: the pointer in the strip brings the pill");
+        let mut places = Vec::new();
+        for (state, seen) in [("at rest", &rest), ("with the pill up", &raised)] {
+            let (tile, name) = (seen["pane-head-tile-100"], seen["pane-head-name-100"]);
+            let clear = shape.right + chrome_pill::HEAD_CLEARANCE;
+            assert!(tile[0] >= clear - 1.0, "{width} points, {state}: the mark begins at {} and the pill ends at {} (clear of it from {clear})", tile[0], shape.right);
+            assert!(name[0] >= clear - 1.0, "{width} points, {state}: the name begins at {} and the pill ends at {} (clear of it from {clear})", name[0], shape.right);
+            for capsule in ["chrome-pill-lights", "chrome-pill-buttons"] {
+                if let Some(capsule_at) = seen.get(capsule) {
+                    assert!(!cross(*capsule_at, tile) && !cross(*capsule_at, name), "{width} points, {state}: {capsule} {capsule_at:?} lies over the mark {tile:?} or the name {name:?}");
+                }
+            }
+            places.push((tile, name));
+        }
+        assert_eq!(places[0], places[1], "{width} points: nothing in the head moves when the pill comes");
+    }
+}
+
+/// The same for the panel of the sessions when it is the first card: its head holds the project and the way to a new session, which the pill would cover as well.
+#[gpui_kit::test]
+fn the_head_of_the_sessions_panel_stands_clear_of_the_pill_when_it_is_the_first_card(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, ChromeWhenListAway::Hover, true, &[100]);
+    edit(cx, &workspace, |ws, _| ws.files.sessions.open = true);
+    settle(cx);
+    let shape = read(cx, &workspace, |ws| ws.chrome_shape());
+    for (state, seen) in [("at rest", names(cx, handle)), ("with the pill up", bring(cx, handle))] {
+        let project = *seen.get("sessions-project").unwrap_or_else(|| panic!("{state}: the head of the panel holds the project: {:?}", seen.keys().collect::<Vec<_>>()));
+        assert!(project[0] >= shape.right + chrome_pill::HEAD_CLEARANCE - 1.0, "{state}: the project begins at {} and the pill ends at {}", project[0], shape.right);
+        for capsule in ["chrome-pill-lights", "chrome-pill-buttons"] {
+            if let Some(capsule_at) = seen.get(capsule) {
+                assert!(!cross(*capsule_at, project), "{state}: {capsule} {capsule_at:?} lies over the project {project:?}");
+            }
+        }
+    }
 }
 
 #[gpui_kit::test]

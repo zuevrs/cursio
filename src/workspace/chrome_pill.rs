@@ -2,11 +2,12 @@
 //! draws its chrome only while the pointer is over it). `crate::sidebar::reveal` is the one rule that says whether the pill is up; this feeds it the pointer, the clock and what
 //! the window knows, draws the pill over the panes, and does what its answer asks.
 //!
-//! With the key on, the tabs in a list that is put away and a window that is wide enough (`reveal::NARROW`) and not in full screen, the one row (`one_row.rs`) has no corner:
-//! the head of the first pane keeps its own padding, and the window's own buttons, the way back for the list and Sessions are not drawn and take no press, so the place where they
-//! stood is a plain pane. They come as a pill over the top left corner, the window's own buttons in a capsule and the other two in another, while the pointer is in the strip at
-//! the corner; it stays while the pointer is there or a menu of the corner is open, and goes `reveal::WAIT` after the pointer has left. The cards do not move for it: nothing is laid
-//! out again when it comes. The keys and the commands that bring the list back work as they did.
+//! With the key on, the tabs in a list that is put away and a window that is wide enough (`reveal::NARROW`) and not in full screen, the one row (`one_row.rs`) draws no button
+//! at its corner: the window's own buttons, the way back for the list and Sessions are not drawn and take no press, so the place where they stood is empty. The head of the
+//! first card keeps that place clear all the same (`head_padding`: its mark and its name begin `HEAD_CLEARANCE` right of the pill's right edge, fix390, A786), so that the pill, when
+//! it comes, lies over nothing but the empty place and nothing in the head moves. They come as a pill over the top left corner, the window's own buttons in a capsule and the other two
+//! in another, while the pointer is in the strip at the corner; it stays while the pointer is there or a menu of the corner is open, and goes `reveal::WAIT` after the pointer has
+//! left. The cards do not move for it: nothing is laid out again when it comes. The keys and the commands that bring the list back work as they did.
 //!
 //! The window's own buttons are the system's views (GPUI moves them and does not hide them): `macos::set_lights_alpha` makes them as clear as the pill is, and hides them when it is
 //! away, so that they take no press either. A window that is not a Mac's has none, and its pill is the one capsule.
@@ -19,6 +20,16 @@ use crate::config::ChromeWhenListAway;
 use crate::design::{self, Tone};
 use crate::sidebar::reveal::{self, Glide, Moment, Pill, Shape, Zone};
 use gpui_kit::{AnyElement, MouseExitEvent, Pixels, Point};
+
+/// How far clear of the pill's right edge the mark and the name of the first head begin (fix390, A786): the room that is left between the capsules and the words.
+pub(super) const HEAD_CLEARANCE: f32 = 8.0;
+
+/// How far from the left edge of its head the first mark or control of the first card stands while the pill can come: clear of the pill's right edge (`pill_right`, design points
+/// from the window's left edge) by `HEAD_CLEARANCE`, less the `margin` that the card has at the left and the border `edge` (real points, so it is `edge / scale` of them) that the head
+/// stands inside, and never less than the head's own padding `own`. It is the same at rest and with the pill up, so nothing in the head moves when the pill comes.
+pub(super) fn head_padding(pill_right: f32, scale: f32, own: f32, margin: f32, edge: f32) -> f32 {
+    (pill_right + HEAD_CLEARANCE - margin - edge / scale).max(own)
+}
 
 /// What the last pointer event or frame knew of the window that the timer and the next frame need again.
 #[derive(Clone, Copy, Debug, Default)]
@@ -387,7 +398,7 @@ impl Workspace {
                                 .items_center()
                                 .gap(px(reveal::INSIDE))
                                 .px(px(reveal::INSIDE))
-                                .children(self.corner_buttons(cx)),
+                                .children(self.pill_buttons(cx)),
                             || "chrome-pill-buttons".to_string(),
                         ))
                     }),
