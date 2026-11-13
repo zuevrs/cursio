@@ -3451,16 +3451,17 @@ impl Server {
         };
         if let Some(decision) = seen.and_then(|seen| guard_answer(&seen, force, target_id, human_typed_recently)) {
             // What came of it for the line of why: an answer that refuses opens it for this agent, the line itself closes it.
-            if decision == InputDecision::Send {
-                if let (Some(by), Some(seen)) = (from, seen) {
-                    let mut refusals = lock(&self.refusals);
-                    if seen.reason {
-                        refusals.used(target_id);
-                    } else if force && seen.chosen_refuses == Some(true) {
-                        if let Some(serial) = serial {
-                            refusals.note(target_id, by, serial, now);
-                        }
-                    }
+            if decision == InputDecision::Send
+                && let (Some(by), Some(seen)) = (from, seen)
+            {
+                let mut refusals = lock(&self.refusals);
+                if seen.reason {
+                    refusals.used(target_id);
+                } else if force
+                    && seen.chosen_refuses == Some(true)
+                    && let Some(serial) = serial
+                {
+                    refusals.note(target_id, by, serial, now);
                 }
             }
             return decision;
