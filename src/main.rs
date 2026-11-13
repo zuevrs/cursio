@@ -408,6 +408,10 @@ mod dock_icon;
 mod services;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod macos;
+// What `macos.rs` is to the screen of a Mac, this is to a monitor of Windows (`build267`): its free part and the place of the pointer, in the points that GPUI
+// counts in. It is plain numbers (the calls that read them are for Windows), so the tests of it run in every shape of the build.
+#[cfg(any(all(feature = "gui", windows), test))]
+mod windows;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod statusbar;
 mod loadmeter;

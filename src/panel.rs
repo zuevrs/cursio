@@ -14,6 +14,14 @@ use gpui_kit::{
     WindowBounds, WindowDecorations, WindowKind, WindowOptions, point, px, size,
 };
 
+// What the screen of Windows says (`crate::windows`, whose arithmetic every system's tests run) is the four numbers of a frame, counted the same way.
+#[cfg(any(windows, test))]
+impl From<crate::windows::Area> for Frame {
+    fn from(area: crate::windows::Area) -> Frame {
+        Frame { x: area.x, y: area.y, w: area.w, h: area.h }
+    }
+}
+
 /// A rounded rectangle that gets a blurred backdrop. Measured from the
 /// window's top left corner, in points, as GPUI lays things out.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,13 +90,20 @@ pub fn glide(from: &Look, to: &Look, steps: usize) -> Vec<Look> {
 pub const FALLBACK: (Frame, f64) = (Frame { x: 0.0, y: 0.0, w: 1440.0, h: 876.0 }, 900.0);
 
 /// The free part of the main screen and its top, as the system says; a test
-/// is told the same thing wherever it runs.
+/// is told the same thing wherever it runs. On Windows the main screen is the
+/// primary monitor, and its free part is what its taskbar leaves.
 pub fn area(scripted: bool) -> (Frame, f64) {
     #[cfg(target_os = "macos")]
     if !scripted
         && let Some(area) = crate::macos::primary_area() {
             return area;
         }
+    #[cfg(windows)]
+    if !scripted
+        && let Some((area, ceiling)) = crate::windows::primary_area()
+    {
+        return (area.into(), ceiling);
+    }
     #[cfg(not(target_os = "macos"))]
     let _ = scripted;
     FALLBACK
@@ -96,13 +111,21 @@ pub fn area(scripted: bool) -> (Frame, f64) {
 
 /// The whole of the screen with the pointer (the menu bar and the Dock are on
 /// it too), and how tall the main screen is: where something laid over all of
-/// that screen goes. A test is told the same thing wherever it runs.
+/// that screen goes. A test is told the same thing wherever it runs. On
+/// Windows it is the whole of the primary monitor, the taskbar included: a
+/// window opens there unless it is told another monitor, which it is not.
 pub fn screen(scripted: bool) -> (Frame, f64) {
     #[cfg(target_os = "macos")]
     if !scripted
         && let Some(screen) = crate::macos::screen_at_pointer()
     {
         return screen;
+    }
+    #[cfg(windows)]
+    if !scripted
+        && let Some((screen, ceiling)) = crate::windows::primary_screen()
+    {
+        return (screen.into(), ceiling);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = scripted;
@@ -166,6 +189,10 @@ pub fn pointer(scripted: bool) -> Option<(f64, f64)> {
     #[cfg(target_os = "macos")]
     if !scripted {
         return crate::macos::pointer();
+    }
+    #[cfg(windows)]
+    if !scripted {
+        return crate::windows::pointer();
     }
     let _ = scripted;
     None
@@ -238,6 +265,12 @@ pub struct Native {
 }
 
 impl Native {
+    /// Whether the system can move a panel once it is open (`show`), as it can on a Mac: where it cannot, a panel is opened where it is to stay,
+    /// for it would stay at the edge it was to slide in from, partly past the screen.
+    pub const fn moves_panels() -> bool {
+        cfg!(target_os = "macos")
+    }
+
     pub fn of(window: &Window) -> Option<Native> {
         #[cfg(target_os = "macos")]
         {
