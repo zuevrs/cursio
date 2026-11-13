@@ -18,9 +18,9 @@ use super::*;
 const BESIDE_MOST: usize = 3;
 /// The least width every pane of the tab keeps after a child has joined it: what `fit_docks` keeps for all the panes of a window as it is
 /// narrowed (`PANES_LEAST`), so a pane that room is made for is never narrower than the one pane a narrow window has.
-const BESIDE_WIDTH: f32 = PANES_LEAST;
+pub(super) const BESIDE_WIDTH: f32 = PANES_LEAST;
 /// And the least height: what a divider cannot be dragged past (`layout::MIN_PANE`).
-const BESIDE_HEIGHT: f32 = layout::MIN_PANE;
+pub(super) const BESIDE_HEIGHT: f32 = layout::MIN_PANE;
 
 /// How the pane `kid`, which `parent` began, joins the tab that is laid out as `root` in `area`: the pane to split and the way, or none when
 /// it is to be a tab of its own. `began` says which pane began a pane. The tab must hold fewer than `BESIDE_MOST` panes, and each of them,
@@ -203,7 +203,7 @@ mod tests {
 mod window_tests {
     use super::*;
     use crate::workspace::door_tests::{pane_info, quiet_workspace, tab_of};
-    use crate::workspace::popover_kit::window;
+    use crate::workspace::popover_kit::{click, spots, window};
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AnyWindowHandle, TestAppContext};
 
@@ -630,25 +630,30 @@ mod window_tests {
     fn eight_panes_of_one_call_are_eight_tabs_where_one_tab_would_leave_them_under_320_by_140(cx: &mut TestAppContext) {
         use crate::config::HelpersOpen;
         let ids: Vec<PaneId> = (9102..=9109).collect();
-        // 1024 points: one wide pane across the top and seven in a row under it are 144 wide each.
-        let opened = open_with(cx, (1024.0, 640.0), &[&[9101]], HelpersOpen::Tab);
-        tab_opened(cx, &opened, &ids, Some(9101), None);
-        read(cx, &opened, |ws, _, _| {
-            assert_eq!(ws.tabs.len(), 9, "the Manager's tab and one for each of the eight");
-            for (at, id) in ids.iter().enumerate() {
-                assert_eq!(ws.tabs[1 + at].root.leaves(), vec![*id], "tab {}", 1 + at);
-                assert_eq!(ws.tabs[1 + at].name.as_deref(), Some(format!("kid {id}").as_str()), "each is called what it was started with");
-            }
-            assert_eq!(ws.active, 0, "the person stays where they were");
-            assert_eq!(ws.tab_pill.shown().map(|pill| pill.tabs.len()), Some(8), "one note says that eight tabs opened");
-        });
+        // 1024 points: one wide pane across the top and seven in a row under it are 144 wide each. (Each window is in a block of its own: the window lock is one
+        // for the whole process, and a test that opens a second window while it still holds the first waits for itself.)
+        {
+            let opened = open_with(cx, (1024.0, 640.0), &[&[9101]], HelpersOpen::Tab);
+            tab_opened(cx, &opened, &ids, Some(9101), None);
+            read(cx, &opened, |ws, _, _| {
+                assert_eq!(ws.tabs.len(), 9, "the Manager's tab and one for each of the eight");
+                for (at, id) in ids.iter().enumerate() {
+                    assert_eq!(ws.tabs[1 + at].root.leaves(), vec![*id], "tab {}", 1 + at);
+                    assert_eq!(ws.tabs[1 + at].name.as_deref(), Some(format!("kid {id}").as_str()), "each is called what it was started with");
+                }
+                assert_eq!(ws.active, 0, "the person stays where they were");
+                assert_eq!(ws.tab_pill.shown().map(|pill| pill.tabs.len()), Some(8), "one note says that eight tabs opened");
+            });
+        }
         // The same call with the old word is the one tab it always was.
-        let beside = open_with(cx, (1024.0, 640.0), &[&[9201]], HelpersOpen::Beside);
-        tab_opened(cx, &beside, &(9202..=9209).collect::<Vec<PaneId>>(), Some(9201), None);
-        read(cx, &beside, |ws, _, _| {
-            assert_eq!(ws.tabs.len(), 2);
-            assert_eq!(ws.tabs[1].root.leaves().len(), 8, "beside keeps the whole group in one tab, whatever the room");
-        });
+        {
+            let beside = open_with(cx, (1024.0, 640.0), &[&[9201]], HelpersOpen::Beside);
+            tab_opened(cx, &beside, &(9202..=9209).collect::<Vec<PaneId>>(), Some(9201), None);
+            read(cx, &beside, |ws, _, _| {
+                assert_eq!(ws.tabs.len(), 2);
+                assert_eq!(ws.tabs[1].root.leaves().len(), 8, "beside keeps the whole group in one tab, whatever the room");
+            });
+        }
     }
 
     #[gpui_kit::test]
@@ -660,5 +665,98 @@ mod window_tests {
             assert_eq!(ws.tabs.len(), 2, "one tab for the two");
             assert_eq!(ws.tabs[1].root.leaves(), vec![9302, 9303]);
         });
+    }
+
+    /// Whether the head of the pane `id` has the chip that says whose helper it is, and whether it has the button that takes it out of its Manager's tab, in a frame
+    /// drawn now.
+    fn doors_of(cx: &mut TestAppContext, opened: &Opened, id: PaneId) -> (bool, bool) {
+        let drawn = spots(cx, opened.1, "pane-");
+        (drawn.contains_key(&format!("pane-parent-{id}")), drawn.contains_key(&format!("pane-to-tab-{id}")))
+    }
+
+    /// The words of every note that a pane of the window says now.
+    fn notes(ws: &Workspace) -> Vec<String> {
+        ws.panes.values().filter_map(|pane| pane.note.as_ref().map(|note| note.text.clone())).collect()
+    }
+
+    #[gpui_kit::test]
+    fn a_helpers_head_says_whose_it_is_and_goes_there_and_beside_its_manager_it_has_the_way_back_to_a_tab_of_its_own(cx: &mut TestAppContext) {
+        use crate::config::HelpersOpen;
+        let opened = open_with(cx, (1440.0, 900.0), &[&[9401]], HelpersOpen::Tab);
+        appears(cx, &opened, started_by(Some(9401), 9402));
+        // The helper is a tab of its own, in front: its head has the chip of its Manager, and no button, for it is in no tab with the Manager.
+        cx.update_window(opened.1, |_, window, cx| opened.2.update(cx, |ws, cx| ws.select_tab_at(1, window, cx))).unwrap();
+        assert_eq!(doors_of(cx, &opened, 9402), (true, false), "the chip of its Manager, and not the button");
+        // A press on the chip goes to the Manager: its tab is in front and its pane has the keyboard.
+        click(cx, opened.1, "pane-parent-", "pane-parent-9402");
+        read(cx, &opened, |ws, window, cx| {
+            assert_eq!((ws.active, ws.tabs[0].focused), (0, 9401), "the Manager's tab is in front");
+            assert!(has_the_keys(ws, 9401, window, cx), "and its pane has the keyboard");
+            assert_eq!(ws.beside_line(ws.tabs[1].id, cx).as_deref(), Some("Show beside tab 0"), "the helper's tab has the line of the menu, which says whose it is");
+            assert_eq!(ws.beside_line(ws.tabs[0].id, cx), None, "the Manager's tab has none");
+        });
+        assert_eq!(doors_of(cx, &opened, 9401), (false, false), "a pane that no pane began has neither");
+        // The helper is brought beside its Manager: one tab of two panes, with the keyboard in the helper that was brought.
+        cx.update_window(opened.1, |_, window, cx| opened.2.update(cx, |ws, cx| ws.bring_beside(9402, window, cx))).unwrap();
+        read(cx, &opened, |ws, _, _| {
+            assert_eq!(ws.tabs.len(), 1, "the helper's tab ended: it was all that tab had");
+            assert_eq!(shape(&ws.tabs[0].root), "(9401 | 9402)");
+            assert_eq!((ws.active, ws.tabs[0].focused), (0, 9402));
+            assert!(notes(ws).is_empty(), "there was room, so nothing is said: {:?}", notes(ws));
+        });
+        // The pane came in with the motion of a split (about 200 ms of the window's clock): the frame is drawn again after it, so that the button stands where a press finds it.
+        widgets::advance_clock(std::time::Duration::from_millis(500));
+        cx.update_window(opened.1, |_, window, cx| window.render_frame(cx)).unwrap();
+        // Beside its Manager the head has the way back and not the chip.
+        assert_eq!(doors_of(cx, &opened, 9402), (false, true), "the button, and not the chip");
+        assert_eq!(doors_of(cx, &opened, 9401), (false, false));
+        let heads = spots(cx, opened.1, "pane-");
+        click(cx, opened.1, "pane-to-tab-", "pane-to-tab-9402");
+        read(cx, &opened, |ws, _, _| {
+            let ours: std::collections::BTreeMap<_, _> = heads.iter().filter(|(name, _)| name.ends_with("9402") || name.ends_with("9401")).collect();
+            assert_eq!(
+                ws.tabs.len(),
+                2,
+                "the helper has a tab of its own again; the heads were {ours:?}, the panes say {:?}, the tabs are {:?}",
+                notes(ws),
+                ws.tabs.iter().map(|tab| shape(&tab.root)).collect::<Vec<_>>()
+            );
+            assert_eq!((ws.tabs[0].root.leaves(), ws.tabs[1].root.leaves()), (vec![9401], vec![9402]));
+            assert_eq!(ws.active, 1, "and it is in front, as a pane that is broken out is");
+        });
+        assert_eq!(doors_of(cx, &opened, 9402), (true, false), "with the chip of its Manager again");
+    }
+
+    #[gpui_kit::test]
+    fn a_helper_is_not_brought_beside_a_manager_that_has_no_room_and_a_quiet_note_says_how_much_a_pane_keeps(cx: &mut TestAppContext) {
+        use crate::config::HelpersOpen;
+        // A window of 640: two panes of 320 and the gap are 648 of room. (Each window is in a block of its own: the window lock is one for the whole process, and a
+        // test that opens a second window while it still holds the first waits for itself.)
+        {
+            let narrow = open_with(cx, (640.0, 700.0), &[&[9501]], HelpersOpen::Tab);
+            appears(cx, &narrow, started_by(Some(9501), 9502));
+            cx.update_window(narrow.1, |_, window, cx| narrow.2.update(cx, |ws, cx| ws.bring_beside(9502, window, cx))).unwrap();
+            read(cx, &narrow, |ws, _, _| {
+                assert_eq!((ws.tabs.len(), ws.tabs[0].root.leaves(), ws.tabs[1].root.leaves()), (2, vec![9501], vec![9502]), "nothing moved");
+                let said = notes(ws);
+                assert!(said.iter().any(|note| note.contains("320 by 140")), "the note has the numbers: {said:?}");
+            });
+        }
+        // A tab of three panes has no room for a fourth, however wide the window is.
+        {
+            let full = open_with(cx, (2400.0, 1200.0), &[&[9601, 9602, 9603]], HelpersOpen::Tab);
+            appears(cx, &full, started_by(Some(9601), 9604));
+            cx.update_window(full.1, |_, window, cx| full.2.update(cx, |ws, cx| ws.bring_beside(9604, window, cx))).unwrap();
+            read(cx, &full, |ws, _, _| {
+                assert_eq!((ws.tabs.len(), ws.tabs[0].root.leaves().len(), ws.tabs[1].root.leaves()), (2, 3, vec![9604]), "nothing moved");
+                assert!(!notes(ws).is_empty(), "and it says why");
+            });
+        }
+        // A pane that nobody began is not a helper: there is nothing to bring.
+        {
+            let alone = open_with(cx, (1440.0, 900.0), &[&[9701], &[9702]], HelpersOpen::Tab);
+            cx.update_window(alone.1, |_, window, cx| alone.2.update(cx, |ws, cx| ws.bring_beside(9702, window, cx))).unwrap();
+            read(cx, &alone, |ws, _, _| assert_eq!(ws.tabs.len(), 2, "nothing moved"));
+        }
     }
 }

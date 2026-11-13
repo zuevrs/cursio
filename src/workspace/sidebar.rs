@@ -136,6 +136,9 @@ pub(super) enum TabDo {
     /// Mute the tab, or let it speak again: its banners, sounds and Dock number stop, its dot stays (`tab_mute.rs`, build129).
     Mute,
     Unmute,
+    /// Bring the helper of a helper's tab beside its Manager, in the Manager's tab (`Show beside claude`, `bring_beside`): a line only a helper's tab has,
+    /// and with a label of its own that `open_tab_menu` writes.
+    Beside,
 }
 
 /// What the window keeps of the sidebar.
@@ -309,6 +312,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Hook => assets::CROWN,
         TabDo::Customize => assets::EYE,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
+        TabDo::Beside => assets::SPLIT_RIGHT,
     }
 }
 
@@ -2099,9 +2103,22 @@ impl Workspace {
         // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
         let tint = self.panes.get(&tab_now.focused).and_then(|pane| pane.mark.tint);
         let colour_after = if items.iter().any(|(_, _, what)| *what == TabDo::Hook) { TabDo::Hook } else { TabDo::Mark };
+        // The tab of a helper has the line that brings the helper beside its Manager, first of all: it is what the helper's tab is for (`bring_beside`).
+        let beside = self.beside_line(tab, cx);
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
+            if let Some(label) = beside.clone() {
+                let line_this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        probe::named(controls::menu_line(label.clone(), tab_menu_look(TabDo::Beside), true, theme), || "tab-menu-beside".to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        line_this.update(cx, |this, cx| this.tab_menu_do(TabDo::Beside, tab, window, cx)).ok();
+                    }),
+                );
+            }
             for (label, key, what) in items {
                 if what == TabDo::Close || what == TabDo::Customize {
                     menu = menu.separator();
@@ -2392,6 +2409,11 @@ impl Workspace {
             TabDo::Customize => {
                 let (x, y) = asked.unwrap_or_default();
                 self.open_customize_view(gpui_kit::point(px(x), px(y)), window, cx);
+            }
+            TabDo::Beside => {
+                if let Some((helper, _)) = self.helper_of_tab(ix) {
+                    self.bring_beside(helper, window, cx);
+                }
             }
         }
         cx.notify();

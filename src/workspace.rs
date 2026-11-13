@@ -61,6 +61,8 @@ mod switch_timeline;
 mod managers;
 // What the vertical list draws for the helpers of a Manager: their rows 16 points in, the hairline, the count and the chevron (`sidebar_nest` is the model).
 mod nest_rows;
+// The doors between a helper and its Manager's tab: the chip in the head of a helper's pane, the button `To tab`, and `Show beside` in the menu of its tab.
+mod helper_doors;
 pub(crate) mod plugins;
 pub(crate) mod plugin_panels;
 mod carry_on;

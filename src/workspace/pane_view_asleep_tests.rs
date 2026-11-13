@@ -41,6 +41,8 @@ fn heads() -> [(&'static str, HeaderChips); 4] {
                 door: false,
                 find: true,
                 asleep: true,
+                parent_chars: 0,
+                to_tab: false,
                 hidden: Default::default(),
             },
         ),
