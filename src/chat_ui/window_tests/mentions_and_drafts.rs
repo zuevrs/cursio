@@ -1081,8 +1081,8 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
 fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_bar_only_where_it_is_nearly_gone(cx: &mut TestAppContext) {
     use crate::chat_options::fixtures;
     let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "31m".into(), at: "13:29".into() };
-    let told = crate::limits::Said { five: Some(part(8)), week: Some(part(45)), resets: Some("13:29".into()), old: None };
-    let nearly_gone = crate::limits::Said { five: Some(part(95)), week: Some(part(45)), resets: Some("13:29".into()), old: None };
+    let told = crate::limits::Said { five: Some(part(8)), week: Some(part(45)), month: None, resets: Some("13:29".into()), old: None };
+    let nearly_gone = crate::limits::Said { five: Some(part(95)), week: Some(part(45)), month: None, resets: Some("13:29".into()), old: None };
     let hello = |who: &str| Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     // A menu is gone after the update that pressed Escape, so each menu is opened in a step of its own and shut in the next.

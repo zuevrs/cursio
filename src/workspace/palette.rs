@@ -937,6 +937,7 @@ mod tests {
         Said {
             five: Some(part(five, "31m", "13:29")),
             week: Some(part(week, "3d 4h", "Tue 08:59")),
+            month: None,
             resets: Some("13:29".into()),
             old: old.map(str::to_string),
         }

@@ -833,9 +833,13 @@ pub struct Tip {
     pub lines: Vec<TipLine>,
 }
 
-/// The limit that is told of an agent first, with its name: the 5 hours' window, else the week's.
+/// The limit that is told of an agent first, with its name: the 5 hours' window, else the week's, else the month's (Codex on Free and Go tells one in the week's place).
 fn told_first(said: &crate::limits::Said) -> Option<(&'static str, &crate::limits::Part)> {
-    said.five.as_ref().map(|part| ("5 h", part)).or_else(|| said.week.as_ref().map(|part| ("Week", part)))
+    said.five
+        .as_ref()
+        .map(|part| ("5 h", part))
+        .or_else(|| said.week.as_ref().map(|part| ("Week", part)))
+        .or_else(|| said.month.as_ref().map(|part| ("Month", part)))
 }
 
 /// The most letters of a name that the sentence at the head of the bubble holds. What a person called a seat or a pane can be anything, and the end of
@@ -3819,7 +3823,7 @@ The folder is /tmp \u{b7} not a banner
             resets_in: "2h".to_string(),
             at: "18:00".to_string(),
         };
-        crate::limits::Said { five: five.map(part), week: week.map(part), resets: None, old: None }
+        crate::limits::Said { five: five.map(part), week: week.map(part), month: None, resets: None, old: None }
     }
 
     #[test]

@@ -1329,7 +1329,7 @@ fn ended(heard: &Heard, child: &mut std::process::Child, pid: crate::os_process:
 
 /// The PATH an agent is asked with: this program's, and the places that tools of this kind install to (a window that was opened
 /// from the Dock has a bare one).
-fn path_for_agents() -> std::ffi::OsString {
+pub(crate) fn path_for_agents() -> std::ffi::OsString {
     std::env::join_paths(agents::search_dirs()).unwrap_or_default()
 }
 

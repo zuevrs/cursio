@@ -19,7 +19,7 @@ fn usage(used: u64) -> Event {
 
 fn said_of_the_plan(five: u32, week: u32) -> crate::limits::Said {
     let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "31m".into(), at: "13:29".into() };
-    crate::limits::Said { five: Some(part(five)), week: Some(part(week)), resets: Some("13:29".into()), old: None }
+    crate::limits::Said { five: Some(part(five)), week: Some(part(week)), month: None, resets: Some("13:29".into()), old: None }
 }
 
 /// The rows of the first menu that is open, from the top, as the names a script knows them by (the lit copies left out).

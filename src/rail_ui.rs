@@ -1335,6 +1335,7 @@ fn limits_block(said: Option<&crate::limits::Said>, theme: Theme) -> gpui_kit::D
         .gap(px(14.0))
         .children(said.and_then(|s| s.five.as_ref()).map(|part| gauge("5h", part)))
         .children(said.and_then(|s| s.week.as_ref()).map(|part| gauge("7d", part)))
+        .children(said.and_then(|s| s.month.as_ref()).map(|part| gauge("30d", part)))
 }
 
 /// The small pointer tab on the side of the card that faces the rail, level with the tile the card opened from.

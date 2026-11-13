@@ -32,6 +32,10 @@ pub(crate) const MOST_KEPT: usize = 32;
 /// wrongly, and a wait of that length is not a limit's reset.
 pub(crate) const FARTHEST: i64 = 8 * 86_400;
 
+/// The same for a window of a month that the agent reported full (Codex on Free and Go tells one, `limits::Limits::month`): a month and two days over. A reset that the agent's
+/// WORDS give is held to `FARTHEST` still, and the table of waits (`Waits::note`) takes what a month can hold, since it does not know which window a time came from.
+pub(crate) const FARTHEST_MONTH: i64 = 32 * 86_400;
+
 // ---- what is certain of a stop ---------------------------------------------------------------------------------------------
 
 /// The seconds that a word for a span of time stands for.
@@ -288,22 +292,29 @@ fn clock_reset(words: &str, lower: &str, now: i64) -> Option<i64> {
     None
 }
 
-/// When the window of the agent's limits that it reported full resets: the later one, if both are full. None when none is, or when what the
-/// agent said was over before `now` (it is a new window, of which nothing is known).
-fn full_window_resets(told: &Limits, now: i64) -> Option<i64> {
+/// When the window of the agent's limits that it reported full resets, and how far off a reset of that window may be believed: the later one, if more than one is full. None
+/// when none is, or when what the agent said was over before `now` (it is a new window, of which nothing is known).
+fn full_window_resets(told: &Limits, now: i64) -> Option<(i64, i64)> {
     let live = told.live(now)?;
-    [live.five_hour, live.week].into_iter().flatten().filter(|window| window.used >= 100.0).map(|window| window.resets_at).max()
+    [(live.five_hour, FARTHEST), (live.week, FARTHEST), (live.month, FARTHEST_MONTH)]
+        .into_iter()
+        .filter_map(|(window, farthest)| Some((window.filter(|window| window.used >= 100.0)?.resets_at, farthest)))
+        .max()
 }
 
 /// When the limit that a turn ended in resets, if that is certain: the failure is worded as a limit, and the agent said when (`said_reset`),
 /// or, where its words have no time, reported the window that is full (`told`, what `limits` last read of it). A time that is not in the
-/// future, or is further off than a week's window and a day (`FARTHEST`), is no reset to wait for.
+/// future, or is further off than a week's window and a day (`FARTHEST`; a month's window and two days, `FARTHEST_MONTH`, for the month that
+/// the agent reported full), is no reset to wait for.
 pub(crate) fn reset_of(words: &str, told: Option<&Limits>, now: i64) -> Option<i64> {
     if !accounts::is_rate_limit_error(words) {
         return None;
     }
-    let at = said_reset(words, now).or_else(|| told.and_then(|told| full_window_resets(told, now)))?;
-    (at > now && at <= now.saturating_add(FARTHEST)).then_some(at)
+    let (at, farthest) = match said_reset(words, now) {
+        Some(at) => (at, FARTHEST),
+        None => full_window_resets(told?, now)?,
+    };
+    (at > now && at <= now.saturating_add(farthest)).then_some(at)
 }
 
 // ---- what a Thread stands at -----------------------------------------------------------------------------------------------
@@ -425,7 +436,7 @@ struct Look {
 
 impl Waits {
     /// What the layout file kept, read at `now`: a reset that has come while the window was closed is not waited for (and so never told at
-    /// the start), one that is further than `FARTHEST` is not believed, a Thread is there once, and no more than `MOST_KEPT` stay.
+    /// the start), one that is further than `FARTHEST_MONTH` is not believed, a Thread is there once, and no more than `MOST_KEPT` stay.
     pub(crate) fn load(saved: &[LimitWait], now: i64) -> Waits {
         let mut waits = Waits::default();
         for wait in saved {
@@ -452,10 +463,10 @@ impl Waits {
     }
 
     /// A Thread stopped for its limit, and it resets at `wait.resets_at`. Whether the table took it: not one with no id, nor one that resets
-    /// before `now` or past `FARTHEST`, nor a stop that is already there (same Thread, same row). A Thread has one stop at a time: a new one
+    /// before `now` or past `FARTHEST_MONTH`, nor a stop that is already there (same Thread, same row). A Thread has one stop at a time: a new one
     /// takes the place of the one before. When the table is full the one that was noted longest ago goes.
     pub(crate) fn note(&mut self, wait: LimitWait, now: i64) -> bool {
-        if wait.thread.is_empty() || wait.resets_at <= now || wait.resets_at > now.saturating_add(FARTHEST) {
+        if wait.thread.is_empty() || wait.resets_at <= now || wait.resets_at > now.saturating_add(FARTHEST_MONTH) {
             return false;
         }
         // The same stop read a second time (the Thread was told again from its beginning): what was counted when it happened is the better
@@ -694,7 +705,7 @@ mod tests {
 
     fn told(five_hour: Option<(f32, i64)>, week: Option<(f32, i64)>) -> Limits {
         let window = |pair: Option<(f32, i64)>| pair.map(|(used, resets_at)| Used { used, resets_at });
-        Limits { five_hour: window(five_hour), week: window(week), seen_at: NOW, plan: None }
+        Limits { five_hour: window(five_hour), week: window(week), month: None, seen_at: NOW, plan: None }
     }
 
     /// A Thread that is up, was asked something, and whose turn ended as `how` with `words`.
@@ -936,6 +947,22 @@ mod tests {
     }
 
     #[test]
+    fn a_month_that_is_full_has_its_own_reach_and_the_words_keep_the_weeks() {
+        let words = "it failed: usage limit reached";
+        let month = |used: f32, after: i64| Limits { month: Some(Used { used, resets_at: NOW + after }), ..Limits::default() };
+        // A month's window that is full resets in up to a month and two days; the week's bound would have left it out.
+        assert_eq!(reset_of(words, Some(&month(100.0, 20 * 86_400)), NOW), Some(NOW + 20 * 86_400));
+        assert_eq!(reset_of(words, Some(&month(100.0, FARTHEST_MONTH)), NOW), Some(NOW + FARTHEST_MONTH));
+        assert_eq!(reset_of(words, Some(&month(100.0, FARTHEST_MONTH + 1)), NOW), None, "past a month and two days");
+        assert_eq!(reset_of(words, Some(&month(99.0, 20 * 86_400)), NOW), None, "not full");
+        // A week's that is full still stops at a week and a day.
+        let week = Limits { week: Some(Used { used: 100.0, resets_at: NOW + FARTHEST + 1 }), ..Limits::default() };
+        assert_eq!(reset_of(words, Some(&week), NOW), None);
+        // The agent's own words are held to the week's bound as before.
+        assert_eq!(reset_of("it failed: usage limit reached. Try again in 20 days", Some(&month(100.0, 20 * 86_400)), NOW), None);
+    }
+
+    #[test]
     fn where_the_words_have_no_time_the_window_the_agent_reported_full_has_it() {
         let words = "it failed: 5-hour limit reached";
         // The five hours are full: they reset when the agent said.
@@ -1049,8 +1076,11 @@ mod tests {
         assert!(!waits.note(wait("", NOW + 100), NOW), "no id");
         assert!(!waits.note(wait("a", NOW), NOW), "it is now");
         assert!(!waits.note(wait("a", NOW - 1), NOW), "it was");
-        assert!(!waits.note(wait("a", NOW + FARTHEST + 1), NOW), "too far to be a reset");
+        // Mended for design39: the table takes what a month can hold (Codex's month window), so the bound it holds is `FARTHEST_MONTH`; a week's own
+        // bound is kept in `reset_of`, which knows which window a time came from.
+        assert!(!waits.note(wait("a", NOW + FARTHEST_MONTH + 1), NOW), "too far to be a reset");
         assert_eq!(waits.len(), 0);
+        assert!(waits.note(wait("m", NOW + FARTHEST_MONTH), NOW), "a month's reset is held");
     }
 
     #[test]

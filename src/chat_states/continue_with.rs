@@ -54,11 +54,11 @@ pub fn standing_of(state: &State) -> (bool, bool) {
     }
 }
 
-/// Whether an agent told that a window of its plan is full: one of its two windows (the five hours and the week) is used up. `limits::said`
+/// Whether an agent told that a window of its plan is full: one of its windows (the five hours, the week and the month) is used up. `limits::said`
 /// leaves out a window that has reset, so what is said is live. What an agent has not told is not full (only Claude Code and Codex tell), and
 /// one that has told less than all of it is not either.
 pub fn is_full(said: Option<&Said>) -> bool {
-    said.is_some_and(|said| [&said.five, &said.week].into_iter().flatten().any(|part| part.percent >= 100))
+    said.is_some_and(|said| [&said.five, &said.week, &said.month].into_iter().flatten().any(|part| part.percent >= 100))
 }
 
 /// Whether the agent that stopped says, and says it freshly, that it has room: at least one window of its plan is told, none is full, and it
@@ -66,7 +66,7 @@ pub fn is_full(said: Option<&Said>) -> bool {
 /// the retry, which will work. What the agent has not told (every agent but Claude Code and Codex), and what it told long ago, is not known,
 /// and the limit is taken to hold.
 pub fn has_room(said: &Said) -> bool {
-    said.old.is_none() && (said.five.is_some() || said.week.is_some()) && !is_full(Some(said))
+    said.old.is_none() && (said.five.is_some() || said.week.is_some() || said.month.is_some()) && !is_full(Some(said))
 }
 
 /// What the window tells a Thread that is stopped at a limit: the agent it can go on with, and the id that the list of agents knows it by.
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn a_plan_is_full_when_a_window_that_has_not_reset_is_used_up_and_is_not_when_nothing_was_told() {
-        let said = |five_hour, week| crate::limits::said(&Limits { five_hour, week, seen_at: NOW, plan: None }, NOW, 0);
+        let said = |five_hour, week| crate::limits::said(&Limits { five_hour, week, month: None, seen_at: NOW, plan: None }, NOW, 0);
         assert!(!is_full(None), "an agent that told nothing has room");
         assert!(!is_full(said(None, None).as_ref()), "and so has one that told no window");
         assert!(is_full(said(window(100.0, NOW + 60), None).as_ref()), "the five hours are full");
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn an_agent_has_room_when_it_told_freshly_that_no_window_of_its_plan_is_full_and_not_otherwise() {
-        let said = |five_hour, week, seen_at| crate::limits::said(&Limits { five_hour, week, seen_at, plan: None }, NOW, 0).expect("a window that has not reset is said");
+        let said = |five_hour, week, seen_at| crate::limits::said(&Limits { five_hour, week, month: None, seen_at, plan: None }, NOW, 0).expect("a window that has not reset is said");
         assert!(has_room(&said(window(12.0, NOW + 3600), None, NOW)), "told just now, with room: the limit has lifted");
         assert!(has_room(&said(window(12.0, NOW + 3600), window(40.0, NOW + 86_400), NOW - 60)), "told a minute ago is still fresh");
         assert!(!has_room(&said(window(100.0, NOW + 3600), None, NOW)), "the five hours are used up: the limit holds");

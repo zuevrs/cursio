@@ -26,11 +26,12 @@ pub(super) struct Told {
     pub(super) said: limits::Said,
 }
 
-/// The two windows of a plan that an agent tells of.
+/// The windows of a plan that an agent tells of: the 5 hours, the week and, where a plan has one in the week's place (Codex on Free and Go), the month.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Window {
     Five,
     Week,
+    Month,
 }
 
 impl Window {
@@ -39,6 +40,7 @@ impl Window {
         match self {
             Window::Five => "5 hours",
             Window::Week => "Week",
+            Window::Month => "Month",
         }
     }
 
@@ -47,6 +49,7 @@ impl Window {
         match self {
             Window::Five => "5h",
             Window::Week => "week",
+            Window::Month => "month",
         }
     }
 
@@ -55,19 +58,18 @@ impl Window {
         match self {
             Window::Five => said.five.as_ref(),
             Window::Week => said.week.as_ref(),
+            Window::Month => said.month.as_ref(),
         }
     }
 }
 
-/// The window of one agent that is nearer to being used up, and the 5 hours when the two say the same: the rule of `limits::tightest`,
-/// which does not say which window it found.
+/// The window of one agent that is nearer to being used up, and the earlier of them in the order of the card (5 hours, week, month) when they say the same: the rule of
+/// `limits::tightest`, which does not say which window it found.
 pub(super) fn tightest(said: &limits::Said) -> Option<(Window, &limits::Part)> {
-    match (&said.five, &said.week) {
-        (Some(five), Some(week)) => Some(if week.percent > five.percent { (Window::Week, week) } else { (Window::Five, five) }),
-        (Some(five), None) => Some((Window::Five, five)),
-        (None, Some(week)) => Some((Window::Week, week)),
-        (None, None) => None,
-    }
+    [Window::Five, Window::Week, Window::Month]
+        .into_iter()
+        .filter_map(|window| Some((window, window.of(said)?)))
+        .reduce(|nearest, next| if next.1.percent > nearest.1.percent { next } else { nearest })
 }
 
 /// The limit of all the agents that is nearest to being used up: the one that stops the work first, which is what the foot shows. The
@@ -93,7 +95,7 @@ pub(super) fn resets(window: Window, part: &limits::Part) -> String {
     match window {
         Window::Five if part.resets_in == "now" => "resets now".to_string(),
         Window::Five => format!("resets in {}", part.resets_in),
-        Window::Week => format!("resets {}", part.at),
+        Window::Week | Window::Month => format!("resets {}", part.at),
     }
 }
 
@@ -261,6 +263,7 @@ mod tests {
         limits::Said {
             five: five.map(|percent| part(percent, "1h 12m", "14:00")),
             week: week.map(|percent| part(percent, "3d 4h", "Sun 21:32")),
+            month: None,
             resets: Some("14:00".into()),
             old: None,
         }
@@ -297,6 +300,15 @@ mod tests {
             let ours = tightest(&said).map(|(_, part)| part.percent);
             assert_eq!(ours, limits::tightest(&said).map(|part| part.percent), "{five:?} {week:?}");
         }
+        // With a month told as well (Codex on Free and Go) the two still agree, and the window that is found is the month's where it is the most used.
+        for (five, week, month) in [(None, None, Some(8)), (Some(10), None, Some(60)), (Some(40), Some(40), Some(40)), (None, Some(30), Some(31))] {
+            let mut said = said(five, week);
+            said.month = month.map(|percent| part(percent, "29d 1h", "Dec 14"));
+            assert_eq!(tightest(&said).map(|(_, part)| part.percent), limits::tightest(&said).map(|part| part.percent), "{five:?} {week:?} {month:?}");
+        }
+        let mut month_only = said(None, None);
+        month_only.month = Some(part(8, "29d 1h", "Dec 14"));
+        assert_eq!(tightest(&month_only).map(|(window, _)| window), Some(Window::Month));
     }
 
     #[test]

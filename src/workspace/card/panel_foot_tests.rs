@@ -45,7 +45,7 @@ pub(super) fn told(name: &'static str, five: u32, week: u32) -> usage_words::Tol
     };
     usage_words::Told {
         name,
-        said: limits::Said { five: Some(part(five, "1h 12m", "14:00")), week: Some(part(week, "3d 4h", "Sun 21:32")), resets: Some("14:00".into()), old: None },
+        said: limits::Said { five: Some(part(five, "1h 12m", "14:00")), week: Some(part(week, "3d 4h", "Sun 21:32")), month: None, resets: Some("14:00".into()), old: None },
     }
 }
 

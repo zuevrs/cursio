@@ -25,6 +25,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// How long the two windows are, in seconds: what a share of the time that has gone is counted against.
 pub const FIVE_HOURS: i64 = 5 * 3600;
 pub const WEEK: i64 = 7 * 86_400;
+/// The month of a plan that has one (Codex Free and Go tell a window of 30 days): counted against 30 days, as the others are against theirs.
+pub const MONTH: i64 = 30 * 86_400;
 /// What was seen longer ago than this is said to be "as of" then: it may not be so any more.
 pub const STALE: i64 = 600;
 /// Codex's files are read no more often than this.
@@ -58,6 +60,8 @@ pub struct Window {
 pub struct Limits {
     pub five_hour: Option<Window>,
     pub week: Option<Window>,
+    /// A window of a month, which an agent tells where its plan has one instead of the week (Codex on Free and Go: 43,200 minutes).
+    pub month: Option<Window>,
     /// When it was told: what the agent wrote it, or the time it reached Cursio.
     pub seen_at: i64,
     /// The plan, when the agent says it (Codex does).
@@ -69,12 +73,17 @@ impl Limits {
     /// which nothing is known). Nothing when both are over.
     pub fn live(&self, now: i64) -> Option<Limits> {
         let keep = |window: Option<Window>| window.filter(|window| window.resets_at > now);
-        let live = Limits { five_hour: keep(self.five_hour), week: keep(self.week), ..self.clone() };
-        (live.five_hour.is_some() || live.week.is_some()).then_some(live)
+        let live = Limits { five_hour: keep(self.five_hour), week: keep(self.week), month: keep(self.month), ..self.clone() };
+        live.has_a_window().then_some(live)
     }
 
     fn has_a_window(&self) -> bool {
-        self.five_hour.is_some() || self.week.is_some()
+        self.five_hour.is_some() || self.week.is_some() || self.month.is_some()
+    }
+
+    /// The plan's long window: the week where there is one, else the month (the week's place on Codex's Free and Go). What the account profiles keep as their "week".
+    pub fn long(&self) -> Option<Window> {
+        self.week.or(self.month)
     }
 }
 
@@ -111,7 +120,7 @@ pub fn parse_claude_statusline(json: &str) -> Option<Limits> {
         Some(Window { used: percent(one.get("used_percentage"))?, resets_at: seconds(one.get("resets_at"))? })
     };
     let seen_at = root.get("seen_at").and_then(Value::as_i64).unwrap_or(0);
-    let limits = Limits { five_hour: window("five_hour"), week: window("seven_day"), seen_at, plan: None };
+    let limits = Limits { five_hour: window("five_hour"), week: window("seven_day"), month: None, seen_at, plan: None };
     limits.has_a_window().then_some(limits)
 }
 
@@ -126,7 +135,7 @@ pub fn parse_claude_rate_limit(update: &Value, now: i64) -> Option<Limits> {
     let resets_at = seconds(rate.get("resetsAt"))?;
     let used = if rate.get("status").and_then(Value::as_str) == Some("rejected") { 100.0 } else { number(rate.get("utilization"))? * 100.0 };
     let window = Some(Window { used: used.clamp(0.0, 100.0) as f32, resets_at });
-    let mut told = Limits { five_hour: None, week: None, seen_at: now, plan: None };
+    let mut told = Limits { five_hour: None, week: None, month: None, seen_at: now, plan: None };
     match rate.get("rateLimitType").and_then(Value::as_str)? {
         "five_hour" => told.five_hour = window,
         "seven_day" => told.week = window,
@@ -154,30 +163,73 @@ fn codex_event(line: &str, fallback: i64) -> Option<Limits> {
     }
     let rates = payload.get("rate_limits")?.as_object()?;
     let seen_at = root.get("timestamp").and_then(Value::as_str).and_then(rfc3339).unwrap_or(fallback);
-    let plan = rates.get("plan_type").and_then(Value::as_str).filter(|plan| !plan.trim().is_empty()).map(str::to_string);
-    let mut limits = Limits { five_hour: None, week: None, seen_at, plan };
+    codex_rates(rates, seen_at)
+}
+
+/// Which of the three windows a length in minutes says it is, where the agent gave one: 5 hours or less, a month from three weeks up, and a week from 5 days up to that;
+/// a length in between, or none, is told by its place (the second window of the two is the longer).
+fn slot_of(minutes: Option<f64>, place: usize) -> Slot {
+    match minutes {
+        Some(minutes) if minutes <= 600.0 => Slot::Five,
+        Some(minutes) if minutes >= 20_160.0 => Slot::Month,
+        Some(minutes) if minutes >= 7200.0 => Slot::Week,
+        _ if place == 1 => Slot::Week,
+        _ => Slot::Five,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Slot {
+    Five,
+    Week,
+    Month,
+}
+
+/// The first of the keys that `one` has with a value that is not `null`: Codex says the same thing under another name in a rollout and in its server's answer.
+fn first<'a>(one: &'a Value, keys: &[&str]) -> Option<&'a Value> {
+    keys.iter().find_map(|key| one.get(*key).filter(|value| !value.is_null()))
+}
+
+/// What the `rate_limits` of Codex say, in the two shapes that Codex gives them: in a rollout's `token_count` (`used_percent`, `window_minutes`, `resets_at`, `plan_type`) and in the
+/// answer of its app-server to `account/rateLimits/read` (`usedPercent`, `windowDurationMins`, `resetsAt`, `planType`). `primary` and `secondary` are two windows, each told by its
+/// length (`slot_of`) and not by its name, with a time of reset (`resets_at`, or `resets_in_seconds` from `seen_at`), or `null` where the account has no limit of that kind.
+fn codex_rates(rates: &serde_json::Map<String, Value>, seen_at: i64) -> Option<Limits> {
+    let plan = rates
+        .get("plan_type")
+        .or_else(|| rates.get("planType"))
+        .and_then(Value::as_str)
+        .filter(|plan| !plan.trim().is_empty())
+        .map(str::to_string);
+    let mut limits = Limits { five_hour: None, week: None, month: None, seen_at, plan };
     for (place, key) in ["primary", "secondary"].into_iter().enumerate() {
         let Some(one) = rates.get(key).filter(|one| one.is_object()) else { continue };
-        let Some(used) = percent(one.get("used_percent")) else { continue };
-        let resets_at = match seconds(one.get("resets_at")) {
+        let Some(used) = percent(first(one, &["used_percent", "usedPercent", "used_percentage"])) else { continue };
+        let resets_at = match seconds(first(one, &["resets_at", "resetsAt"])) {
             Some(at) => at,
             // From the time it was written: with no time of its own, it cannot be put anywhere.
-            None => match seconds(one.get("resets_in_seconds")) {
+            None => match seconds(first(one, &["resets_in_seconds", "resetsInSeconds"])) {
                 Some(after) if seen_at > 0 => seen_at + after,
                 _ => continue,
             },
         };
-        let week = match number(one.get("window_minutes")) {
-            Some(minutes) if minutes <= 600.0 => false,
-            Some(minutes) if minutes >= 7200.0 => true,
-            _ => place == 1,
+        let minutes = number(first(one, &["window_minutes", "windowDurationMins", "window_duration_mins"]));
+        let slot = match slot_of(minutes, place) {
+            Slot::Five => &mut limits.five_hour,
+            Slot::Week => &mut limits.week,
+            Slot::Month => &mut limits.month,
         };
-        let slot = if week { &mut limits.week } else { &mut limits.five_hour };
         if slot.is_none() {
             *slot = Some(Window { used, resets_at });
         }
     }
     limits.has_a_window().then_some(limits)
+}
+
+/// What the answer of Codex's app-server to `account/rateLimits/read` says: its `result` has the account's limits in `rateLimits` (the default bucket; `rateLimitsByLimitId` is
+/// every bucket and is not read), told at `now`, which is when Cursio asked. None when the account has no window to tell.
+pub(crate) fn parse_codex_rate_limits_read(result: &Value, now: i64) -> Option<Limits> {
+    let rates = result.get("rateLimits").unwrap_or(result).as_object()?;
+    codex_rates(rates, now)
 }
 
 /// `2026-10-12T10:00:00.123Z` (or with an offset instead of the Z) as Unix seconds.
@@ -360,7 +412,7 @@ pub fn merge(old: &Limits, new: Limits, now: i64) -> Limits {
         (_, Some(new)) => Some(new),
         (old, None) => old,
     };
-    Limits { five_hour: pick(old.five_hour, new.five_hour), week: pick(old.week, new.week), ..new }
+    Limits { five_hour: pick(old.five_hour, new.five_hour), week: pick(old.week, new.week), month: pick(old.month, new.month), ..new }
 }
 
 /// What is kept: the shape that Claude Code tells it in, with when.
@@ -523,11 +575,22 @@ pub fn tells_plan_usage(name: &str) -> bool {
     matches!(crate::vendors::by_name(name), Some(crate::vendors::VendorId::Claude | crate::vendors::VendorId::Codex))
 }
 
-/// Reads what both of them have told, now. Slow (it reads files): not for a thread that draws.
+/// Reads what both of them have told, now. Slow (it reads files): not for a thread that draws. What Codex itself said when it was asked (`codex_ask`, the sign on the card)
+/// stands beside what its files say, and the newer of the two is Codex's.
 pub fn read(now: i64) -> Shown {
     let claude = read_claude(&usage_dir(), now);
-    let codex = crate::sessions::Homes::here().and_then(|homes| newest_codex(&homes.codex.join("sessions"), now));
+    let from_files = crate::sessions::Homes::here().and_then(|homes| newest_codex(&homes.codex.join("sessions"), now));
+    let codex = newer(from_files, codex_ask::asked(now));
     Shown { claude, codex }
+}
+
+/// Of two readings of one agent's limits, the one that was told later (the second, where they were told at the same time: it is the one that was asked for).
+fn newer(first: Option<Limits>, second: Option<Limits>) -> Option<Limits> {
+    match (first, second) {
+        (Some(first), Some(second)) => Some(if second.seen_at >= first.seen_at { second } else { first }),
+        (first, None) => first,
+        (None, second) => second,
+    }
 }
 
 /// Whether the limits are to be read again: Cursio is in front, none is being read, and the last was `EVERY` ago.
@@ -559,9 +622,12 @@ pub fn in_front() -> bool {
     FRONT.load(Ordering::Relaxed)
 }
 
-/// What was read last.
+/// What was read last (and, in a build for a test, what a test asked Codex for beside it: `codex_ask::beside`).
 pub fn shown() -> Shown {
-    feed().shown.clone()
+    let shown = feed().shown.clone();
+    #[cfg(test)]
+    let shown = codex_ask::beside(shown);
+    shown
 }
 
 /// Reads the limits now, if they are due (see `due`): what a thread that is not the window's does. `None` when they
@@ -700,7 +766,9 @@ pub struct Part {
 pub struct Said {
     pub five: Option<Part>,
     pub week: Option<Part>,
-    /// The next reset on the clock: the 5 hours' when there is one, else the week's.
+    /// The month's, where the plan has one (it stands in the week's place on Codex Free and Go).
+    pub month: Option<Part>,
+    /// The next reset on the clock: the 5 hours' when there is one, else the week's, else the month's.
     pub resets: Option<String>,
     /// When it is long since it was told: `as of 12m ago`.
     pub old: Option<String>,
@@ -719,10 +787,10 @@ pub fn said(limits: &Limits, now: i64, offset: i64) -> Option<Said> {
             at: reset_clock(window.resets_at, now, offset),
         })
     };
-    let (five, week) = (part(limits.five_hour, FIVE_HOURS), part(limits.week, WEEK));
-    let resets = five.as_ref().or(week.as_ref()).map(|part| part.at.clone());
+    let (five, week, month) = (part(limits.five_hour, FIVE_HOURS), part(limits.week, WEEK), part(limits.month, MONTH));
+    let resets = five.as_ref().or(week.as_ref()).or(month.as_ref()).map(|part| part.at.clone());
     let old = (limits.seen_at > 0 && now - limits.seen_at > STALE).then(|| format!("as of {}", crate::elapsed::ago((now - limits.seen_at).max(0) as u64)));
-    Some(Said { five, week, resets, old })
+    Some(Said { five, week, month, resets, old })
 }
 
 impl Said {
@@ -732,7 +800,7 @@ impl Said {
         let part = |label: &str, part: &Option<Part>| {
             part.as_ref().map(|part| format!("{label} {}%{}", part.percent, if part.pace == Pace::Over { " (over pace)" } else { "" }))
         };
-        [part("5h", &self.five), part("week", &self.week)].into_iter().flatten().collect()
+        [part("5h", &self.five), part("week", &self.week), part("month", &self.month)].into_iter().flatten().collect()
     }
 
     /// The windows alone, and that they are old when they are: `5h 42% · week 15%`.
@@ -756,7 +824,7 @@ impl Said {
 /// The window that is nearer to being used up: the one with the greater figure on the card, and the 5 hours when the two say the same.
 /// It is the one that stops the work first, so it is the one that "how much is left" is said of.
 pub fn tightest(said: &Said) -> Option<&Part> {
-    [said.five.as_ref(), said.week.as_ref()]
+    [said.five.as_ref(), said.week.as_ref(), said.month.as_ref()]
         .into_iter()
         .flatten()
         .reduce(|nearest, part| if part.percent > nearest.percent { part } else { nearest })
@@ -786,7 +854,8 @@ pub fn left_words(said: &Said) -> Option<String> {
 pub fn left_tip(said: &Said) -> Option<String> {
     let five = said.five.as_ref().map(|part| format!("5-hour: {}% left, resets in {} ({})", left_of(part), part.resets_in, part.at));
     let week = said.week.as_ref().map(|part| format!("Weekly: {}% left, resets {}", left_of(part), part.at));
-    let windows: Vec<String> = [five, week].into_iter().flatten().collect();
+    let month = said.month.as_ref().map(|part| format!("Monthly: {}% left, resets {}", left_of(part), part.at));
+    let windows: Vec<String> = [five, week, month].into_iter().flatten().collect();
     if windows.is_empty() {
         return None;
     }
@@ -881,7 +950,7 @@ mod tests {
 
     #[test]
     fn a_window_that_has_reset_is_not_what_is_used_now() {
-        let limits = Limits { five_hour: Some(window(80.0, -1)), week: Some(window(20.0, 3600)), seen_at: NOW, plan: None };
+        let limits = Limits { five_hour: Some(window(80.0, -1)), week: Some(window(20.0, 3600)), month: None, seen_at: NOW, plan: None };
         let live = limits.live(NOW).unwrap();
         assert_eq!((live.five_hour, live.week), (None, Some(window(20.0, 3600))));
         assert_eq!(Limits { week: None, ..limits.clone() }.live(NOW), None, "both over: nothing");
@@ -935,6 +1004,77 @@ mod tests {
         let told = parse_codex_token_count(&line).unwrap();
         assert_eq!(told.five_hour, None);
         assert_eq!(told.week, Some(Window { used: 60.0, resets_at: 1_792_400_000 }));
+    }
+
+    #[test]
+    fn a_window_of_a_month_is_the_months_and_never_the_weeks() {
+        // Codex on Free and Go: the one window it tells is 43,200 minutes. It stood in the week's place until the month had a place of its own.
+        let line = token_count(r#"{"primary":{"used_percent":8,"window_minutes":43200,"resets_at":1794400000},"secondary":null,"plan_type":"free"}"#, "2026-10-12T10:00:00Z");
+        let told = parse_codex_token_count(&line).unwrap();
+        assert_eq!((told.five_hour, told.week), (None, None));
+        assert_eq!(told.month, Some(Window { used: 8.0, resets_at: 1_794_400_000 }));
+        assert_eq!(told.plan.as_deref(), Some("free"));
+        // From three weeks up it is a month, from five days a week; the week's own length is untouched, and the lengths in between are told by their place.
+        for (minutes, place_two, expected) in [(10_080, false, Slot::Week), (20_159, false, Slot::Week), (20_160, false, Slot::Month), (43_200, true, Slot::Month), (7_200, false, Slot::Week), (300, true, Slot::Five)] {
+            assert_eq!(slot_of(Some(minutes as f64), usize::from(place_two)), expected, "{minutes} minutes");
+        }
+        assert_eq!(slot_of(Some(1440.0), 0), Slot::Five, "a day with no neighbour is told by its place: the first");
+        assert_eq!(slot_of(Some(1440.0), 1), Slot::Week, "and the second is the longer");
+        assert_eq!(slot_of(None, 0), Slot::Five);
+        // Said, it is counted against thirty days and has its own place after the week (twenty days before its reset, a third of the month is gone, and 8% used is under the pace).
+        let said = super::said(&told, 1_794_400_000 - 20 * 86_400, 0).expect("a month that has not reset");
+        assert!(said.five.is_none() && said.week.is_none() && said.month.is_some());
+        assert_eq!(said.month.as_ref().map(|part| part.percent), Some(8));
+        assert_eq!(said.brief(), "month 8%");
+        assert_eq!(left_words(&said).as_deref(), Some("92% left"));
+        assert!(left_tip(&said).unwrap().starts_with("Monthly: 92% left, resets "));
+        assert!(said.resets.is_some(), "the next reset is the month's where it is the only window");
+        // A month that has reset is not said.
+        assert_eq!(super::said(&told, 1_794_400_001, 0), None);
+    }
+
+    #[test]
+    fn what_the_app_server_says_of_the_limits_is_read_as_the_files_are_and_told_when_it_was_asked() {
+        let answer: Value = serde_json::from_str(
+            r#"{"rateLimits":{"limitId":"codex","limitName":null,"primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1791810000},
+                "secondary":{"usedPercent":15.5,"windowDurationMins":10080,"resetsAt":1792400000},"credits":null,"planType":"pro"},"rateLimitsByLimitId":null}"#,
+        )
+        .unwrap();
+        let told = parse_codex_rate_limits_read(&answer, TEN).unwrap();
+        assert_eq!(told.five_hour, Some(Window { used: 42.0, resets_at: 1_791_810_000 }));
+        assert_eq!(told.week, Some(Window { used: 15.5, resets_at: 1_792_400_000 }));
+        assert_eq!((told.seen_at, told.plan.as_deref()), (TEN, Some("pro")));
+        // Both a month and a five hours, and an account with no window at all.
+        let both: Value = serde_json::from_str(r#"{"rateLimits":{"primary":{"usedPercent":1,"windowDurationMins":300,"resetsAt":1791810000},"secondary":{"usedPercent":2,"windowDurationMins":43200,"resetsAt":1794400000}}}"#).unwrap();
+        let told = parse_codex_rate_limits_read(&both, TEN).unwrap();
+        assert_eq!((told.five_hour.is_some(), told.week.is_some(), told.month.is_some()), (true, false, true));
+        let none: Value = serde_json::from_str(r#"{"rateLimits":{"primary":null,"secondary":null}}"#).unwrap();
+        assert_eq!(parse_codex_rate_limits_read(&none, TEN), None);
+        assert_eq!(parse_codex_rate_limits_read(&Value::Null, TEN), None);
+        // A shape that is not what is expected is no data and no panic.
+        for odd in [r#"[]"#, r#""text""#, r#"{"rateLimits":5}"#, r#"{"rateLimits":{"primary":{"usedPercent":"x","resetsAt":5}}}"#] {
+            assert_eq!(parse_codex_rate_limits_read(&serde_json::from_str(odd).unwrap(), TEN), None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn what_codex_said_when_asked_and_what_its_files_say_are_two_readings_and_the_later_is_codexs() {
+        let reading = |used: f32, seen_at: i64| Limits { five_hour: Some(Window { used, resets_at: TEN + 3000 }), seen_at, ..Limits::default() };
+        assert_eq!(newer(Some(reading(10.0, TEN)), Some(reading(20.0, TEN + 5))).and_then(|told| told.five_hour).map(|window| window.used), Some(20.0), "the later wins");
+        assert_eq!(newer(Some(reading(10.0, TEN + 9)), Some(reading(20.0, TEN + 5))).and_then(|told| told.five_hour).map(|window| window.used), Some(10.0), "even when the files are the later");
+        assert_eq!(newer(Some(reading(10.0, TEN)), Some(reading(20.0, TEN))).and_then(|told| told.five_hour).map(|window| window.used), Some(20.0), "at one time, the one that was asked for");
+        assert_eq!(newer(Some(reading(10.0, TEN)), None).map(|told| told.seen_at), Some(TEN));
+        assert_eq!(newer(None, Some(reading(20.0, TEN))).map(|told| told.seen_at), Some(TEN));
+        assert_eq!(newer(None, None), None);
+    }
+
+    #[test]
+    fn the_merge_keeps_each_window_alone_and_a_month_with_the_rest() {
+        let old = Limits { month: Some(Window { used: 30.0, resets_at: NOW + 1_000_000 }), five_hour: Some(window(10.0, 3600)), seen_at: NOW, ..Limits::default() };
+        let new = Limits { month: Some(Window { used: 25.0, resets_at: NOW + 1_000_000 }), seen_at: NOW + 5, ..Limits::default() };
+        let merged = merge(&old, new, NOW);
+        assert_eq!(merged.month.map(|window| window.used), Some(30.0), "the same month keeps the most that was seen of it");
+        assert_eq!(merged.five_hour.map(|window| window.used), Some(10.0), "and the window that the new one did not tell is kept");
     }
 
     #[test]
@@ -1133,7 +1273,7 @@ mod tests {
     // ---- what is kept of what Claude Code told
 
     fn told(five: f32, week: f32, seen_at: i64) -> Limits {
-        Limits { five_hour: Some(window(five, 3600)), week: Some(window(week, 100_000)), seen_at, plan: None }
+        Limits { five_hour: Some(window(five, 3600)), week: Some(window(week, 100_000)), month: None, seen_at, plan: None }
     }
 
     #[test]
@@ -1391,6 +1531,7 @@ mod tests {
         let limits = Limits {
             five_hour: Some(Window { used: 42.9, resets_at: at(7200) }),
             week: Some(Window { used: 15.0, resets_at: at(3 * 86_400) }),
+            month: None,
             seen_at: TEN - 120,
             plan: None,
         };
@@ -1450,7 +1591,7 @@ mod tests {
     /// so many seconds, the week the same, and it was told `ago` seconds before.
     fn left_at_ten(five: Option<(f32, i64)>, week: Option<(f32, i64)>, ago: i64) -> Said {
         let window = |(used, resets_in): (f32, i64)| Window { used, resets_at: TEN + resets_in };
-        let limits = Limits { five_hour: five.map(window), week: week.map(window), seen_at: TEN - ago, plan: None };
+        let limits = Limits { five_hour: five.map(window), week: week.map(window), month: None, seen_at: TEN - ago, plan: None };
         said(&limits, TEN, 0).expect("a window that has not reset")
     }
 
@@ -1471,14 +1612,14 @@ mod tests {
         assert_eq!(tightest(&tie).map(|part| part.resets_in.as_str()), Some("1h"), "50 and 50 on the card: the 5 hours");
         let week = left_at_ten(Some((50.0, 3600)), Some((51.0, 86_400)), 0);
         assert_eq!(tightest(&week).map(|part| part.resets_in.as_str()), Some("1d"), "51 is more than 50: the week");
-        assert_eq!(tightest(&Said { five: None, week: None, resets: None, old: None }), None);
+        assert_eq!(tightest(&Said { five: None, week: None, month: None, resets: None, old: None }), None);
     }
 
     #[test]
     fn one_window_alone_is_what_is_left_and_no_window_is_nothing() {
         assert_eq!(left_words(&left_at_ten(None, Some((15.0, 86_400)), 0)).as_deref(), Some("85% left"));
         assert_eq!(left_words(&left_at_ten(Some((42.9, 3600)), None, 0)).as_deref(), Some("58% left"), "the card says 42 of it is used");
-        let none = Said { five: None, week: None, resets: None, old: None };
+        let none = Said { five: None, week: None, month: None, resets: None, old: None };
         assert_eq!((left_words(&none), left_tip(&none)), (None, None));
         // Nothing is old where nothing was told.
         let old = Said { old: Some("as of 12m ago".to_string()), ..none };
@@ -1491,6 +1632,7 @@ mod tests {
         let limits = Limits {
             five_hour: Some(Window { used: 99.0, resets_at: TEN - 1 }),
             week: Some(Window { used: 40.0, resets_at: TEN + 86_400 }),
+            month: None,
             seen_at: TEN,
             plan: None,
         };
@@ -1540,6 +1682,7 @@ mod tests {
         let scene = Limits {
             five_hour: Some(Window { used: 81.0, resets_at: steady_now + 3600 }),
             week: Some(Window { used: 40.0, resets_at: steady_now + 259_200 }),
+            month: None,
             seen_at: steady_now,
             plan: None,
         };
@@ -1566,6 +1709,7 @@ mod tests {
         let at_ten = Limits {
             five_hour: Some(Window { used: 81.0, resets_at: TEN + 3600 }),
             week: Some(Window { used: 40.0, resets_at: TEN + 259_200 }),
+            month: None,
             seen_at: TEN,
             plan: None,
         };
@@ -1584,6 +1728,7 @@ mod tests {
             let told = Limits {
                 five_hour: Some(Window { used: 81.0, resets_at: now + 3600 }),
                 week: Some(Window { used: 40.0, resets_at: now + 259_200 }),
+                month: None,
                 seen_at: now,
                 plan: None,
             };
@@ -1598,6 +1743,14 @@ mod tests {
         assert_eq!(first.as_deref(), Some("5-hour: 19% left, resets in 1h (13:58). Weekly: 60% left, resets Sun 12:58"));
     }
 }
+
+mod codex_ask;
+// The window's cards ask and say; the headless server has no card.
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+pub use codex_ask::{Ask, ask_now, ask_state, can_ask};
+#[cfg(test)]
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+pub(crate) use codex_ask::{Failure, answer_in_test};
 
 #[cfg(test)]
 mod link_tests;
