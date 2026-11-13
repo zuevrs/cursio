@@ -330,7 +330,8 @@ pub fn scan(root: i32) -> Vec<Seen> {
 /// One process, or none when it is gone, is not ours to read, or says nothing of what it is.
 fn read(pid: i32) -> Option<Seen> {
     let started = procinfo::started_secs(pid)?;
-    let args = procinfo::process_args(pid)?;
+    // Windows tells no arguments of another program (`process_args`), so a program there that would have no row at all is named by what the system calls it (`ping`, `node`).
+    let args = procinfo::process_args(pid).or_else(|| if cfg!(windows) { procinfo::comm_of(pid).map(|name| vec![name]) } else { None })?;
     let name = name_of(&args);
     if name.is_empty() {
         return None;

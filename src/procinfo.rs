@@ -577,6 +577,13 @@ pub fn program_list() -> Vec<(u32, u32, String)> {
     windows_list::processes().into_iter().map(|row| (row.pid, row.parent, program_name(&row.exe))).collect()
 }
 
+/// What the program `pid` holds in memory (bytes) and the processor time it has used (milliseconds), by what Windows says of it now; none for one that is gone or that this one may
+/// not ask. The numbers of a pane's list of programs (`project::pane_process_stats`).
+#[cfg(windows)]
+pub fn program_usage(pid: u32) -> Option<(u64, u64)> {
+    windows_list::usage(pid)
+}
+
 /// What Windows is asked of the programs, by what `kernel32` declares: a snapshot of the list of them (`CreateToolhelp32Snapshot`), and when one began.
 #[cfg(windows)]
 mod windows_list {
@@ -612,6 +619,21 @@ mod windows_list {
         high: u32,
     }
 
+    /// `PROCESS_MEMORY_COUNTERS`: what a program holds in memory, which `K32GetProcessMemoryInfo` fills in.
+    #[repr(C)]
+    struct Counters {
+        size: u32,
+        faults: u32,
+        peak_working_set: usize,
+        working_set: usize,
+        peak_paged_pool: usize,
+        paged_pool: usize,
+        peak_non_paged_pool: usize,
+        non_paged_pool: usize,
+        pagefile: usize,
+        peak_pagefile: usize,
+    }
+
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> *mut c_void;
@@ -620,6 +642,35 @@ mod windows_list {
         fn OpenProcess(access: u32, inherit: i32, id: u32) -> *mut c_void;
         fn GetProcessTimes(process: *mut c_void, created: *mut Time, ended: *mut Time, kernel: *mut Time, user: *mut Time) -> i32;
         fn GetSystemTimeAsFileTime(time: *mut Time);
+        fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut Counters, size: u32) -> i32;
+    }
+
+    /// What the program `pid` holds in memory (its working set, in bytes) and the processor time it has used (user and kernel, in milliseconds), as the system says it now: none
+    /// for a program that is gone or that this one may not ask. What one of the two cannot be told is 0 and the other is still told.
+    pub fn usage(pid: u32) -> Option<(u64, u64)> {
+        if pid == 0 {
+            return None;
+        }
+        // SAFETY: a number and the least right that can be asked for.
+        let handle = unsafe { OpenProcess(QUERY_LIMITED, 0, pid) };
+        if handle.is_null() {
+            return None;
+        }
+        // SAFETY: the handle was just opened and nothing else owns it.
+        let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+        // SAFETY: all-zero is a valid `Counters`.
+        let mut counters: Counters = unsafe { std::mem::zeroed() };
+        counters.size = std::mem::size_of::<Counters>() as u32;
+        // SAFETY: the handle is open for the call and `counters` has the size that it says.
+        let held = unsafe { K32GetProcessMemoryInfo(handle.as_raw_handle(), &mut counters, counters.size) } != 0;
+        let (mut created, mut ended, mut kernel, mut user) = (Time::default(), Time::default(), Time::default(), Time::default());
+        // SAFETY: the handle is open for the call and the four times are values of ours.
+        let timed = unsafe { GetProcessTimes(handle.as_raw_handle(), &mut created, &mut ended, &mut kernel, &mut user) } != 0;
+        if !held && !timed {
+            return None;
+        }
+        let ticks = |time: Time| (u64::from(time.high) << 32) | u64::from(time.low);
+        Some((if held { counters.working_set as u64 } else { 0 }, if timed { (ticks(kernel) + ticks(user)) / 10_000 } else { 0 }))
     }
 
     /// What the system's clock says now, in the ticks that `started` gives (100 ns since 1601-01-01), which is the clock that says when a program began.
@@ -800,11 +851,22 @@ pub fn tty_of(pid: Pid) -> Option<u64> {
     (device != 0).then_some(u64::from(device as u32))
 }
 
-/// A Windows console has no process to ask after here (M4): none.
+/// The program that started `pid`, as the system's list of programs says it (`windows_list::processes`): none for a number that is in no list. A number is given to another program
+/// when one ends, so a parent that began AFTER its child is not the program that started it (its number was taken since): none then. Where the time of either cannot be asked
+/// (a program of another user), the list is believed.
 #[cfg(windows)]
 pub fn parent_of(pid: Pid) -> Option<Pid> {
-    let _ = pid;
-    None
+    let pid = u32::try_from(pid).ok().filter(|pid| *pid > 0)?;
+    let parent = windows_list::processes().iter().find(|row| row.pid == pid)?.parent;
+    if parent == 0 || parent == pid {
+        return None;
+    }
+    if let (Some(child_began), Some(parent_began)) = (windows_list::started(pid), windows_list::started(parent))
+        && parent_began > child_began
+    {
+        return None;
+    }
+    Pid::try_from(parent).ok()
 }
 
 /// When the process `pid` began, in whole seconds since 1970, as the system counts it (`GetProcessTimes`, which `windows_list::started` asks): none for a
@@ -1144,19 +1206,103 @@ pub fn listening_ports(root: Pid) -> Vec<u16> {
     crate::facts::tidy_ports(ports)
 }
 
-/// What a process started is found on Windows by a snapshot of the process list (`windows_list`); a pane has no ports to show until the table of the
-/// connections is read (M4).
+/// What a process started is found on Windows by a snapshot of the process list (`windows_list`).
 #[cfg(windows)]
 fn children_of(pid: Pid) -> Vec<Pid> {
     let Ok(parent) = u32::try_from(pid) else { return Vec::new() };
     windows_list::processes().iter().filter(|row| row.parent == parent && row.pid != parent).filter_map(|row| Pid::try_from(row.pid).ok()).collect()
 }
 
-/// The ports that a Windows pane's programs listen on are read from the table of TCP connections (`GetExtendedTcpTable`, M4); until then there are none.
+/// The ports that a Windows pane's programs listen on: the TCP sockets that wait to be connected to (`GetExtendedTcpTable`, which says for each the program that holds it), of `root` and of
+/// everything under it, so that a dev server that a job of the shell started is found. Sorted, each once. A pane showed no port at all here before `build263b`.
 #[cfg(windows)]
 pub fn listening_ports(root: Pid) -> Vec<u16> {
-    let _ = root;
-    Vec::new()
+    if root <= 0 {
+        return Vec::new();
+    }
+    let tree = tree_of(root, children_of);
+    let mut listeners = listeners_v4(&windows_ports::table(windows_ports::AF_INET));
+    listeners.extend(listeners_v6(&windows_ports::table(windows_ports::AF_INET6)));
+    crate::facts::tidy_ports(ports_held_by(&listeners, &tree))
+}
+
+/// What `GetExtendedTcpTable` is asked, by what `iphlpapi` declares, as `windows_list` asks `kernel32`: nothing is linked but the system's own library, and no crate is added.
+#[cfg(windows)]
+mod windows_ports {
+    use std::ffi::c_void;
+
+    /// `AF_INET` and `AF_INET6`: the family of the table that is asked for.
+    pub const AF_INET: u32 = 2;
+    pub const AF_INET6: u32 = 23;
+    /// `TCP_TABLE_OWNER_PID_LISTENER`: the sockets that wait to be connected to, each with the number of the program that holds it.
+    const LISTENERS: u32 = 3;
+    /// `ERROR_INSUFFICIENT_BUFFER`: the table is longer than the room that was given, and the size says how much it needs.
+    const TOO_SHORT: u32 = 122;
+
+    #[link(name = "iphlpapi")]
+    unsafe extern "system" {
+        fn GetExtendedTcpTable(table: *mut c_void, size: *mut u32, order: i32, family: u32, class: u32, reserved: u32) -> u32;
+    }
+
+    /// The table of the listening sockets of a family, as the system gives it (`listeners_v4`, `listeners_v6` read it); nothing where it cannot be had. A table may have grown between
+    /// the question of its size and the answer, which is asked again, a few times.
+    pub fn table(family: u32) -> Vec<u8> {
+        let mut room = 0_u32;
+        for _ in 0..4 {
+            let mut buffer = vec![0_u8; room as usize];
+            let mut size = room;
+            let table = if buffer.is_empty() { std::ptr::null_mut() } else { buffer.as_mut_ptr().cast() };
+            // SAFETY: `table` is null for a size of nothing, which asks how long the table is, and else a buffer of `size` bytes that the call fills in and keeps no pointer to.
+            let told = unsafe { GetExtendedTcpTable(table, &mut size, 0, family, LISTENERS, 0) };
+            match told {
+                0 => {
+                    buffer.truncate(size as usize);
+                    return buffer;
+                }
+                TOO_SHORT => room = size.saturating_add(4096),
+                _ => return Vec::new(),
+            }
+        }
+        Vec::new()
+    }
+}
+
+/// The listening sockets of a table of IPv4 (`MIB_TCPTABLE_OWNER_PID`: a count, and rows of six numbers of four bytes: state, address, port, the address and the port that it is
+/// connected to, and the program that holds it), as the port and the number of the program. The port is in the low two bytes of its number, the first of them the high half of it.
+#[cfg(any(windows, test))]
+fn listeners_v4(table: &[u8]) -> Vec<(u16, u32)> {
+    listeners_in(table, 24, 8, 20)
+}
+
+/// The same for IPv6 (`MIB_TCP6TABLE_OWNER_PID`: rows of 56 bytes: the address of 16, its scope, the port, the address of 16 that it is connected to, its scope and port, the state and the program).
+#[cfg(any(windows, test))]
+fn listeners_v6(table: &[u8]) -> Vec<(u16, u32)> {
+    listeners_in(table, 56, 20, 52)
+}
+
+/// The rows of a table that a count of four bytes begins: each `row` bytes long, with the port at `port_at` and the program at `owner_at` in it. A count that is more than the table
+/// holds says no more than what is there.
+#[cfg(any(windows, test))]
+fn listeners_in(table: &[u8], row: usize, port_at: usize, owner_at: usize) -> Vec<(u16, u32)> {
+    let word = |at: usize| table.get(at..at + 4).map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+    let Some(count) = word(0) else { return Vec::new() };
+    (0..count as usize)
+        .map_while(|index| {
+            let from = 4 + index.checked_mul(row)?;
+            let port = word(from.checked_add(port_at)?)?;
+            Some((u16::from_be((port & 0xffff) as u16), word(from.checked_add(owner_at)?)?))
+        })
+        .collect()
+}
+
+/// The ports of the listeners that a program of `tree` holds.
+#[cfg(any(windows, test))]
+fn ports_held_by(listeners: &[(u16, u32)], tree: &[Pid]) -> Vec<u16> {
+    listeners
+        .iter()
+        .filter(|(_, owner)| tree.iter().any(|pid| u32::try_from(*pid).is_ok_and(|pid| pid == *owner)))
+        .map(|(port, _)| *port)
+        .collect()
 }
 
 /// Resident memory in bytes (`RSS`) of `root` and its descendant processes.
@@ -1205,15 +1351,16 @@ fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
     None
 }
 
-/// The memory of a Windows process is read with `GetProcessMemoryInfo` (M4); until then it cannot be told, which is `None`.
+/// The memory of a Windows process is what it holds in the machine now (its working set, `GetProcessMemoryInfo`): none for one that is gone or that this one may not ask.
 #[cfg(windows)]
 fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
-    let _ = pid;
-    None
+    windows_list::usage(u32::try_from(pid).ok().filter(|pid| *pid > 0)?).map(|(held, _)| held)
 }
 
 #[cfg(test)]
 mod home_pin_tests;
+#[cfg(test)]
+mod windows_look_tests;
 
 #[cfg(test)]
 mod tests {

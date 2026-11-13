@@ -1,0 +1,82 @@
+//! What Windows is asked of the programs of a pane (`build263`): the tables of the sockets that wait to be connected to (`GetExtendedTcpTable`), which say for each the program that holds it,
+//! and the memory that a program holds. A pane showed no port and no memory on Windows until then (the two said "until M4"). The tables are laid out as Windows lays them out, so that they
+//! are read the same on every system; what the system itself says is asked of this program, which holds a socket and some memory.
+
+use super::*;
+
+/// A table of IPv4 listeners as Windows lays it out: the count, then rows of six numbers of four bytes (the state, the address and the port, the address and the port that it is connected to,
+/// the program). The port is in the low two bytes of its number, the first of the two being its high half.
+fn table_v4(rows: &[(u16, u32)]) -> Vec<u8> {
+    let mut bytes = u32::try_from(rows.len()).unwrap().to_le_bytes().to_vec();
+    for (port, owner) in rows {
+        for word in [2_u32, 0x0100_007f, u32::from(port.to_be()), 0, 0, *owner] {
+            bytes.extend(word.to_le_bytes());
+        }
+    }
+    bytes
+}
+
+/// The same for IPv6: rows of 56 bytes (the address of 16, its scope, the port, the address of 16 that it is connected to, its scope and port, the state, the program).
+fn table_v6(rows: &[(u16, u32)]) -> Vec<u8> {
+    let mut bytes = u32::try_from(rows.len()).unwrap().to_le_bytes().to_vec();
+    for (port, owner) in rows {
+        bytes.extend([0_u8; 16]);
+        bytes.extend(0_u32.to_le_bytes());
+        bytes.extend(u32::from(port.to_be()).to_le_bytes());
+        bytes.extend([0_u8; 16]);
+        bytes.extend(0_u32.to_le_bytes());
+        bytes.extend(0_u32.to_le_bytes());
+        bytes.extend(2_u32.to_le_bytes());
+        bytes.extend(owner.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn the_ports_of_a_table_of_listeners_are_read_with_the_program_that_holds_each() {
+    let v4 = table_v4(&[(3000, 100), (8080, 200), (443, 300)]);
+    assert_eq!(listeners_v4(&v4), vec![(3000, 100), (8080, 200), (443, 300)]);
+    let v6 = table_v6(&[(5173, 100), (65535, 400), (1, 500)]);
+    assert_eq!(listeners_v6(&v6), vec![(5173, 100), (65535, 400), (1, 500)]);
+}
+
+#[test]
+fn a_table_that_is_empty_or_cut_or_wrong_about_its_count_says_what_is_there_and_no_more() {
+    assert!(listeners_v4(&[]).is_empty());
+    assert!(listeners_v4(&[1, 0]).is_empty(), "a count that is cut");
+    assert!(listeners_v4(&0_u32.to_le_bytes()).is_empty(), "a count of none");
+    let mut cut = table_v4(&[(3000, 100), (8080, 200)]);
+    cut.truncate(cut.len() - 4);
+    assert_eq!(listeners_v4(&cut), vec![(3000, 100)], "the last row lacks its program, and is not read");
+    let mut boast = table_v4(&[(3000, 100)]);
+    boast[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(listeners_v4(&boast), vec![(3000, 100)], "a count that says more rows than there are is not believed");
+    assert!(listeners_v6(&boast).is_empty(), "a table of the other family has no row of this size");
+}
+
+#[test]
+fn the_ports_of_a_pane_are_those_of_the_programs_in_its_tree_and_each_once() {
+    let listeners = [(3000, 100), (8080, 200), (3000, 101), (22, 300)];
+    assert_eq!(ports_held_by(&listeners, &[100, 101]), vec![3000, 3000]);
+    assert_eq!(crate::facts::tidy_ports(ports_held_by(&listeners, &[100, 101, 200])), vec![3000, 8080]);
+    assert!(ports_held_by(&listeners, &[]).is_empty());
+    assert!(ports_held_by(&listeners, &[-1, 0, 999]).is_empty(), "a number that no program of the tree has holds nothing of it");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_memory_that_this_program_holds_is_told_and_that_of_a_number_that_is_nobodys_is_not() {
+    let held = process_rss_bytes(std::process::id() as Pid).expect("the memory of this program is told");
+    assert!(held > 1024 * 1024, "{held} bytes is less than a program that runs the tests holds");
+    assert_eq!(process_rss_bytes(0x7fff_fff0), None);
+    assert_eq!(process_rss_bytes(0), None);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_time_and_the_memory_of_this_program_are_what_the_pane_lists_of_it() {
+    let (held, ms) = program_usage(std::process::id()).expect("this program can ask after itself");
+    assert!(held > 1024 * 1024, "{held}");
+    // The tests have run for a moment already: some processor time has been used, and it is told in milliseconds and not in the ticks of the system's clock (a tenth of a microsecond).
+    assert!(ms > 0 && ms < 24 * 3600 * 1000, "{ms}");
+}
