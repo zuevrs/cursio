@@ -4,7 +4,8 @@
 #   release/check_dmg.sh Cursio-0.1.0-alpha.1-arm64.dmg [target/Cursio.app]
 #
 # It checks that the image is whole (`hdiutil verify`), mounts it read-only at a folder of its own (nothing under /Volumes), lists
-# what is in it, checks the link to /Applications and the executable bit, checks that the licences of other people's software are in
+# what is in it, checks the link to /Applications and the executable bit, checks that the CPU in the name of the image (`-arm64.dmg`, `-x86_64.dmg`)
+# is the CPU of the program inside (the update check of the program picks a release's file by that word), checks that the licences of other people's software are in
 # the app and carry the one of the icons (THIRD-PARTY-LICENSES.txt, b898), checks that the app asks for macOS 15.0 as the oldest
 # system (release/check_minimum.sh), checks the app's signature (`codesign --verify --deep --strict`), compares the app with the
 # one that was built when that is given (`diff -r`: no output is the same), lets the image go and then looks that it is no longer
@@ -63,7 +64,18 @@ ok "one app, and the link to /Applications"
 
 exe_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 [ -x "$app/Contents/MacOS/$exe_name" ] || die "$exe_name inside the app is not executable"
-ok "the program inside is executable ($(lipo -archs "$app/Contents/MacOS/$exe_name"), version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"))"
+archs=$(lipo -archs "$app/Contents/MacOS/$exe_name")
+ok "the program inside is executable ($archs, version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"))"
+
+# The CPU in the name of the image is the program's: an image that wears the name of one CPU and holds the program of another would be offered to the Macs that
+# cannot run it. A program for both CPUs is neither of them, and a name with no CPU in it (`-universal.dmg`, none) is not judged.
+case "$(basename "$dmg")" in
+    *-arm64.dmg) named=arm64 ;;
+    *-x86_64.dmg) named=x86_64 ;;
+    *) named="" ;;
+esac
+[ -z "$named" ] || [ "$archs" = "$named" ] || die "the name of the image says $named and the program inside is for $archs: the update check picks the file of a release by that word"
+[ -z "$named" ] || ok "the CPU in the name of the image is the program's ($named)"
 
 notices="$app/Contents/Resources/THIRD-PARTY-LICENSES.txt"
 [ -s "$notices" ] || die "THIRD-PARTY-LICENSES.txt is not in the app (Contents/Resources), or it is empty"
