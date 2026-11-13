@@ -380,7 +380,9 @@ fn open_edit_survives_a_switch_and_a_restart(cx: &mut TestAppContext) {
     })
     .unwrap();
 
-    // 2. Restarting (`revive: Some(31)`) also reopens the edit box with its edited words.
+    // 2. Restarting (`revive: Some(31)`) also reopens the edit box with its edited words. Mended to the new fact (`build258`): the window moves the words from the key of pane 31
+    // to the key of pane 42 when it restores the layout, the Thread reads its own keys only.
+    ChatView::carry_drafts_of_a_restart("", &[(31, 42)]);
     let view3 = cx
         .update_window(handle, |_, window, cx| {
             let terminal3 = cx.new(|cx| {

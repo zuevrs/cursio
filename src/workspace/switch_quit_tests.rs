@@ -4,8 +4,8 @@
 //! the same pane (`a_pane_that_is_switching_is_saved_with_its_agent` pins the form). What the layout did NOT name is what makes the next switch right: when the screen's program
 //! began (a screen reattached to by a new window began again, as far as the window knew, and everything the person picked on it before the close was older than that and was never
 //! read) and the picks that the pane held for its other form (`Terminal::carries_picks`: memory only, so a Thread that went to its screen and back across a close came back with
-//! the agent's defaults). Both go with the saved agent now. The words of a Thread kept under the pane that a restart made again (`Terminal::revive`) are found by the Thread that the
-//! screen goes to. Windows are stand-ins (`quiet_workspace`), the homes are the test's own, and nothing is spawned.
+//! the agent's defaults). Both go with the saved agent now. The words of a Thread kept under the pane that a restart made again are moved to the number the pane has now when the layout is restored
+//! (`ChatView::carry_drafts_of_a_restart`), and are found by the Thread that the screen goes to. Windows are stand-ins (`quiet_workspace`), the homes are the test's own, and nothing is spawned.
 
 use super::door_tests::quiet_workspace;
 use super::first_thread_tests::first_terminal;
@@ -151,6 +151,9 @@ fn the_words_kept_for_the_pane_that_a_restart_made_again_are_in_the_field_of_the
     // and it knows which it was made from.
     let (_guard, handle, workspace) = claude_screen(cx, 130, Form::Terminal, "revived-screen", false);
     scrollsave::write_chat_draft_in(drafts.path(), &["chat-pane::77".to_string()], &ChatDraft { text: "look at this before you begin".into(), ..Default::default() }).unwrap();
+    // Mended to the new fact (`build258`): the window moves the words from the key of pane 77 to the key of pane 130 when it restores the layout (`carry_drafts_of_a_restart`),
+    // so the switch finds them under the pane's own key and `replace_for_switch` no longer looks under the number the pane was made from.
+    ChatView::carry_drafts_of_a_restart("", &[(77, 130)]);
     let thread = with(cx, handle, &workspace, |ws, window, cx| {
         ws.panes[&130].terminal.update(cx, |terminal, _| terminal.revive = Some(77));
         ws.switch_form_with(130, None, false, window, cx);
