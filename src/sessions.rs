@@ -2115,6 +2115,8 @@ fn shorten(text: &str, most: usize) -> String {
 mod fuzz;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod cache_write_reading_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2939,7 +2941,8 @@ mod tests {
         let told = used_in(&homes, std::slice::from_ref(&root), 5, None, now);
         assert_eq!(told.len(), 1, "{told:?}");
         assert_eq!((told[0].product, told[0].id.as_str(), told[0].root.as_str()), (Product::Pi, "p1", "/w/app"));
-        assert_eq!(told[0].usage, Some(Usage { fresh: 120, out: 10, cached: 500, ..Default::default() }));
+        // The 20 tokens that pi says it wrote to the cache are in the fresh ones, and are a write of five minutes (b1446).
+        assert_eq!(told[0].usage, Some(Usage { fresh: 120, out: 10, cached: 500, wrote_5m: 20, ..Default::default() }));
         // It is heard as pi's, whichever computer it came from.
         let used = told[0].used(now).unwrap();
         assert_eq!((used.product, used.usage.total()), (Product::Pi, 130));
@@ -3282,7 +3285,8 @@ mod tests {
         );
         let past = Past { product: Product::Omp, id: "o1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path), archived: false, named: false };
         let digest = digest(&past).unwrap();
-        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200, ..Default::default() }));
+        // The 20 tokens that omp says it wrote to the cache are in the fresh ones, and are a write of five minutes (b1446).
+        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200, wrote_5m: 20, ..Default::default() }));
         assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
         // A session that said nothing that counts has no usage, and a recap only if it was said.
         let empty = dir.join("2_o2.jsonl");
@@ -3310,7 +3314,8 @@ mod tests {
         );
         let past = Past { product: Product::Pi, id: "p1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path), archived: false, named: false };
         let digest = digest(&past).unwrap();
-        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200, ..Default::default() }));
+        // The same 20 written tokens as in omp's, pi's lines being omp's (b1446).
+        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200, wrote_5m: 20, ..Default::default() }));
         assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
         // A session that said nothing that counts has none.
         let empty = dir.join("2_p2.jsonl");
@@ -3794,11 +3799,14 @@ mod tests {
             omp_said(Some("claude-sonnet-4-5"), 50, 5, 0, 0),
             omp_said(None, 7, 3, 0, 0),
         ];
-        let want = [part(Some("claude-sonnet-4-5"), 170, 15, 500), part(Some("gpt-5.1-codex"), 200, 40, 700), part(None, 7, 3, 0)];
+        // The 20 tokens that the first message wrote to the cache are a write of five minutes, in its model's part and in the whole (b1446).
+        let mut sonnet = part(Some("claude-sonnet-4-5"), 170, 15, 500);
+        sonnet.usage.wrote_5m = 20;
+        let want = [sonnet, part(Some("gpt-5.1-codex"), 200, 40, 700), part(None, 7, 3, 0)];
         for product in [Product::Omp, Product::Pi] {
             let digest = digest_text(product, &lines);
             assert_eq!(digest.models, want, "{product:?}");
-            assert_eq!(digest.usage, Some(Usage { fresh: 377, out: 58, cached: 1200, ..Default::default() }), "{product:?}");
+            assert_eq!(digest.usage, Some(Usage { fresh: 377, out: 58, cached: 1200, wrote_5m: 20, ..Default::default() }), "{product:?}");
         }
     }
 

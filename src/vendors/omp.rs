@@ -661,10 +661,15 @@ impl OmpFold {
         }
         let Some(usage) = message.get("usage") else { return };
         self.any = true;
+        let wrote = count(usage, "cacheWrite");
         let used = Usage {
-            fresh: count(usage, "input").saturating_add(count(usage, "cacheWrite")),
+            fresh: count(usage, "input").saturating_add(wrote),
             out: count(usage, "output"),
             cached: count(usage, "cacheRead"),
+            // omp and pi say ONE count for what was put into the cache, not how long it is kept. It is priced as a write of five minutes, the
+            // short kind, 1.25 times the input (the price that omp's own list of models gives beside the input price, `acp::omp_facts`),
+            // and not as plain input.
+            wrote_5m: wrote,
             ..Default::default()
         };
         self.all.add(used);
