@@ -10,9 +10,14 @@
 //!
 //! The adapter is put on the computer BEFORE a first Thread asks for it, in three places (build81_thread_ready_start, `b4`): the welcome's Continue
 //! does it for each agent that it gives a Thread to (`install_in_background`), every window does it as it starts for each agent that the person has
-//! and that has none here yet (`install_ahead`, quiet, at a low priority, at most once a day for an agent), and a Thread that starts while an install
-//! goes on joins it by its lock (`Lock::take`) and says `Getting NAME ready (first time only)` until it ends. Where none of that was in time the Thread
-//! installs as it starts, as it always did.
+//! and whose adapter is not yet the one that this Cursio uses (none here, or another version of a pinned one: `install_ahead`, quiet, at a low
+//! priority), and a Thread that starts while an install goes on joins it by its lock (`Lock::take`) and says `Getting NAME ready (first time only)`
+//! until it ends. Where none of that was in time the Thread installs as it starts, as it always did.
+//!
+//! A pinned adapter has no newest to look for, so no day's gate stands before its move (the owner's A741: the Agents page said `The adapter is 2.3.0,
+//! this Cursio uses 2.6.0` and waited for a Thread and for a day): a start moves it as soon as it asks, and what holds a start back is only a try that
+//! failed less than `RETRY_AFTER` ago, so that a computer with no network is not asked at every start. The person's own press (`move_to_pin`, the
+//! Agents page's `Move now`) and `cursio adapters update` ask at once and wait for nothing.
 //!
 //! Under `<Cursio home>/adapters/`:
 //!   `claude-1.2.3/`            an install that is whole: `node_modules/PACKAGE/...`. npm works in `.claude-installing-PID-N/` and one
@@ -21,7 +26,8 @@
 //!   `claude.next`              a newer folder that is installed and has not answered `initialize` yet: the next start tries it, and
 //!                              when it answers it becomes `current` (`proved`); the old folder is kept a day for what still runs from it
 //!   `claude.skip`              a folder that ended before it answered: it is not installed again
-//!   `claude.checked`           when a newer one was last looked for (seconds)
+//!   `claude.checked`           when a newer one was last looked for (seconds); only an adapter that has no pin asks the registry, so only it has one
+//!   `claude.failed`            when a move to the pinned version last failed (seconds): a start does not try again for `RETRY_AFTER`
 //!   `claude.warmed`            the folder whose native program was run once after the folder was put in place (`warm_in_background`): macOS
 //!                              looks at a program that npm has just written the first time it runs, which costs seconds (Codex 10.0 s, Claude
 //!                              Code 7.6 s, then 0.05 s), so it is run once for each version, in the background, and not by the first Thread
@@ -45,6 +51,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A newer adapter is looked for at most this often.
 pub const LOOK_EVERY: Duration = Duration::from_secs(24 * 3600);
+
+/// A move to the pinned version that failed is not tried again by a start for this long: a computer with no network is not asked at every start of a window and
+/// of a Thread. The person's own press and the command line try at once (`update` with `force`).
+pub const RETRY_AFTER: Duration = Duration::from_secs(30 * 60);
 
 /// How long the old folder is kept after a newer one has taken its place: an adapter that still runs from it may read one more file.
 pub const KEEP_OLD_FOR: Duration = Duration::from_secs(24 * 3600);
@@ -85,6 +95,14 @@ pub struct Where {
 impl Where {
     pub fn here() -> Where {
         Where { home: home(), path: std::env::var_os("PATH").unwrap_or_default() }
+    }
+
+    /// What the window itself asks of this computer: the places that a program of this kind may be in (`agents::search_dirs`), where `here` has the PATH alone.
+    /// A window that was opened from the Dock has a bare PATH with no `npx` in it (so a move that it makes by itself found no npm and said nothing), where the
+    /// `cursio acp` of a Thread, which the person's login shell starts, has the person's own.
+    pub fn of_window() -> Where {
+        let path = std::env::join_paths(crate::agents::search_dirs()).unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default());
+        Where { home: home(), path }
     }
 }
 
@@ -490,13 +508,20 @@ struct Ran {
     ok: bool,
 }
 
-/// Runs a program of the npm kind in its own group and waits for it: `progress` is told the time that has gone by, and the program is
+/// The PATH that npm runs with: the folder of the node that belongs to it first, then the process's own (`path_with`). npm is a script that asks for `node` by its
+/// name (`#!/usr/bin/env node`), and a window that was opened from the Dock has a bare PATH with none in it: the npm that was found by the places of `Where` could
+/// not start the node that stands beside it.
+fn npm_path(tools: &Tools) -> Option<OsString> {
+    path_with(tools.node.parent()?)
+}
+
+/// Runs the npm of `tools` in its own group and waits for it: `progress` is told the time that has gone by, and the program is
 /// ended when it takes longer than `within`.
-fn run_tool(program: &Path, args: &[&OsStr], home: &Path, within: Duration, progress: &mut dyn FnMut(Duration)) -> Result<Ran, Failed> {
+fn run_tool(tools: &Tools, args: &[&OsStr], home: &Path, within: Duration, progress: &mut dyn FnMut(Duration)) -> Result<Ran, Failed> {
     let stem = format!(".npm-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
     let (out_file, err_file) = (home.join(format!("{stem}.out")), home.join(format!("{stem}.err")));
     let result = (|| {
-        let mut command = crate::os_exec::command(program);
+        let mut command = crate::os_exec::command(&tools.npm);
         command
             .args(args)
             .env("npm_config_update_notifier", "false")
@@ -504,6 +529,9 @@ fn run_tool(program: &Path, args: &[&OsStr], home: &Path, within: Duration, prog
             .stdin(Stdio::null())
             .stdout(Stdio::from(fs::File::create(&out_file)?))
             .stderr(Stdio::from(fs::File::create(&err_file)?));
+        if let Some(path) = npm_path(tools) {
+            command.env("PATH", path);
+        }
         let mut child = crate::os_process::own_group(&mut command).spawn()?;
         if LOWER.with(Cell::get) {
             lower_priority(child.id());
@@ -616,7 +644,7 @@ fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, prog
     fs::create_dir_all(&temp)?;
     let result = (|| {
         let ran = run_tool(
-            &tools.npm,
+            tools,
             &[OsStr::new("install"), OsStr::new("--prefix"), temp.as_os_str(), OsStr::new("--no-audit"), OsStr::new("--no-fund"), OsStr::new("--ignore-scripts"), OsStr::new(spec)],
             &w.home,
             INSTALL_WITHIN,
@@ -766,19 +794,23 @@ pub fn ensure(w: &Where, adapter: &Adapter, progress: &mut dyn FnMut(Duration)) 
 /// What a look for a newer adapter came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Looked {
-    /// Looked less than a day ago.
+    /// Looked less than a day ago (an adapter that asks the registry which is the newest), or a move to the pin failed less than `RETRY_AFTER` ago.
     NotDue,
-    /// What there is, is the newest (or the newest is one that did not start).
+    /// What there is, is the newest (or the newest is one that did not start), or is the pin.
     UpToDate,
     /// A newer one is installed beside the old: the next start tries it.
     Installed(String),
 }
 
-/// Looks for a newer adapter, at most once a day unless `force`, and installs it beside the old: `next` is what the next start tries.
-/// Where nothing is installed yet it is the first install. An adapter that its card pins is never looked for: the pinned version is the one
-/// that is wanted, so a computer that has another one installed (from before the pin) gets the pinned one beside it, and takes it on the
-/// next start by the same trial, and nothing asks the registry which version is the newest.
+/// Puts the adapter that is wanted on this computer beside the old one: `next` is what the next start tries. Where nothing is installed yet it is the first
+/// install. An adapter that its card pins is never looked for, and the pinned version is the one that is wanted, so a computer that has another one installed
+/// (from before the pin, or a newer one that an earlier Cursio took) gets the pinned one beside it, takes it on the next start by the same trial, and nothing asks
+/// the registry which version is the newest; no day's gate stands before that move (`put_the_pin_in_place`: a try that failed lately waits `RETRY_AFTER`, unless
+/// `force`). An adapter that its card does not pin is looked for at most once a day unless `force`.
 pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progress: &mut dyn FnMut(Duration)) -> Result<Looked, Failed> {
+    if let Some(pin) = &adapter.pin {
+        return put_the_pin_in_place(w, adapter, pin, now, force, progress);
+    }
     let checked = fs::read_to_string(pointer(&w.home, adapter.name, "checked")).ok().and_then(|text| text.trim().parse::<u64>().ok());
     if !force && checked.is_some_and(|at| unix_secs(now).saturating_sub(at) < LOOK_EVERY.as_secs()) {
         return Ok(Looked::NotDue);
@@ -787,18 +819,11 @@ pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progre
     fs::create_dir_all(&w.home)?;
     // Said before the look: a network that is down is not asked again at every start of the day.
     write_pointer(&w.home, adapter.name, "checked", &unix_secs(now).to_string())?;
-    let latest = match &adapter.pin {
-        // The card names the version: the registry is not asked which is the newest, and a newer one is never taken (the pin moves with a
-        // release of Cursio, `docs/RELEASE.md`). What is left of this look is that the pinned folder is there, and put in place when it is not.
-        Some(pin) => pin.clone(),
-        None => {
-            let ran = run_tool(&tools.npm, &[OsStr::new("view"), OsStr::new(&adapter.package), OsStr::new("version")], &w.home, LOOK_WITHIN, progress)?;
-            if !ran.ok {
-                return Err(Failed(format!("npm could not look for {}: {}", adapter.package, last_line(&ran.err))));
-            }
-            ran.out.trim().to_string()
-        }
-    };
+    let ran = run_tool(&tools, &[OsStr::new("view"), OsStr::new(&adapter.package), OsStr::new("version")], &w.home, LOOK_WITHIN, progress)?;
+    if !ran.ok {
+        return Err(Failed(format!("npm could not look for {}: {}", adapter.package, last_line(&ran.err))));
+    }
+    let latest = ran.out.trim().to_string();
     let wanted = format!("{}-{}", adapter.name, latest);
     if !is_folder_name(&wanted, adapter.name) {
         return Err(Failed(format!("npm said a version of {} that is not one", adapter.package)));
@@ -820,6 +845,76 @@ pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progre
     Ok(Looked::Installed(folder))
 }
 
+/// The move of a pinned adapter (`update`): the pinned folder is put beside what is there, or it is found to be there already. In place is a few reads and nothing
+/// else, with no npm to be found, and nothing is written for it: a window and a Thread both ask at every start. A try that failed less than `RETRY_AFTER` ago is
+/// not made again by a start (`force`, the person's press, makes it), and a failure is stamped (`failed`) so that the next start knows. No npm to be found is not a
+/// failed try: it costs a few reads to see again at the next start, and a stamp of it would hold back another place that has one.
+fn put_the_pin_in_place(w: &Where, adapter: &Adapter, pin: &str, now: SystemTime, force: bool, progress: &mut dyn FnMut(Duration)) -> Result<Looked, Failed> {
+    let wanted = format!("{}-{}", adapter.name, pin);
+    if !is_folder_name(&wanted, adapter.name) {
+        return Err(Failed(format!("the card of {} names a version of {} that is not one", adapter.display, adapter.package)));
+    }
+    let have = |kind: &str| read_folder(&w.home, adapter.name, kind).as_deref() == Some(wanted.as_str());
+    if have("current") || have("next") || have("skip") {
+        return Ok(Looked::UpToDate);
+    }
+    if !force && failed_lately(&w.home, adapter, now) {
+        return Ok(Looked::NotDue);
+    }
+    let tools = tools_in(&w.path)?;
+    fs::create_dir_all(&w.home)?;
+    let put: Result<Looked, Failed> = (|| {
+        let _lock = Lock::take(&w.home, adapter.name, progress)?;
+        // What waited for the lock may find the work done: another window, or a Thread, put the pin there while this one waited.
+        if have("current") || have("next") || have("skip") {
+            return Ok(Looked::UpToDate);
+        }
+        tidy(&w.home, adapter);
+        let folder = install_package(w, &tools, adapter, &adapter.spec(), progress)?;
+        let kind = if chosen(&w.home, adapter).is_some() { "next" } else { "current" };
+        write_pointer(&w.home, adapter.name, kind, &folder)?;
+        Ok(Looked::Installed(folder))
+    })();
+    match &put {
+        Ok(_) => remove_pointer(&w.home, adapter.name, "failed"),
+        Err(_) => {
+            let _ = write_pointer(&w.home, adapter.name, "failed", &unix_secs(now).to_string());
+        }
+    }
+    put
+}
+
+/// Whether a move to the pin failed less than `RETRY_AFTER` before `now`. A stamp of a time that has not come yet (a clock that was put back) is no reason to wait.
+fn failed_lately(home: &Path, adapter: &Adapter, now: SystemTime) -> bool {
+    let at = fs::read_to_string(pointer(home, adapter.name, "failed")).ok().and_then(|text| text.trim().parse::<u64>().ok());
+    at.is_some_and(|at| unix_secs(now).checked_sub(at).is_some_and(|ago| ago < RETRY_AFTER.as_secs()))
+}
+
+/// What the Agents page's `Move now` does (the owner's A741): puts the pinned version of this adapter beside the one that is on this computer at once, whatever the
+/// day and whatever failed lately, and says the version that the next start will use, or why it could not be put there. Nothing is started and no Thread is needed.
+/// What is said is read from the folders after the try and not from what was meant: a pinned folder that did not start before is not put in again, and is not said
+/// to be there.
+pub fn move_to_pin(w: &Where, adapter: &Adapter) -> Result<String, Failed> {
+    let Some(pin) = adapter.pin.clone() else {
+        return Err(Failed(format!("the card of {} pins no version of its adapter", adapter.display)));
+    };
+    update(w, adapter, SystemTime::now(), true, &mut |_| {})?;
+    let starts = match on_disk(&w.home, adapter) {
+        OnDisk::Installed { version, .. } => version,
+        OnDisk::DidNotStart | OnDisk::Nothing => None,
+    };
+    if starts.as_deref() == Some(pin.as_str()) {
+        return Ok(pin);
+    }
+    let skipped = read_folder(&w.home, adapter.name, "skip").as_deref() == Some(format!("{}-{}", adapter.name, pin).as_str());
+    Err(Failed(match (skipped, starts) {
+        (true, Some(version)) => format!("{pin} did not start on this computer before, so it is not put in again, and {} stays at {version}", adapter.display),
+        (true, None) => format!("{pin} did not start on this computer before, so it is not put in again"),
+        (false, Some(version)) => format!("the {} adapter on this computer says it is {version}, not {pin}", adapter.display),
+        (false, None) => format!("the {} adapter is not on this computer", adapter.display),
+    }))
+}
+
 /// Puts the adapter of this agent on this computer in the background, so that its first Thread does not wait for it (what the welcome's
 /// Continue does for each agent it gives a Thread to). Nothing is told and nothing is waited for. A test and a scripted window never reach
 /// for the network.
@@ -829,18 +924,35 @@ pub fn install_in_background(name: &str) {
     }
     let Some(adapter) = known().into_iter().find(|adapter| adapter.name == name) else { return };
     std::thread::spawn(move || {
-        let w = Where::here();
+        let w = Where::of_window();
         if tools_in(&w.path).is_ok() {
             let _ = ensure(&w, &adapter, &mut |_| {});
         }
     });
 }
 
-/// The agents whose adapter a window puts on this computer as it starts (`install_ahead`): each that goes through a package and has none here
-/// yet, that did not leave one that failed to start (`skip`: a start that ends before it answers is not mended behind a person's back), and that this
-/// person has (`been_here`). An agent that the person never had is not put on the computer: its first Thread installs it as it starts.
+/// The agents whose adapter a window puts on this computer as it starts (`install_ahead`): each that goes through a package, whose adapter is not in place
+/// (`in_place`: none here, or, for a pinned one, another version than the pin), and that this person has (`been_here`). An agent that the person never had is
+/// not put on the computer: its first Thread installs it as it starts.
 pub(crate) fn wanted_ahead(w: &Where, been_here: &dyn Fn(&Adapter) -> bool) -> Vec<Adapter> {
-    known().into_iter().filter(|adapter| chosen(&w.home, adapter).is_none() && read_folder(&w.home, adapter.name, "skip").is_none() && been_here(adapter)).collect()
+    known().into_iter().filter(|adapter| !in_place(&w.home, adapter) && been_here(adapter)).collect()
+}
+
+/// Whether a window has nothing to put on the computer ahead for this agent. What was installed and did not start (`skip`, of any version) is not mended
+/// behind a person's back: a start that ends before it answers waits for the person's own press, or for a Thread that has started. Where the card names no
+/// version, an adapter that is here is enough, as it always was; where it does, the one that is wanted is the pinned one, as the one that starts or the one on
+/// trial, and another version that is here is not (the owner's A741: the Codex row said `The adapter is 2.3.0, this Cursio uses 2.6.0` and nothing moved it).
+fn in_place(home: &Path, adapter: &Adapter) -> bool {
+    if read_folder(home, adapter.name, "skip").is_some() {
+        return true;
+    }
+    match &adapter.pin {
+        Some(pin) => {
+            let wanted = format!("{}-{}", adapter.name, pin);
+            ["current", "next"].iter().any(|kind| read_folder(home, adapter.name, kind).as_deref() == Some(wanted.as_str()))
+        }
+        None => chosen(home, adapter).is_some(),
+    }
 }
 
 /// Whether the person has this agent: its own folder is on this computer (it was run here, as the card says, `current_home`), or its program is on
@@ -857,9 +969,9 @@ fn been_here(w: &Where, adapter: &Adapter) -> bool {
     !crate::agents::installed(&[spec.tui_binary], &dirs).is_empty()
 }
 
-/// One agent's adapter, put on this computer the way the daily look does it (`update`: at most once a day for an agent, so a computer with no network
-/// is not asked at every start of a window), at a low priority, saying nothing. What it came to is not told to anyone: a Thread that finds no
-/// adapter installs it as it starts.
+/// One agent's adapter, put on this computer the way a start does it (`update` with no `force`: a look for the newest at most once a day, a move to the pin
+/// not again for `RETRY_AFTER` after a failure, so a computer with no network is not asked at every start of a window), at a low priority, saying nothing.
+/// What it came to is not told to anyone: a Thread that finds no adapter installs it as it starts.
 fn install_quietly(w: &Where, adapter: &Adapter) -> Result<Looked, Failed> {
     LOWER.with(|lower| lower.set(true));
     let done = update(w, adapter, SystemTime::now(), false, &mut |_| {});
@@ -867,23 +979,25 @@ fn install_quietly(w: &Where, adapter: &Adapter) -> Result<Looked, Failed> {
     done
 }
 
-/// What a window does as it starts, out of its way: the adapter of each agent that the person has and that has none here yet is put on this computer,
-/// one after the other, so that the first Thread of that agent does not wait for npm (build81_thread_ready_start, `b4`: the first Thread of Claude
-/// Code in a fresh home took 53.8 s of its 55 s there). Not in a test and not in a scripted window (they never reach for the network), and not where
-/// the person turned the direct start off. A Thread that starts while it goes on joins it (`Lock::take`).
+/// What a window does as it starts, out of its way: the adapter of each agent that the person has and whose adapter is not the one this Cursio uses (none
+/// here yet, or another version than the pinned one) is put on this computer, one after the other, so that the first Thread of that agent does not wait for
+/// npm (build81_thread_ready_start, `b4`: the first Thread of Claude Code in a fresh home took 53.8 s of its 55 s there) and a pinned adapter moves within
+/// minutes of the window starting, with no Thread needed (A741). Not in a test and not in a scripted window (they never reach for the network), and not
+/// where the person turned the direct start off. A Thread that starts while it goes on joins it (`Lock::take`).
 pub fn install_ahead() {
     if cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some() || off() {
         return;
     }
     let _ = std::thread::Builder::new().name("adapters-ahead".into()).spawn(|| {
-        let w = Where::here();
+        let w = Where::of_window();
         for adapter in wanted_ahead(&w, &|adapter| been_here(&w, adapter)) {
             let _ = install_quietly(&w, &adapter);
         }
     });
 }
 
-/// Looks for a newer one in the background, once a day, and says nothing: a person has no use for what it could not do.
+/// Looks for a newer one in the background, once a day (an adapter with a pin has none to look for: its pin is put in place if it is not, the way a window does as
+/// it starts), and says nothing: a person has no use for what it could not do.
 pub fn look_in_background(adapter: Adapter) {
     std::thread::spawn(move || {
         let _ = update(&Where::here(), &adapter, SystemTime::now(), false, &mut |_| {});
