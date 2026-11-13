@@ -700,9 +700,9 @@ pub const RUN_CLAUDE: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claud
 /// The events of Claude Code that Cursio is told of, and that every Claude Code it is set up for takes: a turn begins and ends, a
 /// tool is done, it is about to ask the user (`PermissionRequest`, at once; the
 /// `Notification` comes after a few seconds, and is for the rest of what it
-/// needs), the session ends, and a helper (a subagent) starts and stops. The newest of them is `PermissionRequest`, which came with
-/// Claude Code 2.0.45.
-pub const CLAUDE_EVENTS: [&str; 9] = [
+/// needs), the session ends, a helper (a subagent) starts and stops, and the context is about to be made smaller (`PreCompact`).
+/// The newest of them is `PermissionRequest`, which came with Claude Code 2.0.45; `PreCompact` is from 1.0.48.
+pub const CLAUDE_EVENTS: [&str; 10] = [
     "UserPromptSubmit",
     "PostToolUse",
     "PermissionRequest",
@@ -712,6 +712,7 @@ pub const CLAUDE_EVENTS: [&str; 9] = [
     "SubagentStart",
     "SubagentStop",
     "SessionStart",
+    "PreCompact",
 ];
 
 /// The events that only a newer Claude Code takes, each with the first version that does (the changelog of Claude Code, and for the
@@ -921,6 +922,17 @@ pub fn claude(report: &Value) -> Verdict {
                 .or_else(|| text(report, "error"))
                 .map(str::to_string),
         ),
+        // The agent is making its context smaller, which takes a while with no tool in it: it is at work, and nothing is wanted of the
+        // person. A helper's own compaction is its business and not the agent's. What a `PreCompact` hook prints is taken by Claude Code as
+        // instructions for the summary, so the hook of Cursio prints nothing for it (`session_start_reply` answers `SessionStart` only).
+        "PreCompact" => match subagent_id(report) {
+            Some(_) => Verdict::Nothing,
+            None => Verdict::Say(Told {
+                state: Some(AgentState::Working),
+                activity: Some("Compacting the conversation".to_string()),
+                ..Told::default()
+            }),
+        },
         "SessionStart" => match text(report, "source") {
             Some("startup" | "resume" | "clear") | None => Verdict::Clear,
             // Compacting happens in the middle of the work.
@@ -1802,6 +1814,32 @@ mod tests {
         assert_eq!(said(json!({"hook_event_name": "PostToolUseFailure"})), state(AgentState::Working, None));
     }
 
+    #[test]
+    fn the_context_being_made_smaller_is_work_and_its_hook_prints_nothing() {
+        let compacting = json!({"hook_event_name": "PreCompact", "trigger": "auto", "custom_instructions": null});
+        assert_eq!(
+            said(compacting.clone()),
+            Verdict::Say(Told { state: Some(AgentState::Working), activity: Some("Compacting the conversation".into()), ..Told::default() })
+        );
+        // A helper's own compaction is its business, not the agent's.
+        assert_eq!(said(json!({"hook_event_name": "PreCompact", "trigger": "auto", "agent_id": "a1"})), Verdict::Nothing);
+        // What a `PreCompact` hook prints is taken by Claude Code as the instructions for the summary of the compaction: Cursio's hook
+        // prints nothing for it, whatever the hint (it answers `SessionStart` only).
+        assert_eq!(HOOKS.session_start_reply(&compacting, "a hint"), None);
+        assert_eq!(HOOKS.reply_of(Some(&compacting)), None);
+    }
+
+    #[test]
+    fn a_refusal_of_auto_mode_is_not_taken_up_because_no_state_fits_it() {
+        // The agent that was refused is at work still and nothing is wanted of the person (`Waiting` would say that a question stands), and
+        // it did not do a step (`activity` names what it did). The turn that a refusal ends comes as `Stop`. So the event says nothing, and
+        // it is not among those that go in, for any version.
+        let refused = json!({"hook_event_name": "PermissionDenied", "tool_name": "Bash", "tool_input": {"command": "rm -rf build"}, "reason": "[Irreversible Local Destruction]"});
+        assert_eq!(said(refused), Verdict::Nothing);
+        for version in [None, Some("2.1.89"), Some("9.9.9")] {
+            assert!(!claude_events_for(version).contains(&"PermissionDenied"), "{version:?}");
+        }
+    }
 
     #[test]
     fn claude_sessions_clear_the_word() {
@@ -1861,7 +1899,8 @@ mod tests {
   "permissions": { "allow": ["Bash(ls)"], "deny": [] },
   "hooks": {
     "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }],
-    "PreCompact": [{ "hooks": [{ "type": "command", "command": "echo compacting" }] }]
+    "PreCompact": [{ "hooks": [{ "type": "command", "command": "echo compacting" }] }],
+    "PostCompact": [{ "hooks": [{ "type": "command", "command": "echo compacted" }] }]
   },
   "env": { "A": "1" }
 }"#;
@@ -1873,13 +1912,17 @@ mod tests {
         assert_eq!(keys, ["model", "permissions", "hooks", "env"]);
         let hooks = value["hooks"].as_object().unwrap();
         let order: Vec<&String> = hooks.keys().collect();
-        assert_eq!(&order[..2], ["Stop", "PreCompact"]);
+        assert_eq!(&order[..3], ["Stop", "PreCompact", "PostCompact"]);
         assert_eq!(value["permissions"]["allow"][0], "Bash(ls)");
         assert_eq!(value["env"]["A"], "1");
-        // The user's own hook for the same event is still first.
+        // The user's own hook for the same event is still first, with Cursio's beside it (`PreCompact` is one of its events since the
+        // hook of a compaction was added: the user's own there is not taken for it).
         assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
         assert_eq!(value["hooks"]["Stop"].as_array().unwrap().len(), 2);
-        assert_eq!(value["hooks"]["PreCompact"].as_array().unwrap().len(), 1);
+        assert_eq!(value["hooks"]["PreCompact"][0]["hooks"][0]["command"], "echo compacting");
+        assert_eq!(value["hooks"]["PreCompact"].as_array().unwrap().len(), 2);
+        // An event that Cursio does not take is as the user left it.
+        assert_eq!(value["hooks"]["PostCompact"].as_array().unwrap().len(), 1);
     }
 
     #[test]
@@ -1904,8 +1947,8 @@ mod tests {
 
     #[test]
     fn an_event_goes_in_only_for_a_claude_code_that_is_read_and_knows_it() {
-        // A new Claude Code takes both later events with the nine that every version takes (eleven), one in between the two first versions
-        // (ten), an old one and one that is not read only the nine.
+        // A new Claude Code takes both later events with the ones every version takes (twelve), one in between the first of them (eleven), an old
+        // one and one that is not read only the ones that every version takes (ten).
         assert_eq!(claude_events_for(Some("2.1.322")).len(), CLAUDE_EVENTS.len() + 2);
         assert_eq!(later_than_all(Some("2.1.322")), ["PostToolUseFailure", "StopFailure"]);
         assert_eq!(claude_events_for(Some("2.1.50")).len(), CLAUDE_EVENTS.len() + 1);
