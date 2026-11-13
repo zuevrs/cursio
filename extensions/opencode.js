@@ -284,7 +284,6 @@ const setup = async (context) => {
       const session = input?.sessionID;
       if (child(session)) return begin(session, short(text, 120));
       asked.set(session, short(text));
-      failed.delete(session);
       say("prompt_submit", session, { query: short(text) });
     }),
   );
