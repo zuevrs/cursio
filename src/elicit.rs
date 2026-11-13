@@ -17,8 +17,9 @@ pub enum Kind {
     /// One of these: the value that is sent, and the words that it is shown by.
     /// `default` is the one that the agent recommends.
     One { options: Vec<(String, String)>, default: Option<usize> },
-    /// Any of these.
-    Many { options: Vec<(String, String)> },
+    /// Any of these. `default` is the places of the ones that the agent ticked beforehand (the `default` of the property is a list of values), in
+    /// the order of the options: a value that is none of the options ticks nothing, and one that is said twice ticks its option once.
+    Many { options: Vec<(String, String)>, default: Vec<usize> },
     /// A yes or a no. `default` is the answer that the agent recommends: the list begins on it.
     Yes { default: Option<bool> },
     /// A line of text. `fewest` and `most` are how many letters it may have, where the agent said (`minLength`, `maxLength`); its
@@ -137,6 +138,18 @@ fn number(schema: &Value, key: &str) -> Option<f64> {
     schema.get(key).and_then(Value::as_f64).filter(|number| number.is_finite())
 }
 
+/// The places, in the order of `options`, of the ones that the `default` of a choice of many ticks. `default` is a list of the values that are ticked
+/// (the protocol's `MultiSelectPropertySchema`); a value that is none of the options is left out, a value said twice counts once, and a `default`
+/// that is no list ticks nothing.
+fn ticked(default: Option<&Value>, options: &[(String, String)]) -> Vec<usize> {
+    let wanted = default.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    let mut places: Vec<usize> =
+        wanted.iter().filter_map(Value::as_str).filter_map(|value| options.iter().position(|(have, _)| have == value)).collect();
+    places.sort_unstable();
+    places.dedup();
+    places
+}
+
 /// One field, read from the schema of a property; none when it is of a kind that cannot be asked as it was meant. The protocol has five kinds of
 /// property (a line of text or a choice of one, a number, a whole number, a yes or a no, a choice of many) and says that a client must not draw
 /// any other as one of them, so a `type` that is none of the five is not read, as is a choice that offers nothing to choose from (a list
@@ -157,7 +170,8 @@ fn field_of(key: &str, schema: &Value) -> Option<Field> {
             let items = schema.get("items")?;
             let (options, found) = options_of(items, "anyOf").or_else(|| options_of(items, "oneOf")).or_else(|| options_of(items, "enum"))?;
             notes = found;
-            Kind::Many { options }
+            let default = ticked(schema.get("default"), &options);
+            Kind::Many { options, default }
         }
         Some("string") | None => match options_of(schema, "oneOf").or_else(|| options_of(schema, "enum")) {
             Some((options, found)) => {
@@ -569,7 +583,8 @@ mod tests {
             }
             other => panic!("not a choice: {other:?}"),
         }
-        assert!(matches!(&form.fields[1].kind, Kind::Many { options } if options.len() == 2));
+        // A choice of many now carries the boxes that the agent ticked beforehand; omp's own question has no `default`, so none is ticked.
+        assert!(matches!(&form.fields[1].kind, Kind::Many { options, default } if options.len() == 2 && default.is_empty()));
         assert!(form.fields[1].other.is_some());
         // No bound and no default were said for it, so none is read (the same facts as before the bounds were read).
         assert_eq!(form.fields[2].kind, Kind::Number { whole: true, least: None, most: None, default: None });

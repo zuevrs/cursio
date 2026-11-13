@@ -690,6 +690,19 @@ impl Choice {
         Choice { question, options, cursor: 0, asks: Asks::Some(marks), changed: false, masked: false }
     }
 
+    /// The rows that are marked from the start, where the list is one to mark in: a place that is no row of it marks nothing, and the cursor stays
+    /// where it was.
+    pub fn marked_at(mut self, rows: &[usize]) -> Choice {
+        if let Asks::Some(marks) = &mut self.asks {
+            for &row in rows {
+                if let Some(mark) = marks.get_mut(row) {
+                    *mark = true;
+                }
+            }
+        }
+        self
+    }
+
     /// A line of text to write, in the place of a list.
     pub fn text(question: String) -> Choice {
         Choice { question, options: Vec::new(), cursor: 0, asks: Asks::Text(Line::default()), changed: false, masked: false }
