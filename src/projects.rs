@@ -949,7 +949,6 @@ mod tests {
         assert_eq!(expand_root("", Some(home)), None);
     }
 
-    #[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
     #[test]
     fn the_projects_of_a_folder_are_its_folders_that_have_a_git_and_are_found_by_name() {
         let dir = folder("scan");
@@ -969,7 +968,8 @@ mod tests {
         fs::create_dir_all(dir.join("alpha/vendor/lib/.git")).unwrap();
         fs::create_dir_all(dir.join("alpha/sub/.git")).unwrap();
         let found = scan(std::slice::from_ref(&dir), None);
-        let names: Vec<String> = found.iter().map(|root| root.strip_prefix(&dir).unwrap().display().to_string()).collect();
+        // Said with `/` between the folders, as the names of the test are written (a Windows path has `\`).
+        let names: Vec<String> = found.iter().map(|root| crate::testkit::spelled_as_unix(&root.strip_prefix(&dir).unwrap().display().to_string())).collect();
         assert_eq!(names, ["alpha", "work/deep", "outer/inner", "Zeta"], "{names:?}");
         // A root that is a project is one, once, however it is named twice.
         let again = scan(&[dir.join("alpha"), dir.join("alpha")], None);
