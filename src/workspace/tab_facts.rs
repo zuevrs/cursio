@@ -837,7 +837,7 @@ impl Render for FactsCard {
         // first: it has the four lines of a question and the others two.
         let lead = match &self.head_mark {
             Some((tint, face)) => {
-                card_kit::Lead::Mark(mark::tile(card_kit::TILE, tint.clone(), face.clone(), None, theme, ("tab-card-head-mark", tab as u64)).into_any_element())
+                card_kit::Lead::Mark(mark::tile(card_kit::TILE, *tint, face.clone(), None, theme, ("tab-card-head-mark", tab as u64)).into_any_element())
             }
             None => card_kit::Lead::Nothing,
         };
