@@ -144,10 +144,16 @@ fn a_new_tab_is_a_page_of_tiles_and_not_a_thread_with_tiles_drawn_in_it(cx: &mut
     let (alpha, beta, shell) = (at("chat-start-tile-alpha"), at("chat-start-tile-beta"), at("chat-start-tile-terminal"));
     assert!(alpha[0] + alpha[2] <= beta[0] + 0.5 && beta[0] + beta[2] <= shell[0] + 0.5, "Alpha, Beta, Terminal, in one line: {alpha:?} {beta:?} {shell:?}");
     assert!(alpha[1] == beta[1] && beta[1] == shell[1], "{alpha:?} {beta:?} {shell:?}");
-    assert!([alpha, beta, shell].iter().all(|tile| (tile[2] - 112.0).abs() <= 0.5 && (tile[3] - 36.0).abs() <= 0.5), "chips of 112 by 36: {alpha:?}");
+    // The agents are chips of 112 by 36; the Terminal's is as high and 124 wide, its key standing beside its name on the same line where the row has the room (this one has).
+    assert!(
+        [alpha, beta].iter().all(|tile| (tile[2] - 112.0).abs() <= 0.5) && [alpha, beta, shell].iter().all(|tile| (tile[3] - 36.0).abs() <= 0.5) && (shell[2] - 124.0).abs() <= 0.5,
+        "chips of 112 by 36, the Terminal's 124 wide: {alpha:?} {shell:?}"
+    );
+    let key = at("chat-start-key");
+    assert!(key[3] <= 14.0 && (key[1] + key[3] / 2.0 - (shell[1] + shell[3] / 2.0)).abs() <= 1.5 && key[0] >= shell[0] + 35.0 && key[0] + key[2] <= shell[0] + shell[2], "the key is one line, across the middle of the Terminal's chip: {key:?} {shell:?}");
     assert!(title[1] < alpha[1] && alpha[1] + alpha[3] < hint[1], "the title, the tiles, the hint: {title:?} {alpha:?} {hint:?}");
     let middle = |boxed: [f32; 4]| boxed[0] + boxed[2] / 2.0;
-    assert!((middle(alpha) / 2.0 + middle(shell) / 2.0 - middle(page_box)).abs() < 2.0, "one centred column: the row of tiles is in the middle of the page");
+    assert!(((alpha[0] + shell[0] + shell[2]) / 2.0 - middle(page_box)).abs() < 2.0, "one centred column: the row of tiles is in the middle of the page");
     assert!(!drawn.contains_key("chat-start-tile-delta"), "an agent that is not here has no tile");
     // The one row of two chips that say where it will run, with the names of the row over the field of an empty Thread.
     let chips = spots(cx, handle, "chat-new-");

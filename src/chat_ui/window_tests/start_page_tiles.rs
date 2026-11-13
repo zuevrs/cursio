@@ -128,7 +128,11 @@ fn the_page_is_one_centred_column_a_little_above_the_middle(cx: &mut TestAppCont
     }
     let row = (tiles[0].0, tiles[3].0 + tiles[3].2);
     assert!(((row.0 + row.1) / 2.0 - 512.0).abs() <= 1.5, "the row of tiles is across the middle: {tiles:?}");
-    assert!(tiles.iter().all(|tile| (tile.2 - 112.0).abs() <= 0.5 && (tile.3 - 36.0).abs() <= 0.5), "each tile is a chip of 112 by 36: {tiles:?}");
+    // The agents are chips of 112 by 36, and the Terminal's is as high and 124 wide: this row has the room for its key beside its name.
+    assert!(
+        tiles[..3].iter().all(|tile| (tile.2 - 112.0).abs() <= 0.5) && (tiles[3].2 - 124.0).abs() <= 0.5 && tiles.iter().all(|tile| (tile.3 - 36.0).abs() <= 0.5),
+        "each tile is a chip of 112 by 36, the Terminal's 124 wide: {tiles:?}"
+    );
     assert!(tiles.windows(2).all(|pair| (pair[1].0 - (pair[0].0 + pair[0].2) - 8.0).abs() <= 0.5 && (pair[1].1 - pair[0].1).abs() <= 0.5), "one row, in order, 8 points apart: {tiles:?}");
     let chips_row = (chips_folder.0.min(chips_where.0), (chips_folder.0 + chips_folder.2).max(chips_where.0 + chips_where.2));
     assert!(((chips_row.0 + chips_row.1) / 2.0 - 512.0).abs() <= 2.5, "the two chips are across the middle: {chips_folder:?} {chips_where:?}");
@@ -210,7 +214,12 @@ fn the_page_is_cut_for_each_width_of_the_pane(cx: &mut TestAppContext) {
             let tiles = rows(&boxes);
             assert_eq!(tiles.len(), 4, "{width}: every tile is drawn in every form: {:?}", start_names(&boxes));
             assert!(tiles.iter().all(|tile| tile.0 >= -0.5 && tile.0 + tile.2 <= width + 0.5), "{width}: every tile is inside the pane: {tiles:?}");
-            assert!(tiles.iter().all(|tile| (tile.2 - 112.0).abs() <= 0.5 && (tile.3 - 36.0).abs() <= 0.5), "{width}: a chip is 112 by 36 at every width: {tiles:?}");
+            // The Terminal's chip is 124 wide where its row has the room for its key beside its name, which a Thread of 273 and of 274 has not.
+            let terminal_w = if width == 274.0 || width == 273.0 { 112.0 } else { 124.0 };
+            assert!(
+                tiles.iter().all(|tile| (tile.3 - 36.0).abs() <= 0.5) && tiles[..3].iter().all(|tile| (tile.2 - 112.0).abs() <= 0.5) && (tiles[3].2 - terminal_w).abs() <= 0.5,
+                "{width}: a chip is 112 by 36 at every width, the Terminal's {terminal_w} wide: {tiles:?}"
+            );
             let per_row: usize = want.split(' ').nth(1).unwrap().parse().unwrap();
             let first_row = tiles.iter().filter(|tile| (tile.1 - tiles[0].1).abs() <= 0.5).count();
             assert_eq!(first_row, per_row, "{width}: {per_row} chips in a row: {tiles:?}");
@@ -480,6 +489,35 @@ fn the_hint_names_the_keys_in_the_wide_forms_and_says_it_in_words_in_the_narrow_
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn the_terminals_key_stands_beside_its_name_on_one_line_where_its_row_has_the_room_and_is_left_to_its_tip_where_it_has_not(cx: &mut TestAppContext) {
+    let (_guard, handle, _view, _) = page_window(cx, eight_tiles(), 1024.0, 760.0);
+    cx.update_window(handle, |_, window, cx| {
+        // The Thread is `AROUND` (26) narrower than its pane, and the line of the column is the Thread less its air (32). It holds four chips of a row with the Terminal's wider one from 484
+        // (a Thread of 516), two of 112 and 124 from 244 (a Thread of 276: the Terminal is the second of a full row), and a chip of its own from 124 (156). Under that the chip is as wide
+        // as the others, says its name and nothing more, and the key is in its tip.
+        for (width, wide) in [(1024.0f32, true), (534.0, true), (516.0, true), (515.0, false), (384.0, true), (276.0, true), (275.0, false), (274.0, false), (200.0, true), (156.0, true), (155.0, false)] {
+            let boxes = drawn(window, cx, width, 760.0);
+            let shell = at(&boxes, "chat-start-tile-terminal");
+            let want = if wide { 124.0 } else { 112.0 };
+            assert!((shell.2 - want).abs() <= 0.5 && (shell.3 - 36.0).abs() <= 0.5, "a Thread of {width}: the chip of the Terminal is {want} by 36: {shell:?}");
+            assert_eq!(boxes.contains_key("chat-start-key"), wide, "a Thread of {width}: the key is in the chip only where the chip has the room: {:?}", start_names(&boxes));
+            if wide {
+                let key = at(&boxes, "chat-start-key");
+                assert!(key.3 <= 14.0, "{width}: the key is one line of a quiet word and not two: {key:?}");
+                assert!((key.1 + key.3 / 2.0 - (shell.1 + shell.3 / 2.0)).abs() <= 1.5, "{width}: it is on the line of the name, which is across the middle of the chip: {key:?} {shell:?}");
+                assert!(key.0 >= shell.0 + 35.0 && key.0 + key.2 <= shell.0 + shell.2 - 1.5, "{width}: it is at the right of the mark and inside the chip: {key:?} {shell:?}");
+            }
+            // Every chip stands inside the page, and the row that the Terminal ends is across its middle, the wider chip or not.
+            let tiles: Vec<_> = EIGHT.iter().map(|id| at(&boxes, &format!("chat-start-tile-{id}"))).collect();
+            assert!(tiles.iter().all(|tile| tile.0 >= -0.5 && tile.0 + tile.2 <= width + 0.5), "{width}: every chip is inside the page: {tiles:?}");
+            let row: Vec<_> = tiles.iter().filter(|tile| (tile.1 - shell.1).abs() <= 0.5).collect();
+            let (first, last) = (row[0], row[row.len() - 1]);
+            assert!(((first.0 + last.0 + last.2) / 2.0 - width / 2.0).abs() <= 1.5, "{width}: the row of the Terminal is across the middle of the page: {row:?}");
+        }
+    })
+    .unwrap();
+}
 
 /// The page of a pane at each size, printed as a table (`--ignored --nocapture`): the form, the height the column needs to stand whole (from the page's top to the end of the
 /// last thing it draws) and whether the box of a tile leaves the page's box. `width` is the PANE's width (the page is `AROUND` narrower) and `tall` is the page's own height,
