@@ -120,15 +120,16 @@ fn a_fix_that_opens_a_folder_shows_it_and_nothing_is_run(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn the_line_of_an_adapter_that_is_not_the_pinned_one_has_the_button_that_updates_it_and_that_of_sessions_that_cannot_be_read_has_the_folder(cx: &mut TestAppContext) {
+fn the_line_of_an_adapter_that_is_not_the_pinned_one_has_the_button_that_moves_it_and_that_of_sessions_that_cannot_be_read_has_the_folder(cx: &mut TestAppContext) {
     let (_guard, handle, view) = the_page(cx, "agents-health-adapter", &["Claude Code"], Vec::new());
     let adapter = AdapterFound { disk: crate::adapters::OnDisk::Installed { version: Some("0.0.1".into()), trial: false }, cached: None };
     told(cx, &view, vec![(VendorId::Claude, Found { adapter: Some(adapter), ..fine("/claude") })]);
     let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
     assert!(seen.contains("  health claude-code: adapter -- The adapter is 0.0.1, this Cursio uses "), "{seen}");
-    // MENDED to the new fact (fix365, the owner's A741: the row said that the versions differ and had nothing to press): the line has `Update adapter`.
-    assert!(seen.contains("[Update adapter] (details shut)\n"), "{seen}");
-    assert!(boxes.has("agents-health-claude-code") && boxes.has("agents-health-fix-claude-code"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // MENDED to the new fact (the owner's A741: the row said that the versions differ and had nothing to press; fix365 gave it `Update adapter`, which typed a line
+    // into a tab, and that is gone): the line has `Move now`, which moves the adapter itself (`agents_health_fix_adapter`).
+    assert!(seen.contains("[Move now] (details shut)\n"), "{seen}");
+    assert!(boxes.has("agents-health-claude-code") && boxes.has("agent-move-now-claude-code") && !boxes.has("agents-health-fix-claude-code"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     let sessions = Sessions::Unreadable { why: "permission was denied".into(), folder: PathBuf::from("/claude-sessions") };
     told(cx, &view, vec![(VendorId::Claude, Found { sessions: Some(sessions), ..fine("/claude") })]);
     let seen = said(cx, &view);

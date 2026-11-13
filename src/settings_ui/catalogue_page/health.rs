@@ -7,9 +7,13 @@
 //! newer version, and `Needs one step` with its `Set up` for the hooks), and a fault is not told twice, so the line leaves out the facts that the head
 //! says (`Head::says`), and its button is not drawn where the head's own button does the same act (`Head::does`): a row has one button for one act.
 //!
-//! A button of the row that could not do what it says (a Set up, a Take out, an `Install hooks` or an `Install extension` that failed) leaves ONE more
-//! line under the row in the colour of a fault, the first cause that the try gave (`health_failed`): the opened panel of the row has all of them, and a
+//! A button of the row that could not do what it says (a Set up, a Take out, an `Install hooks`, an `Install extension` or a `Move now` that failed) leaves ONE
+//! more line under the row in the colour of a fault, the first cause that the try gave (`health_failed`): the opened panel of the row has all of them, and a
 //! press must never end in silence (the owner's A741: `Install extension` of OpenCode was pressed and nothing was said). It stays until the next try.
+//!
+//! `Move now` is the one button of the line `The adapter is 2.3.0, this Cursio uses 2.6.0` (the owner's A741): it puts the adapter that this Cursio uses in place
+//! at once, in the background, with no Thread and no terminal, and while it works the line says `Moving to 2.6.0` and has no button to press twice, and when it
+//! is done `Version 2.6.0` (`said_with_move`; `Move` in `agents_page.rs`).
 //!
 //! What the model needs of the computer is read out of the way of the window, once when the page is opened and again when a step ends
 //! (`catalogue_ask_health`: files only, no agent is run), and kept in `CataloguePage::health`; what the page knows better than the files (whether
@@ -19,6 +23,7 @@
 use super::card::{disclosure_words, Disclosure, Fit};
 use super::rows::{Step, MARK};
 use super::*;
+use crate::settings_ui::agents_page::Move;
 use crate::agents_health::{self, Fact, Fix, Found, Grade, Health, Kind as Of, Newest};
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
@@ -81,6 +86,20 @@ pub(in crate::settings_ui) fn said_of(health: &Health, head: &Head) -> Option<Sa
     })
 }
 
+/// What the line under a row says while a `Move now` of its agent goes on or has just ended (`Move`), over what the facts say (`said_of`): while it goes on, where
+/// it goes, whatever else was the worst thing (the row that moves has one thing to say, and no button for a second press); when it ended, the version, in place of
+/// no line at all and of the line of the adapter itself, which may not have been read again yet. A fault of another fact stays the line: a Done is no reason to
+/// hide it.
+pub(in crate::settings_ui) fn said_with_move(said: Option<Said>, now: Option<&Move>) -> Option<Said> {
+    let line = |words: String| Said { kind: Of::Adapter, words, missing: false, fix: None };
+    match (now, said) {
+        (Some(Move::Going(to)), _) => Some(line(format!("Moving to {to}"))),
+        (Some(Move::Done(to)), None) => Some(line(format!("Version {to}"))),
+        (Some(Move::Done(to)), Some(said)) if said.kind == Of::Adapter => Some(line(format!("Version {to}"))),
+        (_, said) => said,
+    }
+}
+
 /// What the model is given of an agent in this window: what the look at the computer found, with what the page knows laid over it. A program that the
 /// page finds (through the person's shell too) is here whatever the look at the programs' folders found, how Check left the agent says whether it is
 /// signed in, and a newer version is the one that the About page's own record says, which the head draws.
@@ -134,7 +153,7 @@ impl SettingsView {
     /// and nothing failed the last time that a button of the row was pressed (`health_failed`, which stands under the line and above the details).
     pub(super) fn health_line(&self, entry: &Entry, state: &State, head: Head, cx: &mut Context<Self>) -> Option<AnyElement> {
         let health = self.row_health(entry, state, head.stand);
-        let said = health.as_ref().and_then(|health| said_of(health, &head));
+        let said = health.as_ref().and_then(|health| self.row_said(entry, health, &head));
         let failed = self.health_failed(entry);
         if said.is_none() && failed.is_none() {
             return None;
@@ -172,6 +191,12 @@ impl SettingsView {
         )
     }
 
+    /// What the line under a row says: what the facts say (`said_of`), and over it what a `Move now` of the row is doing or has done (`said_with_move`).
+    fn row_said(&self, entry: &Entry, health: &Health, head: &Head) -> Option<Said> {
+        let moving = agents_page::follows(entry).and_then(|agent| self.setup_moving(agent));
+        said_with_move(said_of(health, head), moving)
+    }
+
     /// What the last try of a button of this row said went wrong, as ONE line: the first cause that the try gave, after the title that only the opened panel
     /// of the row shows (`setup_said`: it has all the lines). None where nothing failed, for an agent that Cursio cannot set up, and after the page is opened
     /// again or the next try begins.
@@ -184,7 +209,9 @@ impl SettingsView {
     fn health_button(&self, entry: &Entry, fix: Fix, cx: &mut Context<Self>) -> Option<AnyElement> {
         let card = crate::vendors::by_name(&entry.name)?.spec();
         let label = fix.label(card);
-        Some(self.catalogue_button("agents-health-fix", &entry.id, label, Kind::Quiet, cx, move |this, id, _, cx| this.health_fix(id, &fix, cx)))
+        // `Move now` is named for what it does, as the row's own buttons are (`agent-move-now-ID`).
+        let stem = if fix == Fix::MoveAdapter { "agent-move-now" } else { "agents-health-fix" };
+        Some(self.catalogue_button(stem, &entry.id, label, Kind::Quiet, cx, move |this, id, _, cx| this.health_fix(id, &fix, cx)))
     }
 
     /// What the button of a line does: the same as the head's own button for the same act, and nothing that is run.
@@ -204,10 +231,11 @@ impl SettingsView {
                     cx.emit(SettingsEvent::TypeInNewTab(line.to_string()));
                 }
             }
-            // The line that puts the adapter this Cursio uses in place is TYPED into a new tab and not run, the same way: Return is the person's.
-            Fix::ShowAdapterLine => {
-                if let Some(line) = crate::vendors::by_name(&entry.name).and_then(|vendor| agents_health::adapter_update_line(vendor.spec())) {
-                    cx.emit(SettingsEvent::TypeInNewTab(line));
+            // The adapter this Cursio uses is put in place by the window itself, in the background (nothing is typed into a tab, as the first answer did): the row says
+            // where it goes, and what came of it.
+            Fix::MoveAdapter => {
+                if let Some(agent) = agents_page::follows(&entry) {
+                    self.setup_move(agent, cx);
                 }
             }
             Fix::OpenFolder(folder) => crate::files::open(folder, crate::files::Open::Show),
@@ -247,7 +275,7 @@ impl SettingsView {
                 out.push_str(&format!("  health {}: not read\n{failed}", entry.id));
                 continue;
             };
-            let Some(said) = said_of(&health, &self.row_head(entry, &line, stand)) else {
+            let Some(said) = self.row_said(entry, &health, &self.row_head(entry, &line, stand)) else {
                 out.push_str(&format!("  health {}: nothing to say\n{failed}", entry.id));
                 continue;
             };

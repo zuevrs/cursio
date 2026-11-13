@@ -5,7 +5,7 @@
 //! installed, whether it is signed in, whether Cursio's hooks (or its extension) are in it, whether the adapter that its Thread speaks through
 //! is on this computer, how many sessions of it Cursio can read, and whether the check of updates says that a newer version is out. A fact
 //! carries at most ONE `Fix`, and only one of the five things that the window already knows how to do (sign in at a terminal, put the hooks
-//! in, type the card's update line, type the line that puts the adapter this Cursio uses in place, open a folder).
+//! in, type the card's update line, put the adapter this Cursio uses in place, open a folder).
 //!
 //! `Unknown` is the card (or the computer) not saying, never a guess: a file that is not there does not say "signed out", because a secret
 //! may be in the Keychain. The agent is NEVER run here, and nothing is asked of the network: what the program is is read from where it
@@ -109,9 +109,9 @@ pub enum Fix {
     ShowUpdateLine,
     /// A folder of the agent's, shown in the file manager.
     OpenFolder(PathBuf),
-    /// The line of Cursio's own program that puts the adapter this Cursio uses in place beside the one that is there (`adapter_update_line`), typed into a
-    /// terminal for the person to send: the next start takes it.
-    ShowAdapterLine,
+    /// The adapter this Cursio uses put in place beside the one that is there, at once and in the background (`adapters::move_to_pin`): no terminal, no line to
+    /// send, and no Thread needed. The next start of a Thread tries it.
+    MoveAdapter,
 }
 
 impl Fix {
@@ -122,7 +122,7 @@ impl Fix {
             Fix::InstallHooks => "install_hooks",
             Fix::ShowUpdateLine => "show_update_line",
             Fix::OpenFolder(_) => "open_folder",
-            Fix::ShowAdapterLine => "show_adapter_line",
+            Fix::MoveAdapter => "move_adapter",
         }
     }
 
@@ -134,7 +134,7 @@ impl Fix {
             Fix::InstallHooks => "Install hooks",
             Fix::ShowUpdateLine => "Update",
             Fix::OpenFolder(_) => "Show folder",
-            Fix::ShowAdapterLine => "Update adapter",
+            Fix::MoveAdapter => "Move now",
         }
     }
 
@@ -146,7 +146,7 @@ impl Fix {
             Fix::InstallHooks => format!("run `cursio hooks install {}`", card.key),
             Fix::ShowUpdateLine => format!("run `{}`", card.update_line.unwrap_or_default()),
             Fix::OpenFolder(_) => "look at its folder".to_string(),
-            Fix::ShowAdapterLine => format!("run `cursio adapters update {}`", card.key),
+            Fix::MoveAdapter => format!("run `cursio adapters update {}`", card.key),
         }
     }
 }
@@ -286,12 +286,6 @@ pub fn adapter_of(card: &VendorSpec) -> Option<adapters::Adapter> {
     adapters::known().into_iter().find(|adapter| adapter.name == card.key)
 }
 
-/// The line that puts the adapter of this agent that this Cursio uses in place beside the one that is there (`cursio adapters update NAME`), as it is typed
-/// into a terminal of Cursio's own: the program is `$CURSIO_BIN`, which every pane has. None for an agent that has no adapter.
-pub fn adapter_update_line(card: &VendorSpec) -> Option<String> {
-    adapter_of(card).map(|adapter| format!("\"$CURSIO_BIN\" adapters update {}", adapter.name))
-}
-
 /// Whether the agent tells Cursio how it is by itself (omp): nothing is written into its folder to watch it. The card says; the model's hooks
 /// fact and the first screen's word `Watching::Itself` are both read from here.
 pub fn tells_itself(card: &VendorSpec) -> bool {
@@ -376,8 +370,8 @@ fn adapter(card: &VendorSpec, found: &Found) -> Fact {
     match (&on.disk, &on.cached) {
         (OnDisk::Installed { version, trial }, _) => match (&wanted.pin, version) {
             (Some(pin), Some(have)) if have != pin => {
-                Fact::attention(Kind::Adapter, format!("The adapter is {have}, this Cursio uses {pin}"), "It moves to the pinned one at a start that looks for it")
-                    .with(Some(Fix::ShowAdapterLine))
+                Fact::attention(Kind::Adapter, format!("The adapter is {have}, this Cursio uses {pin}"), "It moves to the pinned one a moment after a window starts")
+                    .with(Some(Fix::MoveAdapter))
                     .because("another release of Cursio put it here, and each release uses the adapter it was tried with")
             }
             (_, Some(have)) if *trial => Fact::new(Kind::Adapter, Grade::Ok, format!("Version {have}, a newer one is on trial")),

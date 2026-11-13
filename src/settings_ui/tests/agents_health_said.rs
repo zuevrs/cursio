@@ -2,12 +2,13 @@
 //! that the head does not say, the fix that is not the head's own button, and what the page knows laid over what the look at the computer found.
 
 use super::*;
-use crate::agents_health::{judge, Fix, Found, Kind, Newest, Sessions};
+use crate::adapters::OnDisk;
+use crate::agents_health::{judge, AdapterFound, Fix, Found, Kind, Newest, Sessions};
 use crate::catalogue::State;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
 use crate::welcome::{Agent, Standing as Hooks};
-use catalogue_page::health::{found_for, said_of, Head};
+use catalogue_page::health::{found_for, said_of, said_with_move, Head};
 use catalogue_page::rows::Step;
 
 /// An agent with everything in place.
@@ -116,4 +117,28 @@ fn the_first_screen_and_the_page_say_one_thing_of_how_an_agent_stands_for_every_
         let health = judge(card, &found_for(&read, &State::Failed("no answer".into()), None), false);
         assert_eq!(Dot::of(&health), Dot::Ready, "{}", card.key);
     }
+}
+
+#[test]
+fn a_move_that_goes_on_is_what_the_line_says_and_one_that_is_done_hides_no_fault_of_another_fact() {
+    use agents_page::Move;
+    let off = Found { adapter: Some(AdapterFound { disk: OnDisk::Installed { version: Some("0.0.1".into()), trial: false }, cached: None }), ..fine() };
+    let no_hooks = Found { hooks: Some(Hooks::Open), ..off.clone() };
+    let said = |found: &Found, now: Option<&Move>| {
+        let line = said_with_move(said_of(&judge(VendorId::Claude.spec(), found, false), &RESTING), now);
+        line.map(|said| (said.kind, said.words, said.fix))
+    };
+    let (going, done) = (Move::Going("0.4.2".into()), Move::Done("0.4.2".into()));
+    // Nothing goes on: the line is what the facts say, and an adapter that is not the pinned one has `Move now`.
+    let own = said(&off, None).expect("the adapter is not the one that this Cursio uses");
+    assert_eq!((own.0, own.2), (Kind::Adapter, Some(Fix::MoveAdapter)));
+    // While it goes on the row has one thing to say, whatever else is wrong, and no button for a second press.
+    let moving = Some((Kind::Adapter, "Moving to 0.4.2".to_string(), None));
+    assert_eq!(said(&off, Some(&going)), moving);
+    assert_eq!(said(&no_hooks, Some(&going)), moving);
+    // When it is done the version is said in place of no line and of the adapter's own line, which may not have been read again yet; the fault of another fact stays.
+    let version = Some((Kind::Adapter, "Version 0.4.2".to_string(), None));
+    assert_eq!(said(&fine(), Some(&done)), version);
+    assert_eq!(said(&off, Some(&done)), version);
+    assert_eq!(said(&no_hooks, Some(&done)), Some((Kind::Hooks, "Hooks are not installed".to_string(), Some(Fix::InstallHooks))));
 }

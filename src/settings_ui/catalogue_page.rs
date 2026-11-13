@@ -631,6 +631,16 @@ impl SettingsView {
         }
     }
 
+    /// Where `Move now` puts an adapter: the places of this window (`adapters::Where::of_window`, with the folders that a program is looked for in widened as the
+    /// window's own start widens them), or, in a test, the home that the test made and the stand-in npm in its `bin`.
+    pub(super) fn adapter_place(&self) -> crate::adapters::Where {
+        #[cfg(all(test, feature = "offscreen"))]
+        if let Some(place) = &self.catalogue.health_place {
+            return place.for_adapters();
+        }
+        crate::adapters::Where::of_window()
+    }
+
     /// A test's page, told where to look and looking there at once: the same look, at the home that the test made, now and after each step.
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn catalogue_look_in(&mut self, place: crate::agents_health::Where, cx: &mut Context<Self>) {

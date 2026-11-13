@@ -84,6 +84,13 @@ impl Where {
         }
     }
 
+    /// These places as `adapters` takes them: where a test's page puts an adapter when `Move now` is pressed is the folder of adapters that it looks in, and
+    /// npm and node are the ones in the folders that a program is looked for in.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn for_adapters(&self) -> adapters::Where {
+        adapters::Where { home: self.adapters.clone(), path: std::env::join_paths(&self.dirs).unwrap_or_default() }
+    }
+
     fn folder_of(&self, card: &VendorSpec) -> PathBuf {
         match &self.agents_under {
             Some(home) => card.default_home_in(home),

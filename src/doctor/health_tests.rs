@@ -55,7 +55,7 @@ fn the_table_is_a_block_of_six_lines_for_each_card_in_the_order_of_the_cards_and
         assert_eq!(kinds, ["installed", "signed_in", "hooks", "adapter", "sessions", "update"], "{}", one["agent"]);
         for fact in one["facts"].as_array().unwrap() {
             assert!(["ok", "attention", "missing", "unknown"].contains(&fact["grade"].as_str().unwrap_or_default()), "{fact}");
-            assert!(fact["fix"].is_null() || ["sign_in", "install_hooks", "show_update_line", "open_folder", "show_adapter_line"].contains(&fact["fix"].as_str().unwrap_or_default()), "{fact}");
+            assert!(fact["fix"].is_null() || ["sign_in", "install_hooks", "show_update_line", "open_folder", "move_adapter"].contains(&fact["fix"].as_str().unwrap_or_default()), "{fact}");
         }
         // No agent is here, so each is missing and the worst fact of each is that it is not installed.
         assert_eq!(one["worst"], "installed", "{}", one["agent"]);
