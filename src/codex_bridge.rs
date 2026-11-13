@@ -1784,7 +1784,9 @@ mod tests {
         unsafe { libc::kill(pid, 0) == 0 }
     }
 
-    #[cfg_attr(windows, ignore = "the words name the path with a backslash where the test expects a slash")]
+    // The name is the SHA-256 of the text of a Unix path that a real server logged, and a socket of Codex stands in `/tmp/codex-daemon-<uid>`
+    // there; Windows has neither the folder nor that spelling of a path.
+    #[cfg(unix)]
     #[test]
     fn the_socket_has_the_name_that_codex_gave_it() {
         // From the log of a real server: it listened at /private/tmp/codex-daemon-501/7d34..., which is the SHA-256 of
