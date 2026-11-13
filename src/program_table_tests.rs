@@ -63,7 +63,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/config.rs", 1, "root+find", "`open_settings` runs `/usr/bin/open` on a Mac and `agents::on_path(\"xdg-open\")` elsewhere"),
     // build145 t7 (a new row, the table is mended to the new fact): `cursio machine list --probe` asks each Computer once, over the same ssh.
     ("src/control/machine_list.rs", 1, "remote", "`probe_with` runs the `remote::program()` that `probe_all` passes, with the options of every connection of Cursio's and `cursio --build` for the far end, to ask a Computer once whether it answers and has Cursio (`cursio machine list --probe`)"),
-    ("src/control/open.rs", 1, "root", "`open_app` runs `/usr/bin/open -a` on the Cursio.app that this copy of `cursio` stands in, when a bare `cursio` or `cursio .` finds no window open"),
+    // Mended to the new fact: on a PC a bare `cursio` or `cursio .` that finds no window runs the launcher that stands in the folder above this program's own folder.
+    ("src/control/open.rs", 2, "root+own", "`open_app` runs `/usr/bin/open -a` on the Cursio.app that this copy of `cursio` stands in, and on Windows `run_launcher` runs the launcher that `launcher_beside` found next to this program's own folder, when a bare `cursio` or `cursio .` finds no window open"),
     ("src/disk.rs", 1, "git", "`ask_git` runs `disk::git()`, the git that was found, with the arguments that its callers give"),
     ("src/editor.rs", 1, "editor", "`spawn` runs the launcher that `editor::detect` found, in the editor's app or in a PATH folder named from the root"),
     ("src/files.rs", 2, "root", "`start` runs `/usr/bin/open` to open a file or show it in the Finder, and on Windows Explorer by the whole path that `explorer_program` makes from `SystemRoot`, to show a file selected or open a folder"),
@@ -95,7 +96,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/pty.rs", 1, "shell", "`spawn_shell` runs the shell that its caller chose for the pane"),
     ("src/region.rs", 2, "root", "`ask_to_record` runs `/usr/bin/open` and `take` the `/usr/sbin/screencapture` that `capture_command` names"),
     ("src/remote.rs", 3, "remote", "`ssh_command`, `exec_with` and `connect_with` run the `program` that their callers pass, which is `remote::program()`"),
-    ("src/report.rs", 2, "root+find", "`say` runs `/usr/bin/sw_vers` or `agents::on_path(\"uname\")`, and `write` runs `agents::on_path(\"zip\")`"),
+    // Mended to the new fact: `make_zip` is the zip of `write`, and where there is no `zip` a Windows PC has the `tar.exe` that it brings, which writes a zip for a name that ends in `.zip`.
+    ("src/report.rs", 3, "root+find", "`say` runs `/usr/bin/sw_vers` or `agents::on_path(\"uname\")`, `make_zip` runs `agents::on_path(\"zip\")`, and on Windows the `tar.exe` of `System32` by its whole path that `windows_tar` makes from `SystemRoot`"),
     ("src/screen.rs", 3, "root", "`front`, `capture` and `resize` run `/usr/bin/lsappinfo`, `/usr/sbin/screencapture` and `/usr/bin/sips`"),
     ("src/server.rs", 1, "own", "`start_daemon` starts this program (`current_exe`) as the standalone server"),
     ("src/sessions/codex.rs", 1, "find", "`ask_database` runs `agents::on_path(\"sqlite3\")` to read Codex's own database"),

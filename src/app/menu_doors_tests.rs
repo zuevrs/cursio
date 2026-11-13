@@ -9,7 +9,7 @@ use crate::palette::Command;
 use gpui_kit::{Modifiers, OwnedMenuItem, TestAppContext};
 
 /// The label of each line of the menus that no row of the key table runs, the title of the palette row that is its door (none where the door is not a row), and the way in words.
-const LONE: [(&str, &str, &str); 22] = [
+const LONE: [(&str, &str, &str); 23] = [
     ("About Cursio", "About Cursio", "the palette row that stands in for the menu line"),
     ("Check for Updates…", "Check for updates", "the palette"),
     ("Customize Agents…", "Customize agents...", "the palette"),
@@ -28,6 +28,7 @@ const LONE: [(&str, &str, &str); 22] = [
     ("Customize View…", "Customize view", "the palette"),
     ("Notices", "Notices", "the palette, and the line of the pane head's menu"),
     ("Zoom", "Zoom window", "the palette row that stands in for the menu line; Win+Up and the title bar are the system's"),
+    ("Enter Full Screen", "Enter full screen", "the palette (Exit full screen is its other half), which is the one door on Windows; a Mac has the green button as well"),
     ("Welcome and Setup…", "Set up agents", "the palette"),
     ("Open Config File", "Open config file", "the palette row that stands in for the menu line"),
     ("Release Notes", "Release notes", "the palette"),
