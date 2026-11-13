@@ -549,6 +549,9 @@ impl Workspace {
 
     /// A tab of one or more panes that was started from outside (`cursio tab new`, MCP `tab_open`)
     /// is built with its preset layout and added as one tab behind the one in front; `focus` is that it asked to be brought forward.
+    /// With the helpers in tabs of their own (`helpers_open`, the default) a row of panes that cannot all keep their least room in one tab
+    /// (`kids_beside::keeps_its_least`) is a tab for each pane instead, in one note: eight panes in a window of 1024 points are eight tabs,
+    /// listed under the pane that began them, and not a tab of panes too small to work in.
     #[allow(clippy::too_many_arguments)]
     fn adopt_tab(
         &mut self,
@@ -561,6 +564,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let mut panes = Vec::with_capacity(infos.len());
+        let mut own_names = Vec::with_capacity(infos.len());
         for info in infos {
             if self.panes.contains_key(&info.id) {
                 continue;
@@ -570,11 +574,37 @@ impl Workspace {
                 continue;
             }
             panes.push(self.attach_pane(info, window, cx));
+            own_names.push(info.name.clone());
         }
         let kind = layout.unwrap_or("top");
         let Some(root) = layout::preset_panes(kind, &panes, ratio) else {
             return;
         };
+        if panes.len() > 1
+            && self.config.orchestration.helpers_open == crate::config::HelpersOpen::Tab
+            && !kids_beside::keeps_its_least(&root, self.panes_area(window))
+        {
+            // Each pane is called what it was started with, else what the call named the tab (a name that more than one tab has is told from the others by the list).
+            for (at, (pane, own)) in panes.iter().zip(own_names).enumerate() {
+                let wanted = own.or_else(|| name.clone());
+                let id = self.next_tab;
+                self.next_tab += 1;
+                self.tabs.push(Tab {
+                    id,
+                    root: Node::Leaf(*pane),
+                    focused: *pane,
+                    name: wanted.as_deref().and_then(tabs::clean_name).or(wanted),
+                    kept_with: None,
+                    pinned: false,
+                    zoomed: None,
+                });
+                self.touch(cx);
+                // Only the first can be brought forward, and only when it was asked to be: the others are one note with it.
+                self.arrived(self.tabs.len() - 1, focus && at == 0, window, cx);
+            }
+            cx.notify();
+            return;
+        }
         let focused = panes[0];
         let id = self.next_tab;
         self.next_tab += 1;

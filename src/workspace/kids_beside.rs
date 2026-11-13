@@ -6,7 +6,11 @@
 //! room for panes this wide, a pane that no pane of this window began and a pane whose parent is gone are a tab behind the one in front,
 //! as every pane that was started from outside was before. Nothing is asked of the person: the focus is not taken (the Manager's
 //! composer keeps the keys), a zoom is not undone, nothing is announced (the pane is there, with its head, in the tab the person is
-//! working in) and there is no setting. It changes where a pane is put, and offers nothing new (the freeze of 2026-10-18 holds).
+//! working in). It changes where a pane is put, and offers nothing new (the freeze of 2026-10-18 holds).
+//!
+//! That is the rule of `[orchestration] helpers_open = "beside"`. The default, `tab` (`design38_helpers_fold`), is the other way round: every helper is a
+//! tab of its own, listed under its Manager's row (`sidebar_nest`), so the Manager keeps the whole of its window, and a helper is brought beside the
+//! Manager, and sent back to a tab, by a press (`bring_beside`, `break_pane_out`) whenever there is room for it (`beside`).
 
 use super::*;
 
@@ -37,8 +41,13 @@ pub(super) fn beside(root: &Node, parent: PaneId, kid: PaneId, began: impl Fn(Pa
     };
     let mut joined = root.clone();
     joined.split(target, kid, axis);
-    let room = joined.layout(area, GAP).panes.iter().all(|(_, rect)| rect.w >= BESIDE_WIDTH && rect.h >= BESIDE_HEIGHT);
-    room.then_some((target, axis))
+    keeps_its_least(&joined, area).then_some((target, axis))
+}
+
+/// Whether every pane of a tab laid out as `root` in `area` keeps `BESIDE_WIDTH` by `BESIDE_HEIGHT`: the room that a pane is made for, in a tab that
+/// shares it (`beside`), and the room that a row of panes asked for at once must have to stand in one tab (`Workspace::adopt_tab`).
+pub(super) fn keeps_its_least(root: &Node, area: Rect) -> bool {
+    root.layout(area, GAP).panes.iter().all(|(_, rect)| rect.w >= BESIDE_WIDTH && rect.h >= BESIDE_HEIGHT)
 }
 
 impl Workspace {
@@ -63,6 +72,10 @@ impl Workspace {
     /// that tab, the pane to split and the way. None is a tab of its own: the pane has no parent here, or the parent is in no tab of this
     /// window, or the tab is full, or the window is too narrow.
     pub(super) fn beside_its_parent(&self, info: &PaneInfo, window: &Window) -> Option<(usize, PaneId, Axis)> {
+        // A helper is a tab of its own, listed under its Manager's row, unless the person asked for the old rule (`[orchestration] helpers_open`).
+        if self.config.orchestration.helpers_open != crate::config::HelpersOpen::Beside {
+            return None;
+        }
         let parent = info.parent.or_else(|| self.session.parent_pane(info.id)).filter(|parent| *parent != info.id)?;
         let ix = self.tab_of_pane(parent)?;
         let (target, axis) = beside(&self.tabs[ix].root, parent, info.id, |pane| self.session.parent_pane(pane), self.panes_area(window))?;
@@ -166,6 +179,22 @@ mod tests {
         assert_eq!(beside(&tab, M, K1, manager_began, room(1304.0, 700.0)), Some((M, Axis::Columns)));
         assert_eq!(beside(&tab, M, K1, manager_began, room(1296.0, 700.0)), None);
     }
+
+    #[test]
+    fn a_row_of_panes_asked_for_at_once_keeps_its_least_only_where_every_pane_has_320_by_140() {
+        // One wide pane across the top and seven under it (`top`): the row of seven needs 7 x 320 and the gaps, and the two rows 2 x 140 and the gap.
+        let eight = layout::preset_panes("top", &[1, 2, 3, 4, 5, 6, 7, 8], None).expect("a preset of eight");
+        assert_eq!(eight.leaves().len(), 8);
+        assert!(keeps_its_least(&eight, room(2400.0, 400.0)), "room for all");
+        assert!(!keeps_its_least(&eight, room(1008.0, 600.0)), "a window of 1024: seven panes of 144");
+        assert!(!keeps_its_least(&eight, room(2400.0, 250.0)), "two rows of 125");
+        // Two panes, one over the other, are as wide as the window and half as high.
+        let two = layout::preset_panes("top", &[1, 2], None).expect("a preset of two");
+        assert!(keeps_its_least(&two, room(1424.0, 820.0)));
+        assert!(!keeps_its_least(&two, room(1424.0, 280.0)), "two of 136");
+        // `beside` asks the same of the tab it makes.
+        assert_eq!(beside(&Node::Leaf(M), M, K1, manager_began, room(648.0, 140.0)), Some((M, Axis::Columns)));
+    }
 }
 
 /// The window's side: a Manager's tab in a window of GPUI's test platform (stand-in panes, a closed session), the panes that it began
@@ -186,12 +215,18 @@ mod window_tests {
     }
 
     /// The tabs `tabs` (each a row of the panes it names), in a window `width` by `height` points, the first in front with the keys in
-    /// its first pane. The Manager is the first pane of the first tab, running an agent.
+    /// its first pane. The Manager is the first pane of the first tab, running an agent. The window follows the rule of this file, `helpers_open = "beside"`;
+    /// `open_with` is the same for the other word.
     fn open(cx: &mut TestAppContext, size: (f32, f32), tabs: &[&[PaneId]]) -> Opened {
+        open_with(cx, size, tabs, crate::config::HelpersOpen::Beside)
+    }
+
+    fn open_with(cx: &mut TestAppContext, size: (f32, f32), tabs: &[&[PaneId]], helpers_open: crate::config::HelpersOpen) -> Opened {
         let tabs: Vec<Vec<PaneId>> = tabs.iter().map(|ids| ids.to_vec()).collect();
         let first = tabs[0][0];
         let (guard, handle, workspace) = window(cx, move |window, cx| {
             let mut ws = quiet_workspace(window, cx);
+            ws.config.orchestration.helpers_open = helpers_open;
             for (ix, ids) in tabs.iter().enumerate() {
                 tab_of(&mut ws, ids, &format!("tab {ix}"), window, cx);
             }
@@ -532,6 +567,98 @@ mod window_tests {
         read(cx, &opened, |ws, _, cx| {
             assert_eq!(ws.tabs.len(), 2);
             assert_eq!(ws.pane_name(8212, cx), "renamed");
+        });
+    }
+
+    /// What the server does when `cursio tab new` starts `ids` as one tab, from the pane `parent` (or from a hand): the window is told of the group and adopts it.
+    fn tab_opened(cx: &mut TestAppContext, opened: &Opened, ids: &[PaneId], parent: Option<PaneId>, layout: Option<&str>) {
+        let (_, handle, workspace) = opened;
+        cx.update_window(*handle, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                let panes: Vec<PaneInfo> = ids.iter().map(|id| started_by(parent, *id)).collect();
+                for info in &panes {
+                    if let Some(parent) = info.parent {
+                        ws.session.set_parent_pane(info.id, parent);
+                    }
+                }
+                let news = crate::session::News::TabOpened { tab: 0, name: Some("fleet".to_string()), panes, layout: layout.map(str::to_string), ratio: None, focus: false };
+                ws.on_news(news, window, cx);
+                for id in ids {
+                    ws.session.unregister(*id);
+                }
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn by_default_a_helper_is_a_tab_of_its_own_and_its_manager_keeps_the_whole_window(cx: &mut TestAppContext) {
+        use crate::config::HelpersOpen;
+        assert_eq!(Config::default().orchestration.helpers_open, HelpersOpen::Tab, "the default is the tab");
+        let opened = open_with(cx, (1320.0, 836.0), &[&[9001]], HelpersOpen::Tab);
+        for kid in [9002, 9003] {
+            appears(cx, &opened, started_by(Some(9001), kid));
+        }
+        read(cx, &opened, |ws, window, cx| {
+            assert_eq!(ws.tabs.len(), 3, "each helper has a tab of its own, behind the Manager's");
+            assert_eq!((ws.tabs[0].root.leaves(), ws.tabs[1].root.leaves(), ws.tabs[2].root.leaves()), (vec![9001], vec![9002], vec![9003]));
+            assert_eq!((ws.active, ws.tabs[0].focused), (0, 9001), "nothing was brought forward");
+            assert!(has_the_keys(ws, 9001, window, cx), "the Manager's composer keeps the keyboard");
+            // The Manager has the panes' whole room: the window less the gutter of 8 at each side (it had 648 of 1304 with a helper beside it).
+            let manager = ws.layout.rect_of(9001).expect("drawn");
+            assert_eq!(manager.w, 1320.0 - 2.0 * crate::design::GLASS_GUTTER, "the whole width");
+            assert_eq!(ws.tab_pill.shown().map(|pill| pill.tabs.len()), Some(2), "both tabs are told of in one note, with a way to them");
+            assert_eq!(ws.tab_started_by(1, cx).as_deref(), Some("tab 0"), "a helper's row says which Manager began it");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn with_beside_the_same_helpers_stand_beside_their_manager_as_before(cx: &mut TestAppContext) {
+        use crate::config::HelpersOpen;
+        let opened = open_with(cx, (1320.0, 836.0), &[&[9011]], HelpersOpen::Beside);
+        for kid in [9012, 9013, 9014] {
+            appears(cx, &opened, started_by(Some(9011), kid));
+        }
+        read(cx, &opened, |ws, _, _| {
+            assert_eq!(shape(&ws.tabs[0].root), "(9011 | (9012 / 9013))", "the first two are beside the Manager");
+            assert_eq!(ws.tabs.len(), 2, "the third is a tab");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn eight_panes_of_one_call_are_eight_tabs_where_one_tab_would_leave_them_under_320_by_140(cx: &mut TestAppContext) {
+        use crate::config::HelpersOpen;
+        let ids: Vec<PaneId> = (9102..=9109).collect();
+        // 1024 points: one wide pane across the top and seven in a row under it are 144 wide each.
+        let opened = open_with(cx, (1024.0, 640.0), &[&[9101]], HelpersOpen::Tab);
+        tab_opened(cx, &opened, &ids, Some(9101), None);
+        read(cx, &opened, |ws, _, _| {
+            assert_eq!(ws.tabs.len(), 9, "the Manager's tab and one for each of the eight");
+            for (at, id) in ids.iter().enumerate() {
+                assert_eq!(ws.tabs[1 + at].root.leaves(), vec![*id], "tab {}", 1 + at);
+                assert_eq!(ws.tabs[1 + at].name.as_deref(), Some(format!("kid {id}").as_str()), "each is called what it was started with");
+            }
+            assert_eq!(ws.active, 0, "the person stays where they were");
+            assert_eq!(ws.tab_pill.shown().map(|pill| pill.tabs.len()), Some(8), "one note says that eight tabs opened");
+        });
+        // The same call with the old word is the one tab it always was.
+        let beside = open_with(cx, (1024.0, 640.0), &[&[9201]], HelpersOpen::Beside);
+        tab_opened(cx, &beside, &(9202..=9209).collect::<Vec<PaneId>>(), Some(9201), None);
+        read(cx, &beside, |ws, _, _| {
+            assert_eq!(ws.tabs.len(), 2);
+            assert_eq!(ws.tabs[1].root.leaves().len(), 8, "beside keeps the whole group in one tab, whatever the room");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn two_panes_of_one_call_stay_one_tab_where_each_keeps_its_least(cx: &mut TestAppContext) {
+        use crate::config::HelpersOpen;
+        let opened = open_with(cx, (1440.0, 900.0), &[&[9301]], HelpersOpen::Tab);
+        tab_opened(cx, &opened, &[9302, 9303], Some(9301), None);
+        read(cx, &opened, |ws, _, _| {
+            assert_eq!(ws.tabs.len(), 2, "one tab for the two");
+            assert_eq!(ws.tabs[1].root.leaves(), vec![9302, 9303]);
         });
     }
 }
