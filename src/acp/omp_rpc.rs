@@ -1440,27 +1440,34 @@ pub fn extension_ui_to_elicitation(session_id: &str, request_id: Value, req: &Ex
                     .unwrap_or(false);
                 let opts = q.get("options").and_then(Value::as_array);
                 let mut schema = if let Some(opts) = opts.filter(|o| !o.is_empty()) {
-                    let one_of: Vec<Value> = opts
+                    // Each entry keeps the place of its option in the question: `recommended` counts options, and one that has no label is left out.
+                    let entries: Vec<(usize, Value)> = opts
                         .iter()
-                        .filter_map(|opt| {
+                        .enumerate()
+                        .filter_map(|(place, opt)| {
                             if let Some(s) = opt.as_str() {
-                                Some(json!({"const": s, "title": s}))
+                                Some((place, json!({"const": s, "title": s})))
                             } else {
                                 let label = opt.get("label").or_else(|| opt.get("title")).or_else(|| opt.get("value")).and_then(Value::as_str)?;
                                 let mut entry = json!({"const": label, "title": label});
                                 if let Some(desc) = opt.get("description").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                                     entry["description"] = json!(desc);
                                 }
-                                Some(entry)
+                                Some((place, entry))
                             }
                         })
                         .collect();
+                    let one_of: Vec<Value> = entries.iter().map(|(_, entry)| entry.clone()).collect();
                     if multi {
                         json!({"type": "array", "title": q_text, "items": {"type": "string", "oneOf": one_of}})
                     } else {
                         let mut s = json!({"type": "string", "title": q_text, "oneOf": one_of});
                         if let Some(rec) = q.get("recommended").and_then(Value::as_u64)
-                            && let Some(def_label) = one_of.get(rec as usize).and_then(|e| e.get("const")).and_then(Value::as_str)
+                            && let Some(def_label) = entries
+                                .iter()
+                                .find(|(place, _)| *place as u64 == rec)
+                                .and_then(|(_, entry)| entry.get("const"))
+                                .and_then(Value::as_str)
                         {
                             s["default"] = json!(def_label);
                         }

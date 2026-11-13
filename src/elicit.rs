@@ -19,12 +19,14 @@ pub enum Kind {
     One { options: Vec<(String, String)>, default: Option<usize> },
     /// Any of these.
     Many { options: Vec<(String, String)> },
-    /// A yes or a no.
-    Yes,
-    /// A line of text.
-    Text { default: Option<String> },
-    /// A number; a whole one when `whole`.
-    Number { whole: bool },
+    /// A yes or a no. `default` is the answer that the agent recommends: the list begins on it.
+    Yes { default: Option<bool> },
+    /// A line of text. `fewest` and `most` are how many letters it may have, where the agent said (`minLength`, `maxLength`); its
+    /// `pattern` and `format` are the agent's own to check.
+    Text { default: Option<String>, fewest: Option<usize>, most: Option<usize> },
+    /// A number; a whole one when `whole`. `least` and `most` are the bounds that the agent said (`minimum`, `maximum`, both inclusive),
+    /// and `default` is the one it recommends.
+    Number { whole: bool, least: Option<f64>, most: Option<f64>, default: Option<f64> },
 }
 
 /// One field of a form.
@@ -100,54 +102,77 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
 type Offers = (Vec<(String, String)>, Vec<String>);
 
 /// The options of a choice, from `oneOf`/`anyOf` (a value and the words for it, and perhaps more
-/// words about it) or from `enum` (the words are the values).
+/// words about it) or from `enum` (the words are the values). An entry that says nothing that can be read is left out, and a value that
+/// comes twice is one row, the first one's: two rows that send the same value are no choice, and a list of many that had both marked would
+/// send the value twice.
 fn options_of(schema: &Value, list: &str) -> Option<Offers> {
     let entries = schema.get(list)?.as_array()?;
-    let mut options = Vec::new();
+    let mut options: Vec<(String, String)> = Vec::new();
     let mut notes = Vec::new();
     for entry in entries {
-        match entry {
-            Value::String(value) => {
-                options.push((value.clone(), value.clone()));
-                notes.push(String::new());
-            }
-            entry => {
-                let value = text(entry, "const").or_else(|| text(entry, "title"))?;
-                options.push((value.to_string(), text(entry, "title").unwrap_or(value).to_string()));
-                notes.push(text(entry, "description").unwrap_or_default().to_string());
-            }
+        let (value, words, note) = match entry {
+            Value::String(value) if !value.is_empty() => (value.as_str(), value.as_str(), ""),
+            Value::Object(_) => match text(entry, "const").or_else(|| text(entry, "title")) {
+                Some(value) => (value, text(entry, "title").unwrap_or(value), text(entry, "description").unwrap_or_default()),
+                None => continue,
+            },
+            _ => continue,
+        };
+        if options.iter().any(|(seen, _)| seen == value) {
+            continue;
         }
+        options.push((value.to_string(), words.to_string()));
+        notes.push(note.to_string());
     }
     (!options.is_empty()).then_some((options, notes))
 }
 
-/// One field, read from the schema of a property.
-fn field_of(key: &str, schema: &Value) -> Field {
-    let title = text(schema, "title").unwrap_or(key).to_string();
+/// A count of letters that the agent set (`minLength`, `maxLength`).
+fn letters(schema: &Value, key: &str) -> Option<usize> {
+    schema.get(key).and_then(Value::as_u64).and_then(|count| usize::try_from(count).ok())
+}
+
+/// A bound or a default that the agent gave a number (`minimum`, `maximum`, `default`).
+fn number(schema: &Value, key: &str) -> Option<f64> {
+    schema.get(key).and_then(Value::as_f64).filter(|number| number.is_finite())
+}
+
+/// One field, read from the schema of a property; none when it is of a kind that cannot be asked as it was meant. The protocol has five kinds of
+/// property (a line of text or a choice of one, a number, a whole number, a yes or a no, a choice of many) and says that a client must not draw
+/// any other as one of them, so a `type` that is none of the five is not read, as is a choice that offers nothing to choose from (a list
+/// that is empty or has no entry that can be read, an array with no values): a line of text in its place would send the agent a value of a
+/// kind that it does not take.
+fn field_of(key: &str, schema: &Value) -> Option<Field> {
+    // What a field is called when it has no words of its own: the key, which can be blank too (`form_of` then asks by what the form says).
+    let title = text(schema, "title").filter(|title| !title.trim().is_empty()).unwrap_or(key).to_string();
     let note = text(schema, "description").map(str::to_string);
     let mut notes = Vec::new();
+    let line = || Kind::Text { default: text(schema, "default").map(str::to_string), fewest: letters(schema, "minLength"), most: letters(schema, "maxLength") };
     let kind = match text(schema, "type") {
-        Some("boolean") => Kind::Yes,
-        Some("number") => Kind::Number { whole: false },
-        Some("integer") => Kind::Number { whole: true },
-        Some("array") => match schema.get("items").and_then(|items| options_of(items, "anyOf").or_else(|| options_of(items, "oneOf")).or_else(|| options_of(items, "enum"))) {
-            Some((options, found)) => {
-                notes = found;
-                Kind::Many { options }
-            }
-            None => Kind::Text { default: None },
-        },
-        _ => match options_of(schema, "oneOf").or_else(|| options_of(schema, "enum")) {
+        Some("boolean") => Kind::Yes { default: schema.get("default").and_then(Value::as_bool) },
+        Some(named @ ("number" | "integer")) => {
+            Kind::Number { whole: named == "integer", least: number(schema, "minimum"), most: number(schema, "maximum"), default: number(schema, "default") }
+        }
+        Some("array") => {
+            let items = schema.get("items")?;
+            let (options, found) = options_of(items, "anyOf").or_else(|| options_of(items, "oneOf")).or_else(|| options_of(items, "enum"))?;
+            notes = found;
+            Kind::Many { options }
+        }
+        Some("string") | None => match options_of(schema, "oneOf").or_else(|| options_of(schema, "enum")) {
             Some((options, found)) => {
                 notes = found;
                 let default = text(schema, "default").and_then(|wanted| options.iter().position(|(value, _)| value == wanted));
                 Kind::One { options, default }
             }
-            None => Kind::Text { default: text(schema, "default").map(str::to_string) },
+            // A list that was declared and offers nothing is not a line of text.
+            None if ["oneOf", "enum"].iter().any(|list| schema.get(list).is_some_and(|declared| !declared.is_null())) => return None,
+            None => line(),
         },
+        Some(_) => return None,
     };
     let secret = matches!(kind, Kind::Text { .. }) && (flagged_secret(schema) || says_secret(&title) || note.as_deref().is_some_and(says_secret));
-    Field { key: key.to_string(), title, note, notes, kind, other: None, pictures: Vec::new(), spare: None, secret }
+    Some(Field { key: key.to_string(), title, note, notes, kind, other: None, pictures: Vec::new(), spare: None, secret })
 }
 
 /// Whether the agent's own schema of a field says that it is a secret: JSON Schema's `writeOnly`, the `password` format, or a flag of its own.
@@ -232,7 +257,8 @@ pub fn form_of(params: &Value) -> Option<Form> {
         if other_base(key, properties).is_some() {
             continue;
         }
-        let mut field = field_of(key, &properties[key.as_str()]);
+        // A form with a field that cannot be asked as it was meant is not asked at all: the rest of it would send what the agent cannot use.
+        let mut field = field_of(key, &properties[key.as_str()])?;
         for suffix in ["__other", "_custom", "_note"] {
             let beside = format!("{key}{suffix}");
             if let Some(other) = properties.get(&beside)
@@ -265,6 +291,14 @@ pub fn form_of(params: &Value) -> Option<Form> {
         return None;
     }
     let message = text(params, "message").unwrap_or_default().to_string();
+    // A field that has neither a title nor a key to be called by is asked by what the form says; a form that says nothing either leaves a
+    // question with no words in it, which nobody can answer.
+    for field in fields.iter_mut().filter(|field| field.title.trim().is_empty()) {
+        if message.trim().is_empty() {
+            return None;
+        }
+        field.title = message.trim().to_string();
+    }
     // A form of one field that has no words of its own for it is asked by what the form says (`asking`): the secret is in those words.
     if let [only] = fields.as_mut_slice()
         && only.title == only.key
@@ -274,6 +308,40 @@ pub fn form_of(params: &Value) -> Option<Form> {
         only.secret = true;
     }
     Some(Form { message, fields, pictures: Vec::new() })
+}
+
+impl Field {
+    /// Why a line that was written does not do for this field, in the words of an error (none where it does): it has more or fewer letters than
+    /// the agent said it may, or a number outside the bounds that the agent said. What a line is for the agent to check (`pattern`, `format`) is
+    /// not looked at.
+    pub fn refused(&self, line: &str) -> Option<String> {
+        match &self.kind {
+            Kind::Text { fewest, most, .. } => {
+                let have = line.chars().count();
+                match (fewest, most) {
+                    (_, Some(most)) if have > *most => Some(format!("the agent takes at most {most} letters here, and this is {have}")),
+                    (Some(fewest), _) if have < *fewest => Some(format!("the agent takes at least {fewest} letters here, and this is {have}")),
+                    _ => None,
+                }
+            }
+            Kind::Number { whole, least, most, .. } => {
+                let given = number_of(line, *whole)?.as_f64()?;
+                let said = |bound: &f64| number_words(*bound);
+                match (least, most) {
+                    (Some(least), Some(most)) if given < *least || given > *most => Some(format!("the agent takes a number from {} to {} here", said(least), said(most))),
+                    (Some(least), None) if given < *least => Some(format!("the agent takes a number of {} or more here", said(least))),
+                    (None, Some(most)) if given > *most => Some(format!("the agent takes a number of {} or less here", said(most))),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A bound or a default as it is written: `3` and not `3.0` where it is whole.
+pub fn number_words(number: f64) -> String {
+    if number.fract() == 0.0 && number.abs() < 1e15 { format!("{}", number as i64) } else { format!("{number}") }
 }
 
 impl Form {
@@ -316,8 +384,9 @@ pub fn title_of(form: &Form) -> String {
 /// The question that is put for a field: what the field asks.
 pub fn asking(form: &Form, at: usize) -> String {
     let field = &form.fields[at];
-    if form.fields.len() == 1 && !form.message.trim().is_empty() && field.title == field.key {
-        // A form of one field that has no words of its own for it is asked by what the form says.
+    // A field that has no words of its own (a form of one whose title is its key, or a title that the pictures took everything out of) is asked by
+    // what the form says.
+    if !form.message.trim().is_empty() && (field.title.trim().is_empty() || (form.fields.len() == 1 && field.title == field.key)) {
         form.message.trim().to_string()
     } else {
         field.title.clone()
@@ -442,6 +511,8 @@ pub const NO: &str = "No";
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod kinds_tests;
+#[cfg(test)]
 mod secret_tests;
 #[cfg(test)]
 mod tests {
@@ -500,8 +571,9 @@ mod tests {
         }
         assert!(matches!(&form.fields[1].kind, Kind::Many { options } if options.len() == 2));
         assert!(form.fields[1].other.is_some());
-        assert_eq!(form.fields[2].kind, Kind::Number { whole: true });
-        assert_eq!(form.fields[3].kind, Kind::Yes);
+        // No bound and no default were said for it, so none is read (the same facts as before the bounds were read).
+        assert_eq!(form.fields[2].kind, Kind::Number { whole: true, least: None, most: None, default: None });
+        assert_eq!(form.fields[3].kind, Kind::Yes { default: None });
         assert_eq!(title_of(&form), "Answer 2 questions");
         assert_eq!(asking(&form, 1), "Which parts?");
     }
@@ -514,10 +586,10 @@ mod tests {
         assert_eq!(asking(&select, 0), "Pick one");
 
         let confirm = form_of(&json!({"mode": "form", "message": "Delete it?", "requestedSchema": {"properties": {"value": {"type": "boolean"}}}})).unwrap();
-        assert_eq!(confirm.fields[0].kind, Kind::Yes);
+        assert_eq!(confirm.fields[0].kind, Kind::Yes { default: None });
 
         let line = form_of(&json!({"mode": "form", "message": "Name?", "requestedSchema": {"properties": {"value": {"type": "string", "description": "a name", "default": "x"}}}})).unwrap();
-        assert_eq!(line.fields[0].kind, Kind::Text { default: Some("x".to_string()) });
+        assert_eq!(line.fields[0].kind, Kind::Text { default: Some("x".to_string()), fewest: None, most: None });
         assert_eq!(line.fields[0].note.as_deref(), Some("a name"));
     }
 

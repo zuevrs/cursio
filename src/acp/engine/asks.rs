@@ -498,12 +498,14 @@ impl Engine {
                 let shape = chat::Shape { notes: field.notes.clone(), multi: true, free: own.clone(), ..base.clone() };
                 (choice, (offers, shape))
             }
-            Kind::Yes => {
-                let choice = Choice::new(question.clone(), vec![elicit::YES.to_string(), elicit::NO.to_string()]);
-                let shape = chat::Shape { pick: Some(0), ..base.clone() };
+            Kind::Yes { default } => {
+                let mut choice = Choice::new(question.clone(), vec![elicit::YES.to_string(), elicit::NO.to_string()]);
+                // The list begins on the answer that the agent recommends: a Return on it is what the agent would have.
+                choice.cursor = usize::from(*default == Some(false));
+                let shape = chat::Shape { pick: Some(choice.cursor), ..base.clone() };
                 (choice, (vec![elicit::YES.to_string(), elicit::NO.to_string()], shape))
             }
-            Kind::Text { default } => {
+            Kind::Text { default, .. } => {
                 let mut choice = if secret { Choice::secret(question.clone()) } else { Choice::text(question.clone()) };
                 // The agent's default for a secret is not put in the line: it would be drawn, and sent, as if the person had typed it.
                 if let Some(default) = default.as_ref().filter(|_| !secret) {
@@ -512,8 +514,13 @@ impl Engine {
                 }
                 (choice, (Vec::new(), line_of(None)))
             }
-            Kind::Number { whole } => {
-                let choice = Choice::text(question.clone());
+            Kind::Number { whole, default, .. } => {
+                let mut choice = Choice::text(question.clone());
+                // The agent's default is on the line as it is for a line of text, to be taken as it is or mended.
+                if let Some(default) = default.filter(|default| !*whole || default.fract() == 0.0) {
+                    choice.apply(&Key::Paste(elicit::number_words(default)));
+                    choice.take_changed();
+                }
                 let words = if *whole { "Type a whole number\u{2026}" } else { "Type a number\u{2026}" };
                 (choice, (Vec::new(), line_of(Some(words.to_string()))))
             }
@@ -967,8 +974,8 @@ impl Engine {
             Filled(String),
             /// It is asked as it was: nothing that was given fits it.
             Same,
-            /// It is asked again, with this typed in.
-            Retry(String),
+            /// It is asked again, with this typed in, and with the reason that it did not do where the agent's bounds say it (`Field::refused`).
+            Retry(String, Option<String>),
             /// It is asked again, in this stage.
             Again(Stage),
             /// The form is let go of.
@@ -1009,7 +1016,7 @@ impl Engine {
                 }
                 Step::Filled(words.trim().to_string())
             }
-            (Kind::Yes, Given::Row(row), _) if row < 2 => {
+            (Kind::Yes { .. }, Given::Row(row), _) if row < 2 => {
                 content.insert(field.key.clone(), json!(row == 0));
                 Step::Filled(if row == 0 { elicit::YES } else { elicit::NO }.to_string())
             }
@@ -1060,16 +1067,22 @@ impl Engine {
                 }
                 Step::Filled(words.trim().to_string())
             }
-            (Kind::Text { .. }, Given::Words(words), _) if !words.trim().is_empty() => {
-                content.insert(field.key.clone(), json!(words));
-                Step::Filled(words)
-            }
-            (Kind::Number { whole }, Given::Words(words), _) => match elicit::number_of(&words, *whole) {
-                Some(number) => {
-                    content.insert(field.key.clone(), number);
-                    Step::Filled(words.trim().to_string())
+            (Kind::Text { .. }, Given::Words(words), _) if !words.trim().is_empty() => match field.refused(&words) {
+                Some(why) => Step::Retry(words, Some(why)),
+                None => {
+                    content.insert(field.key.clone(), json!(words));
+                    Step::Filled(words)
                 }
-                None => Step::Retry(words),
+            },
+            (Kind::Number { whole, .. }, Given::Words(words), _) => match elicit::number_of(&words, *whole) {
+                Some(number) => match field.refused(&words) {
+                    Some(why) => Step::Retry(words, Some(why)),
+                    None => {
+                        content.insert(field.key.clone(), number);
+                        Step::Filled(words.trim().to_string())
+                    }
+                },
+                None => Step::Retry(words, None),
             },
             _ => Step::Same,
         };
@@ -1079,7 +1092,13 @@ impl Engine {
                 self.asks.push_front(Pending { id, ask, choice, what: in_form(content, stage), chat_id, window });
                 self.draw_ask(out);
             }
-            Step::Retry(words) => {
+            Step::Retry(words, why) => {
+                if let Some(why) = why {
+                    // As an error, which stays in the Thread; it says how many letters or which numbers, never what was typed (it may be a secret).
+                    self.window(out, chat::Event::Note { text: why.clone(), bad: true });
+                    let shown = format!("  {}", self.look.dim(&format!("not taken: {}", cut(&why, self.room()))));
+                    self.line(out, Block::Tool, &shown);
+                }
                 let mut again = self.field_pending(id, form.clone(), at, content, stage, chat_id);
                 again.choice.apply(&Key::Paste(words));
                 again.choice.take_changed();

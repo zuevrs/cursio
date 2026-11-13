@@ -843,3 +843,4 @@ mod reused_call_ids;
 mod ink;
 mod fork_settings;
 mod thread_corners;
+mod omp_form_kinds;
