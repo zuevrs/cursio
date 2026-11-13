@@ -475,6 +475,8 @@ mod hostile_tests;
 #[cfg(test)]
 mod at_least_tests;
 #[cfg(test)]
+mod crlf_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
