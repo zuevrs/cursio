@@ -12,14 +12,15 @@ fn names_in(dir: &Path) -> Vec<String> {
     names
 }
 
-#[cfg_attr(windows, ignore = "the test takes process number 1 for a live process, as it is on Unix; there is none on Windows, so its piece is taken away")]
 #[test]
 fn the_scratch_folder_of_a_program_that_was_cut_off_is_taken_away_at_the_next_install_and_no_other() {
     let base = kit::folder("shellint-crash");
     let root = base.join("shell-integration");
-    // A number that no process has (the largest a pid can be on this system is far below), one that does (launchd), and our own.
+    // A number that no process has (the largest a pid can be on this system is far below), one that does and is not ours to signal (launchd; `System`
+    // on Windows, which the system keeps from being opened and which is there all the same), and our own.
+    let always = if cfg!(windows) { 4 } else { 1 };
     let dead = root.join(".writing-4000000-17");
-    let running = root.join(".writing-1-17");
+    let running = root.join(format!(".writing-{always}-17"));
     let own = root.join(format!(".writing-{}-17", std::process::id()));
     let persons = root.join(".writing-notes");
     let other = root.join("not-a-scratch-folder");
@@ -34,7 +35,7 @@ fn the_scratch_folder_of_a_program_that_was_cut_off_is_taken_away_at_the_next_in
         assert!(stays.join("zsh/.zshenv").is_file(), "{} is not ours to take away", stays.display());
     }
     let version = dir.file_name().unwrap().to_str().unwrap().to_string();
-    let mut want = vec![version, ".writing-notes".to_string(), "not-a-scratch-folder".to_string(), ".writing-1-17".to_string(), format!(".writing-{}-17", std::process::id())];
+    let mut want = vec![version, ".writing-notes".to_string(), "not-a-scratch-folder".to_string(), format!(".writing-{always}-17"), format!(".writing-{}-17", std::process::id())];
     want.sort();
     assert_eq!(names_in(&root), want, "and nothing else is in the folder");
     let _ = std::fs::remove_dir_all(&base);
