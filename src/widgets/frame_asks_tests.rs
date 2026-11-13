@@ -146,6 +146,24 @@ const ROWS: &[Row] = &[
         reason: "the wait has an end (the tip's delay) and the fade is `TIP_IN` long; a tip that is shown and still asks nothing",
     },
     Row {
+        file: "src/widgets/tip_travel.rs",
+        calls: 1,
+        what: "a tooltip that follows another: the one card glides along the bar to the next control and takes the size of what it says there",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "one spring of about a third of a second (`springs::SOFT`), asked for from the card's first frame until it is at rest; a card at rest, one that came cold, \
+                 a run under reduced motion and a stepped clock ask nothing",
+    },
+    Row {
+        file: "src/rail_ui.rs",
+        calls: 1,
+        what: "the lit square of the rail goes from the tile whose card was open to the one whose card is open now",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "one spring of about a quarter of a second (`springs::SETTLE`); `Glide::wants_frame` is false once the square is at rest, under reduced motion and where the \
+                 clock is stepped by hand, so a pill at rest asks nothing",
+    },
+    Row {
         file: "src/element.rs",
         calls: 1,
         what: "the flash of the cells that were just copied",

@@ -83,10 +83,13 @@ pub(super) fn lit(theme: Theme, step: f32) -> gpui_kit::Hsla {
     mix(ground(theme), theme.text, step)
 }
 
-/// What the card of a question that takes files, and the composer's field, are filled with while a file is dragged over them: the ground lifted by the
-/// design's one wash (`HOVER_STEP`, 6 per cent of the text). The ground is the field's, so one colour serves both and they cannot drift apart.
+/// How far a file that is dragged over a thing lifts its ground: the design's one wash, 6 per cent of the text, the step of a pointer resting on it.
+const DROP_STEP: f32 = crate::theme::HOVER_STEP;
+
+/// What the card of a question that takes files, and the composer's field, are filled with while a file is dragged over them: the ground lifted by
+/// `DROP_STEP`. The ground is the field's, so one colour serves both and they cannot drift apart.
 pub(super) fn drop_ground(theme: Theme) -> gpui_kit::Hsla {
-    lit(theme, crate::theme::HOVER_STEP)
+    lit(theme, DROP_STEP)
 }
 
 /// What a thing that takes files is given while a file is dragged over it: its ground lifted (`drop_ground`) and nothing else, so no edge of another colour, no

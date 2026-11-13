@@ -1,6 +1,6 @@
 //! A file that is held over the field of a Thread moves no box (the field lifts its ground and nothing else, `ask_card::dropping`), a drag that goes out again leaves
-//! nothing behind, and a file that is let go is taken and is a chip in the row over the field, as it was. The colour is pinned in `tests/file_drop_quiet.rs`. The chip
-//! rises only where motion is wanted, which is never in a test (`motion::tray_moves`), so here it stands at its place at once.
+//! nothing behind, and a file that is let go is taken and is a chip in the row at the top of the field's card, as it was. The colour is pinned in
+//! `tests/file_drop_quiet.rs`. The chip rises only where motion is wanted, which is never in a test (`motion::tray_moves`), so here it stands at its place at once.
 
 use super::*;
 use gpui_kit::{FileDropEvent, PlatformInput};
@@ -36,7 +36,7 @@ fn drag_over(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str, paths
 }
 
 #[gpui_kit::test]
-fn a_file_held_over_the_field_moves_no_box_and_one_let_go_is_taken_as_a_chip_over_the_field(cx: &mut TestAppContext) {
+fn a_file_held_over_the_field_moves_no_box_and_one_let_go_is_taken_as_a_chip_in_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     let file = a_file("held.txt");
     let before = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 860.0)).unwrap();
@@ -52,11 +52,12 @@ fn a_file_held_over_the_field_moves_no_box_and_one_let_go_is_taken_as_a_chip_ove
     let away = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert_eq!(away.get("chat-field"), Some(&field), "a drag that went out leaves the field as it was");
     assert!(view.read_with(cx, |view, _| view.files.is_empty()), "going out takes nothing");
-    // Let go over the field: the file is taken and its chip stands in the row over the field, whole and at its place (nothing rises in a test).
+    // Let go over the field: the file is taken and its chip stands in the row at the top of the field's card, whole and at its place (nothing rises in a test).
     drag_over(cx, handle, "chat-field", vec![file.clone()], How::Dropped);
     let taken = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert_eq!(view.read_with(cx, |view, _| view.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>()), [file.to_string_lossy().into_owned()]);
     let chip = *taken.get("chat-file-0").unwrap_or_else(|| panic!("the chip of the file is drawn: {:?}", names_with(&taken, "chat-")));
     let field_now = taken["chat-field"];
-    assert!(chip.1 + chip.3 <= field_now.1 + 0.5, "the chip is over the field: chip {chip:?}, field {field_now:?}");
+    assert!(chip.1 >= field_now.1 - 0.5 && chip.1 + chip.3 <= field_now.1 + field_now.3 + 0.5, "the chip is in the field's card: chip {chip:?}, field {field_now:?}");
+    assert!(chip.0 >= field_now.0 - 0.5 && chip.0 + chip.2 <= field_now.0 + field_now.2 + 0.5, "and within its width: chip {chip:?}, field {field_now:?}");
 }
