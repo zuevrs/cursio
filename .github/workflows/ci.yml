@@ -13,9 +13,13 @@ name: CI
 #   repository does it, so that a run tests a tip that stays.
 # * Linux, in every run: the part of Cursio that has no window (the session server, the CLI, the remote install). It is cheap, and it
 #   is what runs on a far computer. On our own Mac it also checks the Linux target, as the local gate does.
-# * macOS, in every run when CI_RUNS_ON is set (a pull request of THIS repository is one): our own Mac costs nothing a minute. With
-#   no variable it stays as it was, by hand, on a version tag and once a week, because GitHub's macOS minutes cost ten times as much as
-#   Linux ones in a private repository. (A public repository pays nothing for them: then delete the second half of that `if:`.)
+# * macOS, after Linux and the dependencies (`needs:`): those two take minutes and macOS takes most of an hour or two on the one runner, so
+#   a change that either of them refuses is told at once and never holds the Mac for the long job. When CI_RUNS_ON is set it runs for a
+#   pull request of THIS repository, a version tag and the weekly cron, as it did, and for a run begun by hand (workflow_dispatch) only
+#   when its box `macos` is ticked (`gh workflow run ci.yml -f macos=true`): the run of a tip that has stood quiet is the short one unless
+#   it asks for macOS too. Our own Mac costs nothing a minute. With no variable it stays as it was, by hand, on a version tag and once a
+#   week, and the box is not read, because GitHub's macOS minutes cost ten times as much as Linux ones in a private repository. (A public
+#   repository pays nothing for them: then delete the second half of that `if:`.)
 # * The dependencies, in every run (the weekly one too): licences, known vulnerabilities and where the code comes from (see deny.toml).
 #
 # A pull request from a FORK never runs on our own Mac (it would be a stranger's code on our machine): the `if:` of every job says so,
@@ -29,6 +33,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "Also run the macOS job, which takes an hour or more on our one runner. Read only when CI_RUNS_ON is set: with no variable a run begun by hand has it, as it did."
+        type: boolean
+        default: false
   schedule:
     - cron: "17 5 * * 1"
 
@@ -112,9 +121,15 @@ jobs:
     # Held back by the cost of GitHub's macOS minutes only when the job runs there: see the note at the top.
     # A pull request of Dependabot's does not take the one runner for this job (one held it for 13 minutes in front of main's own run on
     # 2026-10-30): Linux and the dependencies still run for it, and a bump is tried on a Mac of ours before it is merged.
+    # After the two short jobs: when either fails or is skipped this one is skipped, so the long run never begins for a change that Linux or the
+    # licence check already refused. Every run that has this job also has those two (their `if:` is the fork guard alone).
+    needs: [linux, dependencies]
+    # The third condition below is the box of a run begun by hand: on our own runner such a run has this job only when the box `macos` is
+    # ticked; with no variable it has it as before, and a pull request, a tag and the weekly cron never read the box.
     if: >-
       (vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
       && (vars.CI_RUNS_ON != '' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/v'))
+      && (vars.CI_RUNS_ON == '' || github.event_name != 'workflow_dispatch' || inputs.macos)
       && github.actor != 'dependabot[bot]'
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["macos-15"]') }}
     # The same slack as in the Linux job above, for the same reason.
