@@ -86,11 +86,19 @@ pub use everywhere::earlier_everywhere;
 // what each source says as plain data, and the one `merge` that makes a list of them.
 #[cfg(feature = "gui")]
 mod running;
-// Cursor Agent's persistent sessions, which are a list that a program can ask for without starting anything (build272).
+// Cursor Agent's persistent sessions, which are a list that a program can ask for without starting anything (build272). They are tmux sessions, so the
+// reading is a Unix one, and a Windows is given a reader that says there is nothing to read (no row, no word).
 #[cfg(feature = "gui")]
+#[cfg(unix)]
 mod persistent;
 #[cfg(feature = "gui")]
+#[cfg(unix)]
 pub use persistent::cursor_persistent;
+#[cfg(feature = "gui")]
+#[cfg(windows)]
+pub fn cursor_persistent(_look: &Look) -> Reading {
+    Reading::Absent
+}
 #[cfg(feature = "gui")]
 pub use running::{Doing, Look, Memory, Reader, Reading, Running, Scope, Way, asked_clock, claude_registry, merge, roots_of, write_clock};
 // Only the tests of the group name how a session is known: the window reads it as a word (`Known::word`).
@@ -99,6 +107,7 @@ pub use running::Known;
 #[cfg(all(test, feature = "gui"))]
 mod running_tests;
 #[cfg(all(test, feature = "gui"))]
+#[cfg(unix)]
 mod persistent_tests;
 // What a person typed in omp's sessions, for the history window of a Thread (`ctrl+r`).
 #[cfg(feature = "gui")]

@@ -17,7 +17,6 @@ fn list(lines: &[String]) -> String {
     text
 }
 
-#[cfg(unix)]
 #[test]
 fn the_question_that_is_asked_has_the_ten_fields_that_are_read() {
     let fields: Vec<&str> = FORMAT.split('\t').collect();
@@ -140,7 +139,6 @@ fn what_tmux_answers_is_a_list_a_list_of_none_or_a_list_that_could_not_be_had() 
 // ---- the one question ---------------------------------------------------------------------------------------------------------
 
 /// A folder with a `cursor-agent` that does nothing and a `tmux` that is the given script, for the programs to be looked for in.
-#[cfg(unix)]
 fn programs(tmux: &str) -> Vec<PathBuf> {
     let dir = crate::testkit::scratch::fresh("persistent");
     crate::testkit::stage::executable(&dir.join("cursor-agent"), "#!/bin/sh\nexit 0\n");
@@ -149,7 +147,6 @@ fn programs(tmux: &str) -> Vec<PathBuf> {
 }
 
 /// A `tmux` that lists what is in `answer.txt` beside it, and refuses every other question and every other place for the socket.
-#[cfg(unix)]
 fn lists_what_is_beside_it() -> &'static str {
     "#!/bin/sh\n\
      [ \"$#\" -eq 8 ] && [ \"$1\" = -u ] && [ \"$2\" = -L ] && [ \"$3\" = cursor-agent ] && [ \"$4\" = -f ] && [ \"$5\" = /dev/null ] && [ \"$6\" = list-sessions ] && [ \"$7\" = -F ] \
@@ -158,15 +155,12 @@ fn lists_what_is_beside_it() -> &'static str {
      while IFS= read -r row; do printf '%s\\n' \"$row\"; done < \"${0%/*}/answer.txt\"\n"
 }
 
-#[cfg(unix)]
 fn say(dirs: &[PathBuf], text: &str) {
     std::fs::write(dirs[0].join("answer.txt"), text).unwrap();
 }
 
-#[cfg(unix)]
 const PATIENT: Duration = Duration::from_secs(30);
 
-#[cfg(unix)]
 #[test]
 fn the_list_of_a_server_is_asked_with_one_question_and_read() {
     let dirs = programs(lists_what_is_beside_it());
@@ -183,7 +177,6 @@ fn the_list_of_a_server_is_asked_with_one_question_and_read() {
     assert_eq!(got, [("c-open", Some(Doing::Open)), ("c-away", Some(Doing::Background))]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_list_longer_than_a_pipe_holds_is_read_to_its_end() {
     let dirs = programs(lists_what_is_beside_it());
@@ -195,7 +188,6 @@ fn a_list_longer_than_a_pipe_holds_is_read_to_its_end() {
     assert_eq!(found.len(), 2_000);
 }
 
-#[cfg(unix)]
 #[test]
 fn no_server_is_an_empty_list_and_a_failure_is_a_line_that_says_so() {
     let nobody = programs("#!/bin/sh\necho 'no server running on /tmp/tmux-501/cursor-agent' >&2\nexit 1\n");
@@ -204,7 +196,6 @@ fn no_server_is_an_empty_list_and_a_failure_is_a_line_that_says_so() {
     assert_eq!(persistent_in(&broken, PATIENT), Reading::Unreadable("protocol version mismatch (client 8, server 7)".to_string()));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_tmux_that_does_not_answer_is_ended_and_said_to_have_been_too_slow() {
     // `exec` so that what is ended is the program that sleeps and nothing is left behind it.
@@ -214,7 +205,6 @@ fn a_tmux_that_does_not_answer_is_ended_and_said_to_have_been_too_slow() {
     assert!(began.elapsed() < Duration::from_secs(15), "ended at its time and not at the program's: {:?}", began.elapsed());
 }
 
-#[cfg(unix)]
 #[test]
 fn there_is_nothing_to_ask_where_tmux_or_cursor_agent_is_not() {
     // No tmux: Cursor Agent has no persistent sessions to list, and that is no failure.

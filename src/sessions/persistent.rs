@@ -10,28 +10,22 @@
 //!
 //! The decision of what an answer means is plain data (`reading_of`), and so is what a line says (`persistent_of`), so a test hands them literals; the
 //! one function that starts a program is `ask`, and a test gives it a stand-in `tmux`, never a real one.
-#![cfg_attr(windows, allow(dead_code))]
 
 use super::running::{Doing, Known, Look, Reading, Running};
 use super::*;
-#[cfg(unix)]
 use std::process::Stdio;
 
 /// What the tmux server of Cursor Agent is called, as its own program names it when it is told no other.
-#[cfg(unix)]
 const SERVER: &str = "cursor-agent";
 
 /// The folder its program tells tmux to keep the socket in (`TMUX_TMPDIR`), so that its server is the one that this asks.
-#[cfg(unix)]
 const SOCKET_FOLDER: &str = "/tmp";
 
 /// How long tmux is given to answer: it answers at once, and a server that does not is one that is stopped or stuck.
-#[cfg(unix)]
 pub const ASK_WITHIN: Duration = Duration::from_secs(5);
 
 /// The line tmux is asked to write for each session: what Cursor Agent's own list reads, in its order, and the two clocks of the session before the title
 /// and the folder (which come last because they are the ones that are text). Written with a tab between, as its own program does.
-#[cfg(unix)]
 pub(super) const FORMAT: &str = "#{session_name}\t#{session_attached}\t#{@cursor_managed}\t#{@cursor_workspace_hash}\t#{@cursor_session_version}\t#{@cursor_chat_id}\t#{session_created}\t#{session_activity}\t#{pane_title}\t#{session_path}";
 
 /// How many fields a line of the list has.
@@ -150,7 +144,6 @@ pub fn reading_of(outcome: Outcome) -> Reading {
 
 /// Asks the tmux at `program` for the list of Cursor Agent's server, and ends it when `within` is over. Nothing is attached and nothing is written: the
 /// environment is only where the socket is (and the home), so that it asks the server of this person and no other.
-#[cfg(unix)]
 pub fn ask(program: &Path, within: Duration) -> Outcome {
     let mut command = crate::os_exec::command(program);
     command.args(["-u", "-L", SERVER, "-f", "/dev/null", "list-sessions", "-F", FORMAT]).env_clear().env("TMUX_TMPDIR", SOCKET_FOLDER);
@@ -197,7 +190,6 @@ pub fn ask(program: &Path, within: Duration) -> Outcome {
 
 /// What asking for Cursor Agent's persistent sessions gives, when the programs are looked for in `dirs`: nothing to read if Cursor Agent or tmux is not in
 /// them, else what tmux says.
-#[cfg(unix)]
 pub fn persistent_in(dirs: &[PathBuf], within: Duration) -> Reading {
     let installed = crate::agents::find(Product::Cursor.spec().tui_binary, dirs).is_some();
     match crate::agents::find("tmux", dirs) {
@@ -206,19 +198,8 @@ pub fn persistent_in(dirs: &[PathBuf], within: Duration) -> Reading {
     }
 }
 
-/// Cursor Agent's reader (`Way::Command`): its persistent sessions, asked of tmux. Nothing to read on a computer that has no tmux.
+/// Cursor Agent's reader (`Way::Command`): its persistent sessions, asked of tmux, which is looked for where the window finds agents. Nothing to read on a
+/// computer that has no tmux (a Windows is given its own reader by `sessions.rs`, which says so at once).
 pub fn cursor_persistent(_look: &Look) -> Reading {
-    persistent_here()
-}
-
-/// The programs are looked for where the window finds agents.
-#[cfg(unix)]
-fn persistent_here() -> Reading {
     persistent_in(&crate::agents::search_dirs(), ASK_WITHIN)
-}
-
-/// Cursor Agent's persistent sessions are tmux sessions, and a Windows has no tmux to ask: there is nothing to read there, so no row and no word.
-#[cfg(windows)]
-fn persistent_here() -> Reading {
-    Reading::Absent
 }
