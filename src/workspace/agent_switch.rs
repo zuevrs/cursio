@@ -672,6 +672,8 @@ impl Workspace {
             && let Some(chat) = &old_pane.chat
         {
             chat.read(cx).draft_save_now(cx);
+            // Kept for the Thread's session; no pane is given the number of the one that is let go of (the shell has a number of its own), so it holds nothing.
+            chat.read(cx).draft_forget_pane_number(cx);
         }
         let new = self.spawn_pane(cwd, None, window, cx);
         if let Some(created) = self.panes.get_mut(&new) {
