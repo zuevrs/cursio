@@ -292,8 +292,15 @@ impl Zone {
         &self.name
     }
 
+    /// The zone that the table of places by name has for `name`, called as it was asked for. It is what a computer with no zone files to read has (`names`).
+    #[cfg(any(windows, test))]
+    fn from_table(name: &str) -> Option<Zone> {
+        let zone = Zone::posix(names::rule_of(name)?).ok()?;
+        Some(Zone { name: name.to_string(), ..zone })
+    }
+
     /// The zone called `name`: `UTC`, an offset (`+03:00`, `UTC-5`) or a name from the system's time zone database
-    /// (`Europe/Moscow`). Why not, when there is none.
+    /// (`Europe/Moscow`; on Windows, which keeps none, from the table that Cursio carries). Why not, when there is none.
     pub fn named(name: &str) -> Result<Zone, String> {
         let name = name.trim();
         let lower = name.to_ascii_lowercase();
@@ -323,21 +330,20 @@ impl Zone {
         Err(format!("no time zone is called {name} (it is looked for in /usr/share/zoneinfo; is tzdata installed?)"))
     }
 
-    /// A zone asked for by name on Windows, which keeps no time zone files to read: the zone of this computer when the name is the one it has, and
-    /// else the words that say why not and what to write instead.
+    /// A zone asked for by name on Windows, which keeps no time zone files to read: the zone of this computer when the name is the one it has (what Windows says of
+    /// its own clock, which Windows keeps up to date), else the place of that name in the table that Cursio carries (`names`), and else the words that say why not
+    /// and what to write instead.
     #[cfg(windows)]
     fn named_on_windows(name: &str) -> Result<Zone, String> {
-        let here = Zone::of_windows();
-        if let Some(zone) = &here
-            && zone.name.eq_ignore_ascii_case(name)
-        {
-            return Ok(zone.clone());
+        if let Some(zone) = Zone::of_windows().filter(|zone| zone.name.eq_ignore_ascii_case(name)) {
+            return Ok(zone);
         }
-        Err(format!(
-            "no time zone is called {name}: Windows keeps no time zone files, so only the zone of this computer ({}) can be asked for by name; \
-             another is written as an offset such as +03:00",
-            here.as_ref().map_or("not known", |zone| zone.name())
-        ))
+        Zone::from_table(name).ok_or_else(|| {
+            format!(
+                "no time zone is called {name}: Windows keeps no time zone files, and none of the places that Cursio carries has that name; \
+                 write a name such as Europe/Moscow as the time zone database spells it, or an offset such as +03:00"
+            )
+        })
     }
 
     /// The zone that Windows says the clock of this computer follows: the rule that it keeps, called by the name of the place that the table of its
@@ -540,6 +546,11 @@ fn offset_word(word: &str) -> Option<i64> {
     ((0..=14).contains(&hours) && (0..60).contains(&minutes)).then_some(sign * (hours * 3600 + minutes * 60))
 }
 
+// The table of places by name that a computer with no zone files reads instead (`Zone::from_table`); the tests read it on every computer.
+#[cfg(any(windows, test))]
+mod names;
+#[cfg(test)]
+mod names_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(all(test, windows))]
