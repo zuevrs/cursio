@@ -392,15 +392,20 @@ impl VendorHooks for CursorHooks {
 pub const RUN_CURSOR: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook cursor"#;
 
 /// The events of Cursor Agent that Cursio is told of: a session begins and
-/// ends, a prompt is sent, a tool or a command or an edit is done, a helper
-/// starts and stops, and the turn ends. Cursor has no event for waiting on a
+/// ends, a prompt is sent, a tool or a command or an edit is done (or failed),
+/// a helper starts and stops, the context is made smaller, and the turn ends.
+/// Cursor has no event for waiting on a
 /// permission (`beforeShellExecution` and `beforeMCPExecution` fire before the
 /// action and answer allow, deny or ask, so a hook there decides and does not
-/// tell, and the CLI fires only those two, `afterShellExecution`,
-/// `afterMCPExecution`, `afterFileEdit`, `postToolUse`, `stop` and
-/// `sessionStart`), so that is read off the screen. Nothing that can allow or
+/// tell), so that is read off the screen. Nothing that can allow or
 /// refuse an action is among them: what Cursio is told is what has happened.
-pub const CURSOR_EVENTS: [&str; 9] = [
+///
+/// The CLI of 2026.11.11 sends all 21 of Cursor's events (a step waits for the hooks that are run for it). The ten that are left out: `preToolUse`,
+/// `beforeShellExecution`, `beforeMCPExecution` and `beforeReadFile` answer allow or deny; `afterMCPExecution` says what `postToolUse` says
+/// of the same call; `beforeTabFileRead` and `afterTabFileEdit` are of Tab and `workspaceOpen` of the app, none of a session; `afterAgentThought`
+/// would start a process at every block of thought, which the agent waits for, to keep a mark that every tool already keeps; and
+/// `afterAgentResponse` brings the tokens of a turn, for which a hook has no place yet (`Told` has no field for them).
+pub const CURSOR_EVENTS: [&str; 11] = [
     "sessionStart",
     "beforeSubmitPrompt",
     "postToolUse",
@@ -410,6 +415,8 @@ pub const CURSOR_EVENTS: [&str; 9] = [
     "subagentStop",
     "stop",
     "sessionEnd",
+    "postToolUseFailure",
+    "preCompact",
 ];
 
 /// How many seconds Cursor lets one of Cursio's hooks take.
@@ -449,7 +456,13 @@ pub fn cursor(report: &Value) -> Verdict {
             ..Told::default()
         }),
         "preToolUse" | "beforeShellExecution" | "beforeMCPExecution" | "afterAgentThought" => working(None),
+        // A tool that the user cancelled (`is_interrupt`) is no sign of work: the `stop` that comes with it, `aborted`, ends the turn.
+        "postToolUseFailure" if report.get("is_interrupt").and_then(Value::as_bool) == Some(true) => Verdict::Nothing,
+        // One that a permission refused did not run: the agent goes on, and no step is said of it.
+        "postToolUseFailure" if text(report, "failure_type") == Some("permission_denied") => working(None),
         "postToolUse" | "postToolUseFailure" => working(text(report, "tool_name").and_then(|tool| other_step(tool, input))),
+        // The context is made smaller, which takes a while with no tool in it: at work, and nothing is wanted of the person.
+        "preCompact" => working(Some("Compacting the conversation".to_string())),
         "afterMCPExecution" => working(text(report, "tool_name").and_then(|tool| other_step(&format!("MCP:{tool}"), &Value::Null))),
         "afterShellExecution" => working(
             text(report, "command").and_then(|command| step("Bash", &json!({ "command": command }))),
@@ -1056,9 +1069,64 @@ mod tests {
         );
         assert_eq!(said(json!({"hook_event_name": "sessionStart", "session_id": "s"})), Verdict::Clear);
         assert_eq!(said(json!({"hook_event_name": "sessionEnd", "reason": "completed"})), Verdict::Clear);
-        // What is not told of, and what is not Cursor's.
-        assert_eq!(said(json!({"hook_event_name": "preCompact"})), Verdict::Nothing);
+        // What is not told of, and what is not Cursor's: an event that is left out of `CURSOR_EVENTS` says nothing of a state.
+        assert_eq!(said(json!({"hook_event_name": "workspaceOpen"})), Verdict::Nothing);
+        assert_eq!(said(json!({"hook_event_name": "afterAgentResponse", "text": "done"})), Verdict::Nothing);
         assert_eq!(said(json!({"hook_event_name": "Stop"})), Verdict::Nothing);
+    }
+
+    #[test]
+    fn a_tool_that_failed_and_a_compaction_are_told_and_the_events_that_say_nothing_new_are_left_out() {
+        let said = |report: Value| cursor(&report);
+        // What the CLI of 2026.11.11 sends for a command that ran out of time.
+        let failed = |kind: &str, interrupt: bool| {
+            said(json!({
+                "hook_event_name": "postToolUseFailure",
+                "tool_name": "Shell",
+                "tool_input": {"command": "npm test"},
+                "error_message": "Command timed out after 30s",
+                "failure_type": kind,
+                "duration": 30000,
+                "is_interrupt": interrupt,
+            }))
+        };
+        assert_eq!(failed("timeout", false), working_at("Ran npm test"));
+        assert_eq!(failed("error", false), working_at("Ran npm test"));
+        // One that a permission refused did not run, and the agent goes on: at work, with no step to say.
+        assert_eq!(failed("permission_denied", false), state(AgentState::Working, None));
+        // One that the user cancelled is no sign of work: the `stop` that follows, `aborted`, says the turn is over.
+        assert_eq!(failed("error", true), Verdict::Nothing);
+        // The context is made smaller (what the CLI sends: how full it was and how much is to be summarised).
+        let compacting = json!({
+            "hook_event_name": "preCompact",
+            "trigger": "auto",
+            "context_usage_percent": 85,
+            "context_tokens": 120000,
+            "context_window_size": 128000,
+            "message_count": 45,
+            "messages_to_compact": 30,
+            "is_first_compaction": true,
+        });
+        assert_eq!(said(compacting.clone()), working_at("Compacting the conversation"));
+        // Both go into the hooks, and none of the ten that are left out does.
+        let (_, added) = cursor_add(None).unwrap().unwrap();
+        assert!(added.contains(&"postToolUseFailure") && added.contains(&"preCompact"), "{added:?}");
+        for left_out in [
+            "preToolUse",
+            "beforeShellExecution",
+            "beforeMCPExecution",
+            "beforeReadFile",
+            "afterMCPExecution",
+            "beforeTabFileRead",
+            "afterTabFileEdit",
+            "afterAgentThought",
+            "afterAgentResponse",
+            "workspaceOpen",
+        ] {
+            assert!(!CURSOR_EVENTS.contains(&left_out), "{left_out}");
+        }
+        // What the hook answers a compaction with is no message to the person: `{}`.
+        assert_eq!(HOOKS.reply_of(Some(&compacting)), Some("{}"));
     }
 
     #[test]
