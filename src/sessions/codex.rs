@@ -1,18 +1,21 @@
 //! The sessions of Codex: the rollout files it keeps them in, and the two places where Codex Desktop says what it calls them.
 //!
 //! A session is a `rollout-<time>-<id>.jsonl` under `sessions/<year>/<month>/<day>/`: a `session_meta` line first, then what was
-//! said. Codex Desktop keeps two things more: `session_index.jsonl`, the name each thread is shown by, and `state_<n>.sqlite`,
-//! whose table `threads` has that name too, the folder, and whether the thread was archived (an archived one is moved to
-//! `archived_sessions/`). The files are the sessions and the other two only say more of them: a thread that has no file cannot
-//! be gone back to and is not listed, and where there is no index, or no `sqlite3` to read the database with, what is listed is
-//! what the files say.
+//! said. Codex packs an old one into `rollout-<time>-<id>.jsonl.zst` (the same lines, in Zstandard frames): it is listed and read
+//! as the file it was, through what its frames unpack to. Codex Desktop keeps two things more: `session_index.jsonl`, the name each
+//! thread is shown by, and `state_<n>.sqlite`, whose table `threads` has that name too, the folder, and whether the thread was
+//! archived (an archived one is moved to `archived_sessions/`). The files are the sessions and the other two only say more of them:
+//! a thread that has no file cannot be gone back to and is not listed, and where there is no index, or no `sqlite3` to read the
+//! database with, what is listed is what the files say.
 //!
 //! Every read here is bounded (the head of a file, a line, the index, what `sqlite3` says and how long it is given), because the
-//! files are the agent's: a line of one can be the pictures that a person pasted into a message, and Codex can be writing to
-//! the database as it is read.
+//! files are the agent's: a line of one can be the pictures that a person pasted into a message, a few bytes of a packed one can
+//! unpack to gigabytes, and Codex can be writing to the database as it is read.
 
 use super::*;
-use std::io::{Seek, SeekFrom};
+use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
+use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
+use std::io::{self, Seek, SeekFrom, Take};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Instant;
@@ -72,11 +75,11 @@ pub(crate) fn sessions(home: &Path, ask: Ask, now: SystemTime) -> Vec<Past> {
     let mut files = match ask.reach.only {
         // One session that is asked for by its id is looked for by the name of its file, and not among the newest of them.
         Some(_) => named(&home.join("sessions"), ask.reach),
-        None => newest(&home.join("sessions"), &[".jsonl"], false),
+        None => newest(&home.join("sessions"), &ENDS_KEPT, false),
     };
     if ask.archived {
         // Put away, a file is `rollout-...json`: the extension is not the one it had.
-        files.extend(newest(&home.join("archived_sessions"), &[".jsonl", ".json"], true));
+        files.extend(newest(&home.join("archived_sessions"), &ENDS_PUT_AWAY, true));
     }
     // What is within reach is told by when each file was last written (a stat, not a read), and the newest of those are the ones whose
     // heads are read: a file that is not within reach is not opened, and a head is up to `MOST_READ` bytes.
@@ -178,12 +181,8 @@ fn newest(dir: &Path, ends: &[&str], put_away: bool) -> Vec<(PathBuf, bool)> {
 /// id of its session, after a dash (`rollout-2026-10-12T10-00-00-<id>.jsonl`).
 fn named(dir: &Path, reach: Reach) -> Vec<(PathBuf, bool)> {
     let mut rollouts = Vec::new();
-    collect_rollouts(dir, &mut rollouts, 0, &[".jsonl"]);
-    rollouts
-        .into_iter()
-        .filter(|path| path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| is_of_thread(reach, stem)))
-        .map(|path| (path, false))
-        .collect()
+    collect_rollouts(dir, &mut rollouts, 0, &ENDS_KEPT);
+    rollouts.into_iter().filter(|path| stem_of(path).is_some_and(|stem| is_of_thread(reach, stem))).map(|path| (path, false)).collect()
 }
 
 /// Whether the rollout named `stem` is a file of the session `reach` asks for: the file the thread began in, which is named after the thread
@@ -314,7 +313,7 @@ pub(crate) fn pieces(file: &Path) -> Vec<Piece> {
 /// The file that `second` goes on from, with how much of it is the thread's: the newest file of the thread that came before `second`, whose
 /// bytes end a line where `second`'s `history_base` says they do. None for a file that does not go on from another.
 fn base_of(second: &Path) -> Option<Piece> {
-    let stem = second.file_stem()?.to_str()?;
+    let stem = stem_of(second)?;
     // Only a file that is named after a rollout as well as a thread can be one that a thread went on in.
     if !stem.contains('_') {
         return None;
@@ -323,13 +322,12 @@ fn base_of(second: &Path) -> Option<Piece> {
     // Codex keeps its files in `sessions/` and, once they are put away, in `archived_sessions/`, beside each other.
     let home = second.ancestors().skip(1).find(|dir| dir.file_name().is_some_and(|name| name == "sessions" || name == "archived_sessions"))?.parent()?;
     let mut named = Vec::new();
-    collect_rollouts(&home.join("sessions"), &mut named, 0, &[".jsonl"]);
-    collect_rollouts(&home.join("archived_sessions"), &mut named, 0, &[".jsonl", ".json"]);
+    collect_rollouts(&home.join("sessions"), &mut named, 0, &ENDS_KEPT);
+    collect_rollouts(&home.join("archived_sessions"), &mut named, 0, &ENDS_PUT_AWAY);
     let reach = Reach::one(&thread);
-    let stem_of = |path: &Path| path.file_stem().and_then(|stem| stem.to_str()).map(str::to_string);
-    named.retain(|path| stem_of(path).is_some_and(|name| name.as_str() < stem && is_of_thread(reach, &name)));
+    named.retain(|path| stem_of(path).is_some_and(|name| name < stem && is_of_thread(reach, name)));
     // The names begin with the time: the last is the newest of the files that came before this one.
-    named.sort_by_key(|path| std::cmp::Reverse(stem_of(path)));
+    named.sort_by_key(|path| std::cmp::Reverse(stem_of(path).map(str::to_string)));
     named.into_iter().find(|path| ends_a_line(path, offset)).map(|path| Piece { path, limit: Some(offset) })
 }
 
@@ -349,10 +347,14 @@ fn history_base(path: &Path) -> Option<(String, u64)> {
     base
 }
 
-/// Whether the first `offset` bytes of the file end a line of it: it is at least so long, and the last of them is a newline.
+/// Whether the first `offset` bytes of the file end a line of it: it is at least so long, and the last of them is a newline. For a packed
+/// file the bytes are those that it unpacks to.
 fn ends_a_line(path: &Path, offset: u64) -> bool {
-    let Some(mut file) = open_regular(path) else { return false };
     let Some(last) = offset.checked_sub(1) else { return false };
+    if is_packed(path) {
+        return unpacked_byte(path, last) == Some(b'\n');
+    }
+    let Some(mut file) = open_regular(path) else { return false };
     let mut byte = [0u8];
     file.metadata().is_ok_and(|meta| meta.len() >= offset) && file.seek(SeekFrom::Start(last)).is_ok() && file.read_exact(&mut byte).is_ok() && byte[0] == b'\n'
 }
@@ -448,9 +450,14 @@ enum Line<'a> {
 /// of them, or `MOST_READ` bytes have been read, whichever is first. A line longer than `MOST_LINE` is read to its end all the
 /// same (a line that a picture is in is no less a line) and not kept but for its two ends; one that does not end in what is read
 /// is the one the file or the bound stops in the middle of, and is not a line (it is being written, or too long to be of use).
-/// None for a file that is not a regular one or cannot be read.
-fn read_lines(path: &Path, mut each: impl FnMut(usize, Line<'_>) -> bool) -> Option<()> {
-    let mut reader = BufReader::with_capacity(64 * 1024, open_regular(path)?.take(MOST_READ));
+/// None for a file that is not a regular one or cannot be read. A packed file is read as what it unpacks to (`open_rollout`).
+fn read_lines(path: &Path, each: impl FnMut(usize, Line<'_>) -> bool) -> Option<()> {
+    read_lines_from(open_rollout(path)?, each)
+}
+
+/// `read_lines` of a rollout that is open already, as bytes of lines.
+fn read_lines_from(source: impl Read, mut each: impl FnMut(usize, Line<'_>) -> bool) -> Option<()> {
+    let mut reader = BufReader::with_capacity(64 * 1024, source.take(MOST_READ));
     let (mut line, mut tail) = (Vec::new(), Vec::new());
     for index in 0..MOST_LINES {
         let cap = if index == 0 { MOST_FIRST } else { MOST_LINE };
@@ -494,6 +501,189 @@ fn read_lines(path: &Path, mut each: impl FnMut(usize, Line<'_>) -> bool) -> Opt
         }
     }
     Some(())
+}
+
+// ---- a rollout that Codex packed ---------------------------------------------
+
+/// How the name of a rollout ends when Codex has packed it: the lines of the file, in Zstandard frames.
+const PACKED: &str = ".jsonl.zst";
+
+/// How the names of the rollouts end in `sessions/`, and in `archived_sessions/`, where a file that was put away may have lost the `l`.
+const ENDS_KEPT: [&str; 2] = [".jsonl", PACKED];
+const ENDS_PUT_AWAY: [&str; 3] = [".jsonl", ".json", PACKED];
+
+/// The widest window that a frame may ask the reader to keep. A frame holds back the last `window` bytes that it unpacked until it ends (a later
+/// block may point back into them) and its header can ask for any number of them: one that asks for more than this is not read. The levels that
+/// `zstd` has by default ask for 8 MB at the most.
+const MOST_WINDOW: u64 = 32 << 20;
+
+/// The most frames that are opened of one packed file. Codex packs a file in one, or in a few: more is not what it wrote, and each takes a little to open.
+const MOST_FRAMES: usize = 1 << 16;
+
+/// How much of a frame is unpacked at a time.
+const STEP: usize = 64 * 1024;
+
+/// The most that is unpacked to see where a line ends in the first file of a thread that was rewound (`ends_a_line`).
+const MOST_BASE: u64 = 64 << 20;
+
+/// Whether the file is one that Codex packed.
+fn is_packed(path: &Path) -> bool {
+    path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(PACKED))
+}
+
+/// The name of a rollout without the end that says how it is kept (`.jsonl`; `.json` where it was put away; `.jsonl.zst` where it was packed).
+fn stem_of(path: &Path) -> Option<&str> {
+    let name = path.file_name()?.to_str()?;
+    Some(name.strip_suffix(PACKED).or_else(|| name.strip_suffix(".jsonl")).or_else(|| name.strip_suffix(".json")).unwrap_or(name))
+}
+
+/// A rollout to be read as bytes of lines: the file, or, where it is packed, what it unpacks to. None for what is not a regular file.
+fn open_rollout(path: &Path) -> Option<Box<dyn Read>> {
+    let file = open_regular(path)?;
+    if is_packed(path) {
+        return Some(Box::new(unpacked(file, MOST_READ, Some(path.to_path_buf()))));
+    }
+    Some(Box::new(file))
+}
+
+/// A packed rollout, read from `source`, as far as `most` bytes of what it unpacks to and no further than those and a window's worth take: a few bytes
+/// can be gigabytes, and the file is not read to its end to find that out.
+fn unpacked<R: Read>(source: R, most: u64, path: Option<PathBuf>) -> Packed<BufReader<Take<R>>> {
+    Packed::new(BufReader::with_capacity(64 * 1024, source.take(most.saturating_add(MOST_WINDOW))), most, path)
+}
+
+/// The byte at `at` of what a packed file unpacks to, none where it unpacks to fewer: the bytes are counted as they come and only the last is kept.
+fn unpacked_byte(path: &Path, at: u64) -> Option<u8> {
+    if at >= MOST_BASE {
+        return None;
+    }
+    let mut reader = unpacked(open_regular(path)?, at + 1, Some(path.to_path_buf()));
+    let (mut chunk, mut seen, mut last) = ([0u8; 16 * 1024], 0u64, None);
+    while let Ok(read @ 1..) = reader.read(&mut chunk) {
+        seen += read as u64;
+        last = Some(chunk[read - 1]);
+    }
+    if seen == at + 1 { last } else { None }
+}
+
+/// What the frames of a packed file unpack to, read a piece at a time. Nothing is held but the window of the frame that is open and the piece
+/// that was last unpacked. It ends where the file does, or after `most` bytes, or at a frame that cannot be unpacked: what was unpacked before it is
+/// read first and is what the file says (a `.jsonl` that ends in the middle of a line is read the same way), and the reason goes to the log, once and in
+/// plain words, when the reader gets to it. It is no panic and no error for the one who reads.
+struct Packed<R: BufRead> {
+    source: R,
+    decoder: FrameDecoder,
+    /// What was unpacked and is not read yet: `ready[at..]`.
+    ready: Vec<u8>,
+    at: usize,
+    /// How many more bytes may be let out.
+    room: u64,
+    /// How many frames were opened.
+    frames: usize,
+    /// A frame is open: its blocks are being unpacked.
+    inside: bool,
+    ended: bool,
+    /// Why it ended, where it ended at something that is not the end.
+    failure: Option<io::Error>,
+    /// The file, to say which it was.
+    path: Option<PathBuf>,
+}
+
+impl<R: BufRead> Packed<R> {
+    fn new(source: R, most: u64, path: Option<PathBuf>) -> Packed<R> {
+        let mut decoder = FrameDecoder::new();
+        decoder.set_max_window_size(MOST_WINDOW);
+        Packed { source, decoder, ready: Vec::new(), at: 0, room: most, frames: 0, inside: false, ended: false, failure: None, path }
+    }
+
+    fn end(&mut self, failure: Option<io::Error>) {
+        (self.ended, self.inside, self.failure) = (true, false, failure);
+    }
+
+    /// Unpacks the next piece into `ready`: a step of the frame that is open, or the header of the one that comes next.
+    fn unpack(&mut self) {
+        if !self.inside {
+            // The end of the file between two frames is the end of what is packed.
+            match self.source.fill_buf().map(|rest| !rest.is_empty()) {
+                Ok(true) => {}
+                Ok(false) => return self.end(None),
+                Err(error) => return self.end(Some(error)),
+            }
+            if self.frames >= MOST_FRAMES {
+                return self.end(None);
+            }
+            self.frames += 1;
+            match self.decoder.reset(&mut self.source) {
+                Ok(()) => self.inside = true,
+                // A frame that has no lines in it, that a program may put in a file for itself: it is stepped over.
+                Err(FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::SkipFrame { length, .. })) => {
+                    let length = u64::from(length);
+                    match io::copy(&mut (&mut self.source).take(length), &mut io::sink()) {
+                        Ok(skipped) if skipped == length => {}
+                        Ok(_) => self.end(Some(io::Error::new(io::ErrorKind::InvalidData, ENDS_TOO_SOON))),
+                        Err(error) => self.end(Some(error)),
+                    }
+                    return;
+                }
+                Err(error) => return self.end(Some(why_not_unpacked(&error))),
+            }
+        }
+        let step = self.decoder.decode_blocks(&mut self.source, BlockDecodingStrategy::UptoBytes(STEP));
+        // What was unpacked before a block that fails is let out all the same.
+        let _ = self.decoder.collect_to_writer(&mut self.ready);
+        match step {
+            Ok(_) => self.inside = !self.decoder.is_finished(),
+            Err(error) => self.end(Some(why_not_unpacked(&error))),
+        }
+        if self.ready.len() as u64 >= self.room {
+            // The reader that asked for `most` bytes has them, and does not get as far as what came after.
+            self.ready.truncate(usize::try_from(self.room).unwrap_or(usize::MAX));
+            (self.room, self.ended, self.failure) = (0, true, None);
+        } else {
+            self.room -= self.ready.len() as u64;
+        }
+    }
+}
+
+impl<R: BufRead> Read for Packed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if self.at < self.ready.len() {
+                let read = buf.len().min(self.ready.len() - self.at);
+                buf[..read].copy_from_slice(&self.ready[self.at..self.at + read]);
+                self.at += read;
+                return Ok(read);
+            }
+            if self.ended {
+                // Only now that all that was unpacked has been read is it told what stopped the rest: lines that were found before it are a row.
+                if let (Some(error), Some(path)) = (self.failure.take(), &self.path) {
+                    unlisted("Codex", path, &error);
+                }
+                return Ok(0);
+            }
+            self.ready.clear();
+            self.at = 0;
+            self.unpack();
+        }
+    }
+}
+
+/// What a person who reads the log is told of a packed file that stops short, in the words of `io_words` (a message that is made here is kept as it is).
+const NOT_PACKED: &str = "it is not packed data that Cursio can read";
+const ENDS_TOO_SOON: &str = "its packed data is damaged or ends too soon";
+const TOO_WIDE: &str = "its packed data asks for more room than Cursio gives to unpack it";
+
+/// The failure of a frame, as an error whose message is words for the log (the decoder's own are the library's: `FailedToReadBlockBody(...)`).
+fn why_not_unpacked(error: &FrameDecoderError) -> io::Error {
+    let words = match error {
+        FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::BadMagicNumber(_)) => NOT_PACKED,
+        FrameDecoderError::WindowSizeTooBig { .. } => TOO_WIDE,
+        _ => ENDS_TOO_SOON,
+    };
+    io::Error::new(io::ErrorKind::InvalidData, words)
 }
 
 // ---- what Codex Desktop calls them -------------------------------------------
