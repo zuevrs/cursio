@@ -81,10 +81,13 @@ fn a_newer_agent_has_a_row_after_the_apps_in_the_order_of_the_agents_page_and_on
     // Gemini CLI stands before Pi and omp on the Agents page, and so it does here (the cards have omp and Pi first).
     notice.learn(record("", vec![look("omp", "3.0.0", "3.1.0"), look("pi", "1.0.0", "1.1.0"), look("gemini", "0.63.1", "0.65.0")]));
     assert_eq!(names(&notice), ["Gemini CLI 0.63.1 -> 0.65.0", "pi 1.0.0 -> 1.1.0", "omp 3.0.0 -> 3.1.0"]);
-    // A window that asks nothing (no repository) has no row, as it has none of the app's.
+    // A window with no repository has no row of the app's, whatever the record says of it (that half is the repository's), and has the agents' rows,
+    // whose half needs none. This line said that such a window "has no row" at all, which was the gate of both halves behind the repository; mended to the
+    // new fact, that only the app's half is behind it.
     let mut none = self::notice(None);
     none.learn(record(NEWEST, three()));
-    assert!(none.rows.is_empty() && none.card.is_empty());
+    assert_eq!(names(&none), ["Claude Code 2.1.2 -> 2.1.9", "Codex 0.162.0 -> 0.164.0", "Gemini CLI 0.63.1 -> 0.65.0"]);
+    assert_eq!(none.card, none.rows, "and the card is for them, once");
 }
 
 #[test]

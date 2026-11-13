@@ -56,8 +56,9 @@ pub struct Where {
 }
 
 impl Where {
-    /// This person's computer. `updates` is whether the check of updates is on (`Config::check_updates`) and a build has an address to ask
-    /// (`update_check::release_repo`): where it is not, what an old look left in `update.json` is not told.
+    /// This person's computer. `updates` is whether the check of updates is on (`Config::check_updates`) and the look at the agents is made in this
+    /// run (`update_check::agents_half_runs`: a build with an address to ask, or a person's own run): where it is not, what an old look left in
+    /// `update.json` is not told.
     pub fn here(updates: bool) -> Where {
         let home = crate::procinfo::home();
         Where {

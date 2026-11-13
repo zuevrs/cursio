@@ -190,18 +190,84 @@ fn a_window_that_is_given_no_place_for_agents_looks_at_none_and_a_test_never_rea
     assert!(record.agents.is_empty() && record.agents_answered != 0, "nothing to look at is a day's answer, and the next start does not look again");
 }
 
+/// A window that is told no repository and these places for agents, with the pass that follows run to its end.
+#[cfg(unix)]
+fn no_repo_window(cx: &mut TestAppContext, dir: &Path, places: Vec<PathBuf>) -> (crate::probe::WindowGuard, Entity<Workspace>) {
+    let (guard, _handle, workspace) = window(cx, quiet_workspace);
+    let (program, path) = (dir.join("curl"), dir.join("update.json"));
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.config.download_updates = Some(false);
+            ws.update_check_with(None, program.into(), path, places, cx)
+        })
+    });
+    cx.run_until_parked();
+    a_pause(cx);
+    (guard, workspace)
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_window_that_is_told_no_repository_asks_nothing_and_looks_at_no_agent_whatever_places_it_is_given(cx: &mut TestAppContext) {
+fn a_window_that_is_told_no_repository_still_offers_the_card_of_an_agent_that_is_behind_and_asks_nothing_of_the_apps_half(cx: &mut TestAppContext) {
+    // Mended to the new fact: this test said that a window with no repository "asks nothing and looks at no agent whatever places it is given". The
+    // agents' half reads each agent's own `--version` and asks the agent's own place, and needs no repository; only the app's half, the ask for the newest
+    // Cursio, is behind it.
     let dir = folder("no-repo");
     curl(&dir);
+    agent(&dir, "claude", "2.1.2 (Claude Code)");
+    let (_guard, workspace) = no_repo_window(cx, &dir, vec![dir.join("bin")]);
+    assert_eq!(asked(&dir), [CLAUDE_PAGE], "the agent's own place is asked, and the page of Cursio's releases never");
+    assert_eq!(agent_runs(&dir), 1, "its version was read once");
+    let (rows, card, waiting) = notice_of(cx, &workspace);
+    assert_eq!((rows, card, waiting), (vec!["Claude Code".to_string()], vec!["Claude Code".to_string()], false), "the card is for the agent that is behind, and no row is Cursio's");
+    assert_eq!(cx.update(|cx| workspace.read(cx).update_mark_count()), 1, "the mark stands for it");
+    let record = kept(&dir);
+    assert_eq!((record.answered, record.newest.as_str()), (0, ""), "nothing of the app's half is in the file");
+    assert_ne!(record.agents_answered, 0, "the agents' half has its answer, and a start the same day does not look again");
+    assert_eq!(record.agents.iter().map(|look| (look.key.as_str(), look.newest.as_str())).collect::<Vec<_>>(), [("claude", "2.1.9")]);
+    // What the window showed is kept in the file, so that a restart does not bring the card again: the file is written though no repository is told.
+    cx.update(|cx| {
+        workspace.update(cx, |ws, _| {
+            let card = ws.update.card.clone();
+            ws.update.mark_shown(&card);
+        })
+    });
+    assert_eq!(kept(&dir).agents_shown, ["claude 2.1.9"]);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_window_that_is_told_no_repository_and_no_place_for_agents_asks_nothing_and_starts_no_task(cx: &mut TestAppContext) {
+    // What a window of a test, a script or a picture is: the app's half has no repository and the agents' has no place to look in, so nothing is
+    // asked, nothing is run and no task is started (`start_update_check` gives it no place unless the run is a person's own).
+    let dir = folder("no-repo-no-place");
+    curl(&dir);
     agent(&dir, "claude", "2.1.2");
-    let (_guard, _handle, workspace) = window(cx, quiet_workspace);
-    let (program, path) = (dir.join("curl"), dir.join("update.json"));
-    cx.update(|cx| workspace.update(cx, |ws, cx| ws.update_check_with(None, program.into(), path, vec![dir.join("bin")], cx)));
-    a_pause(cx);
-    assert!(asked(&dir).is_empty() && agent_runs(&dir) == 0, "no repository, no ask");
+    let (_guard, workspace) = no_repo_window(cx, &dir, Vec::new());
+    assert!(asked(&dir).is_empty() && agent_runs(&dir) == 0, "nothing is asked and no agent is run");
     assert!(cx.update(|cx| workspace.read(cx).update.task.is_none()), "no task was started");
+    assert_eq!(kept(&dir), Record::default(), "and no file is written");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_check_off_with_no_repository_lets_go_of_what_the_agents_look_found(cx: &mut TestAppContext) {
+    let dir = folder("no-repo-off");
+    curl(&dir);
+    agent(&dir, "claude", "2.1.2");
+    let path = dir.join("update.json");
+    Record { agents_answered: 1, agents: vec![agents::AgentLook { key: "claude".into(), installed: "2.1.2".into(), newest: "2.1.9".into() }], ..Record::default() }.save(&path);
+    let (_guard, _handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.check_updates = Some(false);
+        ws
+    });
+    let program = dir.join("curl");
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.update_check_with(None, program.into(), path.clone(), vec![dir.join("bin")], cx)));
+    a_pause(cx);
+    assert!(asked(&dir).is_empty() && agent_runs(&dir) == 0, "off: no curl and no agent");
+    assert_eq!(Record::load(&path), Record::default(), "what was found of the agents is dropped from the file");
+    assert!(notice_of(cx, &workspace).0.is_empty(), "and nothing is shown");
 }
 
 #[cfg(unix)]

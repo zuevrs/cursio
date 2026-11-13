@@ -120,11 +120,13 @@ pub(super) struct About {
 }
 
 impl About {
-    /// What the file of the check says now. A build that asks nothing (no repository is told), a switch that is off and a file that names
-    /// no newer version give no newer one.
+    /// What the file of the check says now. A switch that is off and a file that names no newer version give no newer one. A build that is told no
+    /// repository has no newer Cursio to name (that half is the repository's), and still has the agents that the look found newer, in a run that a person's
+    /// own window makes (`update_check::agents_half_runs`); a run of a test says nothing at all.
     pub(super) fn read(config: &Config) -> About {
         let installed = env!("CARGO_PKG_VERSION").to_string();
-        let repo = if config.check_updates() { update_check::release_repo() } else { None };
+        let on = config.check_updates();
+        let repo = if on { update_check::release_repo() } else { None };
         let none = |installed: String| About {
             installed,
             newer: None,
@@ -136,14 +138,19 @@ impl About {
             told: None,
             said: Vec::new(),
         };
-        let Some(repo) = repo else { return none(installed) };
+        if !on || !update_check::agents_half_runs(repo.is_some(), update_check::own_run()) {
+            return none(installed);
+        }
         let record = Record::load(&Record::path());
-        let newer = record.newer_than(&installed).map(|newest| (newest.to_string(), update_check::latest_url(&repo)));
+        let newer = repo.as_deref().and_then(|repo| record.newer_than(&installed).map(|newest| (newest.to_string(), update_check::latest_url(repo))));
         let agents = update_check::agents::newer(&record)
             .into_iter()
             .map(|found| AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: found.vendor.spec().update_line })
             .collect();
-        let standing = Record::path().parent().map_or(Standing::Nothing, |root| download::standing(&record, &installed, root));
+        let standing = match Record::path().parent() {
+            Some(root) if repo.is_some() => download::standing(&record, &installed, root),
+            _ => Standing::Nothing,
+        };
         About { installed, newer, agents, path_copied: false, checked: None, checking: false, standing, told: None, said: Vec::new() }
     }
 

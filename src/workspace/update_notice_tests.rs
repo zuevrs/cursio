@@ -12,6 +12,7 @@ use super::update_notice::{Action, Newer, Notice};
 use super::*;
 #[cfg(unix)]
 use crate::testkit::stage;
+use crate::update_check::agents::AgentLook;
 use crate::update_check::Record;
 #[cfg(unix)]
 use crate::update_check;
@@ -104,10 +105,26 @@ fn a_record_gives_one_row_for_cursio_when_its_version_is_newer_than_the_one_that
     // What was never answered says no time.
     notice.learn(Record::default());
     assert_eq!(notice.looked, None);
-    // A window with no repository (a build that never asks) has no row, whatever a file says.
+    // A window with no repository has no row of Cursio's, whatever a file says: the app's half is the one behind the repository.
     let mut never = Notice { installed: INSTALLED.to_string(), ..Notice::default() };
     never.learn(record("9.9.9"));
     assert!(never.rows.is_empty());
+    // The agents' half needs no repository, so a record that holds an agent that is behind gives its row there, and still not Cursio's.
+    let behind = Record { answered: 1_800_000_000, newest: "9.9.9".into(), agents: vec![AgentLook { key: "claude".into(), installed: "2.1.2".into(), newest: "2.1.9".into() }], ..Record::default() };
+    never.learn(behind.clone());
+    assert_eq!(never.rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(), ["Claude Code"], "an agent's row and none of Cursio's");
+    let mut told = Notice { installed: INSTALLED.to_string(), repo: Some(REPO.to_string()), ..Notice::default() };
+    told.learn(behind);
+    assert_eq!(told.rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(), ["Cursio", "Claude Code"], "with a repository told both halves have their rows, Cursio's first");
+}
+
+#[test]
+fn a_window_keeps_a_file_when_either_half_of_the_check_runs_in_it_and_not_when_neither_does() {
+    // `mark_shown`, `forget` and the end of an agent's update write `update.json` only where a half of the check is the window's, so that a window that
+    // asks nothing never writes the data folder of whoever runs it.
+    assert!(!Notice::default().keeps_file(), "a window that was never started has no file to keep");
+    assert!(Notice { repo: Some(REPO.to_string()), ..Notice::default() }.keeps_file(), "the app's half");
+    assert!(Notice { dirs: vec![std::path::PathBuf::from("/agents")], ..Notice::default() }.keeps_file(), "the agents' half, with no repository");
 }
 
 #[test]
@@ -154,6 +171,8 @@ fn a_window_that_is_told_no_repository_never_starts_the_program_and_knows_nothin
     cx.run_until_parked();
     assert_eq!(runs(&dir), 0);
     assert!(rows(cx, &workspace).is_empty(), "no repository, no row, whatever the file says");
+    // No repository AND no place to look at agents in (what the window of a test, a script or a picture has): not even a task is started. A window that is
+    // given places looks at the agents and asks nothing for the app: `update_agents_tests`.
     assert!(cx.update(|cx| workspace.read(cx).update.task.is_none()), "no task was started");
     // And the window of the app itself, in a test, has none told: the environment of the tests has no repository.
     assert_eq!(update_check::release_repo(), None);
