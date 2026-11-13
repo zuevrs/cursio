@@ -619,7 +619,7 @@ fn lock_store(base: &Path) -> Result<StoreLock, String> {
 }
 
 fn ensure_private_dir(dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), crate::io_words::why(&e)))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {}", dir.display(), crate::io_words::why(&crate::atomic_file::folder_cause(dir, e))))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1912,7 +1912,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    #[cfg_attr(windows, ignore = "a file where a folder should be is told it is there already on Windows, not that part of the path is not a folder")]
     #[test]
     fn a_folder_of_the_accounts_that_cannot_be_made_or_locked_says_why_in_plain_words() {
         let root = temp_dir("why");
