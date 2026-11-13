@@ -104,6 +104,19 @@ fn on_windows_a_card_shows_the_line_it_names_for_it_one_with_no_native_way_shows
     assert!(install_for(&card, true).is_empty(), "a name that the card does not hold offers no line");
 }
 
+/// On Windows no card shows a line that only a Unix shell runs (`... | bash`, `brew ...`): `curl` there is the PowerShell command that fetches a page, and Homebrew is not there. Cursor's card has one such
+/// line and no other: the line of its own installer for Windows could not be read where this was written, so none is made up for it. It stands in the list, so that the next card with such a line
+/// fails here, and so that the card that is known gets out of it.
+#[test]
+fn no_card_shows_a_line_on_windows_that_only_a_unix_shell_runs_but_the_one_whose_line_for_windows_is_not_known() {
+    const NOT_KNOWN_YET: [VendorId; 1] = [VendorId::Cursor];
+    for id in VendorId::ALL {
+        let lines = install_for(id.spec(), true);
+        let unix_only = lines.iter().any(|way| way.line.contains("| bash") || way.line.contains("| sh") || way.line.starts_with("brew "));
+        assert_eq!(unix_only, NOT_KNOWN_YET.contains(&id), "{id:?}: {lines:?}");
+    }
+}
+
 #[test]
 fn the_first_screen_offers_codex_the_npm_line_of_its_card_on_windows_as_everywhere_and_claude_the_line_its_card_names_for_the_system() {
     let codex = crate::firstrun::install_line(Agent::Codex);
