@@ -76,10 +76,11 @@ pub(crate) fn is_ask_root(node: &SurfaceNode) -> bool {
 /// drawn by the window like the rest; a pane's program may use them too, and a terminal that only has the text gets a line
 /// for each (`[ Review ]`, `[x] Draft PRs`, `State: open v`, and the rows of a table).
 ///
-/// Omp 18.16.0 has 45 kinds (`TSP_KINDS` of `packages/wire/src/tsp.ts`; 18.13.0 had 43, and `json` and `button` are new), and this claims
-/// 30 of them. The 15 that it does not are `math`, `image`, `media`, `tree`, `json`, `shimmer`, `rate`, `picker`, `prefs`, `tool`,
-/// `checklist`, `agent`, `chart`, `meter` and `effort`: omp asks a terminal about a kind (`cx.supports`) and describes the same thing
-/// with the kinds it is told when the answer is no, so a kind is claimed after the window draws it and not before. Of the four above,
+/// Omp's published list has 46 kinds (`TSP_KINDS` of `packages/wire/src/tsp.ts` on omp's main branch of 2026-11-13: 18.13.0 had 43 of them,
+/// 18.16.0 had 45, and `shell` is the newest), and this claims 30 of them. The 16 that it does not are `math`, `image`, `media`, `tree`,
+/// `json`, `shimmer`, `rate`, `picker`, `prefs`, `tool`, `checklist`, `agent`, `chart`, `meter`, `effort` and `shell`: omp asks a terminal
+/// about a kind (`cx.supports`) and describes the same thing with the kinds it is told when the answer is no, so a kind is claimed after
+/// the window draws it and not before. Of the four above,
 /// `select` and `switch` are not omp's kinds at all (it never sends them: they are claimed for a plugin's screen); `button` was the same
 /// until 18.16.0, which sends its own `button` nodes (a `text`, or only an `icon` and a `title`) to a terminal that claims it; and `table`
 /// is omp's own kind with another shape of columns and rows (`{ id, head }` and `{ id, cells }`) than `blocks` reads. `omp_kinds_tests`
@@ -92,7 +93,7 @@ pub(crate) const KINDS: &[&str] = &[
 
 /// The verbs of the program that are read: a query, an open, a frame and a close.
 const READ_VERBS: [char; 4] = ['q', 'o', 'f', 'x'];
-/// The verbs of the program that are not read and not answered, whatever follows them, as the 15 kinds that are not claimed are not
+/// The verbs of the program that are not read and not answered, whatever follows them, as the 16 kinds that are not claimed are not
 /// drawn (`KINDS`): `t`, the palette (the program's own colours for a surface, which a window with a theme of its own does not take) and
 /// `b`, a blob (the bytes of an `image` or a `media`, kinds that are not claimed). Any other letter is no verb of the protocol and goes
 /// the same way.
