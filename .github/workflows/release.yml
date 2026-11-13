@@ -1,4 +1,5 @@
-# The release of Cursio: a dmg for Macs with Apple silicon (macOS 15 or newer), and a DRAFT release that a person publishes.
+# The release of Cursio: a dmg for Macs with Apple silicon (macOS 15 or newer), and a DRAFT release that a person publishes. A second dmg, for Macs
+# with an Intel processor, is made only when "Run workflow" asks for it (see below) and is never part of a draft.
 #
 # One file, two states. With none of the six secrets below, the dmg is UNSIGNED: it has the ad hoc signature that bundle.sh gives,
 # and a note inside that says how to open it. When all six exist, the same run signs with the Developer ID certificate, has Apple
@@ -25,6 +26,9 @@
 #     The tag must be v<the version in Cargo.toml>, or the run stops at once (release/check_tag.sh).
 #   * "Run workflow" with mode trial: build, and keep the files on the run's page for 14 days. No tag, no release.
 #   * "Run workflow" with mode draft, started from a TAG ("Use workflow from"): the same as a pushed tag.
+#   * "Run workflow" with arch x86_64 (the form says arm64 when nobody chooses): the same build, cross-built for Macs with an Intel processor, kept on
+#     the run's page with its checksum as Cursio-VERSION-x86_64.dmg. A person puts that dmg and its .sha256 on the release by hand (docs/RELEASE.md);
+#     a draft is only ever made from the arm64 build, so arch x86_64 with mode draft stops the run at once.
 #   * a pull request that changes something under release/: a trial. (GitHub offers "Run workflow" only for a workflow that is on the
 #     default branch, so this is how the file is first tried from a branch.)
 # Never on an ordinary push or pull request.
@@ -45,6 +49,11 @@ on:
         type: choice
         options: [trial, draft]
         default: trial
+      arch:
+        description: "arm64: the build of every release, for Macs with Apple silicon. x86_64: the second build, for Macs with an Intel processor (a trial: its dmg is put on a release by hand)."
+        type: choice
+        options: [arm64, x86_64]
+        default: arm64
   pull_request:
     paths:
       - "release/**"
@@ -59,7 +68,7 @@ permissions:
 
 jobs:
   dmg:
-    name: dmg (macOS, Apple silicon)
+    name: dmg (macOS, ${{ (github.event_name == 'workflow_dispatch' && inputs.arch) || 'arm64' }})
     if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     # macos-15 is arm64 with 3 cores and 7 GB. Its default Xcode has the 15.5 SDK that the Mac mini builds and tests with.
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["macos-15"]') }}
@@ -85,6 +94,9 @@ jobs:
       # form says; else a trial.
       SIGN: ${{ github.event_name != 'pull_request' && vars.CI_RUNS_ON == '' && secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.MACOS_SIGN_IDENTITY != '' && secrets.NOTARY_KEY_P8_BASE64 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
       MODE: ${{ github.event_name == 'push' && 'draft' || (github.event_name == 'workflow_dispatch' && inputs.mode) || 'trial' }}
+      # The CPU of the Macs that the dmg is for: arm64 for a tag, a pull request and a run that says nothing, x86_64 only when "Run workflow" says so. bundle.sh
+      # builds for it and looks at the program, "Look at what was made" looks again, and the names of the dmg and of the files of the run carry it.
+      CURSIO_MAC_ARCH: ${{ (github.event_name == 'workflow_dispatch' && inputs.arch) || 'arm64' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -100,12 +112,21 @@ jobs:
           set -euo pipefail
           # Stops here, before a compiler is fetched, when the tag is not v<version> or the version is not of the form x.y.z[-pre].
           bash release/check_tag.sh
+          # The CPU of the dmg is arm64 or x86_64 and nothing else, and a draft is made from the arm64 build alone: an Intel dmg is put on a release by hand.
+          case "$CURSIO_MAC_ARCH" in
+            arm64 | x86_64) ;;
+            *) echo "::error::the CPU of the build is arm64 or x86_64, and not '$CURSIO_MAC_ARCH'"; exit 1 ;;
+          esac
+          if [ "$CURSIO_MAC_ARCH" != arm64 ] && [ "$MODE" = draft ]; then
+            echo "::error::a draft release is made from the arm64 build; an Intel build is a trial (docs/RELEASE.md)"
+            exit 1
+          fi
           # The words are true or false, one for each secret; the count of the true ones is the only thing used.
           set_count=$(printf '%s\n' $SECRETS_SET | grep -c '^true$' || true)
           if [ "$set_count" != 0 ] && [ "$set_count" != 6 ]; then
             echo "::warning::only $set_count of the six signing secrets are set: this run signs nothing (the list is at the top of release.yml)"
           fi
-          echo "mode $MODE, signing $SIGN (signing secrets set: $set_count of 6)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "mode $MODE, CPU $CURSIO_MAC_ARCH, signing $SIGN (signing secrets set: $set_count of 6)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Not on our own Mac: its toolchain is the machine's own (it has the two Linux targets) and the action would reinstall it under the
       # other builds on that Mac with the minimal profile, which took clippy out of it on 2026-10-30.
@@ -113,13 +134,15 @@ jobs:
         if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          # The two programs that "Install there" puts on a Linux computer: bundle.sh builds them when these targets exist.
-          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+          # The two programs that "Install there" puts on a Linux computer: bundle.sh builds them when these targets exist. The Intel build is cargo's
+          # cross build and needs its own target besides.
+          targets: ${{ env.CURSIO_MAC_ARCH == 'x86_64' && 'x86_64-apple-darwin,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl,aarch64-unknown-linux-musl' }}
       # Not on our own Mac: a release is built there from a clean tree with plain cargo, the way it is built there by hand, never from a cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.environment == 'github-hosted'
         with:
-          shared-key: release
+          # The Intel build has a cache of its own; the arm64 one keeps its key, so that the next release does not build from nothing.
+          shared-key: ${{ env.CURSIO_MAC_ARCH == 'x86_64' && 'release-x86_64' || 'release' }}
 
       - name: Build
         shell: bash
@@ -135,7 +158,11 @@ jobs:
           flags="--remap-path-prefix=$HOME/.cargo=/cargo"
           export RUSTFLAGS="$flags"
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
-          cargo build --locked --release
+          # arm64 is what cargo makes for this Mac, as it always was. The Intel build is cargo's cross build, and puts the program in
+          # target/x86_64-apple-darwin/release (bundle.sh reads CURSIO_MAC_ARCH and looks there).
+          target_flag=""
+          if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then target_flag="--target x86_64-apple-darwin"; fi
+          cargo build --locked --release $target_flag
 
       - name: Pick Xcode 26 for the icon
         shell: bash
@@ -153,10 +180,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          before=$(stat -f %m target/release/cursio)
+          built=target/release/cursio
+          if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then built=target/x86_64-apple-darwin/release/cursio; fi
+          before=$(stat -f %m "$built")
           # The log goes outside the checkout: a new file there would be a change for the build stamp of build.rs.
           ./bundle.sh 2>&1 | tee "$RUNNER_TEMP/bundle.log"
-          after=$(stat -f %m target/release/cursio)
+          after=$(stat -f %m "$built")
           # bundle.sh runs `cargo build --release` itself. With another DEVELOPER_DIR a build script may decide to build again.
           [ "$before" = "$after" ] || echo "::warning::bundle.sh built the program again (another Xcode?): read the SDK line of the summary"
           test -d target/Cursio.app
@@ -167,7 +196,8 @@ jobs:
           set -euo pipefail
           app=target/Cursio.app
           exe="$app/Contents/MacOS/cursio"
-          [ "$(lipo -archs "$exe")" = "arm64" ] || { echo "::error::the program is not arm64: $(lipo -archs "$exe")"; exit 1; }
+          arch="${CURSIO_MAC_ARCH:-arm64}"
+          [ "$(lipo -archs "$exe")" = "$arch" ] || { echo "::error::the program is not $arch: $(lipo -archs "$exe")"; exit 1; }
           # Only the system's own libraries: a program that needs anything else would not start on another Mac.
           other=$(otool -L "$exe" | tail -n +2 | awk '{print $1}' | grep -v -e '^/System/' -e '^/usr/lib/' || true)
           [ -z "$other" ] || { echo "::error::the program links to libraries that are not the system's: $other"; exit 1; }
@@ -183,7 +213,7 @@ jobs:
           fi
           {
             echo "### The app"
-            echo "- size: $(du -sk "$app" | cut -f1) KiB, program $(stat -f %z "$exe") bytes"
+            echo "- size: $(du -sk "$app" | cut -f1) KiB, program $(stat -f %z "$exe") bytes, for $arch Macs"
             echo "- $(otool -l "$exe" | awk '/LC_BUILD_VERSION/{f=1} f&&$1=="minos"{m=$2} f&&$1=="sdk"{s=$2; f=0} END{printf "minos %s, sdk %s", m, s}')"
             echo "- programs for Linux computers inside: ${linux:-none}"
             echo "- icon: $([ -f "$app/Contents/Resources/Assets.car" ] && echo 'new form (Assets.car)' || echo 'old form only')"
@@ -194,7 +224,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          python3 release/gen_notices.py --out dist/THIRD-PARTY-LICENSES.txt
+          # The list is made for the CPU of the build: the Intel one has two crates more than the arm64 one.
+          triple=aarch64-apple-darwin
+          if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then triple=x86_64-apple-darwin; fi
+          python3 release/gen_notices.py --target "$triple" --out dist/THIRD-PARTY-LICENSES.txt
           # Into the app too, before anything is signed with a certificate: a file that is added to a signed app breaks its seal.
           cp dist/THIRD-PARTY-LICENSES.txt target/Cursio.app/Contents/Resources/THIRD-PARTY-LICENSES.txt
           # The ad hoc seal of bundle.sh has one file more to seal now: it is made again, the way bundle.sh makes it.
@@ -269,7 +302,7 @@ jobs:
           IDENTITY: ${{ env.SIGN == 'true' && secrets.MACOS_SIGN_IDENTITY || '' }}
         run: |
           set -euo pipefail
-          out="dist/Cursio-$VERSION-arm64.dmg"
+          out="dist/Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg"
           if [ -n "$IDENTITY" ]; then export SIGN_IDENTITY="$IDENTITY"; fi
           # A build that is not notarized carries the note on how to open it.
           if [ "${NOTARIZED:-}" != true ]; then export DMG_EXTRA="release/Read me first.txt"; fi
@@ -279,7 +312,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.ver.outputs.version }}
-        run: sh release/check_dmg.sh "dist/Cursio-$VERSION-arm64.dmg" target/Cursio.app
+        run: sh release/check_dmg.sh "dist/Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg" target/Cursio.app
 
       - name: Notarize and staple the dmg
         if: env.NOTARIZED == 'true'
@@ -291,7 +324,7 @@ jobs:
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
           set -euo pipefail
-          dmg="dist/Cursio-$VERSION-arm64.dmg"
+          dmg="dist/Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg"
           sh release/notarize.sh "$dmg"
           xcrun stapler staple "$dmg"
           xcrun stapler validate "$dmg"
@@ -305,11 +338,13 @@ jobs:
           set -euo pipefail
           # The page that tells a person how to install goes with the files. A missing page stops the run: a release without it is not one.
           cp docs/INSTALL.md dist/INSTALL.md
-          dmg="Cursio-$VERSION-arm64.dmg"
+          dmg="Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg"
           # Made again now: stapling a ticket changed the dmg after make_dmg.sh wrote its checksum.
           (cd dist && shasum -a 256 "$dmg" > "$dmg.sha256" && shasum -a 256 "$dmg" THIRD-PARTY-LICENSES.txt INSTALL.md > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+          who="Macs with Apple silicon"
+          if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then who="Macs with an Intel processor"; fi
           {
-            echo "Cursio $VERSION, a test version for Macs with Apple silicon and macOS 15 or newer."
+            echo "Cursio $VERSION, a test version for $who and macOS 15 or newer."
             echo
             if [ "${NOTARIZED:-}" = true ]; then
               echo "It is signed with an Apple Developer ID certificate and notarized by Apple, so it opens with a double-click."
@@ -337,7 +372,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: cursio-${{ steps.ver.outputs.version }}-arm64
+          name: cursio-${{ steps.ver.outputs.version }}-${{ env.CURSIO_MAC_ARCH }}
           path: dist/*
           retention-days: 14
           if-no-files-found: error
