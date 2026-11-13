@@ -44,7 +44,6 @@ fn a_list_of_servers_that_is_not_json_says_where_it_stops_for_both_shapes_of_fil
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg_attr(windows, ignore = "a path through a file is answered by Windows as a path that is not there, so the settings file is taken for none and the failure comes at the write, not at the read")]
 #[test]
 fn a_settings_file_that_cannot_be_read_says_why_in_plain_words() {
     let dir = folder("read");
