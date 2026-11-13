@@ -159,6 +159,61 @@ fn a_bare_cursio_opens_this_folder_only_for_a_person_at_a_terminal_in_the_instal
     assert!(!typed_alone_with(true, true, false, false));
 }
 
+// ---- the window is started where there is no app ----------------------------------------------------------------------------------------
+
+/// The folder of an install on a PC (`win_install`): the builds are folders of it, and the launcher and the file that names the build that runs stand beside them.
+fn pc_root() -> PathBuf {
+    PathBuf::from("/Users/anna/AppData/Local/Programs/Cursio")
+}
+
+/// A disk that has these files of the install and no other.
+fn files_of_the_install(names: &[&str]) -> impl Fn(&Path) -> bool + use<> {
+    let there: Vec<PathBuf> = names.iter().map(|name| pc_root().join(name)).collect();
+    move |path| there.iter().any(|one| one == path)
+}
+
+#[test]
+fn a_pc_starts_the_launcher_that_a_double_click_runs_whichever_build_asked() {
+    let is_file = files_of_the_install(&["cursio-launch.exe", "current"]);
+    for build in ["0.9.4", "0.9.5"] {
+        let program = pc_root().join(build).join("cursio.exe");
+        assert_eq!(way_to_start(&program, true, &is_file), Ok(Start::Launcher(pc_root().join("cursio-launch.exe"))), "{build}");
+    }
+}
+
+#[test]
+fn a_copy_that_is_in_no_install_cannot_start_a_window_and_a_pc_says_so_in_its_own_words() {
+    let built = pc_root().join("0.9.4").join("cursio.exe");
+    // A copy that is run from the folder of the source, one with the launcher and no file that names a build, the reverse, and an install that has neither.
+    let cases: [(PathBuf, &[&str]); 4] = [
+        (PathBuf::from("/work/cursio/target/release/cursio.exe"), &["cursio-launch.exe", "current"]),
+        (built.clone(), &["cursio-launch.exe"]),
+        (built.clone(), &["current"]),
+        (built, &[]),
+    ];
+    for (program, files) in cases {
+        let said = way_to_start(&program, true, &files_of_the_install(files)).unwrap_err();
+        assert!(said.starts_with("no Cursio window is open, and this copy of cursio"), "{said}");
+        assert!(said.contains(&program.display().to_string()), "it names the copy that asked: {said}");
+        assert!(said.contains("Start menu"), "it says what a PC does: {said}");
+        assert!(!said.contains("Cursio.app") && !said.to_lowercase().contains("open cursio first"), "those are a Mac's words: {said}");
+        assert_eq!(crate::win_rules::mac_words_tests::names_the_mac(&said), None, "{said}");
+    }
+}
+
+#[test]
+fn a_mac_is_given_no_launcher_and_keeps_its_own_words_for_a_copy_that_is_in_no_app() {
+    // A copy laid out as an install of a PC is no app on a Mac, whatever stands beside it.
+    let said = way_to_start(&pc_root().join("0.9.4").join("cursio"), false, &|_| true).unwrap_err();
+    assert_eq!(said, "no Cursio window is open, and this copy of cursio is not inside Cursio.app, so it cannot start one: open Cursio first");
+}
+
+#[test]
+fn the_launcher_and_the_file_that_names_the_build_are_the_ones_that_the_install_writes() {
+    assert_eq!(LAUNCHER, crate::win_install::STUB);
+    assert_eq!(POINTER, crate::win_install::CURRENT);
+}
+
 // ---- who typed it -----------------------------------------------------------------------------------------------------------------------
 
 fn pane(id: u32, process: &str) -> PaneInfo {

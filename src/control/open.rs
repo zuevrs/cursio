@@ -225,10 +225,49 @@ fn start_cursio() -> Result<(), String> {
         return Err("no Cursio window is open for this CURSIO_HOME, and Cursio does not start one for a home of its own".to_string());
     }
     let program = std::env::current_exe().map_err(|error| format!("cannot tell where cursio is: {}", io_words::why(&error)))?;
-    let Some(app) = app_around(&program) else {
-        return Err("no Cursio window is open, and this copy of cursio is not inside Cursio.app, so it cannot start one: open Cursio first".to_string());
-    };
-    open_app(&app)
+    match way_to_start(&program, cfg!(windows), &|path| path.is_file())? {
+        Start::App(app) => open_app(&app),
+        Start::Launcher(launcher) => run_launcher(&launcher),
+    }
+}
+
+/// What a double-click starts (`win_install::STUB`), and the file beside it that names the build that it starts (`win_install::CURRENT`). `win_install` is the
+/// window's and this command is every build's, so the two names are written here too, and a test says that they are the install's.
+const LAUNCHER: &str = "cursio-launch.exe";
+const POINTER: &str = "current";
+
+/// What starts the window.
+#[derive(Debug, PartialEq, Eq)]
+enum Start {
+    /// A Mac: the app that the program is inside, opened as the Dock opens it.
+    App(PathBuf),
+    /// A PC: the launcher of the install, run as a double-click on the Start menu's entry runs it.
+    Launcher(PathBuf),
+}
+
+/// How the window is started from the copy of cursio at `program`, or why it cannot be, in the words of the system that this is (`pc`). `is_file` says
+/// whether a file is there, so that a test has no disk to look at.
+fn way_to_start(program: &Path, pc: bool, is_file: &dyn Fn(&Path) -> bool) -> Result<Start, String> {
+    if pc {
+        return launcher_beside(program, is_file).map(Start::Launcher).ok_or_else(|| {
+            format!(
+                "no Cursio window is open, and this copy of cursio ({}) is not an installed one, so it cannot start one: start Cursio from the Start menu, then run this again",
+                program.display()
+            )
+        });
+    }
+    app_around(program)
+        .map(Start::App)
+        .ok_or_else(|| "no Cursio window is open, and this copy of cursio is not inside Cursio.app, so it cannot start one: open Cursio first".to_string())
+}
+
+/// The launcher of the install that `program` is in. The builds are folders of one folder (`<root>\<build>\cursio.exe`), and the launcher stands in that one, beside the
+/// file that names the build to run: a copy that is run from the folder of the source has neither, and the launcher without the file would only say, in a box on the
+/// screen, that no build is current.
+fn launcher_beside(program: &Path, is_file: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    let root = program.parent()?.parent()?;
+    let launcher = root.join(LAUNCHER);
+    (is_file(&launcher) && is_file(&root.join(POINTER))).then_some(launcher)
 }
 
 #[cfg(target_os = "macos")]
@@ -243,6 +282,21 @@ fn open_app(app: &Path) -> Result<(), String> {
 #[cfg(not(target_os = "macos"))]
 fn open_app(app: &Path) -> Result<(), String> {
     Err(format!("no Cursio window is open, and {} cannot be started from here", app.display()))
+}
+
+/// Runs the launcher as a double-click runs it: no words after it, no console and none of this program's standard handles, and apart from this program, so
+/// that a window of its own stays when the terminal that typed `cursio .` is closed.
+#[cfg(windows)]
+fn run_launcher(launcher: &Path) -> Result<(), String> {
+    let mut command = crate::os_exec::command(launcher);
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    crate::os_process::spawn_detached(&mut command).map(drop).map_err(|error| format!("cannot start {}: {}", launcher.display(), io_words::why(&error)))
+}
+
+/// Only a PC has a launcher to run, and `way_to_start` gives one to a PC alone.
+#[cfg(not(windows))]
+fn run_launcher(launcher: &Path) -> Result<(), String> {
+    Err(format!("no Cursio window is open, and {} cannot be run from here", launcher.display()))
 }
 
 // ---- who typed it ---------------------------------------------------------------------------------------------------------------------
