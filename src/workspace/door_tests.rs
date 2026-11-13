@@ -319,9 +319,11 @@ fn the_switch_of_a_head_is_one_button_of_its_size_that_is_named_for_the_place_it
 
 #[gpui_kit::test]
 fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_of_tabs(cx: &mut TestAppContext) {
+    // The machine is told to have Zed, so the line that reads the scrollback is not greyed whatever this machine has installed (naming an editor
+    // is not enough any more: one that is not installed is Auto's, and a machine with none has no door).
+    let _machine = crate::editor::pretend_has(&[crate::editor::Editor::Zed]);
     let (_guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
-        // An editor is named, so the line that reads the scrollback is not greyed whatever this machine has installed.
         ws.config.editor = Some("zed".to_string());
         tab_of(&mut ws, &[61, 62], "main", window, cx);
         tab_of(&mut ws, &[63], "api", window, cx);

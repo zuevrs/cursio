@@ -713,15 +713,19 @@ impl Workspace {
     /// terminal) is left to what it did before the doors.
     fn preview_uses_door(&self) -> bool {
         let far = self.files.card.preview.as_ref().is_some_and(|preview| preview.far);
-        let named = |name: &str| std::env::var(name).is_ok_and(|text| !text.trim().is_empty());
-        far || crate::editor::wants_door(self.config.editor.as_deref(), named("VISUAL") || named("EDITOR"), &crate::editor::found())
+        // What the environment names that is none of the editors of the table (`nvim`) is left to what it did before; one that is (`code`) is Auto's
+        // to take (`editor::auto`).
+        let other = matches!(crate::editor::environment(), crate::editor::Environment::Other);
+        far || crate::editor::wants_door(self.config.editor.as_deref(), other, &crate::editor::found())
     }
 
     /// Which editor is meant for a file of this Mac, from the config and the environment as they are now (`editing`).
     fn editing_now(&self) -> Editing {
         let visual = std::env::var("VISUAL").ok();
         let editor = std::env::var("EDITOR").ok();
-        editing(self.config.editor.as_deref(), visual.as_deref(), editor.as_deref())
+        // `auto` is the key left out: it is no program or app to be run.
+        let word = self.config.editor.as_deref().filter(|word| crate::editor::word_of(Some(word)) != crate::editor::Word::Auto);
+        editing(word, visual.as_deref(), editor.as_deref())
     }
 
     /// The line of the three dots in the head of a file for the editor that the config or `$VISUAL` or `$EDITOR` names when it is not one

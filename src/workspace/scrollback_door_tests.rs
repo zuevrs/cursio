@@ -95,10 +95,11 @@ fn print(workspace: &Entity<Workspace>, pane: PaneId, bytes: &[u8], cx: &mut Tes
 
 #[gpui_kit::test]
 fn the_palette_offers_the_scrollback_of_a_terminal_in_front_and_never_of_a_thread_and_the_guide_always(cx: &mut TestAppContext) {
+    // Mended: a named editor that is not installed is Auto's now, and a machine that has none lists no door, so the machine is told to have
+    // Zed (it used to be enough to name one, and the row said it was not found).
+    let _machine = editor::pretend_has(&[Editor::Zed]);
     let (_guard, handle, workspace) = window(cx, |window, cx| {
         let mut ws = super::door_tests::quiet_workspace(window, cx);
-        // An editor that is named is listed whether or not it is installed (its row says it is not found), so this does not depend on
-        // which editors the machine has.
         ws.config.editor = Some("zed".to_string());
         super::door_tests::tab_of(&mut ws, &[41], "shell", window, cx);
         super::door_tests::tab_of(&mut ws, &[42], "thread", window, cx);

@@ -17,10 +17,10 @@ impl Workspace {
         self.files.tree.as_ref().map(|tree| (tree.root().to_path_buf(), None))
     }
 
-    /// Whether the palette has this door: there is something to open, and the editor is installed (or, for the chosen one,
-    /// named by the config, so that the row can say it is not found).
+    /// Whether the palette has this door: there is something to open, and an editor to open it in (for the chosen one that is
+    /// the config's, or what Auto takes when the config names none or names one that is not installed).
     pub(super) fn editor_door_listed(&self, which: Which, found: &[editor::Found]) -> bool {
-        self.editor_subject().is_some() && editor::listed(which, self.config.editor.as_deref(), found)
+        self.editor_subject().is_some() && editor::listed(which, self.editor_ask(), found)
     }
 
     /// The row of a door in the palette. Its title says where it opens when that is another computer, and the one for the
@@ -37,23 +37,21 @@ impl Workspace {
         self.chosen_editor_shown(entry, found)
     }
 
-    /// The row of a door that has no editor of its own, with the chosen editor's name at its right (`Zed`, or `Zed not found` where it is
-    /// named and not installed).
+    /// The row of a door that has no editor of its own, with the name of the editor it opens in at its right (`Zed`). A named
+    /// editor that is gone is Auto's now, so the row never says `not found`: `Absent` is only for a door that names its editor.
     pub(super) fn chosen_editor_shown(&self, entry: Entry, found: &[editor::Found]) -> Entry {
-        match editor::choose(Which::Chosen, self.config.editor.as_deref(), found) {
+        match editor::choose(Which::Chosen, self.editor_ask(), found) {
             Chosen::Is(have) => entry.showing(Show::Value(have.editor.name().to_string())),
-            Chosen::Absent(editor) => entry.showing(Show::Value(format!("{} not found", editor.name()))),
-            Chosen::Nobody => entry,
+            Chosen::Absent(_) | Chosen::Nobody => entry,
         }
     }
 
     /// What the chosen editor's entry in a menu or a tip says here: the editor, its title ("Open in Zed", and "Open in Zed on
     /// devbox" for a project of another computer) and the line under it. None when no editor can be meant.
     pub(super) fn editor_door_words(&self) -> Option<(Editor, String, String)> {
-        let editor = match editor::choose(Which::Chosen, self.config.editor.as_deref(), &editor::found()) {
+        let editor = match editor::choose(Which::Chosen, self.editor_ask(), &editor::found()) {
             Chosen::Is(have) => have.editor,
-            Chosen::Absent(editor) => editor,
-            Chosen::Nobody => return None,
+            Chosen::Absent(_) | Chosen::Nobody => return None,
         };
         let machine = self.machine.as_deref();
         Some((editor, editor::door_title(editor, machine), editor::door_hint(editor, machine)))
@@ -82,15 +80,39 @@ impl Workspace {
             },
         };
         let place = Place { path, line, there };
-        if let Some(said) = editor::go(which, self.config.editor.as_deref(), &editor::found(), &place) {
-            cx.emit(WorkspaceEvent::Tell(said));
+        match editor::started(which, self.editor_ask(), &editor::found(), &place) {
+            Ok(editor) => self.remember_editor(editor, cx),
+            Err(said) => cx.emit(WorkspaceEvent::Tell(said)),
+        }
+    }
+
+    /// What decides which editor "the chosen one" is: the config's word, the editor a door started last, and the editor that `$VISUAL` or `$EDITOR`
+    /// names (`editor::auto`).
+    pub(super) fn editor_ask(&self) -> editor::Ask<'_> {
+        let env = match editor::environment() {
+            editor::Environment::Is(editor, name) => Some((editor, name)),
+            _ => None,
+        };
+        editor::Ask { word: self.config.editor.as_deref(), last: self.last_editor, env }
+    }
+
+    /// The editor that a door started last: what Auto takes first, and what the settings say it is.
+    pub(crate) fn last_editor(&self) -> Option<Editor> {
+        self.last_editor
+    }
+
+    /// A door started `editor`. Auto goes by it from now on, and so does the next start of Cursio (`State::last_editor`; never the config).
+    fn remember_editor(&mut self, editor: Editor, cx: &mut Context<Self>) {
+        if self.last_editor != Some(editor) {
+            self.last_editor = Some(editor);
+            self.touch(cx);
         }
     }
 
     /// Whether the palette has `Open scrollback in editor`: the pane `pane` is a Terminal (a Thread's words are not a screen's history), and
     /// the editor is installed or named, as for the other doors.
     pub(super) fn scrollback_door_listed(&self, pane: PaneId, found: &[editor::Found]) -> bool {
-        self.panes.get(&pane).is_some_and(|pane| !pane.shows_chat()) && editor::listed(Which::Chosen, self.config.editor.as_deref(), found)
+        self.panes.get(&pane).is_some_and(|pane| !pane.shows_chat()) && editor::listed(Which::Chosen, self.editor_ask(), found)
     }
 
     /// `Open scrollback in editor` as the palette runs it: the editors this Mac has, the temporary folder.
@@ -117,7 +139,7 @@ impl Workspace {
                 // A program that has the whole screen (an editor, an agent's own interface) has no scrollback: the file is its screen, and
                 // the shell's history is kept behind it where only the program's end brings it back. Said once the editor is asked, so
                 // that the person does not look in the file for what the program never printed there.
-                Ok(Some(place)) => editor::go(Which::Chosen, self.config.editor.as_deref(), found, &place).or_else(|| own_screen.then(|| OWN_SCREEN_NOTE.to_string())),
+                Ok(Some(place)) => editor::go(Which::Chosen, self.editor_ask(), found, &place).or_else(|| own_screen.then(|| OWN_SCREEN_NOTE.to_string())),
                 Ok(None) => Some("There is nothing in this pane to open yet".to_string()),
                 Err(error) => Some(format!("The scrollback could not be written: {}", crate::io_words::why(&error))),
             }
