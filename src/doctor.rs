@@ -307,10 +307,12 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
                 format!("not in {place}: Cursio cannot tell what {name} is doing until it says so"),
                 command,
             )),
+            // A list that is shorter than the card's is an install from an older Cursio (it knew fewer events). The command is the person's to run: it adds
+            // the events that are missing and brings Cursio's own hooks up to date, and a hook that is not Cursio's is left as it is. Nothing is written here.
             Hooked::Partly(have, all) => lines.push(line(
                 Mark::Fix,
                 &what,
-                format!("only {have} of {all} in {place}"),
+                format!("only {have} of {all} in {place}, an older install: the command below brings it up to date (hooks that are not Cursio's are left alone)"),
                 command,
             )),
             Hooked::Untrusted(count) => lines.push(line(
@@ -688,7 +690,8 @@ pub fn gather(try_machines: bool) -> Facts {
         config_path: tilde(&path),
         config: facts,
         found,
-        claude: install::hooked("claude"),
+        // Claude Code takes the events it knows by its version (`claude_events_for`): the doctor is asked for, so it reads the version from the program, as `cursio hooks status` does.
+        claude: crate::vendors::claude::claude_standing_now(),
         codex: install::hooked("codex"),
         others,
         extensions: plugins::Which::all().iter().copied().map(|which| (which, plugins::hooked(which))).collect(),
@@ -958,6 +961,43 @@ mod tests {
         assert!(text.contains("only 2 of 6 in ~/.codex/hooks.json"), "{text}");
         assert!(text.contains("-> cursio hooks install codex"), "{text}");
         assert!(text.trim_end().ends_with("2 things to put right (the !! lines)."), "{text}");
+    }
+
+    /// What an install of an older Cursio looks like to this one: some of the events that the card lists have its hook and some do not (Claude Code and Cursor
+    /// Agent have taken events since, so the settings that were written before have fewer). The doctor says what that is and which command brings it up to date, and
+    /// the line is the same for every agent that has a list of events.
+    #[test]
+    fn a_list_shorter_than_this_cursios_is_an_older_install_and_the_command_brings_it_up_to_date() {
+        let mut facts = facts();
+        facts.found = ["claude", "codex", "gemini", "cursor-agent", "grok"].map(String::from).to_vec();
+        facts.claude = (Hooked::Partly(10, 12), "~/.claude/settings.json".into());
+        facts.codex = (Hooked::Partly(2, 6), "~/.codex/hooks.json".into());
+        facts.others = vec![
+            ("Gemini CLI", "gemini", "gemini", (Hooked::Partly(3, 4), "~/.gemini/settings.json".into())),
+            ("Cursor Agent", "cursor-agent", "cursor", (Hooked::Partly(9, 11), "~/.cursor/hooks.json".into())),
+            ("Grok", "grok", "grok", (Hooked::Partly(2, 3), "~/.grok/hooks/cursio.json".into())),
+        ];
+        let all = lines(&facts);
+        for (program, word, counts, place) in [
+            ("claude", "claude", "10 of 12", "~/.claude/settings.json"),
+            ("codex", "codex", "2 of 6", "~/.codex/hooks.json"),
+            ("gemini", "gemini", "3 of 4", "~/.gemini/settings.json"),
+            ("cursor-agent", "cursor", "9 of 11", "~/.cursor/hooks.json"),
+            ("grok", "grok", "2 of 3", "~/.grok/hooks/cursio.json"),
+        ] {
+            let hooks = all.iter().find(|line| line.what == format!("{program} hooks")).unwrap_or_else(|| panic!("no line for {program}"));
+            assert_eq!(hooks.mark, Mark::Fix, "{program}");
+            assert_eq!(
+                hooks.says,
+                format!("only {counts} in {place}, an older install: the command below brings it up to date (hooks that are not Cursio's are left alone)"),
+                "{program}"
+            );
+            assert_eq!(hooks.fix.as_deref(), Some(format!("cursio hooks install {word}").as_str()), "{program}");
+        }
+        // The command is told under each line, and it is a line for the person to run: the doctor itself writes nothing.
+        let (text, fine) = render(&all);
+        assert!(!fine && text.trim_end().ends_with("5 things to put right (the !! lines)."), "{text}");
+        assert_eq!(text.matches("-> cursio hooks install ").count(), 5, "{text}");
     }
 
     #[test]
