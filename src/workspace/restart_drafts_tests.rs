@@ -70,7 +70,7 @@ fn crossing(cx: &mut TestAppContext, label: &str, b_first: bool, known: bool) {
     assert_eq!(ids, vec![a_now, b_now], "the restart made the two panes again, in the order of the tabs");
     let order = if b_first { [b_now, a_now] } else { [a_now, b_now] };
     for id in order {
-        let session = known.then(|| if id == a_now { "sess-a" } else { "sess-b" });
+        let session = known.then_some(if id == a_now { "sess-a" } else { "sess-b" });
         comes_up(cx, &workspace, id, session);
     }
     let when = if b_first { "the second came up first" } else { "the first came up first" };
