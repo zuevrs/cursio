@@ -54,7 +54,7 @@ fn panes(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> usize {
     cx.update(|cx| ws.read(cx).panes.len())
 }
 
-/// What the page of the Thread in `pane` says of itself (`grid | alpha lit ring | beta | terminal`), as a script reads it; none where the pane is no page.
+/// What the page of the Thread in `pane` says of itself (`chips 3 hint | alpha lit ring | beta | terminal`), as a script reads it; none where the pane is no page.
 fn page_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> Option<String> {
     cx.update(|cx| ws.read(cx).panes.get(&pane)?.chat.as_ref().and_then(|chat| chat.read(cx).page_describe(cx)))
 }
@@ -137,14 +137,14 @@ fn a_new_tab_is_a_page_of_tiles_and_not_a_thread_with_tiles_drawn_in_it(cx: &mut
     let (_guard, handle, ws) = opened(cx, &home);
     let page = new_tab(cx, handle, &ws);
     assert_eq!((tabs(cx, &ws), is_page(cx, &ws, page)), (2, true), "the plus makes a tab, and the tab is the page");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"), "the agents that are here in the order of the list, the one a new tab takes lit and ringed, the Terminal last");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"), "the agents that are here in the order of the list, the one a new tab takes lit and ringed, the Terminal last");
     let drawn = spots(cx, handle, "chat-start-");
     let at = |name: &str| drawn.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn: {:?}", drawn.keys().collect::<Vec<_>>()));
     let (page_box, title, hint) = (at("chat-start-page"), at("chat-start-title"), at("chat-start-hint"));
     let (alpha, beta, shell) = (at("chat-start-tile-alpha"), at("chat-start-tile-beta"), at("chat-start-tile-terminal"));
     assert!(alpha[0] + alpha[2] <= beta[0] + 0.5 && beta[0] + beta[2] <= shell[0] + 0.5, "Alpha, Beta, Terminal, in one line: {alpha:?} {beta:?} {shell:?}");
     assert!(alpha[1] == beta[1] && beta[1] == shell[1], "{alpha:?} {beta:?} {shell:?}");
-    assert!([alpha, beta, shell].iter().all(|tile| (tile[2] - 112.0).abs() <= 0.5 && (tile[3] - 96.0).abs() <= 0.5), "tiles of 112 by 96 where the window has room: {alpha:?}");
+    assert!([alpha, beta, shell].iter().all(|tile| (tile[2] - 112.0).abs() <= 0.5 && (tile[3] - 36.0).abs() <= 0.5), "chips of 112 by 36: {alpha:?}");
     assert!(title[1] < alpha[1] && alpha[1] + alpha[3] < hint[1], "the title, the tiles, the hint: {title:?} {alpha:?} {hint:?}");
     let middle = |boxed: [f32; 4]| boxed[0] + boxed[2] / 2.0;
     assert!((middle(alpha) / 2.0 + middle(shell) / 2.0 - middle(page_box)).abs() < 2.0, "one centred column: the row of tiles is in the middle of the page");
@@ -439,13 +439,13 @@ fn the_arrows_and_return_choose_with_the_keyboard_the_moment_a_tab_opens(cx: &mu
     let (_guard, handle, ws) = opened(cx, &home);
     let page = new_tab(cx, handle, &ws);
     frames(cx, handle);
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"));
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"));
     cx.simulate_keystrokes(handle, "right");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit | beta ring | terminal"), "an arrow moves the ring");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta ring | terminal"), "an arrow moves the ring");
     assert_eq!(front(cx, &ws), page, "and chooses nothing");
     cx.update(|cx| assert_eq!(ws.read(cx).projects.agents.latest(), Some("alpha"), "moving the ring starts and notes nothing: Alpha is what the tab opened with"));
     cx.simulate_keystrokes(handle, "escape");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit | beta ring | terminal"), "Escape is nobody's on the page: it stays");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta ring | terminal"), "Escape is nobody's on the page: it stays");
     cx.simulate_keystrokes(handle, "enter");
     cx.run_until_parked();
     let now = front(cx, &ws);
@@ -521,7 +521,7 @@ fn a_ring_on_the_terminal_lets_go_for_a_letter_which_goes_to_the_lit_agent(cx: &
     let page = new_tab(cx, handle, &ws);
     frames(cx, handle);
     cx.simulate_keystrokes(handle, "left");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit | beta | terminal ring"), "left from the first goes round to the last");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta | terminal ring"), "left from the first goes round to the last");
     cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.type_text("ls", window, cx))).unwrap();
     cx.run_until_parked();
     assert_eq!(front(cx, &ws), page, "a shell is no agent that a word goes to");
@@ -619,7 +619,7 @@ fn the_window_with_no_tab_shows_the_page_where_an_agent_is_here(cx: &mut TestApp
     let chips = spots(cx, handle, "chat-new-");
     assert!(chips.contains_key("chat-new-folder") && chips.contains_key("chat-new-where"));
     let described = cx.update(|cx| ws.read(cx).empty_page.as_ref().and_then(|held| held.page.read(cx).describe(cx)));
-    assert_eq!(described.as_deref(), Some("grid | alpha lit ring | beta | terminal"));
+    assert_eq!(described.as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"));
 }
 
 #[gpui_kit::test]
@@ -716,7 +716,7 @@ fn a_split_of_a_thread_opens_the_page_beside_it_with_the_threads_agent_ringed_in
     let page = split(cx, handle, &ws, Command::SplitRight);
     assert_eq!((tabs(cx, &ws), panes(cx, &ws)), (1, 2), "one tab with two panes: the Thread, and the page beside it");
     assert!(page != BASE && is_page(cx, &ws, page) && !is_page(cx, &ws, BASE), "the new pane is the page and the Thread is not");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"), "the Thread's own agent is lit and has the ring; the Terminal is one tile away");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"), "the Thread's own agent is lit and has the ring; the Terminal is one tile away");
     assert_eq!(page_of(cx, &ws, BASE), None, "the Thread that was split is a Thread still");
     assert!(line_of(cx, &ws, page).contains("--name \"Alpha\""), "a second Thread of the same agent is up under the page");
     cx.update(|cx| {
@@ -797,8 +797,45 @@ fn a_thread_that_has_said_something_gets_the_page_beside_it_all_the_same(cx: &mu
     says_something(cx, &ws, BASE, &home);
     let page = split(cx, handle, &ws, Command::SplitRight);
     assert!(is_page(cx, &ws, page), "what was said in the Thread is no reason for the new pane to be a shell");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"));
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"));
     assert_eq!(page_of(cx, &ws, BASE), None);
+}
+
+#[gpui_kit::test]
+fn each_page_of_a_split_is_cut_for_its_own_pane_and_not_for_the_window(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-pages-own-cut");
+    let (_guard, handle, ws) = opened(cx, &home);
+    // A tall window and the Thread split down three times, each time in the pane that has the keyboard (the page that was made last): the Thread keeps the upper half, the first
+    // page a quarter of the window and each of the next two an eighth, so the three pages stand in boxes of different heights in one window and one tab.
+    handle
+        .update(cx, |_, window, cx| {
+            window.resize(gpui_kit::size(gpui_kit::px(1200.0), gpui_kit::px(1400.0)));
+            window.bounds_changed(cx);
+        })
+        .expect("the window is open");
+    let mut pages = Vec::new();
+    for _ in 0..3 {
+        pages.push(split(cx, handle, &ws, Command::SplitDown));
+        frames(cx, handle);
+    }
+    frames(cx, handle);
+    let said: Vec<String> = pages.iter().map(|pane| page_of(cx, &ws, *pane).expect("each new pane is a page")).collect();
+    let measured: Vec<(f32, f32)> = pages
+        .iter()
+        .map(|pane| {
+            let (wide, tall) = cx.update(|cx| ws.read(cx).panes[pane].chat.as_ref().expect("a Thread under the page").read(cx).page_measure(cx).expect("a page"));
+            (wide.expect("measured wide"), tall.expect("measured high"))
+        })
+        .collect();
+    // The page's height is its own pane's, never the window's, and the pages are of different heights: the first one over the second one over the third.
+    assert!(measured.iter().all(|(_, tall)| *tall < 700.0), "no page is as tall as the window: {measured:?}");
+    assert!(measured[0].1 > measured[1].1 + 20.0 && measured[1].1 >= measured[2].1 - 1.0, "each page is lower than the one over it: {measured:?}");
+    // What each page does with its height is the rule of the head and the hint (a page of 240 points or more has the head of two lines and the hint where they stand whole, a lower
+    // one has the title and the two chips on one line and no hint), and a page that is too low for even that keeps its title and scrolls: the boxes decide, one page at a time.
+    let (roomy, low): (Vec<_>, Vec<_>) = measured.iter().zip(&said).partition(|((_, tall), _)| *tall >= 240.0);
+    assert!(!roomy.is_empty() && !low.is_empty(), "the test has a page of each kind: {measured:?}");
+    assert!(roomy.iter().all(|(_, said)| said.starts_with("chips 3 hint | ")), "a page with room has the head of two lines and the hint: {said:?}");
+    assert!(low.iter().all(|(_, said)| said.starts_with("chips 3 line | ")), "a lower page has the head on one line and no hint: {said:?}");
 }
 
 // ---- every road that makes a split ------------------------------------------------------------------------------------------------------
@@ -1038,7 +1075,7 @@ fn a_layout_saved_with_a_page_comes_back_as_the_page_over_its_thread_and_never_a
     .unwrap();
     cx.run_until_parked();
     assert!(is_page(cx, &ws, page), "the page is the page again");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"));
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"));
     assert!(cx.update(|cx| ws.read(cx).pending_pages.is_empty()), "and nothing waits any more");
 }
 
