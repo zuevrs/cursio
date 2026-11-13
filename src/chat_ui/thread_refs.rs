@@ -278,9 +278,10 @@ pub fn gather(root: &Path, own: Option<&str>) -> Vec<Thread> {
     threads(project_past(root, &homes, &crate::config::data_dir(), crate::sessions::wall_now()), root, own)
 }
 
-/// A Thread that was chosen to go along with a message and cannot: what is wrong with it, and what a person does about it.
-fn thread_failed_words(name: &str, why: &str) -> String {
-    crate::io_words::with_next(&format!("{name} {why}"), "Choose another Thread, or send the message without it")
+/// A Thread that was chosen to go along with a message and cannot: what is wrong with it (said with the Thread's name as its subject), and what a
+/// person does about it.
+fn thread_failed_words(said: String) -> String {
+    crate::io_words::with_next(&said, "Choose another Thread, or send the message without it")
 }
 
 /// What is chosen, read: the block that goes along with the message. A Thread of another project is refused, and so is one that cannot be
@@ -292,10 +293,10 @@ pub fn read(thread: &Thread, root: &Path, tools: bool) -> Result<String, String>
     let Some(file) = thread.file.as_deref() else { return Ok(block(thread, None, tools)) };
     let origin = Origin { product: thread.product.name().to_string(), session: Some(thread.id.clone()), folder: thread.cwd.to_string_lossy().into_owned(), branch: None };
     let Some(brief) = handoff::read_file(thread.product, file, origin, &[]) else {
-        return Err(thread_failed_words(&thread.name, "could not be opened: its agent does not keep it there any more"));
+        return Err(thread_failed_words(format!("{} could not be opened: its agent does not keep it there any more", thread.name)));
     };
     if brief.asks == 0 {
-        return Err(thread_failed_words(&thread.name, "has nothing in it that could be read"));
+        return Err(thread_failed_words(format!("{} has nothing in it that could be read", thread.name)));
     }
     Ok(block(thread, Some(&excerpt_of(&brief)), tools))
 }

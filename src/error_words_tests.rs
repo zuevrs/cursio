@@ -16,9 +16,16 @@ fn folder(name: &str) -> PathBuf {
 #[test]
 fn an_editor_that_will_not_start_says_why_in_plain_words() {
     use crate::editor::{Editor, failed};
-    assert_eq!(failed(Editor::Zed, &std::io::Error::from_raw_os_error(libc::EACCES)), "Zed did not start: permission was denied");
+    // The line says why it did not start and then what a person does about it (it used to stop at the reason).
+    assert_eq!(
+        failed(Editor::Zed, &std::io::Error::from_raw_os_error(libc::EACCES)),
+        "Zed did not start: permission was denied. Try opening it yourself, or choose another editor in Settings, Projects"
+    );
     // What the launcher wrote for itself is kept.
-    assert_eq!(failed(Editor::VsCode, &std::io::Error::other("the launcher is not executable")), "VS Code did not start: the launcher is not executable");
+    assert_eq!(
+        failed(Editor::VsCode, &std::io::Error::other("the launcher is not executable")),
+        "VS Code did not start: the launcher is not executable. Try opening it yourself, or choose another editor in Settings, Projects"
+    );
 }
 
 #[cfg(feature = "gui")]
