@@ -274,6 +274,8 @@ pub trait Poster {
     fn dismiss(&mut self, name: &str);
 }
 
+// On Windows the platform shows the banner as a toast, under the identity that `os_identity` gives the program: the document it reads, and the limits that
+// its words are held to, are written out in `toast.rs`, with a test for each.
 impl Poster for App {
     fn post(&mut self, notification: SystemNotification) {
         self.show_system_notification(notification);
