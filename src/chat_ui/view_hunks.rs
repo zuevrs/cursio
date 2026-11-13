@@ -308,7 +308,8 @@ impl ChatView {
     pub(super) fn left_entry(&self, cx: &mut Context<Self>, at: usize, chip: &LeftChip, live: LiveTheme) -> slots::Entry {
         let theme = self.theme;
         let (ink, fill) = left_chip_look(chip.danger, theme);
-        let hover = if chip.danger { theme.danger.opacity(0.24) } else { theme.pill_hover };
+        // The one recipe (`hover_rules`): the wash over the chip's own fill where it has one, the wash alone where it is bare at rest.
+        let hover = if chip.danger { design::hover_over(&theme, fill) } else { design::wash(&theme) };
         let parts = vec![chip_words(chip.words.clone()).text_color(ink).into_any_element()];
         let button = self.chip_button(cx, at, "plan-left", parts, fill, hover);
         // The card's height is told to the window before the menu opens, as every menu of the footer is (`newroom::menus`).
