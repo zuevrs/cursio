@@ -42,7 +42,6 @@ fn the_tools_page_that_cannot_find_cursio_says_why_in_plain_words_and_what_to_do
     assert!(!said.contains("where is cursio"), "{said}");
 }
 
-#[cfg_attr(windows, ignore = "a file where a folder should be is told it is there already on Windows, not that part of the path is not a folder")]
 #[test]
 fn a_report_that_cannot_be_made_names_the_folder_and_says_why() {
     let dir = folder("report");
