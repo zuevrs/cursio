@@ -192,12 +192,16 @@ impl Fact {
         self.grade.why().unwrap_or(&self.note)
     }
 
-    /// The words of the line in the details, and after them why it is so where the fact says: what a person asks first of a version that is not the
-    /// one they expect.
+    /// The words of the line in the details: where the program was read and where its other copies lie (`Place::said`) for the fact `Installed`, and after them why it
+    /// is so where the fact says: what a person asks first of a version that is not the one they expect.
     pub fn details(&self) -> String {
-        match self.because {
-            Some(because) => format!("{}: {because}", self.line()),
+        let line = match &self.place {
+            Some(place) => place.said(self.line()),
             None => self.line().to_string(),
+        };
+        match self.because {
+            Some(because) => format!("{line}: {because}"),
+            None => line,
         }
     }
 }
@@ -271,6 +275,24 @@ pub struct Another {
     pub version: Option<String>,
 }
 
+impl Place {
+    /// `what` (the version that was read, or `Found`) with the folder it was read in, and after it each other copy: `2.1.295 in ~/.local/bin; another copy:
+    /// ~/.npm-global/bin, 2.1.284`. The folders are told as a person reads them (`os_paths::shown`: the home is `~`). A copy whose own place says no version is told
+    /// by its folder alone.
+    pub fn said(&self, what: &str) -> String {
+        let mut words = format!("{what} in {}", crate::os_paths::shown(&self.folder));
+        for other in &self.others {
+            words.push_str("; another copy: ");
+            words.push_str(&crate::os_paths::shown(&other.folder));
+            if let Some(version) = &other.version {
+                words.push_str(", ");
+                words.push_str(version);
+            }
+        }
+        words
+    }
+}
+
 /// What was found of one agent on one computer. A fact that was not looked at is `None` and is judged `Unknown`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
@@ -332,7 +354,10 @@ fn not_here(kind: Kind) -> Fact {
 
 fn installed(card: &VendorSpec, found: &Found, windows: bool) -> Fact {
     if found.here {
-        return Fact::new(Kind::Installed, Grade::Ok, found.version.clone().unwrap_or_else(|| "Found".to_string()));
+        // Where it was read, and the other copies: a fact for the details and never a fault, so the grade is `Ok` and there is no fix (the owner's A741: Claude Code was on his Mac
+        // twice, installed by npm and by its own installer, and the page said `Installed` and one version). The note stays the version, so the doctor's table names no folder.
+        let fact = Fact::new(Kind::Installed, Grade::Ok, found.version.clone().unwrap_or_else(|| "Found".to_string()));
+        return Fact { place: found.place.clone(), ..fact };
     }
     // What the card knows of the agent on Windows (`vendors::windows`, the slice that the first screen and the Agents page read too) is what is missing there: an agent with no
     // native way says so in the card's own words, and does not look as if a line would get it; one that asks something of the computer says what.
@@ -361,7 +386,7 @@ fn signed_in(card: &VendorSpec, found: &Found) -> Fact {
 }
 
 /// Whether what Cursio puts into this agent is an extension that it loads (pi, OpenCode) and not hooks.
-fn is_extension(card: &VendorSpec) -> bool {
+pub fn is_extension(card: &VendorSpec) -> bool {
     crate::plugins::Which::from_word(card.key).is_some()
 }
 

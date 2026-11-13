@@ -102,6 +102,24 @@ pub fn find_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     dirs.iter().filter(|dir| dir.is_absolute()).find_map(|dir| program_in(dir, name))
 }
 
+/// Every copy of the program called `name` that the folders have, in the order of the folders (the first is what `find_in` says): the Agents page names each one's folder, as
+/// a person who installed an agent twice has it twice. A copy is a file, so a folder that the list names twice, and two folders whose programs are links to ONE file, are
+/// one copy, told by the folder that comes first. The same rules as `find_in` for what is no place and what is no name.
+pub fn find_all_in(name: &str, dirs: &[PathBuf]) -> Vec<PathBuf> {
+    if name.is_empty() || has_separator(name) {
+        return Vec::new();
+    }
+    let (mut files, mut found) = (Vec::new(), Vec::new());
+    for program in dirs.iter().filter(|dir| dir.is_absolute()).filter_map(|dir| program_in(dir, name)) {
+        let file = std::fs::canonicalize(&program).unwrap_or_else(|_| program.clone());
+        if !files.contains(&file) {
+            files.push(file);
+            found.push(program);
+        }
+    }
+    found
+}
+
 /// Where a program is, in the folders of a PATH-like value (`split_search_path`, and the ones named from the root only).
 pub fn find_program(name: &str, path_var: &OsStr) -> Option<PathBuf> {
     find_in(name, &split_search_path(path_var))
@@ -265,6 +283,33 @@ mod tests {
         let path = std::env::join_paths([PathBuf::from("rel/bin"), second.clone(), first.clone()]).unwrap();
         assert_eq!(find_program("tool", &path), Some(second.join("tool")), "the relative folder of the PATH is skipped and the first absolute one wins");
         assert_eq!(find_program("tool", OsStr::new("")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_copy_of_a_program_is_found_once_in_the_order_of_the_folders_and_a_link_to_the_same_file_is_the_same_copy() {
+        use crate::os_fs::PermissionsExt as _;
+        let root = Scratch::new("os-exec-find-all");
+        root.create();
+        let (first, second, third, links) = (root.join("first"), root.join("second"), root.join("third"), root.join("links"));
+        for dir in [&first, &second, &third, &links] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        for dir in [&first, &second] {
+            std::fs::write(dir.join("tool"), format!("#!/bin/sh\n# {}\n", dir.display())).unwrap();
+            std::fs::set_permissions(dir.join("tool"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::os::unix::fs::symlink(second.join("tool"), links.join("tool")).unwrap();
+        std::fs::write(third.join("tool"), "not a program").unwrap();
+        // Two programs. The folder that the list names twice, the link to the second one and a file that cannot be run are no more copies, and what is no place is no place.
+        let dirs = [first.clone(), PathBuf::from("rel/bin"), first.clone(), second.clone(), links.clone(), third.clone(), PathBuf::new()];
+        assert_eq!(find_all_in("tool", &dirs), [first.join("tool"), second.join("tool")]);
+        assert_eq!(find_all_in("tool", &dirs).first().cloned(), find_in("tool", &dirs), "the first copy is the one that `find_in` names");
+        assert_eq!(find_all_in("tool", &[links.clone(), second.clone()]), [links.join("tool")], "the copy that two folders have is told by the folder that comes first");
+        assert!(find_all_in("missing", &dirs).is_empty());
+        assert!(find_all_in("", &dirs).is_empty());
+        let top = first.parent().unwrap().to_path_buf();
+        assert!(find_all_in("first/tool", std::slice::from_ref(&top)).is_empty(), "a name with a place in it is not looked for");
     }
 
     #[test]
