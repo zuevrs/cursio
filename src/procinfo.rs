@@ -528,9 +528,13 @@ fn is_cursio(exe: &str) -> bool {
 /// count; one that cannot be told is the last). A console has no foreground to ask for: a program that runs under a pane and is not at its end
 /// (what a tool of an agent started for a moment) is told of while it runs. What `cursio` starts is not looked under: it is a Thread's agent and what the
 /// agent runs, and on a Unix none of it is in front of the pane, for the agent has a group of its own and the foreground is the group of `cursio`. A pane
-/// that is said to have a shell in front while a Thread runs a command in one is a pane whose Thread is said to have ended. `None` where `root` is not in the list.
+/// that is said to have a shell in front while a Thread runs a command in one is a pane whose Thread is said to have ended. `None` where `root` is not in the list, and for 0, which is
+/// the number of the system's idle process (the programs that the system starts are under it) and of a pane that has no program.
 #[cfg(any(windows, test))]
 fn front_of(root: u32, rows: &[Row], started: impl Fn(u32) -> Option<u64>) -> Option<&Row> {
+    if root == 0 {
+        return None;
+    }
     let mut deepest = vec![rows.iter().find(|row| row.pid == root)?];
     let mut seen = vec![root];
     for _ in 0..TREE_DEEP {
@@ -1706,6 +1710,15 @@ mod tests {
         // As deep as is looked: the fourth generation under the program, and no more.
         let chain: Vec<Row> = (0..10).map(|at| row(100 + at, if at == 0 { 1 } else { 99 + at }, "x.exe")).collect();
         assert_eq!(pid(front_of(100, &chain, first_is_15)), Some(104));
+    }
+
+    /// A pane that has no program (a pane of the server's own tests, which no program runs in) has the number 0, which the system gives to its idle process, and the
+    /// programs that the system starts are listed under it: none of them is in front of such a pane (a test pane was told it ran `Secure System`).
+    #[test]
+    fn a_pane_that_has_no_program_has_no_program_in_front_though_the_system_lists_programs_under_the_number_0() {
+        let rows = [row(0, 0, "System Idle Process"), row(4, 0, "System"), row(116, 4, "Secure System"), row(300, 4, "smss.exe")];
+        assert!(front_of(0, &rows, |_| None).is_none());
+        assert!(front_of(4, &rows, |_| None).is_some(), "the numbers of the system's programs are asked as any other");
     }
 
     #[test]
