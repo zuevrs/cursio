@@ -84,7 +84,7 @@ fn has_a_row(group: &str, name: &str) -> bool {
     if group == "command" {
         return SPOKEN.contains(&name) || NOT_SPOKEN.iter().any(|(command, _)| *command == name);
     }
-    NAMED.iter().any(|row| *row == (group, name)) || UNNAMED.iter().any(|(g, n, ..)| (*g, *n) == (group, name))
+    NAMED.contains(&(group, name)) || UNNAMED.iter().any(|(g, n, ..)| (*g, *n) == (group, name))
 }
 
 /// The frames of a list that the audit has no row for, each as `GROUP NAME`.
