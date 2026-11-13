@@ -510,7 +510,7 @@ pub enum Word {
 }
 
 /// The word `auto` as the config and the settings write it.
-pub const AUTO: &str = "auto";
+pub const AUTO: &str = crate::config::EDITOR_AUTO;
 
 pub fn word_of(word: Option<&str>) -> Word {
     match word.map(str::trim).filter(|word| !word.is_empty()) {

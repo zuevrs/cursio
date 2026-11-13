@@ -654,7 +654,7 @@ impl Pick {
             ),
             Pick::MenuBarIcon(on) => one("menubar", "icon", Setting::Bool(*on)),
             // Auto is the key left out: a file that never named an editor stays as it was, and one that did loses the line.
-            Pick::Editor(word) if word.trim().is_empty() || word.trim().eq_ignore_ascii_case(crate::editor::AUTO) => vec![Change::Unset { table: "", key: "editor" }],
+            Pick::Editor(word) if word.trim().is_empty() || word.trim().eq_ignore_ascii_case(crate::config::EDITOR_AUTO) => vec![Change::Unset { table: "", key: "editor" }],
             Pick::Editor(word) => one("", "editor", Setting::Text(word.clone())),
             Pick::Dictation(on) => one("voice", "enabled", Setting::Bool(*on)),
             Pick::DictationMode(mode) => one(
@@ -2457,6 +2457,20 @@ mod tests {
         let code = apply(&zed, &Pick::Editor("vscode".to_string()).changes()).unwrap();
         assert_eq!(Config::parse(&code).unwrap().editor.as_deref(), Some("vscode"), "{code}");
         assert_eq!(code.matches("editor").count(), 1, "one key, changed and not added again:\n{code}");
+    }
+
+    #[test]
+    fn auto_takes_the_editor_key_out_and_a_file_that_never_named_one_stays_as_it_was() {
+        let named = "editor = \"zed\"\n[font]\nsize = 14\n";
+        for word in ["auto", "Auto", " auto ", ""] {
+            let said = apply(named, &Pick::Editor(word.to_string()).changes()).unwrap();
+            assert_eq!(Config::parse(&said).unwrap().editor, None, "{word:?}: {said}");
+            assert!(!said.contains("editor"), "{word:?}: the line is gone and nothing else of the key is left:\n{said}");
+            assert_eq!(Config::parse(&said).unwrap().font.size, 14.0, "{word:?}: {said}");
+        }
+        let never = "[font]\nsize = 14\n";
+        assert_eq!(apply(never, &Pick::Editor("auto".to_string()).changes()).unwrap(), never, "no key is written for Auto");
+        assert_eq!(crate::config::EDITOR_AUTO, "auto");
     }
 
     #[test]
