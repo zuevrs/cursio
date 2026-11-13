@@ -94,3 +94,43 @@ fn the_card_of_an_agent_that_told_one_window_has_one_block_and_the_row_of_the_pl
         assert!(open.contains_key("chat-plan-left-0") && !open.contains_key("chat-plan-left-1"), "a block for the one window told: {:?}", names_with(&open, "chat-plan-left"));
     });
 }
+
+#[gpui_kit::test]
+fn a_thread_with_plenty_left_has_the_plan_as_a_quiet_line_under_the_field_and_a_press_opens_the_same_card_over_it(cx: &mut TestAppContext) {
+    let _told = crate::limits::told_in_test("Claude Code", told_of_the_plan(46, 71, false));
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
+    step(cx, handle, |window, cx| {
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(boxes.contains_key("chat-footer-limits"), "a plan with plenty left is a line under the field: {:?}", names_with(&boxes, "chat-"));
+        assert!(!boxes.contains_key("chat-plan-left"), "and no chip of the bar: {:?}", names_with(&boxes, "chat-plan"));
+        let (line, field) = (boxes["chat-footer-limits"], boxes["chat-field"]);
+        assert!(line.1 >= field.1 + field.3 - 0.5, "the line stands under the field: {line:?} {field:?}");
+        assert!(line.2 >= 100.0 && line.2 <= 260.0, "a meter and two windows' words, not a bar across the pane: {line:?}");
+        click_on(window, cx, "chat-footer-limits");
+    });
+    step(cx, handle, |window, cx| {
+        let open = drawn_again(window, cx);
+        assert!(is_open(&open), "a press opens the card of the plan: {:?}", names_with(&open, "chat-plan-left"));
+        assert!(open.contains_key("chat-plan-left-0") && open.contains_key("chat-plan-left-1"), "a block for each window told: {:?}", names_with(&open, "chat-plan-left"));
+        let (line, card) = (open["chat-footer-limits"], open["chat-plan-left-head"]);
+        assert!(card.1 + card.3 <= line.1 + 0.5, "the card opens over the line, upwards: {card:?} {line:?}");
+    });
+}
+
+#[gpui_kit::test]
+fn the_line_is_not_there_where_the_chip_stands_in_the_bar_or_the_agent_told_nothing(cx: &mut TestAppContext) {
+    {
+        let _told = crate::limits::told_in_test("Claude Code", told_of_the_plan(95, 45, true));
+        let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
+        step(cx, handle, |window, cx| {
+            let boxes = drawn_at(window, cx, 860.0);
+            assert!(boxes.contains_key("chat-plan-left"), "a plan that is nearly gone is a chip of the bar: {:?}", names_with(&boxes, "chat-"));
+            assert!(!boxes.contains_key("chat-footer-limits"), "and then the line does not say it twice: {:?}", names_with(&boxes, "chat-footer"));
+        });
+    }
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
+    step(cx, handle, |window, cx| {
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(!boxes.contains_key("chat-footer-limits") && !boxes.contains_key("chat-footer-bar"), "an agent that told nothing has no line: {:?}", names_with(&boxes, "chat-footer"));
+    });
+}
