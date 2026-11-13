@@ -497,6 +497,31 @@ fn words_that_are_only_space_and_commands_start_nothing(cx: &mut TestAppContext)
     assert_eq!((front(cx, &ws), is_page(cx, &ws, page), page_of(cx, &ws, page).is_some()), (page, true, true), "the page is as it was");
 }
 
+#[gpui_kit::test]
+fn the_paste_keys_of_a_pc_start_the_thread_with_the_words_on_the_clipboard_as_command_v_does_on_a_mac(cx: &mut TestAppContext) {
+    let _drafts = crate::scrollsave::use_test_draft_dir("page-pc-paste");
+    let home = TestHome::new("page-pc-paste");
+    let (_guard, handle, ws) = opened(cx, &home);
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("fix the cache".to_string())));
+    // The window of a test is a Mac's: Control-V and Shift-Insert are no paste there, and the page is as it was.
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    cx.simulate_keystrokes(handle, "ctrl-v shift-insert");
+    assert_eq!((front(cx, &ws), is_page(cx, &ws, page), page_of(cx, &ws, page).is_some()), (page, true, true), "a Mac's page does not paste with a PC's keys");
+    // The same keys pressed as a PC's window hears them, each on a page of its own: the Thread under the page is the lit agent's, and the words are in its field.
+    for keys in ["ctrl-v", "shift-insert"] {
+        let page = new_tab(cx, handle, &ws);
+        frames(cx, handle);
+        assert!(is_page(cx, &ws, page), "{keys}: the new tab is the page");
+        crate::keymap::windows::as_a_pc(|| cx.simulate_keystrokes(handle, keys));
+        cx.run_until_parked();
+        assert_eq!(front(cx, &ws), page, "{keys}: the Thread under the page goes on");
+        assert!(!is_page(cx, &ws, page), "{keys}: the page is gone");
+        assert_eq!(field_of(cx, &ws, page), "fix the cache", "{keys}: the words are in the field of the Thread");
+        assert!(keyboard_in_field(cx, handle, &ws, page), "{keys}: and the keyboard is there");
+    }
+}
+
 // ---- a page that is not the tab's first screen ------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]
