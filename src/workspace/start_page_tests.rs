@@ -1041,3 +1041,7 @@ fn a_layout_saved_with_a_page_comes_back_as_the_page_over_its_thread_and_never_a
     assert_eq!(page_of(cx, &ws, page).as_deref(), Some("grid | alpha lit ring | beta | terminal"));
     assert!(cx.update(|cx| ws.read(cx).pending_pages.is_empty()), "and nothing waits any more");
 }
+
+// b1444: the strip's card in front and the tab's project, with a page beside a Thread.
+#[path = "start_page_strip_tests.rs"]
+mod strip_tests;

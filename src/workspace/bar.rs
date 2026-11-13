@@ -424,7 +424,10 @@ impl Workspace {
                 // (`mark::stack::more_words`). The panes are the rows of the card that comes when the chip is rested on, and a press on a row brings its
                 // pane in front (`facts_card`); the chip of a pinned tab is as wide as its stack (`tabs::pinned_width`), so the pin does not spill out of the fill.
                 let mut badges = self.badges_told_by_program(&leaves, &agents, cx);
-                badges.sort_by_key(|badge| badge.pane != tab.focused);
+                // The card in front is the pane that names the tab (`naming_pane`, as it is for the row of the vertical list and the Go-to row, b1373): the pane that has the keyboard,
+                // unless that is a page beside a Thread or a Terminal, which names nothing and would show its neutral plus there (b1444).
+                let naming = self.naming_pane(tab);
+                badges.sort_by_key(|badge| badge.pane != naming);
                 // The tab has one mark for how it stands, the pane's that most wants a look, and it is on the card in front.
                 let status = mark::Status::most_pressing(badges.iter().map(|badge| badge.status()));
                 let group = SharedString::from(format!("tab-{}", tab.id));
@@ -1208,11 +1211,12 @@ impl Workspace {
             .children(board_on.then_some(board))
     }
 
-    /// The project a tab is in: that of the pane in front of it, or else of
-    /// any pane it has.
+    /// The project a tab is in: that of the pane that names it (`naming_pane`: the pane in front, unless that is a page beside a Thread or a Terminal), or else of any pane it has.
+    /// A page is a pane with a folder of its own (it is made in the folder of the pane that had the keyboard at the split, and follows its own shell's after that), so a page
+    /// that has the keyboard must not give the tab a group other than the one the Thread beside it, which the row and the title go by, is in (b1444).
     pub(super) fn tab_project(&self, tab: &Tab) -> Option<&Found> {
         let of = |id: &PaneId| self.panes.get(id).and_then(|pane| pane.project.as_ref());
-        of(&self.float.lead(tab)).or_else(|| self.float.panes(tab).iter().find_map(of))
+        of(&self.naming_pane(tab)).or_else(|| self.float.panes(tab).iter().find_map(of))
     }
 
     /// The folder of the project a tab is grouped under: the one it was kept with, or else the one it is in.
