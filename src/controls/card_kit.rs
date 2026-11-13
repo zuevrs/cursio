@@ -294,6 +294,15 @@ pub fn block(theme: &Theme, on: Tone) -> Div {
     div().w_full().flex().flex_col().gap(px(design::SM)).p(px(design::MD)).rounded(px(design::R_CONTROL)).bg(fill).edged(design::edge_on(theme, fill))
 }
 
+/// How high the button at the right end of a row is: 24, as in the owner's picture of the updates. The library's button is 28 high with 14 at each side, which is for a page and
+/// for a bar; in a row of 44 it took the width of a name away from it ("Claude C...").
+pub const ROW_BUTTON: f32 = ICON_BUTTON;
+
+/// The button of a row (`Update`): the library's secondary, `ROW_BUTTON` high with 10 points at each side. What it does and what it is called for a script are the caller's.
+pub fn row_button(id: impl Into<gpui_kit::ElementId>, label: impl Into<SharedString>, theme: Theme) -> gpui_kit::component::button::Button {
+    crate::widgets::button(id, label, crate::widgets::Kind::Secondary, theme).h(px(ROW_BUTTON)).px(px(10.0))
+}
+
 /// A word at the right end of a row (a state, a size, a memory): quiet, one line, never wider than it is.
 pub fn tail_word(theme: &Theme, word: impl Into<SharedString>) -> Div {
     div().flex_none().text_size(px(NOTE)).line_height(px(NOTE_LINE)).text_color(theme.text_dim).child(word.into())

@@ -46,6 +46,9 @@ const MARK_COUNT_ROOM: f32 = MARK_WORD_ROOM + 15.0;
 /// The most letters of `2.1.295 → 2.1.322` that stand in mono beside the button of a row: two alpha versions are wider than a row of a narrow window has, and are the quiet
 /// line under the name instead.
 const VERSIONS_BESIDE: usize = 17;
+/// The most letters of a name that leave the versions their place beside it: the list at its full width has 288 points for the name, the versions (17 letters at 11.5 in mono, 117), the
+/// button (68) and the two gaps, which leaves about 87 for the name, and `Claude Code` takes 80. A longer name (`Cursor Agent`) has the versions under it, and it is never cut.
+const NAME_BESIDE: usize = 11;
 
 /// A word with its first letter in capitals: the word of a download (`downloaded`) as the quiet line of a row says it.
 fn capitalised(word: &str) -> String {
@@ -913,7 +916,7 @@ impl Workspace {
                 };
                 let press = label.filter(|_| self.agent_update_button(key)).map(|label| {
                     probe::named(
-                        widgets::button(("update-list-update", at), label, widgets::Kind::Secondary, theme).on_click(cx.listener(
+                        card_kit::row_button(("update-list-update", at), label, theme).on_click(cx.listener(
                             move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 this.update_press(at, window, cx);
@@ -935,22 +938,27 @@ impl Workspace {
                     None => self.update_inside_word(row).or_else(|| self.update_download_word()),
                     Some(_) => None,
                 };
-                // `2.1.295 → 2.1.322` stands in mono before the button; two alpha versions are too wide for a row of a narrow window and are the quiet line instead.
+                // `2.1.295 → 2.1.322` stands in mono beside the name, before the button, where the row has the room for the name and for it (a list at its full width, a name of at
+                // most `NAME_BESIDE` letters: "Claude Code" with room, never "Claude C..."). Two alpha versions are too wide for any row, and a row that has no room, are the quiet line
+                // under the name instead; in mono where the list is at its full width (29 letters take 200 of the 212 that the words have there), else in the face of the words.
                 let wide_versions = versions.chars().count() > VERSIONS_BESIDE;
+                let room_beside = wide >= LIST_WIDTH && row.name.chars().count() <= NAME_BESIDE;
                 let kit = card_kit::Row::new(lead, row.name.clone()).parts(format!("update-list-{key}"));
                 let kit = if said {
                     kit.note(self.update_versions_line(row))
-                } else if wide_versions {
+                } else if wide_versions && wide < LIST_WIDTH {
+                    kit.note(self.update_versions_line(row))
+                } else if wide_versions || !room_beside {
                     kit.note_mono(self.update_versions_line(row), mono.clone())
                 } else if let Some(word) = word {
                     kit.note(capitalised(word))
                 } else {
                     kit
                 };
-                let beside = (!said && !wide_versions).then(|| {
+                let beside = (!said && !wide_versions && room_beside).then(|| {
                     div()
                         .flex_none()
-                        .text_size(px(card_kit::NOTE + 0.5))
+                        .text_size(px(card_kit::NOTE))
                         .font_family(mono.clone())
                         .text_color(theme.text_dim)
                         .whitespace_nowrap()
