@@ -54,6 +54,8 @@ fn a_file_held_over_the_field_moves_no_box_and_one_let_go_is_taken_as_a_chip_in_
     assert!(view.read_with(cx, |view, _| view.files.is_empty()), "going out takes nothing");
     // Let go over the field: the file is taken and its chip stands in the row at the top of the field's card, whole and at its place (nothing rises in a test).
     drag_over(cx, handle, "chat-field", vec![file.clone()], How::Dropped);
+    // The field takes the chip's row by an ease of its own (about 200 ms of the clock): let it come to its place before the boxes are read, as every test of a dock does.
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
     let taken = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
     assert_eq!(view.read_with(cx, |view, _| view.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>()), [file.to_string_lossy().into_owned()]);
     let chip = *taken.get("chat-file-0").unwrap_or_else(|| panic!("the chip of the file is drawn: {:?}", names_with(&taken, "chat-")));
