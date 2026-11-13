@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 pub mod ask;
+pub mod cost;
 mod hold;
 mod tool_names;
 
