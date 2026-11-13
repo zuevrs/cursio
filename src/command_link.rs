@@ -104,20 +104,40 @@ pub trait Disk {
     fn mine(&self, dir: &Path) -> bool;
 }
 
+/// How long a link that cannot be read is looked at again before it is taken for a link that goes nowhere (`entry_with`): the hair that the kernel keeps a link that is being
+/// put over unreadable for is a microsecond, and this is the room that a Mac under a load of a hundred programs is given.
+const HAIR: Duration = Duration::from_millis(250);
+
+/// What stands at `at`, as `RealDisk::entry` says it, with `read` the way to read a link and `wait` how long a link that cannot be read is looked at again.
+///
+/// On APFS a link that another window is putting over answers `EINVAL` to a read for a hair, though `lstat` has just said that it is a link (`panes::tests` counts it: about one look
+/// in a hundred of a reader that spins on the name). A target made empty from that answer is the target of a link that goes nowhere, which is not Cursio's own, and `make` never
+/// touches what is not: a second window that looked in that hair was refused as if a stranger stood there (`Left::Stranger`, b1398). The look is taken again a thousandth of a second
+/// later, until the link reads or `wait` is over; a link that is still unreadable then is what it looks like, a link with no target.
+fn entry_with(at: &Path, read: &dyn Fn(&Path) -> io::Result<PathBuf>, wait: Duration) -> Entry {
+    match std::fs::symlink_metadata(at) {
+        Err(_) => Entry::Nothing,
+        Ok(meta) if meta.file_type().is_symlink() => {
+            let until = std::time::Instant::now() + wait;
+            let to = loop {
+                match read(at) {
+                    Ok(to) => break to,
+                    Err(_) if std::time::Instant::now() < until => std::thread::sleep(Duration::from_millis(1)),
+                    Err(_) => break PathBuf::new(),
+                }
+            };
+            Entry::Link { to, works: std::fs::metadata(at).is_ok() }
+        }
+        Ok(_) => Entry::Other,
+    }
+}
+
 /// The disk of this Mac.
 pub struct RealDisk;
 
 impl Disk for RealDisk {
     fn entry(&self, dir: &Path) -> Entry {
-        let at = dir.join(LINK_FILE);
-        match std::fs::symlink_metadata(&at) {
-            Err(_) => Entry::Nothing,
-            Ok(meta) if meta.file_type().is_symlink() => Entry::Link {
-                to: std::fs::read_link(&at).unwrap_or_default(),
-                works: std::fs::metadata(&at).is_ok(),
-            },
-            Ok(_) => Entry::Other,
-        }
+        entry_with(&dir.join(LINK_FILE), &|at| std::fs::read_link(at), HAIR)
     }
 
     fn writable(&self, dir: &Path) -> bool {
