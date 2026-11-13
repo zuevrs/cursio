@@ -163,6 +163,51 @@ exit 3
         assert!(seen.contains(&format!("  health {id}: nothing to say\n")), "{seen}");
     }
 
+    /// The person goes to another page and comes back (`Page::Agents` is opened again as a hand opens it, and lists what this computer has, which the test says once more);
+    /// `parked` lets the jobs that are at work end while the person is away.
+    fn visit(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, home: &Path, away: Page, parked: bool) {
+        use super::super::agent_list::put_in;
+        let go = |cx: &mut TestAppContext, page: Page| {
+            cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(page, window, cx))).expect("the window is open");
+        };
+        go(cx, away);
+        if parked {
+            cx.run_until_parked();
+        }
+        go(cx, Page::Agents);
+        put_in(cx, handle, view, vec![(super::super::agent_list::entries_named(&["Codex"]).remove(0), State::Ready)], home);
+    }
+
+    #[gpui_kit::test]
+    fn move_now_keeps_its_answer_across_a_visit_to_another_page_for_ten_minutes_and_a_second_press_joins_the_first(cx: &mut TestAppContext) {
+        use crate::agents_health::Fix;
+        let (home, codex) = a_computer_with_an_older_adapter("move-now-keeps", "2.3.0");
+        let pin = codex.pin.clone().expect("the card of Codex pins its adapter");
+        let (_guard, handle, view, id) = the_row(cx, &home, "Codex", State::Ready);
+        let (going, done) = (format!("  health {id}: adapter -- Moving to {pin} [no button] (details shut)\n"), format!("  health {id}: adapter -- Version {pin} [no button] (details shut)\n"));
+        let started = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).setup_started());
+        click(cx, handle, &format!("agent-move-now-{id}"));
+        // The same control pressed again while npm works joins the press that is at work: one job.
+        cx.update(|cx| view.update(cx, |view, cx| view.health_fix(&id, &Fix::MoveAdapter, cx)));
+        assert_eq!(started(cx), 1);
+        visit(cx, handle, &view, &home, Page::General, false);
+        assert!(said(cx, &view).contains(&going), "it goes on, and the page says so after a visit: {}", said(cx, &view));
+        // It ends while the person is on another page: the version is said when they come back, and after another visit.
+        visit(cx, handle, &view, &home, Page::About, true);
+        assert!(said(cx, &view).contains(&done), "{}", said(cx, &view));
+        visit(cx, handle, &view, &home, Page::General, false);
+        assert!(said(cx, &view).contains(&done), "{}", said(cx, &view));
+        let log = std::fs::read_to_string(home.join("bin/log")).unwrap();
+        assert_eq!(log.lines().count(), 1, "one install, whatever the number of presses and of visits: {log}");
+        // Ten minutes after it ended it is let go, and the row has nothing to say.
+        cx.update(|cx| view.update(cx, |view, _| view.setup_age(std::time::Duration::from_secs(9 * 60))));
+        visit(cx, handle, &view, &home, Page::General, false);
+        assert!(said(cx, &view).contains(&done), "nine minutes on, it is still said: {}", said(cx, &view));
+        cx.update(|cx| view.update(cx, |view, _| view.setup_age(std::time::Duration::from_secs(2 * 60))));
+        visit(cx, handle, &view, &home, Page::General, false);
+        assert!(said(cx, &view).contains(&format!("  health {id}: nothing to say\n")), "{}", said(cx, &view));
+    }
+
     #[gpui_kit::test]
     fn a_move_that_fails_says_why_in_one_line_under_the_row_and_a_press_that_works_takes_the_line_away(cx: &mut TestAppContext) {
         let (home, codex) = a_computer_with_an_older_adapter("move-now-fails", "2.3.0");

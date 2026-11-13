@@ -161,11 +161,14 @@ pub struct Fact {
     pub fix: Option<Fix>,
     /// Why it is so, in a clause that follows the words of the line in the details, where the words alone do not say it.
     pub because: Option<&'static str>,
+    /// Where the program lies, for the fact `Installed` of an agent that is here: the details say it, and the doctor's table does not (it is pasted into reports and
+    /// names no folder of the person's).
+    pub place: Option<Place>,
 }
 
 impl Fact {
     fn new(kind: Kind, grade: Grade, note: impl Into<String>) -> Fact {
-        Fact { kind, grade, note: note.into(), fix: None, because: None }
+        Fact { kind, grade, note: note.into(), fix: None, because: None, place: None }
     }
 
     fn with(self, fix: Option<Fix>) -> Fact {
@@ -249,6 +252,25 @@ pub enum Sessions {
     Unreadable { why: String, folder: PathBuf },
 }
 
+/// Where the program of an agent lies: the folder of the copy that a start finds, which is the first folder of the programs' search path that has one, and the
+/// copies that lie in the folders after it (the owner's A741: Claude Code was on his Mac twice, installed by npm and by its own installer, and the page named
+/// neither).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The folder of the copy that is read: the one a start finds first.
+    pub folder: PathBuf,
+    /// The other copies, in the order of the folders. A second copy is a fact and not a fault: it has no grade and no fix.
+    pub others: Vec<Another>,
+}
+
+/// A copy of an agent's program in a folder that comes after the one that a start finds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Another {
+    pub folder: PathBuf,
+    /// The version that its own place says, as for the first copy; None where nothing says.
+    pub version: Option<String>,
+}
+
 /// What was found of one agent on one computer. A fact that was not looked at is `None` and is judged `Unknown`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Found {
@@ -256,6 +278,8 @@ pub struct Found {
     pub here: bool,
     /// The version that its own place says (never what the program prints: it is not run).
     pub version: Option<String>,
+    /// Where its program lies and what other copies of it there are; None where the look at the programs' folders found none (the page may know better).
+    pub place: Option<Place>,
     /// `Some(true)` where a file or a variable of its card says so, or the agent said so when it was asked; `Some(false)` where it said it
     /// is signed out; None where nothing says.
     pub signed_in: Option<bool>,

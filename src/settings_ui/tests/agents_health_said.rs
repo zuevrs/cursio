@@ -16,6 +16,7 @@ fn fine() -> Found {
     Found {
         here: true,
         version: Some("2.1.2".into()),
+        place: None,
         signed_in: Some(true),
         hooks: Some(Hooks::Done),
         adapter: None,
