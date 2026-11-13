@@ -307,10 +307,16 @@ pub fn resolve_dir(setting: &str, home: Option<&Path>) -> Result<PathBuf, String
 /// Where a task goes: next to the project, in `<project>-worktrees/<name>`, or in `<dir>/<project>/<name>` when the
 /// config has a folder for them.
 pub fn place(main: &Path, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
+    holder(main, dir).map(|holder| holder.join(name))
+}
+
+/// The folder that holds the tasks of one project: `<dir>/<project>` when the config has a folder for them, and `<project>-worktrees` next to the project
+/// when it has none. It is what `place` puts a task in, and what the chip of a new Task tells a person (`fix377_worktree_is_a_choice`).
+pub fn holder(main: &Path, dir: Option<&Path>) -> Option<PathBuf> {
     let project = main.file_name()?.to_string_lossy().into_owned();
     Some(match dir {
-        Some(dir) => dir.join(&project).join(name),
-        None => main.parent()?.join(format!("{project}-worktrees")).join(name),
+        Some(dir) => dir.join(&project),
+        None => main.parent()?.join(format!("{project}-worktrees")),
     })
 }
 

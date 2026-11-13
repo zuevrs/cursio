@@ -165,6 +165,11 @@ impl Workspace {
             if held.wanted && !held.can() {
                 held.wanted = false;
                 refused.push(*id);
+            } else if held.wanted && !held.fixed && !self.isolation.told {
+                // The first Task that has a copy to make says so, once, in a line of its own (`COPY_NOTE`), and the layout file keeps that it was said. One that
+                // `always` made says nothing (the person said it for every Task), and one in a folder that cannot make a worktree has no copy to speak of.
+                held.says_copy = true;
+                self.isolation.told = true;
             }
         }
         let why = match &project {
@@ -186,7 +191,15 @@ impl Workspace {
         let held = self.isolation.panes.get(&id).filter(|held| held.can())?;
         let Some(Ok(project)) = &held.project else { return None };
         let making = held.making.as_ref().map(|making| IsolationMaking { words: making.words.clone(), stopping: making.stop.asked() });
-        let kept_in = None;
+        // Where the copy would go, as the chip says it: the folder of this project's tasks, with `~` for the home folder. Where `worktree_dir` is no whole path
+        // there is none to say, and making says why in its own words (`isolation_make`).
+        let home = crate::procinfo::home();
+        let kept_in = match self.config.worktree_dir.as_deref().map(|setting| worktree::resolve_dir(setting, home.as_deref())) {
+            Some(Err(_)) => None,
+            Some(Ok(dir)) => worktree::holder(&project.main, Some(&dir)),
+            None => worktree::holder(&project.main, None),
+        }
+        .map(|holder| worktree::shown(&holder, home.as_deref()));
         Some(Isolation {
             project: projects::name_of(&project.main),
             worktree: held.wanted,

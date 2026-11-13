@@ -31,7 +31,10 @@ impl Workspace {
         };
         let Some(folder) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).cwd.clone()) else { return Ok(()) };
         let mut held = Where::new(folder);
-        held.wanted = true;
+        // `task_worktree` says how a Task starts (`fix377_worktree_is_a_choice`): `ask` has the chip on, as every Task had it; `always` keeps the worktree on and
+        // gives the Thread no chip to turn it off; `never` starts it in the folder with the chip there to turn a worktree on.
+        held.wanted = self.config.task_worktree != crate::config::TaskWorktree::Never;
+        held.fixed = self.config.task_worktree == crate::config::TaskWorktree::Always;
         held.name = name.map(str::trim).filter(|name| !name.is_empty()).map(str::to_string);
         self.isolation.panes.insert(pane, held);
         self.isolation_begin(pane, cx);
