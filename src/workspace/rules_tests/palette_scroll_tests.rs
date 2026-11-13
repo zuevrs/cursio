@@ -38,6 +38,11 @@ fn the_palettes_list_scrolls_to_its_end_and_a_finger_that_holds_the_end_does_not
         let entries: Vec<Entry> = (0..80).map(|n| Entry::tab(n, &format!("tab {n}"), None)).collect();
         Palette::new(Go { entries, sources: Sources::default(), recent: Vec::new(), query: "#".into(), mono: "Menlo".into() }, Theme::new(Appearance::Dark), window, cx)
     });
+    // The palette arrives: it fades in and rises four points over 100 ms of the motion clock (`controls::arrive`), and a probe writes where a box stands in whole points, so two reads
+    // that catch it on its way differ by a point or two (a run of the whole suite read row 71 at 186 and then at 185, while the rows had not been pulled). It is drawn once, which
+    // starts its arrival, and drawn again once the clock has gone past the end of it: every read below is of a palette that has arrived.
+    spots(cx, handle, "palette-");
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
     let list = spots(cx, handle, "palette-")["palette-list"];
     let spot = (list[0] + list[2] / 2.0, list[1] + list[3] / 2.0);
     let first = rows(cx, handle);
