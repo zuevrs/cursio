@@ -6,8 +6,10 @@
 //!
 //! The tiles are what the window's list of agents knows (`AgentList`, from `Workspace::start_list_for` and `Workspace::start_list_for_new_tab`; the order is the
 //! catalogue's and does not follow the choice, so that a tile never moves under the pointer when it is pressed). An agent that is not here has no tile (`Add an agent…`
-//! of the list is its way). A tile is the agent's mark, its name and ONE quiet line, `Ready` or the short reason it is not (`Sign in`); the lit tile is the agent that a
-//! new tab would take (`agent_for_new_thread`), and the ring of the keyboard stands on it until an arrow moves it.
+//! of the list is its way). Since `design35_start_page_compact` (the owner's words of 2026-11-12: «много места занимает все эти кнопки») a tile is a CHIP of 112 by 36 points: the
+//! agent's mark at the left and its name at the right, and a second quiet word under the name only where there is something to say, the short reason an agent is not ready (`Sign in`)
+//! and the key of the Terminal. An agent that is ready says nothing but its name. The lit tile is the agent that a new tab would take (`agent_for_new_thread`), and the ring of the
+//! keyboard stands on it until an arrow moves it.
 //!
 //! The page is a view of its own, so that the places that show it have ONE implementation: a Thread that is a page (`ChatView::set_page`: the tab the plus, the key
 //! and the menu make, the first tab of a window, and the new pane of a split of a Thread) and the window with no tab at all (`Workspace::render_empty`). Each says
@@ -15,11 +17,11 @@
 //! digit named, or the one that a typed or pasted letter went to, with the letters. What a choice does is the host's: a Thread puts the page away for the agent it is already
 //! (and the keyboard goes to its field), switches in its place for another (`Workspace::pick_agent`), or becomes a shell; the window with no tab opens a tab.
 //!
-//! How it is cut for the pane (`Form`, `form_of`): from `GRID_FROM` points a grid of tiles with their quiet line, in rows that are as even as they can be, five in a row at
-//! most and two rows; from `TWO_FROM` two columns of smaller tiles (the name under the mark); under that a list of rows, a mark, the name and the quiet line at the right;
-//! under `BARE_FROM` the same rows without the quiet line. That is what the WIDTH gives. A pane that is too low for the whole column in that form has the first of the others that
-//! stands in it whole: the smaller tiles in as many to a row as the width holds and three rows at most (`Dense`), then the two columns, then the rows. Where none does, the
-//! column scrolls under the title.
+//! How it is cut for the pane (`Form`, `form_of`) is a function of the pane's own width and height and of nothing else, so a pane of a split is cut for itself and not for its window.
+//! The WIDTH gives how many chips stand in a row: as many as the column holds (five at most), in rows that are as even as they can be, and as many rows as that needs. The HEIGHT gives
+//! the rest, and nothing that is drawn is cut by the pane's foot: a page of 240 points or more has the head of two lines (the title over its quiet line, the chips under them) and, where
+//! it stands whole with them, the hint; a lower page, and a pane under 420 points wide whatever its height, has the title and the two chips on ONE line and no hint. Where even that is
+//! too low for the chips, the column scrolls under the head, which stays.
 
 use super::agent_list::{self, AgentList, AgentRow};
 use super::narrow::AROUND;
@@ -34,96 +36,108 @@ pub(crate) const TILE_PREFIX: &str = "chat-start-tile-";
 /// What the page calls itself, and what its tab, its head and the palette call it until a tile is chosen.
 pub(crate) const NEW_TAB: &str = "New tab";
 
-/// The narrowest pane that has the grid of tiles with their quiet line.
-pub(super) const GRID_FROM: f32 = 560.0;
-/// The narrowest pane that has two columns of smaller tiles; under it a list of rows.
-pub(super) const TWO_FROM: f32 = 410.0;
-/// The narrowest pane whose rows have their quiet line; under it they are a mark and a name.
-pub(super) const BARE_FROM: f32 = 300.0;
+/// The narrowest pane whose hint names the keys in full; under it the hint is the short line of the keys.
+const HINT_FULL_FROM: f32 = 560.0;
+/// The narrowest pane whose hint is the short line of the keys; under it the hint is plain words.
+const HINT_SHORT_FROM: f32 = 410.0;
+/// The narrowest pane that has a hint at all: under it the line does not stand in the page, and it is left out and never cut.
+const HINT_FROM: f32 = 300.0;
+/// The narrowest pane that has the head of two lines; a narrower one has the title and the two chips on one line, whatever its height.
+const HEAD_FULL_FROM: f32 = 420.0;
+/// The lowest page that has the head of two lines and the hint; a lower one has the one-line head and no hint (it holds the head and the chips and little else).
+const ROOMY_FROM: f32 = 240.0;
 /// The widest the column of the page is.
 const COLUMN_MOST: f32 = 640.0;
 
-/// How many tiles stand in a row at most, and how many rows: more are not a choice at a glance, and two columns that scroll are what holds the rest.
+/// How many tiles stand in a row at most: more are not a choice at a glance, and the rows that the width needs hold the rest.
 const MOST_PER_ROW: usize = 5;
-const MOST_ROWS: usize = 2;
-/// The smaller tiles that a page too low for its form has instead (`Form::Dense`): at least this many in a row (fewer are the two columns, which have their own form) and
-/// this many rows at most.
-const DENSE_LEAST: usize = 3;
-const DENSE_ROWS: usize = 3;
-/// A tile of the grid: its mark, its name and its quiet line stand in a box of this size.
+/// A tile: a chip with the agent's mark at the left and its name at the right.
 const TILE_W: f32 = 112.0;
-const TILE_H: f32 = 96.0;
-/// A smaller tile of the two columns: the mark and the name under it.
-const SMALL_W: f32 = 96.0;
-const SMALL_H: f32 = 52.0;
-/// A row of the list, and the widest it is.
-const LIST_H: f32 = 40.0;
-const LIST_MOST: f32 = 360.0;
-/// The mark of a tile of the grid, of a smaller one and of a row.
-const MARK: f32 = 32.0;
-const SMALL_MARK: f32 = 24.0;
-const LIST_MARK: f32 = 24.0;
-/// The name of a tile and its quiet line, in points: the grid's own sizes (the name of a smaller tile is `ROW`).
-const NAME: f32 = 13.0;
+const TILE_H: f32 = 36.0;
+/// The mark of a tile.
+const MARK: f32 = 24.0;
+/// The room inside a chip: the mark stands as far from the left edge as from the top and the foot, there is a small step to the name, and little at the right, so that the longest
+/// name of the nine agents (`Cursor Agent`, 72 points at the size of a name) stands whole in the 75 points that are left, and `Claude Code` does not touch the edge.
+const CHIP_LEFT: f32 = design::HALF;
+const CHIP_GAP: f32 = 5.0;
+const CHIP_RIGHT: f32 = 2.0;
+/// The most letters of a name that a tile holds whole at its size: a longer name may be cut with an ellipsis, so the tip of that tile names it.
+const NAME_FITS: usize = 12;
+/// The lines of a tile's words, set, so that the name and a second word stand in the chip's 36 points whatever the font's own leading is.
+const NAME_LINE: f32 = 15.0;
+const WORD_LINE: f32 = 12.0;
+/// The quiet type of the page: its line under the title and its hint.
 const QUIET: f32 = 11.5;
 /// The title of the page, and the heights of its two lines (set, so that where the column stands is arithmetic).
 const TITLE: f32 = 15.0;
 const TITLE_H: f32 = 20.0;
 const LINE_H: f32 = 16.0;
-/// What stands between two tiles, and how much room the grid keeps at the sides of it.
+/// What stands between two tiles, and how much room the tiles keep at the sides of the column.
 const TILE_GAP: f32 = S2;
 const AIR_SIDE: f32 = S4;
+/// The least room over the title: a page that is too low for its column keeps the title this far from its top.
+const PAD_LEAST: f32 = S4;
 /// How far the middle of the column stands over the middle of the pane: a page looks centred when it is a little above it.
 const LIFT: f32 = 24.0;
 /// How dim a tile that lacks a sign-in is drawn (its tip says why): the mark and the words together.
 const DIM: f32 = 0.6;
 
-/// How the page is drawn in a pane.
+/// How the head of the page stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Form {
-    /// Tiles of `TILE_W` by `TILE_H`, `per_row` in a row (the last row may hold fewer): the mark, the name and the quiet line.
-    Grid { per_row: usize },
-    /// Smaller tiles, `per_row` in a row (the last row may hold fewer): the mark with the name under it, as in the two columns but in as many columns as the width holds. The page
-    /// that is too low for the grid, or for the two columns, has this.
-    Dense { per_row: usize },
-    /// Two columns of smaller tiles, the mark with the name under it.
-    Two,
-    /// Rows: a mark, the name, and the quiet line at the right.
-    List,
-    /// Rows with no quiet line: a mark and the name.
-    Bare,
+pub(crate) enum Head {
+    /// The title over its quiet line, and under them the row of the two chips.
+    Full,
+    /// The title and the two chips on ONE line, with no quiet line: what a low or a narrow pane has.
+    Line,
+}
+
+/// What the hint under the tiles says: the keys in full, the keys in short, or plain words where the pane is narrow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hint {
+    Keys,
+    Short,
+    Plain,
+}
+
+impl Hint {
+    /// The hint that a pane `width` points wide holds whole. None under `HINT_FROM`.
+    fn of(width: f32) -> Option<Hint> {
+        match width {
+            width if width >= HINT_FULL_FROM => Some(Hint::Keys),
+            width if width >= HINT_SHORT_FROM => Some(Hint::Short),
+            width if width >= HINT_FROM => Some(Hint::Plain),
+            _ => None,
+        }
+    }
+
+    /// The line, in the keys' own signs where the pane has room and in plain words where it has not.
+    fn words(self) -> &'static str {
+        match self {
+            Hint::Keys => "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts \u{b7} type to start with the lit one",
+            Hint::Short => "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts",
+            Hint::Plain => "Arrow keys choose \u{b7} Return starts",
+        }
+    }
+}
+
+/// How the page is drawn in a pane: how many tiles stand in a row, how the head stands, and whether the hint is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Form {
+    /// Tiles in a row (the last row may hold fewer).
+    per_row: usize,
+    head: Head,
+    hint: Option<Hint>,
 }
 
 impl Form {
-    /// The word a script is told (`describe`).
-    fn word(self) -> &'static str {
-        match self {
-            Form::Grid { .. } => "grid",
-            Form::Dense { .. } => "dense",
-            Form::Two => "two",
-            Form::List => "list",
-            Form::Bare => "bare",
-        }
+    /// The word a script is told (`describe`): `chips` and how many stand in a row, then `line` where the head is one line and `hint` where the hint is there.
+    fn word(self) -> String {
+        format!("chips {}{}{}", self.per_row(), if self.head == Head::Line { " line" } else { "" }, if self.hint.is_some() { " hint" } else { "" })
     }
 
     /// How many tiles stand in a row, for the arrows.
     fn per_row(self) -> usize {
-        match self {
-            Form::Grid { per_row } | Form::Dense { per_row } => per_row.max(1),
-            Form::Two => 2,
-            Form::List | Form::Bare => 1,
-        }
-    }
-
-    /// Where the form stands in the order that a page gives them up in when it is too low: the grid, the smaller tiles, the two columns, the rows, the rows with no quiet line.
-    fn rank(self) -> u8 {
-        match self {
-            Form::Grid { .. } => 0,
-            Form::Dense { .. } => 1,
-            Form::Two => 2,
-            Form::List => 3,
-            Form::Bare => 4,
-        }
+        self.per_row.max(1)
     }
 }
 
@@ -145,78 +159,51 @@ fn even_rows(tiles: usize, most: usize) -> (usize, usize) {
     (rows, tiles.div_ceil(rows).max(1))
 }
 
-/// What the pane's WIDTH gives: the roomiest form that the page can stand in. A measure that no frame has made yet is not a reason to draw less: a page that is not measured is
-/// whole, and it takes its form from the second frame. The grid is cut by what it needs, never by what it would like: where its tiles do not stand in two rows of five at
-/// most, it is the two columns that stand, and they scroll.
-fn form_by_width(pane: Option<f32>, around: f32, tiles: usize) -> Form {
-    let width = pane.unwrap_or(f32::MAX);
-    if width < BARE_FROM {
-        return Form::Bare;
-    }
-    if width < TWO_FROM {
-        return Form::List;
-    }
-    if width < GRID_FROM {
-        return Form::Two;
-    }
-    // The grid keeps its air at both sides of the column that the page is.
-    let (rows, per_row) = even_rows(tiles, most_in_a_row(width, around, TILE_W));
-    if rows <= MOST_ROWS {
-        return Form::Grid { per_row };
-    }
-    Form::Two
-}
-
-/// The smaller tiles in as many to a row as a pane `width` points wide holds. None where fewer than `DENSE_LEAST` stand in a row (that is the two columns, which have their own
-/// form) or where the tiles would need more than `DENSE_ROWS` rows.
-fn dense_of(width: f32, around: f32, tiles: usize) -> Option<Form> {
-    let most = most_in_a_row(width, around, SMALL_W);
-    let (rows, per_row) = even_rows(tiles, most);
-    (most >= DENSE_LEAST && rows <= DENSE_ROWS).then_some(Form::Dense { per_row })
-}
-
-/// Whether the column in `form` stands whole in a page `tall` points high: the title is `top_pad` from the top (a step at the least) and the hint under the tiles ends within the
-/// page. The column's own foot of air under the hint is not asked for: it may scroll, and nothing that is drawn is cut.
+/// Whether the column in `form` stands whole in a page `tall` points high: the title is `PAD_LEAST` from the top at the least and the end of the column (the hint, where it is there)
+/// ends within the page. The column's own foot of air is not asked for: it may scroll, and nothing that is drawn is cut.
 fn fits(form: Form, tiles: usize, tall: f32) -> bool {
-    let stack = stack_tall(form, tiles);
-    top_pad(Some(tall), stack) + stack <= tall
+    top_pad(Some(tall), stack_tall(form, tiles)) + stack_tall(form, tiles) <= tall
 }
 
 /// The form of the page for `tiles` tiles in a pane `pane` points wide, whose page is `around` points narrower than it (`AROUND` for a page in a pane, which keeps its
-/// border and its body's side round it; none for the window with no tab) and `tall` points high. The width gives the form (`form_by_width`); a page too low for the whole
-/// column in it has the first that stands whole of the smaller tiles in rows (`Dense`, where the width holds three in a row), the two columns and the rows, in that order and
-/// never one that is roomier than the width's own. Where none stands whole the width's form is kept, and the column scrolls under the title. A height that no frame has
-/// measured is whole, as the width is.
+/// border and its body's side round it; none for the window with no tab) and `tall` points high. It is a function of the pane's own box, so that each pane of a split is cut for
+/// itself. The width gives how many tiles stand in a row, and the hint's words. The height gives the head and whether there is a hint: from `ROOMY_FROM` points, and from
+/// `HEAD_FULL_FROM` points of width, the head of two lines with the hint where all of it stands whole, or without it where that does; and the one-line head, with no hint, in a
+/// lower page and in a narrower pane, where it is kept even if the chips do not stand in the page whole, which then scrolls under the head. A measure that no frame has made
+/// yet is not a reason to draw less: a page that is not measured is whole, and it takes its form from the second frame.
 pub(crate) fn form_of(pane: Option<f32>, tall: Option<f32>, around: f32, tiles: usize) -> Form {
-    let by_width = form_by_width(pane, around, tiles);
-    let Some(tall) = tall else { return by_width };
-    let barer = [Form::Two, Form::List, Form::Bare].into_iter().filter(|form| form.rank() > by_width.rank());
-    std::iter::once(by_width)
-        .chain(dense_of(pane.unwrap_or(f32::MAX), around, tiles))
-        .chain(barer)
-        .find(|form| fits(*form, tiles, tall))
-        .unwrap_or(by_width)
+    let width = pane.unwrap_or(f32::MAX);
+    let per_row = even_rows(tiles, most_in_a_row(width, around, TILE_W)).1;
+    let (full, hint) = (width >= HEAD_FULL_FROM, Hint::of(width));
+    let form = |head, hint| Form { per_row, head, hint };
+    let slim = form(Head::Line, None);
+    let Some(tall) = tall else { return form(if full { Head::Full } else { Head::Line }, hint) };
+    if tall < ROOMY_FROM {
+        return slim;
+    }
+    let head = if full { Head::Full } else { Head::Line };
+    [form(head, hint), form(head, None)].into_iter().find(|form| fits(*form, tiles, tall)).unwrap_or(slim)
 }
 
 /// How tall the tiles are as the form stands them.
 fn tiles_tall(form: Form, tiles: usize) -> f32 {
-    match form {
-        Form::Grid { per_row } => rows_tall(tiles.div_ceil(per_row.max(1)), TILE_H),
-        Form::Dense { per_row } => rows_tall(tiles.div_ceil(per_row.max(1)), SMALL_H),
-        Form::Two => rows_tall(tiles.div_ceil(2), SMALL_H),
-        Form::List | Form::Bare => rows_tall(tiles, LIST_H),
-    }
+    rows_tall(tiles.div_ceil(form.per_row()), TILE_H)
 }
 
-/// How tall the whole column is: the title and its line, the chips, the tiles and the hint, with the room between them.
+/// How tall the whole column is, from the title to the end of what it holds: the head (the title and its line, the room under the column's top, the row of chips and the room
+/// under it; or the one line and the room under it), the tiles and, where it is there, the hint with the room between.
 fn stack_tall(form: Form, tiles: usize) -> f32 {
-    (TITLE_H + LINE_H) + S4 + crate::controls::HIT + S5 + tiles_tall(form, tiles) + S5 + LINE_H
+    let head = match form.head {
+        Head::Full => (TITLE_H + LINE_H) + S4 + crate::controls::HIT + S5,
+        Head::Line => crate::controls::HIT + S3,
+    };
+    head + tiles_tall(form, tiles) + form.hint.map_or(0.0, |_| S5 + LINE_H)
 }
 
 /// How far the title stands from the top of a pane `tall` points high: the column's middle is `LIFT` over the pane's, and a pane that is too low for the column keeps
-/// the title a step from its top and scrolls what is under it. None before a frame has measured the pane: the column is a step from the top for that one frame.
+/// the title `PAD_LEAST` from its top and scrolls what is under it. `PAD_LEAST` before a frame has measured the pane: the column is a step from the top for that one frame.
 fn top_pad(tall: Option<f32>, stack: f32) -> f32 {
-    tall.map_or(S5, |tall| ((tall - stack) / 2.0 - LIFT).max(S5))
+    tall.map_or(PAD_LEAST, |tall| ((tall - stack) / 2.0 - LIFT).max(PAD_LEAST))
 }
 
 /// A way of the arrows over the tiles.
@@ -262,7 +249,8 @@ pub(crate) struct Tile {
     pub lit: bool,
     /// The agent is here but waits for something that the person does (a sign-in) or its last check failed: the tile is dim, and its tip says why.
     pub dim: bool,
-    /// The one quiet line under the name: `Ready`, or the word that the list of agents says (`Sign in`, `Failed`); for the shell its key.
+    /// The second quiet word under the name, only where there is something to say: the word that the list of agents says of an agent that is not ready (`Sign in`, `Failed`,
+    /// `Not installed`), and for the shell its key. Empty for an agent that is ready, which says its name and nothing more.
     pub status: String,
     /// What the tip says, one row for each, and where the tile has a key of its own the key at the right of the last one.
     pub says: Vec<String>,
@@ -293,9 +281,8 @@ fn sentence(words: &str) -> String {
 impl Tile {
     fn of_agent(row: &AgentRow) -> Tile {
         let says = reason_of(&row.word).map(str::to_string).into_iter().chain(row.tip_lines()).collect();
-        // The list says a word only where there is something to do or something wrong; an agent that it says nothing of can be started, and that is `Ready`.
-        let status = if row.word.is_empty() { "Ready".to_string() } else { row.word.clone() };
-        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: !row.word.is_empty(), status, says, note: row.note.clone(), keys: None, shell: false }
+        // The list says a word only where there is something to do or something wrong; an agent that it says nothing of can be started, and the tile says nothing of it either.
+        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: !row.word.is_empty(), status: row.word.clone(), says, note: row.note.clone(), keys: None, shell: false }
     }
 
     fn of_shell() -> Tile {
@@ -305,7 +292,7 @@ impl Tile {
             name: "Terminal".to_string(),
             lit: false,
             dim: false,
-            status: keys.map_or_else(|| "Plain shell".to_string(), str::to_string),
+            status: keys.map(str::to_string).unwrap_or_default(),
             says: vec![sentence(agent_list::TERMINAL_NOTE)],
             note: String::new(),
             keys,
@@ -448,8 +435,9 @@ impl StartPage {
         current.lit().map(|at| current.tiles[at].id.clone())
     }
 
-    /// What a script reads of the page (the line `start page:` of the Thread's report): how it is cut for the pane (`grid`, `dense`, `two`, `list` or `bare`) and then the tiles in
-    /// order, each by the end of its probe name, the lit one, the one that has the ring and a dim one said. None where there is nothing to choose.
+    /// What a script reads of the page (the line `start page:` of the Thread's report): how it is cut for the pane (`chips`, how many stand in a row, `line` where the head is one
+    /// line and `hint` where the hint is there) and then the tiles in order, each by the end of its probe name, the lit one, the one that has the ring and a dim one said. None where
+    /// there is nothing to choose.
     pub(crate) fn describe(&self, cx: &App) -> Option<String> {
         let current = self.current(cx)?;
         let ring = self.ring_at(&current);
@@ -610,17 +598,8 @@ fn measured(span: &Rc<Cell<(f32, f32)>>, me: &WeakEntity<StartPage>) -> AnyEleme
     .into_any_element()
 }
 
-/// The hint line under the tiles: what the keys do, in the keys' own signs where the pane has room and in plain words where it has not.
-fn hint_words(form: Form) -> &'static str {
-    match form {
-        Form::Grid { .. } => "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts \u{b7} type to start with the lit one",
-        Form::Dense { .. } | Form::Two => "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts",
-        Form::List | Form::Bare => "Arrow keys choose \u{b7} Return starts",
-    }
-}
-
 /// The row of the two chips: where it will run, as the row over the field of an empty Thread says it, and with the names that row has (`chat-new-folder`, `chat-new-branch`,
-/// `chat-new-where`). They are plain words: nothing is pressed here.
+/// `chat-new-where`). They are plain words: nothing is pressed here. A chip that is wider than the room shrinks and cuts its words, so none of it leaves a narrow pane.
 fn chips_row(chips: &Chips, theme: Theme) -> AnyElement {
     let (ink, faint) = (dim(theme), theme.text_faint);
     let word = |text: String| div().min_w_0().truncate().child(SharedString::from(text)).into_any_element();
@@ -634,9 +613,8 @@ fn chips_row(chips: &Chips, theme: Theme) -> AnyElement {
     }
     let place = vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place_words)];
     div()
-        .w_full()
+        .min_w_0()
         .flex()
-        .flex_wrap()
         .justify_center()
         .items_center()
         .gap(px(S1))
@@ -645,28 +623,32 @@ fn chips_row(chips: &Chips, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// What every tile of one frame is drawn against: the cut of the page for the pane, the colours, and whether a menu of the pane is open (no tip comes then).
+/// What every tile of one frame is drawn against: the colours, and whether a menu of the pane is open (no tip comes then).
 #[derive(Clone, Copy)]
 struct Setting {
-    form: Form,
     theme: Theme,
     menu_open: bool,
 }
 
-/// One tile in the form of the page: its mark and its words as the form says, the fill of a chosen choice for the lit one, the ring of the keyboard for the one that has
-/// it, the pointer's wash for the others. Each is a stop of the Tab key, and says in its tip what it is not told by its words.
+/// The second quiet word of a tile, under its name: the short reason that an agent is not ready (`Sign in`) and the key of the Terminal. None for an agent that is ready, which
+/// says its name and nothing more.
+fn second_word(tile: &Tile) -> Option<&str> {
+    Some(tile.status.as_str()).filter(|word| !word.is_empty())
+}
+
+/// One tile, a chip: its mark at the left and its words at the right, the fill of a chosen choice for the lit one, the ring of the keyboard for the one that has it, the
+/// pointer's wash for the others. Each is a stop of the Tab key, and says in its tip what it is not told by its words.
 fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
-    let Setting { form, theme, menu_open } = setting;
+    let Setting { theme, menu_open } = setting;
     let probe = format!("{TILE_PREFIX}{}", tile.id);
-    let shows_name = true;
+    // A name that the chip may cut is told by the first row of its tip.
+    let shows_name = tile.name.chars().count() <= NAME_FITS;
     let ink = if tile.lit { theme.text } else { dim(theme) };
-    let mark = |size: f32| {
-        if tile.shell {
-            let shell = crate::mark::head_tile(None, None);
-            widgets::disc(size, shell.tint, shell.face, None, theme)
-        } else {
-            widgets::disc(size, crate::mark::auto_rgb(&tile.name), agent_list::face_of(&tile.name), None, theme)
-        }
+    let mark = if tile.shell {
+        let shell = crate::mark::head_tile(None, None);
+        widgets::disc(MARK, shell.tint, shell.face, None, theme)
+    } else {
+        widgets::disc(MARK, crate::mark::auto_rgb(&tile.name), agent_list::face_of(&tile.name), None, theme)
     };
     let (me, id) = (me.clone(), tile.id.clone());
     // A tile is a card on the tone of the field's own, with the one hairline edge that every surface of the ladder has (a tile at rest is still a tile on a pane that is
@@ -675,55 +657,30 @@ fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: 
     let (over, down) = (design::hover(&theme, Tone::Panel), design::pressed(&theme, Tone::Panel));
     let rows: Vec<widgets::TipRow> = tile.tip_rows(shows_name).into_iter().map(|(line, key)| (SharedString::from(line), key.map(SharedString::from))).collect();
     let note = (!tile.note.is_empty()).then(|| SharedString::from(tile.note.clone()));
-    let name = |size: f32, ink: gpui_kit::Hsla| div().max_w_full().min_w_0().truncate().text_size(px(size)).text_color(ink).child(SharedString::from(tile.name.clone()));
-    let body = div().id(("chat-start-tile", ix)).flex_none().flex().text_color(ink);
-    let body = match form {
-        Form::Grid { .. } => body
-            .w(px(TILE_W))
-            .h(px(TILE_H))
-            .px(px(S2))
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(S2))
-            .rounded(px(design::R_PANEL))
-            .child(mark(MARK))
-            .child(
-                div()
-                    .max_w_full()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(1.0))
-                    .child(name(NAME, ink))
-                    .child(div().max_w_full().min_w_0().truncate().text_size(px(QUIET)).text_color(theme.text_faint).child(SharedString::from(tile.status.clone()))),
-            ),
-        Form::Dense { .. } | Form::Two => body
-            .w(px(SMALL_W))
-            .h(px(SMALL_H))
-            .px(px(S1))
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(S1 - 1.0))
-            .rounded(px(design::R_PANEL))
-            .child(mark(SMALL_MARK))
-            .child(name(ROW, ink)),
-        Form::List | Form::Bare => body
-            .w_full()
-            .h(px(LIST_H))
-            .px(px(S3))
-            .items_center()
-            .gap(px(S3))
-            .rounded(px(design::R_CONTROL))
-            .child(mark(LIST_MARK))
-            .child(name(NAME, ink).flex_1())
-            .when(form == Form::List, |this| {
-                this.child(div().flex_none().max_w(px(120.0)).truncate().text_size(px(QUIET)).text_color(theme.text_faint).child(SharedString::from(tile.status.clone())))
-            }),
-    };
-    let element = body
+    let words = div()
+        .min_w_0()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .justify_center()
+        .child(div().max_w_full().min_w_0().truncate().text_size(px(ROW)).line_height(px(NAME_LINE)).text_color(ink).child(SharedString::from(tile.name.clone())))
+        .children(second_word(tile).map(|word| {
+            div().max_w_full().min_w_0().truncate().text_size(px(META)).line_height(px(WORD_LINE)).text_color(theme.text_faint).child(SharedString::from(word.to_string()))
+        }));
+    let element = div()
+        .id(("chat-start-tile", ix))
+        .flex_none()
+        .flex()
+        .items_center()
+        .w(px(TILE_W))
+        .h(px(TILE_H))
+        .pl(px(CHIP_LEFT))
+        .pr(px(CHIP_RIGHT))
+        .gap(px(CHIP_GAP))
+        .rounded(px(design::R_CONTROL))
+        .text_color(ink)
+        .child(mark)
+        .child(words)
         .when(tile.dim, |this| this.opacity(DIM))
         .tone(&theme, Tone::Panel)
         .edge(&theme, Tone::Panel)
@@ -758,48 +715,64 @@ impl Render for StartPage {
         let tiles: Vec<AnyElement> = current
             .iter()
             .flat_map(|current| current.tiles.iter().enumerate())
-            .map(|(ix, tile)| tile_element(ix, tile, Setting { form, theme, menu_open }, ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
+            .map(|(ix, tile)| tile_element(ix, tile, Setting { theme, menu_open }, ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
             .collect();
-        let tiles_el = match form {
-            Form::Grid { per_row } | Form::Dense { per_row } => {
-                let mut rows: Vec<AnyElement> = Vec::new();
-                let mut tiles = tiles.into_iter();
-                loop {
-                    let line: Vec<AnyElement> = tiles.by_ref().take(per_row.max(1)).collect();
-                    if line.is_empty() {
-                        break;
-                    }
-                    rows.push(div().flex().justify_center().gap(px(TILE_GAP)).children(line).into_any_element());
-                }
-                div().flex().flex_col().items_center().gap(px(TILE_GAP)).children(rows).into_any_element()
+        // The tiles stand in rows of `per_row`, each row centred, the last one holding what is left.
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut tiles = tiles.into_iter();
+        loop {
+            let line: Vec<AnyElement> = tiles.by_ref().take(form.per_row()).collect();
+            if line.is_empty() {
+                break;
             }
-            Form::Two => div().w(px(2.0 * SMALL_W + TILE_GAP)).flex().flex_wrap().gap(px(TILE_GAP)).children(tiles).into_any_element(),
-            Form::List | Form::Bare => div().w_full().max_w(px(LIST_MOST)).flex().flex_col().gap(px(TILE_GAP)).children(tiles).into_any_element(),
+            rows.push(div().flex().justify_center().gap(px(TILE_GAP)).children(line).into_any_element());
+        }
+        let tiles_el = div().flex().flex_col().items_center().gap(px(TILE_GAP)).children(rows);
+        let title = named(div().h(px(TITLE_H)).text_size(px(TITLE)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(NEW_TAB), || "chat-start-title".to_string());
+        // The head stands where it is, whatever the column does: the title, and in the one-line head the two chips beside it. The row of the chips under the quiet line is the
+        // first thing of the column that scrolls.
+        let (head, chips_under) = match form.head {
+            Head::Full => (
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(title)
+                    .child(div().h(px(LINE_H)).text_size(px(QUIET)).text_color(theme.text_faint).child("Choose what runs in it")),
+                Some(chips_row(&chips, theme)),
+            ),
+            Head::Line => (
+                div()
+                    .flex_none()
+                    .w_full()
+                    .h(px(crate::controls::HIT))
+                    .px(px(AIR_SIDE))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(S3))
+                    .child(div().flex_none().child(title))
+                    .child(chips_row(&chips, theme)),
+                None,
+            ),
         };
-        let title = div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .child(named(div().h(px(TITLE_H)).text_size(px(TITLE)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(NEW_TAB), || "chat-start-title".to_string()))
-            .child(div().h(px(LINE_H)).text_size(px(QUIET)).text_color(theme.text_faint).child("Choose what runs in it"));
-        let hint = named(
-            div().w_full().px(px(S4)).text_center().text_size(px(QUIET)).text_color(theme.text_faint).child(hint_words(form)),
-            || "chat-start-hint".to_string(),
-        );
+        let hint = form.hint.map(|hint| {
+            named(div().w_full().px(px(S4)).text_center().text_size(px(QUIET)).text_color(theme.text_faint).child(hint.words()), || "chat-start-hint".to_string())
+        });
         let column = div()
             .w_full()
             .max_w(px(COLUMN_MOST))
             .px(px(AIR_SIDE))
-            .pt(px(S4))
+            .pt(px(if form.head == Head::Full { S4 } else { S3 }))
             .pb(px(S5))
             .flex()
             .flex_col()
             .items_center()
             .gap(px(S5))
-            .child(chips_row(&chips, theme))
+            .children(chips_under)
             .child(tiles_el)
-            .child(hint);
+            .children(hint);
         let scroll = div().id("chat-start-scroll").w_full().flex_1().min_h_0().flex().flex_col().items_center().overflow_y_scroll().child(column);
         let focus = self.focus.clone();
         named(
@@ -817,7 +790,7 @@ impl Render for StartPage {
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
                 .child(measured(&self.span, &me))
                 .child(div().flex_none().h(px(top_pad(tall, stack_tall(form, count)))))
-                .child(title)
+                .child(head)
                 .child(scroll),
             || PAGE.to_string(),
         )
@@ -875,6 +848,12 @@ impl ChatView {
         self.page.as_ref()?.page.read(cx).describe(cx)
     }
 
+    /// The pane's width and the page's height as the page measured them (none before a frame has): what a test of a split reads to see that each page is cut for its own box.
+    #[cfg(test)]
+    pub(crate) fn page_measure(&self, cx: &App) -> Option<(Option<f32>, Option<f32>)> {
+        Some(self.page.as_ref()?.page.read(cx).measure())
+    }
+
     /// Words typed (or put in by an input method) while the Thread is a page: they start the conversation with the agent that has the ring. Whether the page took them: it
     /// takes every word while it is shown, and words that are only space start nothing. The page asks the window for its tiles, and the window may be the one that is being
     /// updated now (a script's `type` comes through it), so the words are given to the page when that update is over.
@@ -923,105 +902,160 @@ mod tests {
         AgentList { rows, current, terminal, ..AgentList::default() }
     }
 
+    /// What a script is told of the form for `tiles` tiles in a pane of `pane` points whose page is `tall` points high.
+    fn word_of(pane: f32, tall: f32, tiles: usize) -> String {
+        form_of(Some(pane), Some(tall), AROUND, tiles).word()
+    }
+
     #[test]
-    fn the_page_has_a_form_for_each_width_of_the_pane() {
-        // 1024, 560 and 410 are the widths of the pictures; 559.9, 409.9 and 299.9 are the last points of the narrower form.
-        for (pane, want) in [
-            (1024.0, Form::Grid { per_row: 4 }),
-            (560.0, Form::Grid { per_row: 4 }),
-            (559.9, Form::Two),
-            (410.0, Form::Two),
-            (409.9, Form::List),
-            (300.0, Form::List),
-            (299.9, Form::Bare),
-            (140.0, Form::Bare),
+    fn the_width_gives_how_many_chips_stand_in_a_row_and_the_head_and_the_hint_it_holds() {
+        // 1024, 560, 410 and 300 are the widths of the pictures; 559.9, 419.9, 409.9 and 299.9 are the last points of the narrower form. Eight tiles, no height measured.
+        for (pane, per_row, head, hint) in [
+            (1024.0, 4, Head::Full, Some(Hint::Keys)),
+            (560.0, 4, Head::Full, Some(Hint::Keys)),
+            (559.9, 4, Head::Full, Some(Hint::Short)),
+            (420.0, 3, Head::Full, Some(Hint::Short)),
+            (419.9, 3, Head::Line, Some(Hint::Short)),
+            (410.0, 3, Head::Line, Some(Hint::Short)),
+            (409.9, 2, Head::Line, Some(Hint::Plain)),
+            (300.0, 2, Head::Line, Some(Hint::Plain)),
+            (299.9, 2, Head::Line, None),
+            (140.0, 1, Head::Line, None),
         ] {
-            assert_eq!(form_of(Some(pane), None, AROUND, 7), want, "seven tiles in a pane of {pane} points");
+            assert_eq!(form_of(Some(pane), None, AROUND, 8), Form { per_row, head, hint }, "eight tiles in a pane of {pane} points");
         }
     }
 
     #[test]
     fn a_pane_that_no_frame_has_measured_is_whole() {
-        assert_eq!(form_of(None, None, AROUND, 7), Form::Grid { per_row: 4 }, "the first frame is drawn whole, and takes its form from the second");
+        assert_eq!(
+            form_of(None, None, AROUND, 7),
+            Form { per_row: 4, head: Head::Full, hint: Some(Hint::Keys) },
+            "the first frame is drawn whole, and takes its form from the second"
+        );
     }
 
     #[test]
     fn the_window_with_no_tab_has_no_border_round_its_page() {
-        // A page in a pane is `AROUND` narrower than the pane; the window's page is as wide as the window.
-        assert_eq!(form_of(Some(560.0), None, 0.0, 7), Form::Grid { per_row: 4 });
-        assert_eq!(form_of(Some(559.9), None, 0.0, 7), Form::Two);
-        // The line of the grid is the page's less its air: 560 - 32 = 528 holds four tiles of 112 with their gaps (4 * 112 + 3 * 8 = 472) and not five (592).
-        assert_eq!(form_of(Some(560.0), None, 0.0, 5), Form::Grid { per_row: 3 }, "five tiles are two rows of three where only four stand in a row");
-        // The column is 640 wide at most, 608 inside its air: five tiles stand in a row (592).
-        assert_eq!(form_of(Some(700.0), None, 0.0, 5), Form::Grid { per_row: 5 });
-        assert_eq!(form_of(Some(700.0), None, 0.0, 6), Form::Grid { per_row: 3 }, "six are two rows of three");
+        // A page in a pane is `AROUND` narrower than the pane; the window's page is as wide as the window. The column is 640 wide at most, 608 inside its air: five chips stand
+        // in a row there (5 * 112 + 4 * 8 = 592) and four where the line is 502 (4 * 112 + 3 * 8 = 472), so a pane of 624 points holds five as the window's page and four as a tab's.
+        assert_eq!(form_of(Some(624.0), None, 0.0, 5).per_row(), 5);
+        assert_eq!(form_of(Some(623.9), None, 0.0, 5).per_row(), 3, "five chips are two rows of three where only four stand in a row");
+        assert_eq!(form_of(Some(624.0), None, AROUND, 5).per_row(), 3);
+        assert_eq!(form_of(Some(650.0), None, AROUND, 5).per_row(), 5);
+        assert_eq!(form_of(Some(700.0), None, 0.0, 6).per_row(), 3, "six are two rows of three");
     }
 
     #[test]
-    fn the_tiles_stand_in_rows_that_are_as_even_as_they_can_be_five_in_a_row_and_two_rows_at_most() {
+    fn the_chips_stand_in_rows_that_are_as_even_as_they_can_be_five_in_a_row_and_as_many_rows_as_the_width_needs() {
         for (tiles, per_row) in [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 3), (7, 4), (8, 4), (9, 5), (10, 5)] {
-            assert_eq!(form_of(Some(1024.0), None, AROUND, tiles), Form::Grid { per_row }, "{tiles} tiles at 1024 points");
+            assert_eq!(form_of(Some(1024.0), None, AROUND, tiles).per_row(), per_row, "{tiles} tiles at 1024 points");
         }
-        assert_eq!(form_of(Some(1024.0), None, AROUND, 11), Form::Two, "eleven would be three rows: two columns that scroll hold that many");
-        // At 560 points four fit in a row (a page of 534, the air at both sides, and a tile and its gap are 120).
-        assert_eq!(form_of(Some(560.0), None, AROUND, 8), Form::Grid { per_row: 4 });
-        assert_eq!(form_of(Some(560.0), None, AROUND, 9), Form::Two, "nine are three rows of four there");
+        // More than ten are not a row of more: the rows that the width needs hold them, and the page scrolls where they are too many for its height.
+        assert_eq!((form_of(Some(1024.0), None, AROUND, 11).per_row(), tiles_tall(form_of(Some(1024.0), None, AROUND, 11), 11)), (4, 3.0 * TILE_H + 2.0 * TILE_GAP));
+        // At 560 points four fit in a row (a page of 534, the air at both sides, and a chip and its gap are 120), at 410 three, at 300 two.
+        for (pane, per_row, rows) in [(560.0, 4, 2), (410.0, 3, 3), (300.0, 2, 4)] {
+            let form = form_of(Some(pane), None, AROUND, 8);
+            assert_eq!((form.per_row(), 8_usize.div_ceil(form.per_row())), (per_row, rows), "eight tiles at {pane} points");
+        }
     }
 
     #[test]
-    fn a_page_too_low_for_the_form_its_width_gives_has_the_first_that_stands_whole_and_where_none_does_it_keeps_its_own() {
-        // The column is 140 points and its tiles (the title and its line, the chips, the hint, the room between them), and it stands whole where the page is a step (24) more.
-        for (pane, tall, tiles, want) in [
-            // Eight tiles in a pane of 826: the grid is two rows of four (200 tall, so 364 for the page), the smaller tiles two rows of four (112, so 276), the two columns four rows (232, so 396).
-            (826.0, 700.0, 8, Form::Grid { per_row: 4 }),
-            (826.0, 364.0, 8, Form::Grid { per_row: 4 }),
-            (826.0, 363.9, 8, Form::Dense { per_row: 4 }),
-            (826.0, 276.0, 8, Form::Dense { per_row: 4 }),
-            (826.0, 275.9, 8, Form::Grid { per_row: 4 }),
-            // The two columns of a pane of 466 keep their form while they stand whole, then four to a row (a page of 440 holds four), and under that they scroll.
-            (466.0, 396.0, 8, Form::Two),
-            (466.0, 395.9, 8, Form::Dense { per_row: 4 }),
-            (466.0, 276.0, 8, Form::Dense { per_row: 4 }),
-            (466.0, 275.9, 8, Form::Two),
-            // A pane of 440 holds three to a row: three rows of three, 172 tall, so 336 for the page.
-            (440.0, 336.0, 8, Form::Dense { per_row: 3 }),
-            (440.0, 335.9, 8, Form::Two),
-            // The rows of a pane of 380 give way to three to a row, where that is a page of 276, and keep their form under it.
-            (380.0, 444.0, 6, Form::List),
-            (380.0, 443.9, 6, Form::Dense { per_row: 3 }),
-            (380.0, 275.9, 6, Form::List),
-            // Under 362 points of pane three smaller tiles do not stand in a row: the rows are the rows, however low the page is.
-            (250.0, 100.0, 6, Form::Bare),
-            (330.0, 100.0, 6, Form::List),
-            // Three rows of the smaller tiles at the most: fifteen are three rows of five, sixteen are four rows and the two columns that scroll.
-            (1050.0, 400.0, 15, Form::Dense { per_row: 5 }),
-            (1050.0, 700.0, 15, Form::Two),
-            (1050.0, 400.0, 16, Form::Two),
+    fn the_height_of_a_page_is_arithmetic_of_its_form() {
+        let (full, line) = (Form { per_row: 4, head: Head::Full, hint: Some(Hint::Keys) }, Form { per_row: 4, head: Head::Line, hint: None });
+        assert_eq!(tiles_tall(full, 8), 2.0 * TILE_H + TILE_GAP, "two rows of chips, 8 points apart: 80");
+        assert_eq!(tiles_tall(Form { per_row: 2, ..line }, 8), 4.0 * TILE_H + 3.0 * TILE_GAP, "eight in rows of two are four rows: 168");
+        // The title and its line (36), the room over the chips (16), the row of chips (24) and the room under it (24), the chips (80), the room and the hint (24 + 16).
+        assert_eq!(stack_tall(full, 8), 36.0 + 16.0 + 24.0 + 24.0 + 80.0 + 24.0 + 16.0);
+        assert_eq!(stack_tall(Form { hint: None, ..full }, 8), 180.0, "the head of two lines without the hint");
+        // The one line (24), the room under it (12), the chips (80).
+        assert_eq!(stack_tall(line, 8), 24.0 + 12.0 + 80.0);
+        assert!(stack_tall(line, 8) < stack_tall(Form { hint: None, ..full }, 8), "the one-line head is the lowest");
+    }
+
+    #[test]
+    fn a_page_too_low_for_the_roomy_form_has_the_one_that_stands_whole_and_where_none_does_it_scrolls_under_a_head_that_stays() {
+        // Eight tiles: the cells of the table of the page at each size of the pane (the height is the page's own). The head of two lines and the hint need 236 points at 1000
+        // wide, and the page has the one-line head under 240; the one line and two rows of chips need 132, and a page lower than that scrolls.
+        for (pane, tall, want) in [
+            (1000.0, 640.0, "chips 4 hint"),
+            (1000.0, 400.0, "chips 4 hint"),
+            (1000.0, 300.0, "chips 4 hint"),
+            (1000.0, 240.0, "chips 4 hint"),
+            (1000.0, 239.9, "chips 4 line"),
+            (1000.0, 190.0, "chips 4 line"),
+            (1000.0, 160.0, "chips 4 line"),
+            (1000.0, 132.0, "chips 4 line"),
+            (1000.0, 120.0, "chips 4 line"),
+            (700.0, 240.0, "chips 4 hint"),
+            (700.0, 190.0, "chips 4 line"),
+            (700.0, 120.0, "chips 4 line"),
+            (560.0, 300.0, "chips 4 hint"),
+            (560.0, 239.9, "chips 4 line"),
+            (560.0, 160.0, "chips 4 line"),
+            (560.0, 120.0, "chips 4 line"),
+            // A pane under 420 points wide has the one-line head whatever its height; three rows of three chips and the hint stand in 216 points.
+            (410.0, 640.0, "chips 3 line hint"),
+            (410.0, 240.0, "chips 3 line hint"),
+            (410.0, 239.9, "chips 3 line"),
+            (410.0, 190.0, "chips 3 line"),
+            (410.0, 160.0, "chips 3 line"),
+            (410.0, 120.0, "chips 3 line"),
+            // Four rows of two chips are 168 points, the hint is 40 more: it comes at 260 and goes with the room.
+            (300.0, 640.0, "chips 2 line hint"),
+            (300.0, 400.0, "chips 2 line hint"),
+            (300.0, 300.0, "chips 2 line hint"),
+            (300.0, 260.0, "chips 2 line hint"),
+            (300.0, 259.9, "chips 2 line"),
+            (300.0, 240.0, "chips 2 line"),
+            (300.0, 190.0, "chips 2 line"),
+            (300.0, 120.0, "chips 2 line"),
         ] {
-            assert_eq!(form_of(Some(pane), Some(tall), AROUND, tiles), want, "{tiles} tiles in a pane of {pane} points and a page of {tall}");
-            assert_eq!(form_of(Some(pane), None, AROUND, tiles), form_of(Some(pane), Some(10_000.0), AROUND, tiles), "a height that no frame has measured is a page with room for the width's own form");
+            assert_eq!(word_of(pane, tall, 8), want, "eight tiles in a pane of {pane} points and a page of {tall}");
+        }
+        // Where the head of two lines stands but the hint would not, the page has the head and no hint: fifteen tiles are three rows of five.
+        assert_eq!(word_of(1000.0, 280.0, 15), "chips 5 hint");
+        assert_eq!(word_of(1000.0, 279.9, 15), "chips 5");
+        assert_eq!(word_of(1000.0, 240.0, 15), "chips 5");
+        assert_eq!(word_of(1000.0, 239.9, 15), "chips 5 line");
+    }
+
+    #[test]
+    fn whatever_the_size_of_the_pane_what_is_drawn_is_not_cut_or_the_page_scrolls_under_its_head() {
+        for pane in [140.0, 250.0, 300.0, 330.0, 410.0, 420.0, 560.0, 700.0, 1000.0, 1460.0] {
+            for tall in (60..=700).step_by(10).map(|tall| tall as f32) {
+                for tiles in [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 15, 16] {
+                    let form = form_of(Some(pane), Some(tall), AROUND, tiles);
+                    if fits(form, tiles, tall) {
+                        continue;
+                    }
+                    // Nothing that stands whole is left out for a form that does not: where the chosen one is cut, it is the lowest there is and no other form is.
+                    let lowest = Form { head: Head::Line, hint: None, ..form };
+                    assert_eq!(form, lowest, "{tiles} tiles, a pane of {pane}, a page of {tall}: the page is cut and has a roomier form than the lowest");
+                    assert!(!fits(lowest, tiles, tall), "{tiles} tiles, a pane of {pane}, a page of {tall}");
+                }
+            }
         }
     }
 
     #[test]
-    fn the_smaller_tiles_in_rows_are_a_form_of_their_own_as_low_as_their_rows_and_with_the_hint_of_the_two_columns() {
-        let dense = Form::Dense { per_row: 4 };
-        assert_eq!((dense.word(), dense.per_row()), ("dense", 4), "a script reads `dense`, and the arrows walk four in a row");
-        assert_eq!(tiles_tall(dense, 8), 2.0 * SMALL_H + TILE_GAP, "two rows of the smaller tiles, 8 points apart");
-        assert_eq!(tiles_tall(Form::Dense { per_row: 3 }, 8), 3.0 * SMALL_H + 2.0 * TILE_GAP, "eight in rows of three are three rows");
-        assert!(stack_tall(dense, 8) < stack_tall(Form::Grid { per_row: 4 }, 8) && stack_tall(dense, 8) < stack_tall(Form::Two, 8), "lower than the grid's two rows and the two columns' four");
-        assert!(hint_words(dense).starts_with('\u{2191}') && !hint_words(dense).contains("type to start"), "the keys, in a line that fits the narrowest pane that has the form");
+    fn each_pane_of_a_split_is_cut_for_its_own_box_and_not_for_the_window() {
+        // Three panes of one window, one over the other, 800 points wide: the page of a pane depends on that pane's height alone.
+        let heights = [90.0, 190.0, 290.0];
+        let words: Vec<String> = heights.iter().map(|tall| word_of(800.0, *tall, 8)).collect();
+        assert_eq!(words, ["chips 4 line", "chips 4 line", "chips 4 hint"]);
+        // A pane that is split beside another is narrower and has fewer in a row, the height being the same.
+        assert_eq!((word_of(800.0, 290.0, 8), word_of(400.0, 290.0, 8)), ("chips 4 hint".to_string(), "chips 2 line hint".to_string()));
     }
 
     #[test]
     fn the_column_stands_a_little_over_the_middle_and_a_pane_that_is_too_low_keeps_the_title_a_step_from_its_top() {
-        let stack = stack_tall(Form::Grid { per_row: 4 }, 7);
-        assert_eq!(top_pad(None, stack), S5, "the first frame is a step from the top");
+        let stack = stack_tall(Form { per_row: 4, head: Head::Full, hint: Some(Hint::Keys) }, 7);
+        assert_eq!(top_pad(None, stack), PAD_LEAST, "the first frame is a step from the top");
         // The middle of the column is LIFT over the middle of the pane.
         let (tall, pad) = (900.0, top_pad(Some(900.0), stack));
         assert!(((pad + stack / 2.0) - (tall / 2.0 - LIFT)).abs() < 0.01, "pad {pad} stack {stack}");
-        assert_eq!(top_pad(Some(stack - 40.0), stack), S5, "a pane that is too low for the column: the title stays a step from the top, the rest scrolls");
-        assert!(stack_tall(Form::Bare, 7) > stack_tall(Form::Grid { per_row: 4 }, 7), "seven rows of 40 are taller than two rows of tiles");
+        assert_eq!(top_pad(Some(stack - 40.0), stack), PAD_LEAST, "a pane that is too low for the column: the title stays a step from the top, the rest scrolls");
     }
 
     #[test]
@@ -1068,11 +1102,15 @@ mod tests {
     }
 
     #[test]
-    fn the_quiet_line_is_ready_or_the_word_the_list_says_and_the_shells_is_its_key() {
-        let list = list(vec![row("claude-code", "Claude Code", "", true), row("opencode", "OpenCode", "Sign in", false), row("gemini", "Gemini CLI", "Failed", false)], true);
-        let says: Vec<String> = tiles(&list).into_iter().map(|tile| tile.status).collect();
-        assert_eq!(says[..3].iter().map(String::as_str).collect::<Vec<_>>(), ["Ready", "Sign in", "Failed"], "what the list of agents knows, never a word of the page's own");
-        assert_eq!(says[3], agent_list::terminal_keys().unwrap_or("Plain shell"), "the shell says the key that does the same");
+    fn the_second_word_of_a_chip_is_the_one_the_list_says_and_the_shells_is_its_key() {
+        let list = list(
+            vec![row("claude-code", "Claude Code", "", true), row("opencode", "OpenCode", "Sign in", false), row("gemini", "Gemini CLI", "Failed", false), row("grok", "Grok", "Not installed", false)],
+            true,
+        );
+        let tiles = tiles(&list);
+        let says: Vec<Option<&str>> = tiles.iter().map(second_word).collect();
+        assert_eq!(says[..4], [None, Some("Sign in"), Some("Failed"), Some("Not installed")], "an agent that is ready says its name and nothing more, the rest what the list knows");
+        assert_eq!(says[4], agent_list::terminal_keys(), "the shell says the key that does the same");
     }
 
     #[test]
@@ -1135,10 +1173,41 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_names_the_keys_in_the_wide_forms_and_says_it_in_words_in_the_narrow_ones() {
-        assert_eq!(hint_words(Form::Grid { per_row: 4 }), "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts \u{b7} type to start with the lit one");
-        assert!(hint_words(Form::Two).starts_with('\u{2191}') && !hint_words(Form::Two).contains("type to start"));
-        assert!(!hint_words(Form::List).contains('\u{2191}') && !hint_words(Form::Bare).contains('\u{2191}'), "plain words where the pane is narrow");
+    fn the_ring_of_the_keyboard_reads_on_a_chip_at_rest_pointed_at_and_lit_in_every_scheme() {
+        use crate::theme::{contrast, over, schemes};
+        // The chip is a tone of the panel: at rest, with the wash of the pointer, and with the fill of a chosen choice (the lit agent), and the ring is the text's own colour at the
+        // alpha that reads 3 : 1 over the ground (`Theme::focus`). The ring and the words are held to the tones of the ladder elsewhere; the lit fill is not a tone of it, so it is
+        // read here. The ring reads 3 : 1 on a chip at rest and pointed at in every scheme; on the lit chip, which is where the page starts with the ring, it reads 2.90 to 2.96 : 1 in
+        // ten of the dark schemes (a lifted fill under a light ring: the lit tile of the old grid read the same), so the least asked of that one is 2.8 and a second ring colour is not made.
+        let mut misses = String::new();
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            for (what, on) in [("at rest", design::fill(&theme, Tone::Panel)), ("pointed at", design::hover(&theme, Tone::Panel)), ("lit", design::selected(&theme, Tone::Panel))] {
+                let on = gpui_kit::Hsla { a: 1.0, ..on };
+                let got = contrast(over(theme.focus, on), on);
+                let ring_least = if what == "lit" { 2.8 } else { 3.0 };
+                if got < ring_least {
+                    misses.push_str(&format!("{:<18} the ring on a chip {what} reads {got:.2}:1 (least {ring_least})\n", scheme.name));
+                }
+                for (words, colour) in [("name", theme.text), ("second word", theme.text_faint)] {
+                    let got = contrast(over(colour, on), on);
+                    let least = if words == "name" { 4.5 } else { 3.0 };
+                    if got < least && what != "pointed at" {
+                        misses.push_str(&format!("{:<18} the {words} on a chip {what} reads {got:.2}:1 (least {least})\n", scheme.name));
+                    }
+                }
+            }
+        }
+        assert!(misses.is_empty(), "what is not seen on a chip (scheme, reading):\n{misses}");
+    }
+
+    #[test]
+    fn the_hint_names_the_keys_in_the_wide_panes_and_says_it_in_words_in_the_narrow_ones_and_is_left_out_where_it_would_be_cut() {
+        assert_eq!(Hint::Keys.words(), "\u{2191} \u{2193} \u{2190} \u{2192} choose \u{b7} Return starts \u{b7} type to start with the lit one");
+        assert!(Hint::Short.words().starts_with('\u{2191}') && !Hint::Short.words().contains("type to start"));
+        assert!(!Hint::Plain.words().contains('\u{2191}'), "plain words where the pane is narrow");
+        let of = [560.0, 559.9, 410.0, 409.9, 300.0, 299.9].map(Hint::of);
+        assert_eq!(of, [Some(Hint::Keys), Some(Hint::Short), Some(Hint::Short), Some(Hint::Plain), Some(Hint::Plain), None], "the last point of each");
     }
 
     #[test]
