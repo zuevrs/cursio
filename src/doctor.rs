@@ -78,6 +78,9 @@ pub struct Facts {
     /// are called, their program, the word `cursio hooks install` knows them by,
     /// and how they stand.
     pub others: Vec<(&'static str, &'static str, &'static str, (Hooked, String))>,
+    /// Where the file of hooks that an organisation sets for the whole machine is, when Cursor has one (Windows only; a Mac and Linux keep it in another place and are not asked):
+    /// its place as `cursor_managed_hooks` writes it. That it is there is all that is known of it.
+    pub cursor_managed: Option<String>,
     /// pi and OpenCode, which have extensions of Cursio's rather than hooks.
     pub extensions: Vec<(plugins::Which, (Hooked, String))>,
     /// How the browser that `cursio browser` runs stands: which one, or what is to be done where there is none.
@@ -329,6 +332,16 @@ pub fn lines(facts: &Facts) -> Vec<Line> {
             )),
             Hooked::Unreadable(problem) => lines.push(line(Mark::Fix, &what, problem.clone(), None)),
         }
+    }
+    // Cursor reads one more file of hooks where an organisation has set one for the whole machine, and ranks it above the person's own (`~/.cursor/hooks.json`, where Cursio's are).
+    // It is said in one line that the file is there, and never what is in it.
+    if let Some(at) = &facts.cursor_managed {
+        lines.push(line(
+            Mark::Ok,
+            "cursor managed hooks",
+            format!("{at} is there: hooks that your organisation set for Cursor, which it ranks above yours; Cursio sees only that the file is there, and does not read or change it"),
+            None,
+        ));
     }
     // Two agents have nothing to put in.
     let here = |program: &str| facts.found.iter().any(|found| found == program);
@@ -624,6 +637,19 @@ fn reach(machine: &MachineConfig) -> Result<(), String> {
     remote::reach(machine)
 }
 
+/// Where Cursor keeps the hooks that an organisation sets for every user of a Windows machine, under the folder `program_data` (what Windows calls ProgramData: `C:\ProgramData`).
+/// It is the "Enterprise" level of Cursor's hooks, which it ranks above a person's own; Cursor does not write the file, the organisation does. The place is a function of that
+/// folder and nothing else, with `\` between the names whatever system this is (so that a test says it on every one), and no more is known of the file than that.
+fn cursor_managed_hooks(program_data: &str) -> String {
+    format!(r"{}\Cursor\hooks.json", program_data.trim_end_matches(['\\', '/']))
+}
+
+/// The place of Cursor's managed hooks file under `program_data`, when `is_file` says that a file is there: it is asked of the place alone, so the file is never opened.
+fn managed_hooks_in(program_data: &str, is_file: impl Fn(&str) -> bool) -> Option<String> {
+    let at = cursor_managed_hooks(program_data);
+    is_file(&at).then_some(at)
+}
+
 pub fn gather(try_machines: bool) -> Facts {
     let server = server::probe();
     let path = config::config_path();
@@ -694,6 +720,12 @@ pub fn gather(try_machines: bool) -> Facts {
         claude: crate::vendors::claude::claude_standing_now(),
         codex: install::hooked("codex"),
         others,
+        cursor_managed: if cfg!(windows) {
+            let folder = std::env::var("ProgramData").ok().filter(|folder| !folder.is_empty()).unwrap_or_else(|| r"C:\ProgramData".to_string());
+            managed_hooks_in(&folder, |at| Path::new(at).is_file())
+        } else {
+            None
+        },
         extensions: plugins::Which::all().iter().copied().map(|which| (which, plugins::hooked(which))).collect(),
         browser: browser::standing(),
         tools: {
@@ -838,6 +870,7 @@ mod tests {
             claude: (Hooked::Yes, "~/.claude/settings.json".into()),
             codex: (Hooked::Yes, "~/.codex/hooks.json".into()),
             others: Vec::new(),
+            cursor_managed: None,
             extensions: Vec::new(),
             browser: browser::Standing::Ready {
                 name: "Google Chrome".into(),
@@ -998,6 +1031,43 @@ mod tests {
         let (text, fine) = render(&all);
         assert!(!fine && text.trim_end().ends_with("5 things to put right (the !! lines)."), "{text}");
         assert_eq!(text.matches("-> cursio hooks install ").count(), 5, "{text}");
+    }
+
+    /// Cursor's file of hooks for a whole Windows machine is `C:\ProgramData\Cursor\hooks.json` (the "Enterprise" level of Cursor's hooks: a Mac keeps it under
+    /// `/Library/Application Support/Cursor` and Linux under `/etc/cursor`). The place is written out here as it is, so that a change of it is seen.
+    #[test]
+    fn cursors_managed_hooks_file_is_at_a_place_that_is_written_out_and_asked_by_that_place_alone() {
+        assert_eq!(cursor_managed_hooks(r"C:\ProgramData"), r"C:\ProgramData\Cursor\hooks.json");
+        // The folder is the one that Windows names (`%ProgramData%`), which may be on another drive, and a `\` at its end does not make a second one.
+        assert_eq!(cursor_managed_hooks(r"D:\ProgramData"), r"D:\ProgramData\Cursor\hooks.json");
+        assert_eq!(cursor_managed_hooks(r"C:\ProgramData\"), r"C:\ProgramData\Cursor\hooks.json");
+        // Only a file that is there is told, and what is asked is the one place: no folder is listed and no file is opened.
+        let asked = std::cell::RefCell::new(Vec::new());
+        let there = |at: &str| {
+            asked.borrow_mut().push(at.to_string());
+            at == r"C:\ProgramData\Cursor\hooks.json"
+        };
+        assert_eq!(managed_hooks_in(r"C:\ProgramData", there), Some(r"C:\ProgramData\Cursor\hooks.json".to_string()));
+        assert_eq!(managed_hooks_in(r"C:\Elsewhere", there), None);
+        assert_eq!(*asked.borrow(), [r"C:\ProgramData\Cursor\hooks.json", r"C:\Elsewhere\Cursor\hooks.json"]);
+    }
+
+    #[test]
+    fn a_managed_hooks_file_of_cursor_is_one_line_that_says_it_is_there_and_is_nothing_to_put_right() {
+        let mut facts = facts();
+        let (text, _) = says(&facts);
+        assert!(!text.contains("managed hooks") && !text.contains("ProgramData"), "no file, no line: {text}");
+        facts.cursor_managed = Some(cursor_managed_hooks(r"C:\ProgramData"));
+        let all = lines(&facts);
+        let managed: Vec<&Line> = all.iter().filter(|line| line.what == "cursor managed hooks").collect();
+        assert_eq!(managed.len(), 1, "one line");
+        assert_eq!(managed[0].mark, Mark::Ok);
+        assert!(managed[0].says.starts_with(r"C:\ProgramData\Cursor\hooks.json is there: "), "{}", managed[0].says);
+        assert!(managed[0].says.contains("does not read or change it"), "{}", managed[0].says);
+        assert_eq!(managed[0].fix, None);
+        // Nothing is left to do because of it.
+        let (text, fine) = render(&all);
+        assert!(fine && text.trim_end().ends_with("Nothing is left to do."), "{text}");
     }
 
     #[test]
