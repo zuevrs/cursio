@@ -653,31 +653,21 @@ impl VendorHooks for ClaudeHooks {
         claude_folder()
     }
 
+    /// Asked by pages that are drawn, so it starts no program: the version that decides which events count is the one the last look at the
+    /// agents found (`claude_version_looked_at`), and where none was found the events that every version takes.
     fn is_installed_in(&self, folder: &Path) -> (Hooked, String) {
-        let path = folder.join("settings.json");
-        let place = shown(&path);
-        if !folder.exists() {
-            return (Hooked::NotHere, place);
-        }
-        let text = match read_for_status(&path) {
-            Ok(text) => text,
-            Err(problem) => return (Hooked::Unreadable(problem), place),
-        };
-        let state = match claude_has(text.as_deref()) {
-            Err(problem) => Hooked::Unreadable(format!("{place} {problem}")),
-            Ok(have) if have.is_empty() => Hooked::No,
-            Ok(have) if have.len() == CLAUDE_EVENTS.len() => Hooked::Yes,
-            Ok(have) => Hooked::Partly(have.len(), CLAUDE_EVENTS.len()),
-        };
-        (state, place)
+        claude_standing(folder, claude_version_looked_at().as_deref())
     }
 
     fn install_or_remove(&self, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
         claude_command(verb, dry)
     }
 
+    /// What a window does for a folder it names (the switch of Settings, Agents, the first screen): it starts no program either, and it puts in
+    /// what `is_installed_in` counts for the same folder, the events of the version that the last look found, so that what it wrote is whole
+    /// when the page reads it again. The command that a person gives (`install_or_remove`) asks the program for its version.
     fn install_or_remove_in(&self, folder: &Path, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
-        claude_command_at(&folder.join("settings.json"), verb, dry)
+        claude_command_at_for(&folder.join("settings.json"), verb, dry, claude_version_looked_at().as_deref())
     }
 
     fn session_start_reply(&self, report: &Value, hint: &str) -> Option<String> {
@@ -707,10 +697,11 @@ impl VendorHooks for ClaudeHooks {
 #[cfg(test)]
 pub const RUN_CLAUDE: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook claude"#;
 
-/// The events of Claude Code that Cursio is told of: a turn begins and ends, a
+/// The events of Claude Code that Cursio is told of, and that every Claude Code it is set up for takes: a turn begins and ends, a
 /// tool is done, it is about to ask the user (`PermissionRequest`, at once; the
 /// `Notification` comes after a few seconds, and is for the rest of what it
-/// needs), the session ends, and a helper (a subagent) starts and stops.
+/// needs), the session ends, and a helper (a subagent) starts and stops. The newest of them is `PermissionRequest`, which came with
+/// Claude Code 2.0.45.
 pub const CLAUDE_EVENTS: [&str; 9] = [
     "UserPromptSubmit",
     "PostToolUse",
@@ -722,6 +713,34 @@ pub const CLAUDE_EVENTS: [&str; 9] = [
     "SubagentStop",
     "SessionStart",
 ];
+
+/// The events that only a newer Claude Code takes, each with the first version that does (the changelog of Claude Code, and for the
+/// first the Agent SDK that came with it: `PostToolUseFailure` is in none of the changelog's lines, and 2.1.27 is the version that
+/// the SDK type for it was bundled with, v0.1.26 of claude-agent-sdk-python). Before 2.1.101 Claude Code ignored the WHOLE settings
+/// file for one hook event name it did not know (the changelog of 2.1.101), and a key that it refuses is a person's settings,
+/// permissions and hooks all gone at once. So an event goes in only where the version that runs is read and has reached the
+/// first one here: `claude_events_for`.
+pub const CLAUDE_LATER_EVENTS: [(&str, &str); 2] = [("PostToolUseFailure", "2.1.27"), ("StopFailure", "2.1.78")];
+
+/// Whether the Claude Code of `version` takes an event that came with `first`: both are read as versions (`update_version`), and
+/// `version` is not lower. What is not a version has reached nothing, and a version with a pre-release part (`2.1.78-beta.1`) is below its own
+/// release.
+fn has_reached(version: &str, first: &str) -> bool {
+    use crate::update_version::{from_tag, is_newer};
+    from_tag(version).is_some() && from_tag(first).is_some() && !is_newer(version, first)
+}
+
+/// The events that go into the settings of the Claude Code of `version` (what its `--version` said, as `update_check::agents::installed_in`
+/// reads it): the ones every version takes, and each of `CLAUDE_LATER_EVENTS` that this version has reached. A version that is not
+/// read, or does not read as one, gets the first only: what is not known to be understood is not written. It is a plain function of
+/// a string, so that a test says it on both sides of every first version and no program starts.
+pub fn claude_events_for(version: Option<&str>) -> Vec<&'static str> {
+    let mut events = CLAUDE_EVENTS.to_vec();
+    if let Some(version) = version {
+        events.extend(CLAUDE_LATER_EVENTS.iter().filter(|(_, first)| has_reached(version, first)).map(|(event, _)| *event));
+    }
+    events
+}
 
 /// The part of Claude Code's `~/.claude/settings.json` that tells Cursio.
 pub fn claude_settings() -> String {
@@ -823,6 +842,9 @@ pub fn claude(report: &Value) -> Verdict {
                 ..Told::default()
             }),
         },
+        // A tool that was aborted (`is_interrupt`: the failure reached Claude Code as an abort and not as an error that the tool
+        // reported) is no sign of work: the turn that the abort ended has no `Stop`, and the pane is not kept at work for it.
+        "PostToolUseFailure" if report.get("is_interrupt").and_then(Value::as_bool) == Some(true) => Verdict::Nothing,
         // ...or goes on after the user said yes to a tool. A tool that a
         // helper used is a step of the helper's, and not of the agent's.
         "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
@@ -888,9 +910,14 @@ pub fn claude(report: &Value) -> Verdict {
             }),
         ),
         "Stop" => Verdict::state(AgentState::Done, text(report, "last_assistant_message").map(str::to_string)),
+        // The turn ended on an API error (`StopFailure`, from 2.1.78, in place of `Stop`). Its `last_assistant_message` is the error text that the
+        // conversation shows (`API Error: Rate limit reached`), its `error_details` more of it, and its `error` the kind in a word of
+        // the program's own (`rate_limit`): the person's words first, the program's last.
         "StopFailure" => Verdict::state(
             AgentState::Error,
             text(report, "message")
+                .or_else(|| text(report, "last_assistant_message"))
+                .or_else(|| text(report, "error_details"))
                 .or_else(|| text(report, "error"))
                 .map(str::to_string),
         ),
@@ -919,9 +946,16 @@ pub fn claude_hook() -> Value {
 }
 
 /// The settings with Cursio's hooks in them, and which events were added to.
-/// `None` when they were all there already.
+/// `None` when they were all there already. The version of Claude Code is not given: only the events that every version takes go in. The
+/// tests of the install files say the settings of Claude Code through it; what runs says `claude_add_for`.
+#[cfg(test)]
 pub fn claude_add(text: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
-    hooks_add(text, "claude", &CLAUDE_EVENTS, &claude_hook())
+    claude_add_for(text, None)
+}
+
+/// The same for the Claude Code of `version` (`claude_events_for`).
+pub fn claude_add_for(text: Option<&str>, version: Option<&str>) -> Result<Option<(String, Vec<&'static str>)>, String> {
+    hooks_add(text, "claude", &claude_events_for(version), &claude_hook())
 }
 
 /// The settings without Cursio's hooks, and which events had them. `None` when
@@ -930,23 +964,104 @@ pub fn claude_remove(text: Option<&str>) -> Result<Option<(String, Vec<String>)>
     hooks_remove(text, "claude")
 }
 
-/// Which of Cursio's hooks the settings have.
+/// Which of the events that every version takes the settings have a hook of Cursio's for.
+#[cfg(test)]
 pub fn claude_has(text: Option<&str>) -> Result<Vec<&'static str>, String> {
-    hooks_has(text, "claude", &CLAUDE_EVENTS)
+    claude_has_for(text, None)
 }
 
-/// What the verb comes to for Claude Code: its settings are one file.
+/// Which of the events that the Claude Code of `version` takes (`claude_events_for`) the settings have a hook of Cursio's for.
+pub fn claude_has_for(text: Option<&str>, version: Option<&str>) -> Result<Vec<&'static str>, String> {
+    hooks_has(text, "claude", &claude_events_for(version))
+}
+
+/// How the settings in `folder` stand with Cursio's hooks for the Claude Code of `version`: whole when it has every event that this
+/// version takes, partly when it has fewer (the hooks of an older Cursio, or of a Claude Code that was older then). It changes nothing.
+pub(crate) fn claude_standing(folder: &Path, version: Option<&str>) -> (Hooked, String) {
+    let path = folder.join("settings.json");
+    let place = shown(&path);
+    if !folder.exists() {
+        return (Hooked::NotHere, place);
+    }
+    let text = match read_for_status(&path) {
+        Ok(text) => text,
+        Err(problem) => return (Hooked::Unreadable(problem), place),
+    };
+    let all = claude_events_for(version).len();
+    let state = match claude_has_for(text.as_deref(), version) {
+        Err(problem) => Hooked::Unreadable(format!("{place} {problem}")),
+        Ok(have) if have.is_empty() => Hooked::No,
+        Ok(have) if have.len() == all => Hooked::Yes,
+        Ok(have) => Hooked::Partly(have.len(), all),
+    };
+    (state, place)
+}
+
+/// How Claude Code stands with Cursio's hooks for the version that runs here NOW, asked of the program (`claude_version_asked`): for
+/// `cursio doctor`, which is asked for, and not for a page that is drawn (`is_installed_in`).
+pub(crate) fn claude_standing_now() -> (Hooked, String) {
+    claude_standing(&claude_folder(), claude_version_asked().as_deref())
+}
+
+/// The version of Claude Code on this computer, asked of its program now: `--version`, by the reader that the Agents page and the update pass
+/// share (`update_check::agents::read_again`). None where it is not found or does not say. A program is started, so this is for a command that a person
+/// gave (the install, the status of `cursio hooks`, `cursio doctor`) and never for what is only drawn. A test starts none: it gives the version
+/// to `claude_events_for` as a string.
+pub(crate) fn claude_version_asked() -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
+    crate::update_check::agents::read_again(VendorId::Claude, &crate::agents::search_dirs()).ok()
+}
+
+/// What the last look at the agents found Claude Code to be (`update.json`, written by the update pass): a file is read and no program is
+/// started, so it is for what is only drawn and for what a window does. None where no look found it.
+#[cfg(not(test))]
+fn claude_version_looked_at() -> Option<String> {
+    version_in_looks(&std::fs::read(crate::update_check::Record::path()).ok()?)
+}
+
+#[cfg(test)]
+thread_local! {
+    static LOOKED_AT_IN_TESTS: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A test reads no file of the machine it runs on: the version that the last look found is the one that the test gave for its own thread
+/// (`looked_at_in_tests`), none by default.
+#[cfg(test)]
+fn claude_version_looked_at() -> Option<String> {
+    LOOKED_AT_IN_TESTS.with_borrow(Clone::clone)
+}
+
+/// A test says what the last look found Claude Code to be, for its own thread, as a plain string; none says that no look found it.
+#[cfg(test)]
+fn looked_at_in_tests(version: Option<&str>) {
+    LOOKED_AT_IN_TESTS.set(version.map(str::to_string));
+}
+
+/// The version that a look named for Claude Code, in the bytes of `update.json`; none where there is no such look, it names none, or the
+/// bytes are not a record.
+fn version_in_looks(bytes: &[u8]) -> Option<String> {
+    let record: crate::update_check::Record = serde_json::from_slice(bytes).ok()?;
+    record.agents.into_iter().find(|look| look.key == "claude").map(|look| look.installed).filter(|version| !version.is_empty())
+}
+
+/// What the verb comes to for Claude Code: its settings are one file. What goes in (and what `status` counts) depends on the version
+/// that runs, which is asked of the program for these two verbs; taking the hooks out takes all of them whatever it says.
 pub(crate) fn claude_command(verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
-    claude_command_at(&claude_path(), verb, dry)
+    let version = matches!(verb, "install" | "status").then(claude_version_asked).flatten();
+    claude_command_at_for(&claude_path(), verb, dry, version.as_deref())
 }
 
-pub(crate) fn claude_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<String>, Option<String>) {
+/// The verb in the settings at `path` for the Claude Code of `version`.
+pub(crate) fn claude_command_at_for(path: &Path, verb: &str, dry: bool, version: Option<&str>) -> (Vec<String>, Option<String>) {
+    let events = claude_events_for(version);
     json_command(
         path,
         verb,
         dry,
-        |path| status_json(path, "claude", &CLAUDE_EVENTS.len(), claude_has),
-        |text| claude_add(text).map(|done| done.map(|(text, _)| text)),
+        |path| status_json(path, "claude", &events.len(), |text| hooks_has(text, "claude", &events)),
+        |text| claude_add_for(text, version).map(|done| done.map(|(text, _)| text)),
         |text| claude_remove(text).map(|done| done.map(|(text, _)| text)),
     )
 }
@@ -1648,6 +1763,47 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_ended_on_an_api_error_says_what_the_conversation_says_of_it() {
+        // What Claude Code 2.1.78 sends for `StopFailure`: the text of the conversation, more of it, and the kind in the program's own word.
+        let sent = json!({
+            "hook_event_name": "StopFailure",
+            "error": "rate_limit",
+            "error_details": "429 Too Many Requests",
+            "last_assistant_message": "API Error: Rate limit reached",
+        });
+        assert_eq!(said(sent.clone()), state(AgentState::Error, Some("API Error: Rate limit reached")));
+        // Without the text, its details; without them, the kind.
+        let mut less = sent.clone();
+        less.as_object_mut().unwrap().remove("last_assistant_message");
+        assert_eq!(said(less.clone()), state(AgentState::Error, Some("429 Too Many Requests")));
+        less.as_object_mut().unwrap().remove("error_details");
+        assert_eq!(said(less), state(AgentState::Error, Some("rate_limit")));
+    }
+
+    #[test]
+    fn a_tool_that_failed_keeps_the_pane_at_work_and_one_that_was_aborted_does_not() {
+        // `PostToolUseFailure` (from 2.1.27) says what the tool was, as `PostToolUse` does: the agent goes on after a failure.
+        let failed = |interrupt: bool| {
+            said(json!({
+                "hook_event_name": "PostToolUseFailure",
+                "tool_name": "Bash",
+                "tool_input": {"command": "cargo test"},
+                "error": "Exit code 101",
+                "is_interrupt": interrupt,
+            }))
+        };
+        assert_eq!(
+            failed(false),
+            Verdict::Say(Told { state: Some(AgentState::Working), activity: Some("Ran cargo test".into()), ..Told::default() })
+        );
+        // An abort is no sign of work, and the turn that it ended has no `Stop`: nothing is said, and the pane is not kept at work for it.
+        assert_eq!(failed(true), Verdict::Nothing);
+        // A failure that says nothing of an abort is a failure.
+        assert_eq!(said(json!({"hook_event_name": "PostToolUseFailure"})), state(AgentState::Working, None));
+    }
+
+
+    #[test]
     fn claude_sessions_clear_the_word() {
         assert_eq!(said(json!({"hook_event_name": "SessionEnd"})), Verdict::Clear);
         assert_eq!(
@@ -1739,6 +1895,168 @@ mod tests {
         assert_eq!(claude_has(Some(&partial)).unwrap().len(), CLAUDE_EVENTS.len() - 1);
         assert_eq!(claude_has(Some(&text)).unwrap(), CLAUDE_EVENTS);
         assert_eq!(claude_has(None).unwrap(), Vec::<&str>::new());
+    }
+
+    /// The events that `claude_events_for` adds to the ones that every version takes.
+    fn later_than_all(version: Option<&str>) -> Vec<&'static str> {
+        claude_events_for(version)[CLAUDE_EVENTS.len()..].to_vec()
+    }
+
+    #[test]
+    fn an_event_goes_in_only_for_a_claude_code_that_is_read_and_knows_it() {
+        // A new Claude Code takes both later events with the nine that every version takes (eleven), one in between the two first versions
+        // (ten), an old one and one that is not read only the nine.
+        assert_eq!(claude_events_for(Some("2.1.322")).len(), CLAUDE_EVENTS.len() + 2);
+        assert_eq!(later_than_all(Some("2.1.322")), ["PostToolUseFailure", "StopFailure"]);
+        assert_eq!(claude_events_for(Some("2.1.50")).len(), CLAUDE_EVENTS.len() + 1);
+        assert_eq!(later_than_all(Some("2.1.50")), ["PostToolUseFailure"]);
+        for old in [Some("2.0.45"), Some("2.1.26"), None] {
+            assert_eq!(claude_events_for(old), CLAUDE_EVENTS, "{old:?}");
+        }
+        // Both sides of each first version; a number is a number (100 is more than 78, and 10 more than 1).
+        for (version, event, goes) in [
+            ("2.1.26", "PostToolUseFailure", false),
+            ("2.1.27", "PostToolUseFailure", true),
+            ("2.1.77", "StopFailure", false),
+            ("2.1.78", "StopFailure", true),
+            ("v2.1.78", "StopFailure", true),
+            ("2.1.100", "StopFailure", true),
+            ("2.10.0", "StopFailure", true),
+            ("3.0.0", "PostToolUseFailure", true),
+            ("1.0.128", "PostToolUseFailure", false),
+            // A pre-release is below its own release.
+            ("2.1.78-beta.1", "StopFailure", false),
+        ] {
+            assert_eq!(claude_events_for(Some(version)).contains(&event), goes, "{event} for {version}");
+        }
+        // What is not a version has reached nothing.
+        for junk in ["", "latest", "claude", "2.x", "v", "2.1.", "1e9", "Claude Code 2.1.322", "999999999999999999999.0.0"] {
+            assert_eq!(claude_events_for(Some(junk)), CLAUDE_EVENTS, "{junk:?}");
+        }
+        // The first versions are themselves readable, or a mistake in one would shut a later event out for everyone.
+        for (event, first) in CLAUDE_LATER_EVENTS {
+            assert!(crate::update_version::from_tag(first).is_some(), "{event}: {first}");
+            assert!(!CLAUDE_EVENTS.contains(&event), "{event} is in both lists");
+        }
+    }
+
+    #[test]
+    fn the_version_comes_out_of_the_line_that_the_program_prints_as_the_update_pass_reads_it() {
+        // The reader of the Agents page and of the update pass (`installed_in`), and what the rule makes of what it reads.
+        for (printed, later) in [
+            ("2.1.322 (Claude Code)", 2),
+            ("2.1.50 (Claude Code)", 1),
+            ("2.0.45 (Claude Code)", 0),
+            ("Claude Code", 0),
+            ("error: unknown option '--version'", 0),
+            ("", 0),
+        ] {
+            let version = crate::update_check::agents::installed_in(printed);
+            assert_eq!(claude_events_for(version.as_deref()).len(), CLAUDE_EVENTS.len() + later, "{printed:?}");
+        }
+    }
+
+    #[test]
+    fn an_old_claude_code_is_never_given_a_key_that_it_refuses() {
+        // Claude Code before 2.1.101 ignores the whole settings file for a hook event name that it does not know: what is written for it
+        // has the events that every version takes, and no other key, for an old version and for one that is not read alike.
+        let keys = |version: Option<&str>| events(&claude_add_for(None, version).unwrap().unwrap().0);
+        for old in [Some("2.0.45"), Some("2.1.26"), Some("not a version"), None] {
+            assert_eq!(keys(old), CLAUDE_EVENTS, "{old:?}");
+        }
+        assert_eq!(keys(Some("2.1.322")).len(), CLAUDE_EVENTS.len() + 2);
+        // The same through the command that a person gives: the file that is written is the one that the rule says.
+        let dir = folder("old-claude");
+        let path = dir.join("settings.json");
+        let (said, problem) = claude_command_at_for(&path, "install", false, Some("2.0.45"));
+        assert!(problem.is_none() && said[0].contains("added"), "{said:?} {problem:?}");
+        assert_eq!(events(&std::fs::read_to_string(&path).unwrap()), CLAUDE_EVENTS);
+        // Run again for a Claude Code that has since been brought up to date, it adds what that one takes and nothing else.
+        let (said, problem) = claude_command_at_for(&path, "install", false, Some("2.1.322"));
+        assert!(problem.is_none() && said[0].contains("added"), "{said:?} {problem:?}");
+        let after = events(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!(after.len(), CLAUDE_EVENTS.len() + 2);
+        assert_eq!(&after[CLAUDE_EVENTS.len()..], ["PostToolUseFailure", "StopFailure"]);
+        // Taking them out takes every one, whichever version is said.
+        let (took, problem) = claude_command_at_for(&path, "uninstall", false, Some("2.0.45"));
+        assert!(problem.is_none() && took[0].contains("took"), "{took:?} {problem:?}");
+        assert!(!path.exists() || std::fs::read_to_string(&path).unwrap().trim() == "{}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hooks_that_an_older_install_left_short_of_what_this_claude_code_takes_are_told_as_partly() {
+        let dir = folder("short");
+        let path = dir.join("settings.json");
+        let all = CLAUDE_EVENTS.len();
+        // What an install wrote when there was none of the later events, or on a Claude Code that was old then.
+        let (every_version, _) = claude_add_for(None, None).unwrap().unwrap();
+        std::fs::write(&path, &every_version).unwrap();
+        assert_eq!(claude_standing(&dir, None).0, Hooked::Yes);
+        assert_eq!(claude_standing(&dir, Some("2.0.45")).0, Hooked::Yes);
+        assert_eq!(claude_standing(&dir, Some("2.1.50")).0, Hooked::Partly(all, all + 1));
+        assert_eq!(claude_standing(&dir, Some("2.1.322")).0, Hooked::Partly(all, all + 2));
+        // `cursio hooks status claude` counts the same, and says what adds the rest.
+        let (said, _) = claude_command_at_for(&path, "status", false, Some("2.1.322"));
+        assert!(said[0].contains("only some hooks") && said[0].contains("`cursio hooks install claude` adds the rest"), "{said:?}");
+        let (said, _) = claude_command_at_for(&path, "status", false, None);
+        assert!(said[0].contains("installed in"), "{said:?}");
+        // Brought up to date by the person's command, it is whole; and the later events that are there count for nothing to an older one.
+        let (new, _) = claude_add_for(Some(&every_version), Some("2.1.322")).unwrap().unwrap();
+        std::fs::write(&path, &new).unwrap();
+        assert_eq!(claude_standing(&dir, Some("2.1.322")).0, Hooked::Yes);
+        assert_eq!(claude_standing(&dir, None).0, Hooked::Yes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_a_window_puts_in_a_folder_is_what_the_page_counts_whole_there() {
+        // The switch of Settings, Agents and the first screen put the hooks in a folder that they name (`install_or_remove_in`), and the page
+        // reads them there again (`is_installed_in`): both go by the version that the last look found, so that a Claude Code that is new is
+        // not left half set up by its own Set up (a switch that did nothing, as the person sees it).
+        let hooks = ClaudeHooks;
+        for (look, later) in [(None, 0), (Some("2.0.45"), 0), (Some("2.1.50"), 1), (Some("2.1.322"), 2)] {
+            let dir = folder("window");
+            looked_at_in_tests(look);
+            let (said, problem) = hooks.install_or_remove_in(&dir, "install", false, true);
+            assert!(problem.is_none(), "{look:?}: {said:?} {problem:?}");
+            let written = events(&std::fs::read_to_string(dir.join("settings.json")).unwrap());
+            assert_eq!(written.len(), CLAUDE_EVENTS.len() + later, "{look:?}");
+            assert_eq!(hooks.is_installed_in(&dir).0, Hooked::Yes, "{look:?}");
+            let (said, _) = hooks.install_or_remove_in(&dir, "status", false, true);
+            assert!(said[0].contains("installed in"), "{look:?}: {said:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        // What an older Cursio put in, for a page that has since found a newer Claude Code: part of it, and the window's Set up brings it up to date.
+        let dir = folder("window-older");
+        let all = CLAUDE_EVENTS.len();
+        looked_at_in_tests(None);
+        hooks.install_or_remove_in(&dir, "install", false, true);
+        looked_at_in_tests(Some("2.1.322"));
+        assert_eq!(hooks.is_installed_in(&dir).0, Hooked::Partly(all, all + 2));
+        let (said, problem) = hooks.install_or_remove_in(&dir, "install", false, true);
+        assert!(problem.is_none() && said[0].contains("added"), "{said:?} {problem:?}");
+        assert_eq!(hooks.is_installed_in(&dir).0, Hooked::Yes);
+        // Taking them out takes all of them, whichever Claude Code the look found.
+        looked_at_in_tests(Some("2.0.45"));
+        let (took, problem) = hooks.install_or_remove_in(&dir, "uninstall", false, true);
+        assert!(problem.is_none() && took[0].contains("took"), "{took:?} {problem:?}");
+        assert_eq!(hooks.is_installed_in(&dir).0, Hooked::No);
+        looked_at_in_tests(None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_version_that_the_last_look_found_is_read_out_of_the_file_without_a_program() {
+        let book = |agents: Value| serde_json::to_vec(&json!({"answered": 1, "agents": agents})).unwrap();
+        let claude = json!([{"key": "codex", "installed": "0.164.0", "newest": "0.165.0"}, {"key": "claude", "installed": "2.1.322", "newest": "2.1.330"}]);
+        assert_eq!(version_in_looks(&book(claude)).as_deref(), Some("2.1.322"));
+        // No look at Claude Code, one that named no version, no list, a file that is none of ours: no version, and the events that every version takes.
+        assert_eq!(version_in_looks(&book(json!([{"key": "codex", "installed": "0.164.0"}]))), None);
+        assert_eq!(version_in_looks(&book(json!([{"key": "claude", "installed": ""}]))), None);
+        assert_eq!(version_in_looks(b"{}"), None);
+        assert_eq!(version_in_looks(b"{ not json"), None);
+        assert_eq!(version_in_looks(b""), None);
     }
 
     #[test]
