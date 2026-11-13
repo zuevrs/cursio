@@ -489,7 +489,7 @@ pub(crate) const ITERM_ACTIONS: &[ItermAction] = &[
     ItermAction { number: 19, name: "select pane right", ours: Some("focus-pane-right"), why: "" },
     ItermAction { number: 20, name: "select pane above", ours: Some("focus-pane-up"), why: "" },
     ItermAction { number: 21, name: "select pane below", ours: Some("focus-pane-down"), why: "" },
-    ItermAction { number: 23, name: "toggle full screen", ours: None, why: "Cursio has no command for the full screen" },
+    ItermAction { number: 23, name: "toggle full screen", ours: None, why: "Cursio's full screen command has no key: it is in the palette and the View menu" },
     ItermAction { number: 25, name: "select menu item", ours: None, why: "It chooses an item of iTerm2's menu, and Cursio's keys name commands" },
     ItermAction { number: 26, name: "new window with profile", ours: None, why: "Cursio has no command for a window of its own" },
     ItermAction { number: 27, name: "new tab with profile", ours: Some("new-tab"), why: "" },

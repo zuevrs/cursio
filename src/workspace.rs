@@ -559,6 +559,9 @@ mod agent_terminal_tests;
 // The new tab's page: the window's list for its tiles, what a tile does, the tab's name and mark, and the page of the window with no tab (`design32_new_tab_start_page`).
 #[cfg(all(test, feature = "offscreen"))]
 mod start_page_tests;
+// The command that takes the window to full screen and back: its row of the palette and its line of the View menu, each in the words of what a press does now.
+#[cfg(all(test, feature = "offscreen"))]
+mod full_screen_tests;
 // Deleting a look of the folder of looks from the picker, asked once (`build118` t1).
 mod look_delete;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1738,6 +1741,9 @@ pub struct Workspace {
     /// points, 0 until it has been): it takes its room from the strip while it stands, and what the strip does with the room that it
     /// measured has to know that (`tabs::strip_cell`).
     strip_listed: Cell<bool>,
+    /// Whether the window filled the screen when the last frame was drawn: the palette's row for it says `Exit full screen` then, and `Enter full screen` otherwise
+    /// (the rows are made where there is no window to ask), and the View menu's line follows (`note_full_screen`).
+    full_screen: Cell<bool>,
     /// The buttons of the bar that the last frame did not draw, whether a person hid them or the room took them (`bar::bar_draws`): the
     /// bar's one menu has a line for each, and is built from here when it opens.
     bar_away: std::cell::RefCell<Vec<&'static str>>,
@@ -2126,6 +2132,7 @@ pub(crate) fn drag_window(event: &MouseDownEvent, window: &mut Window, _: &mut g
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.note_full_screen(window, cx);
         // The last tab closed leaves the window as it is, with nothing to start from but one button (`empty_window.rs`).
         if self.is_empty_window() {
             // It has no panes to make a row of: the window's buttons go back to the middle of its bar (`one_row.rs`).
@@ -2431,6 +2438,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_zoom_interface_reset))
             .on_action(cx.listener(Self::on_minimize))
             .on_action(cx.listener(Self::on_zoom))
+            .on_action(cx.listener(Self::on_toggle_full_screen))
             .on_action(cx.listener(Self::on_toggle_palette))
             .on_action(cx.listener(Self::on_open_settings))
             .on_action(cx.listener(Self::on_open_welcome))

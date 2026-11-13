@@ -497,6 +497,11 @@ pub enum Command {
     ThreadPreviousPrompt,
     /// The Thread in front goes to the message of the person after the place that is read, and from the last of them to the end of the Thread (`⌘↓`).
     ThreadNextPrompt,
+    /// The window fills the screen, or goes back to being a window: `Enter full screen` while it is a window and `Exit full screen` while it fills the screen
+    /// (`title_while_on`; each frame notes which, `Workspace::note_full_screen`). The View menu's line `Enter Full Screen` is the same command in the menu's
+    /// words (`app::full_screen_words`). A Mac has the green button as well, and a window of Windows has no other door to it. It has no key of its own. This is the
+    /// window itself, not `RailOverFullScreen`, which is where the rail shows over the full-screen windows of other apps.
+    ToggleFullScreen,
 }
 
 impl Command {
@@ -693,6 +698,7 @@ impl Command {
         Command::NextComputer,
         Command::PreviousComputer,
         Command::OpenConfigFile,
+        Command::ToggleFullScreen,
     ];
 
     pub fn title(self) -> &'static str {
@@ -889,6 +895,7 @@ impl Command {
             Command::NextComputer => "Next computer",
             Command::PreviousComputer => "Previous computer",
             Command::OpenConfigFile => "Open config file",
+            Command::ToggleFullScreen => "Enter full screen",
         }
     }
 
@@ -909,6 +916,7 @@ impl Command {
             Command::TabsSide => "Put the tab list on the left",
             Command::TogglePromptBar => "Disable prompt bar",
             Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
+            Command::ToggleFullScreen => "Exit full screen",
             _ => return None,
         })
     }
@@ -1125,7 +1133,8 @@ impl Command {
             | Command::PreviousComputer
             | Command::OpenConfigFile
             | Command::ArchivedSessions
-            | Command::RestartShell => return None,
+            | Command::RestartShell
+            | Command::ToggleFullScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",
@@ -1411,6 +1420,7 @@ impl Command {
             Command::NextComputer => "next computer machine remote switch other host ssh",
             Command::PreviousComputer => "previous computer machine remote switch other host ssh back",
             Command::OpenConfigFile => "open config file settings toml edit text editor configuration",
+            Command::ToggleFullScreen => "full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation",
         }
     }
 }

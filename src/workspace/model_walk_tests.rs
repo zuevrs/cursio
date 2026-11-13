@@ -154,6 +154,7 @@ const A_MENU: &str = "opens the menu of Customize View over the window, as the r
 const A_LIST: &str = "opens the list of the notices over the window, as the update mark opens its list: a list is no part of the model";
 const THE_OVERVIEW: &str = "opens the Board: the steps of Show the Board open it already, and the Board needs the Managers' own state";
 const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
+const THE_WINDOW_ITSELF: &str = "asks the system to take the whole window to full screen and back: a window of the test platform only notes it, and nothing of the model moves";
 const NEEDS_TWO_STOPPED: &str = "needs two Threads that a limit stopped and whose limit has reset; the walk has none, so the command only says that nothing waits at a limit";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
@@ -265,6 +266,8 @@ fn part_of(command: Command) -> Part {
         // The rows that stand in for the Mac's menu bar on Windows (`build177`, t4).
         About | Minimize | ZoomWindow | NextComputer | PreviousComputer | OpenConfigFile => Part::Out(THE_MENU_BAR),
         OpenBoard => Part::Out(THE_OVERVIEW),
+        // The window's own state, in the palette and in the View menu (`full_screen_tests`): the walk does not change what the window is.
+        ToggleFullScreen => Part::Out(THE_WINDOW_ITSELF),
         Notices => Part::Out(A_LIST),
         // The door to the archived sessions (`build201_tabs_calm` t4): left out so that the walk's draws, which are counted over the commands that are in, stay what they were.
         ArchivedSessions => Part::Out(THE_SAME_PANEL),

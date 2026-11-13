@@ -570,11 +570,27 @@ thread_local! {
     /// Whether the Cursio menu's `Secure Keyboard Entry` shows its check: the key `secure_keyboard_entry` as the window last read it. A menu's
     /// checks are fixed when `set_menus` runs, so the menu is built again when this changes (`show_secure_keyboard_entry_checked`).
     static SECURE_MENU_CHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the View menu's full screen line says `Exit Full Screen`: the window that changed it last fills the screen. The words of a menu are fixed when `set_menus`
+    /// runs, so the menu is built again when this changes (`show_full_screen`).
+    static FULL_SCREEN_MENU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The check of the Cursio menu's `Secure Keyboard Entry` follows the key: the menus are built again only when it is another than it was.
 pub(crate) fn show_secure_keyboard_entry_checked(on: bool, cx: &mut gpui_kit::App) {
     if SECURE_MENU_CHECK.replace(on) != on {
+        set_menus(cx);
+    }
+}
+
+/// What the View menu's full screen line says for a window that fills the screen (`on`) or does not: where a press goes. The palette's row says the same in sentence
+/// case (`Command::ToggleFullScreen`).
+pub(crate) fn full_screen_words(on: bool) -> &'static str {
+    if on { "Exit Full Screen" } else { "Enter Full Screen" }
+}
+
+/// The View menu's full screen line follows the window: the menus are built again only when it is another than it was (`Workspace::note_full_screen` says it).
+pub(crate) fn show_full_screen(on: bool, cx: &mut gpui_kit::App) {
+    if FULL_SCREEN_MENU.replace(on) != on {
         set_menus(cx);
     }
 }
@@ -660,6 +676,8 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::separator(),
             MenuItem::action("Equalize Panes", EqualizePanes),
             MenuItem::action("Light or Dark", ToggleAppearance),
+            MenuItem::separator(),
+            MenuItem::action(full_screen_words(FULL_SCREEN_MENU.get()), ToggleFullScreen),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),
