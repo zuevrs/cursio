@@ -4,9 +4,9 @@
 //! environment (`loopback_tests` starts the real one, against a server of its own on this computer's address). The file is the three bytes `abc`, whose
 //! SHA-256 is a number that everybody knows, so no sum in here is made by the code under test.
 
-use super::download::{self, Failure, Outcome, allowed, dmg_name, file_url, read_sum, tag_for, updates_dir, whole_file};
+use super::download::{self, Failure, Outcome, System, allowed, dmg_name, file_url, intel_dmg_name, read_sum, tag_for, updates_dir, whole_file};
 #[cfg(unix)]
-use super::download::{MOST_BYTES, Tools, fetch};
+use super::download::{MOST_BYTES, Tools, fetch, fetch_for};
 use super::*;
 #[cfg(unix)]
 use crate::testkit::{slack_for, stage};
@@ -22,7 +22,8 @@ const NOW: u64 = 1_800_000_000;
 
 /// A `curl` that stands for GitHub: its first answer (`--head`) is a redirect to the asset host, or what a file `head-sum` or `head-dmg` of the test's own says;
 /// the file is `sum.bin` or `dmg.bin`, appended to a `.part` that is there when it is told to resume (`-C`), and what `exit-sum`, `exit-dmg` say it ends with
-/// and `sleep-dmg` says it waits first. Each start is written down: the arguments, a line for each, then `--end`.
+/// and `sleep-dmg` says it waits first. A file `only` that lists names (a line for each) says the release has those and no others: a head of any other name is the 404
+/// that GitHub sends. Each start is written down: the arguments, a line for each, then `--end`.
 #[cfg(unix)]
 fn stand_in(dir: &Path) -> PathBuf {
     let here = dir.display();
@@ -48,6 +49,7 @@ case "$url" in
   *) kind=dmg ;;
 esac
 if [ "$head" = yes ]; then
+  if [ -f "$here/only" ] && ! grep -qxF "${{url##*/}}" "$here/only"; then printf 'HTTP/2 404 \r\n\r\n'; exit 0; fi
   if [ -f "$here/head-$kind" ]; then cat "$here/head-$kind"; else
     printf 'HTTP/2 302 \r\nlocation: https://release-assets.githubusercontent.com/asset/%s\r\n\r\n' "${{url##*/}}"
   fi
@@ -100,6 +102,11 @@ impl Net {
 
     fn fetch(&self) -> Outcome {
         self.fetch_with(MOST_BYTES)
+    }
+
+    /// The fetch of a Mac with an Intel processor or of one with Apple silicon, whichever machine the test runs on.
+    fn fetch_as(&self, system: System) -> Outcome {
+        fetch_for(system, &Tools::new(self.curl.as_os_str()), REPO, VERSION, &self.root)
     }
 
     fn tag_dir(&self) -> PathBuf {
@@ -159,6 +166,7 @@ fn a_version_has_a_tag_only_when_it_reads_back_as_exactly_itself() {
 #[test]
 fn the_names_of_the_file_and_its_places_are_the_releases_own() {
     assert_eq!(dmg_name("0.1.0-alpha.4"), "Cursio-0.1.0-alpha.4-arm64.dmg", "release.yml names it Cursio-$VERSION-arm64.dmg");
+    assert_eq!(intel_dmg_name("0.1.0-alpha.4"), "Cursio-0.1.0-alpha.4-x86_64.dmg", "release.yml names it Cursio-$VERSION-x86_64.dmg when Run workflow asks for arch x86_64");
     assert_eq!(
         file_url("https://github.com", REPO, "v0.1.0-alpha.4", "Cursio-0.1.0-alpha.4-arm64.dmg"),
         "https://github.com/cursio-dev/cursio/releases/download/v0.1.0-alpha.4/Cursio-0.1.0-alpha.4-arm64.dmg"
@@ -432,6 +440,71 @@ fn a_release_with_no_file_is_gone_and_a_missing_checksum_asks_nothing_of_the_big
     net.put("head-dmg", "HTTP/2 404 \r\n\r\n");
     assert_eq!(net.fetch(), Outcome::Failed(Failure::Gone), "a checksum and no file");
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "the checksum that came is not kept");
+}
+
+#[cfg(unix)]
+#[test]
+fn each_mac_asks_for_its_own_dmg_alone_and_keeps_it_under_its_own_name() {
+    let intel = intel_dmg_name(VERSION);
+    for (system, name, other) in [(System::Mac, NAME.to_string(), intel.clone()), (System::MacIntel, intel.clone(), NAME.to_string())] {
+        let net = Net::new(&format!("cpu-{}", name.rsplit('-').next().unwrap()));
+        net.put("sum.bin", format!("{SUM}  {name}\n"));
+        let dmg = net.tag_dir().join(&name);
+        assert_eq!(net.fetch_as(system), Outcome::Whole(dmg.clone()), "{system:?}");
+        assert_eq!(std::fs::read(&dmg).unwrap(), BODY);
+        assert_eq!(names(&net.tag_dir()), [name.clone(), format!("{name}.sha256")], "{system:?} keeps its own file and its sum and nothing of the other CPU's");
+        // The sum, then the file, each a head and a get: every address names this Mac's file or its sum, and none names the other's.
+        let urls: Vec<String> = net.calls().iter().map(|run| last_word(run).to_string()).collect();
+        assert_eq!(urls.len(), 4, "{system:?}: {urls:?}");
+        for url in &urls {
+            let file = url.rsplit('/').next().unwrap();
+            assert!(file == name || file == format!("{name}.sha256"), "{system:?} asked for {url}");
+            assert!(!url.contains(&other), "{system:?} asked for a file of the other CPU: {url}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_dmg_of_the_other_cpu_that_the_folder_holds_is_never_taken_for_this_macs_own() {
+    // A whole dmg with its sum that the folder of the other kind of Mac left (the person's home folder moved to a new Mac): it is the other's file, so this Mac asks for its own.
+    let intel = intel_dmg_name(VERSION);
+    for (system, own, other) in [(System::MacIntel, intel.clone(), NAME.to_string()), (System::Mac, NAME.to_string(), intel.clone())] {
+        let net = Net::new(&format!("left-{}", own.rsplit('-').next().unwrap()));
+        std::fs::create_dir_all(net.tag_dir()).unwrap();
+        std::fs::write(net.tag_dir().join(&other), BODY).unwrap();
+        std::fs::write(net.tag_dir().join(format!("{other}.sha256")), format!("{SUM}  {other}\n")).unwrap();
+        net.put("sum.bin", format!("{SUM}  {own}\n"));
+        let got = net.fetch_as(system);
+        assert_eq!(got, Outcome::Whole(net.tag_dir().join(&own)), "{system:?} must take its own file and not the one that it found: {got:?}");
+        assert_eq!(net.gets().len(), 2, "{system:?} asked the network for its sum and its file");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_release_with_no_intel_dmg_gives_a_mac_with_an_intel_processor_nothing_and_says_so_as_it_does_for_any_missing_file() {
+    let net = Net::new("no-intel");
+    let intel = intel_dmg_name(VERSION);
+    // The release of every alpha so far: the arm64 dmg and its sum, and for any other name GitHub says 404.
+    net.put("only", format!("{NAME}\n{NAME}.sha256\n"));
+    assert_eq!(net.fetch_as(System::MacIntel), Outcome::Failed(Failure::Gone));
+    let calls = net.calls();
+    assert_eq!(calls.len(), 1, "one head, for the sum of the Intel file: the arm64 file is not asked for in its place");
+    assert_eq!(last_word(&calls[0]), format!("https://github.com/cursio-dev/cursio/releases/download/{TAG}/{intel}.sha256"));
+    assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "nothing is kept");
+    // The words are those of a missing file for a Mac: no sentence is made for a CPU, and the one that there is fits the About page's row (38 letters).
+    let words = download::learn(Record::default(), TAG, &Outcome::Failed(Failure::Gone), NOW).download_words;
+    assert_eq!((words.as_str(), System::MacIntel.computer()), ("No download for this Mac", "Mac"));
+    // The same release gives a Mac with Apple silicon its own file.
+    net.put("sum.bin", format!("{SUM}  {NAME}\n"));
+    assert_eq!(net.fetch_as(System::Mac), Outcome::Whole(net.tag_dir().join(NAME)));
+    // A release that has the Intel file alone has nothing for a Mac with Apple silicon, which says the same.
+    let net = Net::new("no-arm64");
+    net.put("only", format!("{intel}\n{intel}.sha256\n"));
+    assert_eq!(net.fetch_as(System::Mac), Outcome::Failed(Failure::Gone));
+    assert_eq!(net.calls().len(), 1);
+    assert!(last_word(&net.calls()[0]).ends_with(&format!("/{NAME}.sha256")), "only the sum of its own file was asked for");
 }
 
 #[cfg(unix)]
