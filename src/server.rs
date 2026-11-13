@@ -6280,11 +6280,27 @@ extern "C" fn on_shutdown_signal(sig: libc::c_int) {
     }
 }
 
+/// The pipe that a signal is written to and the thread of `install_shutdown_signals` reads: read end first, write end second.
+///
+/// Both ends are marked close-on-exec. A pipe that is not is held by every program a pane starts (`pty` closes nothing above 2 between the fork and the exec): its program could take
+/// the byte that a signal wrote, so that the server never heard its own stop, and could end the server with one byte written to the other end (b1420).
 #[cfg(unix)]
-fn install_shutdown_signals(server: &Arc<Server>) {
+fn shutdown_pipe() -> Option<[libc::c_int; 2]> {
     let mut fds = [0 as libc::c_int; 2];
     // SAFETY: `pipe` initializes two valid file descriptors on success.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } == 0 {
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    for fd in fds {
+        // SAFETY: a plain `fcntl` on a descriptor that was just made, and is ours. This runs once, as the server begins, before a pane has been started.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    Some(fds)
+}
+
+#[cfg(unix)]
+fn install_shutdown_signals(server: &Arc<Server>) {
+    if let Some(fds) = shutdown_pipe() {
         SIGNAL_PIPE_W.store(fds[1], Ordering::Release);
         for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
             // SAFETY: `on_shutdown_signal` is async-signal-safe.
@@ -6648,6 +6664,10 @@ mod adoption_room_tests;
 #[cfg(test)]
 #[path = "server_idem_real_tests.rs"]
 mod idem_real_tests;
+/// The pipe that the server's shutdown signals are written to: neither end reaches a program that a pane starts (b1420).
+#[cfg(test)]
+#[path = "server_signal_pipe_tests.rs"]
+mod signal_pipe_tests;
 
 /// What the server keeps of who started whom (`lineage.json`, build62): a helper that starts, speaks and ends, the Manager's mark known again by its
 /// agent's session, and the helpers that are over, told to the windows of their Manager.
