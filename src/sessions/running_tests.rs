@@ -282,6 +282,8 @@ fn each_card_says_how_what_runs_is_read_and_the_agent_whose_list_needs_a_server_
             ("codex", Some(Way::Files)),
             ("cursor-agent", Some(Way::Command)),
             ("dsh", Some(Way::Files)),
+            // Gemini CLI keeps no list of what runs and has no server to ask: a card with no reader (this pin first left it out, and `Product::all` does name it).
+            ("gemini", None),
             ("omp", Some(Way::Files)),
             // OpenCode lists its sessions only through a server that its person starts and names (`opencode serve`), and keeps them in a database: no list that is read.
             ("opencode", None),
