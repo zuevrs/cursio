@@ -9,6 +9,7 @@
 //! The caps are `[orchestration]` of the config, which the server reads at each start, so a change is in force at once.
 
 use super::*;
+use crate::config::HelpersOpen;
 use crate::hint::Line;
 use crate::library::{Agent as Who, Folders, Library, State as Has};
 use crate::library_cmd::{self, Said};
@@ -42,6 +43,17 @@ const BRING_FRONT_WORDS: &str = "teach tab tabs focus front go note move allow a
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
 const EACH: (u32, u32) = (1, 12);
+/// Title of the choice of where a helper opens (`helpers_open`), and what a search finds it by.
+pub(super) const HELPERS_OPEN: &str = "Helpers open";
+pub(super) const HELPERS_OPEN_WORDS: &str = "teach orchestration helpers open tab tabs beside manager panes split place where helpers_open";
+
+/// What the row of `Helpers open` says under its title for each choice: the first sentence of the one that is chosen, in the words of the page.
+pub(super) fn helpers_open_words(open: HelpersOpen) -> &'static str {
+    match open {
+        HelpersOpen::Tab => "Each helper is a tab of its own, listed under its Manager's row",
+        HelpersOpen::Beside => "The first helper opens beside its Manager, the second under it, and the rest in tabs",
+    }
+}
 
 /// What `cursio library` is given to teach these agents, or to take the skill from them.
 fn args(remove: bool, agents: &[Who]) -> Vec<String> {
@@ -261,6 +273,15 @@ impl SettingsView {
             (each < EACH.1).then(|| Pick::AgentsEach(each + 1)),
             cx,
         );
+        // Where a helper opens (`helpers_open`): in a tab of its own under its Manager's row, or beside the Manager in its tab.
+        let helpers_open = orchestration.helpers_open;
+        let helpers_control = self.segments(
+            "helpers-open",
+            &[("In tabs", HelpersOpen::Tab), ("Beside the Manager", HelpersOpen::Beside)],
+            helpers_open,
+            Pick::HelpersOpen,
+            cx,
+        );
         let mut items = vec![
             Item::Heading("Remote control"),
             self.row_told(
@@ -311,6 +332,12 @@ impl SettingsView {
                 "teach orchestration children each at once cap limit",
                 each_stepper,
             ),
+            self.row_told(
+                HELPERS_OPEN,
+                Some((SharedString::from(helpers_open_words(helpers_open)), theme.text_dim)),
+                HELPERS_OPEN_WORDS,
+                helpers_control,
+            ),
             if remote {
                 self.row_told(
                     "Let agents bring a tab to the front",
@@ -339,11 +366,12 @@ impl SettingsView {
             return String::new();
         }
         format!(
-            "  tell agents: {}\n  agents may focus: {}\n  agents name tabs: {}\n  remote control: {}\n",
+            "  tell agents: {}\n  agents may focus: {}\n  agents name tabs: {}\n  remote control: {}\n  helpers open: {}\n",
             if self.config.tell_agents { "on" } else { "off" },
             if self.config.agents_may_focus { "on" } else { "off" },
             if self.config.agents_name_tabs { "on" } else { "off" },
             if self.config.remote_control { "on" } else { "off" },
+            self.config.orchestration.helpers_open.word(),
         )
     }
 

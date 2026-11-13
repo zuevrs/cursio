@@ -93,6 +93,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
         || config.orchestration.max_children != start.orchestration.max_children
+        || config.orchestration.helpers_open != start.orchestration.helpers_open
 }
 
 /// Whether the row of `More` that a project may say for itself (the checkpoints' switch) reads otherwise in the folder that `This project`

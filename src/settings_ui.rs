@@ -4211,6 +4211,12 @@ impl SettingsView {
                     ("Levels down", "One is an agent and the agents it started".to_string(), "teach orchestration depth levels nested grandchildren cap limit", more),
                     ("Agents each", "How many an agent may have at work at once; finished ones are not counted".to_string(), "teach orchestration children each at once cap limit", more),
                     (
+                        teach_page::HELPERS_OPEN,
+                        teach_page::helpers_open_words(orchestration.helpers_open).to_string(),
+                        teach_page::HELPERS_OPEN_WORDS,
+                        more,
+                    ),
+                    (
                         "Let agents bring a tab to the front",
                         teach_page::focus_words_under(self.config.remote_control, self.config.agents_may_focus).to_string(),
                         "teach tab tabs focus front go note move allow agents bring may_focus",
