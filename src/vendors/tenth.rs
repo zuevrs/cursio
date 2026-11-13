@@ -157,6 +157,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // A card of a test build: no reader.
     #[cfg(feature = "gui")]
     running: None,
+    mode_look: super::mode_look::NO_MODE_LOOK,
 };
 
 impl VendorHooks for TenthHooks {

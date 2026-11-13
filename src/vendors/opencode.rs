@@ -186,6 +186,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     // command line knows, and its sessions are rows of a database that Cursio has no reader for. Asking it would mean starting it.
     #[cfg(feature = "gui")]
     running: None,
+    mode_look: MODE_LOOK,
+};
+
+/// What kind each of OpenCode's agents is when it is shown as a mode (`mode_look`): `plan` has the edit tools off and plans; `build` is its own agent, which no frame says
+/// anything about asking for, so it is `Other`.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook { modes: &[("build", Other), ("plan", Plan)], others: &[] }
 };
 
 /// What the words of an OpenCode start line mean for its power (`power`). It is at least `Safe`: its plan agent has the edit tools off

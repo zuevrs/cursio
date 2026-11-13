@@ -198,6 +198,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     // sessions, and the lease that says which sessions a running omp owns is probed by omp's own code: neither is read here (build272).
     #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: omp_running }),
+    mode_look: MODE_LOOK,
+};
+
+/// What kind each of omp's two modes is (`mode_look`): `plan` is "read-only planning mode that drafts a plan to a markdown file before any code changes" (its own words,
+/// the frame of `chat_options.rs`); `default` is "standard ACP headless mode", which says nothing of what is asked.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook { modes: &[("default", Other), ("plan", Plan)], others: &[] }
 };
 
 /// omp's reader of what runs now: the clock of its session files (`sessions::write_clock`).

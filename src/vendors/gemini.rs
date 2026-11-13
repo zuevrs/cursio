@@ -144,6 +144,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No reader (build272): Gemini CLI keeps no list of what runs that a program which only looks can read.
     #[cfg(feature = "gui")]
     running: None,
+    mode_look: MODE_LOOK,
+};
+
+/// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`): Default "prompts for approval", Auto Edit `autoEdit` (the edits
+/// are approved), YOLO `yolo` "auto-approves all tools" and Plan.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook { modes: &[("default", AsksFirst), ("autoEdit", EditsOnly), ("yolo", FullAccess), ("plan", Plan)], others: &[] }
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

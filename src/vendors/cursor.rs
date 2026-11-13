@@ -178,6 +178,14 @@ pub const SPEC: VendorSpec = VendorSpec {
     // server, which Cursio asks the same way and which starts nothing when the server is not there (`persistent_sessions`, once a minute at most).
     #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Command, read: cursor_running }),
+    mode_look: MODE_LOOK,
+};
+
+/// What kind each of Cursor Agent's modes is (`mode_look`): `plan` plans, `ask` only reads (its own Plan and Ask modes are read only, `POWER` below), and `agent` is the mode
+/// of its approval setting, which no frame says anything about, so it is `Other`.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook { modes: &[("agent", Other), ("plan", Plan), ("ask", ReadOnly)], others: &[] }
 };
 
 /// Cursor Agent's reader of what runs now: its persistent sessions, asked of tmux (`sessions::cursor_persistent`).

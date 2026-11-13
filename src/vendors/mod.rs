@@ -155,6 +155,10 @@ mod session_picks_mode_tests;
 // The rows of Claude Code's and Codex's own screens, on the real shapes of their starts.
 #[cfg(test)]
 mod session_picks_screen_tests;
+// What kind each of an agent's modes is, for the picture before it in the Thread's menus (`design39`).
+pub mod mode_look;
+#[cfg(test)]
+mod mode_look_tests;
 // What Cursor Agent's folder says that a person did on its screen (the chat's store, its `meta.json`, the config the menu writes) and how the options named by their ids are laid over.
 #[cfg(test)]
 mod session_picks_cursor_tests;
@@ -167,6 +171,9 @@ mod session_picks_hostile_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
+// The kinds are asked for by the window's mode rows (and by the tests), never by the headless server.
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+pub use mode_look::{ModeKind, ModeLook, NO_MODE_LOOK};
 pub use settings_sheet::SettingsSheet;
 use std::path::{Path, PathBuf};
 
@@ -479,6 +486,10 @@ pub struct VendorSpec {
     /// into the agent's folder. `None` where the agent has no list that can be had that way, and the card says why in a line over its `running`.
     #[cfg(feature = "gui")]
     pub running: Option<crate::sessions::Reader>,
+    /// What KIND each of the agent's modes is (`mode_look`, `design39`): asks first, edits only, plans, auto, full access, read only. The Thread's mode rows and the chip of
+    /// the bar wear one picture for each kind (`chat_ui::mode_rows`); the agent's own line about a mode is never reworded. `NO_MODE_LOOK` where nobody has read the agent's
+    /// modes: every row is a quiet dot, which claims nothing.
+    pub mode_look: mode_look::ModeLook,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.
