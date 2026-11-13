@@ -15,16 +15,31 @@ fn code_of(source: &str) -> String {
 fn the_strip_the_list_and_the_overview_ask_one_rule_for_the_colour_of_a_tab_and_none_asks_the_config_itself() {
     // Mended to the new fact (m2 of A681): the strip's marks are the stack of `tab_stack.rs` in every look and `bar.rs` draws no tile of its own any more, so only the stack's file must ask
     // `tab_in_colour`; `bar.rs` is still held to the part of the rule that says what it must not do.
+    // Mended again to the new fact (b1457): the Board's card draws the same stack and asks the colour of each card by its own pane, which is `stack_colours` of `tab_stack.rs` (the one
+    // place that asks `tab_in_colour` for a stack), so `overview.rs` must ask that and no longer calls `tab_in_colour` itself; the rule that it never reads the config is as it was.
     let places = [
-        ("the strip", code_of(include_str!("bar.rs")), false),
-        ("the strip's stack", code_of(include_str!("tab_stack.rs")), true),
-        ("the list", code_of(include_str!("sidebar.rs")), true),
-        ("the overview", code_of(include_str!("overview.rs")), true),
+        ("the strip", code_of(include_str!("bar.rs")), None),
+        ("the strip's stack", code_of(include_str!("tab_stack.rs")), Some("tab_in_colour(")),
+        ("the list", code_of(include_str!("sidebar.rs")), Some("tab_in_colour(")),
+        ("the overview", code_of(include_str!("overview.rs")), Some("self.stack_colours(")),
     ];
-    for (place, code, draws) in &places {
+    for (place, code, asks) in &places {
         assert!(!code.contains("colour_shows("), "{place} asks `mark::colour_shows` itself: it asks `tab_in_colour`, the one place that does");
         assert!(!code.contains("tab_icon_colour"), "{place} reads the config's `tab_icon_colour` itself: it asks `tab_in_colour`");
-        assert!(!*draws || code.contains("tab_in_colour("), "{place} draws the tiles of tabs and takes whether their colour shows from `tab_in_colour`");
+        if let Some(call) = asks {
+            assert!(code.contains(call), "{place} draws the tiles of tabs and takes whether their colour shows from `{call}`, which asks `tab_in_colour`");
+        }
+    }
+}
+
+/// b1457: a stack of cards asks the rule of each card by its own pane (`stack_colours`), never by its place: the card in front is the pane that names the tab, which is not the pane
+/// with the keyboard where a page beside a Thread has it. The strip's stack and the Board's card draw a stack; the list draws one card and asks by the pane (`badge.pane == tab.focused`).
+#[test]
+fn the_strip_and_the_boards_card_ask_the_colour_of_each_card_by_its_own_pane_and_not_by_its_place_in_the_stack() {
+    for (place, code) in [("the strip's stack", code_of(include_str!("tab_stack.rs"))), ("the overview", code_of(include_str!("overview.rs")))] {
+        assert!(code.contains("self.stack_colours("), "{place} draws a stack and asks `stack_colours` whether each card shows its colour");
+        assert!(!code.contains("tab_in_colour(ix, true)"), "{place} says that the card in front is the pane with the keyboard: it asks `stack_colours`, which asks by the card's own pane");
+        assert!(!code.contains("tab_in_colour(ix, false)"), "{place} says that a card behind has no keyboard: it asks `stack_colours`, which asks by the card's own pane");
     }
 }
 
