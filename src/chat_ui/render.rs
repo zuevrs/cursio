@@ -749,12 +749,19 @@ impl ChatView {
                 starting_view(&who, terminal.chat_command(), self.local, theme, preparing, self.silent_bad.words(), terminal.start_age())
             })
         };
-        // The creature of the corner: only in a plain empty Thread with its field in the middle, its agent up and no sheet over it.
-        let (composer, hang, creature) = mascot::paint::room(self, plain_fresh && middle && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), composer, hang, window, cx);
-        // The field of glyphs behind the room: in a plain empty Thread whose agent is up, wherever the field stands (a list of offers that puts it at the
+        // The room has its animation, the field of glyphs behind it and the creature of its corner, while nothing was said in the Thread and no state covers it:
+        // in the plain empty room, and from the first frame of a start, while the agent is still on its way (`chat_states::room_is_alive`; a start that is covered
+        // by a state, or that is a Thread that began anew, has none until the agent is up, as it never had).
+        let alive = {
+            let terminal = terminal.read(cx);
+            chat_states::room_is_alive(plain_fresh, terminal.chat().is_some_and(chat_states::starts_empty), covered, terminal.began_anew())
+        };
+        // The creature of the corner: only in an empty Thread with its field in the middle and no sheet over it.
+        let (composer, hang, creature) = mascot::paint::room(self, alive && middle && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), composer, hang, window, cx);
+        // The field of glyphs behind the room: in an empty Thread, wherever the field stands (a list of offers that puts it at the
         // foot does not take the background away: it would dissolve and begin again each time a slash is typed). A sheet over the pane does: it covers the
         // room, and the field would be painted under it for nothing.
-        let backdrop = glyph_field::paint::room(self, plain_fresh && !starting && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), &who, window, cx);
+        let backdrop = glyph_field::paint::room(self, alive && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), &who, window, cx);
         let placed = self.field_placed(middle, composer, hang, lift, window, cx);
         named(
             div()

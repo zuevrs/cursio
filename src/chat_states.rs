@@ -210,6 +210,21 @@ pub fn field_wants_middle(plain_fresh: bool, starting: bool, covered: bool, anew
     (plain_fresh && !went_back) || (starting && !covered && !anew)
 }
 
+/// Whether a Thread is at the start of its first room: its agent is on its way and takes words meanwhile (`takes_words_while_starting`: not up, not
+/// over, not asking to be signed in, and an agent at all) and nothing was said in it (`starts_quietly`). It is the start that `room_is_alive` speaks of.
+pub fn starts_empty(log: &ChatLog) -> bool {
+    takes_words_while_starting(log) && starts_quietly(log)
+}
+
+/// Whether the room of a Thread has its animation: the field of glyphs behind it and the creature of its corner. The plain empty room has them
+/// (`plain_fresh`), and so does the start of a Thread in which nothing was said (`starting`: `starts_empty`) that no state covers (`covered`) and
+/// that did not begin anew (`anew`: that room has its field at the foot and no animation of this kind, whether the agent is up or not). Until this
+/// the room of a start was bare for as long as the agent took to come up (dsh needs 5 to 10 s) and the animation came with everything else; now
+/// it is there from the first frame, and what the agent's coming up adds is only what hangs under the field (the starters) and the footer's words.
+pub fn room_is_alive(plain_fresh: bool, starting: bool, covered: bool, anew: bool) -> bool {
+    plain_fresh || (starting && !covered && !anew)
+}
+
 /// Whether the pill on the top edge of the field says `Starting NAME...` in a Thread that has no row yet and whose agent is not up (b50).
 /// Where the field stands in the middle (`wants_middle`) the empty room says it, in the same words, and where a state covers the room
 /// (`covered`: the session is asked for, the program could not start) that state says what is going on. Where neither does, the Thread says
@@ -2413,6 +2428,48 @@ mod tests {
         assert!(!field_wants_middle(false, false, true, true, false), "and one that is covered or began anew with nothing starting");
         assert!(!field_wants_middle(true, false, false, false, true), "b51: a session that was asked for and loaded with nothing in it keeps its field at the foot");
         assert!(field_wants_middle(false, true, false, false, true), "and the start of a Thread is the start's, which `went_back` does not touch");
+    }
+
+    #[test]
+    fn a_start_with_nothing_said_in_it_is_the_start_of_an_empty_room_and_one_that_is_signing_in_or_has_no_agent_or_is_over_is_not() {
+        assert!(starts_empty(&log(vec![hello(false, None)])), "an agent on its way");
+        assert!(starts_empty(&log(vec![Event::Reset])), "before the program has said a word");
+        assert!(starts_empty(&log(vec![hello(false, None), note("the start went like this", false)])), "a quiet note of the start says nothing in the room");
+        let signing = log(vec![hello(false, None), Event::Login { on: true }]);
+        let said = log(vec![hello(false, None), Event::Said { text: "x".into(), fresh: true }]);
+        let wrong = log(vec![hello(false, None), note("it failed", true)]);
+        let over = log(vec![hello(false, None), Event::Over]);
+        let up = log(vec![hello(true, None)]);
+        let mut agentless = log(vec![hello(false, None)]);
+        agentless.agentless = true;
+        for (room, why) in [
+            (signing, "the card of the sign-in is the person's own to answer, and the room is not the room of a start"),
+            (said, "something was said in it"),
+            (wrong, "something went wrong in it"),
+            (over, "the program ended"),
+            (up, "the agent is up, and the room is the plain one then"),
+            (agentless, "the room that offers the list of agents has no agent on its way"),
+        ] {
+            assert!(!starts_empty(&room), "{why}: {:?}", room.items);
+        }
+    }
+
+    #[test]
+    fn the_room_has_its_animation_for_the_plain_room_and_from_the_first_frame_of_a_new_start_and_not_where_a_state_covers_it_or_it_began_anew() {
+        // `plain_fresh, starting, covered, anew`
+        assert!(room_is_alive(true, false, false, false), "the plain room with nothing said");
+        assert!(room_is_alive(false, true, false, false), "a new Thread whose agent starts, from its first frame");
+        assert!(!room_is_alive(false, true, true, false), "a state covers the start (the wait for a session, a program that could not start)");
+        assert!(!room_is_alive(false, true, false, true), "a Thread that began anew has its field at the foot and no animation of this kind");
+        assert!(!room_is_alive(false, true, true, true), "and one that is both");
+        assert!(!room_is_alive(false, false, false, false), "a Thread with something said in it, or one that is over");
+        assert!(!room_is_alive(false, false, true, true), "and one that is covered or began anew with nothing starting");
+        // The two rules are decided by the same facts (`went_back` aside, which only the field is told of: a room that went back to a session keeps its animation
+        // and its field at the foot), so the animation never stands over a field that sits at the foot of a Thread that began anew, or the other way round.
+        for bits in 0..16u8 {
+            let (plain_fresh, starting, covered, anew) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+            assert_eq!(room_is_alive(plain_fresh, starting, covered, anew), field_wants_middle(plain_fresh, starting, covered, anew, false), "{bits:04b}");
+        }
     }
 
     #[test]
