@@ -1,8 +1,8 @@
 //! The download of a newer Cursio: one file, fetched in the background, checked, and never installed here (`build135_updates_download`, t2).
 //!
 //! When the check (the daily one, or a press of `Check for Updates`) has found a version that is newer than the one that runs, and `download_updates`
-//! is on, ONE file is fetched: the dmg that the release carries (`Cursio-VERSION-arm64.dmg`) and its `.sha256`, from the same repository's release page,
-//! into `updates/TAG/` of Cursio's own folder. The dmg comes in under a name that ends in `.part` and takes its real name only when its SHA-256 is the
+//! is on, ONE file is fetched: the dmg that the release carries for this Mac's processor (`Cursio-VERSION-arm64.dmg`, or `Cursio-VERSION-x86_64.dmg` on a Mac with an Intel
+//! processor) and its `.sha256`, from the same repository's release page, into `updates/TAG/` of Cursio's own folder. The dmg comes in under a name that ends in `.part` and takes its real name only when its SHA-256 is the
 //! one in the `.sha256`; a file that is short, too big, damaged or from the wrong place is removed and says so in a sentence (`Failure::words`), and the
 //! next day asks again. This file never opens, mounts, installs or replaces anything: the end of the line is a file that a button shows in Finder.
 //!
@@ -135,7 +135,8 @@ pub enum Outcome {
 pub enum Failure {
     /// The version has no name that is safe to put in an address and a folder.
     Refused,
-    /// GitHub has no such file (the release has no dmg for this Mac, or no `.sha256`).
+    /// GitHub has no such file (the release has no dmg for this Mac's processor, or no `.sha256`). A release that carries the arm64 dmg alone is this for a Mac with an Intel
+    /// processor: it is told so, and the other CPU's file is never taken in its place.
     Gone,
     /// GitHub sent the file to a host that is not one of `HOSTS`: it was not asked.
     Foreign,
@@ -185,9 +186,16 @@ pub fn tag_for(version: &str) -> Option<String> {
     (same && plain && !version.contains("..")).then_some(tag)
 }
 
-/// The name of the dmg that a release of this version carries (`release.yml`: `Cursio-$VERSION-arm64.dmg`).
+/// The name of the dmg that a release of this version carries for Macs with Apple silicon (`release.yml`: `Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg`, with `arm64`, which is what
+/// every release and every tag has).
 pub fn dmg_name(version: &str) -> String {
     format!("Cursio-{version}-arm64.dmg")
+}
+
+/// The name of the dmg for Macs with an Intel processor (`release.yml` run with its `arch` set to `x86_64`: `Cursio-$VERSION-x86_64.dmg`, which a person puts on the release
+/// by hand, so a release has it only when someone did).
+pub fn intel_dmg_name(version: &str) -> String {
+    format!("Cursio-{version}-x86_64.dmg")
 }
 
 /// The name of the zip that a release of this version carries for Windows (`release/windows/package.ps1`: `cursio-$Version-windows-x64.zip`, which a person puts on the
@@ -201,17 +209,23 @@ pub fn zip_name(version: &str) -> String {
 /// `release/windows/cursio.iss`) is the file of a PC when a release has it: it goes in front of the zip in `file_name`, and nothing else changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum System {
-    /// A Mac with Apple silicon: the dmg.
+    /// A Mac with Apple silicon: the arm64 dmg.
     Mac,
+    /// A Mac with an Intel processor: the x86_64 dmg. A release that has none gives this Mac nothing (`Failure::Gone`), and never the arm64 dmg in its place.
+    MacIntel,
     /// Windows on x64: the zip.
     Windows,
 }
 
 impl System {
-    /// The system that runs this program, when a release has a file for it: none on a Linux, which is never asked.
+    /// The system that runs this program, when a release has a file for it: none on a Linux, which is never asked. It is the processor that the program was BUILT
+    /// for, which is the one it runs on, but for an Intel build that runs under Rosetta on a Mac with Apple silicon: that one takes the Intel file, as the build that
+    /// is running is the build that its file replaces.
     pub const fn this() -> Option<System> {
         if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
             Some(System::Mac)
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            Some(System::MacIntel)
         } else if cfg!(all(windows, target_arch = "x86_64")) {
             Some(System::Windows)
         } else {
@@ -223,6 +237,7 @@ impl System {
     pub fn file_name(self, version: &str) -> String {
         match self {
             System::Mac => dmg_name(version),
+            System::MacIntel => intel_dmg_name(version),
             System::Windows => zip_name(version),
         }
     }
@@ -230,7 +245,7 @@ impl System {
     /// What a person calls the computer, in the sentence that says there is no file for it.
     pub fn computer(self) -> &'static str {
         match self {
-            System::Mac => "Mac",
+            System::Mac | System::MacIntel => "Mac",
             System::Windows => "PC",
         }
     }
@@ -453,11 +468,17 @@ fn sum_in(path: &Path, name: &str) -> Option<String> {
     read_sum(&String::from_utf8_lossy(&text), name)
 }
 
-/// Fetches the file of `version` of `repo` (the dmg, or on a PC the zip) into `updates/TAG/` of the folder `root`, checked against its `.sha256`, and tells how it ended. It asks the network
+/// Fetches the file of `version` of `repo` (the dmg of this Mac's processor, or on a PC the zip) into `updates/TAG/` of the folder `root`, checked against its `.sha256`, and tells how it ended. It asks the network
 /// only when the file is not there whole already, and not at all when another window is fetching it. Nothing is opened, mounted or installed.
 pub fn fetch(tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
+    fetch_for(System::this().unwrap_or(System::Mac), tools, repo, version, root)
+}
+
+/// `fetch` for the file of `system`. The program asks for its own system's file (`fetch`), and only a test asks for another's, to see that a Mac with an Intel processor and
+/// a Mac with Apple silicon are told apart in what they ask GitHub for, and in what they keep.
+pub fn fetch_for(system: System, tools: &Tools, repo: &str, version: &str, root: &Path) -> Outcome {
     let Some(tag) = tag_for(version) else { return Outcome::Failed(Failure::Refused) };
-    let name = asset_name(version);
+    let name = system.file_name(version);
     let updates = updates_dir(root);
     let lock = match take(&updates) {
         Ok(Some(lock)) => lock,

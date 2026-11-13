@@ -1,8 +1,9 @@
-//! A release that carries a file for each system (build183, t3): what GitHub says of the latest one, and which of its files is this system's. The release has the dmg that
-//! `release.yml` makes and the zip that `release/windows/package.ps1` makes, each with its `.sha256`; the program takes the file whose NAME is its system's, and a PC only
-//! tells (its notice opens the page of the release). No program is started and no network is reached: the head is the text that GitHub sends.
+//! A release that carries a file for each system (build183, t3, and build270 for the Intel Mac): what GitHub says of the latest one, and which of its files is this
+//! system's. The release has the dmg that `release.yml` makes (`arm64`, and `x86_64` when someone asked for it and put it there by hand) and the zip that
+//! `release/windows/package.ps1` makes, each with its `.sha256`; the program takes the file whose NAME is its system's, and a PC only tells (its notice opens the page
+//! of the release). No program is started and no network is reached: the head is the text that GitHub sends.
 
-use super::download::{Failure, System, asset_name, dmg_name, file_url, read_sum, tag_for, zip_name};
+use super::download::{Failure, System, asset_name, dmg_name, file_url, intel_dmg_name, read_sum, tag_for, zip_name};
 use super::{Answer, latest_url, read_head, release_url};
 
 const REPO: &str = "cursio-dev/cursio";
@@ -10,10 +11,12 @@ const REPO: &str = "cursio-dev/cursio";
 /// What `https://github.com/cursio-dev/cursio/releases/latest` answers: a redirect to the page of the newest full release, and no body.
 const LATEST: &str = "HTTP/2 302 \r\nserver: GitHub.com\r\nlocation: https://github.com/cursio-dev/cursio/releases/tag/v0.1.0-alpha.3\r\ncontent-length: 0\r\n\r\n";
 
-/// The files of that release as its page lists them: the Mac's, the Windows ones, and those that are for every system.
+/// The files of that release as its page lists them: the Mac's (Apple silicon, and Intel when one was put there), the Windows ones, and those that are for every system.
 const ASSETS: &[&str] = &[
     "Cursio-0.1.0-alpha.3-arm64.dmg",
     "Cursio-0.1.0-alpha.3-arm64.dmg.sha256",
+    "Cursio-0.1.0-alpha.3-x86_64.dmg",
+    "Cursio-0.1.0-alpha.3-x86_64.dmg.sha256",
     "SHA256SUMS",
     "THIRD-PARTY-LICENSES.txt",
     "INSTALL.md",
@@ -25,18 +28,25 @@ const ASSETS: &[&str] = &[
 const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 #[test]
-fn a_release_that_has_both_files_gives_each_system_the_one_that_is_named_for_it() {
+fn a_release_that_has_every_file_gives_each_system_the_one_that_is_named_for_it() {
     let Answer::Newest(version) = read_head(LATEST, REPO) else { panic!("{LATEST:?} names no version") };
     assert_eq!(version, "0.1.0-alpha.3");
     let tag = tag_for(&version).expect("the version of a release has a tag");
-    for (system, name) in [(System::Mac, "Cursio-0.1.0-alpha.3-arm64.dmg"), (System::Windows, "cursio-0.1.0-alpha.3-windows-x64.zip")] {
+    let systems = [
+        (System::Mac, "Cursio-0.1.0-alpha.3-arm64.dmg"),
+        (System::MacIntel, "Cursio-0.1.0-alpha.3-x86_64.dmg"),
+        (System::Windows, "cursio-0.1.0-alpha.3-windows-x64.zip"),
+    ];
+    for (system, name) in systems {
         assert_eq!(system.file_name(&version), name);
         assert!(ASSETS.contains(&name), "the release does not list {name}");
         let sum = format!("{name}.sha256");
         assert!(ASSETS.contains(&sum.as_str()), "the release does not list {sum}");
-        // The file of one system is never taken for the other's.
-        let other = if system == System::Mac { System::Windows } else { System::Mac };
-        assert_ne!(other.file_name(&version), name);
+        // The file of one system is never taken for another's.
+        for (other, other_name) in systems.into_iter().filter(|(other, _)| *other != system) {
+            assert_ne!(other.file_name(&version), name, "{other:?} would take the file of {system:?}");
+            assert_ne!(other_name, name);
+        }
     }
     assert_eq!(
         file_url("https://github.com", REPO, &tag, &System::Windows.file_name(&version)),
@@ -48,12 +58,37 @@ fn a_release_that_has_both_files_gives_each_system_the_one_that_is_named_for_it(
 }
 
 #[test]
-fn a_release_with_the_dmg_only_has_no_file_for_a_pc_and_the_other_way_round() {
-    let mac_only: Vec<&str> = ASSETS.iter().copied().filter(|name| !name.contains("windows")).collect();
-    let pc_only: Vec<&str> = ASSETS.iter().copied().filter(|name| !name.contains("arm64")).collect();
+fn a_release_with_the_files_of_one_system_alone_has_none_for_another() {
     let version = "0.1.0-alpha.3";
-    assert!(mac_only.contains(&System::Mac.file_name(version).as_str()) && !mac_only.contains(&System::Windows.file_name(version).as_str()));
-    assert!(pc_only.contains(&System::Windows.file_name(version).as_str()) && !pc_only.contains(&System::Mac.file_name(version).as_str()));
+    let systems = [System::Mac, System::MacIntel, System::Windows];
+    // What every release has, and then the file of one system and its checksum.
+    for held in systems {
+        let name = held.file_name(version);
+        let list: Vec<String> = ["SHA256SUMS", "THIRD-PARTY-LICENSES.txt", "INSTALL.md"].iter().map(|file| file.to_string()).chain([name.clone(), format!("{name}.sha256")]).collect();
+        for asked in systems {
+            assert_eq!(list.contains(&asked.file_name(version)), asked == held, "{asked:?} asks a release that has the files of {held:?} alone");
+        }
+    }
+}
+
+#[test]
+fn a_mac_with_apple_silicon_never_takes_the_intel_file_and_an_intel_mac_never_the_arm64_one() {
+    let version = "0.1.0-alpha.3";
+    let (arm, intel) = (System::Mac.file_name(version), System::MacIntel.file_name(version));
+    assert_eq!((arm.as_str(), intel.as_str()), (dmg_name(version).as_str(), intel_dmg_name(version).as_str()));
+    assert!(arm.ends_with("-arm64.dmg") && intel.ends_with("-x86_64.dmg"), "{arm} {intel}");
+    // A release that carries both: each takes the one file that is its own, which is in the list once, and not the other's.
+    for (system, own, other) in [(System::Mac, &arm, &intel), (System::MacIntel, &intel, &arm)] {
+        let wanted = system.file_name(version);
+        assert_eq!(ASSETS.iter().filter(|name| **name == wanted).count(), 1, "{wanted} is in the list of the release once");
+        assert_eq!((&wanted, wanted == *other), (own, false), "{system:?}");
+        // The checksum line of the other file is not the sum of this one.
+        assert_eq!(read_sum(&format!("{SUM}  {other}\n"), own), None, "{system:?} would take the sum of the other CPU's file");
+        assert_eq!(read_sum(&format!("{SUM}  {own}\n"), own).as_deref(), Some(SUM));
+    }
+    let (arm_url, intel_url) = (file_url("https://github.com", REPO, "v0.1.0-alpha.3", &arm), file_url("https://github.com", REPO, "v0.1.0-alpha.3", &intel));
+    assert_eq!(intel_url, "https://github.com/cursio-dev/cursio/releases/download/v0.1.0-alpha.3/Cursio-0.1.0-alpha.3-x86_64.dmg");
+    assert_ne!(arm_url, intel_url);
 }
 
 #[test]
@@ -62,19 +97,30 @@ fn the_system_that_runs_the_program_is_the_one_it_was_built_for_and_the_name_fol
         Some(System::Windows)
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some(System::Mac)
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some(System::MacIntel)
     } else {
         None
     };
     assert_eq!(System::this(), here);
     // Where none is known (a Linux build is never asked) the name is the one it always was.
-    assert_eq!(asset_name("1.2.3"), if cfg!(windows) { zip_name("1.2.3") } else { dmg_name("1.2.3") });
+    let name = if cfg!(windows) {
+        zip_name("1.2.3")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        intel_dmg_name("1.2.3")
+    } else {
+        dmg_name("1.2.3")
+    };
+    assert_eq!(asset_name("1.2.3"), name);
     assert_eq!(zip_name("1.2.3"), "cursio-1.2.3-windows-x64.zip");
     assert_eq!(dmg_name("1.2.3"), "Cursio-1.2.3-arm64.dmg");
+    assert_eq!(intel_dmg_name("1.2.3"), "Cursio-1.2.3-x86_64.dmg");
 }
 
 #[test]
 fn a_pc_is_told_there_is_no_file_for_it_in_the_words_of_a_pc() {
     assert_eq!(System::Mac.computer(), "Mac");
+    assert_eq!(System::MacIntel.computer(), "Mac", "a Mac with an Intel processor is a Mac to the person who reads the sentence");
     assert_eq!(System::Windows.computer(), "PC");
     let words = Failure::Gone.words();
     // MENDED to the new fact (b904): the sentence of a missing file is the short one, `No download for this Mac`, so that it takes one line of the About page;
