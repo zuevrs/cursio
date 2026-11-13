@@ -1,18 +1,21 @@
-//! Which kinds of omp 18.16.0 the hello claims, which it does not, and which of the claimed are not omp's: the lists that the doc of
-//! `KINDS` gives, held against the code and against the doc itself. A kind that is drawn and claimed moves out of the list of what is not
-//! claimed, here and there, in one change. 18.16.0 has two kinds that 18.13.0 had not, `json` and `button` (`build153`, A5).
+//! Which kinds of omp's published list the hello claims, which it does not, and which of the claimed are not omp's: the lists that the doc of
+//! `KINDS` gives, held against the code, against the doc itself and against omp's own list, which is a file of its own
+//! (`src/vendors/fixtures/omp_tsp_kinds.txt`: `TSP_KINDS` of omp's main branch of 2026-11-13, one kind a line, nothing was run). A kind that is drawn
+//! and claimed moves out of the list of what is not claimed, here and there, in one change. The list had 43 kinds in omp 18.13.0, 45 in 18.16.0
+//! (`json` and `button` were new) and has 46 now (`shell` is new): the canary `every_kind_of_omps_list_is_claimed_or_named_in_the_doc` is
+//! what says that a newer list has a kind that the doc has not heard of.
 
 use super::omp_fixtures::*;
 use super::*;
 use std::collections::BTreeSet;
 
-/// `TSP_KINDS` of omp 18.16.0 (`packages/wire/src/tsp.ts`), in its order. The text that it was read from (nothing was run) leaves out the two
-/// lines that are shorter than the rest, `md` and `kv`, so they stand where 18.13.0's list had them.
-const OMP_18_16: [&str; 45] = [
-    "col", "row", "card", "section", "rule", "spacer", "text", "md", "code", "diff", "ansi", "math", "image", "media", "kv", "table", "tree", "json",
-    "badge", "kbd", "icon", "spinner", "shimmer", "elapsed", "progress", "rate", "list", "item", "tabs", "editor", "input", "button", "status", "seg",
-    "overlay", "toast", "rows", "picker", "prefs", "tool", "checklist", "agent", "chart", "meter", "effort",
-];
+/// omp's published list of kinds, as the file has it.
+const OMP_LIST: &str = include_str!("../vendors/fixtures/omp_tsp_kinds.txt");
+
+/// The kinds of a list: one a line, `#` for a note.
+fn kinds_of(list: &str) -> Vec<&str> {
+    list.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
+}
 
 /// The doc of `KINDS`, as one line of words (a wrapped line does not hide a number from a test).
 fn doc_of_kinds() -> String {
@@ -20,39 +23,68 @@ fn doc_of_kinds() -> String {
     doc.join(" ").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-#[test]
-fn the_tsp_kinds_are_the_ones_of_omp_18_16_0() {
-    let omps: BTreeSet<&str> = OMP_18_16.iter().copied().collect();
-    assert_eq!(omps.len(), 45, "omp's list has no kind twice");
-    assert!(omps.contains("json") && omps.contains("button"), "the two kinds that 18.13.0 had not");
-    // The doc says the numbers of this list and of what is claimed, so that it cannot go on saying an older omp's.
-    let doc = doc_of_kinds();
-    for part in ["Omp 18.16.0 has 45 kinds", "and this claims 30 of them", "The 15 that it does not are"] {
-        assert!(doc.contains(part), "the doc of `KINDS` says `{part}`");
-    }
-    assert!(!doc.contains("18.13.0 has 43 kinds"), "the older list is gone from the doc");
+/// The kinds that the doc names as left out: the names in backticks between `The 16 that it does not are` and the colon that ends the list.
+fn left_out_in(doc: &str) -> BTreeSet<String> {
+    let (_, rest) = doc.split_once("that it does not are ").expect("the doc names the kinds that are not claimed");
+    let (list, _) = rest.split_once(':').expect("the list ends with a colon");
+    list.split('`').skip(1).step_by(2).map(str::to_string).collect()
+}
+
+/// The kinds of `list` that the doc has no place for: neither claimed (`KINDS`) nor named in the doc as one that is not.
+fn unknown_to_the_doc(list: &[&str], doc: &str) -> Vec<String> {
+    let left = left_out_in(doc);
+    list.iter().filter(|kind| !KINDS.contains(kind) && !left.contains(**kind)).map(|kind| kind.to_string()).collect()
 }
 
 #[test]
-fn the_kinds_that_omp_has_and_this_does_not_claim_are_the_fifteen_that_the_doc_names() {
-    let (claimed, omps): (BTreeSet<&str>, BTreeSet<&str>) = (KINDS.iter().copied().collect(), OMP_18_16.iter().copied().collect());
+fn the_tsp_kinds_are_the_ones_of_omps_published_list() {
+    let list = kinds_of(OMP_LIST);
+    let omps: BTreeSet<&str> = list.iter().copied().collect();
+    assert_eq!(omps.len(), list.len(), "omp's list has no kind twice");
+    assert_eq!(list.len(), 46, "the published list of 2026-11-13");
+    assert!(omps.contains("json") && omps.contains("button") && omps.contains("shell"), "the kinds that 18.13.0 had not: `json` and `button` of 18.16.0, `shell` after it");
+    // The doc says the numbers of this list and of what is claimed, so that it cannot go on saying an older omp's.
+    let doc = doc_of_kinds();
+    for part in ["Omp's published list has 46 kinds", "and this claims 30 of them", "The 16 that it does not are"] {
+        assert!(doc.contains(part), "the doc of `KINDS` says `{part}`");
+    }
+    for older in ["Omp 18.16.0 has 45 kinds", "The 15 that it does not are", "18.13.0 had 43, and"] {
+        assert!(!doc.contains(older), "the older list is gone from the doc: `{older}`");
+    }
+}
+
+#[test]
+fn every_kind_of_omps_list_is_claimed_or_named_in_the_doc() {
+    let doc = doc_of_kinds();
+    let missing = unknown_to_the_doc(&kinds_of(OMP_LIST), &doc);
+    assert!(missing.is_empty(), "omp's list has kinds that the doc of `KINDS` neither claims nor names as left out: {missing:?}");
+    // The canary can fail: the doc as it stood at 18.16.0 does not have `shell`, and a list of a newer omp that has a kind of another name is told.
+    let older = doc.replace(", `effort` and `shell`:", " and `effort`:");
+    assert_ne!(older, doc, "the doc names `shell` where this test expects it");
+    assert_eq!(unknown_to_the_doc(&kinds_of(OMP_LIST), &older), ["shell"]);
+    assert_eq!(unknown_to_the_doc(&["col", "shell", "a_kind_of_a_newer_omp"], &doc), ["a_kind_of_a_newer_omp"]);
+}
+
+#[test]
+fn the_kinds_that_omp_has_and_this_does_not_claim_are_the_sixteen_that_the_doc_names() {
+    let list = kinds_of(OMP_LIST);
+    let (claimed, omps): (BTreeSet<&str>, BTreeSet<&str>) = (KINDS.iter().copied().collect(), list.iter().copied().collect());
     assert_eq!(claimed.len(), KINDS.len(), "no kind is claimed twice");
     let left: Vec<&str> = omps.difference(&claimed).copied().collect();
     assert_eq!(
         left,
-        ["agent", "chart", "checklist", "effort", "image", "json", "math", "media", "meter", "picker", "prefs", "rate", "shimmer", "tool", "tree"]
+        ["agent", "chart", "checklist", "effort", "image", "json", "math", "media", "meter", "picker", "prefs", "rate", "shell", "shimmer", "tool", "tree"]
     );
-    assert_eq!(omps.intersection(&claimed).count(), 30, "of the 45, these are claimed");
-    // Every kind that the doc names as left out is in the list that is drawn from it.
-    let doc = doc_of_kinds();
-    for kind in &left {
-        assert!(doc.contains(&format!("`{kind}`")), "the doc names `{kind}` as a kind that is not claimed");
-    }
+    assert_eq!(omps.intersection(&claimed).count(), 30, "of the 46, these are claimed");
+    // The doc names exactly these as the kinds that are not claimed, no more and no fewer.
+    let named = left_out_in(&doc_of_kinds());
+    assert_eq!(named, left.iter().map(|kind| kind.to_string()).collect::<BTreeSet<_>>());
 }
 
 #[test]
 fn the_claimed_kinds_that_are_not_omps_are_the_two_made_for_a_plugins_screen() {
-    let omps: BTreeSet<&str> = OMP_18_16.iter().copied().collect();
+    let list = kinds_of(OMP_LIST);
+    let omps: BTreeSet<&str> = list.iter().copied().collect();
     let own: Vec<&str> = KINDS.iter().copied().filter(|kind| !omps.contains(kind)).collect();
     assert_eq!(own, ["select", "switch"], "omp never sends these: they are claimed for a plugin's screen (`blocks`)");
     // `button` was the third until 18.16.0, which sends its own: a `text` or an icon with a `title`, claimed with the shape that `blocks` reads.
