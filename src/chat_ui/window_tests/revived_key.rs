@@ -1,7 +1,9 @@
-//! The words of a Thread that a restart made again were kept under the number its pane had in the window before (`Terminal::revive`, the key `chat-pane::OLD`). The Thread
-//! reads them once, and from then on they stand under its own keys: that number is let go of and never written again, because the restart reuses the numbers, so the next new
-//! tab is given it, and a field that reads the key of its own number would show the words of a Thread that is not its own (found by the walks of build254, F7: a letter typed
-//! and deleted in a Thread right after the window was opened again was in the field of the next new tab).
+//! The words of a Thread that a restart made again were kept under the number its pane had in the window before (`Terminal::revive`, the key `chat-pane::OLD`). The window
+//! moves them to the number the pane has now in ONE step, before any Thread is up (`ChatView::carry_drafts_of_a_restart`, called by `Workspace::restore`: `build258`, F7's other
+//! way), and lets that number go, because the restart reuses the numbers, so the next new tab is given it, and a field that reads the key of its own number would show the words
+//! of a Thread that is not its own (found by the walks of build254, F7: a letter typed and deleted in a Thread right after the window was opened again was in the field of the next
+//! new tab). The Thread itself reads only its own keys: until `build258` it also looked once under the old number, and the Thread that came up before the pane that had that number
+//! found the other pane's words (`restart_drafts_tests` pins the crossing).
 
 use super::*;
 use crate::scrollsave::{self, ChatDraft};
@@ -37,6 +39,8 @@ fn the_words_left_under_the_old_number_go_to_the_keys_of_the_pane_that_was_made_
     let session = Session::connect(false).expect("a server inside the test");
     session.close();
 
+    // Mended to the new fact (`build258`): the window moves the words when it restores the layout, the Thread no longer looks under the old number itself.
+    ChatView::carry_drafts_of_a_restart("", &[(31, 19)]);
     let revived = thread_of(cx, handle, &session, 19, Some(31), "revived-a");
     cx.update(|cx| assert_eq!(revived.read(cx).draft(cx), "words from before the restart", "the Thread that was made again has its words back"));
     assert_eq!(under(drafts.path(), "chat-pane::19").as_deref(), Some("words from before the restart"), "they are kept under the pane's own number now");

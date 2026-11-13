@@ -502,6 +502,11 @@ impl Workspace {
         }
         self.active = front.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(0);
         if !same_server {
+            // The words that the Threads of the window before left in their fields are kept under the number their panes had, and this server numbered the panes again: each number's
+            // words go to the number its pane has now, all at once, before any Thread is up to look under a number (`build258`, F7's other way: the number of one pane is very often the
+            // number that another had, and the Thread that came up first took the other's words).
+            let numbers: Vec<(u32, PaneId)> = all_mapped.iter().map(|(old, made)| (*old, *made)).collect();
+            ChatView::carry_drafts_of_a_restart(self.machine.as_deref().unwrap_or(""), &numbers);
             // A child may live in a split or in another tab: once every tab has made its new panes, rebuild the family links.
             let mut pairs: Vec<(PaneId, PaneId)> = state
                 .parents

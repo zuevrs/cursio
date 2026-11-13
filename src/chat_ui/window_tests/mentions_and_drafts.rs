@@ -789,8 +789,9 @@ fn a_restart_with_the_old_pane_id_restores_the_old_draft(cx: &mut TestAppContext
     })
     .unwrap();
 
-    // After a restart, the new Terminal gets a fresh pane id (19) and `revive: Some(3)`, and `Terminal::new`
-    // launches the shell before `ChatView::new` reads `term.revive`.
+    // After a restart, the new Terminal gets a fresh pane id (19) and `revive: Some(3)`. Mended to the new fact (`build258`): `Workspace::restore` moves the words from the key of
+    // pane 3 to the key of pane 19 before any Thread is up (`carry_drafts_of_a_restart`), and the Thread reads its own keys only.
+    crate::chat_ui::ChatView::carry_drafts_of_a_restart("", &[(3, 19)]);
     let session = Session::connect(false).expect("a server inside the test");
     session.close();
     let theme = Theme::new(Appearance::Dark);
@@ -814,7 +815,7 @@ fn a_restart_with_the_old_pane_id_restores_the_old_draft(cx: &mut TestAppContext
                 );
                 t
             });
-            assert_eq!(terminal2.read(cx).revive, Some(3), "launch keeps revive readable for ChatView::new");
+            assert_eq!(terminal2.read(cx).revive, Some(3), "launch keeps revive readable");
             cx.new(|cx| ChatView::new(terminal2, theme, "Menlo".into(), true, window, cx))
         })
         .unwrap();

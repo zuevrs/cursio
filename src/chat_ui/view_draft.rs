@@ -376,13 +376,43 @@ impl ChatView {
         keys
     }
 
-    /// The key of the number that this pane had before the window was closed and opened again (`Terminal::revive`), when that is not the number it has now. A Thread
-    /// that is made again finds the words that the old window left there, once (`draft_restore`), and never saves under it: the server of the new window gives the numbers
-    /// out again from the start, so the next tab that is opened is given this very number, and a letter that was typed and deleted here under it was found in that tab's field.
-    fn revived_key(&self, cx: &App) -> Option<String> {
-        let machine = self.machine.as_deref().unwrap_or("");
-        let term = self.terminal.read(cx);
-        term.revive.filter(|old| *old != term.pane_id()).map(|old| pane_draft_key(machine, old))
+    /// The words that the Threads of the window before left under the numbers their panes had go to the numbers the panes have now, ALL AT ONCE (`Workspace::restore`,
+    /// before any Thread is up to read a key): `made` is each old number with the number of the pane that was made from it. The server of the new window gives the numbers out
+    /// again from the start, so the number of one pane is very often the number that ANOTHER pane had (a hole where a tab was closed, a split in front of another tab), and a
+    /// Thread that looked under its old number when it came up found, in the order the Threads came up in, either the words of that other pane under its own number (it read
+    /// them first) or nothing, its own having been let go of by the pane that read them (found by the walks of build258, F7's other way). Done here, every key is read before
+    /// any is written, so the order of the Threads is no matter, and each number that a pane had is let go of unless a pane now has it: the next new tab is given a number too,
+    /// and a field that read a key that another Thread's words were left under showed them (F7, build254).
+    ///
+    /// A number that a pane was given and that holds words of a pane that is gone (a tab that was closed leaves its draft) is cleared as well: whatever stands under the number of
+    /// a pane that was made again is its own words or none. A draft that could not be written keeps its old key.
+    pub(crate) fn carry_drafts_of_a_restart(machine: &str, made: &[(u32, u32)]) {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
+            return;
+        };
+        let moved: Vec<(u32, u32)> = made.iter().copied().filter(|(old, new)| old != new).collect();
+        let words: Vec<Option<crate::scrollsave::ChatDraft>> =
+            moved.iter().map(|(old, _)| crate::scrollsave::read_chat_draft_in(&state_dir, &[pane_draft_key(machine, *old)])).collect();
+        let mut stays: Vec<u32> = Vec::new();
+        for ((old, new), draft) in moved.iter().zip(words) {
+            let keys = [pane_draft_key(machine, *new)];
+            match draft {
+                // The Thread is the same one, so what belongs to its conversation (the edits of its messages) comes with the words.
+                Some(draft) => {
+                    if crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft).is_err() {
+                        crate::scrollsave::clear_draft_in(&state_dir, &keys);
+                        stays.push(*old);
+                    }
+                }
+                None => crate::scrollsave::clear_draft_in(&state_dir, &keys),
+            }
+        }
+        let now_held: Vec<u32> = moved.iter().map(|(_, new)| *new).collect();
+        for (old, _) in &moved {
+            if !now_held.contains(old) && !stays.contains(old) {
+                crate::scrollsave::clear_draft_in(&state_dir, &[pane_draft_key(machine, *old)]);
+            }
+        }
     }
 
     /// The words and the files that were in the field of the pane `from` go on to the pane `to`, which takes its place when its agent is switched
@@ -551,10 +581,7 @@ impl ChatView {
             return;
         }
         let keys = self.current_draft_keys(cx);
-        // The number that the pane had before the window was opened again is looked under once: what the old window left there comes over to the keys of this pane, and
-        // the old key is let go of, because the new window's next tab is given that number.
-        let old = self.revived_key(cx).filter(|_| !self.old_key_read);
-        if old.is_none() && !keys.is_empty() && keys.iter().all(|k| self.draft_keys.contains(k)) {
+        if !keys.is_empty() && keys.iter().all(|k| self.draft_keys.contains(k)) {
             return;
         }
         for key in &keys {
@@ -565,18 +592,11 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
-        self.old_key_read |= old.is_some();
-        let mut read_from = keys.clone();
-        read_from.extend(old.iter().cloned());
-        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &read_from) else {
+        // Only this pane's own keys are read. The words that a window before left under the number the pane had then were moved to the number it has now before any Thread
+        // was up (`carry_drafts_of_a_restart`), so there is no old number to look under here, and none that another pane's words could be found under.
+        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &keys) else {
             return;
         };
-        // The old key is let go of only once this pane's own keys have the words: a draft that could not be written is not lost.
-        if let Some(old) = old
-            && crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &saved).is_ok()
-        {
-            crate::scrollsave::clear_draft_in(&state_dir, &[old]);
-        }
         if !saved.text.trim().is_empty() {
             self.composer.update(cx, |input, cx| input.set_value(saved.text.clone(), window, cx));
             self.caret_to_end_quietly(&saved.text, window, cx);

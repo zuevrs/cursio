@@ -1153,9 +1153,6 @@ pub struct ChatView {
     pub(crate) draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
     draft_edited: bool,
-    /// The number that the pane had before a restart made it again (`Terminal::revive`) was looked under for the words that its Thread left, once, and let go of
-    /// (`draft_restore`): the pane is saved under its own keys from then on, and never under that number, which the next new pane is given.
-    old_key_read: bool,
     /// Waiting brief prelude to prepend once to the next user message sent after an arrow revert (`ChatEvent::RestartFrom { say: None }`).
     restart_prelude: Option<String>,
     /// Whether this view was just created by an in-place restart/switch and is waiting for the new `cursio acp` session to report `ready`.
@@ -1729,7 +1726,6 @@ impl ChatView {
             draft_task: None,
             draft_keys: Vec::new(),
             draft_edited: false,
-            old_key_read: false,
             restart_prelude: None,
             restarting: false,
             silent_bad: SilentBad::Unasked,

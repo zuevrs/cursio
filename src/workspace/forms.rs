@@ -884,16 +884,11 @@ impl Workspace {
         let to_thread = agents::form_of(input.trim()) == Form::Chat;
         // A screen that goes to a Thread says what the person did on it since it began (the agent's own files, read before the pane is let go of), over what the Thread had.
         let picks = if to_thread { self.picks_seen_on_screen(id, picks, session.as_deref(), cwd.as_deref(), cx) } else { picks };
-        // A pane that a restart made again from an old one (`Terminal::revive`) has the words that its Thread left under the OLD pane's key, and the pane that takes its place has no such mark.
-        let revive = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).revive).filter(|old| *old != id);
         // A Thread whose agent has an adapter that was started ahead takes it (`warm_watch.rs`): the line says so, and any line that is not the one it was held for is as it was.
         let input = if to_thread { self.warm_take(input, cwd.as_deref()) } else { input };
         let new = self.replace_pane(id, input, cwd, session, window, cx)?;
         let machine = self.machine.as_deref().unwrap_or("");
-        // Those words go to the new pane first, and what the pane itself had is put over them.
-        if let Some(old) = revive {
-            ChatView::carry_draft(machine, old, new);
-        }
+        // A pane that a restart made again has its words under its own number already: `Workspace::restore` moved them from the number the pane had before (`carry_drafts_of_a_restart`).
         ChatView::carry_draft(machine, id, new);
         if let Some(picks) = picks {
             self.keep_picks(new, picks, to_thread, window, cx);
@@ -1397,6 +1392,10 @@ mod switch_cover_says_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_thread_picks_tests.rs"]
 mod switch_thread_picks_tests;
+// The words of the Threads of a window that was closed come back each in its own Thread, whichever comes up first, when the new server's numbers cross the old ones (`build258`, F7's other way).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "restart_drafts_tests.rs"]
+mod restart_drafts_tests;
 
 #[cfg(test)]
 mod tests {
