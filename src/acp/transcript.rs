@@ -1867,9 +1867,30 @@ fn input_follows(then: &Value, now: &Value) -> bool {
     }
 }
 
+/// How a report of a helper to its Manager ends when it is not a `(read ... cursio read N)` pointer, in the words of EVERY build that wrote one: a
+/// session that was saved by an older build is replayed by a newer one, so a closing is never taken out of this list, only added (the first is
+/// the one that every build before the wait was told by its kind ended a wait report in). The new ones are what `server::wait_kind::wait_clause`
+/// and `server::ends::ending_words` end in; a test of the server pins that every clause it writes is known here.
+const WAKE_CLOSINGS: [&str; 7] = [
+    // A wait, before it was told by its kind: one closing for every wait.
+    "Do not answer it yourself; tell the user.",
+    // A question, a permission, a sign-in, and a wait of a kind that is not known.
+    "If you cannot answer it, tell the user.",
+    "Never allow it yourself.",
+    "Tell the user; you cannot sign in for them.",
+    "if you cannot tell which it is, tell the user.",
+    // A helper that was closed, and one that was lost.
+    "It is gone: nothing more will come from it.",
+    "It is gone: the user can bring it back from the Board.",
+];
+
+/// The two pointers a report ends in: `(read all of it: cursio read N)` for what a helper said, and `(read what it printed: cursio read N)` for a
+/// helper that ended without a word.
+const WAKE_POINTERS: [&str; 2] = ["(read all of it: cursio read ", "(read what it printed: cursio read "];
+
 /// Whether `text` has the shape of a `[cursio]` child wake report (`format_single_child_report`
 /// or `format_merged_child_reports`), so replaying a saved session does not draw a duplicate user bubble for it.
-fn is_subagent_wake_prompt(text: &str) -> bool {
+pub(crate) fn is_subagent_wake_prompt(text: &str) -> bool {
     let text = text.trim();
     let Some(rest) = text.strip_prefix("[cursio] ") else {
         return false;
@@ -1882,13 +1903,12 @@ fn is_subagent_wake_prompt(text: &str) -> bool {
         return false;
     }
     let body = strip_dropped_suffix(rest);
-    body.ends_with("Do not answer it yourself; tell the user.")
-        || body
-            .rsplit_once("(read all of it: cursio read ")
-            .is_some_and(|(_, tail)| {
-                tail.strip_suffix(')')
-                    .is_some_and(|pane| !pane.is_empty() && pane.bytes().all(|b| b.is_ascii_digit()))
+    WAKE_CLOSINGS.iter().any(|closing| body.ends_with(closing))
+        || WAKE_POINTERS.iter().any(|pointer| {
+            body.rsplit_once(pointer).is_some_and(|(_, tail)| {
+                tail.strip_suffix(')').is_some_and(|pane| !pane.is_empty() && pane.bytes().all(|b| b.is_ascii_digit()))
             })
+        })
 }
 
 fn strip_dropped_suffix(text: &str) -> &str {
@@ -1926,15 +1946,43 @@ mod tests {
         draws.extend(transcript.whole_asked());
         assert!(draws.is_empty(), "single Done wake report must not emit Draw::Asked: {draws:?}");
 
-        // 2. Single Waiting wake report -> suppressed on replay.
-        let single_waiting = "[cursio] pane 8 (claude) is waiting for the person: \"Allow bash?\". Do not answer it yourself; tell the user.";
-        let mut draws = transcript.update(&json!({
-            "sessionUpdate": "user_message_chunk",
-            "messageId": "m-2",
-            "content": { "type": "text", "text": single_waiting }
-        }));
-        draws.extend(transcript.whole_asked());
-        assert!(draws.is_empty(), "single Waiting wake report must not emit Draw::Asked: {draws:?}");
+        // 2. Single Waiting wake report, in every wording a build has written -> suppressed on replay. The first is the one that sessions saved before
+        // the wait was told by its kind carry; the others say what the helper waits for and what the Manager may do about it.
+        let waiting_words = [
+            "[cursio] pane 8 (claude) is waiting for the person: \"Allow bash?\". Do not answer it yourself; tell the user.",
+            "[cursio] pane 8 (claude) asks: \"Which database?\". You may answer it: cursio answer 8 lists its options and cursio answer 8 NUMBER picks one. If you cannot answer it, tell the user.",
+            "[cursio] pane 8 (claude) needs permission: \"Allow bash?\". Only the user can allow it, on the Board or in pane 8: tell the user. You may refuse it: cursio answer 8 NUMBER with the number of the option that says no, then one line of why with cursio send 8 \"REASON\". Never allow it yourself.",
+            "[cursio] pane 8 (claude) needs the user to sign in: \"Run /login\". Tell the user; you cannot sign in for them.",
+            "[cursio] pane 8 (claude) is waiting for the person: \"Allow bash?\". A plain question you may answer (cursio answer 8); a permission only the user can allow, though you may refuse it with a reason; if you cannot tell which it is, tell the user.",
+        ];
+        for (at, single_waiting) in waiting_words.into_iter().enumerate() {
+            let mut draws = transcript.update(&json!({
+                "sessionUpdate": "user_message_chunk",
+                "messageId": format!("m-2-{at}"),
+                "content": { "type": "text", "text": single_waiting }
+            }));
+            draws.extend(transcript.whole_asked());
+            assert!(draws.is_empty(), "single Waiting wake report must not emit Draw::Asked: {single_waiting}: {draws:?}");
+        }
+
+        // 2b. A helper that was closed, whose program ended, or that was lost -> suppressed on replay too, also with the notice of dropped reports.
+        let ending_words = [
+            "[cursio] pane 9 (builder) was closed before it finished; it last said it was doing: \"cargo build\". It is gone: nothing more will come from it.",
+            "[cursio] pane 9 (builder) exited with code 1 before it finished (read what it printed: cursio read 9)",
+            "[cursio] pane 9 (builder) exited with code 0 without saying it was done (read what it printed: cursio read 9)",
+            "[cursio] pane 9 (builder) stopped before it finished: the agent is no longer running and its shell is back (read what it printed: cursio read 9)",
+            "[cursio] pane 9 (builder) was lost before it finished: the server that held it stopped; its last words were \"cargo build\". It is gone: the user can bring it back from the Board.",
+            "[cursio] pane 9 (builder) was closed before it finished. It is gone: nothing more will come from it. (+1 earlier report dropped)",
+        ];
+        for (at, ending) in ending_words.into_iter().enumerate() {
+            let mut draws = transcript.update(&json!({
+                "sessionUpdate": "user_message_chunk",
+                "messageId": format!("m-2b-{at}"),
+                "content": { "type": "text", "text": ending }
+            }));
+            draws.extend(transcript.whole_asked());
+            assert!(draws.is_empty(), "an ending's report must not emit Draw::Asked: {ending}: {draws:?}");
+        }
 
         // 3. Merged wake report with dropped notice -> suppressed on replay.
         let merged = "[cursio] 2 agents finished: pane 7 (codex) finished in 12s. Its last answer: \"Done 1\" (read all of it: cursio read 7); pane 9 (pi) failed in 5s: \"exit 1\" (read all of it: cursio read 9) (+2 earlier reports dropped)";
@@ -1950,6 +1998,8 @@ mod tests {
         for user_text in [
             "[cursio] why did pane 7 fail?",
             "[cursio] pane 7 (codex) took too long — please inspect its diff",
+            "[cursio] pane 7 (codex) asks: please tell me which database",
+            "[cursio] pane 7 (codex) was closed by mistake, bring it back",
         ] {
             let mut draws = transcript.update(&json!({
                 "sessionUpdate": "user_message_chunk",
