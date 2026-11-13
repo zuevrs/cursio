@@ -3,6 +3,8 @@
 //! cooling. The rule that says WHEN is `workspace::warm_tests` (data in, actions out); what a holder and a taker do on the socket is `acp::tests::warm`. Time is
 //! the window's own clock (`widgets::advance_clock`), so no test waits for the two seconds of the rule; what a test cannot move is how long a screen has been quiet (a
 //! real time of the terminal), and it makes the pane older instead. No holder is started here: a test's start of one is a slot that has no process.
+//! The tests that end a holder with a program of the shell (`sh`) are for unix, where a holder is held; on Windows none is held and there is no `sh`.
+#[cfg(unix)]
 use crate::acp::warm as hold;
 use crate::chat::Event;
 use crate::config::ChatTools;
@@ -344,10 +346,12 @@ fn a_window_that_has_none_switched_off_gives_the_line_as_it_was(cx: &mut TestApp
 // ---- how a holder that a Thread took ended
 
 /// A program that ends with `code` at once: the holder of a Thread, as the window sees its end.
+#[cfg(unix)]
 fn ending_with(code: i32) -> std::process::Child {
     std::process::Command::new("sh").args(["-c", &format!("exit {code}")]).spawn().expect("sh starts")
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_holder_that_a_thread_took_and_that_did_not_work_leaves_the_agent_cold_and_one_that_did_does_not(cx: &mut TestAppContext) {
     let (_guard, _handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
@@ -379,6 +383,7 @@ fn a_holder_that_a_thread_took_and_that_did_not_work_leaves_the_agent_cold_and_o
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_cooled_agent_is_not_held_for_until_the_cooling_is_over_and_then_it_is(cx: &mut TestAppContext) {
     let _front = Front::is_here();
@@ -402,6 +407,7 @@ fn a_cooled_agent_is_not_held_for_until_the_cooling_is_over_and_then_it_is(cx: &
     assert_eq!(held(cx, &workspace).0, [(Product::Claude, false)], "and the agent is tried again");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_holder_that_was_told_to_a_thread_and_that_nobody_took_is_let_go_of_with_its_socket(cx: &mut TestAppContext) {
     let (_guard, _handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
