@@ -1970,6 +1970,8 @@ impl Workspace {
             .relative()
             .px(px(side))
             .pb(px(foot))
+            // A press on the room round the screen or the Thread, which no view of the pane covers, gives the pane the keyboard (`press_on_body`).
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, window, cx| this.press_on_body(id, window, cx)))
             .when(lifted < 1.0, |this| this.opacity(lifted))
             // The last picture of the Thread that was left, under the screen that is coming and the card (`switch_picture`).
             .children(layer.under)
