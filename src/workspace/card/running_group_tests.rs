@@ -360,6 +360,11 @@ fn the_group_is_read_again_every_five_seconds_while_the_panel_is_open_and_not_at
     // What was read is not believed for ever: a reading older than the time that three readings take is no word of what runs.
     plant_aged(cx, &view, vec![running(Product::Claude, "run-old", "Long ago", ROOT, 60)], stale * 3);
     assert!(ids(cx, &view).is_empty(), "a reading of more than fifteen seconds ago says nothing of what runs now");
+    // The frame that the planting asked for found that reading old and started a new one: let it end before the panel is shut, or it would end over
+    // what is put in the place of the old one below (a reading that is out when the panel is shut is allowed to end; no new one is made).
+    cx.run_until_parked();
+    let (out, _) = reading(cx, &view);
+    assert!(!out, "the reading that an old one called for is over");
     // Closed: nothing is read, however many frames are drawn and however old the last reading is, the group says nothing (and so the earlier ones are what
     // they were), and the loop ends at its next tick.
     cx.update(|cx| {

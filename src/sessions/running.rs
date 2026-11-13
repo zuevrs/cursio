@@ -394,8 +394,8 @@ pub fn read_running(homes: &Homes, roots: &[PathBuf], now: SystemTime) -> Vec<Ru
 /// its own folder (`dsh_time`, as the list of earlier sessions reads it for a session that dsh gave no time for); None for one whose folder
 /// is not there, which leaves the answer of the agent to decide. An agent that has no file of its own to ask (Cursor Agent, OpenCode) gets the
 /// epoch, which is "old": its list says `updatedAt` and no more, it is asked only every ten minutes (and asking starts the agent), so a
-/// session of it is not said to run on the strength of that. What a real Cursor Agent or OpenCode shows while it works is the one thing the
-/// orchestrator must check (`$RUN/sources.md`); the line to change after it is the `Product::Cursor | Product::OpenCode` arm below.
+/// session of it is not said to run on the strength of that. What a real Cursor Agent or OpenCode shows on disk while it works is the one thing
+/// to look at with the real program before this changes; the line to change after it is the `Product::Cursor | Product::OpenCode` arm below.
 pub fn file_clock(homes: &Homes, product: Product, said: &asked::Said) -> Option<SystemTime> {
     match product {
         Product::Dsh => dsh_session_dirs(homes).iter().find_map(|dir| crate::vendors::dsh::dsh_time(dir, &said.cwd, &said.id)).map(crate::asked::time_of),
