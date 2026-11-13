@@ -745,6 +745,8 @@ mod windows_rename {
         let began = Instant::now();
         loop {
             match std::fs::rename(from, to) {
+                // A folder where the file should go is no program that holds it, and no moment mends it: a Unix says `it is a folder` at once.
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied && to.is_dir() => return Err(io::Error::from(io::ErrorKind::IsADirectory)),
                 Err(error) if for_the_moment(&error) && began.elapsed() < PATIENCE => std::thread::sleep(Duration::from_millis(5)),
                 // The kind stays what it was, for a caller that goes by it.
                 Err(error) if for_the_moment(&error) => return Err(io::Error::new(error.kind(), HELD)),
