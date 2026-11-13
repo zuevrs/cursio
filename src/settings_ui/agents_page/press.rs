@@ -163,6 +163,12 @@ impl Presses {
         self.files_going().filter(|(going, _)| *going == agent).map(|(_, press)| press)
     }
 
+    /// Whether the card's Set up of this agent has begun, and the facts of the page were not read again since: what they say is of the files as they were before it put its own in
+    /// (`Record::fresh` is true from the press until they are read, and a press that goes on is not touched by a read).
+    pub(in crate::settings_ui) fn set_up_unread(&self, agent: Agent) -> bool {
+        self.records.get(&(agent, Lane::Files)).is_some_and(|record| record.press == Press::SetUp && record.fresh)
+    }
+
     /// What the last press that failed for this agent says, while it is kept: the title and the causes.
     pub(in crate::settings_ui) fn said(&self, agent: Agent, now: Instant) -> &[String] {
         self.of(agent, now)

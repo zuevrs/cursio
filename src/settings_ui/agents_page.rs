@@ -489,6 +489,21 @@ impl SettingsView {
         self.setup.presses.began()
     }
 
+    /// A press of the card's own button that is half way, in a test: it has begun, its job has put the files in or is putting them, and the page has not been told that it ended (the
+    /// moments between the job's last file and its end, which a press is never seen in by a test that runs it to its end).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn setup_halfway(&mut self, agent: welcome::Agent, press: Press) {
+        let now = self.setup.presses.now();
+        assert_eq!(self.setup.presses.begin(agent, press, None, now), Begin::Started, "the press begins");
+    }
+
+    /// What the end of that job tells the page, as `change_files` does when it ends: the facts of the page are read after it, which a test says by looking again.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn setup_ended(&mut self, agent: welcome::Agent, press: Press, course: Course) {
+        let now = self.setup.presses.now();
+        self.setup.presses.end(agent, press, course, now);
+    }
+
     /// The page is opened: what a press came to more than ten minutes ago is let go. What it came to since stays (the owner's A741: a press, a visit to another page
     /// and back, and the answer was gone), and a press that goes on is never let go: its row goes on saying so.
     pub(super) fn setup_forget(&mut self) {
@@ -499,6 +514,11 @@ impl SettingsView {
     /// The facts of the page were read again: what a press said when it ended gives way to them (`press::Record::fresh`).
     pub(super) fn setup_facts_read(&mut self) {
         self.setup.presses.facts_read();
+    }
+
+    /// Whether the card's Set up of this agent has begun and the facts of the page were not read again since: they are of the files as they were before it (`press::Presses::set_up_unread`).
+    pub(super) fn setup_unread(&self, agent: welcome::Agent) -> bool {
+        self.setup.presses.set_up_unread(agent)
     }
 
     /// The row of an agent as the person is told it: its state, whether it can be set up and how far that has gone, and how it opens.

@@ -225,8 +225,13 @@ impl SettingsView {
     /// What the line under a row says: what the facts say (`said_of`), and over it what the press of the line's own buttons is doing or has done (`said_with_press`).
     fn row_said(&self, entry: &Entry, health: &Health, head: &Head) -> Option<Said> {
         let extension = crate::vendors::by_name(&entry.name).is_some_and(|vendor| agents_health::is_extension(vendor.spec()));
-        let told = agents_page::follows(entry).and_then(|agent| self.setup_told(agent)).and_then(|record| told_of(record.press, &record.course, record.fresh, extension));
-        said_with_press(said_of(health, head), told.as_ref())
+        let agent = agents_page::follows(entry);
+        let told = agent.and_then(|agent| self.setup_told(agent)).and_then(|record| told_of(record.press, &record.course, record.fresh, extension));
+        // From the card's Set up until the facts are read again they are of the files as they were before it, and the head no longer says the hooks (it says `Setting up...`, then
+        // `Ready` by the files): a line of `Hooks are not installed` would stand under the row for that moment and take its height from the row below it (b1461). So the row says nothing of
+        // them until they are read again, and the line that comes after says what they say then.
+        let said = if agent.is_some_and(|agent| self.setup_unread(agent)) { None } else { said_of(health, head) };
+        said_with_press(said, told.as_ref())
     }
 
     /// What the last try of a button of this row said went wrong, as ONE line: the first cause that the try gave, after the title that only the opened panel
