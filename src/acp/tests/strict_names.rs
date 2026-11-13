@@ -25,7 +25,8 @@ fn a_slip_in_an_auth_or_proxy_name_is_refused_and_the_names_as_the_schema_spells
         (Kind::Request, "auth/status", json!({})),
         (Kind::Response, "auth/status", json!({"state": "authenticated", "accounts": [{"label": "An account", "active": true}]})),
         (Kind::Notification, "auth/status_update", json!({"state": "unauthenticated"})),
-        (Kind::Request, "proxy/initialize", json!({})),
+        // `proxy/initialize` takes the parameters of `initialize`, which name the protocol's version.
+        (Kind::Request, "proxy/initialize", json!({"protocolVersion": 1})),
         (Kind::Request, "proxy/successor", json!({"method": "session/prompt"})),
     ];
     for (kind, method, payload) in right {
