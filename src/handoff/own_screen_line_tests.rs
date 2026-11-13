@@ -11,16 +11,17 @@ fn a_folder(name: &str) -> PathBuf {
     dir
 }
 
-#[cfg_attr(windows, ignore = "a Windows path in the line is put between quotes where the test expects it bare")]
 #[test]
 fn omp_continued_in_the_home_folder_is_told_to_stay_in_it() {
     let home = a_folder("own-screen-home");
     let _pin = pin_home_in_test(home.clone());
     let line = command_kept_in("omp", &home);
-    assert_eq!(line, format!("omp --cwd={}", home.display()), "omp would work in /tmp with no flag");
+    // A word of plain letters stays as it is; a path of Windows has a `\` in it, which is not plain, so the word is put in quotes there.
+    let flag = if cfg!(windows) { format!("'--cwd={}'", home.display()) } else { format!("--cwd={}", home.display()) };
+    assert_eq!(line, format!("omp {flag}"), "omp would work in /tmp with no flag");
     // The first message comes after the command, so the flag stays before it.
     let typed = terminal_with_prompt(Product::Omp, &line, "Read the brief");
-    assert!(typed.starts_with(&format!("omp --cwd={} ", home.display())), "the flag comes before the message: {typed}");
+    assert!(typed.starts_with(&format!("omp {flag} ")), "the flag comes before the message: {typed}");
     assert!(typed.ends_with("'Read the brief'"), "the message is the last word: {typed}");
 }
 
