@@ -1160,26 +1160,35 @@ impl Command {
     }
 
     /// Whether what the command does is only a Mac's: the quick-entry bar that opens over every app, the frame that is drawn round the screen (the
-    /// picture is taken by the Mac's own tool), the rail over full-screen apps (it takes away the Dock icon), the Glass look that lets the desktop
-    /// through (`theme::glass_supported`), and the lock that the Mac's keyboard layer keeps. On Windows each would do nothing, so the palette does
-    /// not list it there (`listed_when`). It is the one flag of the table for this: the rows of Settings that only a Mac has are held to it
-    /// (`settings_ui::mac_only`, `build208_win_words_and_dead_rows`, w3).
+    /// picture is taken by the Mac's own tool), the rail over full-screen apps (it takes away the Dock icon), and the lock that the Mac's keyboard layer
+    /// keeps. On Windows each would do nothing, so the palette does not list it there (`listed_when`). It is the one flag of the table for this: the rows of
+    /// Settings that only a Mac has are held to it (`settings_ui::mac_only`, `build208_win_words_and_dead_rows`, w3). The two rows of the glass were of
+    /// it until Windows could wear the glass too (`build213`); they have a flag of their own (`needs_the_glass`).
     pub fn only_on_a_mac(self) -> bool {
         matches!(
             self,
-            Command::QuickEntry
-                | Command::PointAtScreen
-                | Command::RailOverFullScreen
-                | Command::ToggleGlass
-                | Command::ChangeInterfaceStyle
-                | Command::ToggleSecureKeyboardEntry
+            Command::QuickEntry | Command::PointAtScreen | Command::RailOverFullScreen | Command::ToggleSecureKeyboardEntry
         )
     }
 
-    /// Whether the palette lists it, where the window is a Windows one (`windows`) or is not. The rows that stand in for the menu are listed on Windows
-    /// and not elsewhere, and the rows that only a Mac can do are listed elsewhere and not on Windows, so that a Mac's palette is the list it was.
+    /// Whether what the command does is seen only where the window can let the desktop through (`theme::glass_supported`): the switch of the translucent
+    /// window and the page of the two interface styles. A Mac can, and so can a Windows that blurs what is behind a window; where a window cannot, a pick of
+    /// the style is kept and nothing is seen (the window says `asked for, which this build cannot show`), so the palette does not offer the row there
+    /// (`listed_with`).
+    pub fn needs_the_glass(self) -> bool {
+        matches!(self, Command::ToggleGlass | Command::ChangeInterfaceStyle)
+    }
+
+    /// Whether the palette lists it, where the window is a Windows one (`windows`) or is not, and where the glass can be worn (`glass`) or cannot. The rows
+    /// that stand in for the menu are listed on Windows and not elsewhere; the rows that only a Mac can do are listed elsewhere and not on Windows; the two
+    /// rows of the glass are listed on Windows only where the glass can be worn. A Mac's palette is the list it was, whatever `glass` says.
+    pub fn listed_with(self, windows: bool, glass: bool) -> bool {
+        if windows { !self.only_on_a_mac() && (glass || !self.needs_the_glass()) } else { !self.stands_in_for_the_menu() }
+    }
+
+    /// `listed_with`, with the glass asked of the system (`theme::glass_supported`) for the two rows that need it, and for no other.
     pub fn listed_when(self, windows: bool) -> bool {
-        if windows { !self.only_on_a_mac() } else { !self.stands_in_for_the_menu() }
+        self.listed_with(windows, !self.needs_the_glass() || crate::theme::glass_supported())
     }
 
     /// Running it shows a list to choose from, and not the thing itself: its row ends in a chevron.
