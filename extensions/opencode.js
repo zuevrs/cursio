@@ -1,4 +1,4 @@
-// cursio-extension: 2
+// cursio-extension: 3
 //
 // Tells Cursio how OpenCode is: at work, waiting for you, done. `cursio hooks
 // install opencode` put this file here, and `cursio hooks uninstall opencode`
@@ -9,12 +9,21 @@
 // Warp made up for agents to tell a terminal: one escape sequence to the
 // terminal, with a line of JSON in it.
 //
-// (Only one function is exported: OpenCode takes every export of a plugin
-// for a plugin.)
+// OpenCode's two lines read a plugin in two ways, and this one file is written
+// so that each reads it whole. OpenCode 1.4 and later take a default export that
+// has an `id` and a `server`, and calls `server` with the host of OpenCode 1
+// (`client`, `directory`) and reads the hooks it answers with. OpenCode 2 takes
+// a default export that has an `id` and a `setup`, and calls `setup` with its
+// context, whose hooks and events are told apart from the first line's by name
+// (`prompt` and `execute.after` rather than `chat.message` and
+// `tool.execute.after`). So the default below carries both, and the named
+// `CursioPlugin` is kept for an OpenCode older than 1.4, which took every
+// export of a plugin for a plugin function.
 import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
 
-export const CursioPlugin = async ({ client, directory }) => {
+// The hooks OpenCode 1 reads, and the state they are read with.
+const server = async ({ client, directory }) => {
   if (!process.env.WARP_CLI_AGENT_PROTOCOL_VERSION) return {};
 
   const cwd = directory || process.cwd();
@@ -203,3 +212,186 @@ export const CursioPlugin = async ({ client, directory }) => {
     },
   };
 };
+
+// The hooks OpenCode 2 reads: the same news, under the names and the events of
+// its own context (`setup(context)`), told in the same words to the terminal.
+const setup = async (context) => {
+  if (!process.env.WARP_CLI_AGENT_PROTOCOL_VERSION) return;
+
+  const cwd = context?.location?.directory || process.cwd();
+  // The same memories as the first line's, but not its `failed` set: OpenCode
+  // 2 sends exactly one terminal event for a turn (`session.execution.*`), so
+  // nothing has to remember which turn failed.
+  const children = new Map();
+  const helpers = new Map();
+  const begun = new Set();
+  const asked = new Map();
+  // What the agent answered last: the text of the newest answer of each
+  // session, taken from the event that ends one.
+  const answered = new Map();
+
+  const short = (text, most = 200) => {
+    const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+    return flat.length > most ? flat.slice(0, most - 3) + "..." : flat;
+  };
+
+  const say = (event, session, more = {}) => {
+    try {
+      const report = { v: 1, agent: "opencode", event, session_id: session ?? "", cwd, project: basename(cwd), ...more };
+      const sequence = "\x1b]777;notify;warp://cli-agent;" + JSON.stringify(report) + "\x07";
+      // Windows has no /dev/tty: there the pane's pseudo-console reads what goes out through standard output.
+      if (process.platform === "win32") process.stdout.write(sequence);
+      else writeFileSync("/dev/tty", sequence);
+    } catch {
+      // No terminal to tell: nothing is lost by it.
+    }
+  };
+
+  const helperOf = (info) => {
+    const title = String(info?.title ?? "");
+    const found = title.match(/^(.*?)\s*\(@([^\s)]+) subagent\)\s*$/);
+    return found ? { name: found[2], query: short(found[1], 120) } : { name: "subagent", query: short(title, 120) };
+  };
+
+  // A subagent was started (or is first heard of): once.
+  const begin = (session, query) => {
+    if (!session || begun.has(session)) return;
+    begun.add(session);
+    const known = helpers.get(session) ?? { name: "subagent", query: "" };
+    say("subagent_start", session, { name: known.name, query: known.query || query || "" });
+  };
+
+  const wants = (data) => {
+    const what = data?.action ?? "a tool";
+    const resources = Array.isArray(data?.resources) ? data.resources[0] ?? "" : "";
+    const detail = data?.metadata?.command ?? data?.metadata?.filePath ?? resources;
+    return { what: String(what), summary: short("Wants to run " + what + (detail ? ": " + detail : ""), 120) };
+  };
+
+  // The registrations are given back to the host so that they go when the
+  // plugin does, as OpenCode 2's own setup does.
+  const registrations = [];
+  const register = async (worked) => registrations.push(await worked);
+
+  const child = (session) => session != null && children.get(session) === true;
+
+  await register(
+    // The user has sent a prompt: the work begins. The words are `prompt.text`
+    // here, and a prompt of a subagent's session is its start.
+    context.session.hook("prompt", (input) => {
+      const text = short(input?.prompt?.text ?? "", 200);
+      if (!text) return;
+      const session = input?.sessionID;
+      if (child(session)) return begin(session, short(text, 120));
+      asked.set(session, short(text));
+      failed.delete(session);
+      say("prompt_submit", session, { query: short(text) });
+    }),
+  );
+
+  await register(
+    context.tool.hook("execute.before", (input) => {
+      if (input?.tool === "question") say("question_asked", input?.sessionID, { tool_name: "question" });
+    }),
+  );
+
+  await register(
+    context.tool.hook("execute.after", (input) => {
+      const tool = String(input?.tool ?? "");
+      const session = input?.sessionID;
+      if (child(session)) {
+        begin(session);
+        return say("subagent_step", session, { tool_name: tool });
+      }
+      say("tool_complete", session, { tool_name: tool });
+    }),
+  );
+
+  // The events, read in the background. OpenCode 2 tells a session's news as
+  // events rather than as hooks, and its names are its own: a turn ends with
+  // `session.execution.succeeded`, not with OpenCode 1's `session.idle` (which
+  // 2 still declares and no longer sends).
+  const seen = (async () => {
+    const events = [
+      "session.created",
+      "session.text.ended",
+      "session.execution.succeeded",
+      "session.execution.failed",
+      "session.execution.interrupted",
+      "permission.asked",
+      "permission.replied",
+    ];
+    for await (const event of context.event.subscribe({ types: events })) {
+      const data = event?.data ?? {};
+      const session = data.sessionID;
+      switch (event?.type) {
+        // A session begins: one with a parent is a subagent, which the agent
+        // has started.
+        case "session.created": {
+          if (!session || !data.parentID) break;
+          children.set(session, true);
+          helpers.set(session, helperOf(data));
+          begin(session);
+          break;
+        }
+        // What the agent answered, as its text is ended: the newest one is
+        // what the stop that follows says.
+        case "session.text.ended":
+          if (typeof data.text === "string") answered.set(session, data.text);
+          break;
+        case "permission.asked": {
+          const { what, summary } = wants(data);
+          say("permission_request", session, { summary, tool_name: what });
+          break;
+        }
+        case "permission.replied":
+          if (data.reply !== "reject") say("permission_replied", session);
+          break;
+        // A turn that failed: told once, and nothing follows it for that turn.
+        case "session.execution.failed": {
+          const error = data.error ?? {};
+          const response = short(error.message ?? error.type ?? "", 160);
+          // A subagent that fails is done, whatever the agent goes on to do.
+          if (child(session)) {
+            begin(session);
+            say("subagent_stop", session, { response });
+            break;
+          }
+          say("stop_failure", session, { response, error_type: "error" });
+          break;
+        }
+        // The user's own Escape is no failure of the agent's: `reason` is
+        // "user" when it was theirs and "shutdown", "superseded" or
+        // "inactivity" otherwise, which is a failure to say.
+        case "session.execution.interrupted": {
+          if (data.reason === "user") break;
+          say("stop_failure", session, { response: short(data.reason ?? "Stopped", 160), error_type: "error" });
+          break;
+        }
+        // The turn is done: what the user asked and what the agent answered.
+        case "session.execution.succeeded": {
+          if (child(session)) {
+            begin(session);
+            say("subagent_stop", session, { response: short(answered.get(session) ?? "", 120) });
+            break;
+          }
+          say("stop", session, { query: asked.get(session) ?? "", response: short(answered.get(session) ?? "") });
+          break;
+        }
+      }
+    }
+  })().catch(() => {
+    // A stream that ends or breaks says nothing more: what was told is told.
+  });
+  registrations.push({ dispose: () => void seen });
+
+  return () => {
+    for (const registration of registrations) void registration?.dispose?.();
+  };
+};
+
+// OpenCode older than 1.4 takes every export of a plugin for a plugin, so the
+// first line's function is named as well as carried; 2 ignores names.
+export const CursioPlugin = server;
+
+export default { id: "cursio", server, setup };

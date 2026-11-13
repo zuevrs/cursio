@@ -375,23 +375,22 @@ impl VendorAskedStore for OpenCodeSessions {
 }
 
 /// The two forms in which OpenCode takes a plugin, by the line of its versions. The file that Cursio puts in the `plugins` folder
-/// (`extensions/opencode.js`) is the first. Both forms are read from the types that OpenCode publishes for plugins (the npm package
-/// `@opencode-ai/plugin`): there a plugin is a function that is given the host and answers with its hooks, as far back as 1.2.20, and in the
-/// `v2` types of the same package it is an object with an `id` and a `setup(context)` whose context has no hook for a turn, a tool or a
-/// permission. What either line does with a file that is of the other form was not read and has not been run, so nothing here says that
-/// it is heard or that it is not: it says what the person's OpenCode reads, and that this file is not that.
+/// (`extensions/opencode.js`) carries BOTH, so that each line reads it whole: a default export that has an `id`, the `server(input)` of the 1
+/// line and the `setup(context)` of the 2 line, with the named export that an OpenCode older than 1.4 takes for the plugin itself. What the
+/// two lines read was read in their own source (a 1 line takes a default object with a `server`, or else every export as a function; a 2 line
+/// decodes the default as `{id, effect|setup}` and ignores the named ones), and the shape was run against both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PluginForm {
-    /// A function: what the first line of versions reads, and what Cursio's file is.
+    /// A function: what the 1 line reads, and what the oldest OpenCode reads by name.
     Function,
-    /// An object with an `id` and a `setup`: what the second line of versions reads.
+    /// An object with an `id` and a `setup`: what the 2 line reads, and what the file also is.
     Object,
 }
 
-/// The form of plugin that the OpenCode of `version` (what its `--version` said, as `update_check::agents::installed_in` reads it) takes: the
-/// object from 2.0.0, the function before. A version that is not read, or does not read as one, is taken for the function, which is what the
-/// file is and what it has always been put in for; an OpenCode that Cursio cannot ask is not told anything it does not know. It is a plain
-/// function of a string, so that a test says it on both sides of the line and no program starts.
+/// The line of OpenCode that `version` (what its `--version` said, as `update_check::agents::installed_in` reads it) is of: the 2 line from
+/// 2.0.0, the 1 line before. A version that is not read, or does not read as one, is taken for the 1 line, which is what the file has always
+/// been put in for; an OpenCode that Cursio cannot ask is not told anything it does not know. It is a plain function of a string, so that a
+/// test says it on both sides of the line and no program starts.
 fn plugin_form_of(version: Option<&str>) -> PluginForm {
     let major = version
         .and_then(update_version::from_tag)
@@ -399,28 +398,29 @@ fn plugin_form_of(version: Option<&str>) -> PluginForm {
     if major.is_some_and(|major| major >= 2) { PluginForm::Object } else { PluginForm::Function }
 }
 
-/// What a person is told after the other lines of `cursio hooks install` and `status` when their OpenCode reads a plugin as an object: the
-/// file is a function, so it may not be heard there, and the rail may stay dark for this OpenCode with nothing else to say why.
-fn object_form_note(version: &str) -> String {
+/// What a person is told after the other lines of `cursio hooks install` and `status` when their OpenCode is of the 2 line. The file carries
+/// both shapes (`extensions/opencode.js`), so nothing is wrong; but OpenCode 2 has less to tell of a turn than OpenCode 1 has, and a person
+/// whose rail looks quieter than a colleague's should know why rather than think the file was not put in.
+fn two_line_note(version: &str) -> String {
     format!(
-        "(this is OpenCode {version}: OpenCode 2 reads a plugin as an object with an id and a setup, and this file is a function, as OpenCode 1 reads it; \
-         it may not be heard there, and then the rail stays dark for it)"
+        "(OpenCode {version} is of the 2 line: it reads this file too, but it tells a plugin less than OpenCode 1 does — no question of its own, \
+         no event when a turn fails as OpenCode 1 words it — so a few of the rail's states are not told there)"
     )
 }
 
-/// Whether what a person's command came to (`said`, as `plugins::command` gave it) is told with the form of the plugin that their OpenCode reads:
-/// the command that puts the file in and the one that says how it stands, when neither went wrong. Taking the file out has nothing to do with
-/// its form, and a command that failed has words of its own; neither asks the program for its version.
+/// Whether what a person's command came to (`said`, as `plugins::command` gave it) is told with the line of OpenCode it is for: the command that
+/// puts the file in and the one that says how it stands, when neither went wrong. Taking the file out has nothing to do with it, and a command
+/// that failed has words of its own; neither asks the program for its version.
 fn tells_the_form(verb: &str, said: &(Vec<String>, Option<String>)) -> bool {
     matches!(verb, "install" | "status") && said.1.is_none()
 }
 
-/// `said`, and after its lines the note of `object_form_note` when the OpenCode of `version` reads a plugin as an object. `version` is given as a
-/// string, so that a test says it on both sides of the line.
-fn with_the_object_form_note(said: (Vec<String>, Option<String>), version: Option<&str>) -> (Vec<String>, Option<String>) {
+/// `said`, and after its lines the note of `two_line_note` when the OpenCode of `version` is of the 2 line. `version` is given as a string, so
+/// that a test says it on both sides of the line.
+fn with_the_two_line_note(said: (Vec<String>, Option<String>), version: Option<&str>) -> (Vec<String>, Option<String>) {
     let (mut lines, problem) = said;
     if plugin_form_of(version) == PluginForm::Object && let Some(version) = version {
-        lines.push(object_form_note(version));
+        lines.push(two_line_note(version));
     }
     (lines, problem)
 }
@@ -453,14 +453,14 @@ impl VendorHooks for OpenCodeHooks {
         plugins::hooked_in(Which::OpenCode, folder)
     }
 
-    /// The person's own command: it asks the program for its version, so that a person whose OpenCode reads another form of plugin than the
-    /// file is told so. What a window does for a folder it names (`install_or_remove_in`) starts no program and says nothing of it.
+    /// The person's own command: it asks the program for its version, so that a person whose OpenCode is of the 2 line is told what that line
+    /// tells less of. What a window does for a folder it names (`install_or_remove_in`) starts no program and says nothing of it.
     fn install_or_remove(&self, verb: &str, dry: bool, _trust: bool) -> (Vec<String>, Option<String>) {
         let said = plugins::command(verb, Which::OpenCode, dry);
         if !tells_the_form(verb, &said) {
             return said;
         }
-        with_the_object_form_note(said, opencode_version_asked().as_deref())
+        with_the_two_line_note(said, opencode_version_asked().as_deref())
     }
 
     /// The same as in the agent's own folder: a file there that is not Cursio's own is somebody's, and is neither written over nor taken away.

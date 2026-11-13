@@ -52,15 +52,25 @@ fn run_in_node() -> Option<Value> {
 }
 
 #[test]
-fn the_file_exports_one_function_and_nothing_beside_it() {
-    // OpenCode of the line that the file was written for takes every export of a plugin for a plugin: a second function would be a second plugin, and an
-    // object with an id and a setup beside the function would be one that the file has no hooks for.
+fn the_file_carries_both_of_the_plugins_opencode_reads_and_one_named_copy_for_the_oldest() {
+    // OpenCode 1.4 and later read a default export with an `id` and a `server`; OpenCode 2 reads a default export with an `id` and a `setup`;
+    // an OpenCode older than 1.4 reads every export as a plugin function. So the file has ONE default object that carries both `server` and
+    // `setup`, and one named function for the oldest — never a second shape that a 1 line would take for a plugin of its own.
     let exports: Vec<&str> = Which::OpenCode.source().lines().filter(|line| line.starts_with("export ")).collect();
-    assert_eq!(exports.len(), 1, "{exports:?}");
-    assert!(exports[0].contains("CursioPlugin"), "{}", exports[0]);
+    assert_eq!(exports.len(), 2, "{exports:?}");
+    assert!(exports[0].contains("CursioPlugin = server"), "{}", exports[0]);
+    assert!(exports[1].contains("default { id: \"cursio\", server, setup }"), "{}", exports[1]);
     let Some(seen) = ran() else { return };
-    assert_eq!(seen["exports"], json!(["CursioPlugin"]));
-    assert_eq!(seen["kind"], "function");
+    assert_eq!(seen["exports"], json!(["CursioPlugin", "default"]));
+    assert_eq!(seen["defaultKind"], "object");
+    // OpenCode 2's own decode of the default (Effect's `Schema.Struct` over `{id, effect|setup}`), run by the runner: it is read there.
+    assert_eq!(seen["twoLine"]["ok"], true, "{}", seen["twoLine"]);
+    assert_eq!(seen["twoLine"]["id"], "cursio");
+    // OpenCode 1.19.5's `readV1Plugin` takes the default object and calls its `server`: the hooks are the 1 line's.
+    assert_eq!(seen["oneLine"]["hooks"], json!(["chat.message", "event", "tool.execute.after", "tool.execute.before"]));
+    // An OpenCode older than 1.4 reads every export as a function: the named one runs, and the default object is not a function, so it is
+    // the one export such a line cannot use. It is counted here so that the cost is known: one failed plugin notice, and nothing else.
+    assert_eq!(seen["oldest"]["ran"], json!(["CursioPlugin"]));
 }
 
 #[test]
@@ -188,9 +198,10 @@ fn the_runner_leaves_nothing_said_that_no_scenario_took() {
 #[test]
 fn the_file_that_is_installed_is_the_source_whole_and_its_first_line_is_the_mark() {
     let first = Which::OpenCode.source().lines().next().unwrap_or_default();
-    // The number after the mark is never read, only that the mark is there: so only its form is said, and not the number.
+    // The number after the mark is never read, only that the mark is there: so only its form is said, and not the number. It is 3 now: a file
+    // of the shape before this one (a bare function, mark 2) is replaced by `cursio hooks install opencode` like any other older Cursio's.
     let number = first.strip_prefix("// cursio-extension: ").unwrap_or_else(|| panic!("the first line is not the mark: {first}"));
-    assert!(!number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()), "{first}");
+    assert_eq!(number, "3", "{first}");
     let dir = crate::testkit::scratch::fresh("opencode-plugin-installed");
     let hooks = VendorId::OpenCode.spec().hooks.unwrap();
     let (lines, problem) = hooks.install_or_remove_in(&dir, "install", false, true);
@@ -198,6 +209,29 @@ fn the_file_that_is_installed_is_the_source_whole_and_its_first_line_is_the_mark
     let path = Which::OpenCode.file_in(&dir);
     assert_eq!(path, dir.join("plugins").join("cursio.js"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), Which::OpenCode.source());
+    assert_eq!(hooks.is_installed_in(&dir).0, Hooked::Yes);
+}
+
+#[test]
+fn a_file_left_by_the_cursio_that_wrote_the_old_shape_is_replaced_as_an_older_one() {
+    // A person who ran `cursio hooks install opencode` before this file was written has a bare function with mark 2 in the folder. The mark is
+    // what says whose the file is, and `status` says what it is: an older Cursio's. Installing replaces it, so no one is left on a function
+    // that OpenCode 2 does not read.
+    let dir = crate::testkit::scratch::fresh("opencode-plugin-mark-two");
+    let hooks = VendorId::OpenCode.spec().hooks.unwrap();
+    let path = Which::OpenCode.file_in(&dir);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "// cursio-extension: 2\nexport const CursioPlugin = async () => ({});\n").unwrap();
+    assert_eq!(hooks.is_installed_in(&dir).0, Hooked::Old);
+    let (lines, problem) = hooks.install_or_remove_in(&dir, "status", false, true);
+    assert_eq!(problem, None, "{lines:?}");
+    assert!(lines[0].starts_with("an older Cursio's extension is in "), "{lines:?}");
+    let (lines, problem) = hooks.install_or_remove_in(&dir, "install", false, true);
+    assert_eq!(problem, None, "{lines:?}");
+    assert!(lines[0].starts_with("replaced an older Cursio's extension in "), "{lines:?}");
+    // What stands now is the file with both shapes in it, not the bare function.
+    let installed = std::fs::read_to_string(&path).unwrap();
+    assert!(installed.contains("export default { id: \"cursio\", server, setup }"), "{installed}");
     assert_eq!(hooks.is_installed_in(&dir).0, Hooked::Yes);
 }
 
@@ -234,34 +268,37 @@ fn an_older_mark_is_an_older_extension_that_install_replaces_and_status_says_so(
 
 #[test]
 fn the_form_of_plugin_that_an_opencode_reads_is_told_by_the_major_number_of_its_version() {
-    // The line of versions that the file was written for reads a function, as far back as the folder of plugins goes and as far on as there is one that
-    // reads it so; from 2.0.0 on, the types of OpenCode name an object with an id and a setup.
+    // The 1 line of versions reads a function (and, from 1.4, a default object with a `server`), and the file is the second as well as the
+    // first; from 2.0.0 on the line reads a default object with an `id` and a `setup`, which the file carries too.
     for version in ["0.15.31", "1.2.20", "1.19.5", "1.99.99-beta.1"] {
         assert_eq!(plugin_form_of(Some(version)), PluginForm::Function, "{version}");
     }
     for version in ["2.0.0", "2.2.7", "v2.2.7", "2.0.0-dev.3+abc", "10.0.0"] {
         assert_eq!(plugin_form_of(Some(version)), PluginForm::Object, "{version}");
     }
-    // What is not read as a version is taken for the function, which is what the file is: a person whose OpenCode cannot be asked is told nothing that
-    // is not known of it.
+    // What is not read as a version is taken for the 1 line, which is what the file has always been put in for: a person whose OpenCode cannot
+    // be asked is told nothing that is not known of it.
     for not_one in [None, Some(""), Some("latest"), Some("opencode"), Some("2.x"), Some("two"), Some("99999999999999999999.0.0")] {
         assert_eq!(plugin_form_of(not_one), PluginForm::Function, "{not_one:?}");
     }
 }
 
 #[test]
-fn the_note_is_put_after_what_was_said_for_an_opencode_that_reads_an_object_and_for_no_other() {
+fn the_note_is_put_after_what_was_said_for_an_opencode_of_the_2_line_and_for_no_other() {
     let said = || (vec!["put Cursio's extension in ~/plugins/cursio.js (a new file)".to_string()], None::<String>);
-    let (lines, problem) = with_the_object_form_note(said(), Some("2.2.7"));
+    let (lines, problem) = with_the_two_line_note(said(), Some("2.2.7"));
     assert_eq!(problem, None);
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(lines[0], said().0[0]);
-    for words in ["OpenCode 2.2.7", "an object with an id and a setup", "this file is a function", "the rail stays dark"] {
+    // The note says which OpenCode it is about, that the file is read there too, and what that line tells less of. It never says that the
+    // file is not read: it is, and a person told otherwise would go looking for a fault that is not there.
+    for words in ["OpenCode 2.2.7", "is of the 2 line", "reads this file too", "a few of the rail's states are not told"] {
         assert!(lines[1].contains(words), "{words}: {}", lines[1]);
     }
-    // One that reads a function, one that could not be asked and one that said nothing of itself are told nothing.
+    assert!(!lines[1].contains("stays dark") && !lines[1].contains("not heard"), "{}", lines[1]);
+    // One of the 1 line, one that could not be asked and one that said nothing of itself are told nothing.
     for version in [Some("1.19.5"), Some("1.2.20"), None, Some("latest")] {
-        assert_eq!(with_the_object_form_note(said(), version), said(), "{version:?}");
+        assert_eq!(with_the_two_line_note(said(), version), said(), "{version:?}");
     }
 }
 
@@ -312,7 +349,8 @@ const taken = () => heard.splice(0).map(reportOf);
 const takenFromTty = () => toTty.splice(0).map(reportOf);
 
 const loaded = await import(pathToFileURL(process.argv[2]).href);
-const plugin = loaded.CursioPlugin;
+// What OpenCode 1.4 and later call: the default object's `server`. The named copy is the same function.
+const plugin = loaded.default.server;
 
 // A host as OpenCode gives it: a directory and a client whose session.get and session.messages answer from what the scenario says.
 const host = (sessions = {}, answers = {}) => ({
@@ -327,6 +365,13 @@ const host = (sessions = {}, answers = {}) => ({
     },
   },
 });
+// What OpenCode 2 hands `setup`: no client at all, only the location and the domains.
+const host2x = () => ({
+  location: { directory: "/work/proj" },
+  session: { hook: async () => ({ dispose: async () => {} }) },
+  tool: { hook: async () => ({ dispose: async () => {} }) },
+  event: { subscribe: () => (async function* () {})() },
+});
 const inside = (...args) => {
   process.env.WARP_CLI_AGENT_PROTOCOL_VERSION = "1";
   return plugin(host(...args));
@@ -334,13 +379,33 @@ const inside = (...args) => {
 const event = (hooks, type, properties) => hooks.event({ event: { type, properties } });
 const text = (words, more = {}) => ({ type: "text", text: words, ...more });
 
-const out = { exports: Object.keys(loaded), kind: typeof plugin };
+const out = { exports: Object.keys(loaded).sort(), defaultKind: typeof loaded.default };
 
 // Outside a pane of Cursio the plugin has no hooks and says nothing.
 delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
 {
   const hooks = await plugin(host());
   out.outside = { hooks: Object.keys(hooks), said: taken() };
+  const cleanup = await loaded.default.setup(host2x());
+  out.outsideTwo = { cleanup: typeof cleanup, said: taken() };
+}
+
+// What OpenCode 2 does with the file. Its loader decodes the module with `Schema.Struct({ default: Union([{id, effect: fn}, {id, setup:
+// fn}]) })` (packages/core/src/plugin/module.ts:80-97), and Effect's struct decode reads the named fields of an object and refuses anything
+// else. The check below is that decode, spelled out: it was run against the real schema (effect 4.1.0, the version OpenCode 2.2.7 pins) and
+// the two agree on every shape the file can have.
+{
+  const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+  const decode = (mod) => {
+    const value = mod.default;
+    if (!isRecord(value)) return { ok: false, why: "the default is not an object" };
+    if (typeof value.id !== "string") return { ok: false, why: "no id" };
+    const effect = typeof value.effect === "function";
+    const setup = typeof value.setup === "function";
+    if (!effect && !setup) return { ok: false, why: "no effect and no setup" };
+    return { ok: true, id: value.id, kind: effect ? "effect" : "setup" };
+  };
+  out.twoLine = decode(loaded);
 }
 
 // One turn of the user's own session, from the prompt to the stop.
@@ -491,9 +556,67 @@ delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
   out.ways = said;
 }
 
+// OpenCode 2's half of the file: `setup(context)` with the hooks and the events of that line's context, and the same words to the terminal.
+{
+  const hooks = [];
+  const events = [];
+  const told = async () => {};
+  const context = {
+    location: { directory: "/work/proj" },
+    session: { hook: async (name) => (hooks.push(name), { dispose: told }) },
+    tool: { hook: async (name) => (hooks.push(name), { dispose: told }) },
+    event: {
+      subscribe: (options) => {
+        events.push(...(options?.types ?? []));
+        return (async function* () {
+          yield { type: "session.created", data: { sessionID: "c1", parentID: "s1", title: "look at the parser (@explore subagent)" } };
+          yield { type: "permission.asked", data: { sessionID: "s1", action: "bash", resources: ["git push"], metadata: {} } };
+          yield { type: "permission.replied", data: { sessionID: "s1", reply: "once" } };
+          yield { type: "session.text.ended", data: { sessionID: "s1", assistantMessageID: "m1", text: "Fixed " } };
+          yield { type: "session.text.ended", data: { sessionID: "s1", assistantMessageID: "m1", text: "Fixed it." } };
+          yield { type: "session.execution.succeeded", data: { sessionID: "s1" } };
+          yield { type: "session.execution.failed", data: { sessionID: "s1", error: { type: "APIError", message: "rate limit reached" } } };
+          yield { type: "session.execution.succeeded", data: { sessionID: "s1" } };
+          yield { type: "session.execution.interrupted", data: { sessionID: "s1", reason: "user" } };
+          yield { type: "session.execution.succeeded", data: { sessionID: "s1" } };
+          yield { type: "session.execution.succeeded", data: { sessionID: "c1" } };
+        })();
+      },
+    },
+  };
+  process.env.WARP_CLI_AGENT_PROTOCOL_VERSION = "1";
+  const cleanup = await loaded.default.setup(context);
+  // The subscription drains a while after setup returns; the words it says come to the same place as the 1 line's.
+  for (let turn = 0; turn < 50 && heard.length === 0; turn++) await new Promise((next) => setTimeout(next, 5));
+  await new Promise((next) => setTimeout(next, 60));
+  const said = taken();
+  const disposed = [];
+  const before = { hooks: Object.keys(said) };
+  if (typeof cleanup === "function") await cleanup();
+  out.twoLineRun = { hooks: hooks.sort(), events, said, cleanup: typeof cleanup };
+  delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
+}
+
+// An OpenCode older than 1.4, which reads every export of a plugin as a plugin function, as it reads them (v1.2.20's loop). The named copy
+// is a function and runs; the default object is not one, so that loop throws on it once, and what the throw costs is one plugin error.
+{
+  const seen = [];
+  const threw = await Promise.resolve()
+    .then(async () => {
+      for (const [, value] of Object.entries(loaded)) {
+        if (typeof value !== "function") throw new TypeError("Plugin export is not a function");
+        await value(host());
+        seen.push("CursioPlugin");
+      }
+    })
+    .catch((error) => error.message);
+  out.oldest = { ran: seen, threw };
+}
+
 // Nothing was said that no scenario took.
 out.left_over = { stdout: taken(), tty: takenFromTty() };
 
 process.stdout.write = realWrite;
 console.log(JSON.stringify(out));
 "#;
+
