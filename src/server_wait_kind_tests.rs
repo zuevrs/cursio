@@ -79,7 +79,7 @@ fn a_question_may_be_answered_a_permission_may_be_refused_and_nothing_tells_the_
     for kind in [Kind::Permission, Kind::Plan] {
         let said = clause(Some(kind));
         assert!(said.contains("Only the user can allow it, on the Board or in pane 7"), "{kind:?}: {said}");
-        assert!(said.contains("You may refuse it: cursio answer 7 NUMBER") && said.contains("cursio send 7 \"REASON\""), "{kind:?}: {said}");
+        assert!(said.contains("You may refuse it: cursio answer 7 NUMBER") && said.contains("cursio send 7 --when idle \"REASON\""), "{kind:?}: {said}");
         assert!(said.ends_with("Never allow it yourself."), "{kind:?}: {said}");
         assert!(!said.contains("You may answer it"), "a permission is not answered for the user: {said}");
     }
