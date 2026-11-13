@@ -1,7 +1,8 @@
-//! The field of glyphs behind the room of an empty Thread: a grid of letters and digits in the quietest ink, re-rolled over time, in which a few soft
-//! patches light, travel outwards and fade. The study is `design30_thread_glyph_field` (the owner's «хочу как на видео сделать фон для треда»); this is its
-//! way A: the room of a Thread that has no message yet, the first message takes it away in 400 ms, and the key `thread_background` (`glyphs`, the default,
-//! or `off`) turns it off.
+//! The field of glyphs behind the room of an empty Thread: a grid of letters and digits in the quietest ink, thicker and a little larger toward the rim of the
+//! room than where the Thread's words stand, whose letters change by slow waves that cross the pane and which breathes once in nine seconds, in which a few
+//! soft patches light, swell, travel outwards and fade (design37, the owner's «сделать более премиальной»: the depth, the waves and the breath are its way A).
+//! The study is `design30_thread_glyph_field` (the owner's «хочу как на видео сделать фон для треда»); this is its way A: the room of a Thread that has no
+//! message yet, the first message takes it away in 400 ms, and the key `thread_background` (`glyphs`, the default, or `off`) turns it off.
 //!
 //! It is built in four slices that mirror the corner creature's (`mascot`): `engine` is the field's life as arithmetic of a seed and a time (a cell and an
 //! instant in, the letter it shows and how lit it is out), `rhythm` decides WHICH moment is shown and what asks the window for a frame (it moves only while the

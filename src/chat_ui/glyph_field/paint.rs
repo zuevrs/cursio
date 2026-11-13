@@ -2,15 +2,18 @@
 //!
 //! The layer is ONE `canvas`, the first child of the pane's root, so it is under everything and takes no room in the layout: it cannot push a row or
 //! hold one back, and the greeting, the tiles and the field of the Thread are painted over it. It gives the window one glyph for each cell that the engine
-//! says stands (`Window::paint_glyph`, a sprite of the atlas: the 62 letters and digits are shaped once and kept, with the statics of the cells, in
-//! `Cache`), so a frame costs the engine's arithmetic and a few thousand sprites, and a frame of a field that rests is not made at all.
+//! says stands (`Window::paint_glyph`, a sprite of the atlas: the 62 letters and digits are shaped once for each of the six sizes the field has and kept,
+//! with the statics of the cells, in `Cache`), so a frame costs the engine's arithmetic and a thousand and a half sprites, and a frame of a field that rests
+//! is not made at all. A cell whose letter is being changed by a wave is two sprites for the second or so that the old letter goes out and the new one
+//! comes in.
 //!
-//! THE INKS. The neutral layer is the text's own colour at 3 to 5 per cent of alpha in a dark look and 4 to 6 in a light one, and never more than the
-//! greeting's words can bear: for each scheme the strongest alpha is the one under which the dim and the faint words of the Thread still read what the look
-//! lint asks of them on the pane with the ink under them (`Inks::of`; `FAINT_LEAST`). The light takes the ink of the corner creature's room: the agent's own
-//! colour where `agent_icons` is `colour`, and, where it is `plain` (the default), the text's colour at a higher alpha, a brighter neutral with no hue.
+//! THE INKS. The neutral layer is the text's own colour at 3 to 5 per cent of alpha in a dark look and 4 to 6 in a light one (the rim of the room; its middle
+//! wears `GAIN_MIDDLE` of that, and its breath takes it up by `BREATH` more at the top), and never more than the greeting's words can bear: for each scheme
+//! the strongest alpha is the one under which the dim and the faint words of the Thread still read what the look lint asks of them on the pane with the ink
+//! under them at the TOP of the breath (`Inks::of`; `FAINT_LEAST`). The light takes the ink of the corner creature's room: the agent's own colour where
+//! `agent_icons` is `colour`, and, where it is `plain` (the default), the text's colour at a higher alpha, a brighter neutral with no hue.
 
-use super::engine::{self, CELL_H, CELL_W, CHARS, Field, Static};
+use super::engine::{self, BREATH, CELL_H, CELL_W, CHARS, Cell, Field, SIZES, Static};
 use super::rhythm::{self, Heard, Shown};
 use crate::chat_ui::{ChatView, pane};
 use crate::config::AgentIcons;
@@ -27,13 +30,14 @@ pub const MARK: &str = "chat-glyph-field";
 /// The narrowest pane that has the field, in points: under it a pane is a strip with no room for a texture, and the greeting has all of it.
 pub const MIN_WIDTH: f32 = 300.0;
 
-/// The size of the field's letters, in points: the advance of a monospace face at this size is a little under a cell (`engine::CELL_W`), so the letters
-/// stand apart as the video's do.
-pub const FONT_SIZE: f32 = 10.5;
-
-/// The alpha of the neutral layer, from the faintest cell to the strongest, in a dark look and in a light one.
+/// The alpha of the neutral layer, from the faintest cell to the strongest, in a dark look and in a light one, at the rim of the room with no breath on it
+/// (the advance of a monospace face at the sizes of `engine::SIZES` is a little under a cell, `engine::CELL_W`, so the letters stand apart as the video's do).
 const NEUTRAL_DARK: (f32, f32) = (0.03, 0.05);
 const NEUTRAL_LIGHT: (f32, f32) = (0.04, 0.06);
+
+/// The least alpha that is worth a sprite: a letter that is going out or coming in, or a cell at the soft edge of the noise, has less than this for a few
+/// frames and is not drawn (a quarter of a per cent of alpha changes no pixel of the screen by a level).
+const MIN_ALPHA: f32 = 0.0025;
 
 /// The alpha of a cell that is lit as much as it can be, where the light is the text's own colour (`plain`) and where it is an agent's (`colour`).
 const LIT_PLAIN: f32 = 0.30;
@@ -46,7 +50,8 @@ pub struct Inks {
     pub neutral: Hsla,
     /// The ink of the light at its most.
     pub lit: Hsla,
-    /// The alpha of the neutral layer from its faintest cell to its strongest, as far as the theme's words bear.
+    /// The alpha of the neutral layer from its faintest cell to its strongest at the rim of the room with no breath on it, as far as the theme's words
+    /// bear it at the top of the breath (`BREATH` more).
     pub neutral_alpha: (f32, f32),
     /// The alpha at the most light.
     pub lit_alpha: f32,
@@ -69,8 +74,9 @@ impl Inks {
     pub fn of(theme: &Theme, agent: Option<u32>) -> Inks {
         let dark = theme.appearance == Appearance::Dark;
         let (low, high) = if dark { NEUTRAL_DARK } else { NEUTRAL_LIGHT };
-        // The strongest alpha that the words bear, found by taking the wanted one down a twentieth at a time; the faintest keeps its share of it.
-        let held = (0..=20).map(|step| high * (1.0 - step as f32 * 0.05)).find(|alpha| words_hold(theme, *alpha)).unwrap_or(0.0);
+        // The strongest alpha that the words bear at the top of the breath, found by taking the wanted one down a twentieth at a time; the faintest keeps
+        // its share of it. (The room's middle, where the words stand, wears `GAIN_MIDDLE` of the ink, but a narrow pane's words stand at its rim too.)
+        let held = (0..=20).map(|step| high * (1.0 - step as f32 * 0.05)).find(|alpha| words_hold(theme, *alpha * (1.0 + BREATH))).unwrap_or(0.0);
         let neutral = Hsla { a: 1.0, ..theme.text };
         let (lit, lit_alpha) = match agent {
             Some(number) => (Hsla::from(rgb(number)), LIT_COLOUR),
@@ -80,14 +86,17 @@ impl Inks {
     }
 }
 
-/// The ink of a cell of `weight` (0 to 1) that is lit `light` (0 to 1), as much of it as `fade` shows (the arrival and the departure of the field).
-pub fn ink(inks: &Inks, weight: f32, light: f32, fade: f32) -> Hsla {
-    let alpha = inks.neutral_alpha.0 + (inks.neutral_alpha.1 - inks.neutral_alpha.0) * weight;
+/// The ink of a cell of `weight` (0 to 1) whose neutral alpha is `gain` of its range (the room's depth and breath), that is lit `light` (0 to 1), as much of it
+/// as `share` shows (the soft edge a cell stands by, a letter's going out and its successor's coming in, the arrival and the departure of the field). The
+/// light comes in along a smooth curve, so a ring is a swell of ink that eases in at its front and out behind it and has no step in it.
+pub fn ink(inks: &Inks, weight: f32, gain: f32, light: f32, share: f32) -> Hsla {
+    let alpha = (inks.neutral_alpha.0 + (inks.neutral_alpha.1 - inks.neutral_alpha.0) * weight) * gain;
     if light <= 0.0 {
-        return Hsla { a: alpha * fade, ..inks.neutral };
+        return Hsla { a: alpha * share, ..inks.neutral };
     }
-    let colour = mix(inks.neutral, inks.lit, light);
-    Hsla { a: (alpha + (inks.lit_alpha - alpha) * light) * fade, ..colour }
+    let lit = engine::smooth(light);
+    let colour = mix(inks.neutral, inks.lit, lit);
+    Hsla { a: (alpha + (inks.lit_alpha - alpha) * lit) * share, ..colour }
 }
 
 /// The agent's colour for the light, where the look of the marks is colour: the number of the pane's agent, or none.
@@ -105,7 +114,6 @@ struct Entry {
 
 /// The 62 letters and digits as the window's text system shapes them at one size: shaped once, since a frame only needs where each one is drawn.
 struct Table {
-    family: SharedString,
     size: Pixels,
     /// How far under the top of a cell the baseline stands, for a cell `height` high.
     ascent: Pixels,
@@ -131,12 +139,37 @@ impl Table {
                 Some(Entry { font: run.font_id, glyph: glyph.id, shift: (cell_w - line.width) / 2.0 })
             })
             .collect();
-        Table { family: family.clone(), size, ascent, descent, entries }
+        Table { size, ascent, descent, entries }
     }
 
     /// Where the baseline of a letter stands in a cell `height` high: the line's own ascent and descent centred in it.
     fn baseline(&self, height: Pixels) -> Pixels {
         (height - self.ascent - self.descent) / 2.0 + self.ascent
+    }
+}
+
+/// The tables of the field's letters, one for each of its sizes (`engine::SIZES`): a size is shaped the first time a cell asks for it and kept until the face or
+/// the scale of the window is not the one it was shaped at.
+#[derive(Default)]
+struct Tables {
+    family: Option<SharedString>,
+    k: f32,
+    sizes: [Option<Table>; SIZES.len()],
+}
+
+impl Tables {
+    /// Lets go of every table that was shaped for another face or another scale.
+    fn keep(&mut self, family: &SharedString, k: f32) {
+        if self.family.as_ref() != Some(family) || self.k != k {
+            *self = Tables { family: Some(family.clone()), k, sizes: Default::default() };
+        }
+    }
+
+    /// The table of size number `class` (the last one, for a number past the end), shaped if it has not been.
+    fn size(&mut self, class: u8, cell_w: Pixels, window: &Window) -> &Table {
+        let class = usize::from(class).min(SIZES.len() - 1);
+        let Tables { family, k, sizes } = self;
+        sizes[class].get_or_insert_with(|| Table::shaped(&family.clone().unwrap_or_default(), px(SIZES[class] * *k), cell_w, window))
     }
 }
 
@@ -164,7 +197,7 @@ impl Statics {
 #[derive(Default)]
 pub struct Cache {
     statics: Statics,
-    table: Option<Table>,
+    tables: Tables,
 }
 
 /// What the layer painted in its last frame, for the window tests: where, at which moment, and how much of it there was (the text system of a test lays out
@@ -199,31 +232,42 @@ fn paint(shown: Shown, inks: &Inks, seed: u64, family: &SharedString, cache: &mu
     let k = scale::factor();
     let (width, height) = (scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
     let (cols, rows) = engine::grid(width, height);
-    let size = px(FONT_SIZE * k);
     let cell_w = px(CELL_W * k);
     let cell_h = px(CELL_H * k);
-    if cache.table.as_ref().is_none_or(|table| table.size != size || table.family != *family) {
-        cache.table = Some(Table::shaped(family, size, cell_w, window));
-    }
-    let table = cache.table.as_ref().expect("the table was just made");
-    let statics = cache.statics.of(seed, cols, rows);
+    let Cache { statics, tables } = cache;
+    tables.keep(family, k);
+    let statics = statics.of(seed, cols, rows);
     let field = Field::new(seed, shown.moment, (width, height)).with_wake(&shown.wake);
     let (mut stood, mut lit, mut peak) = (0usize, 0usize, 0.0f32);
     // A field that has not begun to arrive (its first frame) or has gone has no ink: it is counted, for the tests, and no sprite is made of it.
     let visible = shown.fade > 0.0;
     for row in 0..rows {
-        let baseline = bounds.origin.y + cell_h * row as f32 + table.baseline(cell_h);
+        let top = bounds.origin.y + cell_h * row as f32;
         let first = (row * cols) as usize;
-        field.row(row, &statics[first..first + cols as usize], |col, cell| {
+        field.row(row, &statics[first..first + cols as usize], |col, cell: Cell| {
             let Some(letter) = cell.glyph else { return };
             stood += 1;
             if cell.light > 0.0 {
                 lit += 1;
                 peak = peak.max(cell.light);
             }
-            if let Some(entry) = table.entries[letter as usize].filter(|_| visible) {
-                let at = point(bounds.origin.x + cell_w * col as f32 + entry.shift, baseline);
-                let _ = window.paint_glyph(at, entry.font, entry.glyph, size, ink(inks, cell.weight, cell.light, shown.fade));
+            if !visible {
+                return;
+            }
+            let table = tables.size(cell.size, cell_w, window);
+            let (size, baseline) = (table.size, top + table.baseline(cell_h));
+            let left = bounds.origin.x + cell_w * col as f32;
+            let share = shown.fade * cell.presence;
+            // A letter that is still coming in and the one it is taking the place of are drawn together, each as much as its share of the change.
+            let mut put = |letter: u8, share: f32| {
+                let colour = ink(inks, cell.weight, cell.gain, cell.light, share);
+                if let Some(entry) = table.entries[usize::from(letter)].filter(|_| colour.a >= MIN_ALPHA) {
+                    let _ = window.paint_glyph(point(left + entry.shift, baseline), entry.font, entry.glyph, size, colour);
+                }
+            };
+            put(letter, share * cell.fresh);
+            if let Some(before) = cell.before {
+                put(before, share * (1.0 - cell.fresh));
             }
         });
     }
@@ -310,7 +354,8 @@ mod tests {
             let ground = pane(*theme);
             let (low, high) = inks.neutral_alpha;
             assert!(high > 0.0 && low > 0.0 && low <= high, "{name}: the neutral layer has no ink: {low}..{high}");
-            let strongest = over(Hsla { a: high, ..inks.neutral }, ground);
+            // (design37: at the top of the room's breath, `1 + BREATH` of the alpha at the rim: the words are asked of the strongest ink the field draws.)
+            let strongest = over(Hsla { a: high * (1.0 + BREATH), ..inks.neutral }, ground);
             for (what, word) in [("dim", theme.text_dim), ("faint", theme.text_faint)] {
                 let word = Hsla { a: 1.0, ..word };
                 let on_ink = contrast(word, strongest);
@@ -350,21 +395,28 @@ mod tests {
     #[test]
     fn an_ink_goes_from_the_neutral_one_to_the_lit_one_and_fades_whole() {
         let inks = Inks::of(&Theme::new(Appearance::Dark), Some(0xFF8800));
-        let rest = ink(&inks, 0.0, 0.0, 1.0);
+        // design37: `ink` takes the cell's gain (the room's depth and breath) and a share (its soft edge, its letter's coming in, the fade of the field), and
+        // the light comes in along a smooth curve, not a straight line.
+        let rest = ink(&inks, 0.0, 1.0, 0.0, 1.0);
         assert_eq!((rest.h, rest.s, rest.l), (inks.neutral.h, inks.neutral.s, inks.neutral.l));
         assert!((rest.a - inks.neutral_alpha.0).abs() < 1e-6);
-        assert!((ink(&inks, 1.0, 0.0, 1.0).a - inks.neutral_alpha.1).abs() < 1e-6);
-        let lit = ink(&inks, 0.5, 1.0, 1.0);
+        assert!((ink(&inks, 1.0, 1.0, 0.0, 1.0).a - inks.neutral_alpha.1).abs() < 1e-6);
+        let lit = ink(&inks, 0.5, 1.0, 1.0, 1.0);
         assert!((lit.a - inks.lit_alpha).abs() < 1e-5, "fully lit is the lit ink's alpha: {}", lit.a);
         assert_eq!(Hsla { a: 1.0, ..lit }, Hsla { a: 1.0, ..mix(inks.neutral, inks.lit, 1.0) });
-        let mut last = ink(&inks, 0.5, 0.0, 1.0).a;
+        let mut last = ink(&inks, 0.5, 1.0, 0.0, 1.0).a;
         for step in 1..=10 {
-            let alpha = ink(&inks, 0.5, step as f32 / 10.0, 1.0).a;
+            let alpha = ink(&inks, 0.5, 1.0, step as f32 / 10.0, 1.0).a;
             assert!(alpha >= last - 1e-6, "more light is never fainter");
             last = alpha;
         }
-        assert_eq!(ink(&inks, 0.7, 0.6, 0.0).a, 0.0, "a field that is gone has no ink");
-        assert!((ink(&inks, 0.7, 0.6, 0.5).a * 2.0 - ink(&inks, 0.7, 0.6, 1.0).a).abs() < 1e-6, "the fade is a share of the alpha");
+        assert_eq!(ink(&inks, 0.7, 1.0, 0.6, 0.0).a, 0.0, "a field that is gone has no ink");
+        assert!((ink(&inks, 0.7, 1.0, 0.6, 0.5).a * 2.0 - ink(&inks, 0.7, 1.0, 0.6, 1.0).a).abs() < 1e-6, "the share is a share of the alpha");
+        assert!((ink(&inks, 0.5, 0.5, 0.0, 1.0).a * 2.0 - ink(&inks, 0.5, 1.0, 0.0, 1.0).a).abs() < 1e-6, "the gain is a share of the neutral alpha");
+        // The light eases in and out: a quarter of it gives under a quarter of the way to the lit ink, and three quarters give over three quarters.
+        let (from, to) = (ink(&inks, 0.5, 1.0, 0.0, 1.0).a, inks.lit_alpha);
+        assert!(ink(&inks, 0.5, 1.0, 0.25, 1.0).a - from < 0.25 * (to - from), "the front of a ring eases in");
+        assert!(ink(&inks, 0.5, 1.0, 0.75, 1.0).a - from > 0.75 * (to - from), "and the crest eases out");
     }
 
     #[test]
