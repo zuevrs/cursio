@@ -111,3 +111,29 @@ fn the_number_of_a_tab_that_was_closed_holds_nothing_for_the_pane_that_is_given_
     assert_eq!(field_of(cx, &workspace, b_now), "", "the pane that is given the number of a tab that was closed does not show its words");
     assert_eq!(words_under(drafts.path(), b_now), None, "and the number holds nothing");
 }
+
+#[gpui_kit::test]
+fn the_words_of_a_thread_that_went_on_with_another_agent_are_not_left_under_the_number_of_the_pane_it_was_in(cx: &mut TestAppContext) {
+    // Walk 18 of the random walks: the field of a Thread goes on, in memory, to the Thread of the other agent that takes its pane (`replace_chat_in_pane`), but the pane that was let go of
+    // had saved the words under its number and its session. A restart numbers the panes again, so the first new tab after it is given that number and showed the words.
+    let drafts = scrollsave::use_test_draft_dir("replaced-by-another-agent");
+    let (_guard, handle, workspace) = restored(cx, layout(&[900]));
+    let old = cx.update(|cx| workspace.read(cx).tabs[0].focused);
+    comes_up(cx, &workspace, old, Some("session-of-the-first"));
+    let new = handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                let chat = ws.panes[&old].chat.clone().expect("the pane shows a Thread");
+                chat.update(cx, |chat, cx| chat.type_text("words that go on", window, cx));
+                ws.replace_chat_in_pane(old, "true", None, "Codex".to_string(), &[], String::new(), None, None, window, cx)
+            })
+        })
+        .expect("the window is open")
+        .expect("the Thread goes on in a pane of its own");
+    cx.run_until_parked();
+    assert_ne!(new, old, "the Thread of the other agent has a pane of its own");
+    assert_eq!(field_of(cx, &workspace, new), "words that go on", "the words went on in the field of the Thread that took the pane");
+    assert_eq!(words_under(drafts.path(), old), None, "and the number of the pane that was let go of holds nothing: the first new tab after a restart is given it");
+    let session = scrollsave::read_chat_draft_in(drafts.path(), &["chat-session::session-of-the-first".to_string()]);
+    assert_eq!(session, None, "nor does the session that the Thread was in");
+}

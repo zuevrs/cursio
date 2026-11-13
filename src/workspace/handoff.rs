@@ -352,14 +352,17 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
-        let carry = self
-            .panes
-            .get(&id)
-            .and_then(|pane| pane.chat.as_ref().map(|chat| chat.read(cx).carry_over(cx)));
+        let old = self.panes.get(&id).and_then(|pane| pane.chat.clone());
+        let carry = old.as_ref().map(|chat| chat.read(cx).carry_over(cx));
         // The Thread keeps its title: what the new agent names its session after (the pointer, or the first words) is not the Thread's name.
         let title = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).title.clone());
         let log_cwd = cwd.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let new_pane = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)?;
+        // The words in the field go on with the Thread, in memory (`restore_after_restart`, below), and the pane that was let go of saved its field as it went (`replace_pane`): no draft of
+        // it may keep them. A restart numbers the panes again, so the first new tab after it is given the number of this pane and would show them in a Thread that is not there.
+        if let Some(old) = old {
+            old.read(cx).draft_forget(cx);
+        }
         // The session that was gone back to in the old pane is not the one the new agent works in.
         self.card_left(new_pane);
         if let Some(pane) = self.panes.get(&new_pane) {

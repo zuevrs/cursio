@@ -447,12 +447,8 @@ impl Workspace {
             self.notice_asking(format!("The worktree {} is made, and {who} could not be started in it", plan.name), notice::Action::RemoveWorktree(made.path.clone()), window, cx);
             return;
         };
-        let old = self.panes.get(&id).and_then(|pane| pane.chat.clone());
+        // The pane that was left lets go of the draft it saved as it went (`replace_chat_in_pane`): the words of the first message went on with the Thread.
         let Some(new) = self.replace_chat_in_pane(id, &command, Some(made.path.clone()), who, &[], String::new(), None, None, window, cx) else { return };
-        // The words of the first message went on with the Thread, and the pane that was left saved its field as it let go of it (`replace_pane`): no draft of it may keep them.
-        if let Some(old) = old {
-            old.read(cx).draft_forget(cx);
-        }
         // The Thread is in the worktree now: its first message waits for the agent there, and the room is behind it (the choice of this pane is spent).
         self.isolation.panes.remove(&new);
         if let Some(chat) = self.panes.get(&new).and_then(|pane| pane.chat.clone()) {
