@@ -61,10 +61,10 @@ fn the_file_is_private_to_its_owner_and_so_is_one_that_was_there_before_and_what
     assert!(text.starts_with("an old line\n") && text.contains("a new one"), "{text}");
 }
 
-#[cfg_attr(windows, ignore = "the line keeps the home folder of the person on Windows where the test expects it taken out")]
 #[test]
 fn keys_tokens_and_the_home_folder_are_taken_out_of_each_line_and_the_words_round_them_stay() {
-    let home = crate::config::home_of(std::env::var_os("HOME")).to_string_lossy().into_owned();
+    // The home of the record is the program's (`traffic::clean`): what `HOME` says on a Unix and `USERPROFILE` on Windows, which has no `HOME`.
+    let home = crate::config::home_of(crate::procinfo::home().map(std::path::PathBuf::into_os_string)).to_string_lossy().into_owned();
     let secrets = ["sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", "hunter2isthepassword"];
     let path = record_path("traffic-secrets");
     let traffic = Traffic::open(&path).unwrap();
