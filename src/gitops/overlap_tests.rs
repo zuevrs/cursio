@@ -128,6 +128,53 @@ fn a_worktree_that_is_put_back_has_no_clash_any_more() {
     assert!(found(&[&one, &two]).clashes.is_empty());
 }
 
+/// `one` has changed `a.txt` in two commits and added `c.txt`, and `two` has changed `a.txt` in its own way and not committed it: they clash.
+/// Then the pull request of `one` is squash-merged, which puts ONE commit with all of its work on the trunk and none of its own commits, so
+/// the base that `git merge-base` finds for `one` is still where it was cut. Returns the commit that the squash made.
+fn squashed(place: &Place) -> (PathBuf, PathBuf, PathBuf, String) {
+    let (repo, one, two) = two(place);
+    place.write(&one, "a.txt", "alpha, one's way\n");
+    commit(place, &one, "one: first");
+    place.write(&one, "a.txt", "alpha, one's way, mended\n");
+    place.write(&one, "c.txt", "gamma\n");
+    commit(place, &one, "one: second");
+    place.write(&two, "a.txt", "alpha, two's way\n");
+    assert_eq!(clashes(&found(&[&one, &two])), [["a.txt"]], "not merged yet: they clash");
+    place.git(&repo, &["merge", "-q", "--squash", "one"]);
+    place.git(&repo, &["commit", "-q", "-m", "one (#1)"]);
+    let squash = place.git(&repo, &["rev-parse", "main"]);
+    assert_ne!(place.git(&repo, &["merge-base", "main", "one"]), squash, "a squash leaves the branch out of the trunk's history");
+    (repo, one, two, squash)
+}
+
+#[test]
+fn a_worktree_whose_work_the_trunk_took_as_a_squash_is_no_clash_and_is_one_again_when_it_has_more() {
+    let Some(place) = Place::new("overlap-squashed") else { return };
+    let (_repo, one, two, _squash) = squashed(&place);
+
+    let overlap = found(&[&one, &two]);
+
+    assert!(overlap.clashes.is_empty(), "the work of `one` is on the trunk and nothing of it is left to merge: {overlap:?}");
+    // The files of `two` are still its changes, and `one` meets it again where it goes on past the merge.
+    place.write(&one, "a.txt", "alpha, one's way, after the merge\n");
+    assert_eq!(clashes(&found(&[&one, &two])), [["a.txt"]], "a change that is not on the trunk counts, committed or not");
+    place.git(&one, &["checkout", "-q", "--", "a.txt"]);
+    place.write(&one, "d.txt", "delta\n");
+    place.write(&two, "d.txt", "delta, two's way\n");
+    assert_eq!(clashes(&found(&[&one, &two])), [["d.txt"]], "a new file that git does not know yet is not on the trunk either");
+}
+
+#[test]
+fn a_squash_that_is_only_in_the_remotes_trunk_leaves_the_worktree_out_too() {
+    let Some(place) = Place::new("overlap-squashed-remote") else { return };
+    let (repo, one, two, squash) = squashed(&place);
+    // The squash was made on GitHub and the folder has fetched and not pulled: the remote's trunk has it and the local one does not.
+    place.git(&repo, &["reset", "-q", "--hard", "HEAD~1"]);
+    place.git(&repo, &["update-ref", "refs/remotes/origin/main", &squash]);
+    let overlap = found(&[&one, &two]);
+    assert!(overlap.clashes.is_empty(), "the work of `one` is on origin/main: {overlap:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_path_with_odd_letters_is_told_as_a_line_shows_it() {
