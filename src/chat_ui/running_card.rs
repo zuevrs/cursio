@@ -49,9 +49,10 @@ pub(super) fn now_secs() -> u64 {
 }
 
 impl ChatView {
-    /// How many programs the agent left running: what the chip counts.
+    /// How many programs the chip counts: the ones the agent left running, and none while the tray lists them in the open (`tray::stands`), so that the
+    /// same programs are not said twice.
     pub(super) fn running_count(&self, cx: &App) -> usize {
-        self.terminal.read(cx).chat().map_or(0, |log| log.running.len())
+        self.terminal.read(cx).chat().map_or(0, |log| super::tray::chip_count(log.running.len()))
     }
 
     /// A press on Stop of a program of the list: the program is told which one, and decides what it means (`running::Watch::stop`).
