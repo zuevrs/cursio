@@ -9,7 +9,7 @@ use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
 use crate::welcome::{Agent, Standing as Hooks};
 use agents_page::press::{Course, Press};
-use catalogue_page::health::{found_for, said_of, said_with_press, told_of, Head, Told};
+use catalogue_page::health::{found_for, said_of, said_with_press, said_without, told_of, Head, Told};
 use catalogue_page::rows::Step;
 
 /// An agent with everything in place.
@@ -73,6 +73,22 @@ fn the_fix_that_the_heads_own_button_does_is_not_offered_twice() {
     // A fix that opens a folder is never the head's: there is no such button in a head.
     let trouble = Found { hooks: Some(Hooks::Trouble("not valid JSON".into())), ..fine() };
     assert_eq!(said(VendorId::Codex, &trouble, working), Some((Kind::Hooks, "Its settings file cannot be read".to_string(), Some(Fix::OpenFolder("/agent".into())))));
+}
+
+#[test]
+fn a_fact_that_is_held_back_is_left_out_and_the_next_worst_stays_in_its_line() {
+    // From the card's Set up until the facts are read again the hooks are held back (b1461): what they said before the step is not said under a row that does it.
+    let card = VendorId::Claude.spec();
+    let line = |found: &Found, held| said_without(&judge(card, found, false), &RESTING, held).map(|said| (said.kind, said.words));
+    let only_hooks = Found { hooks: Some(Hooks::Open), ..fine() };
+    assert_eq!(line(&only_hooks, None).map(|said| said.0), Some(Kind::Hooks), "they are the worst thing when nothing holds them back");
+    assert_eq!(line(&only_hooks, Some(Kind::Hooks)), None, "held back, the row says nothing: it said nothing before the step either, as its head said the hooks");
+    // Another thing that is wrong keeps its line all along: it does not go away for the step and come back, which would move the row below it twice.
+    let and_a_newer = Found { update: newest(), ..only_hooks };
+    assert_eq!(line(&and_a_newer, None).map(|said| said.0), Some(Kind::Hooks));
+    assert_eq!(line(&and_a_newer, Some(Kind::Hooks)), Some((Kind::Update, "2.1.310 is out".to_string())));
+    // `said_of` is the same with nothing held back.
+    assert_eq!(said_of(&judge(card, &and_a_newer, false), &RESTING).map(|said| said.kind), Some(Kind::Hooks));
 }
 
 #[test]

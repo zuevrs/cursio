@@ -80,7 +80,13 @@ pub(in crate::settings_ui) struct Said {
 /// What the line under a row says: the worst of the facts that the head does not say. None where there is nothing: every fact is `Ok` or `Unknown`, or the
 /// head says all that is wrong.
 pub(in crate::settings_ui) fn said_of(health: &Health, head: &Head) -> Option<Said> {
-    let fact = health.worst_where(|of| !head.says(of))?;
+    said_without(health, head, None)
+}
+
+/// `said_of` with one more fact left out, `held`: the one that the head said before the step that is going on and no longer says, while the facts of the page are still those of before
+/// the step (the hooks, from the card's Set up until they are read again). The next worst fact stays in its line, so that a row with another thing wrong keeps the line it had.
+pub(in crate::settings_ui) fn said_without(health: &Health, head: &Head, held: Option<Of>) -> Option<Said> {
+    let fact = health.worst_where(|of| !head.says(of) && Some(of) != held)?;
     Some(Said {
         kind: fact.kind,
         words: fact.grade.why()?.to_string(),
@@ -228,10 +234,10 @@ impl SettingsView {
         let agent = agents_page::follows(entry);
         let told = agent.and_then(|agent| self.setup_told(agent)).and_then(|record| told_of(record.press, &record.course, record.fresh, extension));
         // From the card's Set up until the facts are read again they are of the files as they were before it, and the head no longer says the hooks (it says `Setting up...`, then
-        // `Ready` by the files): a line of `Hooks are not installed` would stand under the row for that moment and take its height from the row below it (b1461). So the row says nothing of
-        // them until they are read again, and the line that comes after says what they say then.
-        let said = if agent.is_some_and(|agent| self.setup_unread(agent)) { None } else { said_of(health, head) };
-        said_with_press(said, told.as_ref())
+        // `Ready` by the files): a line of `Hooks are not installed` would stand under the row for that moment, with a button for the act that the row is doing, and take its height from
+        // the row below it (b1461). So the hooks are left out until they are read again, as they were while the head said them; another fact that is wrong keeps its line.
+        let held = agent.is_some_and(|agent| self.setup_unread(agent)).then_some(Of::Hooks);
+        said_with_press(said_without(health, head, held), told.as_ref())
     }
 
     /// What the last try of a button of this row said went wrong, as ONE line: the first cause that the try gave, after the title that only the opened panel
