@@ -99,7 +99,8 @@ fn a_wrong_word_for_activity_idle_costs_that_key_and_not_the_file() {
 #[test]
 fn the_reference_tells_activity_idle() {
     let row = reference_row("activity_idle");
-    for word in ["`false`", "the eye", "no agent", "3 seconds", "however quiet", "until you have seen the tab", "clicked its row", "not when it closes", "Settings, Rail", "`Enable idle processes in activity`"] {
+    // Mended to the new fact by design36 (his A762, rule 8): the row said "the eye at the top of the vertical tabs"; the button is a funnel at the foot of them now.
+    for word in ["`false`", "the funnel at the foot", "no agent", "3 seconds", "however quiet", "until you have seen the tab", "clicked its row", "not when it closes", "Settings, Rail", "`Enable idle processes in activity`"] {
         assert!(row.contains(word), "the row of activity_idle does not say {word}: {row}");
     }
 }
@@ -137,7 +138,8 @@ fn the_two_switches_of_the_list_of_what_goes_on_are_two_keys_that_do_not_know_ea
 #[test]
 fn the_reference_tells_activity_each_process() {
     let row = reference_row("activity_each_process");
-    for word in ["`false`", "the eye", "more than one pane is busy", "one quiet line under it for each busy pane", "gives that pane the keyboard", "one row as ever", "the full list", "Settings, Rail", "`Enable each process in tabs`"] {
+    // Mended to the new fact by design36 (his A762, rule 8): "the eye at the top of the vertical tabs" is the funnel at the foot of them, and "the eye off" is "the funnel not lit".
+    for word in ["`false`", "the funnel at the foot", "more than one pane is busy", "one quiet line under it for each busy pane", "gives that pane the keyboard", "one row as ever", "the full list", "Settings, Rail", "`Enable each process in tabs`"] {
         assert!(row.contains(word), "the row of activity_each_process does not say {word}: {row}");
     }
 }

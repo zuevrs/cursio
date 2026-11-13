@@ -425,8 +425,6 @@ fn customize_view_opens_its_six_lists_and_the_list_of_buttons_has_a_line_for_eac
     for line in [
         "customize-button-sessions",
         "customize-button-tabs-layout",
-        // Mended to the new fact (build149, rule 8): the eye of the list has its line, so a person who hid it, or whom the calm set hid it from, can bring it back.
-        "customize-button-side-eye",
         "customize-button-new-tab",
         "customize-button-projects-chip",
         "customize-button-palette",
@@ -438,6 +436,8 @@ fn customize_view_opens_its_six_lists_and_the_list_of_buttons_has_a_line_for_eac
         assert!(bar.contains(&line.to_string()), "{line}: {bar:?}");
     }
     assert!(!bar.contains(&"customize-button-bar-more".to_string()), "the one menu cannot be hidden, so it has no line: {bar:?}");
+    // Mended to the new fact (design36, his A735, rule 8): `build149` gave the eye of the list a line here; the funnel of the filter is drawn whenever the list is, so no.
+    assert!(!bar.contains(&"customize-button-side-eye".to_string()), "the funnel of the filter cannot be hidden, so it has no line: {bar:?}");
     click(cx, handle, "customize-", "customize-back");
     click(cx, handle, "customize-", "customize-pane-buttons");
     let pane = drawn(cx, handle, "customize-");

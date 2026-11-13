@@ -127,7 +127,7 @@ impl SettingsView {
                 outside,
             ),
             Item::Heading("Vertical tabs"),
-            Item::About("The eye at the top of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it."),
+            Item::About("The funnel at the foot of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it."),
             self.row(IDLE_ROW.0, IDLE_ROW.1, IDLE_ROW.2, activity_idle),
             self.row(EACH_ROW.0, EACH_ROW.1, EACH_ROW.2, activity_each),
             Item::Heading("Tabs"),

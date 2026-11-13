@@ -170,13 +170,14 @@ impl Workspace {
         })
     }
 
-    /// What the bar's one menu would list for the buttons that are not drawn: the ones that the calm set or the person hid, but not the layout button and the eye,
-    /// which belong to a list that is not there while the row is one.
+    /// What the bar's one menu would list for the buttons that are not drawn: the ones that the calm set or the person hid, but not the layout button, which belongs to
+    /// a list that is not there while the row is one; and the filter's funnel, which is no choice (so `hidden` never has it) but stands in the foot of that list, so a
+    /// window in one row, whose list is put away, has a line for it (`funnel_has_a_line`).
     fn one_row_away(&self) -> Vec<&'static str> {
         let hidden = self.config.bar_buttons();
         chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
-            .filter(|id| hidden.has(id) && !matches!(*id, "tabs-layout" | "side-eye"))
+            .filter(|id| if *id == "side-eye" { super::sidebar::funnel_has_a_line(false, true) } else { hidden.has(id) && *id != "tabs-layout" })
             .collect()
     }
 

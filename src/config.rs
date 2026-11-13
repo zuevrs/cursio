@@ -3479,14 +3479,14 @@ pub struct Config {
     /// `off`, `option` or `always`: whether a swipe of two fingers on the trackpad puts the list of the vertical tabs away and brings it back
     /// (`workspace/sidebar_swipe.rs`). Off until the file says otherwise.
     pub sidebar_swipe: SidebarSwipe,
-    /// Whether the list of what goes on (the eye of the vertical tabs) also keeps a tab where a program that is no agent has the front of
+    /// Whether the list of what goes on (the funnel at the foot of the vertical tabs) also keeps a tab where a program that is no agent has the front of
     /// the shell, while it runs, and one whose program ended until the person has seen the tab (`build117`, t1; `workspace/idle_tabs.rs`).
     /// Off unless the file says on: the list is then agents and what rang, as it always was. What was seen is this window's own and is not
     /// kept when it closes.
     pub activity_idle: bool,
     /// Whether a tab of the list of what goes on where more than one pane is busy is listed as its name with one quiet line under it for each
     /// busy pane (`build117`, t2; `workspace/each_rows.rs`). Off unless the file says on: a tab is one row, and what the pane that speaks for
-    /// it does is its second line, as it always was. The full list (the eye off) has a line a tab either way.
+    /// it does is its second line, as it always was. The full list (the funnel not lit) has a line a tab either way.
     pub activity_each_process: bool,
     /// When the icon of a tab shows its colour (`build117`, t3; `mark::colour_shows`): `always` unless the file says another word. `agent_icons`
     /// is how colourful an icon is when it shows, and this is when it does, in the strip, the list of tabs and the overview alike.
@@ -3518,16 +3518,17 @@ pub struct Config {
     /// `left` or `right`: which side of the window the list of the vertical tabs stands on (`workspace/tabs_side.rs`, `sidebar::edges`). `left` until the
     /// file says otherwise; it is read with `tabs = "vertical"` and does nothing with the tabs along the top. Each side keeps the width it was given.
     pub tabs_side: TabsSide,
-    /// `session` or `needs_you`: how the list of what goes on (the eye of the vertical tabs) is put in order (`workspace/sidebar.rs`,
-    /// `sidebar::by_need`). `session` until the file says otherwise; the list with the eye off is not changed by it.
+    /// `session` or `needs_you`: how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order (`workspace/sidebar.rs`,
+    /// `sidebar::by_need`). `session` until the file says otherwise; the list with the funnel not lit is not changed by it.
     pub eye_group: EyeGroup,
     /// `title` or `with_model`: whether a row of a Thread in the list of the vertical tabs and in the Sessions panel has ONE more quiet line under its
     /// name, the agent and its model (`workspace/sidebar.rs`, `workspace/card/session_rows.rs`, the words in `model_line.rs`). `title` until the file says
     /// otherwise; the rows of a Terminal, the eye's rows and the rows that already have a second line are not given the line.
     pub list_rows: ListRows,
     /// The ids of the buttons of the bar over the panes that a person hid (`chrome_buttons`): a list; an id that is none of ours is kept and
-    /// does nothing. Not written, the calm set (a new task and the board are hidden; the board comes back with its number while something
-    /// waits); `[]` hides nothing. Read it through `bar_buttons`.
+    /// does nothing, and so does `side-eye`, the funnel of the filter in the foot of the list, which is drawn whenever the list is (a list of an
+    /// older file that names it is read as before and never rewritten). Not written, the calm set (the layout button, a new task and the board
+    /// are hidden; the board comes back with its number while something waits); `[]` hides nothing. Read it through `bar_buttons`.
     pub bar_buttons_hidden: Option<Vec<String>>,
     /// The same for the head of a pane: not written, the calm set hides zoom, the two splits, the picture in picture and the switch between a
     /// Thread and a Terminal (`pane-switch`, which has its own key). Read it through `pane_buttons`.
@@ -4286,7 +4287,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # top. It does not change `tabs`: the list that was put away is back when Cursio opens again.
 # sidebar_swipe = "off"
 
-# Whether the list of what goes on (the eye at the top of the vertical tabs) also keeps a tab where a program that is no
+# Whether the list of what goes on (the funnel at the foot of the vertical tabs) also keeps a tab where a program that is no
 # agent has the front of the shell, while it runs, and a tab whose program ended until you have seen it: it was in front
 # for a moment, or you clicked its row. Off: the list is the agents and what rang, as it always was. What you have seen is
 # kept by the window and not when it closes.
@@ -4295,7 +4296,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether a tab of that list where more than one pane is busy (an agent in it, a pane that rang, a program that runs) is
 # listed as its name with one quiet line under it for each busy pane: a dot, what the pane is, and how it stands. A press
 # on a line picks the tab and gives that pane the keyboard. Off: a tab is one row, and the pane that speaks for it is its
-# second line, as it always was. The full list, with the eye off, has a line for each tab either way.
+# second line, as it always was. The full list, with the funnel not lit, has a line for each tab either way.
 # activity_each_process = false
 
 # When the icon of a tab shows its colour, in the strip, the list of tabs and the overview: "always" (as agent_icons
@@ -4348,24 +4349,25 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # and "Put the tab list on the left" and Settings, Appearance, "Tab list side" write this.
 # tabs_side = "left"
 
-# "session" or "needs_you": how the list of what goes on (the eye at the top of the vertical tabs) is put in order. "session" is the
+# "session" or "needs_you": how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order. "session" is the
 # list as it always was: the tabs in the order of their sessions, under their projects. "needs_you" puts what needs you first: what
 # asks, then what failed, then what finished and was not looked at, then what works; tabs in one state stay in the order of the
-# tabs. A right press on the eye opens its menu, Group by, which writes this. With the eye off every tab is listed as it was.
+# tabs. A right press on the funnel opens its menu, Group by, which writes this. With the funnel not lit every tab is listed as it was.
 # eye_group = "session"
 
 # "title" or "with_model": what a row of a Thread says in the list of the vertical tabs and in the Sessions panel. "title" is its name alone, one
 # calm line. "with_model" adds one quiet line under the name: the agent and the model it runs on, as in "Claude Code, Sonnet 5.5". The rows of a
-# Terminal, the rows of the eye (they have their own second line) and a row that shows a line of tab_facts do not get the line. Settings, Appearance,
+# Terminal, the rows of the list of what goes on (they have their own second line) and a row that shows a line of tab_facts do not get the line. Settings, Appearance,
 # "Model under Threads" and the commands "Show model under Threads" and "Hide model under Threads" of the palette write this.
 # list_rows = "title"
 
 # The buttons of the bar over the panes, and of the head of a pane, that you hid: lists of ids (Settings, Appearance, Buttons and Customize
 # View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "tabs-layout" (the
-# button that flips the tabs between the strip and the list) and "side-eye" (the eye in the head of the list), "bar-new-task" and "bar-board"
+# button that flips the tabs between the strip and the list), "bar-new-task" and "bar-board"
 # (the board comes back with its number while something waits) and the head hides "pane-zoom", "pane-split-right",
 # "pane-split-down", "pane-float" and "pane-switch" (the switch between a Thread and a Terminal: its key stays). [] shows every button.
-# bar_buttons_hidden = ["tabs-layout", "side-eye", "bar-new-task", "bar-board"]
+# The funnel in the foot of the list ("side-eye", only what the agents do) is not a choice: it is drawn whenever the list is.
+# bar_buttons_hidden = ["tabs-layout", "bar-new-task", "bar-board"]
 # pane_buttons_hidden = ["pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"]
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
@@ -5750,7 +5752,7 @@ pub struct State {
     /// given, so a list put back at the left finds the width it had there. `sidebar_width` stays the left one, so an older file is read as it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sidebar_width_right: Option<f32>,
-    /// Whether the sidebar listed only what the agents are doing (the eye at its top).
+    /// Whether the sidebar listed only what the agents are doing (the funnel at its foot).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sidebar_activity: bool,
     /// Whether the sessions of the project were shown in the panel at the left of the panes.

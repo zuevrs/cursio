@@ -852,13 +852,18 @@ impl Workspace {
         let away: Vec<&'static str> = chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
             .filter(|id| {
-                // The list's head asks the same table (`side_column`): a layout button or an eye that the person hid, or that the calm set hides, is a line here
-                // while the list stands at the left (`left > 0`); the eye is in the drawer's head too. A list that is put away has neither button anywhere.
+                // The filter of the list is no choice (design36): its funnel is in the foot of the list whenever the list is drawn, so its line is for the two places where
+                // that foot is not in front of the person: a list that is put away, and the drawer of a list that hides itself, which is not on the screen until it is
+                // opened. The tabs along the top have no list and no line (`funnel_has_a_line`).
+                if *id == "side-eye" {
+                    return super::sidebar::funnel_has_a_line(hides, put_away);
+                }
+                // The list's head asks the same table (`side_column`): a layout button that the person hid, or that the calm set hides, is a line here
+                // while the list stands at the left (`left > 0`). A list that is put away has no layout button anywhere.
                 let hid_here = bar_hidden.has(id)
                     && match *id {
                         "sessions" => !top.sessions_in_sidebar,
                         "tabs-layout" => (draw_strip && layout_button_drawn(window_width)) || listed,
-                        "side-eye" => listed || hides,
                         "new-tab" => draw_strip,
                         _ => false,
                     };

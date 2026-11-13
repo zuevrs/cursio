@@ -60,11 +60,14 @@ const fn fixed(id: &'static str, words: &'static str, place: Place) -> Button {
 /// list that hides it says nothing of a pane that has none.
 pub const BUTTONS: &[Button] = &[
     bar("sessions", "Sessions", "focus-sessions", false),
-    // The layout button and the eye of the list at the side are hidden by the calm set (build149, his A570: "I do not see what these icons are for, Rex has
-    // none of it"). Their other doors stay: Customize View, a line of the one `...` menu, the palette's commands and the View menu, and Settings.
-    // The eye is a button of the LIST's head and has the table's id `side-eye` (its probe name); the list's head asks this table as the bar does.
+    // The layout button of the list at the side is hidden by the calm set (build149, his A570: "I do not see what this icon is for, Rex has none of it"). Its other
+    // doors stay: Customize View, a line of the one `...` menu, the palette's command and the View menu, and Settings.
     bar("tabs-layout", "Tab layout", "", true),
-    bar("side-eye", "Activity", "", true),
+    // The filter of the list, `Only what the agents do`, is the first button of the LIST's foot with the table's id `side-eye` (its probe name; a funnel since design36, his
+    // A735: move the filter button into the sidebar, up or down, as Rex has it, and his A762 picture: Rex's filter stands at the left of the foot of its list, its new-tab
+    // buttons at the right). It is no choice: it is drawn whenever the list is, so the calm set does not hide it, Customize View has no line for it and a word of it in a
+    // saved list does nothing. A list that is put away, and the drawer of a list that hides itself, have no foot on the screen: the one `...` menu has a line for it there.
+    fixed("side-eye", "Activity", Place::Bar),
     bar("new-tab", "New tab", "new-tab", false),
     bar("projects-chip", "Projects", "go-to-project", false),
     bar("palette", "Search", "command-palette", false),
@@ -277,12 +280,13 @@ mod tests {
     #[test]
     fn the_calm_sets_are_the_inventory() {
         // Mended to the new fact (build149, rule 8; his A570: "I do not see what these icons are for, Rex has none of it"): the calm set hides the layout
-        // button and the eye of the list as well as a new task and the board, in the order of the table. They are no loss: Customize View, the one `...` menu, the
-        // palette and the View menu keep their doors (`the_two_hidden_buttons_keep_a_door_each_in_a_calm_window`).
+        // button as well as a new task and the board, in the order of the table. They are no loss: Customize View, the one `...` menu, the palette and the View menu
+        // keep their doors. Mended again to the new fact (design36, rule 8; his A735 and A762, the filter button into the sidebar, at the foot): the eye of the list left
+        // the set, it is the funnel of the list's foot now and is drawn whenever the list is, so the set is three ids.
         assert_eq!(
             calm_ids(Place::Bar),
-            words(&["tabs-layout", "side-eye", "bar-new-task", "bar-board"]),
-            "the bar hides the layout button, the eye of the list, a new task and the board"
+            words(&["tabs-layout", "bar-new-task", "bar-board"]),
+            "the bar hides the layout button, a new task and the board, and not the filter of the list"
         );
         assert_eq!(
             calm_ids(Place::Pane),
@@ -291,7 +295,7 @@ mod tests {
         );
         // `tabs-layout` is no longer one that stays (build149): it is in the calm set above. The Sessions button is never hidden by it, and the buttons that
         // put the list away and bring it back (`side-hide`, `side-show`) are no ids of this table at all, so no set can hide them.
-        for kept in ["sessions", "new-tab", "projects-chip", "palette", "files", "bar-more", "chat-find-open", "pane-move", "pane-close"] {
+        for kept in ["sessions", "side-eye", "new-tab", "projects-chip", "palette", "files", "bar-more", "chat-find-open", "pane-move", "pane-close"] {
             let place = button(kept).expect("a button of ours").place;
             assert!(!Hidden::calm(place).has(kept), "{kept} stays in the calm set");
         }
@@ -303,6 +307,13 @@ mod tests {
         assert!(!hidden.has("bar-more") && !hidden.has("pane-close") && !hidden.has("pane-move"));
         assert!(!hidden.has("tabs-all"), "the list of all tabs is a state, never a choice");
         assert!(hidden.has("palette"));
+        // The filter of the list is drawn whenever the list is (design36): a saved list that names it, as every list does that a person wrote after opening Customize View
+        // before this (the calm set wrote the eye into it), does nothing, and the word stays in the file.
+        let old_calm = Hidden::saved(&words(&["tabs-layout", "side-eye", "bar-new-task", "bar-board"]));
+        assert!(!can_hide("side-eye") && !old_calm.has("side-eye"), "the funnel is never hidden, whatever the file says");
+        assert!(old_calm.has("tabs-layout") && old_calm.has("bar-new-task") && old_calm.has("bar-board"), "the rest of that list still hides what it did");
+        assert!(old_calm.is_calm(Place::Bar), "and it still reads as the calm set");
+        assert_eq!(old_calm.written(), ["tabs-layout", "side-eye", "bar-new-task", "bar-board"], "the file's own word is not rewritten by reading it");
         // Mended to the new fact (`build133` t5, rule 8): the switch is hidden by its one id, `pane-switch`, which the calm set hides; `pane-chat` and
         // `pane-term` are what is drawn, the probe names a script clicks, and are no ids of the table.
         assert!(can_hide("pane-switch") && !can_hide("pane-chat") && !can_hide("pane-term"), "the switch is one id, and the names of what is drawn are none");
@@ -334,14 +345,14 @@ mod tests {
         let calm_bar = Hidden::calm(Place::Bar);
         assert_eq!(Hidden::of(Place::Bar, Some(&words(&["files"]))).written(), ["files"]);
         assert!(Hidden::of(Place::Bar, Some(&[])).written().is_empty(), "turning everything on is a choice, not the calm set");
-        // Mended to the new fact (build149, rule 8): the calm bar set is four ids now (the layout button and the eye of the list joined the new task and
-        // the board), so the lists that said "in any order" and "a stranger" name all four.
-        assert!(calm_bar.has("bar-new-task") && calm_bar.has("bar-board") && calm_bar.has("tabs-layout") && calm_bar.has("side-eye") && !calm_bar.has("files"));
-        let four = ["bar-board", "side-eye", "bar-new-task", "tabs-layout"];
-        assert!(calm_bar.is_calm(Place::Bar) && Hidden::saved(&words(&four)).is_calm(Place::Bar), "in any order");
+        // Mended to the new fact (build149, rule 8): the calm bar set was four ids (the layout button and the eye of the list joined the new task and the board),
+        // so the lists that said "in any order" and "a stranger" name all four. Mended again (design36, rule 8): the eye is the always-drawn funnel now, so it is three.
+        assert!(calm_bar.has("bar-new-task") && calm_bar.has("bar-board") && calm_bar.has("tabs-layout") && !calm_bar.has("side-eye") && !calm_bar.has("files"));
+        let three = ["bar-board", "bar-new-task", "tabs-layout"];
+        assert!(calm_bar.is_calm(Place::Bar) && Hidden::saved(&words(&three)).is_calm(Place::Bar), "in any order");
         assert!(!Hidden::saved(&words(&["bar-board"])).is_calm(Place::Bar) && !Hidden::default().is_calm(Place::Bar));
-        assert!(!Hidden::saved(&words(&["bar-board", "bar-new-task"])).is_calm(Place::Bar), "the two that were the whole set before are not it now");
-        assert!(Hidden::saved(&words(&[four[0], four[1], "stranger", four[2], four[3]])).is_calm(Place::Bar), "a stranger does not make it another set");
+        assert!(!Hidden::saved(&words(&["bar-board", "bar-new-task"])).is_calm(Place::Bar), "the two that were the whole set once are not it now");
+        assert!(Hidden::saved(&words(&[three[0], three[1], "stranger", three[2]])).is_calm(Place::Bar), "a stranger does not make it another set");
     }
 
     #[test]
@@ -360,10 +371,11 @@ mod tests {
         assert!(!calm.board_back_when(true).has("bar-board"), "the number is the reason to draw it");
         assert!(calm.board_back_when(true).has("bar-new-task"), "a new task does not come back with it");
         assert!(!Hidden::default().board_back_when(false).has("bar-board"), "nothing hides it");
-        // Mended to the new fact (build149, rule 8): what stays hidden beside the new task is the layout button and the eye as well.
+        // Mended to the new fact (build149, rule 8): what stays hidden beside the new task is the layout button as well (and the eye until design36 made it the
+        // funnel that is always drawn).
         assert_eq!(
             calm.board_back_when(true).board_back_when(false).written(),
-            ["tabs-layout", "side-eye", "bar-new-task"],
+            ["tabs-layout", "bar-new-task"],
             "and it goes again when nothing waits"
         );
     }

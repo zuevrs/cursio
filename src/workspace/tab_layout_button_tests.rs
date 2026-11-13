@@ -193,18 +193,22 @@ fn the_strip_has_the_button_right_after_the_sessions_toggle_and_before_the_tabs(
     assert!(!all.contains_key("side-eye") && !all.keys().any(|name| name.starts_with("side-tab-")), "{:?}", all.keys().collect::<Vec<_>>());
 }
 
+// Mended to the new fact by design36 (his A762, rule 8): the eye stood at the far end of the first row; the funnel of the filter is the foot's now (at the left of the foot row,
+// under the rows of the tabs), so the first row is the Sessions button and the layout button after it.
 #[gpui_kit::test]
-fn the_list_has_the_button_in_its_first_row_between_the_sessions_toggle_and_the_eye(cx: &mut TestAppContext) {
+fn the_list_has_the_button_in_its_first_row_after_the_sessions_toggle_and_the_funnel_is_in_the_foot(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Vertical, 3);
     let all = boxes(cx, handle);
     let (sessions, layout, eye) = (all["sessions"], all["tabs-layout"], all["side-eye"]);
     let column = crate::sidebar::width(1000.0, true, None);
-    // The first row: the three on one line, the Sessions button, then the layout button one gap after it, then the eye at the far end.
-    assert!(near(layout[1], sessions[1]) && near(layout[1], eye[1]), "one row: {sessions:?} {layout:?} {eye:?}");
+    // The first row: the Sessions button, then the layout button one gap after it, on one line.
+    assert!(near(layout[1], sessions[1]), "one row: {sessions:?} {layout:?}");
     assert!(layout[1] + layout[3] <= BAR_HEIGHT, "the first row is the height of the bar: {layout:?}");
     assert!(near(layout[0], sessions[0] + sessions[2] + controls::SM), "one gap after the Sessions button: {layout:?} {sessions:?}");
-    assert!(layout[0] + layout[2] < eye[0], "the eye is at the other end: {layout:?} {eye:?}");
-    assert!(eye[0] + eye[2] <= column, "all three are in the column ({column}): {eye:?}");
+    assert!(layout[0] + layout[2] <= column, "both are in the column ({column}): {layout:?}");
+    // The funnel is not in that row: it is the foot's, under the rows of the tabs, inside the column.
+    let last = all["side-tab-2"];
+    assert!(eye[1] > BAR_HEIGHT && eye[1] >= last[1] + last[3] && eye[0] + eye[2] <= column, "the funnel is in the foot: {eye:?} under {last:?}, in {column}");
     // The strip is not drawn, and the first tab of the list is under the row.
     assert!(!all.contains_key("tab-strip") && !all.contains_key("tab-0"), "{:?}", all.keys().collect::<Vec<_>>());
     assert!(all["side-tab-0"][1] > layout[1] + layout[3], "{:?} {layout:?}", all["side-tab-0"]);

@@ -410,9 +410,12 @@ mod tab_list_hide_tests;
 // The project's chip of the bar is drawn only where there is a project to name (`build130_tab_list_one_list`, group 7).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_list_chip_tests;
-// The head of the list for a person who never opened Customize View: the layout button and the eye are in the calm set and keep a door each (`build149`, t1).
+// The head of the list for a person who never opened Customize View: the layout button is in the calm set and keeps a door (`build149`, t1); the eye is not (design36).
 #[cfg(all(test, feature = "offscreen"))]
 mod calm_list_head_tests;
+// The filter of the list is a funnel in its foot, drawn whenever the list is; its line in the bar's one menu is for a list that is put away and for the drawer (design36, his A735 and A762).
+#[cfg(all(test, feature = "offscreen"))]
+mod filter_funnel_tests;
 // A list that is put away leaves one row: the bar is not drawn, and the head at the top left wears the corner (`build149`, t2).
 mod one_row;
 // A Windows window has no one row (its bar is its caption: `one_row::one_row_allowed`), so what these read is a Mac's and a Linux's.
