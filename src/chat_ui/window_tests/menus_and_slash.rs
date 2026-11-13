@@ -659,7 +659,8 @@ fn each_mode_is_a_dot_and_its_name_on_one_line_with_its_note_under_it_on_two_lin
             assert_eq!(note.is_some(), !row.note.is_empty(), "{agent}: {}: a note is under the name where the agent has words for it: {boxes:?}", row.value);
             let Some(note) = note else { continue };
             assert!(note.1 >= title.1 + title.3 - 0.5, "{agent}: {}: the note is under the name: {note:?} {title:?}", row.value);
-            assert!((note.0 - title.0).abs() <= 0.5, "{agent}: {}: and begins where the name does: {note:?} {title:?}", row.value);
+            // Mended for design39 (the owner's picture of a mode menu with icons, b03): the note stands under the picture, flush with its left edge, and no longer under the name.
+            assert!((note.0 - dot.0).abs() <= 0.5, "{agent}: {}: and begins where the picture does: {note:?} {dot:?}", row.value);
             assert!(
                 note.3 >= NOTE_LINE - 0.5 && note.3 <= 2.0 * NOTE_LINE + 0.5,
                 "{agent}: {}: the note of {} characters is one or two lines of small print, none cut: note {note:?} row {line:?} title {title:?}",

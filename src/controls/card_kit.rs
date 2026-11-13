@@ -61,6 +61,12 @@ impl Lead {
             Lead::Tile(..) | Lead::Mark(_) => Some(TILE),
         }
     }
+
+    /// A picture that is only a small sign (an icon, a dot, its empty room) and not a plate or a mark. A row with such a lead lets its quiet line stand under the
+    /// picture, flush with its left edge, as the owner's mode menu does (`b03`); a plate or a mark is a column of its own, and the words stand in one column beside it.
+    pub fn is_plain(&self) -> bool {
+        matches!(self, Lead::Blank | Lead::Dot(_) | Lead::Glyph(..))
+    }
 }
 
 /// A row: the lead, the title, the quiet line under it where there is one, and the trailing slot (a button, a check, a word). It draws no fill and no hover (a menu's item has
@@ -74,12 +80,29 @@ pub struct Row {
     lead_part: &'static str,
     note_max: Option<f32>,
     ink: Option<Hsla>,
+    note_family: Option<SharedString>,
+    note_ink: Option<Hsla>,
+    note_dot: Option<Hsla>,
+    note_lines: Option<usize>,
 }
 
 impl Row {
     /// A row with a lead and a title.
     pub fn new(lead: Lead, title: impl Into<SharedString>) -> Self {
-        Row { lead, title: title.into(), note: None, tail: None, stem: None, lead_part: "lead", note_max: None, ink: None }
+        Row {
+            lead,
+            title: title.into(),
+            note: None,
+            tail: None,
+            stem: None,
+            lead_part: "lead",
+            note_max: None,
+            ink: None,
+            note_family: None,
+            note_ink: None,
+            note_dot: None,
+            note_lines: None,
+        }
     }
 
     /// The quiet line under the title. An empty one is no line.
@@ -107,9 +130,35 @@ impl Row {
         self
     }
 
-    /// How wide the quiet line may be before it wraps: a menu is as wide as its longest note takes, up to this.
+    /// How wide the whole row may be before its quiet line wraps: a menu is as wide as its longest note takes, up to this. The room of the picture and its gap is taken off by
+    /// the row itself where the words stand beside the picture (a quiet line that stands under it has the whole of it).
     pub fn note_max(mut self, width: f32) -> Self {
         self.note_max = Some(width);
+        self
+    }
+
+    /// The quiet line in the font that a version or a path is read in, as it is the same size: `2.1.295 → 2.1.322`.
+    pub fn note_mono(mut self, note: impl Into<SharedString>, family: impl Into<SharedString>) -> Self {
+        self = self.note(note);
+        self.note_family = Some(family.into());
+        self
+    }
+
+    /// The quiet line in this ink, where it says how something stands (the colour of a state) and not what it is.
+    pub fn note_ink(mut self, ink: Hsla) -> Self {
+        self.note_ink = Some(ink);
+        self
+    }
+
+    /// A dot of this colour before the quiet line: the word of a state with the dot that says the same.
+    pub fn note_dot(mut self, colour: Hsla) -> Self {
+        self.note_dot = Some(colour);
+        self
+    }
+
+    /// The quiet line is cut after this many lines, with an ellipsis (what an agent said last).
+    pub fn note_lines(mut self, lines: usize) -> Self {
+        self.note_lines = Some(lines);
         self
     }
 
@@ -121,8 +170,11 @@ impl Row {
 
     /// The row, drawn in this theme.
     pub fn build(self, theme: &Theme) -> Div {
-        let Row { lead, title, note, tail, stem, lead_part, note_max, ink } = self;
+        let Row { lead, title, note, tail, stem, lead_part, note_max, ink, note_family, note_ink, note_dot, note_lines } = self;
         let two = note.is_some();
+        // The quiet line stands under a small sign, flush with its left edge; beside a plate or a mark it stands under the title.
+        let flush = two && lead.is_plain();
+        let indent = lead.width().map_or(0.0, |width| width + GAP);
         let named = |part: &str, element: Div| match &stem {
             Some(stem) => {
                 let name = format!("{stem}-{part}");
@@ -132,37 +184,59 @@ impl Row {
         };
         let title = named(
             "title",
-            div().min_w_0().truncate().text_size(px(TITLE)).line_height(px(TITLE_LINE)).font_weight(FontWeight::MEDIUM).text_color(ink.unwrap_or(theme.text)).child(title),
+            div()
+                .min_w_0()
+                .when(flush, |this| this.flex_1())
+                .truncate()
+                .text_size(px(TITLE))
+                .line_height(px(TITLE_LINE))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ink.unwrap_or(theme.text))
+                .child(title),
         );
         let note = note.map(|note| {
+            let text = div()
+                .min_w_0()
+                .when_some(note_family, |this, family| this.font_family(family))
+                .when_some(note_lines, |this, lines| this.line_clamp(lines).text_ellipsis())
+                .text_color(note_ink.unwrap_or(theme.text_dim))
+                .child(note);
+            // A dot before the words sits on the first line of them, whatever the lines that follow.
+            let body = match note_dot {
+                Some(colour) => div()
+                    .w_full()
+                    .flex()
+                    .items_start()
+                    .gap(px(design::XS + 1.0))
+                    .child(div().flex_none().h(px(NOTE_LINE)).flex().items_center().child(crate::widgets::dot(colour, DOT)))
+                    .child(text.flex_1()),
+                None => text.w_full(),
+            };
             named(
                 "note",
                 div()
                     .w_full()
                     .min_w_0()
-                    .when_some(note_max, |this, most| this.max_w(px(most)))
+                    .when_some(note_max, |this, most| this.max_w(px(if flush { most } else { most - indent })))
                     .text_size(px(NOTE))
                     .line_height(px(NOTE_LINE))
-                    .text_color(theme.text_dim)
-                    .child(note),
+                    .child(body),
             )
         });
-        let words = div().flex_1().min_w_0().flex().flex_col().child(title).children(note);
         let first = lead.width().map(|width| {
             // In a row of two lines the lead stands by the title; in a row of one the whole row is centred and it is centred with it.
-            let place = div().flex_none().w(px(width)).h(px(TITLE_LINE)).flex().items_center().justify_center().when(two, |this| this.self_start());
+            let place = div().flex_none().w(px(width)).h(px(TITLE_LINE)).flex().items_center().justify_center().when(two && !flush, |this| this.self_start());
             named(lead_part, place.child(lead_picture(lead, theme)))
         });
-        let row = div()
-            .w_full()
-            .min_h(px(scale::row_height(scale::Row::Listed)))
-            .py(px(PAD_Y))
-            .flex()
-            .items_center()
-            .gap(px(GAP))
-            .text_color(theme.text)
-            .children(first)
-            .child(words);
+        let row = div().w_full().min_h(px(scale::row_height(scale::Row::Listed))).py(px(PAD_Y)).flex().items_center().gap(px(GAP)).text_color(theme.text);
+        let row = if flush {
+            // The sign and the title on the first line, the quiet line under both.
+            let top = div().w_full().flex().items_center().gap(px(GAP)).children(first).child(title);
+            row.child(div().flex_1().min_w_0().flex().flex_col().child(top).children(note))
+        } else {
+            let words = div().flex_1().min_w_0().flex().flex_col().child(title).children(note);
+            row.children(first).child(words)
+        };
         match tail {
             Some(tail) => row.child(div().flex_none().flex().items_center().child(tail)),
             None => row,

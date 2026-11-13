@@ -54,9 +54,9 @@ pub(super) fn lead_of(kind: ModeKind, value: &str, name: &str, theme: Theme) -> 
     }
 }
 
-/// How wide the note of a mode may be before it wraps: what is left of the menu when the padding, the picture and its gap are taken, so that the longest note of the agents
-/// is whole on two lines and never cut.
-const NOTE_MAX: f32 = MODE_MENU_MAX - MENU_ROW_AROUND - crate::controls::ICON - card_kit::GAP;
+/// How wide a row of the menu may be before its note wraps: what is left of the menu when its padding is taken. The note stands under the picture (the kit's rule for a small sign),
+/// so it has the whole of it, and the longest note of the agents is whole on two lines and never cut.
+const NOTE_MAX: f32 = MODE_MENU_MAX - MENU_ROW_AROUND;
 
 /// The element closure of a row of the mode menu, drawn in `live` on every frame: the picture of the mode's kind (`look` says it; a mode it does not name is a dot), its name on one
 /// line and under it, where the agent has words for it, what it means.
