@@ -488,14 +488,15 @@ impl Engine {
                 let shape = chat::Shape { notes: field.notes.clone(), pick: *default, free: own.clone(), ..base.clone() };
                 (choice, (offers, shape))
             }
-            Kind::Many { options } => {
+            Kind::Many { options, default } => {
                 let mut shown = rows(options);
                 if let Some(own) = &own {
                     shown.push(format!("{own}\u{2026}"));
                 }
-                let choice = Choice::some(question.clone(), shown, "Send".to_string());
+                // The boxes that the agent ticked beforehand are ticked in both cards, and sending the card as it stands sends them.
+                let choice = Choice::some(question.clone(), shown, "Send".to_string()).marked_at(default);
                 let offers = options.iter().map(|(_, words)| words.clone()).collect();
-                let shape = chat::Shape { notes: field.notes.clone(), multi: true, free: own.clone(), ..base.clone() };
+                let shape = chat::Shape { notes: field.notes.clone(), multi: true, picked: default.clone(), free: own.clone(), ..base.clone() };
                 (choice, (offers, shape))
             }
             Kind::Yes { default } => {
@@ -1020,7 +1021,7 @@ impl Engine {
                 content.insert(field.key.clone(), json!(row == 0));
                 Step::Filled(if row == 0 { elicit::YES } else { elicit::NO }.to_string())
             }
-            (Kind::Many { options }, Given::Row(row), Stage::Field) if row == options.len() + usize::from(other.is_some()) => {
+            (Kind::Many { options, .. }, Given::Row(row), Stage::Field) if row == options.len() + usize::from(other.is_some()) => {
                 // The row that sends what is marked.
                 let marks = choice.marked().unwrap_or(&[]).to_vec();
                 let rows: Vec<usize> = (0..options.len()).filter(|row| marks.get(*row) == Some(&true)).collect();
@@ -1034,7 +1035,7 @@ impl Engine {
                     Step::Filled(words.join(", "))
                 }
             }
-            (Kind::Many { options }, Given::Several { rows, words }, _) => {
+            (Kind::Many { options, .. }, Given::Several { rows, words }, _) => {
                 let (values, mut said) = chosen(options, &rows);
                 content.insert(field.key.clone(), Value::Array(values));
                 if let (Some(key), Some(words)) = (&other, words.as_deref().map(str::trim).filter(|words| !words.is_empty())) {
@@ -1043,7 +1044,7 @@ impl Engine {
                 }
                 Step::Filled(if said.is_empty() { "nothing".to_string() } else { said.join(", ") })
             }
-            (Kind::Many { options }, Given::Words(words), Stage::Own) if other.is_some() && !words.trim().is_empty() => {
+            (Kind::Many { options, .. }, Given::Words(words), Stage::Own) if other.is_some() && !words.trim().is_empty() => {
                 // What was marked is in, already; words of their own are with it.
                 if let Some(key) = &other {
                     content.insert(key.clone(), json!(words.trim()));

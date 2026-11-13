@@ -2,6 +2,7 @@ pub(super) use super::*;
 pub(super) use crate::menu;
 
 mod asks;
+mod form_many_default;
 mod ask_paths;
 mod auth;
 mod cursor_pairs;
