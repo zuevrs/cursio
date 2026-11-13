@@ -1,5 +1,5 @@
 //! The rules for a CLIENT that the protocol's own changelog wrote down in its last releases (the entries marked `schema`, from v1.28 to v1.31),
-//! held against what the engine sends and does. The schema that is vendored here is still the one of SDK 2.1.0 (v1.27.0), which has none of them in its
+//! held against what the engine sends and does. The schema that is vendored here is the one of SDK 2.6.0 (v1.31.0), which still has none of them in its
 //! words, so a test that says each rule is the only thing that holds the engine to it. One test for each rule that the engine could break:
 //! a prompt is never empty, going back to a session names its folder and the whole set of tool servers, no tool server names a variable twice,
 //! a setting of a type nobody knows is left alone, a plan of a kind that is not read still replaces the plan, and a request that the agent

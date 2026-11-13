@@ -43,7 +43,7 @@ The looks that come with Cursio are written out in `src/theme/schemes.rs`, each 
 
 ## Files in the source that are not in the app
 
-`src/acp/schema/` holds two copies of the JSON schema of the [Agent Client Protocol](https://agentclientprotocol.com) (version 1, from `@agentclientprotocol/sdk` 2.1.0), unchanged. The protocol and its SDK are under the Apache License 2.0, the licence of their own repository, and the copies stay under it. Tests and the scripted build of Cursio read them to check what Cursio says to an agent; the Mac app and the headless server do not hold them (`src/acp/schema/README.md` says why and how).
+`src/acp/schema/` holds two copies of the JSON schema of the [Agent Client Protocol](https://agentclientprotocol.com) (version 1, from `@agentclientprotocol/sdk` 2.6.0) and, beside them, the two older copies of 2.1.0, all unchanged. The protocol and its SDK are under the Apache License 2.0, the licence of their own repository, and the copies stay under it. Tests and the scripted build of Cursio read the two of 2.6.0 to check what Cursio says to an agent; the Mac app and the headless server do not hold any of them (`src/acp/schema/README.md` says why and how).
 
 ## Names
 
