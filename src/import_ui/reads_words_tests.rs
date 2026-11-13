@@ -14,7 +14,7 @@ fn the_sentence_names_every_terminal_that_is_read_and_the_formats_it_reads() {
     for source in Source::ALL {
         assert!(READS.contains(source.title()), "{} is not named: {READS}", source.title());
     }
-    // The formats are the ones of the files that are looked for: WezTerm's are Lua, Alacritty's TOML or YAML, and the other two are lists.
+    // The formats are the ones of the files that are looked for: WezTerm's are Lua, Alacritty's TOML or YAML, the two of a Mac are lists, and Windows Terminal's is JSON.
     let home = Path::new("/home/x");
     let kinds = |source: Source| -> Vec<String> {
         let mut kinds: Vec<String> =
@@ -30,6 +30,8 @@ fn the_sentence_names_every_terminal_that_is_read_and_the_formats_it_reads() {
     assert_eq!(kinds(Source::Iterm), ["plist"]);
     assert_eq!(kinds(Source::Terminal), ["plist"]);
     assert!(READS.contains("property lists of iTerm2 and Terminal.app"), "{READS}");
+    assert_eq!(kinds(Source::WindowsTerminal), ["json"]);
+    assert!(READS.contains("JSON settings of Windows Terminal"), "{READS}");
     // Text is read as UTF-8, and a file in another coding is turned away with that word, so the two lines say the same.
     assert!(READS.contains("UTF-8") && UTF16_WORDS.contains("UTF-8"));
     // It is one sentence with a full stop, as the other notes of the dialog are, and does not shout.
