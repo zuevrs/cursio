@@ -3040,6 +3040,9 @@ mod usage_card_keys_tests;
 #[path = "card/usage_card_away_tests.rs"]
 mod usage_card_away_tests;
 #[cfg(all(test, feature = "offscreen"))]
+#[path = "card/usage_card_detail_tests.rs"]
+mod usage_card_detail_tests;
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "card/scrim_keyboard_tests.rs"]
 mod scrim_keyboard_tests;
 #[cfg(all(test, feature = "offscreen"))]

@@ -28,6 +28,9 @@ pub(super) struct Usage {
     /// The lists of the models and of the folders are open to every row, and not to the first few.
     pub(super) models_all: bool,
     pub(super) folders_all: bool,
+    /// The agent whose limits the card shows alone, as the card of its plan (`controls::limits_card`), where a press on its group of `Plan limits` opened them; its back sign
+    /// brings the sections again. None is the sections.
+    pub(super) detail: Option<&'static str>,
     /// The top edge of the foot, in the pixels of the window, as it was last painted: the card is no taller than the room above it.
     pub(super) top: Rc<std::cell::Cell<Option<f32>>>,
     /// The width of the foot's block, in the same pixels: what of the foot there is room for in a narrow panel (`usage_words::fit`).
@@ -163,6 +166,7 @@ impl Workspace {
             return;
         }
         usage.leaving = None;
+        usage.detail = None;
         usage.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
         if restore {
             self.focus_current(window, cx);

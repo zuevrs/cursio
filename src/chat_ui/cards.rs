@@ -701,19 +701,26 @@ pub(super) fn mode_chip_look(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, g
 
 /// What the chip after the model says of the plan: the words (`limits::left_words`), what resting the pointer on it says
 /// (`limits::left_tip`), and whether it is in the tone of a warning, which it is from nine in ten used: the rail's `Level::Danger`, the
-/// one level of its colours that this takes (the chip is quiet until the plan is nearly gone).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// one level of its colours that this takes (the chip is quiet until the plan is nearly gone). A press on it, and on the row of the plan in the model's menu, opens the card
+/// of what the agent told (`controls::limits_card`), so the chip holds what that card is made of: what was said, and how long ago.
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct LeftChip {
     pub(super) words: String,
     pub(super) tip: String,
     pub(super) danger: bool,
+    /// What the agent told of each window, for the card.
+    pub(super) said: crate::limits::Said,
+    /// The agent's name as it told it to the Thread, for the card's head and its mark.
+    pub(super) who: String,
+    /// How long ago it told it, in the words of an age (`4m ago`), where that is known (`limits_card::updated_words`).
+    pub(super) updated: Option<String>,
 }
 
-/// The chip for what an agent has told of its plan, which is none where it has told nothing.
+/// The chip for what an agent has told of its plan, which is none where it has told nothing. It knows neither who told nor when: `setup_with` says.
 pub(super) fn left_chip(said: Option<&crate::limits::Said>) -> Option<LeftChip> {
     let said = said?;
     let danger = crate::rail::Level::of(crate::limits::tightest(said)?) == crate::rail::Level::Danger;
-    Some(LeftChip { words: crate::limits::left_words(said)?, tip: crate::limits::left_tip(said)?, danger })
+    Some(LeftChip { words: crate::limits::left_words(said)?, tip: crate::limits::left_tip(said)?, danger, said: said.clone(), who: String::new(), updated: None })
 }
 
 /// The ink and the fill of that chip: quiet words on no fill, as a label of the bar is, and where the plan is nearly gone the colour that

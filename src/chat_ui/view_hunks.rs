@@ -57,7 +57,7 @@ impl ChatView {
     /// model, which is ONE chip with how much it thinks inside it (`Claude Sonnet 4.5 High`, the last word dimmer) and one menu for both
     /// and, below a second hairline of that menu, everything else that the agent is set to (`calm`); then, only where the rule says the bar
     /// has them (`calm::plan`: at rest the bar shows what the person DOES, and what the agent is set to only when it is not the usual): how
-    /// much of the agent's plan is left where it is nearly gone (`left_entry`, which is no setting and opens nothing: the bar drops it
+    /// much of the agent's plan is left where it is nearly gone (`left_entry`, which is no setting and opens the card of the plan's limits: the bar drops it
     /// first where the room is short), how freely the agent acts where that is not its usual, and any other setting that is not as it is by
     /// default, one chip each. All chips are one family (`setting_chip`). What there is to show and in what words is
     /// `chat_options::footer`'s to say: this draws it. A chip opens the menu of its setting, and where the bar has no room for the chip, the
@@ -104,7 +104,7 @@ impl ChatView {
         if calm.has(slots::Slot::Left)
             && let Some(left) = &setup.left
         {
-            entries.push(self.left_entry(&setup.who, left));
+            entries.push(self.left_entry(cx, settings.len() + 1, left, live.clone()));
         }
         if let Some(control) = &footer.mode
             && calm.has(slots::Slot::Mode)
@@ -301,28 +301,24 @@ impl ChatView {
         self.chip_frame(id, chip)
     }
 
-    /// The chip after the model that says how much of the plan is left (`chip`, what the agent `who` has told): its words only (no caret
-    /// and no menu: it is read, not pressed) and the tip when the pointer rests on it. A control of the bar like the others, but the first
-    /// to go where the room is short, and it has no place behind the overflow (`slots::plan`). It is in the bar only where the plan is
-    /// nearly gone (`calm::plan`); the words of it at any other time are a row of the model's menu.
-    pub(super) fn left_entry(&self, who: &str, chip: &LeftChip) -> slots::Entry {
+    /// The chip after the model that says how much of the plan is left (`chip`, what the agent has told): its words and a caret, and a press opens the card of what the agent told
+    /// (`calm_rows::left_menu`, `controls::limits_card`: its mark and name, when it told, and a block for each window). A control of the bar like the others, but the first to go where the
+    /// room is short, and it has no place behind the overflow (`slots::plan`). It is in the bar only where the plan is nearly gone (`calm::plan`); the words of it at any other time are a
+    /// row of the model's menu, and that row opens the same card beside it. `at` is the place that tells it from the other chips (the window knows an open menu by it).
+    pub(super) fn left_entry(&self, cx: &mut Context<Self>, at: usize, chip: &LeftChip, live: LiveTheme) -> slots::Entry {
         let theme = self.theme;
         let (ink, fill) = left_chip_look(chip.danger, theme);
-        let name = crate::sessions::Product::named(who).map_or(who, |product| product.name());
-        let body = div()
-            .id("chat-plan-left")
-            .flex_none()
-            .h(px(slots::HEIGHT))
-            .px(px(S2))
-            .flex()
-            .items_center()
-            .rounded_full()
-            .bg(fill)
-            .text_size(px(META))
-            .text_color(ink)
-            .whitespace_nowrap()
-            .child(SharedString::from(chip.words.clone()))
-            .tooltip(widgets::tip_with(format!("{name}: plan left"), chip.tip.clone(), theme));
+        let hover = if chip.danger { theme.danger.opacity(0.24) } else { theme.pill_hover };
+        let parts = vec![chip_words(chip.words.clone()).text_color(ink).into_any_element()];
+        let button = self.chip_button(cx, at, "plan-left", parts, fill, hover);
+        // The card's height is told to the window before the menu opens, as every menu of the footer is (`newroom::menus`).
+        let tall = newroom::menus::left(&chip.said);
+        let view = cx.entity().downgrade();
+        let way = self.menu_way(at, tall);
+        let button = button.dropdown_menu_with_anchor(way.anchor(), calm_rows::left_menu(chip, live)).on_open_change(move |open, _, cx| {
+            view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, cx)).ok();
+        });
+        let body = div().flex_none().max_w_full().child(button);
         slots::Entry::new(slots::Slot::Left, named(body, || "chat-plan-left".to_string()).into_any_element())
     }
 

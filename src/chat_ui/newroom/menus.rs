@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::chat_options::{ModeControl, ModelControl, OtherControl, OtherKind};
+use crate::controls::card_kit;
 
 /// What a menu of the component library puts round its rows: its padding (4) and its edge (1), at the top and at the foot.
 const LIBRARY_AROUND: f32 = 10.0;
@@ -72,12 +73,12 @@ fn library(rows: &[f32]) -> f32 {
     (LIBRARY_AROUND + rows.iter().sum::<f32>() + BETWEEN * rows.len().saturating_sub(1) as f32).min(MENU_HIGH)
 }
 
-/// How tall the menu of the mode is (`cards::mode_menu`): each value is a row of its name, which is one line, and under it what it means on as
-/// many lines as that takes at the width of a note (`MODE_NOTE_MAX`, or what is left of the pane's `room` for a menu where it is less than the
-/// menu's widest: a pane under 300 points, `model_menu::room_of`, b973).
+/// How tall the menu of the mode is (`cards::mode_menu`): each value is a row of the kit of cards (`card_kit::row_height`) of its name, which is one line, and under it what it
+/// means on as many lines as that takes at the width of a note (`mode_rows::NOTE_MAX`: the note stands under the picture, so it has the width of the row; or what is left of the
+/// pane's `room` for a menu where it is less than the menu's widest: a pane under 300 points, `model_menu::room_of`, b973).
 pub(in crate::chat_ui) fn mode(control: &ModeControl, room: Option<f32>) -> f32 {
-    let note = model_menu::within(MODE_MENU_MAX, room) - MENU_ROW_AROUND - MODE_DOT - S2;
-    let rows: Vec<f32> = control.rows.iter().map(|row| (2.0 * S1 + MENU_WORDS_LINE + lines(&row.note, note) * MENU_SMALL_LINE).max(MENU_ROW)).collect();
+    let note = model_menu::within(MODE_MENU_MAX, room) - MENU_ROW_AROUND;
+    let rows: Vec<f32> = control.rows.iter().map(|row| card_kit::row_height(lines(&row.note, note), false)).collect();
     library(&rows)
 }
 
@@ -96,7 +97,9 @@ pub(in crate::chat_ui) fn other(control: &OtherControl, room: Option<f32>) -> f3
             if let Some(note) = &control.note {
                 rows.push((lines(note, wide - MENU_ROW_AROUND) * MENU_SMALL_LINE + S2).max(MENU_ROW));
             }
-            rows.extend(control.rows.iter().map(|_| MENU_ROW));
+            // The values of the sandbox and the approval are rows of the kit of cards (`mode_rows::value_row_element`): one line with no note, two with the note that is cut to one.
+            let kit = mode_rows::says_how_far(&control.id);
+            rows.extend(control.rows.iter().map(|row| if kit { card_kit::row_height(f32::from(u8::from(row.note.as_deref().is_some_and(|note| !note.is_empty()))), false) } else { MENU_ROW }));
             library(&rows)
         }
     }
@@ -118,6 +121,11 @@ pub(in crate::chat_ui) fn list(part: model_menu::Part, control: &ModelControl) -
         model_menu::Part::Agent => return MENU_HIGH,
     };
     library(&vec![MENU_ROW; rows.max(1)])
+}
+
+/// How tall the menu of the plan's limits is (`view_hunks::left_entry`): the card of what the agent told (`limits_card::height`, counted high) in the air of the library.
+pub(in crate::chat_ui) fn left(said: &crate::limits::Said) -> f32 {
+    library(&[crate::controls::limits_card::height(said)])
 }
 
 /// How tall the first menu of the model is (`model_menu::ModelMenu`): the rows of the parts, the rows below the second hairline (`extras`), the

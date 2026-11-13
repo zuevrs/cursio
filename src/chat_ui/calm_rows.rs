@@ -71,23 +71,35 @@ impl ChatView {
         let breakdown = log.map(breakdown_of).unwrap_or((50, 30, 20));
         // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is
         // on this computer, whose limits those are.
-        let left = if ready && self.local && self.machine.is_none() { left_chip(crate::limits::said_for(&who).as_ref()) } else { None };
+        let left = if ready && self.local && self.machine.is_none() {
+            let updated = crate::limits::shown().of(&who).and_then(|told| crate::controls::limits_card::updated_words(told.seen_at, crate::limits::now()));
+            left_chip(crate::limits::said_for(&who).as_ref()).map(|chip| LeftChip { who: who.clone(), updated, ..chip })
+        } else {
+            None
+        };
         let door = if ready && self.is_omp_thread(cx) { self.settings_door(cx) } else { None };
         Setup { who, settings, footer, usage, breakdown, left, door, plugins: self.plugin_actions.clone() }
     }
 }
 
-/// The lines of the plan's windows (`limits::left_tip`: `5-hour: 92% left, resets in 31m (13:29). Weekly: 55% left, resets Tue 08:59`),
-/// each on a line of its own, as the list beside the row of the plan.
-fn left_menu(tip: &str, live: LiveTheme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let lines: Vec<String> = tip.split(". ").map(|line| line.trim().trim_end_matches('.').to_string()).filter(|line| !line.is_empty()).collect();
-    move |mut menu, _, _| {
-        menu = menu.min_w(px(LEFT_MENU_MIN)).max_w(px(OTHER_MENU_MAX));
-        for (at, line) in lines.iter().enumerate() {
-            menu = menu.item(quiet_label(line, format!("chat-plan-left-{at}"), live.clone()));
-        }
-        menu
-    }
+/// The card of the plan's limits of the agent in `left` (`controls::limits_card`): its mark and name, when it told, and a block for each window it told, as the list beside the row
+/// of the plan and as the menu of the chip in the bar. The blocks are `chat-plan-left-{n}`, the first window it told being the first. It is one disabled item of the menu, drawn in
+/// `live` at every frame.
+pub(super) fn left_card(left: &LeftChip, live: LiveTheme) -> PopupMenuItem {
+    let (who, said, updated) = (left.who.clone(), left.said.clone(), left.updated.clone());
+    PopupMenuItem::element(move |_, _| {
+        let theme = live.get();
+        let name = crate::sessions::Product::named(&who).map_or(who.clone(), |product| product.name().to_string());
+        let mark = crate::welcome_ui::agent_tile(theme, &name, crate::controls::card_kit::TILE, None).into_any_element();
+        crate::controls::limits_card::body(crate::controls::limits_card::Facts { name: &name, said: &said, updated: updated.clone() }, mark, None, "chat-plan-left", crate::design::Tone::Floating, &theme)
+    })
+    .disabled(true)
+}
+
+/// The list beside the row of the plan in the model's menu, and the menu of the chip in the bar: the card of what the agent told (`left_card`).
+pub(super) fn left_menu(left: &LeftChip, live: LiveTheme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let left = left.clone();
+    move |menu, _, _| menu.min_w(px(LEFT_MENU_MIN)).max_w(px(OTHER_MENU_MAX)).item(left_card(&left, live.clone()))
 }
 
 /// The rows below the second hairline of the model's menu: for each row that the rule says (`calm::Calm::lower`) its words and what it does
@@ -120,7 +132,7 @@ pub(super) fn rows(
             }
             calm::Lower::Left => {
                 let Some(left) = facts.left else { continue };
-                How::List(Rc::new(left_menu(&left.tip, live.clone())), LEFT_MENU_MIN)
+                How::List(Rc::new(left_menu(left, live.clone())), LEFT_MENU_MIN)
             }
             calm::Lower::Door => {
                 let view = view.clone();

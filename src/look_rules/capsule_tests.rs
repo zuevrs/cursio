@@ -47,8 +47,9 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/side/card.rs", "icon 1", "the round Send and Stop button at the end of the side's field (one button that is the one or the other), icon only, as the Thread's"),
     ("src/chat_ui/slots.rs", "icon 1", "the round overflow button of the composer's bar, icon only"),
     ("src/chat_ui/view_draft.rs", "icon 1", "the round Stop button, icon only"),
-    ("src/chat_ui/view_hunks.rs", "count 1", "the plan-left figure is a count that is read and not pressed; the two chips of the composer's bar are rectangles since build16_form_calm"),
     ("src/chat_ui/view_strips.rs", "state 2", "the pill on the top edge of the field and the chip of what the Thread has off say a state"),
+    // The plan-left chip of the composer's bar is a rectangle of the ladder since design39 (it opens the card of the plan's limits, as the other chips open their menus), so the figure that was a count is gone.
+    ("src/controls/limits_card.rs", "bar 2", "the track and the fill of a window's bar in the card of an agent's plan limits, 6 points thick"),
     ("src/files_list.rs", "dot 1", "the change dot of a row, 6 points"),
     ("src/findbar.rs", "icon 1", "the round buttons of the find bar, icon only"),
     ("src/jump_button.rs", "icon 1", "the round jump-to-bottom button of a Terminal pane: an arrow and no word, as the round buttons of the Thread are"),

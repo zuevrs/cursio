@@ -900,10 +900,10 @@ impl Workspace {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .child(probe::named(head, || "update-list-head".to_string()))
-                .child(design::divider(&theme, Tone::Floating));
+                .child(card_kit::hairline(&theme, Tone::Floating));
             for (at, row) in rows.iter().enumerate() {
                 if at > 0 {
-                    list = list.child(design::divider(&theme, Tone::Floating));
+                    list = list.child(card_kit::hairline(&theme, Tone::Floating));
                 }
                 let key = row.action.key();
                 // The button of a row that has one: an agent whose card has no verified line is told and has none. The row of the update from the window has the word of its step.
@@ -979,7 +979,7 @@ impl Workspace {
                 .text_color(theme.text_faint)
                 .when(rows.iter().any(|row| row.action.agent().is_some()), |this| this.child("New models often need the latest version."))
                 .child(SharedString::from(format!("{looked}Settings, About turns the look off.")));
-            list = list.child(design::divider(&theme, Tone::Floating)).child(probe::named(foot, || "update-list-foot".to_string()));
+            list = list.child(card_kit::hairline(&theme, Tone::Floating)).child(probe::named(foot, || "update-list-foot".to_string()));
             let close = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_update_list(window, cx));
             let close_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_update_list(window, cx));
             return Some(

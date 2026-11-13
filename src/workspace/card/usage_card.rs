@@ -17,6 +17,7 @@
 use super::usage_foot::{self, Facts, agent_mark};
 use super::usage_words::{self as words, Told};
 use super::*;
+use crate::controls::{card_kit, limits_card};
 // The anatomy of a card (its numbers, its frame, its two sizes of words). `card` is already a module of `workspace`, the two panels.
 use crate::design::card as anatomy;
 use gpui_kit::{Anchor, anchored, deferred};
@@ -138,10 +139,16 @@ pub(super) fn layer(ws: &Workspace, facts: &Facts, window: &Window, cx: &mut Con
 fn sections(ws: &Workspace, facts: &Facts, cx: &mut Context<Workspace>) -> Vec<gpui_kit::AnyElement> {
     let theme = ws.theme;
     let place = ws.machine.as_deref();
+    // A group of `Plan limits` that was pressed is the whole card: the plan of that one agent, as the Thread's chip shows it, with a way back.
+    if let Some(name) = ws.files.card.usage.detail
+        && let Some(told) = facts.told.iter().find(|told| told.name == name)
+    {
+        return vec![detail(ws, told, cx)];
+    }
     let mut sections: Vec<gpui_kit::AnyElement> = Vec::new();
     if !facts.told.is_empty() {
         sections.push(caption("Plan limits", None, theme).into_any_element());
-        sections.extend(facts.told.iter().enumerate().map(|(ix, told)| limits_group(ix, told, theme)));
+        sections.extend(facts.told.iter().enumerate().map(|(ix, told)| limits_group(ix, told, cx, theme)));
         let faster = facts.told.iter().any(|told| [&told.said.five, &told.said.week].into_iter().flatten().any(|part| part.pace == limits::Pace::Over));
         if faster {
             sections.push(
@@ -313,7 +320,9 @@ fn cost_row(said: String, tip: String, theme: Theme) -> gpui_kit::AnyElement {
 
 /// The limits of one agent: its mark and name (and how old what it told is, when it is old), and for each window a thin scale, what is used,
 /// and when it resets (`resets in 1h 12m`, `resets Thu 09:00`). A dot after the percent is the pace mark: used up faster than time passes.
-fn limits_group(ix: usize, told: &Told, theme: Theme) -> gpui_kit::AnyElement {
+/// A press on the group opens the plan of that agent alone (`detail`).
+fn limits_group(ix: usize, told: &Told, cx: &mut Context<Workspace>, theme: Theme) -> gpui_kit::AnyElement {
+    let name = told.name;
     let agent = probe::slug(told.name, || "agent".to_string());
     let window = |which: words::Window| {
         which.of(&told.said).map(|part| {
@@ -345,17 +354,54 @@ fn limits_group(ix: usize, told: &Told, theme: Theme) -> gpui_kit::AnyElement {
         .gap(px(8.0))
         .child(agent_mark(told.name, 16.0, theme))
         .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(told.name))
-        .children(told.said.old.clone().map(|old| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(old))));
+        .children(told.said.old.clone().map(|old| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(old))))
+        // The small sign that says the group opens: it is a door to the plan of the agent.
+        .child(crate::workspace::glyph(assets::CHEVRON_RIGHT, controls::ICON_SMALL, theme.text_faint));
+    // The fill of the pointer goes a little past the words, into the card's padding, so that the words stay where they were.
     let group = div()
         .id(("card-limits", ix))
         .flex_none()
         .w_full()
         .flex()
         .flex_col()
+        .mx(px(-design::XS))
+        .px(px(design::XS))
+        .rounded(px(design::R_SMALL))
+        .cursor_pointer()
+        .hover(move |style| style.bg(controls::hover_fill(&theme)))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            let usage = &mut this.files.card.usage;
+            usage.detail = Some(name);
+            usage.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
+            cx.notify();
+        }))
         .child(head)
         .children(window(words::Window::Five))
         .children(window(words::Window::Week));
     probe::named(group, move || format!("card-limits-{agent}")).into_any_element()
+}
+
+/// The plan of one agent alone, as the card of `controls::limits_card` draws it (the Thread's chip opens the same card): its mark, its name and how long ago it told, a block
+/// for each window with its bar, and at the head's right end the sign that goes back to the sections. Nothing is asked of the agent to draw it: the numbers are the ones the
+/// card already holds, and the age is the one the files they were read from have.
+fn detail(ws: &Workspace, told: &Told, cx: &mut Context<Workspace>) -> gpui_kit::AnyElement {
+    let theme = ws.theme;
+    let seen = limits::shown().of(told.name).map_or(0, |limits| limits.seen_at);
+    let back = probe::named(
+        controls::icon_button("card-limits-back", assets::ARROW_LEFT, theme).on(Tone::Floating).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            let usage = &mut this.files.card.usage;
+            usage.detail = None;
+            usage.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
+            cx.notify();
+        })),
+        || "card-limits-back".to_string(),
+    );
+    let facts = limits_card::Facts { name: told.name, said: &told.said, updated: limits_card::updated_words(seen, limits::now()) };
+    probe::named(
+        limits_card::body(facts, agent_mark(told.name, card_kit::TILE, theme).into_any_element(), Some(back.into_any_element()), "card-limits-detail", Tone::Floating, &theme),
+        || "card-limits-detail".to_string(),
+    )
+    .into_any_element()
 }
 
 /// The chart of the days, oldest first: thin columns that stand on a line, with the tallest day's size at the top of a scale at the left.

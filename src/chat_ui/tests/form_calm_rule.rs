@@ -48,12 +48,17 @@ fn used(percent: u64) -> Usage {
     Usage { used: percent * 1_000, size: 100_000, cost: None }
 }
 
+/// What the rule is given of a plan: the words and the tone. The windows are not what these tests read (the card that a press opens is drawn in `window_tests::plan_card`), so none is told.
+fn left_of(words: &str, tip: &str, danger: bool) -> LeftChip {
+    LeftChip { words: words.into(), tip: tip.into(), danger, said: crate::limits::Said { five: None, week: None, resets: None, old: None }, who: String::new(), updated: None }
+}
+
 fn calm_left() -> LeftChip {
-    LeftChip { words: "92% left".into(), tip: "5-hour: 92% left, resets in 31m (13:29)".into(), danger: false }
+    left_of("92% left", "5-hour: 92% left, resets in 31m (13:29)", false)
 }
 
 fn nearly_gone() -> LeftChip {
-    LeftChip { words: "5% left".into(), tip: "5-hour: 5% left, resets in 31m (13:29)".into(), danger: true }
+    left_of("5% left", "5-hour: 5% left, resets in 31m (13:29)", true)
 }
 
 fn two_plugins() -> Vec<ComposerAction> {

@@ -32,7 +32,9 @@ struct Chip {
     reached: f32,
 }
 
-const MODE: Chip = Chip { chip: "chat-setting-mode", rows: "chat-setting-mode-", widest: MODE_MENU_MAX, reached: 226.0 };
+// Mended for design39: the chip of the mode wears the picture of its kind (the agent's card names it: Plan is a list), 12 points and the gap after it, so the narrowest Thread
+// that keeps the mode's chip in its bar is 240 and not 226; narrower ones keep it behind the overflow, as they do for the sandbox's and a switch's.
+const MODE: Chip = Chip { chip: "chat-setting-mode", rows: "chat-setting-mode-", widest: MODE_MENU_MAX, reached: 240.0 };
 const SANDBOX: Chip = Chip { chip: "chat-setting-sandbox", rows: "chat-setting-sandbox-", widest: OTHER_MENU_MAX, reached: 253.0 };
 const SWITCH: Chip = Chip { chip: "chat-setting-web", rows: "chat-setting-web-", widest: OTHER_MENU_MAX, reached: 253.0 };
 
@@ -178,7 +180,7 @@ fn the_plan_of_the_height_of_the_modes_list_counts_the_notes_that_wrap_in_a_thre
     let (plan_wide, rows) = (plan_wide.expect("a menu is open"), rows_of(&wide, chip.rows));
     let tall_wide = (rows.foot - rows.top + 10.0).min(MENU_HIGH);
     assert!((plan_wide - tall_wide).abs() <= 0.5, "from 300 up the plan is the list's height: the plan says {plan_wide}, the list is {tall_wide} tall");
-    for width in [226.0f32, 253.0, 285.0] {
+    for width in [MODE.reached, 253.0, 285.0] {
         let (boxes, plan) = opened_in_a_window_of(cx, chip, width).unwrap_or_else(|| panic!("the mode is in the bar of a Thread of {width}"));
         let (plan, rows) = (plan.expect("a menu is open"), rows_of(&boxes, chip.rows));
         let tall = (rows.foot - rows.top + 10.0).min(MENU_HIGH);
