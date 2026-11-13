@@ -752,6 +752,7 @@ mod recorded_readme;
 mod real_options;
 mod strict;
 mod strict_modes;
+mod strict_names;
 mod strict_suite;
 mod strict_wires;
 mod steer_claude;
