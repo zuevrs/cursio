@@ -38,7 +38,8 @@ pub(super) struct Across {
     title: Title,
     /// A name that the agent that went on said before the person had said a word to it: the name of a session that is older than the switch. It is let go of then, and
     /// let go of again when it is told after the person has spoken (`takes_title`), so that the tab does not go from the name it wears to an old one; the agent's own
-    /// naming of its first reply is the title. Kept in this window only: a window that is opened again does not know it.
+    /// naming of its first reply is the title. It is filed with the rows above the session (`chat_kept`, `build258`), because a window that is opened again is told the
+    /// session from its beginning, its rows first and the same name after them, and a window that did not know it took the name for a rename of the Thread.
     stale: Option<String>,
     /// The words that go first in the person's next message where the switch did not say the pointer to the brief at once (t7, `handoff::quiet_prelude`):
     /// the card of the pointer is in the Thread already, and the words wait here until the echo of that message comes (`pointer_said`).
@@ -164,7 +165,11 @@ impl Terminal {
         }
         if !self.person_spoke_here() {
             if !crate::thread_title::of_a_pointer(said) && !self.cuts_the_pointer(said) {
-                self.across.stale = Some(said.trim().to_string()).filter(|said| !said.is_empty());
+                let stale = Some(said.trim().to_string()).filter(|said| !said.is_empty());
+                if stale != self.across.stale {
+                    self.across.stale = stale;
+                    self.save_above();
+                }
             }
             return false;
         }
@@ -345,7 +350,7 @@ impl Terminal {
             Title::Kept(title) => Some(title.clone()),
             Title::Free => None,
         };
-        let kept = crate::chat_kept::Kept { title, pointer: self.across.pointer.clone(), rows: self.across.above.clone() };
+        let kept = crate::chat_kept::Kept { title, pointer: self.across.pointer.clone(), stale: self.across.stale.clone(), rows: self.across.above.clone() };
         if let Err(error) = crate::chat_kept::save(session, &kept) {
             eprintln!("cursio: the rows above a Thread could not be kept: {}", crate::io_words::why(&error));
         }
@@ -372,6 +377,8 @@ impl Terminal {
             }
         }
         self.across.pointer = kept.pointer;
+        // The name that the window before let go of is let go of by this one too: told again after the rows, it is the session's old name and no rename (`takes_title`).
+        self.across.stale = kept.stale;
         // The field of this pane is a new one: it has not been given the words yet (`pointer_for_a_new_field`).
         self.across.pointer_in_field = false;
         self.across.above = kept.rows;

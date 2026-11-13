@@ -95,7 +95,7 @@ fn a_thread_that_was_filed_with_a_cut_of_the_pointer_for_its_title_is_called_by_
     let _titles = crate::thread_usage::use_test_dir("pointer-title-filed");
     // What an older Cursio filed under the session: the card of the pointer above it and the cut for the Thread's title.
     let card = Item::User { text: pointer(), queued: false, files: Vec::new() };
-    let kept = crate::chat_kept::Kept { title: Some(cut_of(&pointer(), 77)), pointer: None, rows: vec![(card, String::new())] };
+    let kept = crate::chat_kept::Kept { title: Some(cut_of(&pointer(), 77)), pointer: None, stale: None, rows: vec![(card, String::new())] };
     crate::chat_kept::save("p3-filed", &kept).expect("the rows above are filed");
     let (_connection, terminal) = pane(7603, cx);
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.resumes("p3-filed".to_string())));

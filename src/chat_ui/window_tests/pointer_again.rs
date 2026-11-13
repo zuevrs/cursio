@@ -35,7 +35,7 @@ fn a_field_made_again_takes_the_pointer_that_waits_and_carries_it_once_with_the_
     let prelude = crate::handoff::quiet_prelude(&pointer);
     // The file of the session says that the words wait, as it does after a quiet switch; the pane that is made again reads it.
     let card = Item::User { text: pointer.clone(), queued: false, files: Vec::new() };
-    chat_kept::save(SESSION, &Kept { title: None, pointer: Some(prelude.clone()), rows: vec![(card, String::new())] }).expect("the file is written");
+    chat_kept::save(SESSION, &Kept { title: None, pointer: Some(prelude.clone()), stale: None, rows: vec![(card, String::new())] }).expect("the file is written");
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.load_above(SESSION)));
     assert_eq!(cx.update(|cx| terminal.read(cx).pending_pointer().map(str::to_string)).as_deref(), Some(prelude.as_str()), "the pane knows what waits");
 
