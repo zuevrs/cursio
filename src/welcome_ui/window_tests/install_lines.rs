@@ -28,8 +28,10 @@ fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_
     let (_guard, handle, view) = welcome_window(cx, none_found(), Some(places), WIDE);
     let (heard, _listening) = listen(cx, &view);
     let lines = firstrun::install_lines();
-    // Seven agents have a line that is known, on Windows too: Codex and OpenCode have a native build there and their cards give the npm line (`vendors::windows`, `build228` t1b).
-    assert_eq!(lines.len(), 7, "the agents that have a line that is known: {lines:?}");
+    // Seven agents have a line that is known: Codex and OpenCode have a native build on Windows and their cards give the npm line (`vendors::windows`, `build228` t1b). Mended to the
+    // new fact (build264, item 1): on Windows Cursor Agent has none (its card has a line for a Unix shell only, and says where to look), so there six have a line, and the
+    // row of Cursor Agent has its words in the box and no control.
+    assert_eq!(lines.len(), if cfg!(windows) { 6 } else { 7 }, "the agents that have a line that is known: {lines:?}");
 
     // The controls wait for the press-down that shows the lines, as the lines do.
     for (agent, _) in &lines {

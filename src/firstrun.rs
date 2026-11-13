@@ -300,7 +300,8 @@ fn probe_in_background_at(rows: &[Row], home: Option<PathBuf>, tell: impl Fn(Fou
 /// The command that installs an agent, to be shown and copied: never run by Cursio. None where there is no way that is known to
 /// be right. It is the first line of the agent's card (`VendorSpec::install`), the one every place that tells a person how to get the agent
 /// starts with: this screen, the Thread's band of an agent that is not installed, and the Agents page. None on Windows for an agent whose card
-/// says it has no native way there (`vendors::windows::install_here`): a line that does not give a working agent is not offered.
+/// says it has no native way there, or says where to look instead of giving a line (`vendors::windows::install_here`): a line that does not give a
+/// working agent is not offered, and the words that stand in its place are `get_it`'s.
 pub fn install_line(agent: Agent) -> Option<&'static str> {
     crate::vendors::windows::install_here(agent.spec()).first().map(|way| way.line)
 }
@@ -343,10 +344,51 @@ pub fn and_list(names: &[&str]) -> String {
     }
 }
 
-/// How each agent that has a known way is installed, in the order the rows are in: what `SHOW_HOW_TO_INSTALL` shows. These lines
-/// are only ever shown; the person runs one, in a terminal of their own.
+/// How each agent that has a known way is installed, in the order the rows are in: the lines that `SHOW_HOW_TO_INSTALL` shows, each with the control that
+/// types it. These lines are only ever shown; the person runs one, in a terminal of their own. What the first screen draws is `get_its`, which has
+/// the words of an agent that has none beside them; this is the lines of it, for the tests that press the controls.
+#[cfg(test)]
 pub fn install_lines() -> Vec<(Agent, &'static str)> {
     Agent::all().iter().copied().filter_map(|agent| install_line(agent).map(|line| (agent, line))).collect()
+}
+
+/// What an agent that is not installed is shown in the place of its install line, on the first screen and in the band of its Thread: a line to
+/// copy, or, where its card has no line that is known to be right for the system and says where to look instead, those words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GetIt {
+    /// A command: shown whole, and typed into a terminal by a button when the person asks (never run).
+    Line(&'static str),
+    /// A sentence that says where to look, with no command in it: nothing is typed from it.
+    Words(&'static str),
+}
+
+impl GetIt {
+    /// What the box shows.
+    pub fn text(self) -> &'static str {
+        match self {
+            GetIt::Line(text) | GetIt::Words(text) => text,
+        }
+    }
+}
+
+/// What an agent is shown to get it on the system `windows` says: its first line, else the words its card has for the system, else nothing.
+/// `windows` is the system, given and not read, so that a test asks for both.
+pub fn get_it_for(agent: Agent, windows: bool) -> Option<GetIt> {
+    let spec = agent.spec();
+    match crate::vendors::windows::install_for(spec, windows).first() {
+        Some(way) => Some(GetIt::Line(way.line)),
+        None => spec.windows.words().filter(|_| windows).map(GetIt::Words),
+    }
+}
+
+/// What an agent is shown to get it on this system (`get_it_for`).
+pub fn get_it(agent: Agent) -> Option<GetIt> {
+    get_it_for(agent, cfg!(windows))
+}
+
+/// What the first screen shows to get each agent that has a way, or words in the place of one, in the order the rows are in.
+pub fn get_its() -> Vec<(Agent, GetIt)> {
+    Agent::all().iter().copied().filter_map(|agent| get_it(agent).map(|how| (agent, how))).collect()
 }
 
 #[cfg(test)]
@@ -403,9 +445,14 @@ mod tests {
         assert_eq!(check_of(Agent::Claude).command, Some(&["auth", "status"][..]));
         assert_eq!(check_of(Agent::Codex).command, Some(&["login", "status"][..]));
         // Two agents have no line on any system (Grok and dsh); on Windows an agent whose card says it has no native way has none either (`vendors::windows`,
-        // `build180` t1; no card says it since `build228` t1b: Codex and OpenCode are native there), so there the count is those, if any, and the two.
-        let no_native_way = if cfg!(windows) { Agent::all().iter().filter(|agent| agent.spec().windows.way == crate::vendors::windows::Way::NeedsWsl).count() } else { 0 };
-        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_native_way);
+        // `build180` t1; no card says it since `build228` t1b: Codex and OpenCode are native there), nor has one whose card says where to look in the place of a line
+        // (mended to the new fact, `build264` item 1: Cursor Agent, for which `get_it` has those words), so there the count is those, if any, and the two.
+        let no_line_there = if cfg!(windows) {
+            Agent::all().iter().filter(|agent| agent.spec().windows.way == crate::vendors::windows::Way::NeedsWsl || agent.spec().windows.install_words.is_some()).count()
+        } else {
+            0
+        };
+        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_line_there);
     }
 
     #[test]
@@ -676,6 +723,14 @@ mod tests {
         assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains(claude_line)), "{lines:?}");
         // An agent that has no known way is not given a line made up for it.
         assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Grok | Agent::Dsh)), "{lines:?}");
+        // What the first screen draws is `get_its`: those lines, and, beside them in the order of the rows, the words of an agent whose card says where to look in the place of a line
+        // (Cursor Agent on Windows, with no control to type anything); never a line for it.
+        let its = get_its();
+        let with_a_line: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Line(_))).map(|(agent, _)| *agent).collect();
+        assert_eq!(with_a_line, known);
+        let with_words: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Words(_))).map(|(agent, _)| *agent).collect();
+        assert_eq!(with_words, if cfg!(windows) { vec![Agent::Cursor] } else { Vec::new() });
+        assert!(its.iter().all(|(agent, _)| !matches!(*agent, Agent::Grok | Agent::Dsh)), "{its:?}");
     }
 
     #[cfg(unix)]
