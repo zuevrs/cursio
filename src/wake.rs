@@ -1,4 +1,4 @@
-//! Wake-on-LAN magic packet construction, local network interface lookup via `getifaddrs`,
+//! Wake-on-LAN magic packet construction, local network interface lookup via `getifaddrs` (`GetAdaptersInfo` on Windows),
 //! UDP broadcast sender, and the `cursio wake NAME [--json]` command.
 
 use serde::{Deserialize, Serialize};
@@ -8,6 +8,10 @@ use std::ffi::CStr;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::{Mutex, OnceLock};
+
+/// The adapters of a Windows computer, read as candidates for the address that wakes it; its parsing is also built for the tests of every system.
+#[cfg(any(windows, test))]
+mod adapters;
 
 /// Honest one-line explanation shown after pressing "Wake" or running `cursio wake NAME`.
 pub const WAKE_SENT_MESSAGE: &str =
@@ -170,8 +174,8 @@ fn is_en_or_eth(name: &str) -> bool {
 
 /// Discovers this machine's main network interface MAC and IPv4 broadcast address via `getifaddrs` without starting any program.
 ///
-/// The list of interfaces is not available on Windows yet (`getifaddrs` is Unix's): there it is empty, and a computer that is a Windows PC says
-/// nothing of how to wake it, so no Wake is offered for it. `CURSIO_FAKE_WAKE` still works there.
+/// A Windows PC has no `getifaddrs`: its list of interfaces is the one that `GetAdaptersInfo` gives (`wake::adapters`), which is asked of the system and starts no program
+/// either. The choice among them is the same on every system: the interface that the default route leaves by, else the first that has a MAC and a broadcast address.
 pub fn local_wake_info() -> Option<WakeInfo> {
     if let Ok(fake) = std::env::var("CURSIO_FAKE_WAKE")
         && let Some((mac, bcast)) = fake.trim().split_once(',')
@@ -183,8 +187,9 @@ pub fn local_wake_info() -> Option<WakeInfo> {
         }
     }
 
-    #[cfg_attr(windows, allow(unused_mut))]
     let mut candidates: Vec<IfCandidate> = Vec::new();
+    #[cfg(windows)]
+    candidates.extend(adapters::candidates());
     #[cfg(unix)]
     unsafe {
         let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
