@@ -90,3 +90,129 @@ fn the_checksum_line_of_the_zip_is_read_as_the_checksum_line_of_the_dmg_is() {
     assert_eq!(read_sum(&format!("{SUM}  {name}\n"), &name).as_deref(), Some(SUM));
     assert_eq!(read_sum(&format!("{SUM}  {}\n", dmg_name("0.1.0-alpha.3")), &name), None, "the sum of the dmg is not the sum of the zip");
 }
+
+// ---- The dmg of each CPU (build270): how `release.yml` asks for it, makes it, names it and looks at the program inside ----
+//
+// The workflow is read as text (no YAML crate is a dependency), and the few lines of it that decide something are cut out and RUN with `bash`, with a
+// stand-in `lipo` that says what the test says it says, so that the rule is tried and not only read. The program that `bundle.sh` bundles for each CPU is
+// tried in `release/bundle_arch_test.sh`, which needs `clang` and `lipo` and is run by hand like the other `release/*_test.sh`.
+
+const RELEASE_YML: &str = ".github/workflows/release.yml";
+
+fn read(relative: &str) -> String {
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)).unwrap_or_else(|why| panic!("{relative} was not read: {why}"))
+}
+
+/// The lines of a file that are not only a comment.
+fn code_of(text: &str) -> String {
+    text.lines().filter(|line| !line.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n")
+}
+
+/// The lines of `release.yml` from the first that has `from` in it to the first line from there on that ends with `last`, each trimmed.
+fn lines_between(text: &str, from: &str, last: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.iter().position(|line| line.contains(from)).unwrap_or_else(|| panic!("release.yml has no line with {from:?}"));
+    let end = lines[start..].iter().position(|line| line.trim().ends_with(last)).map(|at| start + at).unwrap_or_else(|| panic!("no line ends with {last:?} after {from:?}"));
+    lines[start..=end].iter().map(|line| line.trim().to_string()).collect()
+}
+
+/// Runs lines of a step of `release.yml` with `bash -c` as the step does (`set -euo pipefail`), with the variables `env` and a `lipo` that prints `lipo_says`;
+/// whether they ended well.
+#[cfg(unix)]
+fn run_step_lines(lines: &[String], env: &[(&str, &str)], lipo_says: &str) -> bool {
+    use crate::testkit::{scratch, stage};
+    let dir = scratch::fresh("release-cpu");
+    stage::executable(&dir.join("lipo"), format!("#!/bin/sh\necho '{lipo_says}'\n"));
+    let script = format!("set -euo pipefail\nexe=target/Cursio.app/Contents/MacOS/cursio\n{}\n", lines.join("\n"));
+    let mut command = std::process::Command::new("bash");
+    command.arg("-c").arg(script).env_clear().env("PATH", format!("{}:/usr/bin:/bin", dir.display()));
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    command.output().expect("bash starts").status.success()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_program_in_the_app_must_be_for_the_cpu_that_the_run_is_for_and_an_arm64_run_still_takes_nothing_else() {
+    let text = read(RELEASE_YML);
+    let check = lines_between(&text, r#"arch="${CURSIO_MAC_ARCH:-arm64}""#, r#"exit 1; }"#);
+    assert_eq!(check.len(), 2, "the check is the line that says the CPU and the line that compares: {check:?}");
+    // (the CPU the run is for, what lipo says of the program, whether the step goes on)
+    let table: &[(Option<&str>, &str, bool)] = &[
+        (None, "arm64", true),
+        (None, "x86_64", false),
+        (None, "x86_64 arm64", false),
+        (Some("arm64"), "arm64", true),
+        (Some("arm64"), "x86_64", false),
+        (Some("arm64"), "x86_64 arm64", false),
+        (Some("x86_64"), "x86_64", true),
+        (Some("x86_64"), "arm64", false),
+        (Some("x86_64"), "x86_64 arm64", false),
+        (Some("x86_64"), "", false),
+    ];
+    for &(arch, says, goes_on) in table {
+        let env: Vec<(&str, &str)> = arch.map(|arch| ("CURSIO_MAC_ARCH", arch)).into_iter().collect();
+        assert_eq!(run_step_lines(&check, &env, says), goes_on, "the run is for {arch:?} and lipo says {says:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_is_for_arm64_or_x86_64_and_an_intel_build_is_never_a_draft() {
+    let text = read(RELEASE_YML);
+    let rule = lines_between(&text, r#"case "$CURSIO_MAC_ARCH" in"#, "fi");
+    assert!(rule.len() >= 6, "the rule is a `case` and an `if`: {rule:?}");
+    // (the CPU, the mode, whether the run goes on)
+    for (arch, mode, goes_on) in [
+        ("arm64", "draft", true),
+        ("arm64", "trial", true),
+        ("x86_64", "trial", true),
+        ("x86_64", "draft", false),
+        ("riscv64", "trial", false),
+        ("arm", "trial", false),
+        ("", "trial", false),
+        ("ARM64", "trial", false),
+    ] {
+        assert_eq!(run_step_lines(&rule, &[("CURSIO_MAC_ARCH", arch), ("MODE", mode)], "arm64"), goes_on, "CPU {arch:?}, mode {mode:?}");
+    }
+}
+
+#[test]
+fn the_form_of_run_workflow_asks_for_the_cpu_and_a_tag_a_pull_request_and_a_run_that_says_nothing_are_arm64() {
+    let text = read(RELEASE_YML);
+    let form = text.split("  workflow_dispatch:\n").nth(1).and_then(|rest| rest.split("  pull_request:\n").next()).expect("the form of Run workflow");
+    assert!(form.contains("      arch:\n"), "the form has no `arch`: {form}");
+    assert!(form.contains("        options: [arm64, x86_64]\n"), "the choices of `arch` are arm64 and x86_64: {form}");
+    assert!(form.contains("        default: arm64\n"), "what the form says when nobody chooses is arm64 (`mode` says trial the same way): {form}");
+    // The one place that turns the form into the CPU: any other event, and an older form that has no `arch`, are arm64.
+    let env = "      CURSIO_MAC_ARCH: ${{ (github.event_name == 'workflow_dispatch' && inputs.arch) || 'arm64' }}";
+    assert!(text.lines().any(|line| line == env), "the job has no line `{env}`");
+}
+
+#[test]
+fn the_dmg_job_names_its_files_for_the_cpu_and_the_draft_takes_the_arm64_ones_alone() {
+    let text = read(RELEASE_YML);
+    let (dmg_job, draft_job) = text.split_once("\n  draft:\n").expect("the draft job follows the dmg job");
+    let dmg = code_of(dmg_job);
+    assert!(!dmg.contains("-arm64.dmg") && !dmg.contains("version }}-arm64"), "the job that builds names the CPU in a file, and the Intel build would have the arm64 name:\n{dmg}");
+    assert_eq!(dmg.matches("Cursio-$VERSION-$CURSIO_MAC_ARCH.dmg").count(), 4, "the dmg is made, checked, notarized and listed under the one name that the CPU gives it");
+    assert!(dmg.contains("name: cursio-${{ steps.ver.outputs.version }}-${{ env.CURSIO_MAC_ARCH }}"), "the files of a run are kept under a name that has the CPU in it");
+    let draft = code_of(draft_job);
+    assert!(draft.contains("name: cursio-${{ needs.dmg.outputs.version }}-arm64") && draft.contains(r#"dmg="Cursio-$VERSION-arm64.dmg""#), "the draft is made from the arm64 files, and says so in their names");
+}
+
+#[test]
+fn the_build_the_bundle_and_the_notices_follow_the_cpu_and_the_arm64_ones_are_as_they_were() {
+    let text = read(RELEASE_YML);
+    let code = code_of(&text);
+    // One `cargo build` line with the lock, as the supply chain test wants it, and it takes the target only for Intel.
+    assert_eq!(code.matches("cargo build").count(), 1, "release.yml builds with cargo once");
+    assert!(code.contains("cargo build --locked --release $target_flag"), "the build takes the flag that the CPU gives it");
+    assert!(code.contains(r#"target_flag="--target x86_64-apple-darwin""#), "the Intel build is cargo's cross build");
+    assert!(code.contains("target/x86_64-apple-darwin/release/cursio"), "the bundle step looks at the program where a build with --target puts it");
+    assert!(code.contains(r#"python3 release/gen_notices.py --target "$triple" --out dist/THIRD-PARTY-LICENSES.txt"#), "the notices are made for the CPU: the two lists differ");
+    assert!(code.contains("targets: ${{ env.CURSIO_MAC_ARCH == 'x86_64' && 'x86_64-apple-darwin,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl,aarch64-unknown-linux-musl' }}"), "the Intel target is fetched for the Intel build only");
+    // The cache of the arm64 builds keeps its key (a new one would make the next release build from nothing); Intel has its own.
+    assert!(code.contains("shared-key: ${{ env.CURSIO_MAC_ARCH == 'x86_64' && 'release-x86_64' || 'release' }}"), "the Intel build has a cache of its own and the arm64 one keeps `release`");
+}
