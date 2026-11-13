@@ -40,10 +40,10 @@ const INSTALLED: &str = "0.1.0-alpha.1";
 #[cfg(unix)]
 pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PathBuf);
 
-/// The row of a newer Claude Code: it runs 2.1.2 and 2.1.9 is out.
+/// The row of a newer Claude Code: it runs `installed` and `newest` is out.
 #[cfg(unix)]
-fn record() -> Record {
-    let look = AgentLook { key: "claude".to_string(), installed: "2.1.2".to_string(), newest: "2.1.9".to_string() };
+fn record_of(installed: &str, newest: &str) -> Record {
+    let look = AgentLook { key: "claude".to_string(), installed: installed.to_string(), newest: newest.to_string() };
     Record { agents_answered: update_check::now(), agents: vec![look], ..Record::default() }
 }
 
@@ -53,14 +53,21 @@ fn says(dir: &std::path::Path, version: &str) {
     std::fs::write(dir.join("version"), format!("{version} (Claude Code)\n")).unwrap();
 }
 
-/// A window with that one row, given by hand, a file of the test's own for what the notice keeps, and a Claude Code stand-in in a place of the
-/// test's own that the notice reads the version from. `press` is the switch that has Update press Return.
+/// A window with that one row (Claude Code on 2.1.2, 2.1.9 out), given by hand, a file of the test's own for what the notice keeps, and a Claude Code
+/// stand-in in a place of the test's own that the notice reads the version from. `press` is the switch that has Update press Return.
 #[cfg(unix)]
 fn open_with(cx: &mut TestAppContext, name: &str, press: bool) -> Scene {
+    open_versions(cx, name, press, "2.1.2", "2.1.9")
+}
+
+/// `open_with` for a Claude Code that runs `installed` while `newest` is out.
+#[cfg(unix)]
+fn open_versions(cx: &mut TestAppContext, name: &str, press: bool, installed: &str, newest: &str) -> Scene {
     let dir = std::env::temp_dir().join(format!("cursio-agent-update-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
-    says(&dir, "2.1.2");
+    says(&dir, installed);
+    let record = record_of(installed, newest);
     let program = stage::executable(&dir.join("bin").join("claude"), format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then cat '{}/version'; fi\n", dir.display()));
     // The system looks at a program the first time it is run, which takes a moment under load: that run is made here, and not by the notice.
     stage::first_run(&program);
@@ -74,7 +81,7 @@ fn open_with(cx: &mut TestAppContext, name: &str, press: bool) -> Scene {
         ws.update.repo = Some(REPO.to_string());
         ws.update.path = kept.join("update.json");
         ws.update.dirs = places;
-        ws.update.learn(record());
+        ws.update.learn(record);
         ws
     });
     (guard, handle, workspace, dir)
@@ -542,4 +549,142 @@ fn the_words_of_a_followed_update_wrap_where_two_versions_are_cut_so_the_reason_
     ends(cx, Ending::Unread { why: "it did not answer in 5 seconds and was stopped".into() });
     let wraps = row_height(cx, &scene);
     assert!(wraps >= plain + 10.0, "`The version could not be read: ...` takes a second line: {wraps} against {plain}");
+}
+
+/// What the stand-in of Claude Code becomes when an update puts a new program in the place of the old one: a program that says `version` and adds a line
+/// to the file `reads` of the test's folder each time it is asked, so that the test can say how many times the window asked. It is put there whole, by a
+/// rename, and its first run is made here (`stage`), as the first stand-in's is.
+#[cfg(unix)]
+fn becomes(dir: &std::path::Path, version: &str) {
+    let script = format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo x >> '{0}/reads'; echo '{version} (Claude Code)'; fi\n", dir.display());
+    stage::first_run(&stage::executable(&dir.join("bin").join("claude"), script));
+}
+
+/// How many times the program that `becomes` has been asked for its version.
+#[cfg(unix)]
+fn reads(dir: &std::path::Path) -> usize {
+    std::fs::read_to_string(dir.join("reads")).map_or(0, |text| text.lines().count())
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_update_that_no_sight_of_the_tab_showed_is_told_by_the_programs_own_version_and_the_row_and_the_file_say_it(cx: &mut TestAppContext) {
+    let scene = open_versions(cx, "polled", false, "2.1.3", "2.1.9");
+    press(cx, &scene, 0);
+    // The tab says nothing at all: no program is seen in front of its shell, no mark comes and nothing is printed. The line is run where the window sees
+    // none of it, and the program is on the new version, as an update leaves it.
+    assert_eq!(stage_of(cx, &scene), Stage::Typed);
+    becomes(&scene.3, "2.1.9");
+    // A second short of the poll's period nothing has been asked, and the row is as it was.
+    pass(cx, follow::POLL_EVERY - Duration::from_secs(1));
+    assert_eq!((reads(&scene.3), stage_of(cx, &scene)), (0, Stage::Typed));
+    assert_eq!(row(cx, &scene), ("2.1.3 \u{2192} 2.1.9".to_string(), true));
+    // The period: the program is asked for its version, says 2.1.9, and the row says what it is on.
+    pass(cx, Duration::from_secs(2));
+    assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::Took { now: "2.1.9".into() }));
+    assert_eq!(row(cx, &scene), ("Now on 2.1.9".to_string(), false), "the row says what the agent is on now, and has nothing left to press");
+    // What the window keeps is the new version, in memory and in the file (a start does not show an update that was made).
+    let kept = scene.2.read_with(cx, |ws, _| ws.update.record.agents.clone());
+    assert_eq!(kept, [AgentLook { key: "claude".into(), installed: "2.1.9".into(), newest: "2.1.9".into() }]);
+    assert_eq!(Record::load(&scene.3.join("update.json")).agents, kept);
+    // The poll ended with it: the ten minutes go by, the program is asked no more, and the tab's own ten minutes change nothing.
+    pass(cx, follow::BOUND);
+    assert_eq!(reads(&scene.3), 1, "one reading found it, and none came after");
+    assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::Took { now: "2.1.9".into() }));
+    // The list is opened (the row is seen) and shut: the row is gone, because the agent is on the newest, and the mark goes with it.
+    let (handle, workspace) = (scene.1, scene.2.clone());
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
+    assert_eq!(row(cx, &scene).0, "Now on 2.1.9", "the list shows it");
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
+    assert!(follows(cx, &scene).is_empty(), "what was seen is let go");
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "nothing is newer any more");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_program_that_keeps_saying_the_old_version_leaves_the_row_as_it_was_and_is_asked_once_each_period_until_the_bound(cx: &mut TestAppContext) {
+    let scene = open_versions(cx, "polled-same", false, "2.1.3", "2.1.9");
+    becomes(&scene.3, "2.1.3");
+    press(cx, &scene, 0);
+    // One reading each period, and each leaves the row as it was: the poll never says that an update did not take.
+    for asked in 1..follow::POLLS as usize {
+        pass(cx, follow::POLL_EVERY);
+        assert_eq!(reads(&scene.3), asked, "one reading each period");
+        assert_eq!(stage_of(cx, &scene), Stage::Typed, "after {asked} readings");
+        assert_eq!(row(cx, &scene), ("2.1.3 \u{2192} 2.1.9".to_string(), true), "after {asked} readings");
+    }
+    // The last one is at the bound, where the tab's own ten minutes end a line that nobody ran: that is the tab's word, and the poll adds none.
+    pass(cx, follow::POLL_EVERY);
+    assert_eq!(reads(&scene.3), follow::POLLS as usize);
+    assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::NotRun));
+    // Then it stops: another ten minutes ask nothing.
+    pass(cx, follow::BOUND);
+    assert_eq!(reads(&scene.3), follow::POLLS as usize, "the poll stopped at the bound");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_end_that_came_too_early_is_put_right_when_the_program_is_found_on_the_new_version(cx: &mut TestAppContext) {
+    // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
+    {
+        // The tab was closed before the line was over, and the line ran to its end all the same.
+        let scene = open_versions(cx, "early-closed", false, "2.1.3", "2.1.9");
+        press(cx, &scene, 0);
+        let (pane, _) = the_tab(cx, &scene);
+        let workspace = scene.2.clone();
+        scene.1.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.close_pane_of_test(pane, window, cx))).expect("the window is open");
+        cx.run_until_parked();
+        assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::Closed));
+        becomes(&scene.3, "2.1.9");
+        pass(cx, follow::POLL_EVERY);
+        assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::Took { now: "2.1.9".into() }));
+        assert_eq!(row(cx, &scene), ("Now on 2.1.9".to_string(), false));
+    }
+    {
+        // The shell came back before the update had changed anything (a program of the shell's own start was taken for the line), and the version that
+        // was read then was the old one.
+        let scene = open_versions(cx, "early-did-not-take", false, "2.1.3", "2.1.9");
+        press(cx, &scene, 0);
+        let (_, terminal) = the_tab(cx, &scene);
+        in_front(cx, &terminal, "claude");
+        in_front(cx, &terminal, "zsh");
+        assert_eq!(settled(cx, &scene), Stage::Over(Ending::DidNotTake { still: "2.1.3".into() }));
+        becomes(&scene.3, "2.1.9");
+        pass(cx, follow::POLL_EVERY);
+        assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::Took { now: "2.1.9".into() }));
+        assert_eq!(row(cx, &scene), ("Now on 2.1.9".to_string(), false));
+    }
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_reading_that_fails_and_a_row_that_did_not_know_its_version_say_nothing_and_only_a_new_version_does(cx: &mut TestAppContext) {
+    // Each window is let go of before the next one opens: the windows of the tests share one lock, which a window that is still held would never give.
+    {
+        // An update moves the program (for a moment it is not there), then it ends with an error: neither is told, and the next reading looks again.
+        let scene = open_versions(cx, "polled-fails", false, "2.1.3", "2.1.9");
+        press(cx, &scene, 0);
+        std::fs::remove_file(scene.3.join("bin").join("claude")).unwrap();
+        pass(cx, follow::POLL_EVERY);
+        assert_eq!(stage_of(cx, &scene), Stage::Typed, "the program is not there: nothing is said");
+        stage::first_run(&stage::executable(&scene.3.join("bin").join("claude"), "#!/bin/sh\nexit 3\n"));
+        pass(cx, follow::POLL_EVERY);
+        assert_eq!(stage_of(cx, &scene), Stage::Typed, "it ended with an error: nothing is said");
+        assert_eq!(row(cx, &scene), ("2.1.3 \u{2192} 2.1.9".to_string(), true));
+        becomes(&scene.3, "2.1.9");
+        pass(cx, follow::POLL_EVERY);
+        assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::Took { now: "2.1.9".into() }));
+    }
+    {
+        // A row that did not know its version (the Agents page asks so when the check has not looked) has nothing to compare with: the program is on
+        // another version than none, and that tells nothing.
+        let scene = open_versions(cx, "polled-unknown", false, "2.1.3", "2.1.9");
+        let (handle, workspace) = (scene.1, scene.2.clone());
+        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.agent_update("claude", "claude update", None, true, window, cx))).unwrap();
+        cx.run_until_parked();
+        becomes(&scene.3, "2.1.9");
+        pass(cx, follow::BOUND - Duration::from_secs(1));
+        assert_eq!(stage_of(cx, &scene), Stage::Typed, "no version to compare with: the poll says nothing");
+        assert_eq!(row(cx, &scene), ("2.1.3 \u{2192} 2.1.9".to_string(), true));
+    }
 }

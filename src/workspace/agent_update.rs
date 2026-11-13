@@ -20,6 +20,12 @@
 //! One thing is not heard (b917): a shell that says nothing of its commands (no `OSC 133`) and ran the line in less than the server's look at the
 //! front says nothing at all. While the line is only typed, the tab's own silence is looked at once a second (`agent_update_watch`, a cheap
 //! reading), and when the tab has printed and been quiet for `follow::QUIET` its screen is read once for the shell's prompt under the line.
+//!
+//! And the row does not rest on the tab alone. The end of a tab can be missed whichever way it is looked at (a prompt that is not known, a program of the
+//! shell's own start taken for the line, a tab closed before the line was over), and then nothing else looks: the agent is on its new version and the row
+//! says that it is not, until the next day's check. So for the ten minutes after `Update` the agent's own version is read every `follow::POLL_EVERY`
+//! (`agent_update_poll`, off the window's thread, one reading at a time), and a version that is another one ends the follow with `Now on 2.1.9` at once,
+//! whatever stage the tab was in and whichever end it had reached.
 
 use super::*;
 use crate::layout::PaneId;
@@ -28,7 +34,7 @@ use crate::update_check::follow::{self, Ending, Front, Seen, Stage};
 
 /// One update that the window follows: the agent whose card has this key, the tab that its line was typed into, the version the row showed when
 /// `Update` was pressed, how far it has got, and the tasks that are on their way in that stage (dropped with the follow, and replaced when the
-/// stage changes).
+/// stage changes), and the poll of the agent's version, which goes through every stage.
 pub(super) struct Follow {
     pub(super) key: &'static str,
     pub(super) pane: PaneId,
@@ -45,6 +51,10 @@ pub(super) struct Follow {
     read: Option<Task<()>>,
     /// The watch of the tab's silence while the line is only typed (`Typed`), for a line that ends before any look at the front or any mark can see it.
     watch: Option<Task<()>>,
+    /// The poll of the agent's own version for the ten minutes after `Update` (`follow::POLL_EVERY`), whatever stage the tab is in: only the agent's new version
+    /// puts it away, and so does the follow itself. None where the row did not know its version (there is nothing to compare with) and where no place was
+    /// given to look in.
+    poll: Option<Task<()>>,
     /// Whether the screen was read for the quiet that the tab is in now (`follow::is_to_be_read`).
     looked: bool,
 }
@@ -71,7 +81,8 @@ impl Workspace {
         self.update.follows.retain(|follow| follow.key != key);
         let wait = self.agent_update_wait(pane, cx);
         let watch = self.agent_update_watch(pane, cx);
-        self.update.follows.push(Follow { key, pane, line, before, stage: Stage::Typed, seen: false, wait: Some(wait), read: None, watch: Some(watch), looked: false });
+        let poll = if before.is_some() { self.agent_update_poll(pane, key, cx) } else { None };
+        self.update.follows.push(Follow { key, pane, line, before, stage: Stage::Typed, seen: false, wait: Some(wait), read: None, watch: Some(watch), poll, looked: false });
         self.agent_update_told(cx);
     }
 
@@ -194,6 +205,10 @@ impl Workspace {
         follow.read = read;
         // The watch of the quiet is for a line that is only typed: any other stage has its own sights.
         follow.watch = None;
+        // The poll goes on through every stage, an end that came too early included, and is let go only when the agent is found on its new version.
+        if matches!(follow.stage, Stage::Over(Ending::Took { .. })) {
+            follow.poll = None;
+        }
         self.agent_update_told(cx);
     }
 
@@ -220,6 +235,42 @@ impl Workspace {
         }
         self.agent_update_to(at, Stage::Over(ending), cx);
         cx.notify();
+    }
+
+    /// The poll of the agent's own version: `follow::POLLS` times, each `follow::POLL_EVERY` (the ten minutes after `Update`), the program is asked for its
+    /// version where the first check read it, off the window's thread, and what it said is told to the follow (`agent_update_polled`). One reading at a time:
+    /// the next one is waited for only after the last one has come back, so a program is started once in a period and never in a burst. None where no place was
+    /// given to look in (a window that was given none reads none) and where the card is not known.
+    fn agent_update_poll(&self, pane: PaneId, key: &'static str, cx: &mut Context<Self>) -> Option<Task<()>> {
+        let vendor = crate::vendors::by_key(key)?;
+        if self.update.dirs.is_empty() {
+            return None;
+        }
+        let dirs = self.update.dirs.clone();
+        Some(cx.spawn(async move |this, cx| {
+            for _ in 0..follow::POLLS {
+                cx.background_executor().timer(follow::POLL_EVERY).await;
+                let places = dirs.clone();
+                let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_again(vendor, &places) }).await;
+                let Ok(more) = this.update(cx, |this, cx| this.agent_update_polled(pane, read, cx)) else { break };
+                if !more {
+                    break;
+                }
+            }
+        }))
+    }
+
+    /// One reading of the poll came back. A version that is another one than the row showed is what the agent is on now, and the follow ends with it at once,
+    /// by the road of the tab's own reading (`agent_update_read_done`): whatever stage the tab was in and whichever end it had reached, so that a `DidNotTake`,
+    /// `NotRun`, `NotEnded` or `Closed` that came too early is put right. Any other reading says nothing and the poll goes on. Says whether it goes on: not when
+    /// the follow is gone, and not when the agent was found on its new version.
+    fn agent_update_polled(&mut self, pane: PaneId, read: Result<String, String>, cx: &mut Context<Self>) -> bool {
+        let Some(at) = self.update.follows.iter().position(|follow| follow.pane == pane) else { return false };
+        let Some(now) = follow::poll_took(self.update.follows[at].before.as_deref(), read) else { return true };
+        self.agent_update_took(self.update.follows[at].key, &now);
+        self.agent_update_to(at, Stage::Over(Ending::Took { now }), cx);
+        cx.notify();
+        false
     }
 
     /// The agent is on another version than the check found: its look in the record and its row say the new one, and the file is written. The row

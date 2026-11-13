@@ -9,6 +9,10 @@
 //! from a line that waits for Return, and for that case alone the tab says a fifth thing, read from what it printed and not from a mark: it printed,
 //! went quiet for `QUIET`, and shows the shell's prompt again under the line (`PromptBack`, `prompt_is_back`; b917). When the line is over the
 //! agent's version is read again, the way the first check read it (`agents::read_again`), and `ending` says in one word what that came to.
+//!
+//! No sight of a tab is certain, and when its end is missed nothing else looks, so the row does not rest on the tab alone: for the `BOUND` after
+//! `Update` the program is also asked for its own version every `POLL_EVERY`, and a version that is another one ends the update at once, whatever the
+//! tab was seen to do (`poll_took`).
 
 use std::time::Duration;
 
@@ -26,6 +30,15 @@ pub const QUIET: Duration = Duration::from_secs(5);
 /// How often the tab of a line that was typed is looked at for its silence: one cheap reading of how long it printed nothing, and the screen only
 /// when it has been quiet for `QUIET` (`is_to_be_read`).
 pub const WATCH_EVERY: Duration = Duration::from_secs(1);
+
+/// How often the agent's own version is read while an update is followed (`poll_took`): one reading at a time, and the next one begins this long after the
+/// last one ended, so a program is started once in this time and never in a burst. The tab is only as good as what was seen of it (a shell that says nothing
+/// of its commands, a prompt that is not known, a tab closed early), and when its end is missed nothing else looks: the program's own word is what the row
+/// can always rest on.
+pub const POLL_EVERY: Duration = Duration::from_secs(20);
+
+/// How many readings the poll makes: one each `POLL_EVERY` for the `BOUND` after `Update`, and then it stops.
+pub const POLLS: u32 = (BOUND.as_secs() / POLL_EVERY.as_secs()) as u32;
 
 /// How many rows of the end of the tab are read for the prompt: the line that was typed, and what the shell said under it.
 pub const READ_ROWS: usize = 40;
@@ -165,6 +178,17 @@ pub fn ending(before: Option<&str>, read: Result<String, String>) -> Ending {
         Err(why) => Ending::Unread { why },
         Ok(now) if before == Some(now.as_str()) => Ending::DidNotTake { still: now },
         Ok(now) => Ending::Took { now },
+    }
+}
+
+/// What one reading of the poll says: the version the agent is on now, when it is another one than the row showed (`Took`, whichever way it moved), and
+/// nothing otherwise. A poll never says that an update did not take (the tab's sights and the bound say that), a reading that failed says nothing (an update
+/// moves the program for a moment, and the next reading looks again), and a row that did not know its version has nothing to compare with.
+pub fn poll_took(before: Option<&str>, read: Result<String, String>) -> Option<String> {
+    before?;
+    match ending(before, read) {
+        Ending::Took { now } => Some(now),
+        _ => None,
     }
 }
 
