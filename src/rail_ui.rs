@@ -508,8 +508,8 @@ fn level_tone(level: rail::Level, theme: &Theme) -> Hsla {
 /// at the tile's corner. Where the pointer is on its slot (`group`) the square takes a tone. The one whose card is open is lit by the pill's plate
 /// (`lit_plate`, one piece that glides from tile to tile) with the glyph on it: a tile that has only the neutral ground has none of its own then
 /// (`tile_fill`), as the landing's open tile is (build161 item 3). `ground` is how much of its own ground the tile has (`ground_of`): all of it (1),
-/// none (0: the plate is under it), or a part while the plate goes by, which is the tile with its ground over the tile without, as clear as the
-/// plate is far. `kids` is how the panes that stand under it are (see `rail::arrange`): a dot on its lower left for each.
+/// none (0: the plate is under it), or a part while the plate goes by, which is the tile with its ground, as clear as the plate is far, under the
+/// tile without. `kids` is how the panes that stand under it are (see `rail::arrange`): a dot on its lower left for each.
 fn item(
     agent: &Agent,
     chip: Option<&str>,
@@ -578,14 +578,15 @@ fn item(
     } else if ground >= 1.0 {
         tile_with(false)
     } else {
-        // The plate is coming to this tile or leaving it: the tile as it is with its ground, over the tile as it is without, as clear as the plate is far, so the ground
-        // goes as the plate comes and is back as it has gone, and is not taken away in one frame half way.
+        // The plate is coming to this tile or leaving it: the tile with its ground as clear as the plate is far, UNDER the tile without, so the ground goes as the plate
+        // comes and is back as it has gone, and is not taken away in one frame half way. The tile without is over it and whole, so its glyph and its mark are never
+        // seen through a ground that is half there (the other way round, the glyph is drawn twice at half and goes grey, and the dot gets a dark rim).
         div()
             .relative()
             .size(px(TILE as f32))
             .flex_none()
-            .child(tile_with(true))
             .child(div().absolute().top_0().left_0().opacity(ground).child(tile_with(false)))
+            .child(tile_with(true))
     };
     let mut item = div()
         .relative()
@@ -639,13 +640,13 @@ fn lit_plate(top: f32, theme: Theme) -> gpui_kit::Div {
         .shadow(vec![design::edge_ring(open_ring(&theme))])
 }
 
-/// How near the lit square must be to a tile for the tile to have no ground of its own, in slots: the plate is a `DOT` over a `TILE`, so it stands 4 points (a tenth of
-/// a slot of 46) beyond the tile's ground on each side, and from that near the ground is hidden by it as far as it can be seen.
-const GROUND_GONE_WITHIN: f32 = 0.1;
+/// How near the lit square must be to a tile for the tile to have no ground of its own, in slots: within a third of a slot (14 points of 46), where the square is most of the
+/// way over the tile, and so the tiles that the square is between show it, for the ground that would hide it is not yet whole.
+const GROUND_GONE_WITHIN: f32 = 0.3;
 
-/// How far the lit square must be from a tile for the tile to have all of its ground, in slots: a little over half a slot, so the tile that the square has just
-/// left has its ground back by the time the square is half way to the next one.
-const GROUND_BACK_BEYOND: f32 = 0.6;
+/// How far the lit square must be from a tile for the tile to have all of its ground, in slots: nine tenths of a slot, so the tile that the square has left has its ground
+/// back as the square arrives at the next one, and a tile that is a whole slot away is exactly as it is at rest.
+const GROUND_BACK_BEYOND: f32 = 0.9;
 
 /// How much of its own ground the tile of slot `ix` has when the top of the lit square is `top` points down the column (none when no card is open): 1 for all of it,
 /// 0 for none. The square is under the tiles, so a tile that is drawn with its ground hides it, and the ground goes (and comes back) over the part of the way that the
