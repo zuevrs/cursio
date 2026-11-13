@@ -138,6 +138,7 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
     Found {
         here,
         version: program.as_deref().and_then(version_at),
+        place: None,
         signed_in: if here { evidence(card, w) } else { None },
         hooks: hooks_standing(card, &folder),
         adapter: super::adapter_of(card).map(|adapter| AdapterFound {

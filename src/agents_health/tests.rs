@@ -24,6 +24,7 @@ fn fine(card: &VendorSpec) -> Found {
     Found {
         here: true,
         version: Some("1.2.3".into()),
+        place: None,
         signed_in: Some(true),
         hooks: Some(if card.hooks.is_some() { Hooks::Done } else { Hooks::Itself }),
         adapter: Some(AdapterFound { disk: OnDisk::Installed { version: pin.or(Some("1.0.0".into())), trial: false }, cached: None }),
@@ -220,6 +221,36 @@ fn a_fix_says_in_the_cards_own_words_what_to_do_by_hand() {
     assert_eq!(keys, ["sign_in", "install_hooks", "show_update_line", "open_folder", "move_adapter"]);
 }
 
+/// The place of a program: the folder that is read, and the other copies each with its version.
+fn lies(folder: &str, others: &[(&str, Option<&str>)]) -> Option<Place> {
+    let others = others.iter().map(|(folder, version)| Another { folder: PathBuf::from(folder), version: version.map(str::to_string) }).collect();
+    Some(Place { folder: PathBuf::from(folder), others })
+}
+
+#[test]
+fn the_installed_fact_says_the_folder_it_was_read_in_and_a_second_copy_is_a_fact_with_no_fault_and_no_fix() {
+    // The owner's A741: Claude Code stood on his Mac twice (npm 2.1.284 and its own installer 2.1.295) and the line said `Installed` and one version.
+    for card in cards() {
+        let one = fact_of(card, Found { place: lies("/opt/agent/bin", &[]), ..fine(card) }, Kind::Installed);
+        assert_eq!(one.details(), "1.2.3 in /opt/agent/bin", "{}: the folder that was read", card.key);
+        let two = Found { place: lies("/opt/agent/bin", &[("/usr/local/bin", Some("2.1.284"))]), ..fine(card) };
+        let health = judge(card, &two, false);
+        let fact = health.fact(Kind::Installed);
+        assert_eq!(fact.details(), "1.2.3 in /opt/agent/bin; another copy: /usr/local/bin, 2.1.284", "{}", card.key);
+        assert_eq!((fact.grade.clone(), fact.fix.clone()), (Grade::Ok, None), "{}: a second copy is a fact and not a fault: no red, no button", card.key);
+        assert_eq!(health.worst(), None, "{}: and it never becomes the line under the row", card.key);
+        // The doctor's table and JSON say the line and not the details: no folder of the person's is printed there.
+        assert_eq!(fact.line(), "1.2.3", "{}", card.key);
+    }
+    let claude = VendorId::Claude.spec();
+    // A copy whose place says no version, a program that says none either, and more than one other copy.
+    let bare = Found { version: None, place: lies("/a", &[("/b", None), ("/c", Some("0.1.0"))]), ..fine(claude) };
+    assert_eq!(fact_of(claude, bare, Kind::Installed).details(), "Found in /a; another copy: /b; another copy: /c, 0.1.0");
+    // The page may know that a program is here when the look at the folders found none: there is no folder to say.
+    assert_eq!(fact_of(claude, Found { place: None, ..fine(claude) }, Kind::Installed).details(), "1.2.3");
+    assert_eq!(fact_of(claude, Found { here: false, place: lies("/a", &[]), ..fine(claude) }, Kind::Installed).details(), "Not installed", "a program that is not here lies nowhere");
+}
+
 #[cfg(unix)]
 mod on_disk {
     use super::*;
@@ -275,6 +306,52 @@ mod on_disk {
         let health = judge(card, &found, false);
         assert_eq!(health.worst(), None, "{:?}", health.facts);
         assert_eq!(health.fact(Kind::Installed).note, "2.1.310");
+        assert!(!mark.exists(), "the agent is never run");
+    }
+
+    /// The copy that npm leaves: a link in `npm/bin` to the script of a package whose file says its version.
+    fn npm_copy(home: &Path, version: &str) -> PathBuf {
+        let package = home.join("lib/node_modules/@anthropic-ai/claude-code");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("package.json"), format!("{{\"name\":\"@anthropic-ai/claude-code\",\"version\":\"{version}\"}}")).unwrap();
+        let script = stage::executable(&package.join("cli.js"), "#!/bin/sh\n");
+        std::fs::create_dir_all(home.join("npm/bin")).unwrap();
+        std::os::unix::fs::symlink(&script, home.join("npm/bin/claude")).unwrap();
+        home.join("npm/bin")
+    }
+
+    #[test]
+    fn a_second_copy_in_another_folder_is_found_with_its_own_version_and_the_same_file_twice_is_no_second_copy() {
+        let scratch = Scratch::new("health-copies");
+        let (home, mark) = claude_home(&scratch);
+        let npm = npm_copy(&home, "2.1.284");
+        let card = VendorId::Claude.spec();
+        let bin = home.join("bin");
+        // The copy that a start finds is the first folder's; the folder that comes after has the other, and says its own version.
+        let mut place = Where::under(&home);
+        place.dirs = vec![bin.clone(), npm.clone()];
+        let found = found::read(card, &place);
+        assert_eq!(found.version.as_deref(), Some("2.1.310"));
+        assert_eq!(found.place, Some(Place { folder: bin.clone(), others: vec![Another { folder: npm.clone(), version: Some("2.1.284".into()) }] }));
+        let shown = |folder: &Path| crate::os_paths::shown(folder);
+        let wanted = format!("2.1.310 in {}; another copy: {}, 2.1.284", shown(&bin), shown(&npm));
+        assert_eq!(judge(card, &found, false).fact(Kind::Installed).details(), wanted, "what the page's details say of it");
+        // The order of the folders is the order of the start: with npm's folder first, it is the one that is read.
+        place.dirs = vec![npm.clone(), bin.clone()];
+        let found = found::read(card, &place);
+        assert_eq!(found.version.as_deref(), Some("2.1.284"));
+        assert_eq!(found.place, Some(Place { folder: npm.clone(), others: vec![Another { folder: bin.clone(), version: Some("2.1.310".into()) }] }));
+        // The same folder named twice (the search path has `~/.local/bin` and the places that tools install to name it again), and a link to the same file in another folder,
+        // are one copy and not two.
+        std::fs::create_dir_all(home.join("alias")).unwrap();
+        std::os::unix::fs::symlink(home.join("share/claude/versions/2.1.310"), home.join("alias/claude")).unwrap();
+        place.dirs = vec![bin.clone(), bin.clone(), home.join("alias")];
+        let found = found::read(card, &place);
+        assert_eq!(found.place, Some(Place { folder: bin.clone(), others: Vec::new() }), "{:?}", found.place);
+        // No program, no place; and a program whose folder is not named from the root is nobody's.
+        place.dirs = vec![home.join("nothing-here"), PathBuf::from("relative/bin")];
+        let found = found::read(card, &place);
+        assert!(!found.here && found.place.is_none());
         assert!(!mark.exists(), "the agent is never run");
     }
 

@@ -484,6 +484,16 @@ impl SettingsView {
         self.setup.places.clone().unwrap_or_else(Places::current)
     }
 
+    /// A test's clock for what a press came to: the page keeps it for ten minutes, and a test does not wait for them.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn setup_age(&mut self, _by: Duration) {}
+
+    /// How many presses started a job since the window opened, in a test: a press that joins another one starts none.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn setup_started(&self) -> usize {
+        0
+    }
+
     /// The page is opened: what the last change said is let go.
     pub(super) fn setup_forget(&mut self) {
         if self.setup.busy.is_none() {
