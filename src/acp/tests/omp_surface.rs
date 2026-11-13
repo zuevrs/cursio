@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 /// The `type` of the commands that `RpcCommand` speaks (`kind_name`), 48 of omp 18.16.0's 74. A command is added here with the variant.
-const SPOKEN: [&str; 48] = [
+pub(super) const SPOKEN: [&str; 48] = [
     "prompt", "steer", "follow_up", "abort", "abort_and_prompt", "get_state", "set_model", "cycle_model", "get_available_models", "get_available_thinking_levels",
     "set_thinking_level", "cycle_thinking_level", "set_steering_mode", "set_follow_up_mode", "compact", "set_auto_compaction", "set_auto_retry", "abort_retry",
     "bash", "abort_bash", "get_session_stats", "fork", "branch", "get_branch_messages", "get_tree", "switch_session", "set_session_name", "new_session",
@@ -18,7 +18,7 @@ const SPOKEN: [&str; 48] = [
 
 /// The commands of omp 18.16.0 that the bridge does not speak, each with why (the `Need` column of `omp_rpc_parity.md`). A reason that says `later` is a
 /// thing that a person would see or a large step; `nobody asked` is a thing that no window has a place for.
-const NOT_SPOKEN: [(&str, &str); 26] = [
+pub(super) const NOT_SPOKEN: [(&str, &str); 26] = [
     ("open_session", "switch_session, which the bridge sends, calls the same resolver of omp's source"),
     ("navigate_tree", "moves the leaf inside one session file; the Tree window forks and branches instead (later)"),
     ("abort_branch_summary", "stops the summary that navigate_tree may make"),
