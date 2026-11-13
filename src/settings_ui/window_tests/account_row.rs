@@ -185,17 +185,20 @@ fn the_account_chip_with_no_account_or_one_says_there_is_nothing_to_move_to_and_
     let said_now = said(cx, &view);
     assert!(said_now.contains("accounts claude nothing: No account is set up yet; Add account\u{2026} makes the first\n"), "{said_now}");
     assert!(drawn(cx, handle).has("agent-account-said-claude"), "the line is drawn under the buttons of the panel");
-    // One account: there is nothing to move to either, and the press does not make it the one in use.
+    // One account: there is nothing to move to either, and the press writes nothing (the first account that is made is the one in use).
     accounts::add_in(&base, Product::Claude, "work", 1).unwrap();
+    let store_before = std::fs::read_to_string(base.join("accounts.json")).expect("the store is written");
     click_on(cx, handle, "account-switch-claude");
     let said_now = said(cx, &view);
     assert!(said_now.contains("accounts claude nothing: This is the only account; Add account\u{2026} makes another to switch to\n"), "{said_now}");
-    assert!(accounts::active_profile_in(&base, Product::Claude, 1).is_none(), "no account is made the one in use by it");
-    // Two accounts: the press moves to the next, and the line goes.
+    assert_eq!(std::fs::read_to_string(base.join("accounts.json")).expect("the store is still there"), store_before, "the press writes nothing");
+    // Two accounts: the press moves to the other one, and the line goes.
     accounts::add_in(&base, Product::Claude, "home", 1).unwrap();
+    let before = accounts::active_profile_in(&base, Product::Claude, 1).map(|info| info.profile);
+    assert_eq!(before.as_deref(), Some("work"), "the first account that was made is in use");
     click_on(cx, handle, "account-switch-claude");
     let moved = accounts::active_profile_in(&base, Product::Claude, 1).expect("an account is in use now");
-    assert!(["work", "home"].contains(&moved.profile.as_str()), "{moved:?}");
+    assert_eq!(moved.profile, "home", "the press moved to the other account");
     assert!(!said(cx, &view).contains("accounts claude nothing"), "{}", said(cx, &view));
     let _ = std::fs::remove_dir_all(&base);
 }
