@@ -128,7 +128,9 @@ fn md5_is_rfc_1321s_and_the_systems_at_every_length_around_a_block() {
     assert_eq!(md5_hex(&vec![b'a'; 1_000_000]), "7707d6ae4e027c70eea2a935c2296f21");
 }
 
-#[cfg_attr(windows, ignore = "the name of the screen's folder is a hash of the path's text, and the Windows text of the home folder gives another name than the Mac text")]
+// The name is the md5 of the text of a path as a Mac writes it, and the value is what Cursor wrote there. What Cursor writes for a folder of
+// Windows is not known here, so there is no value to hold this to on Windows.
+#[cfg(unix)]
 #[test]
 fn the_screens_name_for_the_home_folder_is_the_one_cursor_wrote() {
     // What `ls ~/.cursor/chats` showed on the machine where the real agent was looked at.
