@@ -22,6 +22,19 @@ fn near(a: f32, b: f32) -> bool {
 /// A card of a tab that has a line of how it stands, three facts and `programs` rows of programs, with the foot of Open and Answer when the
 /// tab `asks` for the person, drawn twice in a window of the test platform.
 fn drawn_card(cx: &mut TestAppContext, appearance: Appearance, tab: usize, asks: bool, programs: usize) -> crate::probe::WindowGuard {
+    drawn_card_with(cx, appearance, tab, asks, programs, None, None)
+}
+
+/// The same, with the mark of the agent that speaks for the tab and how it stands, which the head wears.
+fn drawn_card_with(
+    cx: &mut TestAppContext,
+    appearance: Appearance,
+    tab: usize,
+    asks: bool,
+    programs: usize,
+    head_mark: Option<Mark>,
+    head_status: Option<mark::Status>,
+) -> crate::probe::WindowGuard {
     let found = Facts {
         branch: Some(facts::Branch { name: "fix-login".to_string(), ..Default::default() }),
         ports: vec![3000],
@@ -63,6 +76,8 @@ fn drawn_card(cx: &mut TestAppContext, appearance: Appearance, tab: usize, asks:
         procs: Vec::new(),
         answer: None,
         entries: Vec::new(),
+        head_mark,
+        head_status,
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -80,13 +95,14 @@ fn the_card_has_the_padding_and_the_one_room_between_its_parts_of_the_anatomy_an
         let card = exact("tab-card-4");
         assert!(near(card.2, WIDTH), "{appearance:?}: the card is as wide as it was, {} of {WIDTH}", card.2);
 
-        // The head: the name over the line of how the tab stands, a little of the room between them and the padding all round.
+        // The head, a row of the kit of cards: the name over the line of how the tab stands, with the kit's room above and below the words, and the padding all round.
+        // Mended for design39: the head was the anatomy's own (a name of 20 points and a line of 16 with a little room between them); it is the kit's row now (a name of 18, a line
+        // of 15 right under it, 6 points of air above and under), at the head's left edge where the tab has no agent to show a mark of.
         let (head, state) = (exact("tab-card-head-4"), exact("tab-card-state-4"));
         assert!(near(head.0, card.0 + anatomy::PAD) && near(head.1, card.1 + anatomy::PAD), "{appearance:?}: the head is one padding in from the corner: {head:?} in {card:?}");
-        assert!(near(state.0, head.0) && near(state.3, anatomy::SUB_LINE), "{appearance:?}: the line of how the tab stands is one line of the second size at the head's left edge: {state:?}");
-        let under = state.1 - (head.1 + anatomy::HEAD_LINE);
-        assert!(under > 0.0 && under < anatomy::GAP, "{appearance:?}: the line is {under} under the name's line of {}, closer than the parts are", anatomy::HEAD_LINE);
-        assert!(near(head.3, anatomy::HEAD_LINE + under + anatomy::SUB_LINE), "{appearance:?}: the head is the name's line, the room and the line under it, and {} high", head.3);
+        assert!(near(state.0, head.0) && near(state.3, card_kit::NOTE_LINE), "{appearance:?}: the line of how the tab stands is one line of the quiet size at the head's left edge: {state:?}");
+        assert!(near(state.1, head.1 + card_kit::PAD_Y + card_kit::TITLE_LINE), "{appearance:?}: the line is right under the name's line: {state:?} in {head:?}");
+        assert!(near(head.3, card_kit::row_height(1.0, false)), "{appearance:?}: the head is the name's line and the line under it with the kit's room round them, and {} high", head.3);
 
         // The parts stand one gap apart and no line is between them (the hand-made line took five points more of every room).
         let programs = exact("tab-card-programs-4");
@@ -139,5 +155,25 @@ fn a_card_that_asks_for_nothing_has_no_foot(cx: &mut TestAppContext) {
     let _guard = drawn_card(cx, Appearance::Dark, 4, false, 1);
     for name in ["tab-card-foot-4", "tab-card-open-4", "tab-card-answer-4"] {
         assert!(crate::probe::drawn_of(name).is_none(), "{name} is not drawn on a card of a tab that waits for nobody");
+    }
+}
+
+#[gpui_kit::test]
+fn the_head_wears_the_mark_of_the_agent_before_its_name_and_the_line_of_how_the_tab_stands_is_under_the_name_beside_the_mark(cx: &mut TestAppContext) {
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        let tile: Mark = (widgets::Tint::from(0x6b8cae), widgets::Face::Initials("cl".to_string()));
+        let _guard = drawn_card_with(cx, appearance, 4, false, 0, Some(tile), Some(mark::Status::Needs));
+        let (card, head, state) = (exact("tab-card-4"), exact("tab-card-head-4"), exact("tab-card-state-4"));
+        let (picture, name) = (exact("tab-card-head-4-mark"), exact("tab-card-head-4-title"));
+        assert!(near(picture.0, head.0) && near(picture.2, card_kit::TILE), "{appearance:?}: the mark is a tile of {} at the head's left edge: {picture:?} in {head:?}", card_kit::TILE);
+        assert!(near(name.0, picture.0 + card_kit::TILE + card_kit::GAP), "{appearance:?}: the name stands one gap after the mark: {name:?} {picture:?}");
+        assert!(near(picture.1, name.1), "{appearance:?}: the mark is level with the name's line, not with the middle of two lines: {picture:?} {name:?}");
+        assert!(near(state.0, name.0), "{appearance:?}: the line of how the tab stands begins where the name does, under it: {state:?} {name:?}");
+        assert!(state.1 >= name.1 + name.3 - 0.05, "{appearance:?}: and is under it, not beside it");
+        assert!(head.3 >= crate::scale::row_height(crate::scale::Row::Listed), "{appearance:?}: a head with a mark is the page's own row at the least: {head:?}");
+        // Everything below the head begins at the card's own left edge, where the mark does: the name and the line are the only words that stand in from it.
+        assert!(near(head.0, card.0 + anatomy::PAD), "{appearance:?}: the head is one padding in from the card's edge");
+        let fact = exact("tab-card-label-4-0");
+        assert!(near(fact.0, picture.0), "{appearance:?}: a fact's label begins where the mark does: {fact:?} {picture:?}");
     }
 }

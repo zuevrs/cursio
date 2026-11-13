@@ -63,6 +63,8 @@ fn drawn_rows(cx: &mut TestAppContext, appearance: Appearance, tab: usize, entri
         procs: Vec::new(),
         answer: None,
         entries,
+        head_mark: None,
+        head_status: None,
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

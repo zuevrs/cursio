@@ -16,6 +16,7 @@ use super::overview::Act;
 use super::proc_rows::{ProcRow, RowState};
 // The anatomy of a card (its numbers, its frame, head, facts and foot). `card` is already a module of `workspace`, the two panels.
 use crate::agent_row;
+use crate::controls::card_kit;
 use crate::design::card as anatomy;
 use crate::facts::{self, Facts, Last};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -542,6 +543,10 @@ struct FactsCard {
     answer: Option<PaneId>,
     /// The card of panes: a row for each pane, in the place of `programs` and `procs` (both are empty then). Empty for a tab of one pane.
     entries: Vec<PaneEntry>,
+    /// The mark of the agent that speaks for the tab, which the head wears before the name: the same tile the tab has in its strip. None for a tab that has no agent.
+    head_mark: Option<Mark>,
+    /// How the agent that speaks for the tab stands, as the dot before the line of how it stands says it (`mark::Status::colour`): none for a tab that stands at nothing.
+    head_status: Option<mark::Status>,
 }
 
 /// A row of the card's list of programs, and whether a press on it goes to its pane: any pane that a tab holds is a door, the pane in another tab (the
@@ -626,7 +631,7 @@ impl Render for FactsCard {
         let rows = self.rows.iter().filter(|row| !row.is_state()).cloned().enumerate().map(|(at, row)| {
             let tone = tone_ink(row.tone, theme.text, &theme);
             let value = if row.links.is_empty() || !local {
-                div().min_w_0().line_clamp(3).text_ellipsis().text_color(tone).child(SharedString::from(row.value)).into_any_element()
+                div().min_w_0().line_clamp(2).text_ellipsis().text_color(tone).child(SharedString::from(row.value)).into_any_element()
             } else {
                 div()
                     .flex()
@@ -714,7 +719,7 @@ impl Render for FactsCard {
         let procs = (!self.procs.is_empty()).then(|| {
             let rows = self.procs.iter().take(PROCS_SHOWN).enumerate().map(|(at, (pane, row))| {
                 let pane = *pane;
-                let end = if row.runs() && row.state == RowState::Running { proc_card::memory_text(row, theme) } else { proc_card::state_word(row, theme) };
+                let end = if row.runs() && row.state == RowState::Running { card_kit::tail_word(&theme, crate::project::format_rss(row.memory)) } else { proc_card::state_word(row, theme) };
                 let workspace = self.workspace.clone();
                 let line = proc_card::row_element(row, theme, ("tab-card-proc", at), end)
                     .cursor_pointer()
@@ -827,21 +832,27 @@ impl Render for FactsCard {
                 || "tab-hover-thumb".to_string(),
             )
         });
-        // The lines under the name: how the tab stands (in the colour of how it stands), or else what the place says of it.
-        let stands = state.map(|row| {
-            let tone = tone_ink(row.tone, widgets::tip_hint(theme), &theme);
-            // What asks for the person or has failed is a little heavier than the quiet words of what works: it is read first.
+        // The head, a row of the kit of cards: the mark of the agent that speaks for the tab (the tile the tab has in its strip), its name, and under the name how the tab stands as
+        // words in the colour of how it stands with the dot that its mark has, or else what the place says of it (the folder). What asks for the person or has failed is read
+        // first: it has the four lines of a question and the others two.
+        let lead = match &self.head_mark {
+            Some((tint, face)) => {
+                card_kit::Lead::Mark(mark::tile(card_kit::TILE, tint.clone(), face.clone(), None, theme, ("tab-card-head-mark", tab as u64)).into_any_element())
+            }
+            None => card_kit::Lead::Nothing,
+        };
+        let mut head = card_kit::Row::new(lead, self.label.clone()).lead_part("mark").parts(format!("tab-card-head-{tab}")).note_name(format!("tab-card-state-{tab}"));
+        if let Some(row) = state {
+            let quiet = widgets::tip_hint(theme);
             let loud = row.tone != facts::Tone::Calm;
-            probe::named(
-                anatomy::sub(tone)
-                    .line_clamp(4)
-                    .text_ellipsis()
-                    .when(loud, |this| this.font_weight(gpui_kit::FontWeight::MEDIUM))
-                    .child(SharedString::from(row.value)),
-                move || format!("tab-card-state-{tab}"),
-            )
-        });
-        let hint = self.hint.clone().map(|hint| anatomy::sub(widgets::tip_hint(theme)).line_clamp(2).text_ellipsis().child(hint));
+            head = head.note(SharedString::from(row.value)).note_ink(tone_ink(row.tone, quiet, &theme)).note_lines(if loud { 4 } else { 2 });
+            if let Some(status) = self.head_status {
+                head = head.note_dot(status.colour(theme));
+            }
+        } else if let Some(hint) = self.hint.clone() {
+            head = head.note(hint).note_ink(widgets::tip_hint(theme)).note_lines(2);
+        }
+        let head = probe::named(head.build(&theme), move || format!("tab-card-head-{tab}"));
         let facts = has_rows.then(|| {
             probe::named(div().flex().flex_col().gap(px(anatomy::GAP)), move || format!("tab-card-facts-{tab}")).children(rows)
         });
@@ -854,7 +865,7 @@ impl Render for FactsCard {
                 .p(px(anatomy::PAD))
                 .gap(px(anatomy::GAP))
                 .children(thumb)
-                .child(probe::named(anatomy::head(&theme, self.label.clone(), stands.into_iter().chain(hint)), move || format!("tab-card-head-{tab}")))
+                .child(head)
                 .children(programs)
                 .children(procs)
                 .children(pane_list)
@@ -921,6 +932,10 @@ struct CardState {
     procs: Vec<(PaneId, ProcRow)>,
     /// The rows of the card of panes (`Workspace::pane_entries`): for a tab of two panes or more.
     entries: Vec<PaneEntry>,
+    /// The mark of the agent that speaks for the tab (the pane the sidebar picks), where one does: the head of the card wears it.
+    mark: Option<Mark>,
+    /// How that agent stands (`mark::Status::of`), for the dot of the line that says it.
+    status: Option<mark::Status>,
 }
 
 impl Workspace {
@@ -976,7 +991,10 @@ impl Workspace {
         // A password is given in the pane, to the program that reads it, and never to a button of a card: no Answer for it.
         let asks = look == rail::Look::Waiting && reason != Some(crate::reason::Reason::Password);
         let entries = self.pane_entries(ix, &lines, &badges, cx);
-        Some(CardState { line, asks, programs, answer: asking.map(|(line, _)| line.pane), more, procs, entries })
+        // The head wears the mark of the agent that speaks for the tab (the tab's own pane, not the helper that asks), where there is one.
+        let mark = agent_of(lead.pane).and_then(|_| lines.iter().find(|line| line.pane == lead.pane)).map(|line| line.mark.clone());
+        let status = mark::Status::of(look, false);
+        Some(CardState { line, asks, programs, answer: asking.map(|(line, _)| line.pane), more, procs, entries, mark, status })
     }
 
     /// The rows of the card of panes (`PaneEntry`) for the tab at `ix`, in every look and when the tab holds two panes or more: the pane that has the keyboard
@@ -1053,6 +1071,7 @@ impl Workspace {
             let mut found = found.clone();
             let state = workspace.read_with(&*cx, |this, cx| this.card_state(id, cx)).ok().flatten();
             let (asks, answer, more) = state.as_ref().map_or((false, None, 0), |state| (state.asks, state.answer, state.more));
+            let (head_mark, head_status) = state.as_ref().map_or((None, None), |state| (state.mark.clone(), state.status));
             // The card of panes has a row for each pane and says in them what the list of programs and the rows of what runs say, so those are not drawn.
             let (line, programs, procs, entries) = match state {
                 Some(state) if !state.entries.is_empty() => (state.line, Vec::new(), Vec::new(), state.entries),
@@ -1079,7 +1098,7 @@ impl Workspace {
                         }
                     })
                 });
-                FactsCard { label, hint, rows, panes, local, tab: ix, theme, workspace, asks, gone: false, _tick: tick, programs, more, procs, answer, entries }
+                FactsCard { label, hint, rows, panes, local, tab: ix, theme, workspace, asks, gone: false, _tick: tick, programs, more, procs, answer, entries, head_mark, head_status }
             })
             .into()
         })

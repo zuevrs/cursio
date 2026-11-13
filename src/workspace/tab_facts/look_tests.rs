@@ -47,6 +47,8 @@ fn drawn_card(cx: &mut TestAppContext, appearance: Appearance, tab: usize) -> cr
         procs: Vec::new(),
         answer: None,
         entries: Vec::new(),
+        head_mark: None,
+        head_status: None,
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
