@@ -1584,7 +1584,6 @@ mod tests {
         assert!(old.history_at_once, "it was always told, before");
     }
 
-    #[cfg_attr(windows, ignore = "a spawn that names a program is sent on Windows without the program (None where Some(4) is expected)")]
     #[test]
     fn a_spawn_with_no_program_says_nothing_of_one_and_a_program_travels_whole() {
         let mut spawn = Spawn {
@@ -1608,7 +1607,9 @@ mod tests {
         let old: Spawn = serde_json::from_value(value).unwrap();
         assert_eq!(old.program, None, "a window from before there was one is the login shell");
         assert_eq!(old.program_to_run(), None);
-        spawn.program = Some(vec!["/Users/me/My Programs/fish".into(), "-l".into(), "two words".into(), String::new()]);
+        // A path from the root of the system that runs the test: a drive and backslashes on Windows, where a path that begins with a slash has no drive.
+        let fish = if cfg!(windows) { r"C:\Users\me\My Programs\fish.exe" } else { "/Users/me/My Programs/fish" };
+        spawn.program = Some(vec![fish.into(), "-l".into(), "two words".into(), String::new()]);
         let back: Spawn = serde_json::from_value(serde_json::to_value(&spawn).unwrap()).unwrap();
         assert_eq!(back, spawn);
         assert_eq!(back.program_to_run().map(<[String]>::len), Some(4));
