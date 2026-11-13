@@ -4,7 +4,7 @@
 //!
 //! The first two tests start no pane and no terminal: the flags of the two ends, and a plain program that lists its own descriptors. The third
 //! is the pane itself, a program on a pseudo-terminal (`pty::spawn_program`, what a pane starts through), which a Mac of macOS 26 does not run
-//! (`.par/pty-tests.txt`); it asks the same of the whole start, between the fork and the exec included.
+//! (the list of the tests that open a pty names it); it asks the same of the whole start, between the fork and the exec included.
 //!
 //! What a program lists is never counted: a process that a launcher or a test runner started holds descriptors of its own that no one marked
 //! close-on-exec (the runner's pipes, 3 to 6 on the first run of these tests), and every program it starts holds them too. So the two ends of the
