@@ -526,12 +526,37 @@ pub fn subsystems_in(
     out
 }
 
-fn about(unix: u64) -> String {
-    let system = {
+/// What this computer says it is, for the line `system` of the about file: the Mac's version and its kernel; on Windows the version that `ver` prints and the kind of CPU. It is the line
+/// that a report is first read for, and it was left empty on Windows (neither `/usr/bin/sw_vers` nor `uname` is there).
+fn system_line() -> String {
+    #[cfg(windows)]
+    {
+        windows_system(&say(&crate::os_shell::cmd_program().to_string_lossy(), &["/d", "/c", "ver"]), std::env::consts::ARCH)
+    }
+    #[cfg(not(windows))]
+    {
         let version = say("/usr/bin/sw_vers", &["-productVersion"]);
         let kernel = say(&crate::agents::on_path("uname").to_string_lossy(), &["-srm"]);
         if version.is_empty() { kernel } else { format!("macOS {version} ({kernel})") }
-    };
+    }
+}
+
+/// The system line of a Windows, from what `ver` printed (`Microsoft Windows [Version 10.0.26200.6584]`) and the CPU (`x86_64`): `Windows 11 (10.0.26200.6584 x86_64)`. The word before the
+/// number is in the language of the system (`[Версия 10.0.22631.4602]`), so the number is what is looked for and the word is not read; 22000 is the first build of Windows 11, which says 10.0
+/// as Windows 10 does. A system that says no number is still named, with what is known of it.
+#[cfg(any(windows, test))]
+fn windows_system(ver: &str, arch: &str) -> String {
+    let number = ver
+        .split(|letter: char| !(letter.is_ascii_digit() || letter == '.'))
+        .map(|word| word.trim_matches('.'))
+        .find(|word| word.split('.').count() >= 3 && word.split('.').all(|part| !part.is_empty() && part.bytes().all(|digit| digit.is_ascii_digit())));
+    let Some(number) = number else { return format!("Windows (the version was not told; {arch})") };
+    let build = number.split('.').nth(2).and_then(|part| part.parse::<u32>().ok()).unwrap_or(0);
+    format!("{} ({number} {arch})", if build >= 22000 { "Windows 11" } else { "Windows" })
+}
+
+fn about(unix: u64) -> String {
+    let system = system_line();
     format!(
         "cursio {}\nbuild {}\nsystem {system}\nwindow {}\nmade {} (UTC)\n{}",
         env!("CARGO_PKG_VERSION"),
