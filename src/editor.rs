@@ -421,20 +421,26 @@ pub fn go(which: Which, word: Option<&str>, found: &[Found], place: &Place) -> O
     }
 }
 
+/// The editor that was asked for is not installed: it says so and what a person does, which is to install it or to choose one that is here (the
+/// Editor row of the Projects page lists the ones that are).
 pub fn absent(editor: Editor) -> String {
-    format!("{} was not found", editor.name())
+    crate::io_words::with_next(&format!("{} was not found", editor.name()), "Install it, or choose another editor in Settings, Projects")
 }
 
+/// None of the three is installed: the line names them and says that one of them is the way on. `Open scrollback in editor` is greyed with the same words.
 pub fn nobody() -> String {
-    "No editor was found: Cursor, Zed or VS Code".to_string()
+    crate::io_words::with_next("No editor was found: Cursor, Zed or VS Code", "Install one of them, then try again")
 }
 
+/// The editor was found and did not start: why, and that it can be tried by hand or another can be chosen.
 pub fn failed(editor: Editor, error: &std::io::Error) -> String {
-    format!("{} did not start: {}", editor.name(), crate::io_words::why(error))
+    let said = format!("{} did not start: {}", editor.name(), crate::io_words::why(error));
+    crate::io_words::with_next(&said, "Try opening it yourself, or choose another editor in Settings, Projects")
 }
 
+/// A project of another computer is asked for while the window is not connected to that computer.
 pub fn not_connected(machine: &str) -> String {
-    format!("{machine} is not connected")
+    crate::io_words::with_next(&format!("{machine} is not connected"), "Try again when it is back; Settings, Computers says how it stands")
 }
 
 /// What a door is called: "Open in Zed", and "Open in Zed on devbox" for a project of another computer.
@@ -928,9 +934,10 @@ mod tests {
     fn an_editor_that_is_not_there_and_no_editor_at_all_are_said_in_one_line() {
         let dir = scratch("plansay");
         let here = Place { path: dir.clone(), line: None, there: None };
-        assert_eq!(plan(Which::Is(Editor::Zed), None, &have(&[Editor::Cursor]), &here), Err("Zed was not found".to_string()));
-        assert_eq!(plan(Which::Chosen, Some("vscode"), &have(&[Editor::Cursor]), &here), Err("VS Code was not found".to_string()));
-        assert_eq!(plan(Which::Chosen, None, &[], &here), Err("No editor was found: Cursor, Zed or VS Code".to_string()));
+        assert_eq!(plan(Which::Is(Editor::Zed), None, &have(&[Editor::Cursor]), &here), Err(absent(Editor::Zed)));
+        assert_eq!(plan(Which::Chosen, Some("vscode"), &have(&[Editor::Cursor]), &here), Err(absent(Editor::VsCode)));
+        assert_eq!(plan(Which::Chosen, None, &[], &here), Err(nobody()));
+        assert!(absent(Editor::VsCode).starts_with("VS Code was not found. "), "the first half is the old line, the way on follows it");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -948,7 +955,11 @@ mod tests {
         assert_eq!(cursor.program, PathBuf::from("/launch/cursor"));
         assert_eq!(cursor.args[0], OsString::from("--folder-uri"));
         assert_eq!(cursor.args.len(), 2);
-        assert_eq!(plan(Which::Is(Editor::Zed), None, &some, &place(false, None)), Err("devbox is not connected".to_string()));
+        // A computer that is not connected is said with the way on after it (what to do next), as every first-hour "no" is.
+        assert_eq!(
+            plan(Which::Is(Editor::Zed), None, &some, &place(false, None)),
+            Err("devbox is not connected. Try again when it is back; Settings, Computers says how it stands".to_string())
+        );
     }
 
     #[test]
@@ -962,11 +973,11 @@ mod tests {
         assert_eq!(caught, vec![(PathBuf::from("/launch/vscode"), args(&["--folder-uri", &format!("vscode-remote://ssh-remote+{hex}/home/me/my%20proj")]))]);
         // Not connected, not installed, nobody: a line each, and no start.
         let (told, caught) = catching(|| go(Which::Is(Editor::VsCode), None, &some, &place(false)));
-        assert_eq!((told.as_deref(), caught.len()), (Some("devbox is not connected"), 0));
+        assert_eq!((told.as_deref(), caught.len()), (Some(not_connected("devbox").as_str()), 0));
         let (told, caught) = catching(|| go(Which::Is(Editor::Cursor), None, &some, &place(true)));
-        assert_eq!((told.as_deref(), caught.len()), (Some("Cursor was not found"), 0));
+        assert_eq!((told.as_deref(), caught.len()), (Some(absent(Editor::Cursor).as_str()), 0));
         let (told, caught) = catching(|| go(Which::Chosen, None, &[], &place(true)));
-        assert_eq!((told.as_deref(), caught.len()), (Some("No editor was found: Cursor, Zed or VS Code"), 0));
+        assert_eq!((told.as_deref(), caught.len()), (Some(nobody().as_str()), 0));
     }
 
     #[test]
@@ -985,10 +996,14 @@ mod tests {
 
     #[test]
     fn the_lines_the_window_says_are_plain_and_name_the_editor_and_the_computer() {
-        assert_eq!(absent(Editor::Zed), "Zed was not found");
-        assert_eq!(nobody(), "No editor was found: Cursor, Zed or VS Code");
-        assert_eq!(failed(Editor::Cursor, &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied")), "Cursor did not start: denied");
-        assert_eq!(not_connected("devbox"), "devbox is not connected");
+        // Each says what happened and then the way on (build262: a no with no next step was a dead end; the facts of the first half are as they were).
+        assert_eq!(absent(Editor::Zed), "Zed was not found. Install it, or choose another editor in Settings, Projects");
+        assert_eq!(nobody(), "No editor was found: Cursor, Zed or VS Code. Install one of them, then try again");
+        assert_eq!(
+            failed(Editor::Cursor, &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied")),
+            "Cursor did not start: denied. Try opening it yourself, or choose another editor in Settings, Projects"
+        );
+        assert_eq!(not_connected("devbox"), "devbox is not connected. Try again when it is back; Settings, Computers says how it stands");
         assert_eq!(door_title(Editor::Zed, None), "Open in Zed");
         assert_eq!(door_title(Editor::VsCode, Some("devbox")), "Open in VS Code on devbox");
         assert_eq!(door_hint(Editor::Zed, None), "Opens it in Zed on this Mac");

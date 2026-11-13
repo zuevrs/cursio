@@ -73,9 +73,15 @@ impl Why {
             Why::NoLine => "this Thread was started in a way that a side cannot follow".to_string(),
             Why::Far => "a side is not built for an agent on another computer".to_string(),
             Why::NoPane => "this window cannot start a side here".to_string(),
-            Why::NoFolder => "the folder this Thread works in is not there".to_string(),
+            Why::NoFolder => folder_missing_words(),
         }
     }
+}
+
+/// The words of a Thread whose folder is gone, for a side and for a review: the fact and the way on (the Thread's own note says the same in the
+/// engine's `removed_note`). Plain, with no full stop at the end, as the other `Why` words are, because they follow a colon in a note.
+pub(crate) fn folder_missing_words() -> String {
+    crate::io_words::with_next("the folder this Thread works in is not there", "Start a new Thread in the project to go on")
 }
 
 /// What a side of a Thread is made of, when one may be asked.

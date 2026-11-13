@@ -161,7 +161,7 @@ impl ChatView {
         let (folder, turn, kept) = {
             let log = self.terminal.read(cx).chat().ok_or_else(|| "the Thread has nothing to review".to_string())?;
             // The reviewer runs in the Thread's own folder, as a path of the disk, so that it reads the files the turn changed.
-            let folder = log.folder().filter(|folder| self.local && folder.is_dir()).ok_or_else(|| "the folder this Thread works in is not there".to_string())?;
+            let folder = log.folder().filter(|folder| self.local && folder.is_dir()).ok_or_else(crate::chat_ui::side::folder_missing_words)?;
             let idle = !chat_msgs::Now::of(log).busy;
             let end = cards::turn_end(&log.items, log.history, idle, ix).ok_or_else(|| "that turn is not over".to_string())?;
             let cwd = crate::chat_ui::govern::folder_of(&log.cwd);

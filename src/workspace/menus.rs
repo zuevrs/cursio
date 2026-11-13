@@ -19,7 +19,7 @@ pub(super) enum PaneMenuKind {
 const CAPTION_BELOW: f32 = 2.0;
 
 /// Why `Open scrollback in editor` is greyed: the words of the palette's door when no editor is found (`editor::nobody`, pinned equal).
-const NO_EDITOR: &str = "No editor was found: Cursor, Zed or VS Code";
+const NO_EDITOR: &str = "No editor was found: Cursor, Zed or VS Code. Install one of them, then try again";
 
 /// What a line of the menu of a pane does.
 #[derive(Clone, Debug)]

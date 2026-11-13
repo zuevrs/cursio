@@ -310,6 +310,9 @@ mod asleep_watch_tests;
 mod warm;
 #[cfg(test)]
 mod warm_tests;
+// What the window says when something is missing or has failed, with its way on (`build262`): the sentences as data.
+#[cfg(test)]
+mod next_step_tests;
 mod warm_watch;
 #[cfg(all(test, feature = "offscreen"))]
 mod warm_watch_tests;

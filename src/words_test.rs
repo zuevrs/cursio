@@ -1137,3 +1137,214 @@ mod scanner {
         assert_eq!(stale.len(), 1);
     }
 }
+
+/// A "not found" or a "failed" with no next step leaves a person where they were (build262: a Browser that failed in silence, an agent that is not installed and
+/// says no more, an editor that is not there and says no more). So a function of the window that says that something is missing or has failed is named
+/// `*_missing_words` or `*_failed_words` and says its way on through `io_words::with_next`: a button's name, a line to paste, a place in Settings. This reads the
+/// source for it. The older functions that keep the names they had are in `SITES` and are looked for by name; `ALLOWED` is the table of the ones that are named so
+/// and have no way on, with the reason, and it only shrinks.
+#[cfg(test)]
+mod next_step {
+    use super::*;
+
+    /// A function named `*_missing_words` or `*_failed_words` that may say its sentence with no way on: file, function, why. It only shrinks.
+    const ALLOWED: &[(&str, &str, &str)] = &[
+        ("src/acp/engine/session.rs", "session_missing_words", "the words are read by the state card of a Thread that did not open (`chat_states`), which shows the ways on: the agent's own screen, and a new Thread"),
+        ("src/acp/omp_rpc.rs", "replay_failed_words", "a note in a Thread that goes on by itself from what omp remembers: there is nothing to do next"),
+        ("src/acp/omp_rpc.rs", "switch_failed_words", "a note in the Thread that stays where it was: the row of the Sessions panel that asked for the switch is still there to press again"),
+    ];
+
+    /// The most that `ALLOWED` may hold.
+    const ALLOWED_CAP: usize = 3;
+
+    /// The functions that say a first-hour "no" and keep the names they had: each must say its way on through `with_next`. A new one is named by the rule and needs no row.
+    const SITES: &[(&str, &str)] = &[
+        ("src/workspace/agent_switch.rs", "agent_missing_words"),
+        ("src/workspace/update_window.rs", "update_failed_words"),
+        ("src/editor.rs", "absent"),
+        ("src/editor.rs", "nobody"),
+        ("src/editor.rs", "failed"),
+        ("src/editor.rs", "not_connected"),
+        ("src/chat_ui/side/offer.rs", "folder_missing_words"),
+        ("src/workspace/handoff.rs", "session_file_missing_words"),
+        ("src/workspace/handoff.rs", "hand_off_failed_words"),
+        ("src/chat_ui/thread_refs.rs", "thread_failed_words"),
+    ];
+
+    /// Every source file of the crate that is not a test file, with its text.
+    fn sources() -> Vec<(String, String)> {
+        fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, found);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        let mut paths = Vec::new();
+        walk(&root().join("src"), &mut paths);
+        paths.sort();
+        paths
+            .into_iter()
+            .filter_map(|path| {
+                let rel = path.strip_prefix(root()).ok()?.to_string_lossy().replace('\\', "/");
+                if is_test_file(&rel) || rel.ends_with("_test.rs") {
+                    return None;
+                }
+                Some((rel, std::fs::read_to_string(&path).ok()?))
+            })
+            .collect()
+    }
+
+    /// Where the `{` that closes the one at `open` is, skipping what is inside strings, characters and comments.
+    fn close_of(text: &str, open: usize) -> Option<usize> {
+        let bytes = text.as_bytes();
+        let (mut depth, mut at) = (0usize, open);
+        while at < bytes.len() {
+            match bytes[at] {
+                b'/' if bytes.get(at + 1) == Some(&b'/') => {
+                    while at < bytes.len() && bytes[at] != b'\n' {
+                        at += 1;
+                    }
+                    continue;
+                }
+                b'/' if bytes.get(at + 1) == Some(&b'*') => {
+                    at += 2;
+                    while at + 1 < bytes.len() && !(bytes[at] == b'*' && bytes[at + 1] == b'/') {
+                        at += 1;
+                    }
+                    at += 2;
+                    continue;
+                }
+                b'"' => {
+                    at += 1;
+                    while at < bytes.len() && bytes[at] != b'"' {
+                        at += if bytes[at] == b'\\' { 2 } else { 1 };
+                    }
+                }
+                // A character such as '{' or '\n' is skipped whole; a lifetime has no closing quote two places on and is left alone.
+                b'\'' if bytes.get(at + 1) == Some(&b'\\') => {
+                    at += 2;
+                    while at < bytes.len() && bytes[at] != b'\'' {
+                        at += 1;
+                    }
+                }
+                b'\'' if bytes.get(at + 2) == Some(&b'\'') => at += 2,
+                b'{' => depth += 1,
+                b'}' => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return Some(at);
+                    }
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// The functions of `source` (test items left out) whose names `keep` takes: the name, the line of its `fn`, and its body.
+    fn bodies(source: &str, keep: &dyn Fn(&str) -> bool) -> Vec<(String, usize, String)> {
+        let text = without_test_items(source);
+        let bytes = text.as_bytes();
+        let mut found = Vec::new();
+        let mut from = 0;
+        while let Some(at) = text[from..].find("fn ") {
+            let start = from + at;
+            from = start + 3;
+            if start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
+                continue;
+            }
+            let name: String = text[start + 3..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            if name.is_empty() || !keep(&name) {
+                continue;
+            }
+            // The body opens at the first `{` after the signature; a declaration with no body ends at a `;` first.
+            let mut square = 0usize;
+            let mut open = None;
+            for (ix, byte) in text.bytes().enumerate().skip(start + 3 + name.len()) {
+                match byte {
+                    b'[' => square += 1,
+                    b']' => square = square.saturating_sub(1),
+                    b';' if square == 0 => break,
+                    b'{' => {
+                        open = Some(ix);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let Some(open) = open else { continue };
+            let Some(close) = close_of(&text, open) else { continue };
+            found.push((name, text[..start].matches('\n').count() + 1, text[open..=close].to_string()));
+        }
+        found
+    }
+
+    fn named_so(name: &str) -> bool {
+        name.ends_with("_missing_words") || name.ends_with("_failed_words")
+    }
+
+    #[test]
+    fn a_function_that_says_something_is_missing_or_failed_has_its_next_step() {
+        let mut bad = Vec::new();
+        let mut seen = 0;
+        let mut used = vec![false; ALLOWED.len()];
+        for (file, source) in sources() {
+            for (name, line, body) in bodies(&source, &named_so) {
+                seen += 1;
+                if let Some(row) = ALLOWED.iter().position(|(allowed, function, _)| *allowed == file && *function == name) {
+                    used[row] = true;
+                    continue;
+                }
+                if !body.contains("with_next(") {
+                    bad.push(format!("{file}:{line}: `{name}` says that something is missing or has failed and has no next step: say it through `io_words::with_next(what, next)`"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "a no with no next step:\n{}", bad.join("\n"));
+        assert!(seen >= 6, "the scan found {seen} functions named so: it reads the sources wrong");
+        let stale: Vec<String> = ALLOWED.iter().zip(&used).filter(|(_, used)| !**used).map(|((file, function, _), _)| format!("{file}: {function}")).collect();
+        assert!(stale.is_empty(), "rows of ALLOWED for functions that are not there any more: take them out\n{}", stale.join("\n"));
+        assert!(ALLOWED.len() <= ALLOWED_CAP, "ALLOWED only shrinks: it has {} rows, the cap is {ALLOWED_CAP}", ALLOWED.len());
+    }
+
+    #[test]
+    fn the_first_hour_nos_that_keep_their_old_names_say_their_next_step_too() {
+        let all = sources();
+        for (file, name) in SITES {
+            let Some((_, source)) = all.iter().find(|(path, _)| path == file) else { panic!("{file} is in SITES and is not there") };
+            let found = bodies(source, &|candidate| candidate == *name);
+            assert!(!found.is_empty(), "{file}: `{name}` is in SITES and is not there any more: take it out, or say where it went");
+            for (_, line, body) in found {
+                assert!(body.contains("with_next("), "{file}:{line}: `{name}` says a no and has lost its next step: say it through `io_words::with_next`");
+            }
+        }
+    }
+
+    #[test]
+    fn the_scan_finds_a_body_whatever_braces_the_strings_and_comments_hold() {
+        let source = r##"
+pub fn one_missing_words(what: &str) -> String {
+    // a stray { in a comment, and a char '{' and a string with one: "{"
+    let open = '{';
+    format!("{what} is not there {{ {open} }}")
+}
+fn two_failed_words() -> String { crate::io_words::with_next("a", "b") }
+#[cfg(test)]
+fn three_failed_words() -> String { String::new() }
+trait Words { fn four_missing_words(&self) -> String; }
+fn five() -> String { String::new() }
+"##;
+        let found = bodies(source, &named_so);
+        let names: Vec<&str> = found.iter().map(|(name, _, _)| name.as_str()).collect();
+        assert_eq!(names, ["one_missing_words", "two_failed_words"], "a test item and a declaration with no body are left out");
+        assert!(!found[0].2.contains("with_next(") && found[1].2.contains("with_next("));
+        assert!(found[0].2.trim_end().ends_with('}') && found[0].2.contains("{open}"), "the whole body, to its own closing brace: {}", found[0].2);
+        assert_eq!(found[0].1, 2, "the line of its `fn`");
+    }
+}

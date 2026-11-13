@@ -479,7 +479,7 @@ impl Workspace {
 
     fn hand_off_file(&mut self, source: Source, past: sessions::Past, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         let Some(file) = past.file.clone().filter(|_| self.machine.is_none()) else {
-            cx.emit(WorkspaceEvent::Tell("The file of that session is not on this computer: it cannot be read for a brief".to_string()));
+            cx.emit(WorkspaceEvent::Tell(session_file_missing_words()));
             return;
         };
         let mut origin = Origin {
@@ -500,7 +500,7 @@ impl Workspace {
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match brief {
                 Some(brief) => this.hand_off_now(source, brief, false, (HandoffMode::Full, Extras::default()), target, window, cx),
-                None => cx.emit(WorkspaceEvent::Tell("That session could not be read: nothing was handed off".to_string())),
+                None => cx.emit(WorkspaceEvent::Tell(hand_off_failed_words())),
             });
         })
         .detach();
@@ -737,6 +737,20 @@ fn poll_prompt(over: bool, sent: Option<bool>, elapsed: Duration) -> PromptPoll 
     } else {
         PromptPoll::Wait
     }
+}
+
+/// A past session is handed on and its file is not on this computer (a session of another computer, or one the agent keeps out of reach): why nothing was
+/// read, and the way that does work, which is to open the session in a tab and hand it off from there, where the agent itself reads it.
+pub(super) fn session_file_missing_words() -> String {
+    crate::io_words::with_next(
+        "The file of that session is not on this computer: it cannot be read for a brief",
+        "Open the session in a tab, then hand it off from there",
+    )
+}
+
+/// The file of a past session was there and could not be read into a brief: nothing was handed off, and the same way on.
+pub(super) fn hand_off_failed_words() -> String {
+    crate::io_words::with_next("That session could not be read: nothing was handed off", "Open the session in a tab, then hand it off from there")
 }
 
 pub(super) fn unsent_brief_words(saved: Option<&Path>) -> String {
