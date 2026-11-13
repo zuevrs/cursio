@@ -205,7 +205,6 @@ pub fn record_in(
             cached: cur_usage.cached.saturating_sub(prev_usage.cached),
             wrote_5m: cur_usage.wrote_5m.saturating_sub(prev_usage.wrote_5m),
             wrote_1h: cur_usage.wrote_1h.saturating_sub(prev_usage.wrote_1h),
-            ..Default::default()
         }
     } else {
         Usage::default()
