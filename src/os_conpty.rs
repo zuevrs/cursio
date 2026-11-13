@@ -21,7 +21,10 @@
 //! What a console says of itself when it starts is `ESC [ ? 9001 h` (it asks to be typed to in the win32 input mode, a record for each key) and
 //! `ESC [ ? 1004 h` (it asks to be told when the pane gains or loses focus). A pane takes the second, as the emulator's own mode, and does not answer
 //! the first: the keys it writes are VT, and the console reads VT as keys whole (`keys_tests` writes every key of `cursio keys`, and the ones with
-//! Control and Shift held, to a program that asked for VT input, and reads back the bytes that were written).
+//! Control and Shift held, to a program that asked for VT input, and reads back the bytes that were written). What VT cannot spell the console may lose: Shift+Enter as the kitty
+//! keyboard types it (`ESC [ 13 ; 2 u`) is read as it is by a program that reads VT bytes, and a program that reads key records (`ReadConsoleInputW`) is given no record for it,
+//! while the win32 input form of the key (`ESC [ 16 ; 42 ; 0 ; 1 ; 16 ; 1 _` and the three after it) is understood by the console, though the pane never answered its `ESC [ ? 9001 h`,
+//! and gives that program the key with Shift held (`matrix_tests`).
 //!
 //! What a pane writes into the console's input is taken whole and in order, whatever it is: a line of a hundred thousand letters, the three ends of a
 //! line, Cyrillic, an emoji, a megabyte (`typing_tests` writes each to a program that reads 16-bit units and compares what it read). The console takes
@@ -45,11 +48,12 @@
 //! The flags that `CreatePseudoConsole` is given are none: `win::open_console` passes 0, as `alacritty_terminal` 0.26 does. Of the four that the call takes only
 //! `PSEUDOCONSOLE_INHERIT_CURSOR` (1) is written in anything that is here to read (`consoleapi.h` of the Windows SDK 10.0.26100.0, the `windows-sys` and `windows` crates);
 //! the other three, `PSEUDOCONSOLE_RESIZE_QUIRK` (2), `PSEUDOCONSOLE_WIN32_INPUT_MODE` (4) and `PSEUDOCONSOLE_PASSTHROUGH_MODE` (8), are the Windows Terminal's, and nothing here
-//! can check their values or what any of them does on a given build. Windows Terminal is said to pass the quirk and the win32 input mode for every console (that is its source
-//! as it was remembered, not read again), and a console with the quirk on might not lose the line, or might not repaint from the top as `resize_grid` counts on. An earlier try is
-//! said to have found that the quirk and passthrough change nothing of the repaint on Windows 11 build 26200, but no test of the tree passes a flag, so that is not held. Whether this
-//! build takes the quirk, and whether it ends the lost line, only a run can say: set the 0 of `open_console` to 2, resize the window four times, quickly, while `1..300 | % { $_ }`
-//! prints, ten times, count the numbers that are missing from what is on the screen and in the history, and run `display_tests` too, which says whether the grid and the console still agree.
+//! can check their values. They were tried on Windows 11 build 26200, each in its turn in place of the 0 (the flag was read from the environment for the run, and that was taken out
+//! again), with `matrix_tests`: the table of what the console passes on and what it answers is the same with each of them, so none of them makes the console ask the terminal what it
+//! answers itself (the mode 2026 query, the device attributes, the cursor place), and none ends the lost line: a program that prints three hundred numbered lines while its pane is
+//! resized four times lost one or two of them in 12 of 50 runs with no flag and in 9, 12 and 18 of 40 with the passthrough, the win32 input mode and the quirk, a spread that a
+//! slow minute of the machine makes as well. The numbers that were missing were always about 22 to 32 or about 83 to 93, and a line was never said twice. `display_tests` were not
+//! run with a flag, since no flag is worth taking. Whether a build newer than this one takes any of them is a run of `matrix_tests` with the 0 of `open_console` changed.
 
 #[cfg(any(windows, test))]
 use std::collections::VecDeque;
