@@ -11,7 +11,6 @@ fn same(a: &Path, b: &Path) -> bool {
     a == b || matches!((crate::os_fs::canonical(a), crate::os_fs::canonical(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-#[cfg_attr(windows, ignore = "the test sets HOME to its own folder, and Windows programs read USERPROFILE for the home, so the home is the person's own")]
 #[test]
 fn with_no_variable_set_every_agent_has_its_folder_under_the_home() {
     if let Some(folder) = child_folder() {
@@ -39,7 +38,6 @@ fn with_no_variable_set_every_agent_has_its_folder_under_the_home() {
     run_child_with("agent_files_tests::env_folders_tests::with_no_variable_set_every_agent_has_its_folder_under_the_home", &folder, &folder.join("home"), &[]);
 }
 
-#[cfg_attr(windows, ignore = "the test sets HOME to its own folder, and Windows programs read USERPROFILE for the home, so the home is the person's own")]
 #[test]
 fn a_variable_that_an_agent_honours_moves_its_folder_and_an_empty_one_does_not() {
     if let Some(folder) = child_folder() {

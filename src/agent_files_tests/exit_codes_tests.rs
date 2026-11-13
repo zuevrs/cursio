@@ -9,7 +9,6 @@ fn code(verb: &str, args: &[&str]) -> i32 {
     crate::install::command(verb, &args.iter().map(|word| word.to_string()).collect::<Vec<_>>())
 }
 
-#[cfg_attr(windows, ignore = "the test sets HOME to its own folder, and Windows programs read USERPROFILE for the home, so the home is the person's own")]
 #[test]
 fn every_verb_exits_1_for_settings_it_cannot_read_and_0_when_it_can_say_how_they_stand() {
     if let Some(folder) = child_folder() {
