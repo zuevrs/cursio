@@ -63,6 +63,7 @@ mod rex_rail;
 mod mac_only_rows;
 mod agents_card_doors;
 mod agents_card_groups;
+mod helpers_open_row;
 mod hidden_rows;
 mod mac_words;
 mod rows_dump;

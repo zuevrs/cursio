@@ -298,6 +298,8 @@ pub enum Pick {
     AgentLevels(u32),
     /// How many helpers one agent may have at work at once, the finished ones not counted (`[orchestration] max_children`).
     AgentsEach(u32),
+    /// Where a helper opens: in a tab of its own under its Manager's row, or beside the Manager in its tab (`[orchestration] helpers_open`).
+    HelpersOpen(config::HelpersOpen),
     /// What a plain click on the icon in the menu bar opens (`menubar_click`).
     MenubarClick(config::MenubarClick),
     /// Whether agents that were running in the panes are resumed in their sessions when Cursio opens with a new session server.
@@ -758,6 +760,7 @@ impl Pick {
             Pick::AgentsMayStartAgents(on) => one("orchestration", "enabled", Setting::Bool(*on)),
             Pick::AgentLevels(levels) => one("orchestration", "max_depth", Setting::Int(i64::from(*levels))),
             Pick::AgentsEach(count) => one("orchestration", "max_children", Setting::Int(i64::from(*count))),
+            Pick::HelpersOpen(open) => one("orchestration", "helpers_open", Setting::Text(open.word().to_string())),
             Pick::ResumeAgents(on) => one("", "resume_agents", Setting::Bool(*on)),
             Pick::TellAgents(on) => one("", "tell_agents", Setting::Bool(*on)),
             Pick::AgentsMayFocus(on) => one("", "agents_may_focus", Setting::Bool(*on)),
@@ -2779,6 +2782,22 @@ mod tests {
             text = apply(&text, &Pick::AgentsEach(9).changes()).unwrap();
             assert_eq!(text.lines().filter(|line| line.starts_with("max_children")).count(), 1, "{text}");
             assert_eq!(Config::parse(&text).unwrap().orchestration.max_children, 9);
+        }
+    }
+
+    #[test]
+    fn where_helpers_open_is_a_key_of_the_orchestration_table_and_each_choice_reads_back() {
+        assert_eq!(
+            Pick::HelpersOpen(config::HelpersOpen::Beside).changes(),
+            [Change::Set { table: "orchestration", key: "helpers_open", value: Setting::Text("beside".to_string()) }]
+        );
+        // Written once on the template (where the table is a comment) and on a file without it, and taken back by the same key, not a new line.
+        for start in [config::TEMPLATE, SAMPLE] {
+            let beside = apply(start, &Pick::HelpersOpen(config::HelpersOpen::Beside).changes()).unwrap();
+            assert_eq!(Config::parse(&beside).unwrap().orchestration.helpers_open, config::HelpersOpen::Beside, "{beside}");
+            let tab = apply(&beside, &Pick::HelpersOpen(config::HelpersOpen::Tab).changes()).unwrap();
+            assert_eq!(Config::parse(&tab).unwrap().orchestration.helpers_open, config::HelpersOpen::Tab, "{tab}");
+            assert_eq!(tab.lines().filter(|line| line.starts_with("helpers_open")).count(), 1, "{tab}");
         }
     }
 

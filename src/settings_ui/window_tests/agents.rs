@@ -79,6 +79,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("settings-new-tab-*", "a segment: the pill of a tab whose root is 24 high (build115, t4: the two words of what a new tab opens; a press just over or under one picks it, `new_tab_row.rs`)"),
     ("sidebar-swipe-*", "a segment: the pill of a tab whose root is 24 high (build118, t4: Off, Option and Always of the swipe of the tab list)"),
     ("tabs-side-*", "a segment: the pill of a tab whose root is 24 high (build187, b673: Left and Right, the edge of the window that the tab list stands at)"),
+    ("helpers-open-*", "a segment: the pill of a tab whose root is 24 high (In tabs and Beside the Manager: where a helper opens, `helpers_open`)"),
     // (`tools-set-*` was a segment too; the calm Tools page, build6_settings_pages2, makes each of the three a row of its own that is far
     // taller than 24, so it needs no excuse.)
     // Words and values that are shown, not pressed.

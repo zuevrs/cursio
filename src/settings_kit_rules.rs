@@ -83,7 +83,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
     // Mended in r206 to the new fact: build172 put the pointer row `Customize` (`customize_pointer`, a way to the sheet) at the top of the Agents page, alone and with no head over it.
     ("Agents", "first", 1, "the pointer row `Customize` that opens the Customize sheet, alone at the top of the page with no word over it: the Agents page's own item"),
-    ("Agents", "fold agents", 22, "the fold More holds the rows of what agents are told, Undo, Threads, restarts and search, and three forms: the Agents page's own item splits it"),
+    // Mended to the new fact (design38_helpers_fold): the row `Helpers open` (where a helper opens: in a tab or beside its Manager) is one more row of this fold, 22 -> 23.
+    ("Agents", "fold agents", 23, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open and search, and three forms: the Agents page's own item splits it"),
 ];
 
 // ---- the cards of a page ------------------------------------------------------------------------------------------------------------
