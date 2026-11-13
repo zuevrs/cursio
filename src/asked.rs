@@ -1155,7 +1155,6 @@ mod tests {
         assert_eq!(words("agent '$HOME'"), Some(vec!["agent".into(), "$HOME".into()]));
     }
 
-    #[cfg_attr(windows, ignore = "replacing a file that another thread has open or is replacing is refused with access denied on Windows")]
     #[test]
     fn saves_of_one_answer_that_race_each_leave_a_whole_file_and_none_of_them_fails() {
         let dir = std::env::temp_dir().join(format!("cursio-asked-race-{}-{}", std::process::id(), unix_now()));
