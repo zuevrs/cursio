@@ -652,6 +652,7 @@ impl SettingsView {
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn catalogue_told_health(&mut self, found: Vec<(crate::vendors::VendorId, crate::agents_health::Found)>) {
         self.catalogue.health = found.into_iter().collect();
+        self.setup_facts_read();
     }
 
     /// Asks the computer what it has of each agent, out of the way of the window: files and folders only, no agent is run and nothing asks the network
@@ -663,6 +664,7 @@ impl SettingsView {
             // A test that gave a place looks at it now, on this thread: nothing else of a window test waits for a read that is made out of the way.
             if let Some(place) = self.catalogue.health_place.clone() {
                 self.catalogue.health = crate::agents_health::read_all(&place).into_iter().collect();
+                self.setup_facts_read();
                 cx.notify();
                 return;
             }
@@ -674,6 +676,8 @@ impl SettingsView {
             let found = cx.background_executor().spawn(async move { crate::agents_health::read_all(&crate::agents_health::Where::here(false)) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.health = found.into_iter().collect();
+                // What the press that ended said gives way to what the files say now (`setup_facts_read`).
+                this.setup_facts_read();
                 cx.notify();
             });
         }));

@@ -90,7 +90,9 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
     assert_eq!(after.hooks, Some(Hooks::Done), "{key}: the hooks are in the agent's folder");
     assert_eq!(after.skill, before.skill, "{key}: the button puts the hooks in and does nothing else");
     let seen = said(cx, &view);
-    assert!(seen.contains(&format!("  health {id}: nothing to say\n")), "{key}: nothing is left to say\n{seen}");
+    // MENDED to the new fact (the owner's A741, a press keeps its answer): nothing is left to fix, and the line says what the press came to, with no button.
+    let done = if extension { "The extension is installed" } else { "Hooks are installed" };
+    assert!(seen.contains(&format!("  health {id}: hooks -- {done} [no button] (details shut)\n")), "{key}: the press says what it came to\n{seen}");
     assert!(!seen.contains(&format!("health {id} failed")), "{key}: nothing failed\n{seen}");
     assert!(!drawn(cx, handle).has(&format!("agents-health-fix-{id}")), "{key}: the button is gone");
 }

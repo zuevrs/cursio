@@ -66,8 +66,11 @@ fn an_install_extension_that_meets_a_file_that_is_not_cursios_says_so_under_the_
     cx.run_until_parked();
     let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), Which::OpenCode.source(), "the extension is in");
-    assert_eq!(failed_under(&seen, &id), None, "the try that works leaves nothing to say: {seen}");
-    assert!(!boxes.has(&words) && !boxes.has(&line), "no line under the row: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert_eq!(failed_under(&seen, &id), None, "the try that works leaves nothing to say of what failed: {seen}");
+    // MENDED to the new fact (the owner's A741, a press keeps its answer): what failed is gone, and the line says what the press came to, with no button.
+    assert!(seen.contains(&format!("  health {id}: hooks -- The extension is installed [no button] (details shut)\n")), "{seen}");
+    assert!(!boxes.has(&words) && boxes.has(&line), "the line, and nothing under it: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has(&format!("agents-health-fix-{id}")), "no button");
 }
 
 #[gpui_kit::test]

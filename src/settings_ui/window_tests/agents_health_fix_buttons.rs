@@ -54,8 +54,10 @@ fn the_extension_goes_in_whatever_stands_in_the_place_of_the_skill(cx: &mut Test
     cx.run_until_parked();
     let seen = said(cx, &view);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), which.source(), "the extension is the current one after the press: {seen}");
-    assert!(seen.contains(&format!("  health {id}: nothing to say\n")), "the look that follows the press finds nothing wrong: {seen}");
-    assert!(!drawn(cx, handle).has(&format!("agents-health-fix-{id}")), "the line is gone with its button");
+    // MENDED to the new fact (the owner's A741, a press keeps its answer): the look that follows the press finds nothing wrong, and the line no longer vanishes with
+    // its button: it says what the press came to, with no button, for ten minutes.
+    assert!(seen.contains(&format!("  health {id}: hooks -- The extension is installed [no button] (details shut)\n")), "the look that follows the press finds nothing wrong: {seen}");
+    assert!(!drawn(cx, handle).has(&format!("agents-health-fix-{id}")), "the button is gone");
     assert_eq!(std::fs::read_to_string(skill.join("mine.md")).unwrap(), "the person's own notes\n", "the folder that is not Cursio's is as it was");
     assert!(!std::fs::symlink_metadata(&skill).unwrap().file_type().is_symlink(), "and no link was put over it");
 }
