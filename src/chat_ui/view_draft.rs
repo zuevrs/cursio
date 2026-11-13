@@ -386,7 +386,14 @@ impl ChatView {
     ///
     /// A number that a pane was given and that holds words of a pane that is gone (a tab that was closed leaves its draft) is cleared as well: whatever stands under the number of
     /// a pane that was made again is its own words or none. A draft that could not be written keeps its old key.
+    ///
+    /// So is every number that no pane was made from and no pane has (`HOLES_CLEARED` of them): the server of the new window goes on giving out numbers, so the first new tab or split
+    /// after the restart is given the next number, and a Thread that was replaced by another agent's Thread in its pane (`replace_chat_in_pane` carries the field in memory and leaves
+    /// the words under the number of the pane it replaced) left words there that no restored pane reads or lets go of (found by the walks of build258, G3: the words came into the
+    /// field of the next new tab).
     pub(crate) fn carry_drafts_of_a_restart(machine: &str, made: &[(u32, u32)]) {
+        /// How many numbers from one are looked at for words that nobody reads: a window that makes more panes than this after a restart is not asked to be as sure.
+        const HOLES_CLEARED: u32 = 512;
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
@@ -411,6 +418,12 @@ impl ChatView {
         for (old, _) in &moved {
             if !now_held.contains(old) && !stays.contains(old) {
                 crate::scrollsave::clear_draft_in(&state_dir, &[pane_draft_key(machine, *old)]);
+            }
+        }
+        let held: Vec<u32> = made.iter().flat_map(|(old, new)| [*old, *new]).collect();
+        for number in 1..=held.iter().copied().max().unwrap_or(0).max(HOLES_CLEARED) {
+            if !held.contains(&number) {
+                crate::scrollsave::clear_draft_in(&state_dir, &[pane_draft_key(machine, number)]);
             }
         }
     }

@@ -111,3 +111,22 @@ fn the_number_of_a_tab_that_was_closed_holds_nothing_for_the_pane_that_is_given_
     assert_eq!(field_of(cx, &workspace, b_now), "", "the pane that is given the number of a tab that was closed does not show its words");
     assert_eq!(words_under(drafts.path(), b_now), None, "and the number holds nothing");
 }
+
+#[gpui_kit::test]
+fn the_words_left_under_a_number_that_no_pane_has_after_a_restart_are_gone_before_a_new_pane_is_given_that_number(cx: &mut TestAppContext) {
+    // `build258`, G3 (seed 39 of the 300 walks of 15 steps): a Thread that went on with another agent in its pane was replaced by a pane of another number and left its words under the
+    // number it had (the field went on in memory). The restart made no pane of that number, and the first new tab after it was given the number and showed the words.
+    let drafts = scrollsave::use_test_draft_dir("hole-after-restart");
+    let made = numbers_made(cx, 2);
+    let (a_now, b_now) = (made[0], made[1]);
+    let free = made.iter().copied().max().unwrap() + 1;
+    write_words(drafts.path(), format!("chat-pane::{a_now}"), "words of a pane that kept its number");
+    write_words(drafts.path(), format!("chat-pane::{free}"), "words of a pane that was replaced");
+    write_words(drafts.path(), format!("chat-pane::{free + 3}"), "words of another pane that was replaced");
+    let (_guard, _handle, workspace) = restored(cx, layout(&[a_now, free + 9]));
+    let ids: Vec<PaneId> = cx.update(|cx| workspace.read(cx).tabs.iter().map(|tab| tab.focused).collect());
+    assert_eq!(ids, vec![a_now, b_now], "the restart made the two panes again, in the order of the tabs");
+    assert_eq!(words_under(drafts.path(), a_now).as_deref(), Some("words of a pane that kept its number"), "a pane that was made again under its own number keeps its words");
+    assert_eq!(words_under(drafts.path(), free), None, "the number that the next new pane is given holds nothing");
+    assert_eq!(words_under(drafts.path(), free + 3), None, "and so does a number further on that no pane has");
+}
