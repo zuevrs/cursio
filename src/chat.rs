@@ -169,7 +169,9 @@ pub struct Shape {
     /// that is a row or words, and a new id each.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
-    /// The offers that were chosen of this question when it was answered before and is shown again (a step that was gone back to).
+    /// The offers that stand picked when the card is shown: the ones that the person chose of this question when it was answered before and is shown again (a step that was
+    /// gone back to), and, for a choice of many (`multi`) that the agent asks as a form, the ones that the agent ticked beforehand (the protocol's `default`, a list of values:
+    /// a value that is no offer, and one said twice, pick nothing more). A card that is sent as it stands sends the agent's own ticks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub picked: Vec<usize>,
     /// The words of the user's own that went with that answer.
