@@ -429,8 +429,7 @@ impl SettingsView {
     }
 
     fn catalogue_switch_account(&mut self, product: crate::sessions::Product, cx: &mut Context<Self>) {
-        let _ = crate::accounts::cycle_profile(product);
-        cx.notify();
+        self.account_switch(product, cx);
     }
 
     /// Remove takes two presses: the first says what it will do.

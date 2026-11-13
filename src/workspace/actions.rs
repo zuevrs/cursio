@@ -198,14 +198,20 @@ impl Workspace {
             Command::OpenBoard => self.toggle_overview(window, cx),
             // What the foot line, the agents and the commands told, kept in a list over the panes (`notices_list.rs`).
             Command::Notices => self.toggle_notices(window, cx),
-            // The blocks of a shell that says where its commands are: the pane in front does it.
+            // The blocks of a shell that says where its commands are: the pane in front does it, and the window says why when there was nothing to take (a
+            // Thread has no screen of a shell in view, so the command is not sent behind it).
             Command::PreviousPrompt
             | Command::NextPrompt
             | Command::SelectLastOutput
             | Command::CopyLastOutput
             | Command::SelectBlockOutput => {
-                if let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) {
-                    view.update(cx, |view, cx| view.block_command(command, cx));
+                let front = self.focused_pane().map(|pane| (pane.view.clone(), pane.terminal.clone(), pane.shows_chat()));
+                if let Some((view, terminal, thread)) = front {
+                    let taken = !thread && view.update(cx, |view, cx| view.block_command(command, cx));
+                    if !taken {
+                        let marked = terminal.read(cx).marks_prompts();
+                        self.say_here(block_nothing::words(command, marked, thread).to_string(), false, cx);
+                    }
                 }
             }
             // The fold of a long output: the pane in front does it, and the window says so when the pane has none.

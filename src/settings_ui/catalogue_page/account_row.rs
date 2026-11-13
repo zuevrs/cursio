@@ -18,6 +18,8 @@ pub(super) enum Said {
     Made(String),
     /// A choice of the rotation that could not be saved: red, under the switch.
     Rotation(String),
+    /// A press of the account chip that had nowhere to go (no account, or the one): a quiet line that says so and what makes another.
+    Nothing(String),
 }
 
 /// The form and what the accounts part of the panels has said last, for one agent at a time.
@@ -93,6 +95,15 @@ pub(in crate::settings_ui) fn has_switch(accounts: usize) -> bool {
     accounts >= 2
 }
 
+/// What a press of the account chip says when there is no account to move to: nothing is set up, or the one account is all there is. `Add account...` is the way on.
+pub(in crate::settings_ui) fn no_switch_words(accounts: usize) -> String {
+    if accounts == 0 {
+        "No account is set up yet; Add account\u{2026} makes the first".to_string()
+    } else {
+        "This is the only account; Add account\u{2026} makes another to switch to".to_string()
+    }
+}
+
 /// A line of what a failed save of the rotation says, begun with a capital as a line of the page is.
 pub(in crate::settings_ui) fn rotation_words(why: &str) -> String {
     let said = accounts::could_not_save(why);
@@ -158,7 +169,7 @@ impl SettingsView {
         };
         let said_line = match &said {
             Some(Said::Refused(text)) => Some(line(text.clone(), theme.danger)),
-            Some(Said::Made(text)) => Some(line(text.clone(), theme.text_dim)),
+            Some(Said::Made(text) | Said::Nothing(text)) => Some(line(text.clone(), theme.text_dim)),
             _ => None,
         };
         let switch = has_switch(self.account_names(product).len()).then(|| {
@@ -235,6 +246,20 @@ impl SettingsView {
         cx.emit(if sign_in.runs { SettingsEvent::StartChat(sign_in.line) } else { SettingsEvent::TypeInNewTab(sign_in.line) });
     }
 
+    /// The account chip: moves to the next account. With none or one there is nothing to move to, and the press says so under the buttons of the panel (it made an
+    /// empty account called `default` for an agent that had none, and moved to the same one otherwise, with the chip's words as they were and not a word said).
+    pub(super) fn account_switch(&mut self, product: Product, cx: &mut Context<Self>) {
+        let have = self.account_names(product).len();
+        if !has_switch(have) {
+            self.catalogue.accounts.said = Some((product, Said::Nothing(no_switch_words(have))));
+            cx.notify();
+            return;
+        }
+        let moved = accounts::cycle_profile_in(&self.catalogue.accounts.base, product, crate::limits::now());
+        self.catalogue.accounts.said = moved.err().map(|why| (product, Said::Refused(format!("The account was not switched: {why}"))));
+        cx.notify();
+    }
+
     /// The switch: what the agent does at a limit is written for that agent, and a write that fails is said under the switch.
     fn account_rotate(&mut self, product: Product, on: bool, cx: &mut Context<Self>) {
         let wrote = accounts::set_auto_rotate_in_a_click(&self.catalogue.accounts.base, Some(product), on);
@@ -270,6 +295,7 @@ impl SettingsView {
             Some((product, Said::Refused(text))) => out.push_str(&format!("  accounts {} refused: {text}\n", accounts::product_slug(*product))),
             Some((product, Said::Made(text))) => out.push_str(&format!("  accounts {} made: {text}\n", accounts::product_slug(*product))),
             Some((product, Said::Rotation(text))) => out.push_str(&format!("  accounts {} rotation: {text}\n", accounts::product_slug(*product))),
+            Some((product, Said::Nothing(text))) => out.push_str(&format!("  accounts {} nothing: {text}\n", accounts::product_slug(*product))),
             None => {}
         }
         for entry in self.catalogue_shown() {

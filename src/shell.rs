@@ -50,6 +50,9 @@ mod door;
 mod update_cover_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod door_tests;
+// The jump key says on the pill when no agent waits for the person.
+#[cfg(all(test, feature = "offscreen"))]
+mod waiting_nothing_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod secure_input_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3033,7 +3036,8 @@ impl Shell {
 
     /// The jump key: Cursio comes forward on the tab and pane of the first ask of the queue that is not in the tab in front (the one the
     /// card lists first, on any computer), and says on the pill which it is. The next press goes on to the next one, and round to the
-    /// first (`rail::Jumped`); what finished and what failed come after the asks. With none to go to it does nothing, and says nothing.
+    /// first (`rail::Jumped`); what finished and what failed come after the asks. With none to go to it stays where it is and says so on the pill
+    /// (`rail::jump_nowhere_words`: that none waits, or that what waits is in this tab).
     pub fn go_to_next_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let agents = self.rail_agents(cx);
         let queue: Vec<rail::Key> = self.asks.ordered().iter().map(|waiting| waiting.key.clone()).collect();
@@ -3044,7 +3048,11 @@ impl Shell {
             _ => Vec::new(),
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
-        let Some(jump) = self.waiting_jumped.press(rail::jump_order(&queue, &agents), &here, now) else {
+        let order = rail::jump_order(&queue, &agents);
+        let any_waiting = !order.is_empty();
+        let Some(jump) = self.waiting_jumped.press(order, &here, now) else {
+            self.voice.notice(rail::jump_nowhere_words(any_waiting).to_string(), Instant::now());
+            self.voice_moved(None, window, cx);
             return;
         };
         let words = agents.iter().find(|agent| agent.key == jump.key).map(|agent| rail::jump_words(&jump, agent));
