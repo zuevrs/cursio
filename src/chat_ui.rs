@@ -1037,6 +1037,9 @@ pub struct ChatView {
     ask: ask_dock::AskState,
     /// The files that go along with the message that is being written.
     files: Vec<Attached>,
+    /// When the chip of each of those was first drawn, so that one that has just come arrives (`view_offers::arriving`). None until the first frame: a draft that is
+    /// restored with its files does not bring them in.
+    file_seen: RefCell<Option<Vec<(String, Instant)>>>,
     /// The messages that were sent here, for the arrow up to bring back.
     recall: Recall,
     /// Whether the agent is on this computer, where the files are: a file is sent as where it is.
@@ -1671,6 +1674,7 @@ impl ChatView {
             says: String::new(),
             ask,
             files: Vec::new(),
+            file_seen: RefCell::new(None),
             recall: Recall::default(),
             local,
             machine: None,

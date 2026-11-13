@@ -1091,13 +1091,26 @@ impl ChatView {
         )
     }
 
+    /// Which of the files that go along are arriving: the chip of one that was first drawn a moment ago (as long as the Pop spring runs, `design::springs::POP`) comes
+    /// in (`motion::chip_in`), where motion is wanted and never in a test (`motion::tray_moves`). The first frame of the Thread only learns which files there are: a
+    /// draft that is restored with its files does not bring them in. A file is known by its path while it is in the field.
+    fn arriving(&self) -> Vec<bool> {
+        let paths: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
+        let mut seen = self.file_seen.borrow_mut();
+        let first = seen.is_none();
+        let came = super::motion::arriving_files(seen.get_or_insert_with(Vec::new), first, &paths, widgets::now(), crate::design::springs::POP.ease_run());
+        if super::motion::tray_moves() { came } else { vec![false; came.len()] }
+    }
+
     /// What goes along with what is being written, as cards in the field, each with a way to take it back: the files, and what a mention is
     /// still reading. The path that is offered for a picture that was not attached stands among them, as a pill that puts its words in the
     /// field when it is pressed. What is only offered (`suggestions_row`) is not here: it is over the frame, and not in it.
     pub(super) fn files_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.files.is_empty() && self.mentions.reading.is_empty() && self.path_offers.is_empty() {
+            self.file_seen.borrow_mut().get_or_insert_with(Vec::new).clear();
             return None;
         }
+        let arriving = self.arriving();
         let theme = self.theme;
         let dim = dim(theme);
         let view = cx.entity().downgrade();
@@ -1118,7 +1131,7 @@ impl ChatView {
                     on.update(cx, |this, cx| this.detach(at, cx)).ok();
                 });
                 let thumb = media_row::thumbnail(&file.path, called[at].as_deref(), Some(file.size), ("chat-file-chip", at), &name, Some(removal), theme);
-                named(thumb, move || name).into_any_element()
+                super::motion::chip_in(arriving[at], named(thumb, move || name).into_any_element(), ("chat-file-in", at))
             })
             .collect();
         let cards = stand.cards.iter().map(|&at| {
@@ -1147,7 +1160,7 @@ impl ChatView {
                     let card = context_card(pill, &file.path, Some(file.size), file.lines, ("chat-context", at), theme)
                         .on_click(remove)
                         .on_remove(x);
-                    named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element()
+                    super::motion::chip_in(arriving[at], named(div().flex_none().child(card), move || format!("chat-context-{at}")).into_any_element(), ("chat-file-in", at))
                 }
                 None => {
                     let id = ("chat-file", at);
@@ -1160,7 +1173,7 @@ impl ChatView {
                             .on_remove(x),
                         None => file_card(&file.path, None, Some(file.size), file.lines, id, theme).on_click(remove).on_remove(x),
                     };
-                    named(file_chip(card, ("chat-file-chip", at)), move || format!("chat-file-{at}")).into_any_element()
+                    super::motion::chip_in(arriving[at], named(file_chip(card, ("chat-file-chip", at)), move || format!("chat-file-{at}")).into_any_element(), ("chat-file-in", at))
                 }
             }
         });

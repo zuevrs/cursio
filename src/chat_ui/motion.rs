@@ -346,7 +346,7 @@ fn fraction(since: Duration, time: Duration) -> f32 {
 }
 
 /// How far below its place what arrives starts, in points (Cursor's tray: 8).
-const RISE: f32 = 8.0;
+pub(super) const RISE: f32 = 8.0;
 
 /// What arrives from a little below (the line at the end of a turn, a question): it comes up the `RISE` of 8 points and clears as it does,
 /// over `Tempo::ARRIVE`, once, when it has a `key` (it just came, and motion is wanted); as it is when it has none. The rise is an offset of
@@ -359,6 +359,46 @@ pub(super) fn arrive(element: Div, key: Option<usize>) -> AnyElement {
         }),
         None => element.into_any_element(),
     }
+}
+
+/// What the chip of a file that was just put in the field is as `done` of its arrival is gone: it comes up from `RISE` points below on the Pop spring, so it is
+/// clear well before it has got there and goes a little past its place (a point of the eight) before it rests. How clear it is never goes over whole.
+pub(super) fn chip_step(done: f32) -> (f32, f32) {
+    let way = crate::design::springs::POP.ease(done);
+    (way.clamp(0.0, 1.0), RISE * (1.0 - way))
+}
+
+/// Which of the files that go along with a message are arriving at `now`: the chip of one that was first seen less than `time` ago. `known` is what was seen, path by path and when;
+/// `first` says that nothing was seen before, so a draft that is restored with its files does not bring them in (they count as arrived long ago). A file that has gone is forgotten,
+/// so one that is put in again arrives again.
+pub(super) fn arriving_files(known: &mut Vec<(String, Instant)>, first: bool, paths: &[&str], now: Instant, time: Duration) -> Vec<bool> {
+    known.retain(|(seen, _)| paths.contains(&seen.as_str()));
+    paths
+        .iter()
+        .map(|path| {
+            let at = match known.iter().find(|(seen, _)| seen == path) {
+                Some((_, at)) => *at,
+                None => {
+                    let at = if first { now.checked_sub(time).unwrap_or(now) } else { now };
+                    known.push((path.to_string(), at));
+                    at
+                }
+            };
+            now.saturating_duration_since(at) < time
+        })
+        .collect()
+}
+
+/// A chip that has just come (`on`: it is a moment old, and motion is wanted) comes up as `chip_step` says, once, in a box of its own that is the chip's size; it is as it is
+/// where it is not. The rise is an offset of the drawing, so nothing round it moves.
+pub(super) fn chip_in(on: bool, chip: AnyElement, id: impl Into<ElementId>) -> AnyElement {
+    if !on {
+        return chip;
+    }
+    widgets::eased(true, div().flex_none().child(chip), id, crate::design::springs::POP.ease_run(), move |chip: Div, done| {
+        let (clear, below) = chip_step(done);
+        chip.opacity(clear).relative().top(px(below))
+    })
 }
 
 /// What a card docked above the field is as `done` of its arrival is gone, as `design::motion::TRAY_IN` says (150 ms outQuint, from 8 points below, clear to whole as it comes):

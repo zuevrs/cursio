@@ -596,7 +596,7 @@ impl ChatView {
             }))
             // Files that are put on the card go with the answer.
             .when(takes_files, |dock| {
-                dock.drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(ask_card::lit(theme, 0.06)))
+                dock.drag_over::<ExternalPaths>(move |style, _, _, _| ask_card::dropping(style, theme))
                     .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.ask_attach(dropped.paths(), cx)))
             })
             .child(card);

@@ -83,6 +83,18 @@ pub(super) fn lit(theme: Theme, step: f32) -> gpui_kit::Hsla {
     mix(ground(theme), theme.text, step)
 }
 
+/// What the card of a question that takes files, and the composer's field, are filled with while a file is dragged over them: the ground lifted by the
+/// design's one wash (`HOVER_STEP`, 6 per cent of the text). The ground is the field's, so one colour serves both and they cannot drift apart.
+pub(super) fn drop_ground(theme: Theme) -> gpui_kit::Hsla {
+    lit(theme, crate::theme::HOVER_STEP)
+}
+
+/// What a thing that takes files is given while a file is dragged over it: its ground lifted (`drop_ground`) and nothing else, so no edge of another colour, no
+/// thicker line and nothing that moves.
+pub(super) fn dropping(style: StyleRefinement, theme: Theme) -> StyleRefinement {
+    style.bg(drop_ground(theme))
+}
+
 /// The colour of the ring round the card: the outline of the Thread (`Theme::outline_of`), one solid colour: the edge of the design (7 per
 /// cent of the text mixed into the card's own fill) in a Dark look, and in a Light one a line darker than the pane that reads 1.3 : 1
 /// against it. The ring is the design's one edge (`Surface::edged`: a point just inside the box, taking no room, as every card has it) in
