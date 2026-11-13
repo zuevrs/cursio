@@ -35,15 +35,17 @@ fn keys(groups: &[&[&str]]) -> Vec<Vec<String>> {
     groups.iter().map(|group| group.iter().map(|key| key.to_string()).collect()).collect()
 }
 
-/// Names the editor, so that the line that reads the scrollback is not greyed whatever this Mac has installed.
-fn name_an_editor(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, view: &Entity<Workspace>) {
+/// Names the editor and tells the machine to have it (for as long as the guard lives), so that the line that reads the scrollback is not greyed
+/// whatever this Mac has installed: naming an editor that is not installed is Auto's, and with none installed the line is greyed.
+fn name_an_editor(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, view: &Entity<Workspace>) -> crate::editor::Pretend {
     run(cx, handle, view, |ws, _, _| ws.config.editor = Some("zed".to_string()));
+    crate::editor::pretend_has(&[crate::editor::Editor::Zed])
 }
 
 #[gpui_kit::test]
 fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its_keys_on_each_line(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
-    name_an_editor(cx, handle, &view);
+    let _editor = name_an_editor(cx, handle, &view);
     assert_eq!(
         keys_of(cx, &view, 1, PaneMenuKind::Screen),
         keys(&[
@@ -84,7 +86,7 @@ fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its
 #[gpui_kit::test]
 fn the_lines_are_drawn_in_the_order_of_the_model_one_pitch_apart_and_one_separator_between_groups(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
-    name_an_editor(cx, handle, &view);
+    let _editor = name_an_editor(cx, handle, &view);
     open_menu(cx, handle, &view, 1, PaneMenuKind::Screen);
     let groups = keys_of(cx, &view, 1, PaneMenuKind::Screen);
     let found = spots(cx, handle, "pane-menu-");
@@ -120,7 +122,7 @@ fn the_lines_are_drawn_in_the_order_of_the_model_one_pitch_apart_and_one_separat
 #[gpui_kit::test]
 fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
-    name_an_editor(cx, handle, &view);
+    let _editor = name_an_editor(cx, handle, &view);
     cx.update(|cx| {
         let terminal = view.read(cx).panes[&2].terminal.clone();
         terminal.update(cx, |terminal, cx| {
@@ -154,7 +156,7 @@ fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut Te
 #[gpui_kit::test]
 fn the_head_menu_has_every_line_of_the_screen_menu_in_its_order_and_none_twice(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
-    name_an_editor(cx, handle, &view);
+    let _editor = name_an_editor(cx, handle, &view);
     for id in [1, 2, 3, 4] {
         let screen: Vec<String> = keys_of(cx, &view, id, PaneMenuKind::Screen).into_iter().flatten().collect();
         let head: Vec<String> = keys_of(cx, &view, id, PaneMenuKind::Head).into_iter().flatten().collect();
@@ -178,7 +180,7 @@ fn the_head_menu_has_every_line_of_the_screen_menu_in_its_order_and_none_twice(c
 #[gpui_kit::test]
 fn the_menu_of_a_float_returns_it_and_has_no_zoom_and_the_head_menu_too(cx: &mut TestAppContext) {
     let (_guard, handle, view) = with_a_float(cx);
-    name_an_editor(cx, handle, &view);
+    let _editor = name_an_editor(cx, handle, &view);
     let expected = keys(&[
         &["paste", "select-all"],
         &["split-right", "split-down", "float-return", "move"],
@@ -194,7 +196,7 @@ fn the_menu_of_a_float_returns_it_and_has_no_zoom_and_the_head_menu_too(cx: &mut
 #[gpui_kit::test]
 fn the_line_that_closes_the_pane_says_that_the_tab_goes_with_a_pane_that_is_alone(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
-    name_an_editor(cx, handle, &view);
+    let _editor = name_an_editor(cx, handle, &view);
     open_menu(cx, handle, &view, 4, PaneMenuKind::Screen);
     cx.update(|cx| {
         let says = view.read(cx).pane_menu.as_ref().map(|menu| menu.says.clone()).unwrap_or_default();
@@ -211,7 +213,7 @@ fn the_line_that_closes_the_pane_says_that_the_tab_goes_with_a_pane_that_is_alon
 #[gpui_kit::test]
 fn each_line_of_the_menu_does_what_its_words_and_keys_say(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
-    name_an_editor(cx, handle, &view);
+    let _editor = name_an_editor(cx, handle, &view);
     let leaves = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).tabs[0].root.leaves());
 
     // Zoom pane: the pane fills its tab, and the line says Unzoom pane the next time.
@@ -249,7 +251,7 @@ fn each_line_of_the_menu_does_what_its_words_and_keys_say(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn the_split_lines_split_the_pane_the_menu_is_of_and_the_head_menu_has_them_once(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2], &[4]]);
-    name_an_editor(cx, handle, &view);
+    let _editor = name_an_editor(cx, handle, &view);
     // The head of a pane that has room has the two buttons: the head's menu does not say them again beside the menu's own.
     open_menu(cx, handle, &view, 1, PaneMenuKind::Head);
     let names = drawn(cx, handle, "pane-menu-");
@@ -276,7 +278,7 @@ fn the_split_lines_split_the_pane_the_menu_is_of_and_the_head_menu_has_them_once
 #[gpui_kit::test]
 fn a_line_that_cannot_be_used_is_greyed_with_its_tip_on_a_mac_and_left_out_of_the_menu_of_a_pc(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
-    name_an_editor(cx, handle, &view);
+    let _editor = name_an_editor(cx, handle, &view);
     cx.update(|cx| {
         let ws = view.read(cx);
         // Pane 4 is all its tab has: it cannot pop out, and a tab keeps one pane in its split.

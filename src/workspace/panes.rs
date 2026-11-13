@@ -252,6 +252,7 @@ impl Workspace {
             auto_clean: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),
             isolation: Default::default(),
+            last_editor: state.last_editor.as_deref().and_then(crate::editor::Editor::from_word),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

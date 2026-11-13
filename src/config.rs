@@ -3199,10 +3199,12 @@ pub struct Config {
     /// this Mac is open, and keeps the branch with its commits. Settings, Projects has the same switch and number.
     pub worktree_clean_days: u32,
     /// The editor that "Open in Editor" (the palette, the Files panel, the head of a file that is read over the panes) opens a
-    /// folder or a file in: `cursor`, `zed` or `vscode`, on this Mac or, for a project of another computer, over ssh. Left out, it is
-    /// the first of the three that is installed. What else the head of a file takes is still taken: the name of an app of the Mac
-    /// (`Sublime Text`), or a program of a terminal (`nvim`), which runs in a tab; then `$VISUAL`, `$EDITOR`, and the app the Mac
-    /// has for the file.
+    /// folder or a file in: `cursor`, `vscode`, `vscode-insiders`, `windsurf`, `zed`, `zed-preview`, `kiro`, `antigravity`, `sublime`, `idea`,
+    /// `webstorm`, `pycharm`, `goland`, `rustrover`, `clion`, `android-studio`, `nova` or `xcode`, on this Mac or, for a project of another computer,
+    /// over ssh (Cursor, VS Code, Windsurf and Zed). Left out, blank or `auto`, it is Auto: the editor that "Open in Editor" started last (Cursio keeps
+    /// it in its layout file, not here), else the editor `$VISUAL` or `$EDITOR` names, else the first that is installed, Cursor and VS Code before Zed.
+    /// A named editor that is not installed is Auto's, and the file is left as it is. What else the head of a file takes is still taken: the name of an
+    /// app of the Mac (`BBEdit`), or a program of a terminal (`nvim`), which runs in a tab; then `$VISUAL`, `$EDITOR`, and the app the Mac has for the file.
     pub editor: Option<String>,
     /// Runs that start by themselves, one `[[schedule]]` each; the session server keeps them.
     #[serde(rename = "schedule")]
@@ -4972,9 +4974,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # focus_follows_mouse = false
 
 # The editor that "Open in Editor" uses (the palette, the menu of Files, the head of a file that
-# is read in Cursio): cursor, zed or vscode. A project on another computer is opened over ssh.
-# Left out, it is the first of the three that is installed. The head of a file also takes an
-# app of the Mac (by its name) or a program that runs in a terminal tab, as it did before.
+# is read in Cursio): cursor, vscode, zed, windsurf, sublime, idea, webstorm, pycharm, goland, xcode and
+# more (Settings, Projects lists the ones that are installed). A project on another computer is opened
+# over ssh (Cursor, VS Code, Windsurf, Zed). Left out, or "auto", it is Auto: the editor that "Open in
+# Editor" started last, else the one $VISUAL or $EDITOR names, else the first that is installed. The head
+# of a file also takes an app of the Mac (by its name) or a program that runs in a terminal tab, as before.
 # editor = "zed"
 
 # Your own agents, or a known one started differently. The command is typed
@@ -5762,6 +5766,12 @@ pub struct State {
     /// file's list unless this process changed it; a layout from before it has none, and an empty list writes no key.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trusted_link_schemes: Vec<String>,
+    /// The editor that a door to the editor started last, by its word (`editor.rs`: `cursor`, `zed`, `vscode` ...): what Auto takes first when the config's
+    /// `editor` is left out or says `auto`, then the editor `$VISUAL` or `$EDITOR` names, then the first that is installed. It is the person's memory and
+    /// not a layout, so it is none of `LAYOUT_KEYS` and never in the config file (the person did not type it); a layout from before it has none, and none
+    /// writes no key. A word that this build does not know is read as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_editor: Option<String>,
     /// Whether the file had to be put right for it to be read (it was cut short, and what was whole in it was taken): set by the reading and never
     /// written; the window that restores the layout says it once, with what it had to put right itself (`mend`, b490).
     #[serde(skip)]
@@ -7506,6 +7516,7 @@ mod tests {
             muted: vec![1, 3],
             key_runs_allowed: vec!["~/bin/thing".into()],
             trusted_link_schemes: vec!["vscode".into(), "slack".into()],
+            last_editor: Some("zed".into()),
             mended: Default::default(),
         };
         let text = serde_json::to_string(&state).unwrap();
@@ -8183,6 +8194,9 @@ mod scrollbar_tests;
 // The key `app_links` and the kinds of link that are trusted (build186, l1).
 #[cfg(test)]
 mod app_links_tests;
+// The editor that a door started last, in the layout file, and the key `editor` with `auto` (build261).
+#[cfg(test)]
+mod last_editor_tests;
 // The key `cursor_trail`: a cursor that jumped leaves a short trail (build186, l3).
 #[cfg(test)]
 mod cursor_trail_tests;

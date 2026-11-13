@@ -139,6 +139,9 @@ mod chrome_window_tests;
 mod chrome_rest_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod scrollback_door_tests;
+// The editor that a door started last: what Auto takes first (build261).
+#[cfg(all(test, feature = "offscreen"))]
+mod editor_last_tests;
 #[cfg(test)]
 mod scrollback_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1916,6 +1919,9 @@ pub struct Workspace {
     key_run: key_run::Here,
     /// What each new Thread's chip says of where its work will run, and what git said of the folders it looked at (`isolation.rs`).
     isolation: isolation::State,
+    /// The editor that a door to the editor started last (`editor_door.rs`): what Auto takes first. Kept in the layout file (`State::last_editor`),
+    /// never in the config.
+    last_editor: Option<crate::editor::Editor>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

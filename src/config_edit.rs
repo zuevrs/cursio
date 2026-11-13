@@ -653,6 +653,8 @@ impl Pick {
                 ),
             ),
             Pick::MenuBarIcon(on) => one("menubar", "icon", Setting::Bool(*on)),
+            // Auto is the key left out: a file that never named an editor stays as it was, and one that did loses the line.
+            Pick::Editor(word) if word.trim().is_empty() || word.trim().eq_ignore_ascii_case(crate::editor::AUTO) => vec![Change::Unset { table: "", key: "editor" }],
             Pick::Editor(word) => one("", "editor", Setting::Text(word.clone())),
             Pick::Dictation(on) => one("voice", "enabled", Setting::Bool(*on)),
             Pick::DictationMode(mode) => one(
