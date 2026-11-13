@@ -800,6 +800,8 @@ mod hostile_tests;
 #[cfg(test)]
 mod home_tests;
 #[cfg(test)]
+mod system_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

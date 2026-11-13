@@ -434,3 +434,5 @@ fn is_gone(error: &std::io::Error) -> bool {
 mod tests;
 #[cfg(test)]
 mod escapes_tests;
+#[cfg(test)]
+mod seen_tests;

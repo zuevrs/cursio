@@ -1365,6 +1365,8 @@ fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
 mod home_pin_tests;
 #[cfg(test)]
 mod windows_look_tests;
+#[cfg(test)]
+mod parent_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1598,7 +1600,6 @@ mod tests {
         assert_eq!(wide.len(), TREE_MOST);
     }
 
-    #[cfg_attr(windows, ignore = "the ports that a process listens on are not read on Windows yet")]
     #[test]
     fn a_port_this_process_listens_on_is_found_and_one_that_it_does_not_is_not() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

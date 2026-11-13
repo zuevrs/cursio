@@ -1178,6 +1178,8 @@ pub fn command(rest: &[String]) -> i32 {
 }
 
 #[cfg(test)]
+mod windows_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::process::Command;
@@ -1469,7 +1471,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "the CPU time and the memory of this process are not read on Windows yet")]
     #[test]
     fn project_pane_process_stats_and_rss_formatting_work_without_spawning_ps() {
         assert_eq!(format_rss(512), "512 B");
