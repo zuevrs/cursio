@@ -441,6 +441,7 @@ pub fn read_head(root: &Path, rel: &str, most: u64) -> Result<(u64, Option<Vec<u
 /// `rel` is a path down from `root`, as `disk::glance` has it; nothing that goes up or out of the folder is read.
 pub fn read_bytes(root: &Path, rel: &str, most: u64) -> Result<(u64, Vec<u8>), String> {
     use crate::os_fs::OpenOptionsExt;
+    const NOT_A_FILE: &str = "It is not a file.";
     let path: PathBuf = {
         use std::path::Component;
         let rel = Path::new(rel);
@@ -450,10 +451,13 @@ pub fn read_bytes(root: &Path, rel: &str, most: u64) -> Result<(u64, Vec<u8>), S
         root.join(rel)
     };
     let said = |why: &std::io::Error| format!("It cannot be read: {}.", crate::io_words::why(why));
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(&path).map_err(|why| said(&why))?;
+    // A Unix opens a folder and finds that it is no file; Windows will not open it (access denied), which is the same matter.
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(&path).map_err(|why| {
+        if why.kind() == std::io::ErrorKind::PermissionDenied && path.is_dir() { NOT_A_FILE.to_string() } else { said(&why) }
+    })?;
     let meta = file.metadata().map_err(|why| said(&why))?;
     if !meta.is_file() {
-        return Err("It is not a file.".to_string());
+        return Err(NOT_A_FILE.to_string());
     }
     let mut bytes = Vec::new();
     file.take(most).read_to_end(&mut bytes).map_err(|why| said(&why))?;
@@ -727,7 +731,6 @@ mod tests {
         assert_eq!(whole.rows.len(), 3);
     }
 
-    #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
     #[test]
     fn a_file_is_read_by_its_head_and_a_pipe_a_folder_and_a_path_out_of_the_folder_are_not_read() {
         let dir = std::env::temp_dir().join(format!("cursio-table-{}", std::process::id()));
@@ -748,7 +751,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
     #[test]
     fn the_bytes_of_a_file_are_read_whatever_they_are_and_by_the_same_rules() {
         let dir = std::env::temp_dir().join(format!("cursio-table-bytes-{}", std::process::id()));
