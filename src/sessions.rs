@@ -2351,28 +2351,30 @@ mod tests {
         assert_eq!(claude_folder(Path::new("/Users/me/.bb/dev_1/a b")), "-Users-me--bb-dev-1-a-b");
     }
 
-    #[cfg_attr(windows, ignore = "the homes are joined with a backslash where the test expects a slash")]
     #[test]
     fn the_homes_are_where_the_environment_says_and_else_in_the_home_folder() {
-        let home = Path::new("/Users/me");
+        // The paths are whole ones of the system that runs the test (`testkit::whole`): a path with no drive is no whole path on Windows.
+        use crate::testkit::whole;
+        let home_text = whole("/Users/me");
+        let home = Path::new(&home_text);
         assert_eq!(
             Homes::of(home, None, None, None, None),
             Homes {
-                claude: "/Users/me/.claude".into(),
-                codex: "/Users/me/.codex".into(),
-                omp: "/Users/me/.omp/agent".into(),
-                pi: "/Users/me/.pi/agent".into(),
+                claude: whole("/Users/me/.claude").into(),
+                codex: whole("/Users/me/.codex").into(),
+                omp: whole("/Users/me/.omp/agent").into(),
+                pi: whole("/Users/me/.pi/agent").into(),
             }
         );
         assert_eq!(
-            Homes::of(home, Some("/x/claude".into()), Some("/y/codex".into()), Some("/z/omp".into()), Some("/v/pi".into())),
-            Homes { claude: "/x/claude".into(), codex: "/y/codex".into(), omp: "/z/omp".into(), pi: "/v/pi".into() }
+            Homes::of(home, Some(whole("/x/claude").into()), Some(whole("/y/codex").into()), Some(whole("/z/omp").into()), Some(whole("/v/pi").into())),
+            Homes { claude: whole("/x/claude").into(), codex: whole("/y/codex").into(), omp: whole("/z/omp").into(), pi: whole("/v/pi").into() }
         );
         // A folder that is not a whole path is not one the agents would use either.
         let relative = Homes::of(home, Some("rel".into()), None, Some("rel".into()), Some("rel".into()));
         assert_eq!(
             (relative.claude, relative.omp, relative.pi),
-            ("/Users/me/.claude".into(), "/Users/me/.omp/agent".into(), "/Users/me/.pi/agent".into())
+            (whole("/Users/me/.claude").into(), whole("/Users/me/.omp/agent").into(), whole("/Users/me/.pi/agent").into())
         );
     }
 
@@ -3449,7 +3451,9 @@ mod tests {
     /// seconds, and a file system that does too can be set to any of them by hand: `secs + offset` wrapped within `offset` seconds of
     /// `i64::MAX`, and the negation of a time exactly 2^63 seconds before 1970 is no number, so a test build panicked and a release build
     /// counted the session on a day so far off that it was left out. Whatever the time, its day is one that is far away and nothing else.
-    #[cfg_attr(windows, ignore = "a file time at the edge of the clock cannot be set on Windows, whose clock holds fewer seconds")]
+    // Its subject is the edge of a clock of plain 64-bit seconds. A Windows clock counts 100 ns from 1601 and ends in the year 30828, so
+    // i64::MAX seconds after 1970 is no time there, and the edge that a Windows clock has is not the one that this test names.
+    #[cfg(unix)]
     #[test]
     fn a_file_time_at_the_edge_of_the_clock_is_a_far_day_and_neither_a_wrap_nor_a_panic() {
         let day = 86_400u64;
