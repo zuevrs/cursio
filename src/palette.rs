@@ -403,7 +403,7 @@ pub enum Command {
     /// Colours 16 to 255 of a program's palette made from the look in use, or xterm's again: the switch `Extended palette` of Settings, Terminal
     /// (`extended_palette`, build118 t3).
     ToggleExtendedPalette,
-    /// The list of what goes on (the eye of the vertical tabs) also keeps a tab where a program runs and one where a program ended until it
+    /// The list of what goes on (the funnel at the foot of the vertical tabs) also keeps a tab where a program runs and one where a program ended until it
     /// is seen, or goes back to the agents and what rang: the switch of Settings, Rail, saved the same way (`activity_idle`, `build117`, t1).
     ToggleActivityIdle,
     /// A tab of the list of what goes on with several busy panes has a line for each of them, or is one row again: the switch of Settings,
@@ -446,9 +446,10 @@ pub enum Command {
     /// The icons of the files in the Files tree and in the Changes list are tinted by their type, or go back to the quiet grey: the choice `File icons` of
     /// Settings, Appearance, saved the same way (`file_icons`, `build148`). It has no key of its own.
     ToggleFileIcons,
-    /// The list of the vertical tabs shows only the tabs where an agent is at work, or every tab again: what the eye at the top of the list does. The calm
-    /// top of the list has no eye (`build149_one_row_chrome`, his A570: the owner did not see what the icon is for), and this is its door in the palette beside
-    /// the one `...` menu's line and Customize View. Listed while the tabs are vertical. It has no key of its own.
+    /// The list of the vertical tabs shows only the tabs where an agent is at work, or every tab again: what the funnel at the foot of the list does (design36, his
+    /// A735 and A762; it was the eye at the top of the list, which the calm top (`build149_one_row_chrome`, his A570: the owner did not see what the icon is for) did
+    /// not draw). The funnel is always drawn with the list now, and this is its door in the palette beside the one `...` menu's line for a list that is put away.
+    /// Listed while the tabs are vertical. It has no key of its own.
     ToggleActivity,
     /// The floating pane that has the keyboard is put away: it is not drawn, its program goes on, and one chip in the strip along the foot of the tab
     /// brings it back to the box it had (`workspace/float/minimize.rs`, `b681`). Listed while a floating pane has the keyboard. It has no key of its own.

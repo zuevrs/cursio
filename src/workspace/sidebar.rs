@@ -16,7 +16,7 @@ const MACHINE: f32 = 32.0;
 pub(super) const SIDE: f32 = model::INSET;
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
-/// How tall the foot of the column is (the way to a new tab), and how much room the list of the tabs keeps under its last row.
+/// How tall the foot of the column is (the filter's funnel and the way to a new tab), and how much room the list of the tabs keeps under its last row.
 pub(super) const FOOT: f32 = 46.0;
 const LIST_END: f32 = 20.0;
 /// What the list lets for the one block that it says when no tab is listed (the eye is on and nothing is going on). The block is 32 points of
@@ -27,22 +27,24 @@ const NO_ROWS: f32 = 64.0;
 /// as the Files panel says what shows up in an empty folder (`A file you make shows up here`). It is no longer than 29 letters so that it is one
 /// line of the usual column, and what is listed in this mode is what the agents are doing.
 pub(super) const NO_AGENT_FILLS: &str = "Agents you start show up here";
-/// What the head of the list keeps clear at its right: the eye is not at the very edge of the column.
+/// What the head of the list keeps clear at its right: its last button is not at the very edge of the column.
 const HEAD_RIGHT: f32 = 12.0;
 
-/// Whether the head of a column `column` wide, with `left` kept clear for the traffic lights, has room for all four of its buttons: the one that
-/// puts the list away, Sessions, the layout button and the eye (`ICON_BUTTON` each, a gap between them, and `HEAD_RIGHT` kept clear at the right).
-/// A narrower column drops the Sessions button, which is also a line of the bar's menu, of the View menu and of the palette, and keeps the other
-/// three: the one that puts the list away is what this group adds, and the layout button and the eye were there before it.
+/// Whether the head of a column `column` wide, with `left` kept clear for the traffic lights, has room for the buttons that it counts: the one that puts the list away,
+/// Sessions, the layout button and one place more at the far end (`ICON_BUTTON` each, a gap between them, and `HEAD_RIGHT` kept clear at the right). The place at the far
+/// end was the filter's eye until the funnel went to the foot of the list (design36, his A762: Rex has it there); the sum is kept as it was, so that the head is the one
+/// it was without its last button. A narrower column drops the Sessions button, which is also a line of the bar's menu, of the View menu and of the palette, and keeps
+/// the other two.
 pub(super) fn head_has_sessions(column: f32, left: f32) -> bool {
     column >= left + 4.0 * crate::design::rhythm::CONTROL + 3.0 * crate::design::rhythm::BETWEEN_THINGS + HEAD_RIGHT
 }
 
-/// Whether the head of a column `column` wide keeps the eye: always for a list at the left, and for a list at the right edge (`at_right`) when the head, with `left` and `right` kept clear
-/// (the right is where the three buttons of a Windows window stand over the head: `caption.rs`), has room for the eye after the two buttons that the list keeps there (the one that puts
-/// the list away, and the layout button). At 240 points and with the buttons' 138 it has none, and the eye is a line of the palette and of the View menu; a wider column has it.
-pub(super) fn head_has_eye(column: f32, left: f32, right: f32, at_right: bool) -> bool {
-    !at_right || column >= left + 3.0 * crate::design::rhythm::CONTROL + 2.0 * crate::design::rhythm::BETWEEN_THINGS + right
+/// Whether the bar's one menu has a line for the filter's funnel (design36, his A735 and A762): the funnel is no choice and stands in the foot of the list whenever the
+/// list is drawn, so the line is for the places where that foot is not on the screen. One is a list that is put away (`put_away`: its button, the palette's command or a
+/// swipe), the other the drawer of a list that hides itself (`hides`), which is not on the screen until it is opened. Tabs along the top have no list and no line: the
+/// filter has nothing to filter there.
+pub(super) fn funnel_has_a_line(hides: bool, put_away: bool) -> bool {
+    hides || put_away
 }
 
 /// How often the ages are painted again while the window is in front.
@@ -473,8 +475,8 @@ pub(super) fn keep_lines(idle: bool, each: bool) -> [KeepLine; 2] {
     ]
 }
 
-/// What a press on the eye does, as its tip and the line of the bar's one menu say it: where the list goes (build149 gave the eye a line there, for the
-/// person whose list has no eye).
+/// What a press on the filter's funnel (`side-eye`, at the left of the foot) does, as its tip and the line of the bar's one menu say it: where the list goes (the line is for
+/// a list that is put away and for the drawer of a list that hides itself, `funnel_has_a_line`).
 pub(super) fn eye_words(on: bool) -> &'static str {
     if on { "Every tab" } else { "Only what the agents do" }
 }
@@ -729,7 +731,7 @@ impl Workspace {
         }))
     }
 
-    /// The eye was clicked: only what the agents do, or every tab.
+    /// The filter's funnel was clicked: only what the agents do, or every tab.
     pub(super) fn toggle_activity(&mut self, cx: &mut Context<Self>) {
         self.sidebar.activity = !self.sidebar.activity;
         self.touch(cx);
@@ -1507,7 +1509,7 @@ impl Workspace {
         }
     }
 
-    /// The sidebar: the eye over a list of the machines and their tabs, and the way to a new tab under it. It takes the
+    /// The sidebar: the head over a list of the machines and their tabs, and under it the foot with the filter's funnel and the way to a new tab. It takes the
     /// left of the window from top to bottom, so that the traffic lights are on it.
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let bar = self.side_column(width, false, window, cx);
@@ -1524,7 +1526,7 @@ impl Workspace {
         }
     }
 
-    /// The column of the list at `width`: the first row, the rows of the tabs with the group `Earlier` last in them, the foot and the edge
+    /// The column of the list at `width`: the first row, the rows of the tabs with the group `Earlier` last in them, the foot (the filter and the plus) and the edge
     /// that makes it wider. The list in the layout is this (`render_sidebar`, which eases it in and out); the drawer of a hidden list is the same
     /// column laid over the panes (`in_drawer`: its first row has the button that puts the drawer away where the list has the layout button).
     pub(super) fn side_column(&self, width: f32, in_drawer: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
@@ -1541,11 +1543,10 @@ impl Workspace {
         *self.sidebar.says.borrow_mut() = tab_hook::Says::of(hook.as_ref());
         let looks = self.hook_looks(hook.as_ref(), cx);
 
-        let (news, list) = if draw_rows {
+        let list = if draw_rows {
             let rows = self.sidebar_rows(cx);
             // Which tabs have a name that another has: those say where they are.
             let afters = Self::sidebar_after_words(&rows);
-            let news = model::unread(&rows);
             let (count, front) = {
                 let machines = self.machines.read(cx);
                 (machines.chips.len(), machines.active)
@@ -1777,76 +1778,49 @@ impl Workspace {
             if let Some(earlier) = &earlier {
                 list.push(self.side_earlier(earlier, width, window, cx));
             }
-            (news, list)
+            list
         } else {
-            let news = self
-                .tabs
-                .iter()
-                .enumerate()
-                .filter(|(ix, tab)| {
-                    *ix != self.active
-                        && self.float.panes(tab).iter().any(|id| {
-                            self.panes.get(id).is_some_and(|pane| pane.attention || pane.seen == Some(Seen::Asking))
-                        })
-                })
-                .count();
-            (news, Vec::new())
+            Vec::new()
         };
 
-        // The head asks the table of the chrome's buttons as the bar does (`chrome_buttons`, build149): the eye and the layout button are hidden by the calm set and
-        // by a person (Customize View); each has a line in the bar's one menu then (`bar_away`), and its doors in the palette and the View menu.
+        // The head asks the table of the chrome's buttons as the bar does (`chrome_buttons`, build149): the layout button is hidden by the calm set and by a person
+        // (Customize View); it has a line in the bar's one menu then (`bar_away`), and its doors in the palette and the View menu. The filter is no choice (design36,
+        // his A735 and A762): its funnel is the first button of the foot, drawn whenever the list is (the drawer of a list that hides itself has the same foot), and a
+        // list that is put away or hides itself leaves it to a line of the bar's one menu (`funnel_has_a_line`). There is no news dot on it: the rows carry the news.
         let bar_hidden = self.config.bar_buttons();
-        let eye = (!bar_hidden.has("side-eye")).then(|| div()
-            .relative()
-            .flex_none()
-            .child(probe::named(
-                controls::bar_button("side-eye", assets::EYE, theme)
-                    .selected(activity)
-                    // No tip over the menu of the eye while it is open.
-                    .when(self.sidebar.menu.is_none(), |btn| {
-                        btn.tooltip(widgets::tip(
-                            eye_words(activity),
-                            Some(eye_tip_hint(activity)),
-                            None,
-                            theme,
-                        ))
-                    })
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_activity(cx)))
-                    // The order of the list: `Group by` (`eye_group`). A left press is what it always was.
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.open_eye_menu(event.position, window, cx);
-                        }),
-                    ),
-                || "side-eye".to_string(),
-            ))
-            .when(news > 0, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .top(px(1.0))
-                        .right(px(1.0))
-                        .size(px(8.0))
-                        .rounded_full()
-                        // accent: press — the dot on the eye button that says there is news
-                        .bg(theme.accent),
-                )
-            }));
-        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first, then Sessions, the layout button and, at the far
-        // end, the eye. A column too narrow for the four drops the Sessions button (`head_has_sessions`), which the bar, the menus and the palette have too.
-        // The calm set hides the last two (build149): the first two are never in it, so the head of a person who never opened Customize View has two buttons.
-        // The drawer of a hidden list has no hide button: its buttons stand where the bar's own stand (the drawer covers the bar there).
+        // The funnel of the filter (`side-eye`), as Rex has it at the left of the foot row: the same 28 point round-rect as the head's buttons, lit with the neutral fill
+        // of the list while the list is only what the agents do (the accent is for the press, not for a state). A left press turns the filter, a right press opens the
+        // menu of the order and of what the list keeps.
+        let funnel = probe::named(
+            controls::bar_button("side-eye", assets::FILTER, theme)
+                .selected(activity)
+                // No tip over the menu of the eye while it is open.
+                .when(self.sidebar.menu.is_none(), |btn| {
+                    btn.tooltip(widgets::tip(eye_words(activity), Some(eye_tip_hint(activity)), None, theme))
+                })
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_activity(cx)))
+                // The order of the list: `Group by` (`eye_group`). A left press is what it always was.
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_eye_menu(event.position, window, cx);
+                    }),
+                ),
+            || "side-eye".to_string(),
+        );
         // A list at the right (`tabs_side`, build187) is the same head seen in a mirror: the lights stay with the bar at the left, so there is no room kept for
-        // them here, the buttons are at the right end with the one that puts the list away at the window's edge, and the eye is at the left end. Sessions is not
-        // in it (its panel opens at the left, and its button stays in the bar), and its drawer has no door button: the bar's own, at the left, is not covered.
+        // them here, and the buttons are at the right end with the one that puts the list away at the window's edge. Sessions is not in it (its panel opens at the
+        // left, and its button stays in the bar), and its drawer has no door button: the bar's own, at the left, is not covered. The foot is not mirrored.
         let at_right = self.list_at_right();
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
-        // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them, and a column
-        // too narrow for all three of its buttons beside them drops the eye (`head_has_eye`).
+        // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
         let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
-        let eye = eye.filter(|_| head_has_eye(width, head_left, head_right, at_right));
+        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first, then Sessions and the layout button. A column too narrow for the
+        // room that the head counts (`head_has_sessions`) drops the Sessions button, which the bar, the menus and the palette have too.
+        // The calm set hides the layout button (build149): the hide button and Sessions are never in it, so the head of a person who never opened Customize View has
+        // two buttons.
+        // The drawer of a hidden list has no hide button: its buttons stand where the bar's own stand (the drawer covers the bar there).
         let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
         let sessions_button = (!at_right && (in_drawer || head_has_sessions(width, head_left))).then(|| self.sessions_toggle(cx));
         let door_button = if in_drawer {
@@ -1871,10 +1845,10 @@ impl Workspace {
             .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
             .children(crate::caption::drag_under_row())
-            // Rex's first row: the button that puts the list away at the left, the button of the sessions after it, the layout button after that
-            // (the way back to the tabs along the top, in the place where the strip has the way here) and the eye at the right, so that the bar over
-            // the panes has none of them. In the drawer of a hidden list the second button is the one that puts the drawer away: it stands where the
-            // bar's own button for the drawer is (the drawer covers the bar there), so a press in that place never flips the layout by mistake.
+            // Rex's first row: the button that puts the list away at the left, the button of the sessions after it and the layout button after that
+            // (the way back to the tabs along the top, in the place where the strip has the way here), so that the bar over the panes has none of them. In the
+            // drawer of a hidden list the second button is the one that puts the drawer away: it stands where the bar's own button for the drawer is (the drawer
+            // covers the bar there), so a press in that place never flips the layout by mistake.
             .child(
                 div()
                     .flex()
@@ -1885,9 +1859,9 @@ impl Workspace {
                     .children(sessions_button)
                     .children(door_button),
             )
-            .children(crate::caption::drag_between())
-            .children(eye);
-        let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().child(probe::named(
+            .children(crate::caption::drag_between());
+        // The way to a new tab, at the right of the foot row (it stood at the left until the funnel took that place, design36: Rex has its two new-tab buttons at the right).
+        let plus = probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                     btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
@@ -1926,7 +1900,9 @@ impl Workspace {
                     this.drop_paths_on_strip(dropped.paths(), window, cx);
                 })),
             || "new-tab".to_string(),
-        ));
+        );
+        // The foot is one row of the list's own ground: the filter's funnel at the left and the plus at the right, in the 28 point round-rects of the head.
+        let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().justify_between().child(funnel).child(plus);
         let scrolling = probe::named(
             div()
                 .id("side-list")

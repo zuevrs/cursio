@@ -74,15 +74,17 @@ fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
 #[test]
 fn the_reference_says_what_the_ordering_does_and_does_not_do() {
     let row = REFERENCE.lines().find(|line| line.starts_with("| `eye_group` |")).expect("the table has a row for eye_group");
+    // Mended to the new fact by design36 (his A762, rule 8): the button that the row names is a funnel at the foot of the vertical tabs, not an eye at the top of them, and it is
+    // "not lit" and no longer "off".
     for word in [
         "`session` or `needs_you`",
-        "the eye at the top of the vertical tabs",
+        "the funnel at the foot of the vertical tabs",
         "what asks, what failed",
         "stay in the order of the tabs",
-        "with the eye off every tab is listed",
+        "with the funnel not lit every tab is listed",
         "`Group by`",
         "`Needs you first`",
-        "right press on the eye",
+        "right press on the funnel",
     ] {
         assert!(row.contains(word), "the row of eye_group in REFERENCE.md does not say {word}");
     }

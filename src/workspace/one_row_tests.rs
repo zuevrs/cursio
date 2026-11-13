@@ -276,7 +276,9 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
             pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(id, PaneMenuKind::Head, cx)).keys().into_iter().map(|group| group.into_iter().map(str::to_string).collect()).collect()
         })
     };
-    let ours = ["bar-new-task", "bar-board", "bar-browser", "bar-schedules", "bar-customize", "settings"];
+    // Mended to the new fact by design36 (his A762, rule 8): the filter's funnel is in the foot of the list, so a list that is put away has no foot on the screen and its first head's
+    // `...` has the funnel's line (`side-eye`), first among the bar's lines (the table's order), and none while the list stands.
+    let ours = ["side-eye", "bar-new-task", "bar-board", "bar-browser", "bar-schedules", "bar-customize", "settings"];
     // The list stands, and the bar has its own menu: no head carries its lines.
     boxes(cx, handle);
     for id in [100, 101] {
@@ -292,7 +294,7 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     }
     let (last, before) = (first.last().unwrap(), &first[first.len() - 2]);
     assert_eq!(last, &["close".to_string()], "Close pane stays the last line");
-    assert_eq!(before.iter().map(String::as_str).collect::<Vec<_>>()[..2], ["bar-new-task", "bar-board"], "the bar's lines are a group of their own, the hidden buttons first: {before:?}");
+    assert_eq!(before.iter().map(String::as_str).collect::<Vec<_>>()[..3], ["side-eye", "bar-new-task", "bar-board"], "the bar's lines are a group of their own, the funnel's first and then the hidden buttons: {before:?}");
     let second: Vec<String> = keys_of(cx, 101).into_iter().flatten().collect();
     assert!(ours.iter().all(|key| !second.iter().any(|line| line == key)), "no other head has them: {second:?}");
     // A line does what the bar's line did: the settings are asked for, and the menu is closed.

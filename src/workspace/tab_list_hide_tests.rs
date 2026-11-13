@@ -7,7 +7,7 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
-use super::sidebar::{head_has_eye, head_has_sessions};
+use super::sidebar::head_has_sessions;
 use super::*;
 use crate::config::{TabsHide, TabsLayout};
 use crate::controls;
@@ -139,12 +139,14 @@ fn the_first_button_of_the_head_puts_the_whole_list_away_and_the_bar_has_the_sam
     let listed = boxes(cx, handle);
     let wide = column(cx, &workspace, 1000.0);
     assert!(wide > 0.0 && listed.contains_key("side-list") && !listed.contains_key("side-show"), "{:?}", names(&listed));
-    // The head: the four buttons on one line a gap apart, the hide button first and the eye at the far end.
+    // The head: the three buttons on one line a gap apart, the hide button first. Mended to the new fact by design36 (his A762, rule 8): the eye stood at the far end of the head;
+    // the funnel of the filter is in the foot of the list now (at the left of the plus), so the head ends with the layout button, inside the column.
     let (hide, sessions, layout, eye) = (listed["side-hide"], listed["sessions"], listed["tabs-layout"], listed["side-eye"]);
-    assert!(near(hide[1], sessions[1]) && near(hide[1], layout[1]) && near(hide[1], eye[1]), "one row: {hide:?} {sessions:?} {layout:?} {eye:?}");
+    assert!(near(hide[1], sessions[1]) && near(hide[1], layout[1]), "one row: {hide:?} {sessions:?} {layout:?}");
     assert!(near(sessions[0], hide[0] + hide[2] + controls::SM), "the Sessions button is one gap after the hide button: {hide:?} {sessions:?}");
     assert!(near(layout[0], sessions[0] + sessions[2] + controls::SM), "and the layout button one gap after that: {sessions:?} {layout:?}");
-    assert!(layout[0] + layout[2] < eye[0] && eye[0] + eye[2] <= wide, "the eye is at the other end, inside the column: {layout:?} {eye:?}");
+    assert!(layout[0] + layout[2] <= wide, "the last button of the head is inside the column: {layout:?}");
+    assert!(eye[1] >= hide[1] + hide[3], "and the funnel is not in the head's row: it is the foot's, under the tabs: {hide:?} {eye:?}");
 
     press(cx, handle, "side-hide");
     let gone = boxes(cx, handle);
@@ -247,23 +249,26 @@ fn the_view_menus_line_does_what_the_buttons_do_and_asks_for_the_list_where_the_
     assert_eq!(*picks.borrow(), [Pick::Tabs(TabsLayout::Vertical)], "with the tabs along the top there is no list to show: the line asks for the vertical tabs");
 }
 
+// Mended to the new fact by design36 (his A762, rule 8): the head counted four buttons (the eye was the fourth, at the far end) and now has three, the funnel of the filter being the
+// foot's; the room that it counts is kept as it was, so the Sessions button still gives way at the least column, and the funnel, in the foot, never does.
 #[gpui_kit::test]
-fn a_column_too_narrow_for_four_buttons_drops_the_sessions_button_first(cx: &mut TestAppContext) {
+fn a_column_too_narrow_for_the_head_drops_the_sessions_button_first(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, |_| {});
     let rest = boxes(cx, handle);
     assert!(["side-hide", "sessions", "tabs-layout", "side-eye"].iter().all(|name| rest.contains_key(*name)), "{:?}", names(&rest));
-    assert!(rest["side-eye"][0] + rest["side-eye"][2] <= 240.0 - 12.0 + 0.5, "the eye stands inside the column at 240: {:?}", rest["side-eye"]);
-    // The least column (200): the traffic lights' room and four buttons are more than it has, and Sessions is the one that gives way.
+    assert!(near(rest["side-eye"][0], 14.0) && rest["side-eye"][1] >= rest["tabs-layout"][1] + rest["tabs-layout"][3], "the funnel stands in the foot, 14 in from the column's edge at 240: {:?}", rest["side-eye"]);
+    // The least column (200): the traffic lights' room and the head's four places are more than it has, and Sessions is the one that gives way.
     cx.update(|cx| workspace.update(cx, |ws, cx| {
         ws.sidebar.width = Some(crate::sidebar::LEAST);
         cx.notify();
     }));
     let narrow = boxes(cx, handle);
     assert!(!narrow.contains_key("sessions"), "the Sessions button gives way at {}: {:?}", crate::sidebar::LEAST, names(&narrow));
-    assert!(["side-hide", "tabs-layout", "side-eye"].iter().all(|name| narrow.contains_key(*name)), "the other three stay: {:?}", names(&narrow));
+    assert!(["side-hide", "tabs-layout", "side-eye"].iter().all(|name| narrow.contains_key(*name)), "the other two stay, and the funnel in the foot: {:?}", names(&narrow));
     let (hide, layout, eye) = (narrow["side-hide"], narrow["tabs-layout"], narrow["side-eye"]);
     assert!(near(layout[0], hide[0] + hide[2] + controls::SM), "the layout button is one gap after the hide button: {hide:?} {layout:?}");
-    assert!(layout[0] + layout[2] < eye[0] && eye[0] + eye[2] <= crate::sidebar::LEAST - 12.0 + 0.5, "the eye is inside the column: {layout:?} {eye:?}");
+    assert!(layout[0] + layout[2] <= crate::sidebar::LEAST - 12.0 + 0.5, "the head's last button is inside the column: {layout:?}");
+    assert!(near(eye[0], 14.0) && eye[0] + eye[2] <= crate::sidebar::LEAST - 12.0 + 0.5, "and the funnel is inside it: {eye:?}");
 }
 
 #[gpui_kit::test]
@@ -289,15 +294,14 @@ fn the_head_has_room_for_the_sessions_button_from_236_points_beside_the_traffic_
     assert!(head_has_sessions(crate::sidebar::LEAST, full));
 }
 
+// Mended to the new fact by design36 (his A762, rule 8): the eye gave way in the head of a list at the right edge where a Windows window's three buttons (138 points over the right end
+// of the top row, `caption.rs`) left it no room (`head_has_eye`: 262 points, so never in the column at rest). The funnel is the foot's now, the foot is the bottom row, and those buttons
+// never stand over it: a drawn list has the funnel at every width and at either edge, and the one menu's line is for a list that is put away and for the drawer only.
 #[test]
-fn the_head_of_a_list_at_the_right_keeps_the_eye_only_where_the_windows_buttons_leave_it_room() {
-    // A list at the left keeps the eye at any width, and so does a Mac's list at the right: 12 clear at each side, and the two other buttons, are less than the least column.
-    assert!(head_has_eye(crate::sidebar::LEAST, 88.0, 12.0, false));
-    assert!(head_has_eye(crate::sidebar::LEAST, 12.0, 12.0, true));
-    // A Windows window's three buttons stand over the right end of a list's head (`caption.rs`, 138 points) and the head keeps its own 12 clear beside them: the hide button, the
-    // layout button and the eye are 28 each with two gaps of 8, from 12 at the left: 12 + 100 + 150 = 262. The column at rest, 240, has not, and the head is not drawn wider than it is.
-    assert!(!head_has_eye(261.9, 12.0, 150.0, true) && head_has_eye(262.0, 12.0, 150.0, true));
-    assert!(!head_has_eye(crate::sidebar::WIDTH, 12.0, 150.0, true), "the eye gives way in the column at rest");
+fn the_funnel_of_a_list_at_the_right_edge_is_never_left_to_the_menu_for_want_of_room() {
+    use super::sidebar::funnel_has_a_line;
+    assert!(!funnel_has_a_line(false, false), "a list that is drawn has its funnel, beside a Windows window's buttons as beside none");
+    assert!(funnel_has_a_line(false, true) && funnel_has_a_line(true, false), "the line is for the list that is put away and the drawer of a list that hides itself");
 }
 
 /// The body of the first function in `source` that starts with `head`: up to the first line that is a lone closing brace at its indent.

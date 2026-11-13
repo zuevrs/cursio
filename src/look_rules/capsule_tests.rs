@@ -92,7 +92,9 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/peek/kit.rs", "icon 1", "the round remove cross of a diff comment, icon only"),
     ("src/workspace/rail_menus.rs", "disc 2", "the colour swatch of a tab's mark and its disc"),
     // build130_tab_list_one_list: the split line of the Sessions section went with the section.
-    ("src/workspace/sidebar.rs", "dot 2, disc 3", "the news dot and the resize edge, dots or under 8 points; the ring, the dot and the empty ring of the colour swatches in the menu of a tab"),
+    // MENDED to the new fact (design36): the news dot on the filter's button went when the funnel moved from the head to the foot (the rows carry the news), so the
+    // one dot left in this file is the resize edge.
+    ("src/workspace/sidebar.rs", "dot 1, disc 3", "the resize edge, a dot under 8 points; the ring, the dot and the empty ring of the colour swatches in the menu of a tab"),
     // build124 (tabs_hide): the mark at the left edge of a hidden tab list that says a tab waits, in the colour of the waiting dot.
     ("src/workspace/sidebar_hide.rs", "dot 1", "the mark at the left edge that says a tab waits while the list is hidden, 4 points wide"),
     ("src/workspace/tab_hook.rs", "dot 1", "the drop line, 2 points"),
