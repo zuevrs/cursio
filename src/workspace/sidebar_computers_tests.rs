@@ -47,6 +47,7 @@ pub(in crate::workspace) fn told(machine: &str, tab: u64, title: &str, look: Loo
         facts: Default::default(),
         pinned: false,
         started_by: None,
+        parent: None,
         panes: 0,
         idle: model::Idle::Nothing,
         each: Vec::new(),

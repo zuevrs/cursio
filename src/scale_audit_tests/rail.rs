@@ -30,6 +30,7 @@ fn tabs(count: usize) -> Vec<Row> {
             facts: Default::default(),
             pinned: tab % 25 == 0,
             started_by: None,
+            parent: None,
             panes: 0,
             idle: Default::default(),
             each: Vec::new(),

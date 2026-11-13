@@ -665,7 +665,17 @@ impl Workspace {
         // A project whose heading was pressed (`Workspace.folded`, the strip's own memory of it) keeps in the list only the tab in front and what waits.
         let sections = if self.folded.is_empty() { sections } else { model::folded(rows, sections, |root| self.folded.contains(root)) };
         // The heading of this computer, pressed: what is quiet goes from under it too, the project headings with it.
-        if self.computer_folded(cx) { model::put_away(rows, sections) } else { (sections, 0) }
+        let (sections, away) = if self.computer_folded(cx) { model::put_away(rows, sections) } else { (sections, 0) };
+        // The helpers of a Manager stand under its row, once every fold has said what is listed (a Manager's count is of all its helpers in the group, drawn or not).
+        // The fold of a line of helpers is the Sessions panel's own (`family_open`).
+        (crate::sidebar_nest::nested(rows, sections, |key| self.files.card.family_open.get(key).copied()), away)
+    }
+
+    /// A press on the chevron of a Manager's row: the helpers under it open when they were folded and fold when they were open. It is the Sessions panel's own memory of the
+    /// same helpers (`family_open`, by the pane that began the first of them), so the panel shows what the list does, and what the person chose stays whatever the helpers do after.
+    pub(super) fn toggle_family(&mut self, key: crate::sidebar_nest::Key, folded_now: bool, cx: &mut Context<Self>) {
+        self.files.card.family_open.insert(key, folded_now);
+        cx.notify();
     }
 
     /// A press on a project's heading: its tabs are put away but the one in front and the ones that wait (`model::folded`), or, pressed again, are all
@@ -886,6 +896,7 @@ impl Workspace {
                     facts: self.tab_facts(ix, cx),
                     pinned: tab.pinned,
                     started_by: self.tab_started_by(ix, cx),
+                    parent: self.tab_parent_of(ix),
                     panes,
                     idle,
                     each,
