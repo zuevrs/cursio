@@ -668,3 +668,58 @@ fn a_session_id_is_kept_when_it_can_be_typed_after_resume_and_is_no_longer_than_
     }
     assert!(keeps_session(&"a".repeat(MOST_SESSION)), "as long as it is let be");
 }
+
+// ---- the helper that was lost at work ------------------------------------------------------------------------------------
+
+#[test]
+fn a_helper_is_at_work_only_while_it_is_open_and_only_a_change_is_news() {
+    let mut lineage = fresh();
+    lineage.begin(5, lead(1, "mgr-a"), who("fix-ci"), NOW);
+    assert!(!lineage.kin()[0].busy, "a helper that has said nothing was not at work, as far as is known");
+    assert!(lineage.at_work(5, true));
+    assert!(!lineage.at_work(5, true), "the same is no news");
+    assert!(lineage.at_work(5, false));
+    assert!(!lineage.at_work(9, true), "no such pane");
+    assert!(lineage.at_work(5, true));
+    lineage.end(5, true, None, NOW + 1);
+    assert!(!lineage.at_work(5, false), "a helper that is over keeps what it was doing when it ended");
+    assert!(lineage.kin()[0].busy);
+}
+
+#[test]
+fn a_helper_lost_while_it_worked_is_owed_to_its_manager_once_and_the_others_are_not() {
+    let dir = folder();
+    let path = dir.join(FILE);
+    let mut first = Lineage::load(&path, NOW).0;
+    first.begin(5, lead(1, "mgr-a"), who("at-work"), NOW);
+    first.begin(6, lead(1, "mgr-a"), who("had-said-done"), NOW);
+    first.begin(7, lead(1, "mgr-a"), who("never-spoke"), NOW);
+    first.begin(8, lead(2, "mgr-b"), who("another-managers"), NOW + 1);
+    first.begin(9, lead(1, "mgr-a"), who("closed"), NOW + 2);
+    first.begin(10, lead(1, "mgr-a"), who("also-at-work"), NOW + 3);
+    for pane in [5, 6, 8, 9, 10] {
+        assert!(first.at_work(pane, true));
+    }
+    assert!(first.at_work(6, false));
+    assert!(first.end(9, true, None, NOW + 5));
+    first.save(&path).unwrap();
+    // The server was killed with them open; the next one finds the open ones lost.
+    let (mut second, _) = Lineage::load(&path, NOW + 50);
+    let names = |found: Vec<&Kin>| found.iter().map(|kin| kin.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(second.lost_unheard(1, Some("mgr-a"))), ["at-work", "also-at-work"], "the ones that were at work, the oldest first");
+    assert_eq!(names(second.lost_unheard(2, Some("mgr-b"))), ["another-managers"], "each Manager has its own");
+    assert!(second.lost_unheard(3, None).is_empty(), "a pane that started nobody");
+    assert!(second.lost_unheard(1, None).is_empty(), "a pane number of the run before means nothing without the session");
+    assert_eq!(names(second.lost_unheard(40, Some("mgr-a"))), ["at-work", "also-at-work"], "the session finds the Manager in whatever pane it is");
+    // Told once: what was told is remembered, also by the next start.
+    let ids: Vec<u64> = second.lost_unheard(1, Some("mgr-a")).iter().map(|kin| kin.id).collect();
+    assert!(second.heard_ending(&ids));
+    assert!(second.lost_unheard(1, Some("mgr-a")).is_empty());
+    assert!(!second.heard_ending(&ids), "nothing changed the second time");
+    assert!(!second.heard_ending(&[]) && !second.heard_ending(&[u64::MAX]), "nothing to tell, and no such helper");
+    assert_eq!(names(second.lost_unheard(2, Some("mgr-b"))), ["another-managers"], "the other Manager's is still owed");
+    second.save(&path).unwrap();
+    let (third, _) = Lineage::load(&path, NOW + 60);
+    assert!(third.lost_unheard(1, Some("mgr-a")).is_empty());
+    assert_eq!(names(third.lost_unheard(2, Some("mgr-b"))), ["another-managers"]);
+}

@@ -275,6 +275,11 @@ impl Server {
                     Some(AgentState::Working) => lineage.turn(pane.id, None),
                     Some(AgentState::Waiting) | None => {}
                 }
+                // Whether it is at work is what a server that is gone cannot say: it is kept, for the Manager that comes back to be told of a
+                // helper that was lost in the middle of its turn (`Lineage::lost_unheard`).
+                if let Some(state) = told.state {
+                    changed |= lineage.at_work(pane.id, matches!(state, AgentState::Working | AgentState::Waiting));
+                }
                 if let Some(words) = told.said.as_deref() {
                     lineage.said(pane.id, words);
                     // What it says while it works is not written every time: the end is, and carries the last of it.
@@ -451,6 +456,22 @@ impl Server {
             kept.dirty |= lost > 0;
         }
         let _ = self.lineage_flush();
+    }
+
+    /// The helpers that were lost while they were at work under the Manager in `pane`, which its agent has not been told yet (`Lineage::lost_unheard`):
+    /// each is given once, and the memory is written with the next write. None until the agent has said its session, which is what finds the
+    /// helpers of a Manager that is in a pane with a new number. The pane's own lock is taken and let go first, as the order of locks asks.
+    pub(super) fn lineage_lost_for(&self, pane: &Pane) -> Vec<lineage::Kin> {
+        let session = lock(&pane.inner).status.as_ref().and_then(|status| status.session.clone());
+        let Some(session) = session else { return Vec::new() };
+        let mut kept = lock(&self.memory.kept);
+        let found: Vec<lineage::Kin> = kept.lineage.lost_unheard(pane.id, Some(&session)).into_iter().cloned().collect();
+        if !found.is_empty() {
+            let ids: Vec<u64> = found.iter().map(|kin| kin.id).collect();
+            let changed = kept.lineage.heard_ending(&ids);
+            kept.dirty |= changed;
+        }
+        found
     }
 
     /// What the memory holds, for a test to read.
