@@ -317,6 +317,54 @@ fn no_program_is_started_for_the_version_when_a_test_runs() {
     assert_eq!(opencode_version_asked(), None);
 }
 
+#[test]
+fn opencode_2_tells_the_same_news_under_the_names_and_events_of_its_own_context() {
+    let Some(seen) = seen("twoLineRun") else { return };
+    // The hooks that OpenCode 2 has, and no other: a prompt, and the two halves of a tool call.
+    assert_eq!(seen["hooks"], json!(["execute.after", "execute.before", "prompt"]));
+    // The events it is told of: a turn ends with `session.execution.succeeded` on that line, not with OpenCode 1's `session.idle`.
+    assert_eq!(
+        seen["events"],
+        json!([
+            "session.created",
+            "session.text.ended",
+            "session.execution.succeeded",
+            "session.execution.failed",
+            "session.execution.interrupted",
+            "permission.asked",
+            "permission.replied"
+        ])
+    );
+    // What came to the terminal, in the same words as the 1 line's: a subagent's start, a permission, the prompt, the tool call of the agent and
+    // of its subagent, the turn's stop with what the agent answered last, a failed turn told as a failure, and the subagent's end.
+    assert_eq!(
+        seen["said"],
+        json!([
+            report("subagent_start", "c1", json!({"name": "explore", "query": "look at the parser"})),
+            report("permission_request", "s1", json!({"summary": "Wants to run bash: git push", "tool_name": "bash"})),
+            report("permission_replied", "s1", json!({})),
+            report("prompt_submit", "s1", json!({"query": "fix the bug please"})),
+            report("question_asked", "s1", json!({"tool_name": "question"})),
+            report("tool_complete", "s1", json!({"tool_name": "bash"})),
+            report("subagent_step", "c1", json!({"tool_name": "grep"})),
+            report("stop", "s1", json!({"query": "fix the bug please", "response": "Fixed it."})),
+            report("stop_failure", "s1", json!({"response": "rate limit reached", "error_type": "error"})),
+            report("subagent_stop", "c1", json!({"response": "Found three callers."})),
+        ])
+    );
+    // Its registrations are given back, so that they go when the plugin does.
+    assert_eq!(seen["cleanup"], "function");
+}
+
+#[test]
+fn the_oldest_opencode_reads_the_named_copy_and_pays_one_error_for_the_default() {
+    // OpenCode before 1.4 takes every export for a plugin function. The named copy runs; the default object is the one export it cannot use, and
+    // what that costs is one notice for the file, which the test pins so that the price is known and does not grow.
+    let Some(seen) = seen("oldest") else { return };
+    assert_eq!(seen["ran"], json!(["CursioPlugin"]));
+    assert_eq!(seen["threw"], "Plugin export is not a function");
+}
+
 /// The runner, run by node with the path of the plugin as its one argument; it ends on one line of JSON that holds what each scenario saw.
 const RUNNER: &str = r#"import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -406,6 +454,24 @@ delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
     return { ok: true, id: value.id, kind: effect ? "effect" : "setup" };
   };
   out.twoLine = decode(loaded);
+}
+
+// What OpenCode 1.18 to 1.19.5 does with the file: `readV1Plugin` (packages/opencode/src/plugin/shared.ts:272-305) takes a default object that
+// has `id` or `server`, and `applyPlugin` (src/plugin/index.ts:115-123) calls its `server` with the 1 line's host. That path is the one a person
+// on the 1 line takes, so it is the one the runner says here.
+{
+  const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+  const value = loaded.default;
+  const taken1 = isRecord(value) && ("id" in value || "server" in value || "tui" in value);
+  const invalid = taken1 && "server" in value && typeof value.server !== "function";
+  if (taken1 && !invalid) {
+    process.env.WARP_CLI_AGENT_PROTOCOL_VERSION = "1";
+    const hooks = await value.server(host());
+    out.oneLine = { path: "default", hooks: Object.keys(hooks).sort() };
+    delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
+  } else {
+    out.oneLine = { path: "legacy", hooks: [] };
+  }
 }
 
 // One turn of the user's own session, from the prompt to the stop.
@@ -560,11 +626,15 @@ delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
 {
   const hooks = [];
   const events = [];
+  const callbacks = {};
   const told = async () => {};
-  const context = {
+  const context = (names) => ({
+    hook: async (name, callback) => (names.push(name), (callbacks[name] = callback), { dispose: told }),
+  });
+  const ctx = {
     location: { directory: "/work/proj" },
-    session: { hook: async (name) => (hooks.push(name), { dispose: told }) },
-    tool: { hook: async (name) => (hooks.push(name), { dispose: told }) },
+    session: context(hooks),
+    tool: context(hooks),
     event: {
       subscribe: (options) => {
         events.push(...(options?.types ?? []));
@@ -572,26 +642,30 @@ delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
           yield { type: "session.created", data: { sessionID: "c1", parentID: "s1", title: "look at the parser (@explore subagent)" } };
           yield { type: "permission.asked", data: { sessionID: "s1", action: "bash", resources: ["git push"], metadata: {} } };
           yield { type: "permission.replied", data: { sessionID: "s1", reply: "once" } };
-          yield { type: "session.text.ended", data: { sessionID: "s1", assistantMessageID: "m1", text: "Fixed " } };
-          yield { type: "session.text.ended", data: { sessionID: "s1", assistantMessageID: "m1", text: "Fixed it." } };
+          await callbacks["prompt"]?.({ sessionID: "s1", messageID: "m1", prompt: { text: "fix  the bug\nplease" }, delivery: {} });
+          await callbacks["prompt"]?.({ sessionID: "s1", messageID: "m2", prompt: { text: "" }, delivery: {} });
+          await callbacks["execute.before"]?.({ tool: "question", sessionID: "s1", agent: "build", messageID: "m1", id: "c1", input: {} });
+          await callbacks["execute.after"]?.({ tool: "bash", sessionID: "s1", agent: "build", messageID: "m1", id: "c1", input: {}, status: "completed", result: {} });
+          await callbacks["execute.after"]?.({ tool: "grep", sessionID: "c1", agent: "explore", messageID: "m1", id: "c2", input: {}, status: "completed", result: {} });
+          yield { type: "session.text.ended", data: { sessionID: "s1", assistantMessageID: "m1", ordinal: 0, text: "Fixed " } };
+          yield { type: "session.text.ended", data: { sessionID: "s1", assistantMessageID: "m1", ordinal: 1, text: "Fixed it." } };
           yield { type: "session.execution.succeeded", data: { sessionID: "s1" } };
           yield { type: "session.execution.failed", data: { sessionID: "s1", error: { type: "APIError", message: "rate limit reached" } } };
-          yield { type: "session.execution.succeeded", data: { sessionID: "s1" } };
+          // The user's own Escape: nothing is told of it.
           yield { type: "session.execution.interrupted", data: { sessionID: "s1", reason: "user" } };
-          yield { type: "session.execution.succeeded", data: { sessionID: "s1" } };
+          // A subagent's turn, which is that session's end.
+          yield { type: "session.text.ended", data: { sessionID: "c1", assistantMessageID: "m2", ordinal: 0, text: "Found three callers." } };
           yield { type: "session.execution.succeeded", data: { sessionID: "c1" } };
         })();
       },
     },
   };
   process.env.WARP_CLI_AGENT_PROTOCOL_VERSION = "1";
-  const cleanup = await loaded.default.setup(context);
+  const cleanup = await loaded.default.setup(ctx);
   // The subscription drains a while after setup returns; the words it says come to the same place as the 1 line's.
   for (let turn = 0; turn < 50 && heard.length === 0; turn++) await new Promise((next) => setTimeout(next, 5));
   await new Promise((next) => setTimeout(next, 60));
   const said = taken();
-  const disposed = [];
-  const before = { hooks: Object.keys(said) };
   if (typeof cleanup === "function") await cleanup();
   out.twoLineRun = { hooks: hooks.sort(), events, said, cleanup: typeof cleanup };
   delete process.env.WARP_CLI_AGENT_PROTOCOL_VERSION;
