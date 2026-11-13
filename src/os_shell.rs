@@ -338,6 +338,13 @@ pub fn command_line(shell: &Path, program: &str, args: &[String]) -> Vec<String>
 /// runs that line from one that does not looks for these words, so they are said once.
 pub const HOOK_BIN: &str = "[Environment]::GetEnvironmentVariable('CURSIO_BIN')";
 
+/// Whether the agent of the card `agent` wants an object on standard output from whoever runs its hook (`HookWords::wants_object`): the card says, as it does for the line of a Unix
+/// (`hooks::run_for`), and no agent is named here.
+#[cfg(any(windows, test))]
+fn wants_object(agent: &str) -> bool {
+    crate::hooks::card_named(agent).is_some_and(|spec| spec.hook_words.wants_object)
+}
+
 /// What an agent is set to run as its hook where only the environment says which program that is (`CURSIO_BIN`): one PowerShell line,
 /// so that it is read the same by `cmd`, by PowerShell and by a Git Bash, which are the shells that an agent on Windows runs a hook
 /// with. It has no `$` and no `%`, which each of them would read by its own rules; nothing runs where `CURSIO_BIN` is not set, and
@@ -345,7 +352,7 @@ pub const HOOK_BIN: &str = "[Environment]::GetEnvironmentVariable('CURSIO_BIN')"
 #[cfg(any(windows, test))]
 pub fn hook_line(agent: &str) -> String {
     let bin = HOOK_BIN;
-    let otherwise = if agent == "gemini" { " else { Write-Output '{}' }" } else { "" };
+    let otherwise = if wants_object(agent) { " else { Write-Output '{}' }" } else { "" };
     format!(r#"powershell.exe -NoProfile -NonInteractive -Command "if ({bin}) {{ & ({bin}) hook {agent} }}{otherwise}""#)
 }
 
@@ -359,7 +366,7 @@ pub fn hook_line_outside(agent: &str, bin: &str, socket: &str) -> Option<String>
         return None;
     }
     let pane = HOOK_BIN;
-    let otherwise = if agent == "gemini" { " else { Write-Output '{}' }" } else { "" };
+    let otherwise = if wants_object(agent) { " else { Write-Output '{}' }" } else { "" };
     Some(format!(
         r#"powershell.exe -NoProfile -NonInteractive -Command "if ({pane}) {{ & ({pane}) hook {agent} }} elseif ((Test-Path -LiteralPath '{socket}') -and (Test-Path -LiteralPath '{bin}')) {{ & '{bin}' hook {agent} }}{otherwise}""#
     ))
