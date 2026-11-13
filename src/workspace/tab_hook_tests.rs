@@ -208,6 +208,28 @@ fn world(cx: &mut TestAppContext, base: PaneId) -> World {
     World { opened, lead, codex, plain, shell }
 }
 
+/// The same list for the rule that puts an added agent into its Manager's tab, `helpers_open = "beside"` (the default is that it stays a tab
+/// of its own, listed under its Manager's row).
+fn beside_world(cx: &mut TestAppContext, base: PaneId) -> World {
+    let world = world(cx, base);
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().update(cx, |ws, _| ws.config.orchestration.helpers_open = crate::config::HelpersOpen::Beside);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    world
+}
+
+/// The helpers under `manager` listed, as a person who wants to press or carry one of their rows opens them: the list folds a Manager's helpers once every one of
+/// them is at rest, and a row that is folded away is not drawn.
+fn open_helpers_of(cx: &mut TestAppContext, world: &World, manager: PaneId) {
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().update(cx, |ws, cx| ws.toggle_family((None, manager), true, cx));
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
 fn point(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
     gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y))
 }
@@ -427,6 +449,7 @@ fn over_its_own_manager_the_pill_says_so_at_once_and_the_row_is_not_lit(cx: &mut
     let world = world(cx, 9300);
     let lead = name_of(cx, &world, world.lead);
     cx.update(|cx| world.workspace().read(cx).session.set_parent_for_test(world.codex, Some(world.lead)));
+    open_helpers_of(cx, &world, world.lead);
     pick_up(cx, &world, 1);
     assert!(drawn(cx, &world, "side-crown-").is_empty(), "the Manager that it is under cannot take it, so it has no crown");
     let middle = at_row(cx, &world, 0, 0.5);
@@ -610,8 +633,20 @@ fn a_drop_on_a_manager_after_the_hold_asks_the_server_and_moves_nothing_yet(cx: 
 }
 
 #[gpui_kit::test]
+fn with_the_default_the_answer_of_yes_moves_no_pane_and_the_list_shows_the_tab_under_its_manager(cx: &mut TestAppContext) {
+    let world = world(cx, 9650);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    tell_parent(cx, &world, world.codex, world.lead);
+    assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell], "a helper is a tab of its own: nothing moved");
+    assert_eq!(panes_of(cx, &world, 0), vec![world.lead], "and the Manager's tab holds its own pane only");
+    assert_eq!(panes_of(cx, &world, 1), vec![world.codex]);
+    assert_eq!(drawn(cx, &world, "side-nest-count-"), vec!["side-nest-count-0".to_string()], "the Manager's row says that it has a helper now");
+    cx.update(|cx| assert!(world.workspace().read(cx).sidebar.asked.is_none(), "the add is done"));
+}
+
+#[gpui_kit::test]
 fn the_answer_of_yes_puts_the_pane_beside_its_manager_and_the_manager_keeps_the_keyboard(cx: &mut TestAppContext) {
-    let world = world(cx, 9460);
+    let world = beside_world(cx, 9460);
     drop_on(cx, &world, 1, 0, 0.5, true);
     tell_parent(cx, &world, world.codex, world.lead);
     assert_eq!(order(cx, &world), vec![world.lead, world.plain, world.shell], "the tab of the agent went into the Manager's");
@@ -629,7 +664,7 @@ fn the_answer_of_yes_puts_the_pane_beside_its_manager_and_the_manager_keeps_the_
 
 #[gpui_kit::test]
 fn a_second_agent_stands_under_the_first_that_stands_beside_the_manager(cx: &mut TestAppContext) {
-    let world = world(cx, 9470);
+    let world = beside_world(cx, 9470);
     drop_on(cx, &world, 1, 0, 0.5, true);
     tell_parent(cx, &world, world.codex, world.lead);
     // The list is now: the Manager's tab, `plain`, `shell`.
@@ -647,7 +682,7 @@ fn a_second_agent_stands_under_the_first_that_stands_beside_the_manager(cx: &mut
 
 #[gpui_kit::test]
 fn the_person_keeps_the_tab_in_front_when_another_tab_is_added(cx: &mut TestAppContext) {
-    let world = world(cx, 9480);
+    let world = beside_world(cx, 9480);
     in_front(cx, &world, 2);
     drop_on(cx, &world, 1, 0, 0.5, true);
     tell_parent(cx, &world, world.codex, world.lead);
@@ -659,7 +694,7 @@ fn the_person_keeps_the_tab_in_front_when_another_tab_is_added(cx: &mut TestAppC
 
 #[gpui_kit::test]
 fn the_person_goes_with_the_tab_that_was_in_front_when_it_is_the_one_that_went(cx: &mut TestAppContext) {
-    let world = world(cx, 9490);
+    let world = beside_world(cx, 9490);
     in_front(cx, &world, 1);
     drop_on(cx, &world, 1, 0, 0.5, true);
     tell_parent(cx, &world, world.codex, world.lead);
@@ -691,7 +726,7 @@ fn a_drop_after_the_hold_over_a_shell_says_it_is_not_an_agent_and_moves_nothing(
 
 #[gpui_kit::test]
 fn a_drop_after_the_hold_over_an_agent_makes_it_a_manager_and_asks_the_server_to_add(cx: &mut TestAppContext) {
-    let world = world(cx, 9520);
+    let world = beside_world(cx, 9520);
     assert!(!is_manager(cx, &world, world.plain));
     drop_on(cx, &world, 1, 2, 0.5, true);
     assert!(is_manager(cx, &world, world.plain), "the mark is made");
@@ -716,6 +751,7 @@ fn a_make_that_would_be_a_circle_marks_nothing_and_says_so(cx: &mut TestAppConte
     let world = world(cx, 9540);
     // `plain` is under `codex` already, so `codex` cannot go under `plain`: it would be a circle.
     cx.update(|cx| world.workspace().read(cx).session.set_parent_for_test(world.plain, Some(world.codex)));
+    open_helpers_of(cx, &world, world.codex);
     drop_on(cx, &world, 1, 2, 0.5, true);
     assert!(!is_manager(cx, &world, world.plain), "no Manager is made for an add that cannot be");
     assert_eq!(asking(cx, &world), None);
@@ -836,12 +872,13 @@ fn the_menu_of_a_manager_a_shell_or_a_list_with_no_manager_has_no_such_line(cx: 
 fn the_menu_of_a_tab_whose_agent_is_under_the_only_manager_has_no_such_line(cx: &mut TestAppContext) {
     let world = world(cx, 9620);
     cx.update(|cx| world.workspace().read(cx).session.set_parent_for_test(world.codex, Some(world.lead)));
+    open_helpers_of(cx, &world, world.lead);
     assert!(!menu_of(cx, &world, 1).contains_key("tab-menu-adopt"), "it is under the only Manager already");
 }
 
 #[gpui_kit::test]
 fn the_line_opens_the_list_of_managers_and_the_first_key_adds_the_agent_beside_its_manager(cx: &mut TestAppContext) {
-    let world = world(cx, 9630);
+    let world = beside_world(cx, 9630);
     menu_of(cx, &world, 1);
     super::super::popover_kit::click(cx, world.handle(), "tab-menu-", "tab-menu-adopt");
     cx.update(|cx| {

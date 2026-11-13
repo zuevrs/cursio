@@ -650,8 +650,9 @@ impl Workspace {
 
     /// Moves a pane that was added from the list of the tabs to stand beside its Manager, where `kids_beside` puts a pane that the Manager
     /// began: the first to the right of it, the second under the first, three panes in a tab at most, each with its room. Where there is none,
-    /// the pane stays a tab of its own and the list shows it under its Manager. The Manager keeps the keyboard and the zoom it had, and the
-    /// person keeps the tab that was in front, unless that was the one that went.
+    /// the pane stays a tab of its own and the list shows it under its Manager, which is where it always stays while `helpers_open` is `tab`
+    /// (`beside_its_parent` finds no place then). The Manager keeps the keyboard and the zoom it had, and the person keeps the tab that was
+    /// in front, unless that was the one that went.
     fn stand_beside(&mut self, pane: PaneId, manager: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         // `beside_its_parent` reads which pane began the pane and which pane it is, and nothing else of what the server tells of it.
         let told = PaneInfo {
