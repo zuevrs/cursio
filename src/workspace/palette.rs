@@ -278,8 +278,9 @@ impl Workspace {
                 (None, None) => folder,
             };
             let mut entry = Entry::tab(index, &heading, detail.as_deref());
-            // A Thread is not a terminal: its row wears the mark of its agent, as a session of that agent does (b720).
-            if let Some(log) = terminal.chat().filter(|_| pane.shows_chat()) {
+            // A Thread is not a terminal: its row wears the mark of its agent, as a session of that agent does (b720). A page wears none: the agent warm under it is one that nobody
+            // chose, and the row of a tab of pages is `New tab` with no mark of its own (b1373).
+            if let Some(log) = terminal.chat().filter(|_| pane.shows_chat() && !pane.page) {
                 entry = entry.marked(mark::auto_logo(&log.who).unwrap_or(crate::assets::BOT));
             }
             // A tab is found by what is in it too: the agents, its folder and project, what its screen last said.
