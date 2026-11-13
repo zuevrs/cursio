@@ -12,7 +12,7 @@ fn row(value: &str, title: &str) -> ModelRow {
 /// What each row of `rows` says after its name, read over all of them as the menu reads it.
 fn notes(rows: &[ModelRow]) -> Vec<Option<String>> {
     let repeats = repeating(rows);
-    rows.iter().map(|row| id_note(&repeats, row).map(str::to_string)).collect()
+    rows.iter().map(|row| id_note(&repeats, row)).collect()
 }
 
 fn said(id: &str) -> Option<String> {

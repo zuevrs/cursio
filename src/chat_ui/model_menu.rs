@@ -23,6 +23,8 @@ mod inside;
 mod repeats;
 #[cfg(test)]
 mod repeats_tests;
+#[cfg(test)]
+mod dsh_rows_tests;
 mod stand;
 
 use super::agent_list::AgentsSource;
@@ -234,7 +236,7 @@ fn list_items(
             Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
             Line::Model(row) => {
                 let lead = model_marks::lead_of(marks.get(row.value.as_str()).copied(), has_marks);
-                chosen(WHAT_MODEL, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::id_note(&repeating, row), stars)
+                chosen(WHAT_MODEL, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::id_note(&repeating, row).as_deref(), stars)
             }
             Line::Rule => PopupMenuItem::separator(),
             Line::Level(level) => chosen(WHAT_THINKING, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing, None, None),
