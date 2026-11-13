@@ -894,7 +894,7 @@ pub struct Way {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reply {
     /// It answered `initialize`: what it calls itself, the ways it offers to sign in, and (where it said that it can, and was
-    /// asked) whether it is signed in.
+    /// asked) whether it is signed in, or needs no sign-in.
     Initialized { who: Option<String>, ways: Vec<Way>, signed_in: Option<bool> },
     /// It refused, and said that it wants signing in.
     AuthRequired(String),
@@ -985,6 +985,20 @@ pub fn ways_of(result: &Value) -> Vec<Way> {
 /// Whether the agent says that it answers `auth/status`.
 fn answers_status(result: &Value) -> bool {
     result.get("agentCapabilities").and_then(|can| can.get("auth")).and_then(|auth| auth.get("status")).and_then(Value::as_bool) == Some(true)
+}
+
+/// What the answer to `auth/status` says of whether the person has anything left to do. The unstable schema gives the answer as an object with a
+/// `state`: `authenticated` and `not_required` (no sign-in is needed, as for a local model) leave nothing to do, `unauthenticated` does not, and
+/// `unknown`, or a word of a newer protocol, which the schema says to read as `unknown`, is no verdict. An answer with no `state` is read in the
+/// older shape that this was first written for, a bool called `authenticated`. The accounts that come with a `state` are display information, with
+/// names and addresses in it, and are not read.
+fn signed_in_of(status: &Value) -> Option<bool> {
+    match status.get("state").and_then(Value::as_str) {
+        Some("authenticated" | "not_required") => Some(true),
+        Some("unauthenticated") => Some(false),
+        Some(_) => None,
+        None => status.get("authenticated").and_then(Value::as_bool),
+    }
 }
 
 /// What the agent calls itself in the answer to `initialize`.
@@ -1212,7 +1226,7 @@ fn converse(
         && writeln!(stdin, "{}", request(2, "auth/status", json!({}))).and_then(|()| stdin.flush()).is_ok()
         && let Wait::Answer(Ok(status)) = wait_for_answer(heard, 2, deadline, &mut printed, pid)
     {
-        signed_in = status.get("authenticated").and_then(Value::as_bool);
+        signed_in = signed_in_of(&status);
     }
     Reply::Initialized { who, ways, signed_in }
 }
@@ -1824,6 +1838,10 @@ mod roster_others_tests;
 #[cfg(test)]
 #[path = "catalogue_roster_own_names_tests.rs"]
 mod roster_own_names_tests;
+
+#[cfg(test)]
+#[path = "catalogue_status_tests.rs"]
+mod status_tests;
 
 #[cfg(test)]
 mod hostile_tests;
