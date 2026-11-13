@@ -334,8 +334,13 @@ impl Scribe {
         self.ask_now()
     }
 
-    /// The question itself.
+    /// The question itself. A question with no words in it is not sent: a prompt is a turn of the agent's, and a client never begins one with a
+    /// block of nothing, so the run ends here with one sentence, and the session that was made for it is let go of as for any other question.
     fn ask_now(&mut self) -> Vec<String> {
+        if self.ask.trim().is_empty() {
+            self.stop("there is nothing to ask".to_string());
+            return self.then_delete();
+        }
         self.ids += 1;
         self.step = Step::Prompt(self.ids);
         vec![request(self.ids, "session/prompt", json!({"sessionId": self.session, "prompt": [{"type": "text", "text": self.ask}]}))]
@@ -611,6 +616,8 @@ fn gather(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod blank_ask_tests;
 #[cfg(test)]
 mod one_off_tests;
 #[cfg(test)]
