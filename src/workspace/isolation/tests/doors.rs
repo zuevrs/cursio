@@ -4,7 +4,7 @@
 use super::*;
 
 /// What a door asks for: a new Thread for a task, with these words and this name. What the window answered, and the pane that is in front after it.
-fn door(cx: &mut TestAppContext, scene: &Scene, words: Option<&str>, name: Option<&str>) -> (Result<(), String>, PaneId) {
+pub(super) fn door(cx: &mut TestAppContext, scene: &Scene, words: Option<&str>, name: Option<&str>) -> (Result<(), String>, PaneId) {
     let (_, handle, workspace) = scene;
     let answer = handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_task_thread(words, name, window, cx))).expect("the window is open");
     cx.run_until_parked();
