@@ -957,14 +957,15 @@ mod tests {
         }
     }
 
-    #[cfg_attr(windows, ignore = "the files of the report are listed with a backslash where the test expects a slash")]
     #[test]
     fn every_file_of_a_report_is_written_with_the_secrets_out() {
         let out = temp("write");
         let report = write(&out, "cursio-report-test", &parts(), false).unwrap();
         assert!(!report.zipped && report.path == out.join("cursio-report-test"));
         assert_eq!(report.files, ["README.txt", "config.toml", "logs/server.log"]);
-        assert_eq!(names_in(&report.path), ["README.txt", "config.toml", "logs/server.log"]);
+        // What is on the disk is said with `/` between the folders, as the parts are named (a Windows path has `\`).
+        let on_disk: Vec<String> = names_in(&report.path).iter().map(|name| crate::testkit::spelled_as_unix(name)).collect();
+        assert_eq!(on_disk, ["README.txt", "config.toml", "logs/server.log"]);
         let all: String = report.files.iter().map(|name| std::fs::read_to_string(report.path.join(name)).unwrap()).collect();
         for secret in [ANTHROPIC, GITHUB, "hunter2"] {
             assert!(!all.contains(secret), "{secret}");
