@@ -130,7 +130,8 @@ pub fn parse_usage_update(update: &Value) -> Option<(Usage, u64)> {
         let out = report.output_tokens;
         let cached = report.cache_read_tokens;
         if input + write + out + cached > 0 {
-            Usage { fresh: input + write, out, cached, ..Default::default() }
+            // One count of what was written to the cache and no word of how long it is kept: priced as a write of five minutes, as omp's own is.
+            Usage { fresh: input + write, out, cached, wrote_5m: write, ..Default::default() }
         } else {
             Usage { fresh: report.used_tokens(), out: 0, cached: 0, ..Default::default() }
         }
@@ -202,6 +203,8 @@ pub fn record_in(
             fresh: cur_usage.fresh.saturating_sub(prev_usage.fresh),
             out: cur_usage.out.saturating_sub(prev_usage.out),
             cached: cur_usage.cached.saturating_sub(prev_usage.cached),
+            wrote_5m: cur_usage.wrote_5m.saturating_sub(prev_usage.wrote_5m),
+            wrote_1h: cur_usage.wrote_1h.saturating_sub(prev_usage.wrote_1h),
             ..Default::default()
         }
     } else {

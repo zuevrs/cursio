@@ -853,6 +853,9 @@ fn parse_dsh_usage(u: &Value) -> Option<(crate::sessions::Usage, u64)> {
         .or_else(|| num("prompt_cache_miss_tokens"))
         .or_else(|| num("cacheWrite"))
         .unwrap_or(0);
+    // What the usage says it WROTE to the cache, as the fields that say so: a miss (`prompt_cache_miss_tokens`) is only input that was not
+    // in the cache, and is priced as input.
+    let wrote = num("cache_creation_input_tokens").or_else(|| num("cache_write_tokens")).or_else(|| num("cacheWrite")).unwrap_or(0);
     let out = num("output_tokens")
         .or_else(|| num("outputTokens"))
         .or_else(|| num("completion_tokens"))
@@ -881,7 +884,9 @@ fn parse_dsh_usage(u: &Value) -> Option<(crate::sessions::Usage, u64)> {
     if fresh == 0 && out == 0 && cached == 0 && cost_nanos == 0 {
         return None;
     }
-    Some((crate::sessions::Usage { fresh, out, cached, ..Default::default() }, cost_nanos))
+    // One count and no word of how long: a write of five minutes, as omp's is (`vendors::omp`), and never more than `fresh`, of which it is a part.
+    let wrote_5m = wrote.min(fresh);
+    Some((crate::sessions::Usage { fresh, out, cached, wrote_5m, ..Default::default() }, cost_nanos))
 }
 
 /// The largest log, in bytes on disk, that the readers of a log for the window take: the picks of the Thread's model and level (`session_picks_dsh`), the head that names a
