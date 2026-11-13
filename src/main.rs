@@ -1127,6 +1127,9 @@ mod tree_hygiene_tests;
 mod line_end_tests;
 
 #[cfg(test)]
+mod docs_voice_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
