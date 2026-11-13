@@ -283,3 +283,82 @@ fn a_pinned_adapter_that_is_in_place_is_asked_about_with_a_few_reads_and_no_npm_
     assert_eq!(update(&nowhere, &codex, SystemTime::now(), false, &mut nothing()), Ok(Looked::UpToDate), "no npm is needed to see that nothing is to be done");
     assert!(!w.home.join("codex.checked").exists() && !w.home.join("codex.failed").exists(), "a start that finds nothing to do writes nothing for it");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_pinned_move_that_failed_is_not_tried_again_by_a_start_for_half_an_hour_and_the_button_does_not_wait() {
+    let machine = Machine::new("adapters_pin_failed");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    let pin = pin_of(&codex);
+    machine.set("fail", "npm ERR! 503 Service Unavailable");
+    let begun = SystemTime::now();
+    assert!(matches!(update(&w, &codex, begun, false, &mut nothing()), Err(Failed(words)) if words.contains("503")));
+    let installs = machine.asked("install");
+    // No network: the next start of a window or of a Thread does not ask npm again, as a look for the newest is not asked again at every start of the day.
+    assert_eq!(update(&w, &codex, begun + Duration::from_secs(60), false, &mut nothing()), Ok(Looked::NotDue));
+    assert_eq!(machine.asked("install"), installs, "{}", machine.log());
+    // The person's press and the command line are asking, not starting: they try at once.
+    assert!(update(&w, &codex, begun + Duration::from_secs(60), true, &mut nothing()).is_err());
+    assert_eq!(machine.asked("install"), installs + 1, "{}", machine.log());
+    // Half an hour later a start tries again, and a move that comes to be leaves no stamp of a failure.
+    machine.unset("fail");
+    assert_eq!(update(&w, &codex, begun + RETRY_AFTER + Duration::from_secs(120), false, &mut nothing()), Ok(Looked::Installed(format!("codex-{pin}"))));
+    assert!(!w.home.join("codex.failed").exists());
+    // A stamp of a time that has not come (a clock that was put back) holds nothing back.
+    let (machine, codex) = (Machine::new("adapters_pin_failed_future"), pinned("codex"));
+    let (w, _) = with_an_earlier_one(&machine, "1.0.0");
+    write_pointer(&w.home, "codex", "failed", &unix_secs(begun + Duration::from_secs(3 * 24 * 3600)).to_string()).unwrap();
+    assert_eq!(update(&w, &codex, begun, false, &mut nothing()), Ok(Looked::Installed(format!("codex-{}", pin_of(&codex)))));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_computer_that_has_no_npm_to_be_found_is_not_stamped_as_a_failed_try() {
+    // A window that cannot find npx (a bare PATH) must not hold back, for half an hour, a Thread that can: finding no npm is a few reads to see again.
+    let machine = Machine::new("adapters_pin_no_npm");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    let nowhere = Where { home: w.home.clone(), path: OsString::new() };
+    assert_eq!(update(&nowhere, &codex, SystemTime::now(), false, &mut nothing()), Err(Failed("npx was not found".into())));
+    assert!(!w.home.join("codex.failed").exists());
+    assert_eq!(update(&w, &codex, SystemTime::now(), false, &mut nothing()), Ok(Looked::Installed(format!("codex-{}", pin_of(&codex)))));
+}
+
+#[cfg(unix)]
+#[test]
+fn move_now_says_the_version_that_starts_next_or_why_the_pin_could_not_be_put_in_place() {
+    let machine = Machine::new("adapters_pin_move_now");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    let pin = pin_of(&codex);
+    // The registry cannot be reached: the words are npm's own, and the old adapter is what starts.
+    machine.set("fail", "npm ERR! 503 Service Unavailable");
+    assert!(matches!(move_to_pin(&w, &codex), Err(Failed(words)) if words.contains("npm could not install") && words.contains("503")));
+    assert_eq!(fs::read_to_string(w.home.join("codex.current")).unwrap().trim(), "codex-1.0.0");
+    // It is reached: at once, though the failure is a minute old, and the answer is the version that the next Thread tries.
+    machine.unset("fail");
+    assert_eq!(move_to_pin(&w, &codex), Ok(pin.clone()));
+    assert_eq!(fs::read_to_string(w.home.join("codex.next")).unwrap().trim(), format!("codex-{pin}"));
+    assert_eq!(move_to_pin(&w, &codex), Ok(pin.clone()), "pressed again, it finds the pin in place and says so");
+    // An adapter whose card names no version has nothing to move to.
+    assert!(matches!(move_to_pin(&w, &Adapter { pin: None, ..codex.clone() }), Err(Failed(words)) if words.contains("pins no version")));
+
+    // A pin that was installed and did not start is not put in again, and the answer is not a version that is not so.
+    let machine = Machine::new("adapters_pin_move_now_skip");
+    let (w, codex) = with_an_earlier_one(&machine, "1.0.0");
+    write_pointer(&w.home, "codex", "skip", &format!("codex-{}", pin_of(&codex))).unwrap();
+    let installs = machine.asked("install");
+    match move_to_pin(&w, &codex) {
+        Err(Failed(words)) => assert!(words.contains(&pin_of(&codex)) && words.contains("did not start") && words.contains("1.0.0"), "{words}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(machine.asked("install"), installs, "nothing is put in again: {}", machine.log());
+}
+
+#[cfg(unix)]
+#[test]
+fn npm_is_run_with_the_folder_of_its_own_node_first_whatever_path_the_window_has() {
+    // A window that was opened from the Dock has a bare PATH, and npm starts `node` by its name: the program that was found beside `npx` has to find the one beside it.
+    let machine = Machine::new("adapters_pin_npm_path");
+    ensure(&machine.w(), &pinned("codex"), &mut nothing()).unwrap();
+    let path = fs::read_to_string(machine.bin.join("path")).unwrap();
+    assert_eq!(path.trim().split(':').next().map(Path::new), Some(machine.bin.as_path()), "{path}");
+}

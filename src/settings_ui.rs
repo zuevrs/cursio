@@ -999,10 +999,12 @@ impl SettingsView {
             Page::Customize => Page::Agents,
             page => page,
         };
-        // Coming back from System Settings, where the screen was switched on, is a reason to ask macOS again.
+        // Coming back from System Settings, where the screen was switched on, is a reason to ask macOS again, and coming back from a terminal, where an adapter or an
+        // extension may have been put in, is a reason for the Agents page to read its files again.
         let screen_back = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.read_screen_access(cx);
+                this.catalogue_back(cx);
             }
         });
         let selection = selection_rows::Fields::new(config, theme, window, cx);

@@ -622,6 +622,15 @@ impl SettingsView {
         }));
     }
 
+    /// The window comes back to the front: what the Agents page says of an agent is read from files that a terminal, a Thread or the window's own start may have
+    /// changed while this one was behind (an adapter that was moved, an extension that was put in), so the page reads them again (`catalogue_ask_health`: files only,
+    /// no agent is run). The owner's A741: the Codex row went on saying that its adapter was older than this Cursio uses until the page was left and opened again.
+    pub(super) fn catalogue_back(&mut self, cx: &mut Context<Self>) {
+        if self.page == Page::Agents {
+            self.catalogue_ask_health(cx);
+        }
+    }
+
     /// A test's page, told where to look and looking there at once: the same look, at the home that the test made, now and after each step.
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn catalogue_look_in(&mut self, place: crate::agents_health::Where, cx: &mut Context<Self>) {
