@@ -5,6 +5,11 @@
 //! lines stand a little above what the lists were, so that a few words may be added and a whole tool may not, without somebody saying so.
 //! After b855 (one sentence of where a tool works, on every tool that takes `project`) and b860 (the longer words of `agent_list`) the three lists
 //! measure 52,875, 20,293 and 15,065 bytes, against the 51,765, 20,227 and 14,423 of 2026-11-05: they are inside the lines, so no line was moved.
+//!
+//! A NEW Thread is none of these three. The level that the settings start with is `panes`, and `panes` of the window is `cursio mcp` with no words after it, which serves every
+//! group (the pane tools, the browser, the project and the tasks, the plugins' tools of a person who has some): 44 tools in 42,105 bytes of `tools/list`, and 4,345 bytes of
+//! `instructions` that `initialize` sends once, measured on 2026-11-13 with no plugin. The `--tools panes` of the command line is the pane tools alone, so it is not what a Thread
+//! pays for in every request, and until b1412 nothing pinned what it does pay.
 
 use super::*;
 
@@ -18,27 +23,56 @@ const PANES: usize = 24_000;
 /// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools).
 const READ: usize = 17_000;
 
-/// What a level of `--tools` serves, built the way `tools/list` does it: how many tools, and the bytes of their JSON as the client is sent it.
-fn served(level: &str) -> (usize, usize) {
-    let options = Options::parse(&["--tools".to_string(), level.to_string()]).expect("a level of --tools");
-    let server = Server::new(&options, Box::new(NoRunner));
+/// What the list of the tools that a NEW Thread starts with may hold, in the bytes of the JSON of its tools (42,105 when it was measured, with no plugin; 44 tools). The 395 above
+/// buy a few words in a text, not a tool.
+const NEW_THREAD: usize = 42_500;
+/// What `initialize` may hand a client of a NEW Thread as its `instructions`, in bytes (4,345 when it was measured). The 155 above buy a sentence, not a paragraph.
+const INSTRUCTIONS: usize = 4_500;
+
+/// What the server of `options` serves, built the way `tools/list` does it: how many tools, and the bytes of their JSON as the client is sent it.
+fn served_by(options: &Options) -> (usize, usize) {
+    let server = Server::new(options, Box::new(NoRunner));
     let answer = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &Cancel::default()).expect("tools/list is answered");
     let tools = answer["result"]["tools"].as_array().expect("a list of tools");
     (tools.len(), serde_json::to_string(tools).expect("tools are JSON").len())
 }
 
-/// The list of `level` is no bigger than `most`, in words that say what the line protects and where it is moved.
-fn within(level: &str, most: usize) {
-    let (tools, bytes) = served(level);
-    assert!(tools >= 10, "`--tools {level}` served {tools} tools: the test is not looking at a list");
+/// What a level of `--tools` serves (`served_by` the options that the level words make).
+fn served(level: &str) -> (usize, usize) {
+    served_by(&Options::parse(&["--tools".to_string(), level.to_string()]).expect("a level of --tools"))
+}
+
+/// The options that the window starts `cursio mcp` with for a NEW Thread: the level that the settings start with (`ToolsSet::default()`) is `panes`, and `panes` is `cursio mcp` and NO
+/// words after it (`acp::tools`, where `each_level_is_cursio_mcp_with_the_words_of_that_level_and_none_is_no_server` pins it). That is every group, and it is not the `--tools panes` of
+/// this command's own line, whose list is the pane tools alone.
+fn new_thread() -> Options {
+    assert_eq!(crate::config::ChatTools::of(crate::config::ToolsSet::default()), crate::config::ChatTools::Panes, "a new Thread no longer starts with `panes`: this test follows it");
+    Options::parse(&[]).expect("`cursio mcp` with no words")
+}
+
+/// What `initialize` hands a client of the server of `options` as its `instructions`, in bytes: sent once for each session, to a client that reads them at its start.
+fn instructions_of(options: &Options) -> usize {
+    let server = Server::new(options, Box::new(NoRunner));
+    let answer = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}), &Cancel::default()).expect("initialize is answered");
+    answer["result"]["instructions"].as_str().expect("the instructions are text").len()
+}
+
+/// The list that `what` names, `(tools, bytes)`, is no bigger than `most`, in words that say what the line protects and where it is moved.
+fn within_list(what: &str, (tools, bytes): (usize, usize), most: usize) {
+    assert!(tools >= 10, "{what} served {tools} tools: the test is not looking at a list");
     assert!(
         bytes <= most,
-        "`cursio mcp --tools {level}` serves {tools} tools in {bytes} bytes, past the {most} that this test allows. The line protects the agents that hold \
+        "{what} serves {tools} tools in {bytes} bytes, past the {most} that this test allows. The line protects the agents that hold \
          the whole list in every turn (Claude Code did, with no tool search first) and the ones that put the tools behind a tool search and so find \
          them late: a tool or a long text added to the list costs each of them. First make the words of the tools shorter. A line is moved HERE, in \
-         `{}` (`ALL`, `PANES`, `READ`), on purpose and with a line in the commit that says what the new bytes buy; never to make a red go away.",
+         `{}` (`ALL`, `PANES`, `READ`, `NEW_THREAD`), on purpose and with a line in the commit that says what the new bytes buy; never to make a red go away.",
         file!()
     );
+}
+
+/// The list of `level` is no bigger than `most`.
+fn within(level: &str, most: usize) {
+    within_list(&format!("`cursio mcp --tools {level}`"), served(level), most);
 }
 
 #[test]
@@ -54,6 +88,24 @@ fn the_list_of_the_pane_tools_is_not_more_than_24000_bytes() {
 #[test]
 fn the_list_of_the_tools_that_only_read_is_not_more_than_17000_bytes() {
     within("read", READ);
+}
+
+#[test]
+fn the_list_that_a_new_thread_starts_with_is_not_more_than_42500_bytes() {
+    within_list("`cursio mcp`, as a new Thread starts it,", served_by(&new_thread()), NEW_THREAD);
+}
+
+#[test]
+fn the_instructions_that_a_new_thread_is_sent_are_not_more_than_4500_bytes() {
+    let bytes = instructions_of(&new_thread());
+    assert!(bytes > 500, "the instructions are {bytes} bytes: the test is not looking at them");
+    assert!(
+        bytes <= INSTRUCTIONS,
+        "the instructions of `cursio mcp`, as a new Thread starts it, are {bytes} bytes, past the {INSTRUCTIONS} that this test allows. They are sent to every client at the start of every \
+         session, before its first turn, and the client keeps them in every request after: a sentence added to them is paid for as the list of tools is. A line is moved HERE, in \
+         `{}` (`INSTRUCTIONS`), on purpose and with a line in the commit that says what the new bytes buy; never to make a red go away.",
+        file!()
+    );
 }
 
 #[test]
