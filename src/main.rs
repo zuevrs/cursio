@@ -198,6 +198,9 @@ mod open_door;
 mod answer_files;
 mod helper_worktree;
 mod notify_verb;
+// The toast of Windows as the XML of the words of a banner (`build267`): GPUI posts it, so it is read in tests and called by nothing.
+#[cfg(test)]
+mod toast;
 
 // The window.
 #[cfg(feature = "gui")]
