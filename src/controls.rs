@@ -1805,8 +1805,9 @@ impl RenderOnce for Select {
     }
 }
 
-// The kit of the rich cards: one row, one label of a section, one hairline and the block that holds a few facts (`design39`).
+// The kit of the rich cards: one row, one label of a section, one hairline and the block that holds a few facts (`design39`), and the card of one agent's plan limits that is made of it.
 pub mod card_kit;
+pub mod limits_card;
 #[cfg(test)]
 #[path = "controls/corner_tests.rs"]
 mod corner_tests;

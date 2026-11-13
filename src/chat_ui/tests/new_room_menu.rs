@@ -175,19 +175,20 @@ fn values_of(rows: usize, note: Option<&str>) -> OtherControl {
     }
 }
 
-/// The arithmetic of the plan of the mode's menu: the library's air (10), a row of 30 where the value has no note and one of 26 and the lines of its
-/// note (15 each) where it has, two between rows.
+/// The arithmetic of the plan of the mode's menu: the library's air (10), a row of 30 where the value has no note and one of 30 and the lines of its
+/// note (14 each) where it has, two between rows. Mended for design39: a row of the menu is a row of the kit of cards, which has 6 points above and under its
+/// words where it had 4, so a note of one line makes a row of 44 and not 41.
 #[cfg(unix)]
 #[test]
 fn the_mode_menu_is_the_air_of_the_library_and_a_row_for_each_value_and_a_note_adds_its_lines() {
     assert_eq!(menus::mode(&mode_of(&[("Default", ""), ("Plan", ""), ("Auto", "")]), None), 10.0 + 3.0 * 30.0 + 2.0 * 2.0);
-    // A note of one short line: 8 of padding, 18 for the name and 15.
+    // A note of one short line: 12 of padding, 18 for the name and 14.
     let one = menus::mode(&mode_of(&[("Plan", "Drafts a plan first")]), None);
-    assert_eq!(one, 10.0 + 8.0 + 18.0 + 15.0);
-    // A long note is counted in more lines, never fewer: 140 letters in 44 a line.
+    assert_eq!(one, 10.0 + 12.0 + 18.0 + 14.0);
+    // A long note is counted in more lines, never fewer: 140 letters in 46 a line (the note stands under the picture and has the width of the row).
     let long = "x".repeat(140);
     let many = menus::mode(&mode_of(&[("Plan", long.as_str())]), None);
-    assert_eq!(many, 10.0 + 8.0 + 18.0 + 4.0 * 15.0);
+    assert_eq!(many, 10.0 + 12.0 + 18.0 + 4.0 * 14.0);
     assert!(many > one);
     // Eight rows with two lines each are more than a menu is let be: the menu scrolls past 360 and is taken as 360.
     let two_lines = "y".repeat(60);
@@ -201,11 +202,11 @@ fn the_mode_menu_is_the_air_of_the_library_and_a_row_for_each_value_and_a_note_a
 #[test]
 fn a_menu_that_is_as_wide_as_a_narrow_panes_room_counts_its_notes_in_more_lines() {
     let note = "z".repeat(60);
-    // A note of the mode is 294 points wide in the widest menu: 44 letters of the small print (6.6 points each) a line, two lines for sixty; in a room of 218
-    // points it is 160, 24 letters a line, three lines.
+    // A note of the mode is 308 points wide in the widest menu: 46 letters of the small print (6.6 points each) a line, two lines for sixty; in a room of 218
+    // points it is 174, 26 letters a line, three lines.
     let plan = mode_of(&[("Plan", note.as_str())]);
-    assert_eq!(menus::mode(&plan, None), 10.0 + 8.0 + 18.0 + 2.0 * 15.0);
-    assert_eq!(menus::mode(&plan, Some(218.0)), 10.0 + 8.0 + 18.0 + 3.0 * 15.0);
+    assert_eq!(menus::mode(&plan, None), 10.0 + 12.0 + 18.0 + 2.0 * 14.0);
+    assert_eq!(menus::mode(&plan, Some(218.0)), 10.0 + 12.0 + 18.0 + 3.0 * 14.0);
     // A room that the widest menu fits in changes nothing, and a room that is smaller never makes a plan shorter.
     assert_eq!(menus::mode(&plan, Some(352.0)), menus::mode(&plan, None));
     let mut last = menus::mode(&plan, Some(1200.0));

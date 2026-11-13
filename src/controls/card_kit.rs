@@ -1,14 +1,15 @@
-//! The kit of the rich cards (`design39_rich_cards_modes_limits_hover`, the owner's words «почему у нас везде такой скудный дизайн карточек и прочего?»): ONE row, ONE label for
-//! a section, ONE hairline, and the block that holds a few facts. The rows of the Thread's mode menus, the card of the updates, the card of a plan's limits and the
-//! hover card of a tab are made of these four and nothing else, so that they read as one window.
+//! The kit of the rich cards (`design39_rich_cards_modes_limits_hover`, the owner's words «почему у нас везде такой скудный дизайн карточек и прочего?»): ONE row, ONE hairline,
+//! the word at a row's right end, and the block that holds a few facts. The rows of the Thread's mode menus, the card of the updates, the card of a plan's limits and the
+//! hover card of a tab are made of these and nothing else, so that they read as one window. The label of a section is the one `design::card::label` already draws; none of the
+//! four pictures has a heading between its rows, so the kit makes no second one.
 //!
 //! WHY THE CARDS LOOKED THIN, in numbers (measured on the four pictures the owner sent, `numbers.md` of the task): GPUI gives everything a richer card needs (the same
-//! shadows, rims, rounded masks, tinted pictures and weights that MonoCode's card is drawn with), and the card's own frame was already the same family as theirs. What was
-//! missing was the CONTENT of a row: no picture at the left, one line of words at 12.5 where theirs stand at 13 over a quiet second line at 11.5, rows 30 points high where
-//! theirs are 44 to 46, no air between the parts, and no block that holds a window of the plan with its own bar. This file is that content, said once, in the numbers the
-//! ladder already has: a row is the page's own row (`scale::Row::Listed`, 44 points, 37 compact) at the least and as tall as its two lines and the room round them
-//! make it; the picture is the set's `ICON` (16 points); the room between the parts is `design::SM`; a block is a `R_CONTROL` corner one `HOVER_STEP` over what it stands on,
-//! with the edge of a card (`Surface::edged`) and no shadow of its own.
+//! shadows, rims, tinted pictures and weights that MonoCode's card is drawn with), and the card's own frame was already the same family as theirs. What was missing was the
+//! CONTENT of a row: no picture at the left, one line of words at 12.5 where theirs stand at 13 over a quiet second line at 11.5, rows 30 points high where theirs are 44 to
+//! 46, no air between the parts, and no block that holds a window of the plan with its own bar. This file is that content, said once, in the numbers the ladder already has:
+//! a row that begins with a plate or an agent's mark is the page's own row (`scale::Row::Listed`, 44 points, 37 compact) at the least, and a row that begins with a small sign
+//! (an icon or a dot) is as tall as its two lines and the room round them make it (30 with one line, 45 with two); the picture is the set's `ICON` (16 points); the room between
+//! the parts is `design::SM`; a block is a `R_CONTROL` corner one `HOVER_STEP` over what it stands on, with the edge of a card (`Surface::edged`) and no shadow of its own.
 //!
 //! The kit does not draw a card's frame (`design::card::frame` does, so that `look_rules` reads one place for the edge), the buttons (the library's), or any colour of
 //! its own: every ink and fill is a token of `Theme`, and the bar of a block is the caller's, in a DOT token (never the accent).
@@ -26,8 +27,9 @@ pub const TITLE: f32 = 13.0;
 pub const TITLE_LINE: f32 = 18.0;
 /// The second line of a row, the quiet one: what the thing is, or says. The agent's own words, never reworded.
 pub const NOTE: f32 = 11.5;
-pub const NOTE_LINE: f32 = 15.0;
-/// The room above and below the words of a row (`design::HALF`): with two lines (18 and 15) it makes the row 45 points, a hair over the least.
+pub const NOTE_LINE: f32 = 14.0;
+/// The room above and below the words of a row (`design::HALF`): with two lines (18 and 14) it makes the row 44 points, which is the page's own row, so a list of rows of
+/// which some have a quiet line and some have none is of one height.
 pub const PAD_Y: f32 = design::HALF;
 /// The room between the first column of a row and its words, and between its words and its trailing slot (`design::SM`).
 pub const GAP: f32 = design::SM;
@@ -40,8 +42,6 @@ pub const DOT: f32 = 6.0;
 pub enum Lead {
     /// No first column: the words begin at the row's left edge.
     Nothing,
-    /// The room of a picture with nothing in it: the words stand where they would stand beside a picture.
-    Blank,
     /// A quiet dot, in this colour: a kind that the card does not name. It stands in the room of a picture.
     Dot(Hsla),
     /// A picture of the set, at the size of an icon, in this ink.
@@ -57,16 +57,28 @@ impl Lead {
     fn width(&self) -> Option<f32> {
         match self {
             Lead::Nothing => None,
-            Lead::Blank | Lead::Dot(_) | Lead::Glyph(..) => Some(ICON),
+            Lead::Dot(_) | Lead::Glyph(..) => Some(ICON),
             Lead::Tile(..) | Lead::Mark(_) => Some(TILE),
         }
     }
 
-    /// A picture that is only a small sign (an icon, a dot, its empty room) and not a plate or a mark. A row with such a lead lets its quiet line stand under the
+    /// A picture that is only a small sign (an icon or a dot) and not a plate or a mark. A row with such a lead lets its quiet line stand under the
     /// picture, flush with its left edge, as the owner's mode menu does (`b03`); a plate or a mark is a column of its own, and the words stand in one column beside it.
     pub fn is_plain(&self) -> bool {
-        matches!(self, Lead::Blank | Lead::Dot(_) | Lead::Glyph(..))
+        matches!(self, Lead::Dot(_) | Lead::Glyph(..))
     }
+
+    /// A plate or a mark of the agent: the lead of a row of a list of things, which is the page's own row at the least.
+    pub fn is_plate(&self) -> bool {
+        matches!(self, Lead::Tile(..) | Lead::Mark(_))
+    }
+}
+
+/// How tall a row is that has `note_lines` lines under its title (none for a row of one line): the room above and below the words and the lines themselves, and for a row that
+/// begins with a plate or a mark (`plate`) at the least the page's own row. A menu that is told its height before it opens (`newroom::menus`) counts its rows with this.
+pub fn row_height(note_lines: f32, plate: bool) -> f32 {
+    let words = 2.0 * PAD_Y + TITLE_LINE + note_lines * NOTE_LINE;
+    if plate { words.max(scale::row_height(scale::Row::Listed)) } else { words }
 }
 
 /// A row: the lead, the title, the quiet line under it where there is one, and the trailing slot (a button, a check, a word). It draws no fill and no hover (a menu's item has
@@ -79,11 +91,11 @@ pub struct Row {
     stem: Option<String>,
     lead_part: &'static str,
     note_max: Option<f32>,
-    ink: Option<Hsla>,
     note_family: Option<SharedString>,
     note_ink: Option<Hsla>,
     note_dot: Option<Hsla>,
     note_lines: Option<usize>,
+    note_name: Option<String>,
 }
 
 impl Row {
@@ -97,11 +109,11 @@ impl Row {
             stem: None,
             lead_part: "lead",
             note_max: None,
-            ink: None,
             note_family: None,
             note_ink: None,
             note_dot: None,
             note_lines: None,
+            note_name: None,
         }
     }
 
@@ -162,15 +174,15 @@ impl Row {
         self
     }
 
-    /// The ink of the title where it is not the text's own (a row that is the word of a state).
-    pub fn ink(mut self, ink: Hsla) -> Self {
-        self.ink = Some(ink);
+    /// The whole name of the quiet line's part, where a script already knows it by another than `{stem}-note` (the hover card of a tab says how the tab stands as `tab-card-state-N`).
+    pub fn note_name(mut self, name: impl Into<String>) -> Self {
+        self.note_name = Some(name.into());
         self
     }
 
     /// The row, drawn in this theme.
     pub fn build(self, theme: &Theme) -> Div {
-        let Row { lead, title, note, tail, stem, lead_part, note_max, ink, note_family, note_ink, note_dot, note_lines } = self;
+        let Row { lead, title, note, tail, stem, lead_part, note_max, note_family, note_ink, note_dot, note_lines, note_name } = self;
         let two = note.is_some();
         // The quiet line stands under a small sign, flush with its left edge; beside a plate or a mark it stands under the title.
         let flush = two && lead.is_plain();
@@ -191,7 +203,7 @@ impl Row {
                 .text_size(px(TITLE))
                 .line_height(px(TITLE_LINE))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(ink.unwrap_or(theme.text))
+                .text_color(theme.text)
                 .child(title),
         );
         let note = note.map(|note| {
@@ -212,23 +224,27 @@ impl Row {
                     .child(text.flex_1()),
                 None => text.w_full(),
             };
-            named(
-                "note",
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .when_some(note_max, |this, most| this.max_w(px(if flush { most } else { most - indent })))
-                    .text_size(px(NOTE))
-                    .line_height(px(NOTE_LINE))
-                    .child(body),
-            )
+            let note = div()
+                .w_full()
+                .min_w_0()
+                .when_some(note_max, |this, most| this.max_w(px(if flush { most } else { most - indent })))
+                .text_size(px(NOTE))
+                .line_height(px(NOTE_LINE))
+                .child(body);
+            match note_name {
+                Some(name) => crate::probe::named(note, move || name),
+                None => named("note", note),
+            }
         });
+        let plate = lead.is_plate();
         let first = lead.width().map(|width| {
             // In a row of two lines the lead stands by the title; in a row of one the whole row is centred and it is centred with it.
             let place = div().flex_none().w(px(width)).h(px(TITLE_LINE)).flex().items_center().justify_center().when(two && !flush, |this| this.self_start());
             named(lead_part, place.child(lead_picture(lead, theme)))
         });
-        let row = div().w_full().min_h(px(scale::row_height(scale::Row::Listed))).py(px(PAD_Y)).flex().items_center().gap(px(GAP)).text_color(theme.text);
+        // A row that begins with a plate or a mark is the page's own row at the least; one that begins with a small sign is as tall as its lines and the room round them, which is the
+        // row of every menu (30 points with one line, 45 with two).
+        let row = div().w_full().when(plate, |this| this.min_h(px(scale::row_height(scale::Row::Listed)))).py(px(PAD_Y)).flex().items_center().gap(px(GAP)).text_color(theme.text);
         let row = if flush {
             // The sign and the title on the first line, the quiet line under both.
             let top = div().w_full().flex().items_center().gap(px(GAP)).children(first).child(title);
@@ -247,7 +263,7 @@ impl Row {
 /// What a lead draws.
 fn lead_picture(lead: Lead, theme: &Theme) -> AnyElement {
     match lead {
-        Lead::Nothing | Lead::Blank => div().into_any_element(),
+        Lead::Nothing => div().into_any_element(),
         Lead::Dot(colour) => crate::widgets::dot(colour, DOT).into_any_element(),
         Lead::Glyph(path, ink) => glyph(path, ICON, ink).into_any_element(),
         Lead::Tile(path, ink) => div()
@@ -264,23 +280,10 @@ fn lead_picture(lead: Lead, theme: &Theme) -> AnyElement {
     }
 }
 
-/// The label of a section of a card: the quiet words over the rows that belong to it, medium, with the room of a row's left edge above it. It is the one label; a card has
-/// no other kind of heading between its rows.
-pub fn section(theme: &Theme, label: impl Into<SharedString>) -> Div {
-    div()
-        .w_full()
-        .pt(px(design::SM))
-        .pb(px(design::XS))
-        .text_size(px(NOTE))
-        .line_height(px(NOTE_LINE))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme.text_dim)
-        .child(label.into())
-}
-
-/// The one hairline between two groups of a card: a point of `design::line` on the card's own tone, with a little room above and below.
+/// The one hairline of a card: a point of `design::line` on the card's own tone, from edge to edge, between its head and its rows and between one row and the next (the rows
+/// carry their own room, so the line takes none).
 pub fn hairline(theme: &Theme, on: Tone) -> Div {
-    design::divider(theme, on).my(px(design::XS))
+    design::divider(theme, on)
 }
 
 /// A block of a card that holds a few facts together (a window of a plan's limits with its bar): the `R_CONTROL` corner, the tone it stands on taken one step towards the text,
@@ -301,10 +304,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn two_lines_and_the_room_round_them_make_the_row_a_hair_over_its_least() {
+    fn two_lines_and_the_room_round_them_make_the_page_s_own_row_so_a_note_never_makes_a_row_taller_than_its_neighbour() {
         let two = TITLE_LINE + NOTE_LINE + 2.0 * PAD_Y;
-        assert_eq!(two, 45.0, "the height of a row of two lines in the owner's four pictures: 44 to 46");
-        assert!(two >= crate::config::Density::Comfortable.row_height(scale::Row::Listed), "a row of two lines is never under the page's own row");
+        assert_eq!(two, 44.0, "the height of a row of two lines in the owner's four pictures: 44 to 46, and the page's own row");
+        assert_eq!(two, crate::config::Density::Comfortable.row_height(scale::Row::Listed), "a row of two lines is the page's own row: a row with a note and one without stand level in a list");
+    }
+
+    #[test]
+    fn a_row_of_a_small_sign_is_as_tall_as_its_lines_and_a_row_of_a_plate_is_never_under_the_pages_row() {
+        assert_eq!(row_height(0.0, false), 30.0, "one line and the room round it is the row of every menu");
+        assert_eq!(row_height(1.0, false), 44.0);
+        assert_eq!(row_height(2.0, false), 58.0);
+        let page = crate::config::Density::Comfortable.row_height(scale::Row::Listed);
+        assert_eq!(row_height(0.0, true), page, "a plate of 24 points on one line is the page's own row");
+        assert_eq!(row_height(1.0, true), page, "and two lines are what they take: the same");
     }
 
     #[test]

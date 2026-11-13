@@ -1,0 +1,220 @@
+//! The card of ONE agent's plan limits (`design39_rich_cards_modes_limits_hover`, the owner's picture b01 of MonoCode): the agent's mark and name with when what it told is from,
+//! then a block for each window it told (`5-hour limit`, `Weekly limit`; a month only where an agent tells one, and none does today): the window's name and `N% used`, a thin bar,
+//! `N% remaining` and `Resets in 3h 30m`. It is made of the kit (`card_kit`) and of what `limits::Said` already says, so the foot's card of the Usage panel and the list
+//! beside the plan's row of the Thread's menu draw the same card, and a number is said in one place.
+//!
+//! The bar is a fill, so its colour is a DOT token (`done`, `waiting`, `danger`, by the same level as the rail's bars: `rail::Level`), never the accent. Nothing here reaches a
+//! network: the agent told these numbers a while ago and the card says how long (`Updated 4m ago`); there is no refresh sign, because nothing in Cursio can ask an agent for
+//! them again (Claude Code tells them in its status line, Codex writes them into its session files).
+
+use super::card_kit::{self, Lead, Row};
+use crate::design::{self, Tone};
+use crate::limits::{Pace, Part, Said};
+use crate::rail::Level;
+use crate::scale::px;
+use crate::theme::Theme;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{AnyElement, Div, FontWeight, Hsla, ParentElement, SharedString, Styled, div};
+
+/// How tall the bar of a window is: the thin one of the rail's meters, a little taller so that a block reads as a block.
+pub const BAR: f32 = 6.0;
+
+/// What the card is told.
+pub struct Facts<'a> {
+    /// The agent's name as the window says it (`Claude Code`).
+    pub name: &'a str,
+    /// What its windows say (`limits::said`).
+    pub said: &'a Said,
+    /// How long ago the agent told them, as the window says an age (`4m ago`), where that is known.
+    pub updated: Option<String>,
+}
+
+/// The two windows that an agent can tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Which {
+    Five,
+    Week,
+}
+
+impl Which {
+    fn title(self) -> &'static str {
+        match self {
+            Which::Five => "5-hour limit",
+            Which::Week => "Weekly limit",
+        }
+    }
+}
+
+/// The colour of a window's bar: a DOT token by how full the window is and whether it goes faster than its time (the rail's levels).
+pub fn bar_tone(part: &Part, theme: &Theme) -> Hsla {
+    match Level::of(part) {
+        Level::Danger => theme.danger,
+        Level::Warn => theme.waiting,
+        Level::Ok => theme.done,
+    }
+}
+
+/// The words after `Resets`: `in 3h 30m`, or `now` when it is time.
+fn resets_words(part: &Part) -> String {
+    if part.resets_in == "now" { "Resets now".to_string() } else { format!("Resets in {}", part.resets_in) }
+}
+
+/// One window as a block, the `at`th of those the agent told: its name at the left and `N% used` at the right, the bar, `N% remaining` and when it resets. The block is named
+/// `{stem}-{at}` and its parts `{stem}-{at}-title`, `-used`, `-bar`, `-left` and `-resets`: a script reads the first window as the first block, whichever window it is.
+fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, theme: &Theme) -> Div {
+    let tone = bar_tone(part, theme);
+    let name = |part: &str, element: Div| crate::probe::named(element, { let name = if part.is_empty() { format!("{stem}-{at}") } else { format!("{stem}-{at}-{part}") }; move || name });
+    let used = format!("{}% used", part.percent);
+    let top = div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(design::SM))
+        .text_size(px(card_kit::TITLE))
+        .line_height(px(card_kit::TITLE_LINE))
+        .font_weight(FontWeight::MEDIUM)
+        .child(name("title", div().min_w_0().truncate().text_color(theme.text_dim).child(which.title())))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(design::XS))
+                // The mark of a window that is used up faster than its time passes: a dot of the one token that says it, before the figure.
+                .when(part.pace == Pace::Over, |this| this.child(crate::widgets::dot(theme.waiting, 5.0)))
+                .child(name("used", div().text_color(theme.text).child(SharedString::from(used)))),
+        );
+    let track = design::pressed(theme, on);
+    let bar = name(
+        "bar",
+        div()
+            .w_full()
+            .h(px(BAR))
+            .rounded_full()
+            .bg(track)
+            .child(div().h_full().w(gpui_kit::relative(part.fill.clamp(0.0, 1.0))).rounded_full().bg(tone)),
+    );
+    let foot = div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(design::SM))
+        .text_size(px(card_kit::NOTE))
+        .line_height(px(card_kit::NOTE_LINE))
+        .text_color(theme.text_faint)
+        .child(name("left", div().min_w_0().truncate().child(SharedString::from(format!("{}% remaining", 100u32.saturating_sub(part.percent))))))
+        .child(name("resets", div().flex_none().child(SharedString::from(resets_words(part)))));
+    name("", card_kit::block(theme, on).child(top).child(bar).child(foot))
+}
+
+/// The card's body, without a frame (the caller's menu or card has one): the head, a block for each window told, and a quiet line when a window goes faster than its time.
+/// `mark` is the agent's own mark (the caller draws it: the card never draws a logo of its own), `back` an optional button that stands at the head's right end, `stem` names the
+/// parts for a script (`{stem}-head`, `{stem}-five-block`, ...), and `on` is the tone of what the card stands on.
+pub fn body(facts: Facts<'_>, mark: AnyElement, back: Option<AnyElement>, stem: &str, on: Tone, theme: &Theme) -> Div {
+    let Facts { name, said, updated } = facts;
+    let mut head = Row::new(Lead::Mark(mark), format!("{name} usage")).parts(format!("{stem}-head"));
+    if let Some(ago) = updated {
+        head = head.note(format!("Updated {ago}"));
+    }
+    if let Some(back) = back {
+        head = head.tail(back);
+    }
+    let blocks: Vec<Div> = told(said).into_iter().enumerate().map(|(at, (which, part))| window_block(at, which, part, stem, on, theme)).collect();
+    let faster = goes_faster(said);
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(design::SM))
+        .child(head.build(theme))
+        .children(blocks)
+        .when(faster, |this| {
+            this.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(design::XS + 1.0))
+                    .text_size(px(card_kit::NOTE))
+                    .line_height(px(card_kit::NOTE_LINE))
+                    .text_color(theme.text_faint)
+                    .child(crate::widgets::dot(theme.waiting, 5.0))
+                    .child("Used up faster than the time passes"),
+            )
+        })
+}
+
+/// The windows that the agent told, in the order the card draws them.
+fn told(said: &Said) -> Vec<(Which, &Part)> {
+    [(Which::Five, said.five.as_ref()), (Which::Week, said.week.as_ref())].into_iter().filter_map(|(which, part)| Some((which, part?))).collect()
+}
+
+/// Whether a window is used up faster than the time of it passes.
+fn goes_faster(said: &Said) -> bool {
+    told(said).iter().any(|(_, part)| part.pace == Pace::Over)
+}
+
+/// How tall a block is, counted high: its padding, the line of the name, the bar, the line under it and the gaps between them, and the edge of its box.
+const BLOCK: f32 = 2.0 * design::MD + card_kit::TITLE_LINE + design::SM + BAR + design::SM + card_kit::NOTE_LINE + 2.0;
+
+/// How tall the body of the card is for what the agent told, counted high (never short of what is drawn): the head, a block for each window and the line that says a window
+/// goes faster than its time, with the gaps between them. A menu is told how tall it is before it opens (`newroom::menus::left`), and one that is told too little is put over the
+/// head of the pane.
+pub fn height(said: &Said) -> f32 {
+    let line = if goes_faster(said) { design::SM + card_kit::NOTE_LINE } else { 0.0 };
+    card_kit::row_height(1.0, true) + told(said).len() as f32 * (design::SM + BLOCK) + line
+}
+
+/// How long ago the agent told its limits, in the words of an age (`4m ago`): none where it is not known when (`seen_at` 0) or the clock has gone back.
+pub fn updated_words(seen_at: i64, now: i64) -> Option<String> {
+    (seen_at > 0 && now >= seen_at).then(|| crate::elapsed::ago((now - seen_at) as u64))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(percent: u32, pace: Pace) -> Part {
+        Part { percent, fill: percent as f32 / 100.0, pace, resets_in: "3h 30m".to_string(), at: "17:00".to_string() }
+    }
+
+    #[test]
+    fn the_bar_is_a_dot_token_by_the_rails_own_levels() {
+        let theme = Theme::from_scheme(crate::theme::schemes::find("cursio-dark").unwrap());
+        assert_eq!(bar_tone(&part(10, Pace::On), &theme), theme.done);
+        assert_eq!(bar_tone(&part(10, Pace::Over), &theme), theme.waiting, "a window used up faster than its time passes is the warm one");
+        assert_eq!(bar_tone(&part(85, Pace::On), &theme), theme.waiting);
+        assert_eq!(bar_tone(&part(97, Pace::On), &theme), theme.danger);
+        assert_ne!(bar_tone(&part(10, Pace::On), &theme), theme.accent, "never the accent");
+    }
+
+    #[test]
+    fn the_age_is_told_only_where_it_is_known() {
+        assert_eq!(updated_words(0, 1_000), None);
+        assert_eq!(updated_words(2_000, 1_000), None, "a clock that went back says nothing");
+        assert_eq!(updated_words(1_000 - 240, 1_000), Some("4m ago".to_string()));
+    }
+
+    #[test]
+    fn the_height_counts_the_head_a_block_for_each_window_and_the_line_of_the_pace() {
+        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, resets: None, old: None };
+        let none = height(&said(None, None));
+        let one = height(&said(Some(part(10, Pace::On)), None));
+        let two = height(&said(Some(part(10, Pace::On)), Some(part(20, Pace::On))));
+        assert_eq!(one - none, design::SM + BLOCK);
+        assert_eq!(two - one, design::SM + BLOCK);
+        let faster = height(&said(Some(part(10, Pace::Over)), None));
+        assert_eq!(faster - one, design::SM + card_kit::NOTE_LINE, "the line that says the pace is counted once, not for each window");
+        assert_eq!(height(&said(Some(part(10, Pace::Over)), Some(part(20, Pace::Over)))) - two, design::SM + card_kit::NOTE_LINE);
+    }
+
+    #[test]
+    fn a_window_that_resets_now_says_so() {
+        let mut now = part(40, Pace::On);
+        now.resets_in = "now".to_string();
+        assert_eq!(resets_words(&now), "Resets now");
+        assert_eq!(resets_words(&part(40, Pace::On)), "Resets in 3h 30m");
+    }
+}

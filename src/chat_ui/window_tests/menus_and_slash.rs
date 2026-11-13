@@ -8,7 +8,8 @@ use super::*;
 /// make a pitch of 32) and more than the line of a name at 12.5 needs. A row that is taller than this has a second line.
 const LINE_ROW: f32 = crate::controls::MENU_ROW;
 /// How high one line of small print in a menu is (a note under the name of a mode, the note under the levels).
-pub(super) const NOTE_LINE: f32 = 15.0;
+/// Mended for design39: the notes of the modes are the card kit's (11.5 on a line of 14, so that a row of two lines is as high as a page's row, 44), they were 12 on 15.
+pub(super) const NOTE_LINE: f32 = 14.0;
 
 /// What each of the seven agents says of its settings (omp twice: with a model that reasons and with one that does not), as the window
 /// is told it: what to call the case, who the agent is, and the settings, as `learn_settings` made them of its real payload.
