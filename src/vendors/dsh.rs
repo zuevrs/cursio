@@ -881,7 +881,7 @@ fn parse_dsh_usage(u: &Value) -> Option<(crate::sessions::Usage, u64)> {
     if fresh == 0 && out == 0 && cached == 0 && cost_nanos == 0 {
         return None;
     }
-    Some((crate::sessions::Usage { fresh, out, cached }, cost_nanos))
+    Some((crate::sessions::Usage { fresh, out, cached, ..Default::default() }, cost_nanos))
 }
 
 /// The largest log, in bytes on disk, that the readers of a log for the window take: the picks of the Thread's model and level (`session_picks_dsh`), the head that names a

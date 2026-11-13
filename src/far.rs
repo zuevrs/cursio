@@ -1367,7 +1367,7 @@ mod tests {
                 product: crate::sessions::Product::Claude,
                 id: "cc-1".into(),
                 secs_ago: 120,
-                usage: Some(crate::sessions::Usage { fresh: 5, out: 6, cached: 7 }),
+                usage: Some(crate::sessions::Usage { fresh: 5, out: 6, cached: 7, ..Default::default() }),
                 models: Vec::new(),
                 recap: Some("Done it.".into()),
                 cost_nanos: 0,

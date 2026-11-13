@@ -141,7 +141,7 @@ fn the_models_and_the_folders_show_four_rows_and_the_rest_are_one_press_away_and
     let (handle, host) = opened(cx, &Layout::new((1280.0, 1400.0)), |ws| {
         // Eight folders, so that the folders have a list that is longer than four as well.
         let mut spent = ws.files.card.spend.take().expect("a spend");
-        let used = sessions::Kinds { claude: sessions::Usage { fresh: 5_000, out: 1_000, cached: 0 }, ..sessions::Kinds::default() };
+        let used = sessions::Kinds { claude: sessions::Usage { fresh: 5_000, out: 1_000, cached: 0, ..Default::default() }, ..sessions::Kinds::default() };
         spent.week.projects = (0..8).map(|ix| (PathBuf::from(format!("/work/folder-{ix}")), used)).collect();
         ws.files.card.spend = Some(spent);
     });

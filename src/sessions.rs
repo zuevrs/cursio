@@ -892,11 +892,21 @@ pub(crate) fn asked(content: &Value) -> Option<String> {
 /// (`out`) are what a session is said to cost; what it read again from its
 /// cache (`cached`) is a much larger number, and is told apart so that it does
 /// not make the other look small.
+///
+/// A Claude session also says how long what it put in the cache is kept, and a long write costs more than a short one, so the two
+/// kinds of write are counted apart as well, each a part of `fresh` (it is still counted there, so that no count of tokens moves).
+/// A session that does not say (an older file, another agent) has neither, and what it wrote is priced as what it was given.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Usage {
     pub fresh: u64,
     pub out: u64,
     pub cached: u64,
+    /// The part of `fresh` that was written to the cache for five minutes, which the vendor charges 1.25 times the input price for.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub wrote_5m: u64,
+    /// The part of `fresh` that was written to the cache for an hour, which the vendor charges twice the input price for.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub wrote_1h: u64,
 }
 
 impl Usage {
@@ -909,6 +919,8 @@ impl Usage {
         self.fresh = self.fresh.saturating_add(other.fresh);
         self.out = self.out.saturating_add(other.out);
         self.cached = self.cached.saturating_add(other.cached);
+        self.wrote_5m = self.wrote_5m.saturating_add(other.wrote_5m);
+        self.wrote_1h = self.wrote_1h.saturating_add(other.wrote_1h);
     }
 }
 
@@ -1457,11 +1469,7 @@ impl ClaudeFold {
             .find_map(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let used = Usage {
-            fresh: count(usage, "input_tokens").saturating_add(count(usage, "cache_creation_input_tokens")),
-            out: count(usage, "output_tokens"),
-            cached: count(usage, "cache_read_input_tokens"),
-        };
+        let used = claude_used(usage);
         let model = message.get("model").and_then(Value::as_str).and_then(model_named).map(|model| {
             self.models.iter().position(|known| known == model).unwrap_or_else(|| {
                 self.models.push(model.to_string());
@@ -1530,11 +1538,11 @@ impl CodexFold {
             return;
         };
         let cached = count(total, "cached_input_tokens");
-        let now = Usage { fresh: count(total, "input_tokens").saturating_sub(cached), out: count(total, "output_tokens"), cached };
+        let now = Usage { fresh: count(total, "input_tokens").saturating_sub(cached), out: count(total, "output_tokens"), cached, ..Default::default() };
         let before = self.total.unwrap_or_default();
         let grew = now.fresh >= before.fresh && now.out >= before.out && now.cached >= before.cached;
         let added = if grew {
-            Usage { fresh: now.fresh - before.fresh, out: now.out - before.out, cached: now.cached - before.cached }
+            Usage { fresh: now.fresh - before.fresh, out: now.out - before.out, cached: now.cached - before.cached, ..Default::default() }
         } else {
             self.parts.clear();
             now
@@ -1582,6 +1590,25 @@ pub(crate) fn parts_of(tally: impl IntoIterator<Item = (Option<String>, Usage)>)
 /// The number that a key of an object holds.
 pub(crate) fn count(object: &Value, key: &str) -> u64 {
     object.get(key).and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// What the `usage` of one Claude message says it used. What was written to the cache counts as given (`fresh`), as it always has, and
+/// when the message says how long each write is kept (`cache_creation`: `ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`) the
+/// two are also counted apart, for they are priced apart. The single count `cache_creation_input_tokens` is all that an older file has,
+/// and a write that the split does not account for is left unsplit.
+pub(crate) fn claude_used(usage: &Value) -> Usage {
+    let kept = usage.get("cache_creation");
+    let five = kept.map_or(0, |kept| count(kept, "ephemeral_5m_input_tokens"));
+    let hour = kept.map_or(0, |kept| count(kept, "ephemeral_1h_input_tokens"));
+    // The larger of the two ways of saying it, so that a part of the writes is never more than the writes.
+    let written = count(usage, "cache_creation_input_tokens").max(five.saturating_add(hour));
+    Usage {
+        fresh: count(usage, "input_tokens").saturating_add(written),
+        out: count(usage, "output_tokens"),
+        cached: count(usage, "cache_read_input_tokens"),
+        wrote_5m: five,
+        wrote_1h: hour,
+    }
 }
 
 // ---- what the agents used lately ----------------------------------------------
@@ -1814,6 +1841,8 @@ pub fn spend(rows: &[Used], now: SystemTime, offset: i64, days: usize) -> Spend 
             fresh: row.usage.fresh.saturating_sub(told.fresh),
             out: row.usage.out.saturating_sub(told.out),
             cached: row.usage.cached.saturating_sub(told.cached),
+            wrote_5m: row.usage.wrote_5m.saturating_sub(told.wrote_5m),
+            wrote_1h: row.usage.wrote_1h.saturating_sub(told.wrote_1h),
         };
         if rest.total() > 0 || rest.cached > 0 {
             // An agent that says what it has when it is asked (`asked`) does not tell its models: its own name is what is shown for them.
@@ -2309,7 +2338,7 @@ mod tests {
             assert!(Fold::of(product).is_none(), "{product:?}");
             assert_eq!(digest_file(product, &file), None, "{product:?}");
             let mut kinds = Kinds::default();
-            kinds.add(product, Usage { fresh: 5, out: 5, cached: 5 });
+            kinds.add(product, Usage { fresh: 5, out: 5, cached: 5, ..Default::default() });
             assert_eq!(kinds.total(), 10, "{product:?} adds its Thread usage to Kinds");
         }
         let _ = std::fs::remove_file(&file);
@@ -2784,10 +2813,10 @@ mod tests {
 
         // Folding the real Pi 0.73.1 session sums both assistant messages' usage and extracts the recap.
         let digest = digest_file(Product::Pi, &path).expect("digest of real pi fixture");
-        assert_eq!(digest.usage, Some(Usage { fresh: 24, out: 18, cached: 0 }));
+        assert_eq!(digest.usage, Some(Usage { fresh: 24, out: 18, cached: 0, ..Default::default() }));
         assert_eq!(
             digest.models,
-            vec![ByModel { model: Some("fake".to_string()), usage: Usage { fresh: 24, out: 18, cached: 0 } }]
+            vec![ByModel { model: Some("fake".to_string()), usage: Usage { fresh: 24, out: 18, cached: 0, ..Default::default() } }]
         );
         assert_eq!(digest.recap.as_deref(), Some("Hello from the stand-in model."));
 
@@ -2910,7 +2939,7 @@ mod tests {
         let told = used_in(&homes, std::slice::from_ref(&root), 5, None, now);
         assert_eq!(told.len(), 1, "{told:?}");
         assert_eq!((told[0].product, told[0].id.as_str(), told[0].root.as_str()), (Product::Pi, "p1", "/w/app"));
-        assert_eq!(told[0].usage, Some(Usage { fresh: 120, out: 10, cached: 500 }));
+        assert_eq!(told[0].usage, Some(Usage { fresh: 120, out: 10, cached: 500, ..Default::default() }));
         // It is heard as pi's, whichever computer it came from.
         let used = told[0].used(now).unwrap();
         assert_eq!((used.product, used.usage.total()), (Product::Pi, 130));
@@ -3105,18 +3134,101 @@ mod tests {
         };
         let digest = digest(&past).unwrap();
         // fresh: (10 + 100) + (5 + 0) + (7 + 0); out: 120 + 30 + 70; cached: 1000 + 2000 + 500.
-        assert_eq!(digest.usage, Some(Usage { fresh: 122, out: 220, cached: 3500 }));
+        assert_eq!(digest.usage, Some(Usage { fresh: 122, out: 220, cached: 3500, ..Default::default() }));
         assert_eq!(digest.usage.unwrap().total(), 342);
         assert_eq!(digest.recap.as_deref(), Some("I fixed the failing test in the parser."));
         // The same file is not read again, and one that grew is.
         let again = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, format!("{again}{}\n", assistant("m4", "r4", [1, 2, 0, 0], r#"[{"type":"text","text":"Done for now."}]"#, ""))).unwrap();
         let grown = self::digest(&past).unwrap();
-        assert_eq!(grown.usage, Some(Usage { fresh: 123, out: 222, cached: 3500 }));
+        assert_eq!(grown.usage, Some(Usage { fresh: 123, out: 222, cached: 3500, ..Default::default() }));
         assert_eq!(grown.recap.as_deref(), Some("Done for now."));
         // A session that is not on this computer, or is gone, has none.
         assert_eq!(self::digest(&Past { file: None, ..past.clone() }), None);
         assert_eq!(self::digest(&Past { file: Some(dir.join("none.jsonl")), ..past }), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_claude_message_that_says_how_long_its_cache_writes_are_kept_has_them_counted_apart() {
+        let used = |usage: &str| claude_used(&serde_json::from_str(usage).unwrap());
+        // The shape that Claude Code writes now: the single count and, beside it, the same count split by how long it is kept.
+        assert_eq!(
+            used(r#"{"input_tokens":12,"cache_creation_input_tokens":1500,"cache_read_input_tokens":40000,"cache_creation":{"ephemeral_5m_input_tokens":300,"ephemeral_1h_input_tokens":1200},"output_tokens":250,"service_tier":"standard"}"#),
+            Usage { fresh: 1512, out: 250, cached: 40_000, wrote_5m: 300, wrote_1h: 1200 }
+        );
+        // An older file has only the single count: it is given, as it always was, and no part of it is said to be kept for a time.
+        assert_eq!(
+            used(r#"{"input_tokens":12,"cache_creation_input_tokens":1500,"cache_read_input_tokens":40000,"output_tokens":250}"#),
+            Usage { fresh: 1512, out: 250, cached: 40_000, ..Default::default() }
+        );
+        // A split with no count beside it is the count, and one key of it alone says the other is none.
+        assert_eq!(
+            used(r#"{"input_tokens":1,"cache_creation":{"ephemeral_1h_input_tokens":700}}"#),
+            Usage { fresh: 701, wrote_1h: 700, ..Default::default() }
+        );
+        // A count that is more than its split keeps the rest as given and unsplit; a split that is more than its count is the count.
+        assert_eq!(
+            used(r#"{"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":300}}"#),
+            Usage { fresh: 1000, wrote_5m: 300, ..Default::default() }
+        );
+        assert_eq!(
+            used(r#"{"cache_creation_input_tokens":10,"cache_creation":{"ephemeral_5m_input_tokens":25,"ephemeral_1h_input_tokens":5}}"#),
+            Usage { fresh: 30, wrote_5m: 25, wrote_1h: 5, ..Default::default() }
+        );
+        // A split that is not an object, or a number that is not one, is none; nothing is added up past the end of the number.
+        assert_eq!(used(r#"{"input_tokens":3,"cache_creation":"5m","cache_creation_input_tokens":"x"}"#), Usage { fresh: 3, ..Default::default() });
+        let huge = used(r#"{"input_tokens":18446744073709551615,"cache_creation":{"ephemeral_5m_input_tokens":18446744073709551615,"ephemeral_1h_input_tokens":18446744073709551615}}"#);
+        assert_eq!((huge.fresh, huge.wrote_5m, huge.wrote_1h), (u64::MAX, u64::MAX, u64::MAX));
+    }
+
+    #[test]
+    fn what_a_claude_session_wrote_to_its_cache_is_counted_apart_by_how_long_and_still_in_fresh() {
+        let dir = folder("digest-claude-writes");
+        let now = SystemTime::now();
+        let assistant = |id: &str, usage: &str| {
+            format!(r#"{{"type":"assistant","requestId":"r-{id}","message":{{"id":"{id}","model":"claude-sonnet-4-6","role":"assistant","content":[{{"type":"text","text":"ok"}}],"usage":{usage}}}}}"#)
+        };
+        let path = dir.join("two.jsonl");
+        let first = r#"{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100,"cache_creation_input_tokens":500,"cache_creation":{"ephemeral_5m_input_tokens":200,"ephemeral_1h_input_tokens":300}}"#;
+        // The first message is written twice, as it began and as it ended, and is counted once; the second is from a file that has only
+        // the single count.
+        write(
+            &path,
+            &[
+                r#"{"type":"user","cwd":"/w/app","message":{"role":"user","content":"hello"}}"#,
+                &assistant("m1", first),
+                &assistant("m1", first),
+                &assistant("m2", r#"{"input_tokens":4,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":60}"#),
+            ],
+            3600,
+            now,
+        );
+        let past = Past {
+            product: Product::Claude,
+            id: "two".into(),
+            title: "t".into(),
+            cwd: PathBuf::from("/w/app"),
+            at: now,
+            file: Some(path),
+            archived: false,
+            named: false,
+        };
+        let digest = digest(&past).unwrap();
+        // fresh: (10 + 500) + (4 + 60). The 500 that are split are in it, so that the count of tokens is what it was, and so are the 60
+        // that are not, unsplit.
+        let all = Usage { fresh: 574, out: 7, cached: 100, wrote_5m: 200, wrote_1h: 300 };
+        assert_eq!(digest.usage, Some(all));
+        assert_eq!(digest.usage.unwrap().total(), 581);
+        assert_eq!(digest.models, vec![ByModel { model: Some("claude-sonnet-4-6".into()), usage: all }]);
+        // A day's total of sessions adds the parts up as it adds the rest, and says them to another computer only where there are some.
+        let mut sum = Usage::default();
+        sum.add(all);
+        sum.add(Usage { fresh: 1, ..Default::default() });
+        assert_eq!(sum, Usage { fresh: 575, out: 7, cached: 100, wrote_5m: 200, wrote_1h: 300 });
+        assert_eq!(serde_json::to_string(&Usage { fresh: 5, out: 1, cached: 0, ..Default::default() }).unwrap(), r#"{"fresh":5,"out":1,"cached":0}"#);
+        assert_eq!(serde_json::from_str::<Usage>(r#"{"fresh":5,"out":1,"cached":0}"#).unwrap(), Usage { fresh: 5, out: 1, cached: 0, ..Default::default() });
+        assert_eq!(serde_json::from_str::<Usage>(&serde_json::to_string(&sum).unwrap()).unwrap(), sum);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3147,7 +3259,7 @@ mod tests {
         );
         let past = Past { product: Product::Codex, id: "c1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path), archived: false, named: false };
         let digest = digest(&past).unwrap();
-        assert_eq!(digest.usage, Some(Usage { fresh: 2000, out: 300, cached: 3000 }));
+        assert_eq!(digest.usage, Some(Usage { fresh: 2000, out: 300, cached: 3000, ..Default::default() }));
         assert_eq!(digest.recap.as_deref(), Some("Renamed the helper and updated the two callers."));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3170,7 +3282,7 @@ mod tests {
         );
         let past = Past { product: Product::Omp, id: "o1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path), archived: false, named: false };
         let digest = digest(&past).unwrap();
-        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200 }));
+        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200, ..Default::default() }));
         assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
         // A session that said nothing that counts has no usage, and a recap only if it was said.
         let empty = dir.join("2_o2.jsonl");
@@ -3198,7 +3310,7 @@ mod tests {
         );
         let past = Past { product: Product::Pi, id: "p1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path), archived: false, named: false };
         let digest = digest(&past).unwrap();
-        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200 }));
+        assert_eq!(digest.usage, Some(Usage { fresh: 320, out: 50, cached: 1200, ..Default::default() }));
         assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
         // A session that said nothing that counts has none.
         let empty = dir.join("2_p2.jsonl");
@@ -3235,7 +3347,7 @@ mod tests {
         let (first, last) = (used_line("Started.", 10), used_line("Finished.", 40));
         let long = used_line_of(most + 1, 7000);
         // These lines say no model, so all that they used is other.
-        let both = Digest { usage: Some(Usage { fresh: 200, out: 50, cached: 0 }), models: vec![part(None, 200, 50, 0)], recap: Some("Finished.".to_string()), cost_nanos: 0 };
+        let both = Digest { usage: Some(Usage { fresh: 200, out: 50, cached: 0, ..Default::default() }), models: vec![part(None, 200, 50, 0)], recap: Some("Finished.".to_string()), cost_nanos: 0 };
         // Lines that are not long are read as they were: none is let go of.
         assert_eq!(digest_of(format!("{first}\n{last}\n").as_bytes(), most), Some((both.clone(), 0)));
         // The long one changes nothing wherever it is: it said it used 7,000, and that is not in what the session used.
@@ -3306,7 +3418,7 @@ mod tests {
         write(&path, &[r#"{"type":"session","id":"o1","cwd":"/w/app"}"#, &first, &long, &last], 3600, now);
         let past = Past { product: Product::Omp, id: "o1".into(), title: "t".into(), cwd: "/w/app".into(), at: now, file: Some(path.clone()), archived: false, named: false };
         let digest = digest(&past).unwrap();
-        assert_eq!(digest.usage, Some(Usage { fresh: 200, out: 50, cached: 0 }));
+        assert_eq!(digest.usage, Some(Usage { fresh: 200, out: 50, cached: 0, ..Default::default() }));
         assert_eq!(digest.recap.as_deref(), Some("Finished the rename in all the files."));
         assert_eq!(digest_file(Product::Omp, &path), Some(digest));
         // Whatever the bound is, it reads: none at all, a byte, and as many as there can be do not overflow or panic.
@@ -3349,7 +3461,7 @@ mod tests {
         assert_eq!(told.len(), 3, "{told:?}");
         let first = by_id("aaaa-1");
         assert_eq!((first.root.as_str(), first.product), ("/w/app", Product::Claude));
-        assert_eq!(first.usage, Some(Usage { fresh: 300, out: 2100, cached: 5000 }));
+        assert_eq!(first.usage, Some(Usage { fresh: 300, out: 2100, cached: 5000, ..Default::default() }));
         assert_eq!(first.recap.as_deref(), Some("Refactored the parser."));
         assert!((3599..=3601).contains(&first.secs_ago), "{}", first.secs_ago);
         assert_eq!(by_id("cccc-3").root, "/w/site");
@@ -3395,7 +3507,7 @@ mod tests {
             product,
             root: root.into(),
             at,
-            usage: Usage { fresh, out, cached: 5 },
+            usage: Usage { fresh, out, cached: 5, ..Default::default() },
             models: Vec::new(),
             cost_nanos: 0,
         };
@@ -3462,7 +3574,7 @@ mod tests {
             product: Product::Claude,
             root: "/w/app".into(),
             at,
-            usage: Usage { fresh: 5, out: 1, cached: 0 },
+            usage: Usage { fresh: 5, out: 1, cached: 0, ..Default::default() },
             models: Vec::new(),
             cost_nanos: 0,
         };
@@ -3509,12 +3621,12 @@ mod tests {
         let claude = Price { fresh: 3.0, out: 15.0, cached: 0.3 };
         let codex = Price { fresh: 1.0, out: 10.0, cached: 0.1 };
         let mut kinds = Kinds::default();
-        kinds.add(Product::Claude, Usage { fresh: 1_000_000, out: 100_000, cached: 2_000_000 });
+        kinds.add(Product::Claude, Usage { fresh: 1_000_000, out: 100_000, cached: 2_000_000, ..Default::default() });
         // 1M new at 3, 0.1M written at 15, 2M cached at 0.3.
         let cost = kinds.cost([Some(claude), None, None]).unwrap();
         assert!((cost - (3.0 + 1.5 + 0.6)).abs() < 1e-9, "{cost}");
         // Another agent was used, and has no price: no amount, rather than part of one.
-        kinds.add(Product::Codex, Usage { fresh: 500_000, out: 0, cached: 0 });
+        kinds.add(Product::Codex, Usage { fresh: 500_000, out: 0, cached: 0, ..Default::default() });
         assert_eq!(kinds.cost([Some(claude), None, None]), None);
         let cost = kinds.cost([Some(claude), Some(codex), None]).unwrap();
         assert!((cost - (5.1 + 0.5)).abs() < 1e-9, "{cost}");
@@ -3531,7 +3643,7 @@ mod tests {
             product,
             root: root.into(),
             at: now - Duration::from_secs(secs),
-            usage: Usage { fresh, out, cached: 5 },
+            usage: Usage { fresh, out, cached: 5, ..Default::default() },
             models: Vec::new(),
             cost_nanos: 0,
         };
@@ -3540,7 +3652,7 @@ mod tests {
         assert_eq!(spend.sessions, 3);
         assert_eq!((spend.today().pi.total(), spend.today().omp.total()), (130, 11));
         assert_eq!(spend.today().total(), 141);
-        assert_eq!(spend.all().pi, Usage { fresh: 107, out: 23, cached: 10 });
+        assert_eq!(spend.all().pi, Usage { fresh: 107, out: 23, cached: 10, ..Default::default() });
         let projects: Vec<(&str, u64)> = spend.projects.iter().map(|(root, kinds)| (root.to_str().unwrap(), kinds.pi.total())).collect();
         assert_eq!(projects, [("/w/app", 120), ("/w/site", 10)]);
         // When pi has no recorded cost_nanos, it falls back to prices[2] just like omp.
@@ -3549,10 +3661,10 @@ mod tests {
         let cost = spend.today().cost([Some(price), Some(price), Some(price)]).unwrap();
         assert!((cost - 0.000141).abs() < 1e-9, "expected 0.000141, got {cost}");
         let mut omp_only = Kinds::default();
-        omp_only.add(Product::Omp, Usage { fresh: 1_000_000, out: 0, cached: 0 });
+        omp_only.add(Product::Omp, Usage { fresh: 1_000_000, out: 0, cached: 0, ..Default::default() });
         assert_eq!(omp_only.cost([None, None, Some(price)]), Some(1.0));
         let mut pi_only = Kinds::default();
-        pi_only.add(Product::Pi, Usage { fresh: 1_000_000, out: 0, cached: 0 });
+        pi_only.add(Product::Pi, Usage { fresh: 1_000_000, out: 0, cached: 0, ..Default::default() });
         assert_eq!(pi_only.cost([None, None, Some(price)]), Some(1.0));
     }
 
@@ -3592,7 +3704,7 @@ mod tests {
     }
 
     fn part(model: Option<&str>, fresh: u64, out: u64, cached: u64) -> ByModel {
-        ByModel { model: model.map(str::to_string), usage: Usage { fresh, out, cached } }
+        ByModel { model: model.map(str::to_string), usage: Usage { fresh, out, cached, ..Default::default() } }
     }
 
     #[test]
@@ -3624,7 +3736,7 @@ mod tests {
             ]
         );
         // And the parts are all of it.
-        assert_eq!(digest.usage, Some(Usage { fresh: 127, out: 223, cached: 3504 }));
+        assert_eq!(digest.usage, Some(Usage { fresh: 127, out: 223, cached: 3504, ..Default::default() }));
         // A session of one model, and one that says none at all.
         let one = digest_text(Product::Claude, &[claude_said("a", Some("claude-opus-4-6"), [3, 4, 5, 6])]);
         assert_eq!(one.models, [part(Some("claude-opus-4-6"), 8, 4, 6)]);
@@ -3657,7 +3769,7 @@ mod tests {
             [part(Some("gpt-5-codex"), 1400, 250, 2600), part(Some("gpt-5.1-codex-mini"), 500, 100, 500), part(None, 600, 50, 400)]
         );
         // The last total is all of it, and the parts add up to it: 6000 - 3500 new, 400 written, 3500 read.
-        assert_eq!(digest.usage, Some(Usage { fresh: 2500, out: 400, cached: 3500 }));
+        assert_eq!(digest.usage, Some(Usage { fresh: 2500, out: 400, cached: 3500, ..Default::default() }));
         // A turn that comes back to a model that was used before adds to it.
         let back = digest_text(
             Product::Codex,
@@ -3668,7 +3780,7 @@ mod tests {
         // parts still add up to the last total.
         let over = digest_text(Product::Codex, &[codex_turn("gpt-5-codex"), codex_total(8000, 1000, 200), codex_total(300, 0, 10)]);
         assert_eq!(over.models, [part(Some("gpt-5-codex"), 300, 10, 0)]);
-        assert_eq!(over.usage, Some(Usage { fresh: 300, out: 10, cached: 0 }));
+        assert_eq!(over.usage, Some(Usage { fresh: 300, out: 10, cached: 0, ..Default::default() }));
         // A session of no turns that said a model is all other, and one with no totals has none.
         assert_eq!(digest_text(Product::Codex, &[codex_total(10, 2, 3)]).models, [part(None, 8, 3, 2)]);
         assert_eq!(digest_text(Product::Codex, &[codex_turn("gpt-5-codex")]), Digest::default());
@@ -3686,7 +3798,7 @@ mod tests {
         for product in [Product::Omp, Product::Pi] {
             let digest = digest_text(product, &lines);
             assert_eq!(digest.models, want, "{product:?}");
-            assert_eq!(digest.usage, Some(Usage { fresh: 377, out: 58, cached: 1200 }), "{product:?}");
+            assert_eq!(digest.usage, Some(Usage { fresh: 377, out: 58, cached: 1200, ..Default::default() }), "{product:?}");
         }
     }
 
@@ -3698,7 +3810,7 @@ mod tests {
             product: Product::Claude,
             root: root.into(),
             at: now - Duration::from_secs(days_ago * day + 60),
-            usage: Usage { fresh: usage.0, out: usage.1, cached: usage.2 },
+            usage: Usage { fresh: usage.0, out: usage.1, cached: usage.2, ..Default::default() },
             models,
             cost_nanos: 0,
         };
@@ -3752,7 +3864,7 @@ mod tests {
             product: Product::Claude,
             id: "x".into(),
             secs_ago: 5,
-            usage: Some(Usage { fresh: 8, out: 4, cached: 6 }),
+            usage: Some(Usage { fresh: 8, out: 4, cached: 6, ..Default::default() }),
             models: vec![part(Some("claude-opus-4-6"), 5, 3, 6), part(None, 3, 1, 0)],
             recap: None,
             cost_nanos: 0,

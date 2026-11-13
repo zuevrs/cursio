@@ -665,6 +665,7 @@ impl OmpFold {
             fresh: count(usage, "input").saturating_add(count(usage, "cacheWrite")),
             out: count(usage, "output"),
             cached: count(usage, "cacheRead"),
+            ..Default::default()
         };
         self.all.add(used);
         if let Some(total) = usage

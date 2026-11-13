@@ -225,7 +225,7 @@ fn digest(models: Vec<ByModel>) -> Digest {
 }
 
 fn used(model: &str, fresh: u64) -> ByModel {
-    ByModel { model: Some(model.to_string()), usage: Usage { fresh, out: 0, cached: 0 } }
+    ByModel { model: Some(model.to_string()), usage: Usage { fresh, out: 0, cached: 0, ..Default::default() } }
 }
 
 #[gpui_kit::test]

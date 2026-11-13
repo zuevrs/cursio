@@ -153,7 +153,7 @@ fn incomplete_last_line_does_not_advance_offset_until_newline_arrives() {
     file.flush().unwrap();
 
     let d1 = digest(&past).unwrap();
-    assert_eq!(d1.usage, Some(Usage { fresh: 300, out: 30, cached: 0 }));
+    assert_eq!(d1.usage, Some(Usage { fresh: 300, out: 30, cached: 0, ..Default::default() }));
     let saved_offset = digests().lock().unwrap().get(&path).unwrap().offset;
     assert_eq!(saved_offset, committed_prefix.len() as u64);
 
@@ -178,7 +178,7 @@ fn incomplete_last_line_does_not_advance_offset_until_newline_arrives() {
     let (opens, bytes) = io_counts();
     assert_eq!(opens, 1);
     assert_eq!(bytes, (HEAD_CHECK + line3.len() + 1) as u64);
-    assert_eq!(d3.usage, Some(Usage { fresh: 600, out: 60, cached: 5 }));
+    assert_eq!(d3.usage, Some(Usage { fresh: 600, out: 60, cached: 5, ..Default::default() }));
     assert_eq!(d3.recap.as_deref(), Some("third — 🦀 finished"));
     assert_eq!(d3, digest_file(Product::Omp, &path).unwrap());
     assert_eq!(digests().lock().unwrap().get(&path).unwrap().offset, std::fs::metadata(&path).unwrap().len());
@@ -203,7 +203,7 @@ fn shorter_or_rewritten_head_re_reads_from_byte_zero() {
     );
     std::fs::write(&path, &initial).unwrap();
     let first = digest(&past).unwrap();
-    assert_eq!(first.usage, Some(Usage { fresh: 1200, out: 120, cached: 0 }));
+    assert_eq!(first.usage, Some(Usage { fresh: 1200, out: 120, cached: 0, ..Default::default() }));
 
     // (b1) File is rotated/rewritten with a LARGER length (`new_len > old_len`) and a different head:
     // head_hash mismatch forces a seek to 0 and fresh fold.
@@ -214,7 +214,7 @@ fn shorter_or_rewritten_head_re_reads_from_byte_zero() {
     assert!(rotated_larger.len() > initial.len());
     std::fs::write(&path, &rotated_larger).unwrap();
     let after_rotate = digest(&past).unwrap();
-    assert_eq!(after_rotate.usage, Some(Usage { fresh: 90, out: 9, cached: 0 }));
+    assert_eq!(after_rotate.usage, Some(Usage { fresh: 90, out: 9, cached: 0, ..Default::default() }));
     assert_eq!(after_rotate, digest_file(Product::Claude, &path).unwrap());
 
     // (b2) File is truncated / replaced with a SHORTER file (`new_len < old_len`):
@@ -223,7 +223,7 @@ fn shorter_or_rewritten_head_re_reads_from_byte_zero() {
     assert!(shorter.len() < rotated_larger.len());
     std::fs::write(&path, &shorter).unwrap();
     let after_truncate = digest(&past).unwrap();
-    assert_eq!(after_truncate.usage, Some(Usage { fresh: 42, out: 7, cached: 0 }));
+    assert_eq!(after_truncate.usage, Some(Usage { fresh: 42, out: 7, cached: 0, ..Default::default() }));
     assert_eq!(after_truncate.recap.as_deref(), Some("short replacement"));
     assert_eq!(after_truncate, digest_file(Product::Claude, &path).unwrap());
 

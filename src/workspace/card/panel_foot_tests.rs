@@ -11,13 +11,13 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Render, TestAppContext, WindowBounds, WindowOptions, point, size};
 
 pub(super) fn part(model: Option<&str>, fresh: u64, out: u64) -> sessions::ByModel {
-    sessions::ByModel { model: model.map(str::to_string), usage: sessions::Usage { fresh, out, cached: 0 } }
+    sessions::ByModel { model: model.map(str::to_string), usage: sessions::Usage { fresh, out, cached: 0, ..Default::default() } }
 }
 
 /// What the agents used in the last `days` days, in three folders, by six models: today is 336k whatever the number of days (today is
 /// today), and each day before it is 48k less than the one before.
 pub(super) fn spend_fixture(days: usize) -> sessions::Spend {
-    let used = |claude: u64| sessions::Kinds { claude: sessions::Usage { fresh: claude, out: claude / 5, cached: 0 }, ..sessions::Kinds::default() };
+    let used = |claude: u64| sessions::Kinds { claude: sessions::Usage { fresh: claude, out: claude / 5, cached: 0, ..Default::default() }, ..sessions::Kinds::default() };
     sessions::Spend {
         today: 20_000,
         days: (0..days).map(|ago| used(if ago == 0 { 280_000 } else { 40_000 * (days as u64 - ago as u64) })).collect(),

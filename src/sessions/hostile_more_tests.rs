@@ -272,8 +272,8 @@ fn survives(lab: &Lab, product: Product, bad: &Path) -> Result<(), String> {
 #[cfg(unix)]
 fn reference_usage(product: Product) -> Usage {
     match product {
-        Product::Codex => Usage { fresh: 90, out: 5, cached: 10 },
-        _ => Usage { fresh: 10, out: 5, cached: 0 },
+        Product::Codex => Usage { fresh: 90, out: 5, cached: 10, ..Default::default() },
+        _ => Usage { fresh: 10, out: 5, cached: 0, ..Default::default() },
     }
 }
 

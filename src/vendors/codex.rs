@@ -1149,13 +1149,13 @@ impl CodexFold {
             return;
         };
         let cached = count(total, "cached_input_tokens");
-        let now = Usage { fresh: count(total, "input_tokens").saturating_sub(cached), out: count(total, "output_tokens"), cached };
+        let now = Usage { fresh: count(total, "input_tokens").saturating_sub(cached), out: count(total, "output_tokens"), cached, ..Default::default() };
         let before = self.total.unwrap_or_default();
         // Totals only grow. One that is less than the one before is a count that began again: what is in it is all of the session
         // that there is, as it always was, and what was told before it is not in it.
         let grew = now.fresh >= before.fresh && now.out >= before.out && now.cached >= before.cached;
         let added = if grew {
-            Usage { fresh: now.fresh - before.fresh, out: now.out - before.out, cached: now.cached - before.cached }
+            Usage { fresh: now.fresh - before.fresh, out: now.out - before.out, cached: now.cached - before.cached, ..Default::default() }
         } else {
             self.parts.clear();
             now
