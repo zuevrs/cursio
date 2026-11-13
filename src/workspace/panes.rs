@@ -1132,6 +1132,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A press that reached the body of a pane and that nothing inside it took: the room round a screen or a Thread (a body keeps 12 points of padding
+    /// at its sides, a Terminal's `terminal.padding`) belongs to no view, so the press there made nobody the pane with the keyboard, and the words typed next
+    /// went to the pane beside. A press that a view took (its screen, its field, a button that says `prevent_default`) is its own and is left alone.
+    pub(super) fn press_on_body(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if window.default_prevented() {
+            return;
+        }
+        let in_front = self.tabs.get(self.active).is_some_and(|tab| tab.focused == id);
+        if in_front && self.panes.get(&id).is_some_and(|pane| pane.focus_handle(cx).is_focused(window)) {
+            return;
+        }
+        self.focus_pane(id, window, cx);
+    }
+
     // ---- what runs in a pane (the services and the programs), and the selection HUD -
 
     /// What runs in a Terminal pane (a dev server, a build: the rows of `proc_rows`, which Cursio's own helpers are not among), when the pane is

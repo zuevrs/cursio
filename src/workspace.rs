@@ -313,6 +313,9 @@ mod warm_tests;
 // What the window says when something is missing or has failed, with its way on (`build262`): the sentences as data.
 #[cfg(test)]
 mod next_step_tests;
+// A press on the room round a pane's screen or Thread (the padding of its body) makes it the pane that has the keyboard (`Workspace::press_on_body`).
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_margin_press_tests;
 mod warm_watch;
 #[cfg(all(test, feature = "offscreen"))]
 mod warm_watch_tests;
