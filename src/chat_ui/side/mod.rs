@@ -35,7 +35,7 @@ mod words;
 pub(in crate::chat_ui) mod fit;
 
 pub(crate) use line::fresh_line;
-pub(crate) use offer::{Plan, Thread, Why, offer};
+pub(crate) use offer::{Plan, Thread, Why, folder_missing_words, offer};
 pub(crate) use phase::{Phase, STARTS_WITHIN, Seen, refusal, step};
 #[cfg(test)]
 pub(crate) use phase::sentence;

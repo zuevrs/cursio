@@ -88,6 +88,17 @@ pub(super) fn choice(phase: Option<&Phase>) -> Choice {
     }
 }
 
+/// What the card says when the update stopped: why, and that its button is `Update` again, which is the way on. A reason that already names its own step
+/// (`so try again in a minute`, `so run the setup again`) is not told a second time.
+pub(super) fn update_failed_words(why: &str) -> String {
+    let why = why.trim().trim_end_matches('.');
+    let said = format!("The update stopped: {why}");
+    if why.contains("try again") || why.contains("run the setup") {
+        return format!("{said}.");
+    }
+    format!("{}.", crate::io_words::with_next(&said, "Press Update to try again"))
+}
+
 impl Phase {
     /// The sentence of the card in this phase, in the person's words (Pane, Tab and Thread, not the words of the machinery).
     pub(super) fn sentence(&self) -> String {
@@ -101,7 +112,7 @@ impl Phase {
                     .to_string()
             }
             Phase::Leaving => "Starting the new build.".to_string(),
-            Phase::Failed(words) => format!("The update stopped: {}.", words.trim_end_matches('.')),
+            Phase::Failed(words) => update_failed_words(words),
         }
     }
 

@@ -99,6 +99,21 @@ pub fn not_started(program: impl Display, error: &Error) -> String {
     }
 }
 
+/// A sentence that says that something is missing or has failed, with the way on after it: `what` is the plain sentence and `next` is what a person does
+/// now (a button's name, a line to paste, a place in Settings), as a sentence of its own. A note of the window has no full stop at its end, so the one at the
+/// end of either is taken off (a card that wants its own puts it back). Every function of the window named `*_missing_words` or `*_failed_words` says its
+/// next step through this one, and `words_test.rs` reads the source for it: a "not found" with nothing after it leaves a person where they were.
+pub fn with_next(what: &str, next: &str) -> String {
+    let what = what.trim();
+    let what = what.strip_suffix('.').unwrap_or(what);
+    let next = next.trim();
+    let next = next.strip_suffix('.').unwrap_or(next);
+    if next.is_empty() {
+        return what.to_string();
+    }
+    format!("{what}. {next}")
+}
+
 /// Where a JSON text stops making sense, as a person counts: `line 3, column 5`. The library's own message (`expected value at line 3
 /// column 5`, `key must be a string at ...`) is its parser's and not a person's; the place is what a person can go to.
 pub fn json_place(error: &serde_json::Error) -> String {
@@ -110,6 +125,16 @@ pub fn json_place(error: &serde_json::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_missing_thing_is_said_with_the_way_on_in_a_sentence_of_its_own() {
+        assert_eq!(with_next("Zed was not found", "Install it"), "Zed was not found. Install it");
+        assert_eq!(with_next("Zed was not found.", "Install it."), "Zed was not found. Install it", "a note has no full stop at its end, and never two inside");
+        assert_eq!(with_next("copied: brew install x...", "Paste it"), "copied: brew install x... Paste it", "a line that ends in dots keeps all but the last");
+        assert_eq!(with_next("It is not there", ""), "It is not there", "no way on, no empty sentence");
+        assert_eq!(with_next("Not found", "Is it on?"), "Not found. Is it on?", "a question stays one");
+        assert_eq!(with_next("Not found", "Paste it: brew install x"), "Not found. Paste it: brew install x", "a line to copy is the last thing said, as it is");
+    }
+
     use super::*;
 
     fn os(code: i32) -> Error {

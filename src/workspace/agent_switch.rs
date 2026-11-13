@@ -19,6 +19,22 @@ use crate::controls::{no_agent_found_line, AgentKind, Host};
 use crate::handoff::{self, Brief, HandoffMode, Origin, Where};
 use crate::sessions::Product;
 
+/// What the line says when an agent chosen in the list of a Thread is not installed here: that it is not, and the way on. Where the card knows a line
+/// that installs it, the line is copied (nothing is run) and a person pastes it in a Terminal; where it knows none, the Agents page of Settings is the place
+/// that lists what Cursio can find, and the agent's own page says how to get it.
+pub(super) fn agent_missing_words(name: &str, install: Option<&str>) -> String {
+    match install {
+        Some(line) => crate::io_words::with_next(
+            &format!("{name} is not installed"),
+            &format!("The line that installs it is copied; paste it in a Terminal, then choose {name} again: {line}"),
+        ),
+        None => crate::io_words::with_next(
+            &format!("{name} is not installed, and Cursio does not know a line that installs it"),
+            "Install it the way its own page says, then choose it again; Settings, Agents lists the agents that Cursio can find",
+        ),
+    }
+}
+
 /// How many projects the memory of the last agent keeps.
 pub(super) const MOST: usize = 40;
 
@@ -585,13 +601,11 @@ impl Workspace {
         }
         let dirs = agents::search_dirs();
         if !catalogue::standing(&entry, &dirs, &self.found).can_start() {
-            match entry.how_to_install.first() {
-                Some(hint) => {
-                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(hint.command.clone()));
-                    self.say_why(pane, format!("{} is not installed. The line that installs it is copied: {}", entry.name, hint.command), false, cx);
-                }
-                None => self.say_why(pane, format!("{} is not installed, and Cursio does not know a line that installs it", entry.name), true, cx),
+            let line = entry.how_to_install.first().map(|hint| hint.command.clone());
+            if let Some(line) = &line {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(line.clone()));
             }
+            self.say_why(pane, agent_missing_words(&entry.name, line.as_deref()), line.is_none(), cx);
             return;
         }
         if self.session.is_manager(pane) {

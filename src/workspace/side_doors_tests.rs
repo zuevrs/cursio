@@ -331,7 +331,8 @@ fn a_thread_whose_folder_is_not_there_has_no_side_and_the_key_says_so(cx: &mut T
     let got = cx.update_window(handle, |_, _, cx| workspace.update(cx, |ws, cx| doors(ws, 61, cx))).unwrap();
     assert_eq!(got, hidden(), "no door shows over a Thread that has no folder to start a side in");
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::AskOnTheSide, window, cx))).unwrap();
-    assert_eq!(*told.borrow(), ["Ask on the side: the folder this Thread works in is not there"]);
+    // The words of build262 (a no with a next step): the fact is what it was, and the way on follows it.
+    assert_eq!(*told.borrow(), ["Ask on the side: the folder this Thread works in is not there. Start a new Thread in the project to go on"]);
     // The same Thread over a folder that is there has its side again: the folder is what made the difference.
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&61].terminal.clone();
