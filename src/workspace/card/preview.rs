@@ -762,9 +762,10 @@ impl Workspace {
             self.open_in_editor(crate::editor::Which::Chosen, path, Some(line), cx);
             return;
         }
-        match editing {
-            Editing::App(app) => files::open(&path, files::Open::With(app_name(&app))),
-            Editing::Default => files::open(&path, files::Open::Default),
+        // A program that was named and is not there (`editor = "Notepad++"` on a PC without it) is said in the corner, and not left to look like a button that does nothing.
+        let told = match editing {
+            Editing::App(app) => files::open_told(&path, files::Open::With(app_name(&app))),
+            Editing::Default => files::open_told(&path, files::Open::Default),
             Editing::Terminal(command) => {
                 let Some(line) = editor_line(&command, &path) else {
                     self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
@@ -772,7 +773,11 @@ impl Workspace {
                 };
                 self.preview_close(window, cx);
                 self.open_tab(Some(root), Some(line), window, cx);
+                None
             }
+        };
+        if let Some(words) = told {
+            self.say_here(words, true, cx);
         }
     }
 

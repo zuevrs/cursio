@@ -114,8 +114,9 @@ fn open_gives_the_mac_what_open_arguments_made_and_nothing_else() {
 
 // ---- the map of the doors ---------------------------------------------------------------------------------------------------------------
 
-/// What each door is called in the code. The addresses (`links::open`, `cx.open_url`) are `page_doors_tests`'s.
-const NEEDLES: [&str; 4] = ["files::open(", "\"/usr/bin/open\"", "cx.open_with_system(", "cx.reveal_path("];
+/// What each door is called in the code. The addresses (`links::open`, `cx.open_url`) are `page_doors_tests`'s. `files::open_told(` is `files::open(` that also gives back the
+/// words for a program that was named and is not there (build263b): the same arguments, `open_arguments`.
+const NEEDLES: [&str; 5] = ["files::open(", "files::open_told(", "\"/usr/bin/open\"", "cx.open_with_system(", "cx.reveal_path("];
 
 /// Every place outside the tests that hands the Mac a path, with how many times and what the path is and how it is opened. A row says
 /// whether the Mac's `open` can RUN what it is given and what stops it.
@@ -128,11 +129,11 @@ const FILE_DOORS: [(&str, &str, usize, &str); 16] = [
          (`Open::Text`, which never runs), and its folder shown (`Open::Show`: a folder that runs, an app, is revealed by `-R`)",
     ),
     (
-        "files::open(",
+        "files::open_told(",
         "src/workspace/card/preview.rs",
         2,
         "the head's Open of the file in the viewer: the app that the person named (`Open::With`, their own choice) or the Mac's own way \
-         (`Open::Default`: a file that runs is opened as text by `open_arguments`, b361)",
+         (`Open::Default`: a file that runs is opened as text by `open_arguments`, b361); what it cannot start is said in the pane's words",
     ),
     (
         "files::open(",
@@ -165,8 +166,14 @@ const FILE_DOORS: [(&str, &str, usize, &str); 16] = [
     (
         "files::open(",
         "src/workspace/menus.rs",
-        3,
-        "the Files menu: Show in Finder (`Show`), Open (`Default`: guarded by `open_arguments`) and Open in one of `editors()` (`With`)",
+        2,
+        "the Files menu: Show in Finder (`Show`) and Open (`Default`: guarded by `open_arguments`)",
+    ),
+    (
+        "files::open_told(",
+        "src/workspace/menus.rs",
+        1,
+        "the Files menu's Open in one of `editors()` (`With`): the program of the person's choosing, and the words when it is not there",
     ),
     ("files::open(", "src/workspace/plugins.rs", 1, "the log that Cursio wrote for a plugin, shown in Finder (`Open::Show`)"),
     ("\"/usr/bin/open\"", "src/config.rs", 1, "`open_settings`: Cursio's own settings file as text (`-t`) on this Mac, `xdg-open` elsewhere"),
