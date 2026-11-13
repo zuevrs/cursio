@@ -688,7 +688,7 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
     for (name, text) in &parts.files {
         let path = folder.join(name);
         if let Some(dir) = path.parent() {
-            private_dir(dir).map_err(|error| format!("{}: {}", dir.display(), crate::io_words::why(&error)))?;
+            private_dir(dir).map_err(|error| format!("{}: {}", dir.display(), crate::io_words::why(&crate::atomic_file::folder_cause(dir, error))))?;
         }
         // The home folder goes after the secrets: a key that stands in a path is a key first.
         let clean = hide_home(&redact(text), &home);
@@ -714,7 +714,7 @@ pub fn make(out: Option<&Path>) -> Result<Report, String> {
     let out = out.map(Path::to_path_buf).unwrap_or_else(|| config::data_dir().join("reports"));
     // The folder that Cursio keeps its reports in is private; one that the person names is theirs, as it is.
     let made = if own { private_dir(&out) } else { std::fs::create_dir_all(&out) };
-    made.map_err(|error| format!("{}: {}", out.display(), crate::io_words::why(&error)))?;
+    made.map_err(|error| format!("{}: {}", out.display(), crate::io_words::why(&crate::atomic_file::folder_cause(&out, error))))?;
     write(&out, &format!("cursio-report-{}", stamp(unix)), &gather(unix), true)
 }
 
