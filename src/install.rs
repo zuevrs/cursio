@@ -485,7 +485,7 @@ fn rewrite_with(
     let before = match crate::os_fs::read_text(&target) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
+        Err(error) => return Err(crate::io_words::cannot_at("read", path, &error)),
     };
     let Some(after) = edit(before.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))? else {
         return Ok(Wrote::Nothing);
@@ -699,7 +699,7 @@ pub(crate) fn change(
         let before = match crate::os_fs::read_text(&target) {
             Ok(text) => Some(text),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
+            Err(error) => return Err(crate::io_words::cannot_at("read", path, &error)),
         };
         let after = edit(before.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))?;
         if after.is_some() {
@@ -716,7 +716,7 @@ pub(crate) fn read_for_status(path: &Path) -> Result<Option<String>, String> {
     match crate::os_fs::read_text(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(crate::io_words::cannot("read", path.display(), &error)),
+        Err(error) => Err(crate::io_words::cannot_at("read", path, &error)),
     }
 }
 
@@ -923,7 +923,7 @@ fn kept_line(original: &Path) -> Result<Option<Value>, String> {
                 format!("cannot put your status line back: what was set aside in {} is not valid JSON ({})", shown(original), crate::io_words::json_place(&error))
             }),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(crate::io_words::cannot("read", shown(original), &error)),
+        Err(error) => Err(format!("cannot read {}: {}", shown(original), crate::io_words::why_at(original, &error))),
     }
 }
 

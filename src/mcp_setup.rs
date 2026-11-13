@@ -220,7 +220,7 @@ pub fn listed_in(agent: Agent, path: &Path) -> Listed {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Listed::Not,
-        Err(error) => return Listed::Unreadable(crate::io_words::why(&error)),
+        Err(error) => return Listed::Unreadable(crate::io_words::why_at(path, &error)),
     };
     if text.trim().is_empty() {
         return Listed::Not;
@@ -709,7 +709,6 @@ mod tests {
         path
     }
 
-    #[cfg_attr(windows, ignore = "reading a folder as a file is answered with access denied (error 5) on Windows, so the words say permission was denied and not that it is a folder")]
     #[test]
     fn an_agents_program_that_is_not_there_is_said_so_and_a_list_that_cannot_be_read_says_why() {
         assert_eq!(run(Path::new("/nonexistent/cursio-agent"), &[]), Err("/nonexistent/cursio-agent was not found".to_string()));
