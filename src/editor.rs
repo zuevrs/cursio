@@ -1,80 +1,109 @@
-//! Open the project's folder, or a file at a line, in the editor the person works in: Cursor, Zed or VS Code, on this
-//! Mac or on another computer that Cursio reaches over ssh.
+//! Open the project's folder, or a file at a line, in the editor the person works in: Cursor, VS Code, Zed and fifteen more (the
+//! table of what each is called, where it lives and how it is asked is `editor/table.rs`), on this Mac or on another computer that
+//! Cursio reaches over ssh.
 //!
 //! Everything here is a function of its arguments: what is installed is read from the folders it is given (`Roots`),
 //! what to run is a list of arguments (`launch_args`: no shell is ever asked, so a space, a quote or a letter that is not
 //! ASCII is only part of one argument), and the one thing that starts a program is `start`, which a test replaces
 //! (`catching`) so that no test can start a real editor. The window side (`workspace/editor_door.rs`) only gathers where
 //! the thing is and says what this module returns.
+//!
+//! Which editor "the chosen one" is: the one the config names (`editor = "zed"`); and with the key left out, blank or `auto`, Auto
+//! (`auto`): the editor a door started last, else the one `$VISUAL` or `$EDITOR` names, else the first that is installed, in the order
+//! of the table. The key is never written for Auto, and the last editor is kept in `state.json`, not in the config.
 
 use crate::config::MachineConfig;
 use crate::os_fs::OsStrExt as _;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// The editors a folder or a file can be opened in, in the order the first one that is installed is taken.
+mod table;
+use table::{Asks, Spec, TABLE};
+
+/// The editors a folder or a file can be opened in, in the order Auto takes the first one that is installed (`ALL`; the rows of
+/// `table.rs` are in the same order, and the row of an editor is `TABLE[editor as usize]`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Editor {
     Cursor,
-    Zed,
     VsCode,
+    VsCodeInsiders,
+    Windsurf,
+    Zed,
+    ZedPreview,
+    Kiro,
+    Antigravity,
+    SublimeText,
+    IntelliJIdea,
+    WebStorm,
+    PyCharm,
+    GoLand,
+    RustRover,
+    CLion,
+    AndroidStudio,
+    Nova,
+    Xcode,
 }
 
 impl Editor {
-    pub const ALL: [Editor; 3] = [Editor::Cursor, Editor::Zed, Editor::VsCode];
+    pub const ALL: [Editor; 18] = [
+        Editor::Cursor,
+        Editor::VsCode,
+        Editor::VsCodeInsiders,
+        Editor::Windsurf,
+        Editor::Zed,
+        Editor::ZedPreview,
+        Editor::Kiro,
+        Editor::Antigravity,
+        Editor::SublimeText,
+        Editor::IntelliJIdea,
+        Editor::WebStorm,
+        Editor::PyCharm,
+        Editor::GoLand,
+        Editor::RustRover,
+        Editor::CLion,
+        Editor::AndroidStudio,
+        Editor::Nova,
+        Editor::Xcode,
+    ];
+
+    fn spec(self) -> &'static Spec {
+        &TABLE[self as usize]
+    }
 
     /// What the window calls it.
     pub fn name(self) -> &'static str {
-        match self {
-            Editor::Cursor => "Cursor",
-            Editor::Zed => "Zed",
-            Editor::VsCode => "VS Code",
-        }
+        self.spec().name
     }
 
-    /// The word of the config (`editor = "vscode"`).
+    /// The word of the config (`editor = "vscode"`) and of `state.json`.
     pub fn word(self) -> &'static str {
-        match self {
-            Editor::Cursor => "cursor",
-            Editor::Zed => "zed",
-            Editor::VsCode => "vscode",
-        }
+        self.spec().word
     }
 
-    /// The editor a word names: the config's own words, and the names an app goes by.
+    /// The editor a word names: the config's own words, the names an app goes by, and what its command is called (`code`, `subl`).
     pub fn from_word(word: &str) -> Option<Editor> {
-        match word.trim().to_ascii_lowercase().as_str() {
-            "cursor" => Some(Editor::Cursor),
-            "zed" => Some(Editor::Zed),
-            "vscode" | "vs code" | "vs-code" | "code" | "visual studio code" => Some(Editor::VsCode),
-            _ => None,
-        }
+        let word = word.trim().to_ascii_lowercase();
+        TABLE.iter().find(|spec| spec.word == word || spec.name.eq_ignore_ascii_case(&word) || spec.also.contains(&word.as_str())).map(|spec| spec.editor)
     }
 
-    /// Where its app keeps the program that starts it, below a folder that holds apps. Cursor ships `cursor` and `code`
-    /// side by side; the Zed app's is its `cli`.
-    fn in_app(self) -> &'static [&'static str] {
-        match self {
-            Editor::Cursor => &["Cursor.app/Contents/Resources/app/bin/cursor", "Cursor.app/Contents/Resources/app/bin/code"],
-            Editor::Zed => &["Zed.app/Contents/MacOS/cli"],
-            Editor::VsCode => &["Visual Studio Code.app/Contents/Resources/app/bin/code"],
-        }
+    /// The page to get it from.
+    pub fn download(self) -> &'static str {
+        self.spec().url
     }
 
-    /// What its command is called on the `PATH`.
-    fn on_path(self) -> &'static str {
-        match self {
-            Editor::Cursor => "cursor",
-            Editor::Zed => "zed",
-            Editor::VsCode => "code",
-        }
+    /// Whether it can open a folder of another computer over ssh (`launch_args`): the VS Code family whose Remote - SSH takes the address,
+    /// and Zed. The others open only what is on this Mac.
+    pub fn opens_remote(self) -> bool {
+        matches!(self.spec().asks, Asks::Code | Asks::Zed)
     }
 }
 
-/// The folders an editor is looked for in: those that hold apps (`/Applications`), and those on the `PATH`.
+/// The folders an editor is looked for in: those that hold apps (`/Applications`), those that hold programs (Windows: `%LOCALAPPDATA%\Programs`,
+/// `%ProgramFiles%`), and those on the `PATH`.
 #[derive(Clone, Debug, Default)]
 pub struct Roots {
     pub apps: Vec<PathBuf>,
+    pub programs: Vec<PathBuf>,
     pub path: Vec<PathBuf>,
 }
 
@@ -84,16 +113,31 @@ impl Roots {
     pub fn system() -> Roots {
         let path = std::env::var_os("PATH").map(|path| crate::agents::path_dirs(&path)).unwrap_or_default();
         #[cfg(feature = "offscreen")]
-        let apps = Vec::new();
+        let (apps, programs) = (Vec::new(), Vec::new());
         #[cfg(not(feature = "offscreen"))]
-        let apps = {
+        let (apps, programs) = {
             let mut apps = vec![PathBuf::from("/Applications")];
             if let Some(home) = crate::os_paths::home_var() {
                 apps.push(PathBuf::from(home).join("Applications"));
             }
-            apps
+            // The variables are Windows's own: where they are not set (a Mac, Linux) there is no folder of programs.
+            let mut programs: Vec<PathBuf> = Vec::new();
+            let mut add = |folder: PathBuf| {
+                if !programs.contains(&folder) {
+                    programs.push(folder);
+                }
+            };
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                add(PathBuf::from(local).join("Programs"));
+            }
+            for name in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
+                if let Some(folder) = std::env::var_os(name) {
+                    add(PathBuf::from(folder));
+                }
+            }
+            (apps, programs)
         };
-        Roots { apps, path }
+        Roots { apps, programs, path }
     }
 }
 
@@ -101,32 +145,146 @@ impl Roots {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub editor: Editor,
+    /// The program (the app's own launcher, or a command of the `PATH`); for an editor whose command is not in its app (Nova) the folder
+    /// of the app, which `plan` has `open -a` start.
     pub launcher: PathBuf,
 }
 
 /// The editors that are installed, in the order of `Editor::ALL`; the app's own launcher before the one on the `PATH`.
 pub fn detect(roots: &Roots) -> Vec<Found> {
-    Editor::ALL
-        .iter()
-        .filter_map(|&editor| {
-            let in_apps = roots.apps.iter().flat_map(|apps| editor.in_app().iter().map(move |inside| apps.join(inside)));
-            // A folder of the `PATH` that is not absolute is the folder the window happens to be in: nothing is run from there.
-            // Its command has the ending that the system runs programs by (`code.cmd` on Windows, where `code` alone is none).
-            let on_path = roots.path.iter().filter(|dir| dir.is_absolute()).flat_map(|dir| crate::os_exec::program_names(editor.on_path()).into_iter().map(move |file| dir.join(file)));
-            in_apps.chain(on_path).find(|launcher| runs(launcher)).map(|launcher| Found { editor, launcher })
-        })
-        .collect()
+    let mut dirs = Dirs::default();
+    Editor::ALL.iter().filter_map(|&editor| find(editor, roots, &mut dirs).map(|launcher| Found { editor, launcher })).collect()
 }
 
-/// The editors this computer has.
+/// The launcher of one editor: below a folder of apps, then below a folder of programs, then on the `PATH`.
+fn find(editor: Editor, roots: &Roots, dirs: &mut Dirs) -> Option<PathBuf> {
+    let spec = editor.spec();
+    for (folders, patterns) in [(&roots.apps, spec.mac), (&roots.programs, spec.windows)] {
+        for folder in folders {
+            for pattern in patterns {
+                let there = dirs.expand(folder, pattern).into_iter().find(|launcher| if spec.app { launcher.is_dir() } else { runs(launcher) });
+                if there.is_some() {
+                    return there;
+                }
+            }
+        }
+    }
+    // A folder of the `PATH` that is not absolute is the folder the window happens to be in: nothing is run from there.
+    // Its command has the ending that the system runs programs by (`code.cmd` on Windows, where `code` alone is none).
+    for dir in roots.path.iter().filter(|dir| dir.is_absolute()) {
+        for command in spec.commands {
+            for file in crate::os_exec::program_names(command) {
+                let launcher = dir.join(file);
+                if runs(&launcher) && !impostor(editor, &launcher) {
+                    return Some(launcher);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The editors this computer has. A test says its own (`pretend`): which editors a machine has is whose machine it is.
 pub fn found() -> Vec<Found> {
+    #[cfg(test)]
+    if let Some(found) = PRETEND_FOUND.with(|slot| slot.borrow().clone()) {
+        return found;
+    }
     detect(&Roots::system())
+}
+
+#[cfg(test)]
+thread_local! {
+    static PRETEND_FOUND: std::cell::RefCell<Option<Vec<Found>>> = const { std::cell::RefCell::new(None) };
+    static PRETEND_ENV: std::cell::Cell<Option<Environment>> = const { std::cell::Cell::new(None) };
+}
+
+/// What a test says the machine has and what its environment names, for as long as this lives: `found` and `environment` answer with these on
+/// this thread, and a test that says none gets none (a runner has no editor on its `PATH`, and the shell that runs a test is whose it is).
+#[cfg(test)]
+pub struct Pretend;
+
+#[cfg(test)]
+pub fn pretend(found: Vec<Found>, environment: Environment) -> Pretend {
+    PRETEND_FOUND.with(|slot| *slot.borrow_mut() = Some(found));
+    PRETEND_ENV.with(|slot| slot.set(Some(environment)));
+    Pretend
+}
+
+/// `pretend` for a machine that has these editors (programs that are never run) and an environment that names none.
+#[cfg(test)]
+pub fn pretend_has(editors: &[Editor]) -> Pretend {
+    pretend(editors.iter().map(|&editor| Found { editor, launcher: PathBuf::from("/usr/bin/true") }).collect(), Environment::Unset)
+}
+
+#[cfg(test)]
+impl Drop for Pretend {
+    fn drop(&mut self) {
+        PRETEND_FOUND.with(|slot| *slot.borrow_mut() = None);
+        PRETEND_ENV.with(|slot| slot.set(None));
+    }
 }
 
 /// A file that can be run: a folder of the name is not one, nor a file that nobody may run (`os_fs::is_executable`: the exec bit, or on
 /// Windows the extension of a program).
 fn runs(path: &Path) -> bool {
     crate::os_fs::is_executable(path)
+}
+
+/// A program on the `PATH` that has an editor's name and is not the editor. Cursor Agent's installer puts a `cursor` in `~/.local/bin`
+/// that without the Cursor app answers anything but `cursor agent` with "No Cursor IDE installation found" and ends (the agent
+/// CLI's own text, which Agent Orchestrator skips on too): a Mac with the agent and no Cursor was told it had Cursor, and took it
+/// as its default. OpenZFS's event daemon is also called `zed` and lives in an `sbin` folder (T3 Code looks for the app first for it).
+fn impostor(editor: Editor, launcher: &Path) -> bool {
+    match editor {
+        Editor::Cursor => reads(launcher, b"No Cursor IDE installation found"),
+        Editor::Zed => launcher.parent().and_then(Path::file_name).is_some_and(|folder| folder == "sbin"),
+        _ => false,
+    }
+}
+
+/// Whether the first 8 KiB of a file hold `words`: a launcher that is a script is short, and a program that is not one holds no such line.
+fn reads(path: &Path, words: &[u8]) -> bool {
+    use std::io::Read as _;
+    let mut head = Vec::new();
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    file.take(8192).read_to_end(&mut head).is_ok() && head.windows(words.len()).any(|window| window == words)
+}
+
+/// The names in the folders that a search looks into, read once for as long as it lasts: several editors are looked for by the start of
+/// a name in the same folder (`IntelliJ IDEA*.app` in `/Applications`).
+#[derive(Default)]
+struct Dirs(std::collections::HashMap<PathBuf, Vec<String>>);
+
+impl Dirs {
+    /// The files that `pattern` names below `base`: `/` between the names, and a name with a `*` in it stands for the folders it fits (the
+    /// text before the `*` at its start and the text after it at its end), the last of them in the order of the names first, which is the
+    /// newest version of a folder that is named with one (`PyCharm 2025.2.app` before `PyCharm 2025.1.app`).
+    fn expand(&mut self, base: &Path, pattern: &str) -> Vec<PathBuf> {
+        let mut paths = vec![base.to_path_buf()];
+        for part in pattern.split('/') {
+            let mut next = Vec::new();
+            for dir in paths {
+                match part.split_once('*') {
+                    None => next.push(dir.join(part)),
+                    Some((start, end)) => {
+                        let names = self.0.entry(dir.clone()).or_insert_with(|| names_in(&dir));
+                        let fits = |name: &&String| name.len() >= start.len() + end.len() && name.starts_with(start) && name.ends_with(end);
+                        next.extend(names.iter().filter(fits).map(|name| dir.join(name)));
+                    }
+                }
+            }
+            paths = next;
+        }
+        paths
+    }
+}
+
+/// What a folder holds, by name, the last name first; none for a folder that cannot be read.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().filter_map(|entry| entry.ok()?.file_name().into_string().ok()).collect();
+    names.sort_by(|first, second| second.cmp(first));
+    names
 }
 
 /// What is to be opened, and where it is. A line says it is a file; none says it is a folder.
@@ -214,33 +372,37 @@ fn port_of(text: &str) -> Option<u16> {
     text.trim().parse::<u16>().ok().filter(|port| *port != 0)
 }
 
-/// The arguments that make `editor` open `target`. The first is never a bare word: Cursor's launcher takes `agent` and
-/// `editor` there as words of its own, so a path that is not absolute begins with `./`.
+/// The arguments that make `editor` open `target`, in the way its own command takes them (`table.rs`: `Asks`). The first is never a bare word:
+/// Cursor's launcher takes `agent` and `editor` there as words of its own, so a path that is not absolute begins with `./`. None for a folder
+/// of another computer that the editor cannot open (`Editor::opens_remote`; `plan` says so before it asks).
 pub fn launch_args(editor: Editor, target: &Target) -> Vec<OsString> {
+    let asks = editor.spec().asks;
     match target {
         Target::Local { path, line } => {
             let path = guarded(path);
-            match (editor, line) {
-                (_, None) => vec![path],
-                (Editor::Zed, Some(line)) => vec![with_line(path, *line)],
-                (Editor::Cursor | Editor::VsCode, Some(line)) => vec!["--goto".into(), with_line(path, *line)],
+            match (asks, line) {
+                (_, None) | (Asks::PathOnly, Some(_)) => vec![path],
+                (Asks::Zed | Asks::PathLine, Some(line)) => vec![with_line(path, *line)],
+                (Asks::Code | Asks::CodeLocal, Some(line)) => vec!["--goto".into(), with_line(path, *line)],
+                (Asks::LineFlag, Some(line)) => vec!["--line".into(), line.to_string().into(), path],
             }
         }
-        Target::Remote { host, port, user, path, line } => match editor {
-            Editor::Zed => {
+        Target::Remote { host, port, user, path, line } => match asks {
+            Asks::Zed => {
                 let host = if host.contains(':') { format!("[{host}]") } else { encode(host.as_bytes(), false) };
                 let user = user.as_ref().map(|user| format!("{}@", encode(user.as_bytes(), false))).unwrap_or_default();
                 let port = port.map(|port| format!(":{port}")).unwrap_or_default();
                 let line = line.map(|line| format!(":{line}")).unwrap_or_default();
                 vec![format!("ssh://{user}{host}{port}{}{line}", url_path(path)).into()]
             }
-            Editor::Cursor | Editor::VsCode => {
+            Asks::Code => {
                 let uri = format!("vscode-remote://ssh-remote+{}{}", vscode_authority(host, user.as_deref(), *port), url_path(path));
                 match line {
                     None => vec!["--folder-uri".into(), uri.into()],
                     Some(line) => vec!["--goto".into(), "--file-uri".into(), format!("{uri}:{line}").into()],
                 }
             }
+            Asks::CodeLocal | Asks::PathLine | Asks::LineFlag | Asks::PathOnly => Vec::new(),
         },
     }
 }
@@ -330,43 +492,152 @@ pub enum Which {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Chosen {
     Is(Found),
-    /// Named (by the config, or by the door) and not installed.
+    /// A door's own editor (`Which::Is`) that is not installed.
     Absent(Editor),
-    /// None is named and none is installed.
+    /// None is installed.
     Nobody,
 }
 
-/// The editor a door means: the one it names, or that the config names (a word that is not one of the three names
-/// none), or else the first that is installed. One that is named and not installed is not swapped for another.
-pub fn choose(which: Which, word: Option<&str>, found: &[Found]) -> Chosen {
-    let named = match which {
-        Which::Is(editor) => Some(editor),
-        Which::Chosen => word.and_then(Editor::from_word),
-    };
-    match named {
-        Some(editor) => found.iter().find(|have| have.editor == editor).map_or(Chosen::Absent(editor), |have| Chosen::Is(have.clone())),
-        None => found.first().map_or(Chosen::Nobody, |have| Chosen::Is(have.clone())),
-    }
+/// What the config's `editor` key says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Word {
+    /// Not said, blank, or `auto`: Cursio takes one (`auto`).
+    Auto,
+    /// One of the editors' words (`zed`, `vscode`, `code` ...).
+    Named(Editor),
+    /// Another word: an app or a program of a terminal. The doors take it as Auto; what the head of a file does with it is its own (`wants_door`).
+    Other,
 }
 
-/// Whether the preview's button goes through the doors here: the config names one of the three; or names nothing, the
-/// environment (`$VISUAL`, `$EDITOR`) names nothing either, and one is installed. Another word (an app, a terminal program)
-/// keeps what that word did before the doors.
-pub fn wants_door(word: Option<&str>, env_names_one: bool, found: &[Found]) -> bool {
+/// The word `auto` as the config and the settings write it.
+pub const AUTO: &str = "auto";
+
+pub fn word_of(word: Option<&str>) -> Word {
     match word.map(str::trim).filter(|word| !word.is_empty()) {
-        Some(word) => Editor::from_word(word).is_some(),
-        None => !env_names_one && !found.is_empty(),
+        None => Word::Auto,
+        Some(word) if word.eq_ignore_ascii_case(AUTO) => Word::Auto,
+        Some(word) => Editor::from_word(word).map_or(Word::Other, Word::Named),
     }
 }
 
-/// Whether the palette lists a command of `which`: an installed editor's own; the chosen one's when it is installed, or is
-/// named and says why it cannot be started.
-pub fn listed(which: Which, word: Option<&str>, found: &[Found]) -> bool {
-    match choose(which, word, found) {
-        Chosen::Is(_) => true,
-        Chosen::Absent(_) => which == Which::Chosen,
-        Chosen::Nobody => false,
+/// What `$VISUAL`, and where it is not set `$EDITOR`, name: an editor of the table (`code --wait`, `/usr/local/bin/zed`), another program
+/// (`nvim`), or nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Environment {
+    Unset,
+    /// An editor of the table, and the variable that names it.
+    Is(Editor, &'static str),
+    Other,
+}
+
+/// `environment`, with the variables given: the first of the two that is not blank says.
+pub fn environment_in(var: impl Fn(&str) -> Option<String>) -> Environment {
+    for name in ["VISUAL", "EDITOR"] {
+        let Some(text) = var(name).filter(|text| !text.trim().is_empty()) else { continue };
+        let program = crate::os_paths::last_part(text.split_whitespace().next().unwrap_or("")).to_ascii_lowercase();
+        let program = program.strip_suffix(".exe").or_else(|| program.strip_suffix(".cmd")).unwrap_or(&program);
+        return Editor::from_word(program).map_or(Environment::Other, |editor| Environment::Is(editor, name));
     }
+    Environment::Unset
+}
+
+/// What the environment of this process says. A test says its own (`pretend`): the shell that runs it is whose it is.
+#[cfg(not(test))]
+pub fn environment() -> Environment {
+    environment_in(|name| std::env::var(name).ok())
+}
+
+#[cfg(test)]
+pub fn environment() -> Environment {
+    PRETEND_ENV.with(|slot| slot.get()).unwrap_or(Environment::Unset)
+}
+
+/// What decides which editor "the chosen one" is: the config's word, and what Auto goes by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ask<'a> {
+    /// The config's `editor` key as it was read.
+    pub word: Option<&'a str>,
+    /// The editor a door started last (`state.json`).
+    pub last: Option<Editor>,
+    /// What `$VISUAL` or `$EDITOR` name, when that is an editor of the table (`environment`).
+    pub env: Option<(Editor, &'static str)>,
+}
+
+/// An ask that says only the config's word: Auto then has neither a last editor nor an environment to go by.
+impl<'a> From<Option<&'a str>> for Ask<'a> {
+    fn from(word: Option<&'a str>) -> Ask<'a> {
+        Ask { word, ..Ask::default() }
+    }
+}
+
+/// Why Auto took the editor it took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// A door started it last.
+    Last,
+    /// `$VISUAL` or `$EDITOR`, the variable's name, names it.
+    Env(&'static str),
+    /// It is the first found, in the order of the table.
+    First,
+}
+
+/// What Auto takes among the editors found (in the order of the table): the one a door started last, else the one the environment
+/// names, else the first. Only an editor that is found can be taken: a last or an environment editor that is gone is passed over.
+pub fn auto(ask: &Ask, found: &[Found]) -> Option<(Found, Why)> {
+    let have = |editor: Editor| found.iter().find(|have| have.editor == editor);
+    if let Some(have) = ask.last.and_then(have) {
+        return Some((have.clone(), Why::Last));
+    }
+    if let Some((have, name)) = ask.env.and_then(|(editor, name)| have(editor).map(|have| (have, name))) {
+        return Some((have.clone(), Why::Env(name)));
+    }
+    found.first().map(|have| (have.clone(), Why::First))
+}
+
+/// What the row of the settings says Auto does: `Auto: Cursor, the one you opened last`.
+pub fn auto_line(editor: Editor, why: Why) -> String {
+    match why {
+        Why::Last => format!("Auto: {}, the one you opened last", editor.name()),
+        Why::Env(name) => format!("Auto: {}, the one ${name} names", editor.name()),
+        Why::First => format!("Auto: {}, the first found", editor.name()),
+    }
+}
+
+/// The editor a door means: the one it names; or that the config names; or else what Auto takes (`auto`). A config that names an editor
+/// that is not installed (it was taken off, or the file came from another Mac) is Auto's: the settings say so once, and the file is
+/// left as it is.
+pub fn choose<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found]) -> Chosen {
+    let ask = ask.into();
+    let have = |editor: Editor| found.iter().find(|have| have.editor == editor);
+    match which {
+        Which::Is(editor) => have(editor).map_or(Chosen::Absent(editor), |have| Chosen::Is(have.clone())),
+        Which::Chosen => {
+            let named = match word_of(ask.word) {
+                Word::Named(editor) => have(editor),
+                Word::Auto | Word::Other => None,
+            };
+            match named {
+                Some(have) => Chosen::Is(have.clone()),
+                None => auto(&ask, found).map_or(Chosen::Nobody, |(have, _)| Chosen::Is(have)),
+            }
+        }
+    }
+}
+
+/// Whether the preview's button goes through the doors here: the config names an editor of the table; or names nothing (or says `auto`),
+/// the environment (`$VISUAL`, `$EDITOR`) names no program that is not one of the table (`env_names_another`: `nvim`), and one is installed.
+/// Another word (an app, a program for a terminal) keeps what that word did before the doors.
+pub fn wants_door(word: Option<&str>, env_names_another: bool, found: &[Found]) -> bool {
+    match word_of(word) {
+        Word::Named(_) => true,
+        Word::Other => false,
+        Word::Auto => !env_names_another && !found.is_empty(),
+    }
+}
+
+/// Whether the palette lists a command of `which`: an installed editor's own, or the chosen one when something is installed.
+pub fn listed<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found]) -> bool {
+    matches!(choose(which, ask, found), Chosen::Is(_))
 }
 
 /// Where the thing to open is, as the window knows it.
@@ -394,15 +665,25 @@ pub struct Launch {
     pub args: Vec<OsString>,
 }
 
+/// What starts an app of this Mac that has no command of its own, with the app and then what it is to open.
+const OPEN: &str = "/usr/bin/open";
+
 /// What to start for `place`, or the one plain line that says why nothing can be. A path of this Mac must be there; a path
-/// of another computer is not looked for here, and the computer must be connected.
-pub fn plan(which: Which, word: Option<&str>, found: &[Found], place: &Place) -> Result<Launch, String> {
-    let have = match choose(which, word, found) {
+/// of another computer is not looked for here, and the computer must be connected, and the editor one that can open it.
+pub fn plan<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found], place: &Place) -> Result<Launch, String> {
+    let ask = ask.into();
+    // For a folder of another computer Auto goes by the editors that can open one: the one that was opened last may be a Sublime that cannot.
+    // An editor the config names, and is there, is the person's word and stands.
+    let capable: Vec<Found> = found.iter().filter(|have| have.editor.opens_remote()).cloned().collect();
+    let named_and_there = matches!(word_of(ask.word), Word::Named(named) if found.iter().any(|have| have.editor == named));
+    let found = if place.there.is_some() && matches!(which, Which::Chosen) && !named_and_there && !capable.is_empty() { &capable[..] } else { found };
+    let have = match choose(which, ask, found) {
         Chosen::Is(have) => have,
         Chosen::Absent(editor) => return Err(absent(editor)),
         Chosen::Nobody => return Err(nobody()),
     };
     let target = match &place.there {
+        Some(_) if !have.editor.opens_remote() => return Err(not_remote(have.editor)),
         Some(there) if !there.up => return Err(not_connected(&there.machine.name)),
         Some(there) => Target::remote(&there.machine, place.path.clone(), place.line),
         None if !place.path.exists() => {
@@ -410,21 +691,33 @@ pub fn plan(which: Which, word: Option<&str>, found: &[Found], place: &Place) ->
         }
         None => Target::Local { path: place.path.clone(), line: place.line },
     };
-    Ok(Launch { editor: have.editor, program: have.launcher, args: launch_args(have.editor, &target) })
+    let args = launch_args(have.editor, &target);
+    if have.editor.spec().app {
+        let through = [OsString::from("-a"), have.launcher.into_os_string()];
+        return Ok(Launch { editor: have.editor, program: PathBuf::from(OPEN), args: through.into_iter().chain(args).collect() });
+    }
+    Ok(Launch { editor: have.editor, program: have.launcher, args })
 }
 
-/// Plans `place` and starts what is planned. The line to say when that cannot be done, and nothing when it is.
-pub fn go(which: Which, word: Option<&str>, found: &[Found], place: &Place) -> Option<String> {
-    match plan(which, word, found, place) {
-        Ok(launch) => start(&launch.program, &launch.args).err().map(|error| failed(launch.editor, &error)),
-        Err(said) => Some(said),
-    }
+/// Plans `place` and starts what is planned: the editor that was started, or the line that says why none could be.
+pub fn started<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found], place: &Place) -> Result<Editor, String> {
+    let launch = plan(which, ask, found, place)?;
+    start(&launch.program, &launch.args).map(|()| launch.editor).map_err(|error| failed(launch.editor, &error))
+}
+
+/// `started`, for what only needs the line to say: nothing when an editor was started.
+pub fn go<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found], place: &Place) -> Option<String> {
+    started(which, ask, found, place).err()
 }
 
 /// The editor that was asked for is not installed: it says so and what a person does, which is to install it or to choose one that is here (the
 /// Editor row of the Projects page lists the ones that are).
 pub fn absent(editor: Editor) -> String {
     crate::io_words::with_next(&format!("{} was not found", editor.name()), "Install it, or choose another editor in Settings, Projects")
+}
+
+pub fn not_remote(editor: Editor) -> String {
+    format!("{} cannot open a folder of another computer: Cursor, VS Code and Zed can", editor.name())
 }
 
 /// None of the three is installed: the line names them and says that one of them is the way on. `Open scrollback in editor` is greyed with the same words.
@@ -526,6 +819,13 @@ fn spawn(program: &Path, args: &[OsString]) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
+mod auto_tests;
+#[cfg(all(test, unix))]
+mod find_tests;
+#[cfg(test)]
+mod table_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -566,9 +866,17 @@ mod tests {
     // ---- the words ------------------------------------------------------------------------------------------------------
 
     #[test]
-    fn the_three_have_a_name_for_the_window_and_a_word_for_the_config_that_names_them_back() {
-        assert_eq!(Editor::ALL.map(Editor::name), ["Cursor", "Zed", "VS Code"]);
-        assert_eq!(Editor::ALL.map(Editor::word), ["cursor", "zed", "vscode"]);
+    fn the_editors_have_a_name_for_the_window_and_a_word_for_the_config_that_names_them_back() {
+        // Mended to the new fact: eighteen editors, in the order that Auto takes the first that is installed (it was Cursor, Zed, VS Code).
+        assert_eq!(
+            Editor::ALL.map(Editor::name),
+            [
+                "Cursor", "VS Code", "VS Code Insiders", "Windsurf", "Zed", "Zed Preview", "Kiro", "Antigravity", "Sublime Text", "IntelliJ IDEA", "WebStorm",
+                "PyCharm", "GoLand", "RustRover", "CLion", "Android Studio", "Nova", "Xcode"
+            ]
+        );
+        // The words of the first three are the ones the config has always had; the rest are new and, once written anywhere, stay.
+        assert_eq!(Editor::ALL.map(Editor::word)[..5], ["cursor", "vscode", "vscode-insiders", "windsurf", "zed"]);
         for editor in Editor::ALL {
             assert_eq!(Editor::from_word(editor.word()), Some(editor));
             assert_eq!(Editor::from_word(editor.name()), Some(editor));
@@ -586,7 +894,8 @@ mod tests {
         for word in ["vscode", "VSCode", "vs code", "VS Code", "vs-code", "code", "Visual Studio Code"] {
             assert_eq!(Editor::from_word(word), Some(Editor::VsCode), "{word}");
         }
-        for word in ["", "nvim", "Sublime Text", "zed preview", "cursor-agent"] {
+        // Mended: `Sublime Text` and `zed preview` are editors of the table now, and name them (`table_tests`).
+        for word in ["", "nvim", "TextEdit", "BBEdit", "cursor-agent"] {
             assert_eq!(Editor::from_word(word), None, "{word}");
         }
     }
@@ -656,7 +965,7 @@ mod tests {
     // ---- what each editor is given on this Mac ------------------------------------------------------------------------
 
     #[test]
-    fn a_folder_of_this_mac_is_the_path_alone_for_all_three() {
+    fn a_folder_of_this_mac_is_the_path_alone_for_every_editor() {
         // The folder is written from the root of the disk of the system that runs the test, which a path has to be to be whole (`whole`).
         let folder = crate::testkit::whole("/Users/me/my project");
         for editor in Editor::ALL {
@@ -705,6 +1014,10 @@ mod tests {
         ];
         for editor in Editor::ALL {
             for target in &targets {
+                // Mended: an editor that cannot open a folder of another computer is given no arguments for one (`plan` says so first).
+                if matches!(target, Target::Remote { .. }) && !editor.opens_remote() {
+                    continue;
+                }
                 let first = launch_args(editor, target).remove(0);
                 let first = first.to_string_lossy();
                 assert!(
@@ -781,18 +1094,19 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn an_editor_is_found_by_the_launcher_in_its_app_or_on_the_path_and_they_come_in_the_order_cursor_zed_vs_code() {
+    fn an_editor_is_found_by_the_launcher_in_its_app_or_on_the_path_and_they_come_in_the_order_cursor_vs_code_zed() {
         let root = scratch("detect");
         let apps = root.join("Applications");
         let bin = root.join("bin");
         let cursor = stand_in(&apps.join("Cursor.app/Contents/Resources/app/bin/cursor"), 0o755);
         let zed = stand_in(&bin.join("zed"), 0o755);
-        let roots = Roots { apps: vec![apps.clone()], path: vec![bin.clone()] };
+        let roots = Roots { apps: vec![apps.clone()], path: vec![bin.clone()], ..Roots::default() };
         assert_eq!(detect(&roots), vec![Found { editor: Editor::Cursor, launcher: cursor.clone() }, Found { editor: Editor::Zed, launcher: zed.clone() }]);
         let code = stand_in(&apps.join("Visual Studio Code.app/Contents/Resources/app/bin/code"), 0o755);
         let all = detect(&roots);
-        assert_eq!(all.iter().map(|found| found.editor).collect::<Vec<_>>(), vec![Editor::Cursor, Editor::Zed, Editor::VsCode]);
-        assert_eq!(all[2].launcher, code);
+        // Mended: VS Code comes before Zed now (it was Cursor, Zed, VS Code).
+        assert_eq!(all.iter().map(|found| found.editor).collect::<Vec<_>>(), vec![Editor::Cursor, Editor::VsCode, Editor::Zed]);
+        assert_eq!(all[1].launcher, code);
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -806,10 +1120,12 @@ mod tests {
         stand_in(&one.join("zed"), 0o755);
         stand_in(&two.join("zed"), 0o755);
         stand_in(&two.join("code"), 0o755);
-        let roots = Roots { apps: vec![apps], path: vec![one.clone(), two.clone()] };
+        let roots = Roots { apps: vec![apps], path: vec![one.clone(), two.clone()], ..Roots::default() };
         let all = detect(&roots);
-        assert_eq!(all, vec![Found { editor: Editor::Zed, launcher: app_zed }, Found { editor: Editor::VsCode, launcher: two.join("code") }]);
-        let by_path = detect(&Roots { apps: vec![], path: vec![one.clone(), two] });
+        // Mended: VS Code comes before Zed now.
+        assert_eq!(all, vec![Found { editor: Editor::VsCode, launcher: two.join("code") }, Found { editor: Editor::Zed, launcher: app_zed }]);
+        let by_path = detect(&Roots { apps: vec![], path: vec![one.clone(), two], ..Roots::default() });
+        let by_path: Vec<Found> = by_path.into_iter().filter(|found| found.editor == Editor::Zed).collect();
         assert_eq!(by_path[0], Found { editor: Editor::Zed, launcher: one.join("zed") });
         std::fs::remove_dir_all(&root).ok();
     }
@@ -822,7 +1138,7 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("code.cmd"), "@echo off\r\n").unwrap();
         std::fs::write(bin.join("zed.txt"), "text").unwrap();
-        assert_eq!(detect(&Roots { apps: vec![], path: vec![bin.clone()] }), vec![Found { editor: Editor::VsCode, launcher: bin.join("code.cmd") }]);
+        assert_eq!(detect(&Roots { apps: vec![], path: vec![bin.clone()], ..Roots::default() }), vec![Found { editor: Editor::VsCode, launcher: bin.join("code.cmd") }]);
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -832,7 +1148,7 @@ mod tests {
         let root = scratch("cursorcode");
         let apps = root.join("Applications");
         let code = stand_in(&apps.join("Cursor.app/Contents/Resources/app/bin/code"), 0o755);
-        assert_eq!(detect(&Roots { apps: vec![apps], path: vec![] }), vec![Found { editor: Editor::Cursor, launcher: code }]);
+        assert_eq!(detect(&Roots { apps: vec![apps], ..Roots::default() }), vec![Found { editor: Editor::Cursor, launcher: code }]);
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -844,7 +1160,7 @@ mod tests {
         stand_in(&bin.join("zed"), 0o644);
         std::fs::create_dir_all(bin.join("cursor")).unwrap();
         std::fs::create_dir_all(bin.join("code")).unwrap();
-        assert_eq!(detect(&Roots { apps: vec![root.join("Applications")], path: vec![bin, root.join("not-there")] }), vec![]);
+        assert_eq!(detect(&Roots { apps: vec![root.join("Applications")], path: vec![bin, root.join("not-there")], ..Roots::default() }), vec![]);
         assert_eq!(detect(&Roots::default()), vec![]);
         std::fs::remove_dir_all(&root).ok();
     }
@@ -857,7 +1173,7 @@ mod tests {
         assert_eq!(roots.path, on_path);
         if cfg!(feature = "offscreen") {
             // The offscreen build is the one that scripts run on.
-            assert!(roots.apps.is_empty(), "{:?}", roots.apps);
+            assert!(roots.apps.is_empty() && roots.programs.is_empty(), "{:?} {:?}", roots.apps, roots.programs);
         } else {
             assert!(roots.apps.contains(&PathBuf::from("/Applications")), "{:?}", roots.apps);
         }
@@ -873,8 +1189,8 @@ mod tests {
         assert_eq!(choose(Which::Chosen, Some("Zed"), &have(&[Editor::Cursor, Editor::Zed])), Chosen::Is(have(&[Editor::Zed]).remove(0)));
         // Another word is not one of the three: it is as if none were named.
         assert_eq!(choose(Which::Chosen, Some("nvim"), &have(&[Editor::Zed])), Chosen::Is(first(&[Editor::Zed])));
-        // Named and not installed is said, and is not another editor taken in its place.
-        assert_eq!(choose(Which::Chosen, Some("zed"), &have(&[Editor::Cursor])), Chosen::Absent(Editor::Zed));
+        // Mended: named and not installed is Auto's now (`auto_tests`: the settings say so once), and not an error; it was `Absent`.
+        assert_eq!(choose(Which::Chosen, Some("zed"), &have(&[Editor::Cursor])), Chosen::Is(first(&[Editor::Cursor])));
         assert_eq!(choose(Which::Chosen, None, &[]), Chosen::Nobody);
     }
 
@@ -892,7 +1208,9 @@ mod tests {
         assert!(wants_door(Some("Visual Studio Code"), true, &some));
         // An app or a program that the config names is left to what it did before the doors.
         assert!(!wants_door(Some("nvim"), false, &some));
-        assert!(!wants_door(Some("Sublime Text"), false, &some));
+        // Mended: Sublime Text is an editor of the table now; an app that is not one stays what it was.
+        assert!(!wants_door(Some("BBEdit"), false, &some));
+        assert!(wants_door(Some("Sublime Text"), false, &some));
         assert!(wants_door(None, false, &some));
         assert!(!wants_door(None, true, &some));
         assert!(!wants_door(None, false, &[]));
@@ -907,7 +1225,7 @@ mod tests {
         // Whatever the config names does not list one that is not there.
         assert!(!listed(Which::Is(Editor::Zed), Some("zed"), &some));
         assert!(listed(Which::Chosen, None, &some));
-        // Named and not installed: the row is there to say so.
+        // Named and not installed: it is Auto's, and something is installed, so the row is there (it said that the editor was not found).
         assert!(listed(Which::Chosen, Some("zed"), &some));
         assert!(!listed(Which::Chosen, None, &[]));
     }
@@ -935,7 +1253,9 @@ mod tests {
         let dir = scratch("plansay");
         let here = Place { path: dir.clone(), line: None, there: None };
         assert_eq!(plan(Which::Is(Editor::Zed), None, &have(&[Editor::Cursor]), &here), Err(absent(Editor::Zed)));
-        assert_eq!(plan(Which::Chosen, Some("vscode"), &have(&[Editor::Cursor]), &here), Err(absent(Editor::VsCode)));
+        // Mended: a named editor that is not installed is Auto's, so the plan is Cursor's (it was "VS Code was not found").
+        let auto = plan(Which::Chosen, Some("vscode"), &have(&[Editor::Cursor]), &here).expect("Auto has Cursor");
+        assert_eq!((auto.editor, auto.program), (Editor::Cursor, PathBuf::from("/launch/cursor")));
         assert_eq!(plan(Which::Chosen, None, &[], &here), Err(nobody()));
         assert!(absent(Editor::VsCode).starts_with("VS Code was not found. "), "the first half is the old line, the way on follows it");
         std::fs::remove_dir_all(&dir).ok();
