@@ -423,3 +423,13 @@ fn a_head_longer_than_a_lists_reads_no_tail() {
     assert_eq!(claude_head_to(&lab.file, HEAD).expect("a head").shown(), named("Named at the end"));
     assert_eq!(claude_head_to(&lab.file, HEAD + 1).expect("a head").shown(), plain("fix the footer that overflows"));
 }
+
+#[test]
+fn the_letters_of_a_cyrillic_name_are_a_dash_each_in_the_folder_that_claude_keeps_a_project_in() {
+    // Claude Code keeps a letter and a digit of the alphabet and makes a dash of every other character, one for each: a Windows path with a name like Иван is the folder
+    // `C--Users------proj` (the colon, the slash, `Users`, then the slash, the four letters and the slash: six dashes), and the folder of a Unix path with a Cyrillic name is
+    // as long as the name is.
+    assert_eq!(project_folder(Path::new("C:\\Users\\Иван\\proj")), "C--Users------proj");
+    assert_eq!(project_folder(Path::new("/home/anna/Проект")), "-home-anna-------");
+    assert_eq!(project_folder(Path::new("D:\\work\\app")), "D--work-app");
+}
