@@ -279,7 +279,9 @@ mod tests {
         assert!(again.parent().unwrap().ends_with(format!("cursio-tests-{}", std::process::id())));
     }
 
-    #[cfg_attr(windows, ignore = "the test names /tmp, which is C:/tmp on Windows, so the temporary folder is not where the test expects it")]
+    // Its subject is the cap that the path of a Unix socket has (104 bytes on a Mac) and the short folder in `/tmp` that goes round it: a Windows socket is a key file with no such
+    // cap, and Windows has no `/tmp`.
+    #[cfg(unix)]
     #[test]
     fn a_folder_for_a_socket_stays_under_the_temporary_folder_while_the_socket_fits_and_goes_to_tmp_when_it_does_not() {
         let (short, long) = (PathBuf::from("/tmp").join("s".repeat(10)), PathBuf::from("/tmp").join("l".repeat(65)));
