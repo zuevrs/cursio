@@ -356,7 +356,17 @@ impl VendorAcpQuirks for DshQuirks {
     fn stop_ends_commands(&self) -> bool {
         true
     }
+
+    /// The words of dsh's router for a model that is only another spelling of a route the list already has, kept so that an old config still names it: its
+    /// description begins `Same route as` (the model `deepseek-flash` of its `session/new`). The descriptions of its other routes say what each one is and
+    /// never begin so.
+    fn is_spelling_of_another(&self, description: &str) -> bool {
+        description.trim_start().starts_with(SPELLING_NOTE)
+    }
 }
+
+/// How the description of a model that is a second spelling of another begins (`is_spelling_of_another`).
+const SPELLING_NOTE: &str = "Same route as";
 
 /// How dsh's `bash` begins its result when the command was run in the background: `started background job bash-1`.
 const JOB_STARTED: &str = "started background job ";

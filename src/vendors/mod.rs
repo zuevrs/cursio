@@ -978,6 +978,13 @@ pub trait VendorAcpQuirks: Send + Sync {
     fn warm_initialize(&self) -> Option<std::time::Duration> {
         None
     }
+
+    /// Whether the description that this agent gives a model says that the model's row is only another spelling of a row the list has already (dsh's router
+    /// words it `Same route as ...; spelling kept for existing configs.`). Such a row stays in the list, since an old config may still name it, and the window
+    /// draws what tells it from its twins in the quietest ink (`chat_ui::model_menu::repeats`): nothing is hidden. False for every other agent.
+    fn is_spelling_of_another(&self, _description: &str) -> bool {
+        false
+    }
 }
 
 pub struct NoQuirks;

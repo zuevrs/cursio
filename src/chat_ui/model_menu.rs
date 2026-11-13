@@ -191,6 +191,7 @@ fn list_items(
     live: &LiveTheme,
     view: &WeakEntity<ChatView>,
     stars: Option<&model_stars::StarList>,
+    card: Option<&dyn crate::vendors::VendorAcpQuirks>,
     most: f32,
 ) -> PopupMenu {
     use model_search::Line;
@@ -226,7 +227,7 @@ fn list_items(
                       current: bool,
                       thinks: bool,
                       lead: model_marks::Lead,
-                      id_note: Option<String>,
+                      id_note: Option<repeats::Second>,
                       starred: Option<&model_stars::StarList>| {
         place += 1;
         side_item(view, what, id, value, title, tip, current, thinks, lead, id_note, live.clone(), place - 1, starred, most)
@@ -236,7 +237,7 @@ fn list_items(
             Line::Group(name) => quiet_label(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), live.clone()),
             Line::Model(row) => {
                 let lead = model_marks::lead_of(marks.get(row.value.as_str()).copied(), has_marks);
-                chosen(WHAT_MODEL, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::id_note(&repeating, row), stars)
+                chosen(WHAT_MODEL, &control.id, &row.value, &row.title, row.tip.as_deref(), row.current, row.thinks, lead, repeats::second_of(&repeating, row, card), stars)
             }
             Line::Rule => PopupMenuItem::separator(),
             Line::Level(level) => chosen(WHAT_THINKING, levels_id, &level.value, &level.label, level.tip.as_deref(), level.current, false, model_marks::Lead::Nothing, None, None),
@@ -267,7 +268,7 @@ fn side_item(
     current: bool,
     thinks: bool,
     lead: model_marks::Lead,
-    id_note: Option<String>,
+    id_note: Option<repeats::Second>,
     live: LiveTheme,
     place: usize,
     stars: Option<&model_stars::StarList>,
@@ -276,6 +277,8 @@ fn side_item(
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let called = Called { what, title: title.to_string() };
     let probe = id_note.as_ref().map(|_| format!("chat-menu-{id}-{}-id", crate::probe::slug(&value, || "value".to_string())));
+    // Whether the card says that the row is only another spelling of a twin: its second text is in the quietest ink.
+    let alias = id_note.as_ref().is_some_and(|second| second.quiet);
     let quiet = live;
     // The row is made each time it is drawn: the name has the room first and the second text gets what is left, both measured in the window's own font
     // (`repeats::told`, `name_width`, `meta_width`, b920).
@@ -285,10 +288,10 @@ fn side_item(
     let (row_id, row_value) = (id.clone(), value.clone());
     PopupMenuItem::element(move |window, cx| {
         let room = name_room(most, !matches!(lead, model_marks::Lead::Nothing), thinks, star.is_some());
-        let told = repeats::told(&title, tip.as_deref(), &row_value, id_note.as_deref(), room, &|text| name_width(window, text), &|text| meta_width(window, text));
+        let told = repeats::told(&title, tip.as_deref(), &row_value, id_note.as_ref().map(|second| second.words.as_str()), room, &|text| name_width(window, text), &|text| meta_width(window, text));
         let row = choice_row_marked(&row_id, &row_value, &told.name.text, told.tip.as_deref(), thinks, lead, quiet.clone())(window, cx);
         let row = match (&told.second, &probe) {
-            (Some(words), Some(name)) => row.child(repeats::quiet_id(SharedString::from(words.clone()), name.clone(), quiet.get().text_faint)),
+            (Some(words), Some(name)) => row.child(repeats::quiet_id(SharedString::from(words.clone()), name.clone(), repeats::second_ink(&quiet.get(), alias))),
             _ => row,
         };
         let row = match &star {
@@ -393,14 +396,16 @@ pub(super) fn list_menu(
         let (least, most) = (within(least_width(part, &control), room), within(MODEL_MENU_MAX, room));
         if part != Part::Model {
             let menu = menu.min_w(px(least)).max_w(px(most)).max_h(px(360.0)).scrollable(true);
-            return list_items(menu, part, &control, "", &live, &view, None, most);
+            return list_items(menu, part, &control, "", &live, &view, None, None, most);
         }
         let menu = menu.min_w(px(least)).max_w(px(most)).max_h(px(360.0)).scrollable(true);
         // The stars of the agent that this Thread is with, read once as the list is made: the rows are drawn from the same shared list, so a press shows at once.
         let stars = view.upgrade().and_then(|chat| chat.read(cx).stars_here(cx));
+        // What the card of the agent says of the rows of its models, read once as the list is made (`VendorAcpQuirks::is_spelling_of_another`).
+        let card = view.upgrade().and_then(|chat| chat.read(cx).model_card_here(cx));
         let fill = {
             let (control, live, view) = (control.clone(), live.clone(), view.clone());
-            move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view, stars.as_ref(), most)
+            move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view, stars.as_ref(), card, most)
         };
         if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), fill) } else { fill(menu, "") }
     }
@@ -423,6 +428,15 @@ fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>
         let room = room_of(view.upgrade().and_then(|chat| chat.read(cx).rest.marks.pane_span()));
         agent_list::fill_menu_in(menu, &list, pick, live.get(), within(agent_list::WIDTH, room))
     })
+}
+
+impl ChatView {
+    /// What the card of the agent that this Thread is with says of the rows of its models (`VendorAcpQuirks`). None where the agent is none of the cards: no row
+    /// is quiet then.
+    fn model_card_here(&self, cx: &App) -> Option<&'static dyn crate::vendors::VendorAcpQuirks> {
+        let who = &self.terminal.read(cx).chat()?.who;
+        Some(crate::vendors::by_name(who)?.spec().acp_quirks)
+    }
 }
 
 /// The list that is open beside a row.
