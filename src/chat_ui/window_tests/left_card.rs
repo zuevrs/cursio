@@ -112,8 +112,8 @@ fn a_thread_with_plenty_left_has_the_plan_as_a_quiet_line_under_the_field_and_a_
         let open = drawn_again(window, cx);
         assert!(is_open(&open), "a press opens the card of the plan: {:?}", names_with(&open, "chat-plan-left"));
         assert!(open.contains_key("chat-plan-left-0") && open.contains_key("chat-plan-left-1"), "a block for each window told: {:?}", names_with(&open, "chat-plan-left"));
-        let (line, card) = (open["chat-footer-limits"], open["chat-plan-left-head"]);
-        assert!(card.1 + card.3 <= line.1 + 0.5, "the card opens over the line, upwards: {card:?} {line:?}");
+        let (line, last) = (open["chat-footer-limits"], open["chat-plan-left-1"]);
+        assert!(last.1 + last.3 <= line.1 + 0.5, "the card opens over the line, upwards: {last:?} {line:?}");
     });
 }
 
