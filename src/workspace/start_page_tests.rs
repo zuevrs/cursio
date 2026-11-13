@@ -228,6 +228,48 @@ fn a_tab_is_new_tab_while_every_pane_of_it_is_a_page_and_else_the_first_pane_tha
     assert!(named.iter().all(|name| name.contains("Beta")), "a tile chosen on one of the pages makes the tab that agent's: {named:?}");
 }
 
+// b1373: the title and the folder of a row of the vertical list were the Thread's (`naming_pane`), but its mark was that of the pane that has the keyboard (`float::lead`): the
+// page that a split of a Thread makes is in front, so the row said `Alpha` over the neutral plus of a page, which names nothing.
+#[gpui_kit::test]
+fn the_vertical_row_of_a_thread_and_a_page_wears_the_mark_of_the_thread_with_the_page_in_front(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-row-mark");
+    let (_guard, handle, ws) = opened(cx, &home);
+    cx.update(|cx| ws.update(cx, |ws, _| ws.tabs[0].name = None));
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    assert!(is_page(cx, &ws, page) && front(cx, &ws) == page, "the page is in front");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        let faces = ws.badges_told_by_program(&ws.float.panes(&ws.tabs[0]), &ws.agents(cx), cx);
+        let face_of = |pane: PaneId| faces.iter().find(|badge| badge.pane == pane).map(|badge| badge.face.clone()).expect("the pane has a mark");
+        assert_ne!(face_of(BASE), face_of(page), "the Thread's mark is not the page's, or this test sees nothing");
+        let row = &ws.sidebar_rows(cx)[0];
+        assert_eq!(row.title, "Alpha", "the row is named by the Thread");
+        assert_eq!(row.face, face_of(BASE), "and wears its mark, not the neutral plus of the page that has the keyboard");
+    });
+    // The colour that the tab's menu picks goes to the pane whose mark the row wears: the Thread's, or the row would show nothing of the choice.
+    let tab = cx.update(|cx| ws.read(cx).tabs[0].id);
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.set_tab_color(tab, Some(2), window, cx))).expect("the window is open");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.panes[&BASE].mark.tint, Some(2), "the Thread, which names the tab, is marked");
+        assert_eq!(ws.panes[&page].mark.tint, None, "and the page is not");
+    });
+}
+
+// b1373: the Go-to list's row of a Thread's tab wears its agent's mark (b720); the row of a tab of pages only wore the mark of the agent that is warm under its page, which nobody chose.
+#[gpui_kit::test]
+fn the_go_to_row_of_a_tab_of_pages_wears_no_agents_mark_and_the_row_of_a_thread_does(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-row-logo");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    assert!(is_page(cx, &ws, page), "the new tab is a page");
+    let logo_of = |cx: &mut TestAppContext, ix: usize| {
+        cx.update(|cx| ws.read(cx).tab_entries(cx).into_iter().find(|entry| matches!(entry.choice, Choice::Tab(at) if at == ix)).expect("the tab is in the Go-to list").logo)
+    };
+    assert!(logo_of(cx, 0).is_some(), "the row of a Thread wears its agent's mark");
+    assert_eq!(logo_of(cx, 1), None, "the row of a tab of pages wears none: no agent is chosen in it");
+}
+
 #[gpui_kit::test]
 fn the_page_is_the_tab_of_the_first_window_and_the_tab_that_a_window_puts_back(cx: &mut TestAppContext) {
     let home = TestHome::new("page-first");

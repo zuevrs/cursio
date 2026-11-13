@@ -826,12 +826,12 @@ impl Workspace {
                 let lead = badges.iter().min_by_key(|badge| {
                     (badge.look.urgency(), agent_of(badge.pane).is_none(), badge.pane != tab.focused)
                 });
-                // The card in front of a pile is the pane that the title names (`float::lead`, as the strip's card in front is), and the dot at its corner stays the pane that
-                // speaks for the tab (`lead`): a person who is asked is told by the dot, and the picture and the name of the row are of one agent (b991). The tile of a lone
-                // program is the pane that speaks for the tab, as it was.
+                // The card in front of a pile is the pane that the title names (`naming_pane`: the pane in front, or the first that is no page where a page is in front, b1373),
+                // and the dot at its corner stays the pane that speaks for the tab (`lead`): a person who is asked is told by the dot, and the picture and the name of the row are of
+                // one agent (b991). The tile of a lone program is the pane that speaks for the tab, as it was.
                 // Counted as the strip counts them, a card for each pane (`badges`): the shell at its prompt is a quiet card behind, as it is there (`build201_tabs_calm` t1).
                 let panes = badges.len();
-                let front = if model::is_pile(panes) { badges.iter().find(|badge| badge.pane == self.float.lead(tab)).or(lead) } else { lead };
+                let front = if model::is_pile(panes) { badges.iter().find(|badge| badge.pane == self.naming_pane(tab)).or(lead) } else { lead };
                 let agent = lead.and_then(|badge| agent_of(badge.pane));
                 let look = lead.map_or(rail::Look::Idle, |badge| badge.look);
                 let limit = lead.is_some_and(|badge| badge.limit);
@@ -2312,12 +2312,12 @@ impl Workspace {
         }
     }
 
-    /// A colour was picked in the menu of a tab (`None` is the swatch of none): the pane in front of the tab is marked with it, as the mark menu
-    /// does, and the menu closes. The colour that is picked again is the agent's own.
+    /// A colour was picked in the menu of a tab (`None` is the swatch of none): the pane that names the tab (`naming_pane`, whose mark its row wears: the pane in front
+    /// unless that is a page beside a Thread or a Terminal) is marked with it, as the mark menu does, and the menu closes. The colour that is picked again is the agent's own.
     pub(super) fn set_tab_color(&mut self, tab: u64, tint: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.menu = None;
         self.focus_current(window, cx);
-        let Some(pane) = self.tabs.iter().find(|candidate| candidate.id == tab).map(|tab| self.float.lead(tab)) else {
+        let Some(pane) = self.tabs.iter().find(|candidate| candidate.id == tab).map(|tab| self.naming_pane(tab)) else {
             return;
         };
         let now = self.panes.get(&pane).map(|pane| pane.mark).unwrap_or_default();
