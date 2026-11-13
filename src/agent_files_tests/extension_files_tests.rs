@@ -295,7 +295,6 @@ fn opencode_plugin_against_every_state() {
     run_matrix(Which::OpenCode);
 }
 
-#[cfg_attr(windows, ignore = "the test sets HOME to its own folder, and Windows programs read USERPROFILE for the home, so the home is the person's own")]
 #[test]
 fn an_older_extension_of_pi_is_brought_up_to_date_by_a_thread_that_starts_and_a_file_that_is_not_cursios_is_left_alone() {
     // `plugins::refresh_if_old` is what the start of a Thread of pi with tools does (`acp/cli.rs`), and the one place where Cursio brings an

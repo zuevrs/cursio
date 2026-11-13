@@ -616,6 +616,10 @@ pub fn run_child_with(test: &str, folder: &Path, home: &Path, envs: &[(&str, &Pa
     let exe = std::env::current_exe().expect("the test binary");
     let mut command = std::process::Command::new(exe);
     command.args([test, "--exact", "--nocapture", "--test-threads=1"]).env(CHILD, folder).env("HOME", home);
+    // A Windows program reads its home from `USERPROFILE` and takes no word from `HOME`: without this the child's home is the person's own.
+    if cfg!(windows) {
+        command.env("USERPROFILE", home);
+    }
     for variable in AGENT_VARIABLES {
         command.env_remove(variable);
     }
