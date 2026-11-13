@@ -174,7 +174,17 @@ pub const SPEC: VendorSpec = VendorSpec {
         record: Some(super::session_picks::Record::CursorStore),
         mode: Some(super::session_picks::ModeFlag { flag: "--mode", words: &[("plan", "plan"), ("ask", "ask")], any_word: false }),
     },
+    // Its persistent sessions (`cursor-agent persist`) are tmux sessions on a server of their own: its `persist list` is `tmux list-sessions` on that
+    // server, which Cursio asks the same way and which starts nothing when the server is not there (`persistent_sessions`, once a minute at most).
+    #[cfg(feature = "gui")]
+    running: Some(crate::sessions::Reader { way: crate::sessions::Way::Command, read: cursor_running }),
 };
+
+/// Cursor Agent's reader of what runs now: its persistent sessions, asked of tmux (`sessions::cursor_persistent`).
+#[cfg(feature = "gui")]
+fn cursor_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
+    crate::sessions::cursor_persistent(look)
+}
 
 /// What the words of a Cursor Agent start line mean for its power (`power`). It is at least `Safe`: its Plan and Ask modes are read only
 /// ("Read-only mode for planning and designing before implementation", "Q&A mode - no edits or command execution", `chat_options.rs` fixture

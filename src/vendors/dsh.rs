@@ -185,7 +185,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its screen cannot be started in the Thread's model or level (no flag), and has no mode over ACP. What a request that the screen made ran with is in the session's log
     // (`session_picks_dsh`).
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::DshLog), mode: None },
+    // It says what it has when it is asked (`session/list`) and has no list of what runs: a session of it runs while its own log is written to, which the
+    // reader looks at again by the file's time (`file_clock`) whenever the window has the list that it said.
+    #[cfg(feature = "gui")]
+    running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: dsh_running }),
 };
+
+/// dsh's reader of what runs now: what it said it had, and the clock of its log (`sessions::asked_clock`).
+#[cfg(feature = "gui")]
+fn dsh_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
+    crate::sessions::asked_clock(crate::sessions::Product::Dsh, look)
+}
 
 /// The profile that is dsh's screen. dsh runs nothing bare (`dsh` alone ends with `error: --profile <name> is required`) and its own
 /// help names `dsh --profile tui --resume <session>` as the screen's form. The profile is a folder of `profiles/` in dsh's home that the

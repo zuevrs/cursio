@@ -141,6 +141,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No page was read that says how Gemini CLI is had on Windows (`Way::Unknown`), but the card's second line is for Homebrew, which Windows has not: its npm line is the one for it.
     windows: super::windows::OnWindows { install_with: Some("npm"), ..super::windows::OnWindows::UNKNOWN },
     session_picks: super::session_picks::NO_PICKS,
+    // No reader (build272): Gemini CLI keeps no list of what runs that a program which only looks can read.
+    #[cfg(feature = "gui")]
+    running: None,
 };
 
 /// What the words of a Gemini CLI start line mean for its power (`power`). Gemini's default mode "Prompts for approval" (`chat_options.rs`

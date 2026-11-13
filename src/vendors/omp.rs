@@ -194,7 +194,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     windows: super::windows::OnWindows::NATIVE,
     // `model_change` and `thinking_level_change` lines of its session file say the model and the level in force (the lines of pi are the same, with the model in two words).
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::PiLines), mode: None },
+    // Its session file is written as the session goes. Its `omp ps` lists the programs its daemon supervises (an IDA host, a background command), not
+    // sessions, and the lease that says which sessions a running omp owns is probed by omp's own code: neither is read here (build272).
+    #[cfg(feature = "gui")]
+    running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: omp_running }),
 };
+
+/// omp's reader of what runs now: the clock of its session files (`sessions::write_clock`).
+#[cfg(feature = "gui")]
+fn omp_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
+    crate::sessions::write_clock(crate::sessions::Product::Omp, look)
+}
 
 /// How omp's own screen draws what is typed and not sent (`draft_frame`, `fix203` t8c; read on the real screens of omp 18.16.0 that were captured on
 /// 2026-11-05, `real_screens/omp-18.16.0_*`): between two rules as wide as the screen, a `❯` and a plain space before the first row and two columns

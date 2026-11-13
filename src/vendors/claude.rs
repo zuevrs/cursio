@@ -224,7 +224,17 @@ pub const SPEC: VendorSpec = VendorSpec {
         record: Some(super::session_picks::Record::ClaudeLines),
         mode: Some(super::session_picks::ModeFlag { flag: "--permission-mode", words: &[("acceptEdits", "acceptEdits"), ("plan", "plan")], any_word: false }),
     },
+    // Its pid file for each program that runs (`~/.claude/sessions/<pid>.json`: the session's id, folder, name and status; the same file its own list of
+    // agents is made from, so a session begun in the background is in it too): read, never written, and a program that is gone is no session that runs.
+    #[cfg(feature = "gui")]
+    running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: claude_running }),
 };
+
+/// Claude Code's reader of what runs now (`sessions::claude_registry`): its pid files.
+#[cfg(feature = "gui")]
+fn claude_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
+    crate::sessions::claude_registry(look)
+}
 
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295
 /// that were captured on 2026-11-05, `real_screens/claude-code-2.1.295_*`, `fix203` t3): between two rules as wide as the screen, a `>` (the builds of

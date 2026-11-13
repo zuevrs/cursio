@@ -185,7 +185,18 @@ pub const SPEC: VendorSpec = VendorSpec {
     windows: super::windows::OnWindows { install_with: Some("npm"), needs: Some("Node.js"), ..super::windows::OnWindows::NATIVE },
     // Its rollout: the model and the level of each turn (`turn_context`) and of each change that took effect (`thread_settings_applied`).
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::CodexLines), mode: None },
+    // Its rollout is written as the session goes, so a file written to a moment ago is a session that is going on. Its own list of agents (`codex agents`) is
+    // the shared server's, asked by a client of its app-server protocol that Cursio has not got for this and that no check here could try against a real
+    // server: not read (build272).
+    #[cfg(feature = "gui")]
+    running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: codex_running }),
 };
+
+/// Codex's reader of what runs now: the clock of its rollout files (`sessions::write_clock`).
+#[cfg(feature = "gui")]
+fn codex_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
+    crate::sessions::write_clock(crate::sessions::Product::Codex, look)
+}
 
 /// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; mended on the real screens of Codex 0.166.0 that were
 /// captured on 2026-11-05, `real_screens/codex-0.166.0_*`, `fix203` t2): no rule, a mark before the first row and two columns of indent before the

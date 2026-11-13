@@ -154,6 +154,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     windows: super::windows::OnWindows::UNKNOWN,
     session_picks: super::session_picks::NO_PICKS,
+    // A card of a test build: no reader.
+    #[cfg(feature = "gui")]
+    running: None,
 };
 
 impl VendorHooks for TenthHooks {

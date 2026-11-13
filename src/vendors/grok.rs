@@ -125,6 +125,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The plan's table (section 4) did not check Grok on Windows: nothing is written.
     windows: super::windows::OnWindows::UNKNOWN,
     session_picks: super::session_picks::NO_PICKS,
+    // No reader (build272): Grok keeps no list of what runs that a program which only looks can read.
+    #[cfg(feature = "gui")]
+    running: None,
 };
 
 impl VendorHooks for GrokHooks {

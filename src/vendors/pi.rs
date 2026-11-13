@@ -175,7 +175,16 @@ pub const SPEC: VendorSpec = VendorSpec {
     windows: super::windows::OnWindows { needs: Some("Node.js 22.19 or newer"), ..super::windows::OnWindows::NATIVE },
     // `model_change` (`provider`, `modelId`) and `thinking_level_change` lines of its session file say the model and the level in force.
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::PiLines), mode: None },
+    // Its session file is written as the session goes, as omp's is (and in the same folder when both are told to keep their sessions in one: then they are omp's).
+    #[cfg(feature = "gui")]
+    running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: pi_running }),
 };
+
+/// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).
+#[cfg(feature = "gui")]
+fn pi_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
+    crate::sessions::write_clock(crate::sessions::Product::Pi, look)
+}
 
 /// pi "has no approval step: it runs a tool call without asking" (the note of the card's own sheet below), so it is `Full` whatever it is
 /// given and whatever mode the person picks; there is no word to turn off. A helper that is a pi asks for nothing in its start line, so the

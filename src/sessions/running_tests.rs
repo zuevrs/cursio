@@ -5,6 +5,7 @@ use super::codex_fixture::at::{APP, APP_CRATE, OTHER};
 use super::running::*;
 use super::*;
 use crate::asked;
+use serde_json::json;
 use std::cell::Cell;
 use std::io::Write;
 
@@ -18,7 +19,7 @@ fn past(product: Product, id: &str, folder: &str, title: &str, at: SystemTime) -
 }
 
 fn one(product: Product, id: &str, folder: &str, known: Known, since: Option<SystemTime>, at: SystemTime) -> Running {
-    Running { product, id: id.into(), folder: PathBuf::from(folder), title: String::new(), since, at, known, file: None }
+    Running { product, id: id.into(), folder: PathBuf::from(folder), title: String::new(), since, at, known, file: None, doing: None }
 }
 
 fn roots(folders: &[&str]) -> Vec<PathBuf> {
@@ -145,6 +146,148 @@ fn a_transcript_of_another_session_is_not_the_one_of_the_marker() {
     let found = by_pid(&[marker], |_| Program::There(None), |_| Some(past(Product::Claude, "someone-else", OTHER, "not mine", instant(1))));
     assert_eq!(found.len(), 1);
     assert_eq!((found[0].title.as_str(), found[0].folder.clone()), ("", PathBuf::from(APP)));
+}
+
+// ---- Claude Code: what the pid file says the session does -------------------------------------------------------------------
+
+/// A pid file of a program and a session that are there, with the keys of `extra` put over it.
+fn marker_with(extra: serde_json::Value) -> Option<Marker> {
+    let mut report = json!({ "pid": 7, "sessionId": "s-1", "cwd": APP });
+    report.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    marker_of(&report.to_string(), None)
+}
+
+#[test]
+fn a_pid_file_says_what_the_session_is_doing_by_its_status_and_its_kind() {
+    let doing = |extra: serde_json::Value| marker_with(extra).map(|marker| marker.doing);
+    assert_eq!(doing(json!({ "status": "busy" })), Some(Some(Doing::Working)));
+    assert_eq!(doing(json!({ "status": "waiting" })), Some(Some(Doing::Waiting)));
+    assert_eq!(doing(json!({ "status": "shell" })), Some(Some(Doing::Command)));
+    assert_eq!(doing(json!({ "status": "idle", "kind": "interactive" })), Some(Some(Doing::Idle)));
+    // No word of its status, or one that is not known: the row has no word of it and the folder stays in its place.
+    for status in [json!(null), json!("dreaming"), json!(""), json!(3), json!(["busy"])] {
+        assert_eq!(doing(json!({ "status": status })), Some(None), "{status}");
+    }
+    assert_eq!(doing(json!({})), Some(None));
+    // A session that was begun in the background says so while it is idle or says nothing, and says what it does while it works or is held.
+    assert_eq!(doing(json!({ "kind": "bg", "status": "idle" })), Some(Some(Doing::Background)));
+    assert_eq!(doing(json!({ "kind": "bg" })), Some(Some(Doing::Background)));
+    assert_eq!(doing(json!({ "kind": "bg", "status": "busy" })), Some(Some(Doing::Working)));
+    assert_eq!(doing(json!({ "kind": "bg", "status": "waiting" })), Some(Some(Doing::Waiting)));
+    assert!(Doing::Waiting.asks() && !Doing::Working.asks() && !Doing::Idle.asks(), "only a session that is held for the person asks something of them");
+}
+
+#[test]
+fn the_programs_that_supervise_and_a_kind_that_is_not_known_are_no_session() {
+    for kind in [json!("daemon"), json!("daemon-worker"), json!("agent"), json!(""), json!("BG"), json!(null), json!(5), json!(["bg"])] {
+        assert_eq!(marker_with(json!({ "kind": kind })), None, "{kind}");
+    }
+    for kind in [json!("interactive"), json!("bg")] {
+        assert!(marker_with(json!({ "kind": kind })).is_some(), "{kind}");
+    }
+    assert!(marker_with(json!({})).is_some(), "a file that says no kind is a session in a terminal, as the files of before the kinds were");
+}
+
+#[test]
+fn the_name_that_claude_code_gives_a_session_is_its_title_and_a_transcript_is_the_title_of_one_with_none() {
+    let marker = marker_with(json!({ "name": "  Port   the\nparser\t" })).unwrap();
+    assert_eq!(marker.name.as_deref(), Some("Port the parser"));
+    let transcript = |id: &str| Some(past(Product::Claude, id, APP, "First words of the transcript", instant(5)));
+    let named = by_pid(&[marker], |_| Program::There(None), transcript);
+    assert_eq!(named[0].title, "Port the parser", "the name that its own list of agents shows");
+    let unnamed = marker_with(json!({})).unwrap();
+    assert_eq!(unnamed.name, None);
+    assert_eq!(by_pid(&[unnamed], |_| Program::There(None), transcript)[0].title, "First words of the transcript");
+    for name in [json!(""), json!(" \n\t "), json!(7), json!(null), json!(["a"])] {
+        assert_eq!(marker_with(json!({ "name": name })).unwrap().name, None, "{name}");
+    }
+    let long = marker_with(json!({ "name": "word ".repeat(60) })).unwrap().name.unwrap();
+    assert!(long.chars().count() <= 90 && long.ends_with('\u{2026}'), "{long:?}");
+}
+
+#[test]
+fn a_program_that_began_long_after_the_one_the_file_names_is_another_that_was_given_the_number() {
+    let started_ms = (1_800_000_000 + 100) * 1000;
+    let marker = marker_of(&marker_text(10, "s-1", APP, started_ms), None).unwrap();
+    assert_eq!(marker.written, None, "only the file's own word of when the program began is there to go by");
+    let transcript = |id: &str| Some(past(Product::Claude, id, APP, "t", instant(100)));
+    let other = by_pid(std::slice::from_ref(&marker), |_| Program::There(Some(instant(100 + 121))), transcript);
+    assert!(other.is_empty(), "it began two minutes and a second after the file says it did");
+    let same = by_pid(std::slice::from_ref(&marker), |_| Program::There(Some(instant(100 + 119))), transcript);
+    assert_eq!(ids(&same), ["s-1"]);
+}
+
+#[test]
+fn what_a_session_does_is_the_word_of_the_firmest_source_and_a_blank_is_filled_from_the_other() {
+    let roots = roots(&[APP]);
+    let mut from_pid = one(Product::Claude, "same", APP, Known::Pid, Some(instant(50)), instant(90));
+    from_pid.doing = Some(Doing::Working);
+    let from_file = one(Product::Claude, "same", APP, Known::File, None, instant(95));
+    let mut from_list = one(Product::Claude, "same", APP, Known::Acp, None, instant(10));
+    from_list.doing = Some(Doing::Idle);
+    for (parts, expect) in [([&from_pid, &from_file], Doing::Working), ([&from_file, &from_pid], Doing::Working), ([&from_pid, &from_list], Doing::Working), ([&from_list, &from_pid], Doing::Working)] {
+        let listed = merge(parts.iter().map(|part| (*part).clone()).collect(), &[], Scope::Folders(&roots));
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].doing, Some(expect), "the firmest source's word, or the only one there is");
+    }
+    // A firmer source that says nothing leaves the word of the other.
+    let silent = one(Product::Claude, "same", APP, Known::Pid, None, instant(90));
+    let listed = merge(vec![silent, from_list], &[], Scope::Folders(&roots));
+    assert_eq!(listed[0].doing, Some(Doing::Idle));
+}
+
+// ---- the readers: what each says when there is nothing, or nothing can be read ---------------------------------------------------
+
+#[test]
+fn the_reader_of_claude_code_has_nothing_to_read_where_it_never_ran_and_says_so_where_its_folder_cannot_be_read() {
+    let dir = folder("claude-reader");
+    let homes = homes_in(&dir);
+    let look = Look { homes: homes.clone(), roots: roots_of(&dir), now: SystemTime::now(), caches: Vec::new() };
+    assert_eq!(claude_registry(&look), Reading::Absent, "no folder of its own: it never ran here");
+    // The place of the pid files is a file: it cannot be read, which is not the same as nothing being there.
+    std::fs::create_dir_all(&homes.claude).unwrap();
+    std::fs::write(homes.claude.join("sessions"), "not a folder").unwrap();
+    let Reading::Unreadable(why) = claude_registry(&look) else { panic!("a list that cannot be read is said so") };
+    assert!(!why.is_empty() && !why.contains("os error"), "{why:?}");
+    // A folder that is there and holds no pid file: nothing runs, and that is an answer.
+    std::fs::remove_file(homes.claude.join("sessions")).unwrap();
+    std::fs::create_dir_all(homes.claude.join("sessions")).unwrap();
+    assert_eq!(claude_registry(&look), Reading::Said(Vec::new()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn omp_and_pi_that_are_told_one_folder_for_their_sessions_are_not_told_apart_and_pi_says_nothing() {
+    let dir = folder("omp-and-pi");
+    let (now, root) = (SystemTime::now(), dir.join("proj"));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut homes = homes_in(&dir);
+    homes.pi = homes.omp.clone();
+    omp_file(&homes, &root, "shared-1", "asked in one folder", 2, now);
+    let look = Look { homes, roots: roots_of(&root), now, caches: Vec::new() };
+    assert_eq!(write_clock(Product::Pi, &look), Reading::Absent, "whose it is cannot be said, and it is omp's");
+    let Reading::Said(found) = write_clock(Product::Omp, &look) else { panic!("omp reads its own folder") };
+    assert_eq!(ids(&found), ["shared-1"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn each_card_says_how_what_runs_is_read_and_the_agent_whose_list_needs_a_server_says_nothing() {
+    let mut ways: Vec<(&str, Option<Way>)> = Product::all().iter().map(|product| (product.key(), product.spec().running.map(|reader| reader.way))).collect();
+    ways.sort_unstable_by_key(|(key, _)| *key);
+    assert_eq!(
+        ways,
+        [
+            ("claude", Some(Way::Files)),
+            ("codex", Some(Way::Files)),
+            ("cursor-agent", Some(Way::Command)),
+            ("dsh", Some(Way::Files)),
+            ("omp", Some(Way::Files)),
+            // OpenCode lists its sessions only through a server that its person starts and names (`opencode serve`), and keeps them in a database: no list that is read.
+            ("opencode", None),
+            ("pi", Some(Way::Files)),
+        ]
+    );
 }
 
 // ---- Codex, omp and pi: the file that is written as it goes -----------------------------------------------------------------

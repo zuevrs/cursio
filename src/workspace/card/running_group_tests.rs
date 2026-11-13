@@ -1,17 +1,20 @@
-//! The group `Running` of the Sessions panel (design41): where it stands, what its rows say, what a press does, that a session which a pane of this
-//! window holds is no row of it, and when it reads. The window is the real one (`panel`), at 300 and at 420 points. What the sources say is
-//! `sessions::running_tests`; here the reading is planted (`Found`), or made from the files of a home that the test made (`homes_for_test`), never
-//! from the files of whoever runs the test.
+//! The group `Running` of the Sessions panel (design41, build272): where it stands, what its rows say, what a press does, that a session which a pane of
+//! this window holds is no row of it, when it reads, and the six cases of what an agent's reader says (nothing, one, many, an error, slow, not there).
+//! The window is the real one (`panel`), at the three widths of the panel: 180 points (the least a person makes it), 244 (where it opens) and 420. What the sources say is `sessions::running_tests` and `persistent_tests`; here the
+//! reading is planted (`Found`), made from the files of a home that the test made (`homes_for_test`), or said by a stand-in reader that answers after a time
+//! of the test's own clock (`stand`): never the files of whoever runs the test, and never a real agent or program.
 
-use super::super::running_group::{Found, RUNNING_FOR, running_hint, since_words};
+use super::super::running_group::stand::{self, Stand};
+use super::super::running_group::{COMMAND_EVERY, Found, RUNNING_FOR, SLOW, running_hint, running_tip, since_words, state_ring, unreadable_words};
 use super::session_archive_tests::{ROOT, panel, past, settle};
 use super::*;
-use crate::sessions::{Homes, Known, Product, Running};
+use crate::sessions::{Doing, Homes, Known, Product, Reading, Running};
 use crate::workspace::popover_kit::{click_at, drawn, spots};
-use gpui_kit::{Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
-/// The widths the group is looked at in: the narrowest panel a person keeps open, and a wide one.
-const WIDTHS: [f32; 2] = [300.0, 420.0];
+/// The widths the group is looked at in: the least the panel is made (`FILES_LEAST`), the width it opens at (`SESSIONS_WIDTH`) and a wide one. The chip of what
+/// an agent does stands only where the title keeps its room, which is from about 300 points; below, the dot at the tile and the tip say it.
+const WIDTHS: [f32; 3] = [180.0, 244.0, 420.0];
 
 /// A session of `product` that runs in `folder` and began `began` seconds ago, as the pid file of an agent says.
 fn running(product: Product, id: &str, title: &str, folder: &str, began: u64) -> Running {
@@ -25,7 +28,26 @@ fn running(product: Product, id: &str, title: &str, folder: &str, began: u64) ->
         at: now,
         known: Known::Pid,
         file: None,
+        doing: None,
     }
+}
+
+/// The same session with what its agent's own list says it is doing.
+fn doing(mut running: Running, doing: Doing) -> Running {
+    running.doing = Some(doing);
+    running
+}
+
+/// The same session as a file of the agent's was seen to be written to.
+fn by_file(mut running: Running) -> Running {
+    running.known = Known::File;
+    running
+}
+
+/// The same session as a program that lists says it is there.
+fn by_list(mut running: Running) -> Running {
+    running.known = Known::Listed;
+    running
 }
 
 /// What the sources are said to have found for the project of the panel, believed for the next `RUNNING_FOR`.
@@ -55,11 +77,11 @@ fn says(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     })
 }
 
-/// How many readings of the files are out, and since when the last one is (None until one was made).
+/// Whether a question to a reader is out, and since when the last list was put together (None until one was).
 fn reading(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (bool, Option<Duration>) {
     cx.update(|cx| {
         let group = &view.read(cx).files.card.running;
-        (group.reading.is_some(), group.found.as_ref().map(|found| found.at.elapsed()))
+        (group.out(), group.found.as_ref().map(|found| found.at.elapsed()))
     })
 }
 
@@ -98,6 +120,19 @@ fn the_tip_of_a_row_names_where_a_press_goes() {
     let thread = running_hint("~/work/app", "dsh", false);
     assert_eq!(thread, "In ~/work/app. Press to open it as a Thread.");
     assert!(!screen.contains("stop") && !thread.contains("stop"), "a press never stops a session, and the tip does not promise it");
+}
+
+#[test]
+fn only_a_session_that_works_or_asks_for_you_has_a_dot_at_its_tile() {
+    for appearance in [crate::theme::Appearance::Dark, crate::theme::Appearance::Light] {
+        let theme = crate::theme::Theme::new(appearance);
+        assert_eq!(state_ring(Some(Doing::Working), &theme), Some(theme.working()), "{appearance:?}");
+        assert_eq!(state_ring(Some(Doing::Waiting), &theme), Some(theme.waiting), "{appearance:?}");
+        assert_ne!(theme.working(), theme.waiting, "the two dots are two colours in {appearance:?}");
+        for quiet in [None, Some(Doing::Idle), Some(Doing::Command), Some(Doing::Background), Some(Doing::Open)] {
+            assert_eq!(state_ring(quiet, &theme), None, "{quiet:?} has no dot in {appearance:?}");
+        }
+    }
 }
 
 // ---- the place ----------------------------------------------------------------------------------------------------------------
@@ -171,16 +206,19 @@ fn the_group_is_the_first_one_with_its_count_at_the_heading_and_a_row_for_each(c
 
 #[gpui_kit::test]
 fn a_row_has_the_folder_as_a_chip_only_where_the_title_keeps_its_room(cx: &mut TestAppContext) {
-    // A short folder fits at 300 points; one of 25 letters leaves the title less than it should have there, and is left out (its place is the tip),
-    // and at 420 points both fit.
-    for (width, folder, chip) in [(300.0, "/tmp/app", true), (300.0, ROOT, false), (420.0, "/tmp/app", true), (420.0, ROOT, true)] {
+    // At the width the panel opens at (244) and below, no chip leaves the title its room, and its place is the tip. A short folder fits at 300 points; one of 25
+    // letters leaves the title less than it should have there, and is left out, and at 420 points both fit.
+    for (width, folder, chip) in
+        [(180.0, "/tmp/app", false), (244.0, "/tmp/app", false), (300.0, "/tmp/app", true), (300.0, ROOT, false), (420.0, "/tmp/app", true), (420.0, ROOT, true)]
+    {
         let (_guard, handle, view) = panel(cx, width, Vec::new());
         plant(cx, &view, vec![running(Product::Omp, "run-chip", "Refactor the parser", folder, 125)]);
         settle(cx, handle);
         let held = spots(cx, handle, "sessions-running-");
         assert_eq!(held.contains_key("sessions-running-folder-0"), chip, "the chip of {folder} at {width}: {:?}", held.keys().collect::<Vec<_>>());
         let (row, title, since) = (held["sessions-running-row-0"], held["sessions-running-title-0"], held["sessions-running-since-0"]);
-        assert!(title[2] >= 95.0, "the title has room at {width} with {folder}: {title:?}");
+        // At 180 points the title has what is left of the panel when the tile and the end are taken: 64.
+        assert!(title[2] >= if width < 200.0 { 60.0 } else { 95.0 }, "the title has room at {width} with {folder}: {title:?}");
         assert!(since[0] + since[2] <= row[0] + row[2] + 0.5, "the end of the row is inside the row at {width}: {since:?} in {row:?}");
         assert!(title[0] + title[2] <= since[0] + 0.5, "the title ends before the end of the row begins at {width}: {title:?} {since:?}");
         if chip {
@@ -401,4 +439,372 @@ fn a_computer_far_away_has_no_group_for_what_runs_there_is_its_own_cursios_to_sa
     settle(cx, handle);
     assert!(drawn(cx, handle, "sessions-running-").is_empty(), "what this computer's files say is not said of another one's panes");
     assert_eq!(says(cx, &view), "");
+}
+
+// ---- the words that were added in build272 -------------------------------------------------------------------------------------
+
+#[test]
+fn the_tip_says_what_the_agent_does_before_where_the_session_is() {
+    let hint = running_hint("~/work/app", "Claude Code", true);
+    assert_eq!(running_tip(None, hint.clone()), hint, "an agent that says nothing leaves the tip as it was");
+    assert_eq!(running_tip(Some(Doing::Working), hint.clone()), format!("Working. {hint}"));
+    assert_eq!(running_tip(Some(Doing::Waiting), hint.clone()), format!("Needs you. {hint}"));
+    assert_eq!(running_tip(Some(Doing::Background), hint.clone()), format!("Background. {hint}"));
+}
+
+#[test]
+fn the_one_line_for_the_lists_that_could_not_be_read_names_each_agent_once() {
+    assert_eq!(unreadable_words(&["Cursor Agent"]), "Could not read what runs in Cursor Agent.");
+    assert_eq!(unreadable_words(&["Codex", "Cursor Agent"]), "Could not read what runs in Codex and Cursor Agent.");
+    assert_eq!(unreadable_words(&["Claude Code", "Codex", "omp"]), "Could not read what runs in Claude Code, Codex and omp.");
+}
+
+// ---- the six cases of a reader ------------------------------------------------------------------------------------------------
+//
+// Each reader of an agent is a stand-in here (`stand`): it says what the test tells it, after the time the test tells it of the clock of the test's own
+// executor, and counts the questions it was put. Nothing of the machine that runs the test is read, and no agent or program is started.
+
+/// The panel has opened, the questions that it put were answered (they are put out of the way of the window, so a frame only puts them) and what they
+/// said is drawn.
+fn heard(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    settle(cx, handle);
+    cx.run_until_parked();
+    settle(cx, handle);
+}
+
+/// A stand-in that says `answer` at once.
+fn quick(answer: Reading) -> Stand {
+    Stand::new(Duration::ZERO, answer)
+}
+
+fn said(list: Vec<Running>) -> Reading {
+    Reading::Said(list)
+}
+
+fn follow(cx: &mut TestAppContext, view: &Entity<Workspace>) {
+    cx.update(|cx| view.update(cx, |ws, cx| ws.card_follow(cx)));
+}
+
+/// What a script is told of the rows of the group, one line each, without the count line over them.
+fn row_lines(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<String> {
+    says(cx, view).lines().filter(|line| line.starts_with("sessions running row ")).map(str::to_string).collect()
+}
+
+#[gpui_kit::test]
+fn case_empty_every_reader_says_nothing_runs_and_the_panel_has_no_group_no_word_and_no_zero(cx: &mut TestAppContext) {
+    for width in WIDTHS {
+        let (claude, codex, cursor) = (quick(said(Vec::new())), quick(said(Vec::new())), quick(said(Vec::new())));
+        let _readers = stand::install(vec![
+            (Product::Claude, sessions::Way::Files, claude.clone()),
+            (Product::Codex, sessions::Way::Files, codex.clone()),
+            (Product::Cursor, sessions::Way::Command, cursor.clone()),
+        ]);
+        let (_guard, handle, view) = panel(cx, width, vec![past("run-empty-1", "Fix the loader", 60)]);
+        heard(cx, handle);
+        assert_eq!((claude.questions(), codex.questions(), cursor.questions()), (1, 1, 1), "each reader was asked once when the panel opened ({width})");
+        assert!(drawn(cx, handle, "sessions-running-").is_empty(), "no group at {width}: {:?}", drawn(cx, handle, "sessions-running-"));
+        assert!(drawn(cx, handle, "sessions-earlier-head").is_empty(), "the earlier ones have no word over them while no group stands over it");
+        assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the list is what it was");
+        assert_eq!(says(cx, &view), "");
+    }
+}
+
+#[gpui_kit::test]
+fn case_one_a_single_session_is_a_group_of_one_with_the_one_fact_its_agent_says(cx: &mut TestAppContext) {
+    for width in WIDTHS {
+        let claude = quick(said(vec![doing(running(Product::Claude, "run-one", "Refactor the parser", ROOT, 12 * 60), Doing::Working)]));
+        let _readers = stand::install(vec![(Product::Claude, sessions::Way::Files, claude)]);
+        let (_guard, handle, view) = panel(cx, width, vec![past("run-one-old", "Fix the loader", 60)]);
+        heard(cx, handle);
+        let held = spots(cx, handle, "sessions-running-");
+        assert_eq!(drawn(cx, handle, "sessions-running-row-"), ["sessions-running-row-0"], "a row for the one session at {width}");
+        assert!(held.contains_key("sessions-running-head") && held.contains_key("sessions-running-count"), "{:?}", held.keys().collect::<Vec<_>>());
+        let (row, title) = (held["sessions-running-row-0"], held["sessions-running-title-0"]);
+        // The word of what it does is the chip where the title keeps its room, and the dot of the tile and the tip where it does not (180 and 244 points).
+        let roomy = width >= 300.0;
+        assert_eq!(held.contains_key("sessions-running-folder-0"), roomy, "the chip of what it does stands only where the title keeps its room, at {width}");
+        assert!(title[2] >= if width < 200.0 { 60.0 } else { 95.0 }, "the title has its room at {width}: {title:?}");
+        if roomy {
+            let chip = held["sessions-running-folder-0"];
+            assert!(chip[2] <= 96.5 && chip[0] + chip[2] <= row[0] + row[2] + 0.5, "the chip of what it does is drawn inside the row beside the title at {width}: {chip:?}");
+        }
+        assert!(!held.contains_key("sessions-running-unreadable") && !held.keys().any(|name| name.starts_with("sessions-running-reading-")));
+        assert_eq!(
+            says(cx, &view),
+            "sessions running group: 1\nsessions running row 0: Claude Code \"Refactor the parser\" in sessions-archive-on-hover, working, since 12m (pid)\n"
+        );
+        assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the earlier ones stand under the group");
+    }
+}
+
+#[gpui_kit::test]
+fn case_many_each_agent_says_its_own_the_newest_is_first_and_the_head_puts_the_rows_away(cx: &mut TestAppContext) {
+    for width in WIDTHS {
+        let claude = quick(said(vec![
+            doing(running(Product::Claude, "run-a", "Refactor the parser", ROOT, 12 * 60), Doing::Working),
+            doing(running(Product::Claude, "run-w", "Needs a decision", ROOT, 40 * 60), Doing::Waiting),
+        ]));
+        let codex = quick(said(vec![by_file(running(Product::Codex, "run-c", "Add the cache", ROOT, 90))]));
+        let cursor = quick(said(vec![doing(by_list(running(Product::Cursor, "c-bg", "Port the cache", ROOT, 180)), Doing::Background)]));
+        let _readers = stand::install(vec![
+            (Product::Claude, sessions::Way::Files, claude),
+            (Product::Codex, sessions::Way::Files, codex),
+            (Product::Cursor, sessions::Way::Command, cursor),
+        ]);
+        let (_guard, handle, view) = panel(cx, width, vec![past("run-many-old", "Fix the loader", 60)]);
+        heard(cx, handle);
+        assert_eq!(drawn(cx, handle, "sessions-running-row-").len(), 4, "a row for each session of the three agents at {width}");
+        // The one that began last first, whichever agent says it, and each says its own fact: none for Codex's file (the folder stands there).
+        assert_eq!(
+            row_lines(cx, &view),
+            [
+                "sessions running row 0: Codex \"Add the cache\" in sessions-archive-on-hover, since 1m (file)",
+                "sessions running row 1: Cursor Agent \"Port the cache\" in sessions-archive-on-hover, background, since 3m (list)",
+                "sessions running row 2: Claude Code \"Refactor the parser\" in sessions-archive-on-hover, working, since 12m (pid)",
+                "sessions running row 3: Claude Code \"Needs a decision\" in sessions-archive-on-hover, needs you, since 40m (pid)",
+            ]
+        );
+        assert!(says(cx, &view).starts_with("sessions running group: 4\n"));
+        // A press on the head puts the rows away and keeps the head and its count; the earlier sessions stay where they were.
+        let (x, y) = crate::probe::centre("sessions-running-head").expect("the head is drawn");
+        click_at(cx, handle, x, y);
+        settle(cx, handle);
+        assert!(drawn(cx, handle, "sessions-running-row-").is_empty(), "the rows are put away at {width}");
+        assert_eq!(drawn(cx, handle, "sessions-running-count"), ["sessions-running-count"], "the head still says how many there are");
+        assert!(says(cx, &view).starts_with("sessions running group: 4 (folded)\n"), "{}", says(cx, &view));
+        assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"]);
+        // A reading that comes while it is put away leaves it so, and a second press brings the rows back.
+        cx.executor().advance_clock(RUNNING_FOR);
+        cx.run_until_parked();
+        settle(cx, handle);
+        assert!(drawn(cx, handle, "sessions-running-row-").is_empty(), "the tick's reading does not unfold it");
+        click_at(cx, handle, x, y);
+        settle(cx, handle);
+        assert_eq!(drawn(cx, handle, "sessions-running-row-").len(), 4, "the rows are back at {width}");
+    }
+}
+
+#[gpui_kit::test]
+fn case_an_error_is_one_quiet_line_whatever_the_number_of_agents_and_the_rows_that_are_there_stand(cx: &mut TestAppContext) {
+    for width in WIDTHS {
+        let claude = quick(said(vec![doing(running(Product::Claude, "run-err", "Still read", ROOT, 300), Doing::Idle)]));
+        let codex = quick(Reading::Unreadable("permission denied".to_string()));
+        let cursor = quick(Reading::Unreadable("it did not answer in time".to_string()));
+        let _readers = stand::install(vec![
+            (Product::Claude, sessions::Way::Files, claude),
+            (Product::Codex, sessions::Way::Files, codex),
+            (Product::Cursor, sessions::Way::Command, cursor),
+        ]);
+        let (_guard, handle, view) = panel(cx, width, vec![past("run-err-old", "Fix the loader", 60)]);
+        heard(cx, handle);
+        let held = spots(cx, handle, "sessions-running-");
+        assert_eq!(drawn(cx, handle, "sessions-running-row-"), ["sessions-running-row-0"], "the list that could be read is drawn at {width}");
+        let lines: Vec<&String> = held.keys().filter(|name| name.starts_with("sessions-running-unreadable")).collect();
+        assert_eq!(lines, ["sessions-running-unreadable"], "ONE line for the two lists that could not be read at {width}");
+        let (row, line) = (held["sessions-running-row-0"], held["sessions-running-unreadable"]);
+        let earlier = spots(cx, handle, "sessions-earlier-head")["sessions-earlier-head"];
+        assert!(row[1] + row[3] <= line[1] + 0.5 && line[1] + line[3] <= earlier[1] + 0.5, "the line is under the rows and over the earlier ones at {width}");
+        assert!(line[0] + line[2] <= row[0] + row[2] + 0.5, "and inside the panel: {line:?} {row:?}");
+        // The words, once, for both (in the order of their names), and what each said, for a script.
+        assert_eq!(unreadable_words(&["Codex", "Cursor Agent"]), "Could not read what runs in Codex and Cursor Agent.");
+        let said = says(cx, &view);
+        assert!(
+            said.contains("sessions running unreadable: Codex (permission denied)\nsessions running unreadable: Cursor Agent (it did not answer in time)\n"),
+            "{said}"
+        );
+        assert!(!drawn(cx, handle, "sessions-running-").iter().any(|name| name.starts_with("sessions-running-reading-")));
+    }
+}
+
+#[gpui_kit::test]
+fn case_an_error_with_nothing_else_to_say_is_the_head_and_the_line_and_no_count(cx: &mut TestAppContext) {
+    let claude = quick(Reading::Unreadable("not a folder".to_string()));
+    let _readers = stand::install(vec![(Product::Claude, sessions::Way::Files, claude)]);
+    let (_guard, handle, view) = panel(cx, 420.0, vec![past("run-err-only", "Fix the loader", 60)]);
+    heard(cx, handle);
+    let drawn_now = drawn(cx, handle, "sessions-running-");
+    assert_eq!(drawn_now, ["sessions-running-group", "sessions-running-head", "sessions-running-unreadable"], "no row and no zero: {drawn_now:?}");
+    assert_eq!(says(cx, &view), "sessions running group: 0\nsessions running unreadable: Claude Code (not a folder)\n");
+    assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the earlier ones are what they were");
+    // The reader is well again at the next tick: the line goes, and with it the group.
+    drop(_readers);
+    let _readers = stand::install(vec![(Product::Claude, sessions::Way::Files, quick(said(Vec::new())))]);
+    cx.executor().advance_clock(RUNNING_FOR);
+    cx.run_until_parked();
+    settle(cx, handle);
+    assert!(drawn(cx, handle, "sessions-running-").is_empty(), "{:?}", drawn(cx, handle, "sessions-running-"));
+    assert_eq!(says(cx, &view), "");
+}
+
+#[gpui_kit::test]
+fn an_error_is_not_believed_for_ever(cx: &mut TestAppContext) {
+    let claude = quick(Reading::Unreadable("shut".to_string()));
+    let _readers = stand::install(vec![(Product::Claude, sessions::Way::Files, claude)]);
+    let (_guard, handle, view) = panel(cx, 420.0, Vec::new());
+    heard(cx, handle);
+    assert!(says(cx, &view).contains("unreadable: Claude Code (shut)"));
+    // What it said more than fifteen seconds ago is no word of now (a Mac that slept, a loop that did not run): nothing is said until it answers again.
+    cx.update(|cx| {
+        view.update(cx, |ws, _| {
+            let listed = ws.files.card.running.lists.by.get_mut(&Product::Claude).expect("it was asked");
+            let (at, _, _) = listed.said.as_mut().expect("it said");
+            *at = Instant::now().checked_sub(Duration::from_secs(20)).expect("the machine has been up for a while");
+        })
+    });
+    assert_eq!(says(cx, &view), "", "an error that is old is not told");
+}
+
+#[gpui_kit::test]
+fn case_slow_a_reader_that_takes_long_says_reading_until_it_answers_and_is_never_asked_twice_at_once(cx: &mut TestAppContext) {
+    for width in WIDTHS {
+        let claude = quick(said(vec![doing(running(Product::Claude, "run-fast", "Quick one", ROOT, 60), Doing::Working)]));
+        let cursor = Stand::new(Duration::from_secs(4), said(vec![doing(by_list(running(Product::Cursor, "c-slow", "Port the cache", ROOT, 240)), Doing::Background)]));
+        let _readers = stand::install(vec![(Product::Claude, sessions::Way::Files, claude), (Product::Cursor, sessions::Way::Command, cursor.clone())]);
+        let (_guard, handle, view) = panel(cx, width, Vec::new());
+        // The first frames put the questions and do not wait for any: the quick reader's row is drawn, the slow one's question is out, and while it has
+        // been out for less than `SLOW` it has no word and no row.
+        let (out_after_frame, _) = reading(cx, &view);
+        assert!(!out_after_frame, "no question before the panel is drawn");
+        heard(cx, handle);
+        assert!(reading(cx, &view).0, "the slow reader's question is out at {width}");
+        assert_eq!(drawn(cx, handle, "sessions-running-row-"), ["sessions-running-row-0"], "the quick reader's row is drawn without waiting for the slow one");
+        assert!(drawn(cx, handle, "sessions-running-reading-").is_empty(), "less than {SLOW:?} is no wait");
+        // After `SLOW` the slow reader's own row says `Reading…`.
+        cx.executor().advance_clock(SLOW + Duration::from_millis(10));
+        cx.run_until_parked();
+        settle(cx, handle);
+        assert_eq!(drawn(cx, handle, "sessions-running-reading-"), ["sessions-running-reading-0"], "its row says `Reading…` at {width}");
+        assert!(says(cx, &view).contains("sessions running reading: Cursor Agent\n"), "{}", says(cx, &view));
+        let held = spots(cx, handle, "sessions-running-");
+        let (reading_row, first) = (held["sessions-running-reading-0"], held["sessions-running-row-0"]);
+        assert!((reading_row[3] - first[3]).abs() < 0.5 && first[1] + first[3] <= reading_row[1] + 0.5, "the same row, under the rows that are there at {width}");
+        // Frames and the panel's own asking do not put a second question while the first is out.
+        follow(cx, &view);
+        follow(cx, &view);
+        // It answers: the row of the session takes the place of the word, and the question was put once.
+        cx.executor().advance_clock(Duration::from_secs(4));
+        cx.run_until_parked();
+        settle(cx, handle);
+        assert!(drawn(cx, handle, "sessions-running-reading-").is_empty(), "no `Reading…` when it has answered");
+        assert_eq!(drawn(cx, handle, "sessions-running-row-").len(), 2, "its session is a row now at {width}");
+        assert_eq!(cursor.questions(), 1, "one question, however many frames were drawn while it was out");
+        // Asked again (a minute later), it is read again with the list it gave kept in its place: no `Reading…` over rows that are there.
+        cx.update(|cx| {
+            view.update(cx, |ws, _| {
+                let listed = ws.files.card.running.lists.by.get_mut(&Product::Cursor).expect("it was asked");
+                let (at, _, _) = listed.said.as_mut().expect("it said");
+                *at = Instant::now().checked_sub(COMMAND_EVERY + Duration::from_secs(1)).expect("the machine has been up for a minute");
+            })
+        });
+        follow(cx, &view);
+        cx.executor().advance_clock(SLOW + Duration::from_millis(10));
+        cx.run_until_parked();
+        settle(cx, handle);
+        assert!(reading(cx, &view).0, "the second question is out");
+        assert!(drawn(cx, handle, "sessions-running-reading-").is_empty(), "a list that is being read again stays as it was");
+        assert_eq!(drawn(cx, handle, "sessions-running-row-").len(), 2);
+        cx.executor().advance_clock(Duration::from_secs(4));
+        cx.run_until_parked();
+        assert_eq!(cursor.questions(), 2);
+    }
+}
+
+#[gpui_kit::test]
+fn case_not_installed_an_agent_that_is_not_here_has_no_row_no_word_and_no_grey(cx: &mut TestAppContext) {
+    for width in WIDTHS {
+        let claude = quick(said(vec![doing(running(Product::Claude, "run-here", "The one that is here", ROOT, 200), Doing::Working)]));
+        let _readers = stand::install(vec![
+            (Product::Claude, sessions::Way::Files, claude),
+            (Product::Codex, sessions::Way::Files, quick(Reading::Absent)),
+            (Product::Cursor, sessions::Way::Command, quick(Reading::Absent)),
+        ]);
+        let (_guard, handle, view) = panel(cx, width, vec![past("run-absent-old", "Fix the loader", 60)]);
+        heard(cx, handle);
+        let names = drawn(cx, handle, "sessions-running-");
+        assert!(names.iter().all(|name| !name.starts_with("sessions-running-reading-") && !name.starts_with("sessions-running-unreadable")), "{names:?}");
+        assert_eq!(drawn(cx, handle, "sessions-running-row-"), ["sessions-running-row-0"], "only the agent that is here has a row at {width}");
+        let said = says(cx, &view);
+        assert!(!said.contains("Codex") && !said.contains("Cursor"), "nothing is said of agents that are not here: {said}");
+    }
+    // Nobody is here: no group at all, no head and no line, as for a computer where no agent has ever run.
+    let _readers = stand::install(vec![
+        (Product::Claude, sessions::Way::Files, quick(Reading::Absent)),
+        (Product::Codex, sessions::Way::Files, quick(Reading::Absent)),
+        (Product::Cursor, sessions::Way::Command, quick(Reading::Absent)),
+    ]);
+    let (_guard, handle, view) = panel(cx, 420.0, vec![past("run-absent-all", "Fix the loader", 60)]);
+    heard(cx, handle);
+    assert!(drawn(cx, handle, "sessions-running-").is_empty());
+    assert_eq!(says(cx, &view), "");
+}
+
+#[gpui_kit::test]
+fn a_program_that_only_lists_is_asked_once_a_minute_while_the_files_are_read_every_tick(cx: &mut TestAppContext) {
+    let (claude, cursor) = (quick(said(Vec::new())), quick(said(Vec::new())));
+    let _readers = stand::install(vec![(Product::Claude, sessions::Way::Files, claude.clone()), (Product::Cursor, sessions::Way::Command, cursor.clone())]);
+    let (_guard, handle, view) = panel(cx, 420.0, Vec::new());
+    heard(cx, handle);
+    assert_eq!((claude.questions(), cursor.questions()), (1, 1));
+    // Three ticks of the loop: the files are read at each, the program is left alone.
+    for tick in 1..=3 {
+        cx.executor().advance_clock(RUNNING_FOR);
+        cx.run_until_parked();
+        assert_eq!((claude.questions(), cursor.questions()), (1 + tick, 1), "tick {tick}");
+    }
+    // A minute after it answered, it is asked at the next tick, and no more often.
+    cx.update(|cx| {
+        view.update(cx, |ws, _| {
+            let listed = ws.files.card.running.lists.by.get_mut(&Product::Cursor).expect("it was asked");
+            let (at, _, _) = listed.said.as_mut().expect("it said");
+            *at = Instant::now().checked_sub(COMMAND_EVERY + Duration::from_secs(1)).expect("the machine has been up for a minute");
+        })
+    });
+    cx.executor().advance_clock(RUNNING_FOR);
+    cx.run_until_parked();
+    assert_eq!(cursor.questions(), 2, "a minute later it is asked again");
+    cx.executor().advance_clock(RUNNING_FOR);
+    cx.run_until_parked();
+    assert_eq!(cursor.questions(), 2, "and not at the very next tick");
+}
+
+#[gpui_kit::test]
+fn the_group_is_the_same_in_both_schemes_and_at_every_width_the_panel_can_have(cx: &mut TestAppContext) {
+    // The three widths of the panel (its least, the one it opens at and a wide one) in the two schemes: nothing is wider than the panel, a row is as tall as an
+    // earlier one, the chip of what the agent does and the title never overlap, and the state lines stand where the rows end.
+    for appearance in [crate::theme::Appearance::Dark, crate::theme::Appearance::Light] {
+        for width in WIDTHS {
+            let claude = quick(said(vec![
+                doing(running(Product::Claude, "run-look-a", "Refactor the parser of the settings file", ROOT, 7 * 60), Doing::Working),
+                doing(running(Product::Claude, "run-look-w", "Needs a decision before it goes on", ROOT, 33 * 60), Doing::Waiting),
+            ]));
+            let cursor = quick(said(vec![doing(by_list(running(Product::Cursor, "c-look", "Port the cache", ROOT, 3 * 3600)), Doing::Open)]));
+            let codex = quick(Reading::Unreadable("permission denied".to_string()));
+            let _readers = stand::install(vec![
+                (Product::Claude, sessions::Way::Files, claude),
+                (Product::Codex, sessions::Way::Files, codex),
+                (Product::Cursor, sessions::Way::Command, cursor),
+            ]);
+            let (_guard, handle, view) = panel(cx, width, vec![past("run-look-old", "Fix the loader", 60)]);
+            cx.update(|cx| {
+                view.update(cx, |ws, cx| {
+                    ws.theme = crate::theme::Theme::new(appearance);
+                    cx.notify();
+                })
+            });
+            heard(cx, handle);
+            let held = spots(cx, handle, "session");
+            let earlier = held["session-earlier-0"];
+            for ix in 0..3 {
+                let (row, title, since) = (held[&format!("sessions-running-row-{ix}")], held[&format!("sessions-running-title-{ix}")], held[&format!("sessions-running-since-{ix}")]);
+                assert!((row[3] - earlier[3]).abs() < 0.5 && (row[2] - earlier[2]).abs() < 0.5, "row {ix} is an earlier row's size ({appearance:?}, {width}): {row:?} {earlier:?}");
+                let room = if width < 200.0 { 60.0 } else { 95.0 };
+                assert!(title[2] >= room && title[0] + title[2] <= since[0] + 0.5 && since[0] + since[2] <= row[0] + row[2] + 0.5, "row {ix}: {title:?} {since:?} in {row:?}");
+                if let Some(chip) = held.get(&format!("sessions-running-folder-{ix}")) {
+                    assert!(title[0] + title[2] <= chip[0] + 0.5 && chip[0] + chip[2] <= since[0] + 0.5, "row {ix}: the chip stands between the title and the end ({appearance:?}, {width})");
+                }
+            }
+            let line = held["sessions-running-unreadable"];
+            assert!(line[0] >= earlier[0] - 0.5 && line[0] + line[2] <= earlier[0] + earlier[2] + 0.5, "the line is inside the panel ({appearance:?}, {width}): {line:?}");
+        }
+    }
 }
