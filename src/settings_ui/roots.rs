@@ -137,7 +137,7 @@ impl SettingsView {
     pub(super) fn projects_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let mut rows = vec![
             ("Project folders", String::new(), ROOT_WORDS, None),
-            ("Editor", editor_row::editor_detail().to_string(), editor_row::EDITOR_WORDS, None),
+            ("Editor", self.editor_detail(), editor_row::EDITOR_WORDS, None),
         ];
         rows.extend(self.clean_searchable());
         rows

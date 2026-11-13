@@ -56,20 +56,22 @@ fn the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_f
     let inside = named_in_the_body(&boxes);
 
     // the calm Projects page (build6_settings_pages2): the page's pressable controls at rest are the usual place that is offered, the one
-    // quiet button, and the three editors (10 became 8 with the card, the row's name and the empty block, which are words and a ground).
+    // quiet button, and Auto and the three editors (10 became 8 with the card, the row's name and the empty block, which are words and a ground;
+    // Auto is a choice more since build261).
     let pressable: Vec<&str> = inside
         .iter()
         .map(String::as_str)
         .filter(|name| name.starts_with("root-") || name.starts_with("editor-") || name.starts_with("add-") || name.starts_with("open-"))
         .filter(|name| !name.starts_with("editor-none"))
         .collect();
-    assert_eq!(pressable, ["editor-cursor", "editor-vs-code", "editor-zed", "root-suggest-0", "root-type"], "{inside:?}");
+    assert_eq!(pressable, ["editor-auto", "editor-cursor", "editor-vs-code", "editor-zed", "root-suggest-0", "root-type"], "{inside:?}");
     // The design's own count leaves out the words that only mark a place (the title and the hint of the empty block). Eight were the calm page's;
     // b872 added the Worktrees group at the end of the page (its heading, its card, its row and the row's switch), which made twelve; build170 p5
     // took the heading that stood over that one row away and let the row stand in the card of the Editor row (two rows in one card), so the group
     // is its row and the row's switch and the page has ten.
     let counted = inside.iter().filter(|name| !name.ends_with("-title") && !name.ends_with("-hint")).count();
-    assert_eq!(counted, 10, "ten named boxes at rest, the eight of the calm page and the two of the Worktrees row (no heading and no card of its own since build170 p5): {inside:?}");
+    // Mended to the new fact (build261): eleven, Auto's choice is one more than the ten.
+    assert_eq!(counted, 11, "eleven named boxes at rest, the nine of the calm page (Auto and the three editors) and the two of the Worktrees row (no heading and no card of its own since build170 p5): {inside:?}");
     assert!(["clean-merged", "settings-row-clean-up-merged-tasks"].iter().all(|name| inside.iter().any(|have| have == name)), "{inside:?}");
     assert!(!inside.iter().any(|have| have == "settings-header-worktrees"), "the head over the one row is gone: {inside:?}");
     // The field of a typed path, its Add, and the button that opened a folder are not on the page until they are asked for.
@@ -157,7 +159,7 @@ fn the_line_about_another_computer_is_drawn_only_where_the_config_has_one(cx: &m
 }
 
 #[gpui_kit::test]
-fn the_editor_row_says_what_it_is_for_under_its_name_and_the_search_says_the_same_words(cx: &mut TestAppContext) {
+fn the_editor_row_says_what_auto_takes_under_its_name_and_what_a_named_editor_is_for_and_the_search_says_the_same_words(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     let items = items_of(cx, handle, &view);
     let row = items
@@ -168,12 +170,31 @@ fn the_editor_row_says_what_it_is_for_under_its_name_and_the_search_says_the_sam
         })
         .expect("the Editor row");
     let said_under = row.detail.as_ref().map(|(text, _)| text.to_string()).expect("the row has a line under its name");
-    // The window's Mac has the three editors (`stand_in_computer`), so the row says what the choice is for, as it does wherever one is
-    // installed; the line for none installed is the next test's.
-    assert_eq!(said_under, super::editor_row::EDITOR_SAYS);
-    assert_eq!(super::editor_row::EDITOR_SAYS, "Open in Editor uses this one.");
+    // Mended to the new fact (build261): the window's Mac has the three editors (`stand_in_computer`) and the config says nothing, so the row says
+    // that it is Auto and which editor Auto takes (it said what the choice was for); the line for none installed is the third test's.
+    assert_eq!(said_under, "Auto: Cursor, the first found");
     let table = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.searchable_of(Page::Projects))).unwrap();
     assert!(table.iter().any(|(title, detail, ..)| *title == "Editor" && *detail == said_under), "{table:?}");
+    drop(_guard);
+    // An editor that is named and is here: the row says what the choice is for, as it did.
+    let named = Config { editor: Some("zed".to_string()), ..Config::default() };
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &named);
+    let items = items_of(cx, handle, &view);
+    let row = items.iter().find_map(|item| match item {
+        Item::Row(row) if row.title == "Editor" => Some(row),
+        _ => None,
+    });
+    let line = row.and_then(|row| row.detail.as_ref().map(|(text, _)| text.to_string()));
+    assert_eq!(line.as_deref(), Some(super::editor_row::EDITOR_SAYS));
+    assert_eq!(super::editor_row::EDITOR_SAYS, "Open in Editor uses this one.");
+    // A named editor that is not installed is Auto's, and the row says so, in one line.
+    let gone = Config { editor: Some("xcode".to_string()), ..Config::default() };
+    drop(_guard);
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &gone);
+    assert_eq!(
+        cx.update_window(handle, |_, _, cx| view.read(cx).editor_detail()).unwrap(),
+        "Xcode is not installed here; Auto: Cursor, the first found"
+    );
 }
 
 #[gpui_kit::test]
@@ -221,9 +242,10 @@ fn with_no_editor_installed_the_row_has_no_tab_and_says_what_to_install_and_the_
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     let boxes = editor_row_with(cx, handle, &view, &[]);
     assert!(boxes.has("editor-none"), "{:?}", named_in_the_body(&boxes));
-    for gone in ["editor-cursor", "editor-zed", "editor-vs-code"] {
+    for gone in ["editor-auto", "editor-cursor", "editor-zed", "editor-vs-code", "editor-choose-another"] {
         assert!(!boxes.has(gone), "{gone} is on the page with no editor installed: {:?}", named_in_the_body(&boxes));
     }
+    assert!(boxes.has("editor-get"), "a link to get the first editor of the table stands where the choice would: {:?}", named_in_the_body(&boxes));
     assert!(said(cx, &view).contains("editor: none found"), "{}", said(cx, &view));
     let items = items_of(cx, handle, &view);
     let row = items
@@ -240,18 +262,27 @@ fn with_no_editor_installed_the_row_has_no_tab_and_says_what_to_install_and_the_
 }
 
 #[gpui_kit::test]
-fn an_editor_that_is_not_installed_is_there_greyed_and_a_press_on_it_picks_nothing(cx: &mut TestAppContext) {
+fn with_one_editor_installed_the_row_says_what_auto_takes_and_offers_to_choose_another_and_only_what_is_installed_is_a_choice(cx: &mut TestAppContext) {
     use crate::editor::Editor;
+    // Mended to the new fact (build261): an editor that is not installed is not a choice (it was there greyed, and a press on it picked nothing), and
+    // with one there is nothing to choose between: the row says what Auto takes and has a button that opens the choice.
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = editor_row_with(cx, handle, &view, &[Editor::Zed]);
-    for name in ["editor-cursor", "editor-zed", "editor-vs-code"] {
+    assert!(boxes.has("editor-choose-another"), "{:?}", named_in_the_body(&boxes));
+    for name in ["editor-auto", "editor-cursor", "editor-zed", "editor-vs-code", "editor-none"] {
+        assert!(!boxes.has(name), "{name} is on the page before the choice was asked for: {:?}", named_in_the_body(&boxes));
+    }
+    assert!(said(cx, &view).contains("editor: found Zed; lit Auto; Auto: Zed, the first found"), "{}", said(cx, &view));
+    click(cx, handle, "editor-choose-another");
+    let boxes = drawn(cx, handle);
+    for name in ["editor-auto", "editor-zed"] {
         assert!(boxes.has(name), "{name} is not on the page: {:?}", named_in_the_body(&boxes));
     }
-    assert!(!boxes.has("editor-none"), "with one installed the row has its control");
-    assert!(said(cx, &view).contains("editor: found Zed; lit Zed"), "{}", said(cx, &view));
-    click(cx, handle, "editor-cursor");
-    assert!(picked.borrow().is_empty(), "Cursor is not installed and cannot be picked: {:?}", picked.borrow());
+    for name in ["editor-cursor", "editor-vs-code", "editor-choose-another"] {
+        assert!(!boxes.has(name), "{name} is on the page: Cursor and VS Code are not installed: {:?}", named_in_the_body(&boxes));
+    }
     click(cx, handle, "editor-zed");
-    assert_eq!(*picked.borrow(), [Pick::Editor("zed".to_string())]);
+    click(cx, handle, "editor-auto");
+    assert_eq!(*picked.borrow(), [Pick::Editor("zed".to_string()), Pick::Editor("auto".to_string())]);
 }

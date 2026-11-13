@@ -1345,9 +1345,9 @@ impl Shell {
     fn open_the_settings(&mut self, sheet: Option<(Option<crate::vendors::customize::Kind>, Option<crate::vendors::VendorId>)>, window: &mut Window, cx: &mut Context<Self>) {
         self.close_welcome(window, cx);
         let local = self.local();
-        let (theme, choice, standing, updates) = {
+        let (theme, choice, standing, updates, last_editor) = {
             let workspace = local.read(cx);
-            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said())
+            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor())
         };
         let config = self.config.clone();
         let trouble = self.problems();
@@ -1369,6 +1369,7 @@ impl Shell {
             view.set_plugins(plugins, hosted, cx);
             view.set_plugin_progress(progress, cx);
             view.set_project(front, cx);
+            view.set_last_editor(last_editor, cx);
             if let Some((sort, agent)) = sheet {
                 view.show_customize(sort, agent, window, cx);
                 view.customize_set_computer(computer, cx);

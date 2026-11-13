@@ -948,6 +948,11 @@ pub struct SettingsView {
     terminal_command: Entity<Field>,
     /// The field of the Computers page's block `Name this Mac` (`this_mac_name_row.rs`, the key `this_mac_name`).
     this_mac_name: Entity<Field>,
+    /// The editor that a door to the editor started last, as the window that opened the settings knows it (`set_last_editor`): the Editor row says
+    /// that Auto takes it first (`editor_row.rs`).
+    last_editor: Option<crate::editor::Editor>,
+    /// Whether the Editor row of a Mac with one editor was asked for the choice (`Choose another...`).
+    editor_more: bool,
 }
 
 impl SettingsView {
@@ -1087,6 +1092,8 @@ impl SettingsView {
             visits: visits::Visits::new(initial_page),
             terminal_command,
             this_mac_name,
+            last_editor: None,
+            editor_more: false,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
