@@ -11,6 +11,11 @@
 //! `git ls-files --others --exclude-standard` the files git does not know yet. Two Worktrees CLASH on a path that is in both sets when the two
 //! files are not byte for byte the same (the same change made twice will merge): that is read from the two folders, never from git.
 //!
+//! A path whose file in a Worktree is what the trunk has is not that Worktree's change to merge, and is left out of a clash: the pull request
+//! of a helper that was squash-merged puts its work on the trunk as one commit and leaves its own commits out of the trunk's history, so the
+//! merge base of that Worktree is still where it was cut and every path it changed is in its set. That is asked only of the two Worktrees of a
+//! clash that would be told (`taken`), by one more `git diff` of each against the trunk and the remote's trunk of the same name.
+//!
 //! Cheap and sure, in this order: every call is `--no-optional-locks` with `GIT_OPTIONAL_LOCKS=0` (a person's checkout never gets an index
 //! lock from it) and `GIT_NO_LAZY_FETCH=1`, and the whole question has `DEADLINE`, files and all. A git that does not know a switch, a call
 //! that is late, a file that cannot be read: the answer is `None`, which is no warning and not a wrong one. A set is cut at `MOST_PATHS`,
@@ -149,6 +154,8 @@ fn trunk_of(calls: &Calls, root: &Path) -> Result<Option<String>, Unknown> {
 /// The paths that one Worktree changed, as bytes, and whether the list was cut.
 struct Changes {
     paths: BTreeSet<Vec<u8>>,
+    /// The paths of `paths` that are files git does not know yet: git says nothing of them against a trunk (`taken`).
+    loose: BTreeSet<Vec<u8>>,
     cut: bool,
 }
 
@@ -163,17 +170,39 @@ fn changes(calls: &Calls, root: &Path, trunk: &str) -> Result<Option<Changes>, U
         return Ok(None);
     };
     let Some(loose) = calls.git(root, &["ls-files", "-z", "--others", "--exclude-standard"])? else { return Ok(None) };
-    let mut found = Changes { paths: BTreeSet::new(), cut: tracked.cut || loose.cut };
-    for said in [&tracked.stdout, &loose.stdout] {
+    let mut found = Changes { paths: BTreeSet::new(), loose: BTreeSet::new(), cut: tracked.cut || loose.cut };
+    for (said, unknown) in [(&tracked.stdout, false), (&loose.stdout, true)] {
         for path in said.split(|byte| *byte == 0).filter(|path| !path.is_empty()) {
             if found.paths.len() >= MOST_PATHS && !found.paths.contains(path) {
                 found.cut = true;
                 break;
             }
             found.paths.insert(path.to_vec());
+            if unknown {
+                found.loose.insert(path.to_vec());
+            }
         }
     }
     Ok(Some(found))
+}
+
+/// The paths of `changes` whose file in this Worktree is what the trunk has, which is work that landed there and is not left to merge (a squash
+/// merge: see the top of this file). The trunk is the one that was found and the remote's branch of that name, for a folder that has fetched
+/// and not pulled. Only the files that git knows are asked about: it lists no file of the trunk's that is not in the folder's index. A diff
+/// that git refused (no such remote branch) or that was cut says nothing, and nothing is then taken.
+fn taken(calls: &Calls, root: &Path, trunk: &str, changes: &Changes) -> Result<BTreeSet<Vec<u8>>, Unknown> {
+    let remote = trunk.strip_prefix("refs/heads/").map(|name| format!("refs/remotes/origin/{name}"));
+    let mut taken = BTreeSet::new();
+    for kept in std::iter::once(trunk).chain(remote.as_deref()) {
+        let args = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=all", kept, "--"];
+        let Some(differs) = calls.git(root, &args)? else { continue };
+        if differs.cut {
+            continue;
+        }
+        let differs: BTreeSet<&[u8]> = differs.stdout.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
+        taken.extend(changes.paths.iter().filter(|path| !changes.loose.contains(*path) && !differs.contains(path.as_slice())).cloned());
+    }
+    Ok(taken)
 }
 
 /// Whether the two paths are the same file: both gone, both links to one place, or two files of one length and one content. Anything else (one
@@ -256,11 +285,26 @@ pub(super) fn find_with(program: &Path, folders: &[PathBuf], patience: Duration)
                 Err(Unknown) => return None,
             }
         }
+        let mut took: Vec<Option<BTreeSet<Vec<u8>>>> = vec![None; sets.len()];
         for (low, a) in sets.iter().enumerate() {
             for (high, b) in sets.iter().enumerate().skip(low + 1) {
                 let (Some(a), Some(b)) = (a, b) else { continue };
+                if a.paths.is_disjoint(&b.paths) {
+                    continue;
+                }
+                for (at, set) in [(low, a), (high, b)] {
+                    if took[at].is_none() {
+                        match taken(&calls, &trees[at].0, &trunk, set) {
+                            Ok(gone) => took[at] = Some(gone),
+                            Err(Unknown) => return None,
+                        }
+                    }
+                }
                 let mut paths = Vec::new();
                 for path in a.paths.intersection(&b.paths) {
+                    if took[low].as_ref().is_some_and(|gone| gone.contains(path)) || took[high].as_ref().is_some_and(|gone| gone.contains(path)) {
+                        continue;
+                    }
                     let name = crate::os_fs::os_str_from_bytes(path);
                     match same_file(&calls, &trees[low].0.join(&name), &trees[high].0.join(&name)) {
                         Ok(true) => {}
