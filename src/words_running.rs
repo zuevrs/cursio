@@ -27,6 +27,8 @@ pub(crate) struct Processes {
     pub(crate) try_again: &'static str,
     /// The words before the reason that a signal could not be sent (`did_not_stop`).
     did_not_stop: &'static str,
+    /// What a row of the tray calls a program whose name is nothing but space.
+    pub(crate) unnamed: &'static str,
 }
 
 impl Processes {
@@ -35,9 +37,14 @@ impl Processes {
         format!("{n} {}", if n == 1 { self.one } else { self.many })
     }
 
-    /// What a row says when the signal could not be sent: the program's reason, in a person's words, after the colon.
+    /// What a row says when the signal could not be sent: the program's reason, in a person's words, after the colon; no colon where there is none.
     pub(crate) fn did_not_stop(&self, why: &str) -> String {
-        format!("{}: {why}", self.did_not_stop)
+        if why.is_empty() { self.did_not_stop.to_string() } else { format!("{}: {why}", self.did_not_stop) }
+    }
+
+    /// The line of the tray after its last row, where more programs run than it has rows for: `and 3 more`.
+    pub(crate) fn and_more(&self, n: usize) -> String {
+        format!("and {n} more")
     }
 }
 
@@ -52,6 +59,7 @@ pub(crate) const PROCESSES: Processes = Processes {
     stop_anyway: "Stop anyway",
     try_again: "Try again",
     did_not_stop: "It did not stop",
+    unnamed: "Unnamed process",
 };
 
 /// What an agent that works is called: the word that its state says, and the lines that count the agents that do.
@@ -177,6 +185,8 @@ mod tests {
         assert_eq!(PROCESSES.count(1), "1 process");
         assert_eq!(PROCESSES.count(3), "3 processes");
         assert_eq!(PROCESSES.did_not_stop("not allowed"), "It did not stop: not allowed");
+        assert_eq!(PROCESSES.did_not_stop(""), "It did not stop", "a reason of nothing leaves no colon hanging");
+        assert_eq!(PROCESSES.and_more(3), "and 3 more");
         assert_eq!(AGENTS_WORKING.count(2), "2 working");
         assert_eq!(AGENTS_WORKING.roster(1, 2), "Agents 1 of 2 working");
         assert_eq!(AGENTS_WORKING.helpers_head(3, 2), "Agents \u{b7} 2 working");

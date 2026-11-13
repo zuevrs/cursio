@@ -71,7 +71,7 @@ fn may_undo(this: &ChatView, cx: &App) -> bool {
 }
 
 /// A word that does something, with no outline: a tone under it while the pointer is on it.
-fn quiet(id: (&'static str, usize), label: &'static str, ink: gpui_kit::Hsla) -> Button {
+pub(super) fn quiet(id: (&'static str, usize), label: &'static str, ink: gpui_kit::Hsla) -> Button {
     Button::new(id)
         .label(label)
         .ghost()

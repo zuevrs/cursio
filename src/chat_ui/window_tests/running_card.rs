@@ -1,10 +1,14 @@
 //! `Running 2`: what the agent left running is the last chip of the row over the field, only while something runs, and its card lists the programs with a Stop
 //! (`build151`, t1, b869). The chip follows the processes and not the turn; what a Stop has come to is the program's word, not the window's guess. No agent
 //! and no program runs here: the window is told by hand what the engine would tell it (`Event::Running`), and what it says back is read from `said_so`.
+//!
+//! Since b1422 the tray (`tray.rs`) says the same programs in the open over the field and the chip is not drawn, so each test here puts it back
+//! (`ChipBack`) and pins what the card does while it is in the code; `tray.rs` window tests pin the new fact (no chip while the tray stands).
 
 use super::*;
 use crate::chat::How;
 use crate::running::{Left, StopState};
+use crate::chat_ui::ChipBack;
 
 /// A program that was left running, as the engine tells it.
 fn left(pid: i32, name: &str, folder: Option<&str>, tail: &[&str], stop: StopState) -> Left {
@@ -36,6 +40,7 @@ fn within(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
 
 #[gpui_kit::test]
 fn what_the_agent_left_running_is_a_chip_of_the_row_over_the_field_after_the_turn_has_ended(cx: &mut TestAppContext) {
+    let _chip = ChipBack::put();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left_two_running());
     handle
         .update(cx, |_, window, cx| {
@@ -57,6 +62,7 @@ fn what_the_agent_left_running_is_a_chip_of_the_row_over_the_field_after_the_tur
 
 #[gpui_kit::test]
 fn the_chip_follows_the_programs_and_not_the_turn_so_a_later_turn_keeps_it_and_the_last_program_ending_takes_it_away(cx: &mut TestAppContext) {
+    let _chip = ChipBack::put();
     let (_guard, handle, terminal, view) = chat_window(cx, true, a_turn_that_left_two_running());
     handle
         .update(cx, |_, window, cx| {
@@ -103,6 +109,7 @@ fn a_thread_with_nothing_left_running_has_no_such_chip(cx: &mut TestAppContext) 
         Event::Said { text: "Hello.".into(), fresh: true },
         Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
     ];
+    let _chip = ChipBack::put();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     handle
         .update(cx, |_, window, cx| {
@@ -115,6 +122,7 @@ fn a_thread_with_nothing_left_running_has_no_such_chip(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn a_press_on_the_chip_opens_a_card_with_a_row_for_each_program_its_lines_where_it_has_them_and_a_stop(cx: &mut TestAppContext) {
+    let _chip = ChipBack::put();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left_two_running());
     handle
         .update(cx, |_, window, cx| {
@@ -151,6 +159,7 @@ fn a_press_on_the_chip_opens_a_card_with_a_row_for_each_program_its_lines_where_
 
 #[gpui_kit::test]
 fn a_press_on_stop_tells_the_program_which_one_and_nothing_else(cx: &mut TestAppContext) {
+    let _chip = ChipBack::put();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left_two_running());
     handle
         .update(cx, |_, window, cx| {
@@ -177,6 +186,7 @@ fn what_a_stop_has_come_to_is_the_programs_word_and_the_button_left_is_the_next_
         left(4204, "python3 -m http.server", None, &[], StopState::Failed { why: "not allowed".into() }),
     ];
     let said = vec![Event::Done { how: How::Fine, words: "done".into(), secs: 1 }, Event::Running { items }];
+    let _chip = ChipBack::put();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     handle
         .update(cx, |_, window, cx| {
@@ -201,6 +211,7 @@ fn what_a_stop_has_come_to_is_the_programs_word_and_the_button_left_is_the_next_
 
 #[gpui_kit::test]
 fn the_card_is_shut_with_the_last_program_that_it_listed(cx: &mut TestAppContext) {
+    let _chip = ChipBack::put();
     let (_guard, handle, terminal, view) = chat_window(cx, true, a_turn_that_left_two_running());
     handle
         .update(cx, |_, window, cx| {
@@ -221,6 +232,7 @@ fn the_card_is_shut_with_the_last_program_that_it_listed(cx: &mut TestAppContext
 fn where_the_row_is_narrow_the_chip_is_the_first_to_go_behind_the_count_and_the_card_of_the_count_has_it(cx: &mut TestAppContext) {
     let mut said = super::foot_height::busiest_at_work();
     said.push(Event::Running { items: two_left() });
+    let _chip = ChipBack::put();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     handle
         .update(cx, |_, window, cx| {

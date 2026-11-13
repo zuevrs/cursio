@@ -153,7 +153,7 @@ impl ChatView {
             changes: acts.changes.as_ref().map(|(words, _)| words.clone()),
             branch: acts.branch.as_ref().map(|(words, dot, _)| (words.clone(), *dot)),
             ports: acts.ports.as_ref().map(|(words, _)| words.clone()),
-            running: self.running_count(cx),
+            running: tray::chip_count(self.running_count(cx)),
             asking,
         };
         // The room is the line's: the card's width (the pane without the sides of the composer, and no wider than the column) less the 12 points that the line

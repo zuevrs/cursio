@@ -175,6 +175,10 @@ mod view_strips;
 mod foot_row;
 mod foot_chips;
 mod running_card;
+mod tray;
+#[cfg(test)]
+pub(crate) use tray::ChipBack;
+mod tray_view;
 mod view_swap;
 mod view_thoughts;
 mod view_calls;
@@ -1620,13 +1624,16 @@ impl ChatView {
                 async {}
             }),
         ];
-        // The seconds that it has been at work are counted on the screen.
+        // The seconds that it has been at work are counted on the screen, and every third second how long each program it left running has been there
+        // (the tray: a Thread that has none draws nothing for it).
         cx.spawn(async move |this, cx| {
+            let mut second = 0u32;
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
+                second = second.wrapping_add(1);
                 let alive = this.update(cx, |this, cx| {
                     // A Thread that is kept as a picture counts nothing (`still`).
-                    if !this.still && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some()) {
+                    if !this.still && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && !log.running.is_empty())) {
                         cx.notify();
                     }
                 });
