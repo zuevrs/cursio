@@ -1009,10 +1009,10 @@ mod tests {
     #[test]
     fn a_window_of_a_month_is_the_months_and_never_the_weeks() {
         // Codex on Free and Go: the one window it tells is 43,200 minutes. It stood in the week's place until the month had a place of its own.
-        let line = token_count(r#"{"primary":{"used_percent":8,"window_minutes":43200,"resets_at":1794400000},"secondary":null,"plan_type":"free"}"#, "2026-10-12T10:00:00Z");
+        let line = token_count(r#"{"primary":{"used_percent":8,"window_minutes":43200,"resets_at":1793527200},"secondary":null,"plan_type":"free"}"#, "2026-10-12T10:00:00Z");
         let told = parse_codex_token_count(&line).unwrap();
         assert_eq!((told.five_hour, told.week), (None, None));
-        assert_eq!(told.month, Some(Window { used: 8.0, resets_at: 1_794_400_000 }));
+        assert_eq!(told.month, Some(Window { used: 8.0, resets_at: 1_793_527_200 }));
         assert_eq!(told.plan.as_deref(), Some("free"));
         // From three weeks up it is a month, from five days a week; the week's own length is untouched, and the lengths in between are told by their place.
         for (minutes, place_two, expected) in [(10_080, false, Slot::Week), (20_159, false, Slot::Week), (20_160, false, Slot::Month), (43_200, true, Slot::Month), (7_200, false, Slot::Week), (300, true, Slot::Five)] {
@@ -1021,8 +1021,8 @@ mod tests {
         assert_eq!(slot_of(Some(1440.0), 0), Slot::Five, "a day with no neighbour is told by its place: the first");
         assert_eq!(slot_of(Some(1440.0), 1), Slot::Week, "and the second is the longer");
         assert_eq!(slot_of(None, 0), Slot::Five);
-        // Said, it is counted against thirty days and has its own place after the week (twenty days before its reset, a third of the month is gone, and 8% used is under the pace).
-        let said = super::said(&told, 1_794_400_000 - 20 * 86_400, 0).expect("a month that has not reset");
+        // Said, it is counted against thirty days and has its own place after the week (a minute after it was told, twenty days before its reset: a third of the month is gone, and 8% used is under the pace).
+        let said = super::said(&told, TEN + 60, 0).expect("a month that has not reset");
         assert!(said.five.is_none() && said.week.is_none() && said.month.is_some());
         assert_eq!(said.month.as_ref().map(|part| part.percent), Some(8));
         assert_eq!(said.brief(), "month 8%");
@@ -1030,7 +1030,7 @@ mod tests {
         assert!(left_tip(&said).unwrap().starts_with("Monthly: 92% left, resets "));
         assert!(said.resets.is_some(), "the next reset is the month's where it is the only window");
         // A month that has reset is not said.
-        assert_eq!(super::said(&told, 1_794_400_001, 0), None);
+        assert_eq!(super::said(&told, 1_793_527_201, 0), None);
     }
 
     #[test]
