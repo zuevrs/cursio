@@ -174,7 +174,6 @@ fn only_write_waits_for_the_disk_and_it_waits_once_for_each_write() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg_attr(windows, ignore = "a writer is refused with access denied when a reader has the file open, and then the reader of the test waits for ever, so the test never ends")]
 #[test]
 fn a_reader_never_sees_half_of_a_file_that_two_writers_are_writing() {
     use std::sync::atomic::{AtomicBool, Ordering};
