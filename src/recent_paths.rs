@@ -73,7 +73,7 @@ pub fn recent(sources: &Sources, exists: &dyn Fn(&Path) -> bool) -> Vec<PathBuf>
             break;
         }
         let folder = Path::new(&run.folder);
-        for word in words(&run.line).iter().take(WORDS_LOOKED_AT) {
+        for word in words_as(&run.line, !cfg!(windows)).iter().take(WORDS_LOOKED_AT) {
             if let Some(path) = path_of(word, folder, sources.home) {
                 found.take(path);
             }
@@ -95,13 +95,15 @@ pub fn shown_folder(path: &Path, home: Option<&Path>) -> String {
     let parent = path.parent().unwrap_or(path);
     match home.and_then(|home| parent.strip_prefix(home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => format!("~/{}", rest.display()),
+        // Below the home folder the path is said with `/` whichever system it is on: `~/work\app` would be two kinds of separator in one line.
+        Some(rest) => format!("~/{}", rest.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")),
         None => parent.display().to_string(),
     }
 }
 
-/// The words of a command line as a shell reads them, as far as a path needs: blanks part them, quotes and a backslash hold a blank in one.
-fn words(line: &str) -> Vec<String> {
+/// The words of a command line as a shell reads them, as far as a path needs: blanks part them, quotes hold a blank in one, and where `backslash_quotes` (a Unix shell: a Windows one
+/// has none, its backslash is a letter of a path, `C:\Users\me`) a backslash holds the letter after it.
+fn words_as(line: &str, backslash_quotes: bool) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut started = false;
@@ -115,10 +117,10 @@ fn words(line: &str) -> Vec<String> {
         } else if double {
             match ch {
                 '"' => double = false,
-                '\\' => escaped = true,
+                '\\' if backslash_quotes => escaped = true,
                 _ => word.push(ch),
             }
-        } else if ch == '\\' {
+        } else if ch == '\\' && backslash_quotes {
             escaped = true;
             started = true;
         } else if ch == '\'' {
@@ -154,13 +156,14 @@ fn path_of(word: &str, folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
     if word.is_empty() || word.contains(['$', '*', '?', '[', '`', '{', '|', '<', '>', ';', '&', '(', ')']) || word.chars().any(char::is_control) {
         return None;
     }
-    let named = word.contains('/') || word.starts_with('~') || word == "." || word == ".." || has_extension(word);
+    // A path of Windows is cut by `\` as well: `~\todo.md`, `src\app`.
+    let named = word.contains('/') || (cfg!(windows) && word.contains('\\')) || word.starts_with('~') || word == "." || word == ".." || has_extension(word);
     if !named {
         return None;
     }
     let whole = if word == "~" {
         home?.to_path_buf()
-    } else if let Some(rest) = word.strip_prefix("~/") {
+    } else if let Some(rest) = word.strip_prefix("~/").or_else(|| word.strip_prefix("~\\").filter(|_| cfg!(windows))) {
         home?.join(rest)
     } else if word.starts_with('~') {
         // `~name` is another person's home folder, which Cursio does not look up.
@@ -205,3 +208,5 @@ fn lexical(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod windows_tests;

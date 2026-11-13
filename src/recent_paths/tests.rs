@@ -152,7 +152,8 @@ fn a_word_is_a_path_when_it_says_so_and_options_and_patterns_are_not() {
 
 #[test]
 fn a_command_line_is_read_in_words_as_a_shell_reads_them() {
-    let words = |line: &str| words(line);
+    // The reading of a Unix shell, on every system (`words_as`); the one of a Windows shell, where a backslash is no quote, is in `windows_tests`.
+    let words = |line: &str| words_as(line, true);
     assert_eq!(words("cd 'My Project/\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}'"), ["cd", "My Project/\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}"]);
     assert_eq!(words(r#"vim "a b/c d.txt" e\ f.txt"#), ["vim", "a b/c d.txt", "e f.txt"]);
     assert_eq!(words("  ls   -la  "), ["ls", "-la"]);
