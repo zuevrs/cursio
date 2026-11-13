@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::ffi::CString;
 #[cfg(all(not(test), unix))]
 use std::os::unix::ffi::OsStrExt as _;
-#[cfg(not(test))]
+#[cfg(any(not(test), windows))]
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -156,8 +156,8 @@ pub fn proc_stat_ticks(stat: &str) -> Option<Ticks> {
     Some(Ticks { busy, total })
 }
 
-/// Percentage of a volume used from its `statvfs` block counts (`1 - f_bavail / f_blocks`).
-#[cfg(any(unix, test))]
+/// Percentage of a volume used from its `statvfs` block counts (`1 - f_bavail / f_blocks`), or from the sizes that Windows gives for a volume and for the memory.
+#[cfg(any(unix, windows, test))]
 pub fn disk_used_percent(blocks: u64, available: u64) -> Option<f32> {
     if blocks == 0 {
         return None;
@@ -165,6 +165,14 @@ pub fn disk_used_percent(blocks: u64, available: u64) -> Option<f32> {
     let avail = available.min(blocks);
     let used = blocks.saturating_sub(avail);
     Some(((used as f64 / blocks as f64) * 100.0).clamp(0.0, 100.0) as f32)
+}
+
+/// The ticks of Windows: the kernel time that `GetSystemTimes` gives holds the idle time too, so what the processors did is user plus kernel less idle, over all that they could
+/// have done, user plus kernel. A counter read a moment after the others can show more idle than the rest: never a busy time below nothing.
+#[cfg(any(windows, test))]
+pub fn windows_ticks(idle: u64, kernel: u64, user: u64) -> Ticks {
+    let total = kernel.saturating_add(user);
+    Ticks { busy: total.saturating_sub(idle), total }
 }
 
 /// Percentage of the volume containing `path` that is used (`statvfs`).
@@ -180,11 +188,95 @@ pub fn disk_percent(path: &Path) -> Option<f32> {
     disk_used_percent(vfs.f_blocks as u64, vfs.f_bavail as u64)
 }
 
-/// The use of a Windows volume is read with `GetDiskFreeSpaceExW` (M4); until then it cannot be told, which is `None`.
-#[cfg(all(not(test), windows))]
+/// Percentage of the volume containing `path` that is used (`GetDiskFreeSpaceExW`).
+#[cfg(windows)]
 pub fn disk_percent(path: &Path) -> Option<f32> {
-    let _ = path;
-    None
+    windows_counters::disk(path)
+}
+
+/// The counters of Windows, the three calls that the other systems make with `host_statistics`, `/proc` and `statvfs`: `GetSystemTimes`, `GlobalMemoryStatusEx` and
+/// `GetDiskFreeSpaceExW`, declared here by hand as the rest of the program declares what it takes of the system (no crate for three calls).
+#[cfg(windows)]
+mod windows_counters {
+    use super::{Ticks, disk_used_percent, windows_ticks};
+    use std::path::Path;
+
+    /// A `FILETIME`: a count of 100 ns in two halves.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+
+    impl FileTime {
+        fn count(self) -> u64 {
+            (u64::from(self.high) << 32) | u64::from(self.low)
+        }
+    }
+
+    /// A `MEMORYSTATUSEX`.
+    #[repr(C)]
+    struct MemoryStatus {
+        length: u32,
+        load: u32,
+        total_physical: u64,
+        available_physical: u64,
+        total_page_file: u64,
+        available_page_file: u64,
+        total_virtual: u64,
+        available_virtual: u64,
+        available_extended: u64,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetSystemTimes(idle: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
+        fn GlobalMemoryStatusEx(status: *mut MemoryStatus) -> i32;
+        fn GetDiskFreeSpaceExW(directory: *const u16, available: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+    }
+
+    /// The counters of all the processors, as `Ticks`.
+    pub fn ticks() -> Option<Ticks> {
+        let (mut idle, mut kernel, mut user) = (FileTime::default(), FileTime::default(), FileTime::default());
+        // SAFETY: three writable counters of the size that the call writes.
+        let told = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) };
+        (told != 0).then(|| windows_ticks(idle.count(), kernel.count(), user.count()))
+    }
+
+    /// The share of the physical memory that is in use, the available part being what the system can give a program at once (the standby lists too), as Linux's `MemAvailable` is.
+    pub fn memory() -> Option<f32> {
+        let mut status = MemoryStatus {
+            length: std::mem::size_of::<MemoryStatus>() as u32,
+            load: 0,
+            total_physical: 0,
+            available_physical: 0,
+            total_page_file: 0,
+            available_page_file: 0,
+            total_virtual: 0,
+            available_virtual: 0,
+            available_extended: 0,
+        };
+        // SAFETY: `status` is whole and has its length in it, as the call asks.
+        let told = unsafe { GlobalMemoryStatusEx(&mut status) };
+        if told == 0 {
+            return None;
+        }
+        disk_used_percent(status.total_physical, status.available_physical)
+    }
+
+    /// The share of the volume that holds `path` that is used, of what this person may use (a quota is not counted as free space).
+    pub fn disk(path: &Path) -> Option<f32> {
+        use std::os::windows::ffi::OsStrExt as _;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let (mut available, mut total, mut free) = (0u64, 0u64, 0u64);
+        // SAFETY: `wide` ends in a NUL and lives for the call; the three numbers are writable.
+        let told = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, &mut total, &mut free) };
+        if told == 0 {
+            return None;
+        }
+        disk_used_percent(total, available)
+    }
 }
 
 /// Where a sampler gets raw counters from. Real implementations read the kernel; tests use `FakeSource`.
@@ -385,12 +477,22 @@ fn clock_offset(at: i64) -> i64 {
     }
 }
 
-/// The local time of Windows is read with `GetTimeZoneInformation` (M4); until then the clock is told in UTC, which is what the call gives where the
-/// system cannot say (the answer of `localtime_r` that failed).
+/// The local time of Windows is the clock of the computer with its summer time (`os_time::utc_offset`): a reading at `at` is told as that clock tells it.
+#[cfg(windows)]
+fn windows_clock_offset(at: i64) -> i64 {
+    crate::os_time::utc_offset(UNIX_EPOCH + std::time::Duration::from_secs(at.max(0) as u64))
+}
+
 #[cfg(all(not(test), windows))]
 fn clock_offset(at: i64) -> i64 {
-    let _ = at;
-    0
+    #[cfg(feature = "offscreen")]
+    if crate::widgets::deterministic_clock() {
+        return 0;
+    }
+    if (0..86_400).contains(&at) {
+        return 0;
+    }
+    windows_clock_offset(at)
 }
 
 /// Current Unix timestamp in seconds (fixed to `12:58:47` when `deterministic_clock()` is active).
@@ -492,13 +594,13 @@ impl Source for FileSource {
     }
 }
 
-/// Real kernel source for macOS (`host_statistics`, `host_statistics64`, `sysctl`, `statvfs`) and Linux (`/proc`, `statvfs`). On Windows it cannot tell yet.
-#[cfg(not(test))]
+/// Real kernel source for macOS (`host_statistics`, `host_statistics64`, `sysctl`, `statvfs`), Linux (`/proc`, `statvfs`) and Windows (`GetSystemTimes`, `GlobalMemoryStatusEx`, `GetDiskFreeSpaceExW`).
+#[cfg(any(not(test), windows))]
 pub struct RealSource {
     home: PathBuf,
 }
 
-#[cfg(not(test))]
+#[cfg(any(not(test), windows))]
 impl RealSource {
     pub fn new() -> Self {
         let home = crate::procinfo::home().unwrap_or_else(|| PathBuf::from("/"));
@@ -624,16 +726,15 @@ impl Source for RealSource {
     }
 }
 
-/// Counters of a Windows computer are `GetSystemTimes`, `GlobalMemoryStatusEx` and `GetDiskFreeSpaceExW` (M4); until then none can be told, so a
-/// sampler gives no reading and the meter says `Waiting for metrics`, as it does before the first reading.
-#[cfg(all(not(test), windows))]
+/// Counters of a Windows computer are `GetSystemTimes`, `GlobalMemoryStatusEx` and `GetDiskFreeSpaceExW` (`windows_counters`).
+#[cfg(windows)]
 impl Source for RealSource {
     fn ticks(&mut self) -> Option<Ticks> {
-        None
+        windows_counters::ticks()
     }
 
     fn memory(&mut self) -> Option<f32> {
-        None
+        windows_counters::memory()
     }
 
     fn disk(&mut self) -> Option<f32> {
@@ -703,6 +804,43 @@ Shmem:            50000 kB
         assert_eq!(disk_used_percent(0, 0), None);
     }
 
+    /// The meter of this computer on Windows reads its counters (`GetSystemTimes`, `GlobalMemoryStatusEx`, `GetDiskFreeSpaceExW`). Before `build263b` every reading was none there, and Settings,
+    /// Computers said `Waiting for metrics` for good.
+    #[cfg(windows)]
+    #[test]
+    fn this_windows_computer_gives_its_cpu_its_memory_and_its_disk() {
+        let mut sampler = Sampler::new(Box::new(RealSource::new()));
+        let now = now_unix();
+        let first = sampler.sample_at(now).expect("a first reading: the counters of this computer can be read");
+        assert!(first.cpu.is_none(), "a first reading has no earlier counters to be compared with");
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let second = sampler.sample_at(now + 1).expect("a second reading");
+        assert!(second.cpu.is_some_and(|cpu| (0.0..=100.0).contains(&cpu)), "cpu: {:?}", second.cpu);
+        assert!(second.memory > 0.0 && second.memory <= 100.0, "memory: {}", second.memory);
+        assert!(second.disk > 0.0 && second.disk <= 100.0, "disk: {}", second.disk);
+    }
+
+    /// The clock of the meter on Windows is the clock of the computer: in the zone of the computer, not in UTC. (A computer that is in UTC cannot show the difference.)
+    #[cfg(windows)]
+    #[test]
+    fn the_clock_of_the_meter_on_windows_is_the_clock_of_this_computer() {
+        let at = 1_752_000_000_i64;
+        let said = crate::os_time::utc_offset(UNIX_EPOCH + std::time::Duration::from_secs(at as u64));
+        assert_eq!(windows_clock_offset(at), said, "the offset of this computer's zone at that moment");
+        assert_eq!(windows_clock_offset(-5), windows_clock_offset(0), "a moment before 1970 is asked as 1970");
+    }
+
+    /// The kernel time that Windows counts holds the idle time too, so what the processors did is user plus kernel less idle.
+    #[test]
+    fn the_ticks_of_windows_are_what_the_processors_did_over_all_they_could_have_done() {
+        // Idle 100, kernel 300 (the idle 100 is in it), user 50: 250 of 350.
+        assert_eq!(windows_ticks(100, 300, 50), Ticks { busy: 250, total: 350 });
+        // Counters that were read a moment apart can show more idle than the rest: never a busy time below nothing.
+        assert_eq!(windows_ticks(500, 300, 50), Ticks { busy: 0, total: 350 });
+        // 450 of 600 after 250 of 350: 200 of 250 in between.
+        assert_eq!(cpu_percent(windows_ticks(100, 300, 50), windows_ticks(150, 500, 100)), Some(80.0));
+    }
+
     #[test]
     fn ring_keeps_last_ten_and_computes_freshness_with_fake_clock() {
         let mut ring = Ring::new();
@@ -745,8 +883,7 @@ Shmem:            50000 kB
         assert_eq!(second, Reading { cpu: Some(25.0), memory: 52.0, disk: 61.0, at: 1005 });
     }
 
-    /// What a Windows computer's source says until M4 (no ticks, no memory, no disk) is what any source says that cannot read its kernel: the sampler
-    /// gives no reading, and the meter says that it waits.
+    /// What any source says that cannot read its kernel (no ticks, no memory, no disk): the sampler gives no reading, and the meter says that it waits.
     #[test]
     fn a_source_that_can_tell_nothing_gives_no_reading_and_the_meter_waits() {
         struct Blind;
