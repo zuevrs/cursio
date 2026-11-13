@@ -741,3 +741,6 @@ fn mark_of_door(marks: Rc<Marks>) -> AnyElement {
         marks.door.set(Some(at));
     })
 }
+
+#[cfg(all(test, windows))]
+mod windows_tests;

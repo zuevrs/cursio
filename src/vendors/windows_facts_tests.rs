@@ -206,3 +206,12 @@ fn temp(name: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
+
+#[test]
+fn on_windows_claude_shows_the_npm_line_of_its_card_and_not_the_one_for_a_unix_shell() {
+    let shown = |windows: bool| install_for(VendorId::Claude.spec(), windows).iter().map(|way| (way.label, way.line)).collect::<Vec<_>>();
+    // `curl ... | bash` is a line for a Unix shell: PowerShell reads `curl` as another command and has no `bash`, so the first screen that showed it gave a person nothing that runs.
+    assert_eq!(shown(true), [("npm", "npm install -g @anthropic-ai/claude-code")], "the one line of the card that Windows runs");
+    // Every other system has both lines of the card, the first as it was.
+    assert_eq!(shown(false).iter().map(|(label, _)| *label).collect::<Vec<_>>(), ["curl", "npm"]);
+}

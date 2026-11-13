@@ -321,6 +321,8 @@ fn tidy(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod windows_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
