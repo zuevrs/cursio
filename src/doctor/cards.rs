@@ -353,15 +353,20 @@ pub fn session(args: &[String]) -> i32 {
     let Some(product) = words.first().and_then(|word| crate::accounts::product_named(word)) else {
         return refuse("which agent? (claude, codex, omp, pi, cursor, opencode, gemini, dsh)");
     };
+    let mut store = None;
     let rows = match (file, words.get(1)) {
         (Some(file), None) => tail::last_exchanges(product, &file, tail::EXCHANGES),
         (None, Some(id)) => {
             let cwd = cwd.or_else(|| std::env::current_dir().ok()).unwrap_or_default();
+            store = store_here(product, &cwd, id);
             tail::preview_here(product, &cwd, id)
         }
         _ => return refuse("give the id of a session, or --file with the file of one, and not both"),
     };
-    let (counts, log) = session_counts(product, &rows, crate::acp::folders_here);
+    let (mut counts, log) = session_counts(product, &rows, crate::acp::folders_here);
+    if let Some((state, _)) = &store {
+        counts["thread_store"] = state.clone();
+    }
     if json {
         println!("{counts}");
     } else if counts["reader"] == false {
@@ -381,5 +386,25 @@ pub fn session(args: &[String]) -> i32 {
     if let (false, Some(said)) = (json, &log) {
         println!("{said}");
     }
+    if let (false, Some((_, Some(said)))) = (json, &store) {
+        println!("{said}");
+    }
     0
+}
+
+/// What the store of an agent whose card names one says of the session `id` that the agent says exists (`ThreadStore::behind`): counts as data, and
+/// the one line where the files that are read are behind the store. None for every agent whose card names no store, and for a computer that has no home
+/// for the agent to look into. Nothing is read out of the store, only the names and the times of the files.
+fn store_here(product: Product, cwd: &std::path::Path, id: &str) -> Option<(Value, Option<String>)> {
+    let sessions = product.spec().sessions?;
+    let store = sessions.thread_store()?;
+    let homes = crate::sessions::homes_here()?;
+    let file = crate::sessions::past_here(product, cwd, id).and_then(|past| past.file);
+    Some(store_state(store, product.spec().key, sessions.home_in(&homes), file.as_deref()))
+}
+
+/// The counts and the line of the check of `store` in `home` for a session whose file is `file`: `present` is whether the home has the store at all.
+pub(super) fn store_state(store: &crate::vendors::session_facts::ThreadStore, key: &str, home: &std::path::Path, file: Option<&std::path::Path>) -> (Value, Option<String>) {
+    let said = store.behind(key, home, file);
+    (json!({"present": store.newest(home).is_some(), "behind": said.is_some()}), said)
 }

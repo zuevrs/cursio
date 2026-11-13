@@ -1016,7 +1016,27 @@ impl VendorSessionStore for CodexSessions {
     fn handoff_line(&self, line: &Value, into: &mut crate::handoff::Builder) {
         codex_handoff_line(line, into);
     }
+
+    fn thread_store(&self) -> Option<&'static super::session_facts::ThreadStore> {
+        Some(&THREAD_STORE)
+    }
 }
+
+/// Codex's thread store, which `codex migrate-rollouts` fills from the legacy rollouts ("Inspect or migrate legacy local sessions to paginated thread
+/// history": its own `--help`) and whose SQLite databases `migrate-nfs-db` names. The files watched are its state database, `state_<n>.sqlite` (the one
+/// whose table `threads` `sessions::codex` already reads for the names of Codex Desktop's threads), and the `-wal` file that a database in the
+/// write-ahead mode has beside it, directly in its home. What is NOT KNOWN is whether the paginated history is kept in that very file: no home that has
+/// the store was at hand to look at the names of. A name that does not exist makes the canary silent and never wrong, so the first look at a real home
+/// with the store (`cursio doctor --session codex ID` for a session that Codex has just made) is what shows whether this is the file, and the names
+/// here are the one place to mend if it is not.
+pub const THREAD_STORE: super::session_facts::ThreadStore = super::session_facts::ThreadStore {
+    files: &[
+        super::session_facts::NameShape { begins: "state_", ends: ".sqlite" },
+        super::session_facts::NameShape { begins: "state_", ends: ".sqlite-wal" },
+    ],
+    slack_secs: 60,
+    source: "codex --help (migrate-rollouts, migrate-nfs-db) and sessions::codex (state_<n>.sqlite); not seen on a home that has the paginated store",
+};
 
 /// Whether `session_id` exists under `home/sessions/**/*.jsonl`, or `*.jsonl.zst` where Codex packed it (returns `true` if `sessions/` is absent or empty).
 pub(crate) fn codex_session_exists(home: &Path, session_id: &str) -> bool {
