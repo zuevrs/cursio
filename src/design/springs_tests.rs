@@ -138,6 +138,16 @@ fn a_move_is_over_when_its_numbers_are_at_the_end_and_have_stopped() {
 }
 
 #[test]
+fn a_move_that_is_over_is_drawn_at_its_end_whole_and_not_where_the_spring_is_a_tenth_short() {
+    let start = Instant::now();
+    let glide = Glide::between(SETTLE, [0.0], [46.0], start);
+    let over = start + glide.run() + Duration::from_millis(1);
+    assert!(glide.settled(over));
+    assert_eq!(glide.drawn(over), [46.0], "the end itself, as soon as it is over");
+    assert_eq!(glide.drawn(after(start, 5_000)), [46.0], "and long after");
+}
+
+#[test]
 fn a_target_that_is_the_same_changes_nothing_and_a_time_before_the_beginning_is_the_beginning() {
     let start = Instant::now();
     let mut glide = Glide::between(SETTLE, [0.0], [50.0], start + Duration::from_millis(100));
