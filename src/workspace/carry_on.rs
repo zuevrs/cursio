@@ -380,7 +380,7 @@ fn custom_acp_after_dash_dash(command: &str) -> Option<(&str, &str)> {
     let after = after.trim();
     let first = split_command_words(after).into_iter().next()?;
     let unquoted = first.trim_matches(['"', '\'']);
-    let has_path = unquoted.contains('/');
+    let has_path = names_a_place(unquoted);
     let base = first_command_binary(after)?;
     if !has_path && is_product_acp_binary(base) {
         return None;
@@ -397,12 +397,18 @@ fn is_product_acp_binary(base: &str) -> bool {
     })
 }
 
+/// Whether a word of a command line names a place (`/opt/tools/adapter`, `C:\tools\adapter.exe`) and not a program to be looked for on `PATH`:
+/// it has a separator of the system in it, and a Windows has two of them.
+fn names_a_place(word: &str) -> bool {
+    word.contains(crate::os_paths::separators())
+}
+
 fn first_command_path_exists(command: &str) -> bool {
     let Some(word) = split_command_words(command).into_iter().next() else {
         return false;
     };
     let word = word.trim_matches(['"', '\'']);
-    word.contains('/') && Path::new(word).is_file()
+    names_a_place(word) && Path::new(word).is_file()
 }
 
 #[cfg(test)]

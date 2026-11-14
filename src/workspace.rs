@@ -199,6 +199,8 @@ mod font_nan_tests;
 mod own_face_cluster_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod restore_old_tests;
+#[cfg(test)]
+mod restore_carry_on_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_notice_tests;
 #[cfg(all(test, feature = "offscreen"))]
