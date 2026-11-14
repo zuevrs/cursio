@@ -94,9 +94,12 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
 /// What a list with no session in it says, before an agent that could not be read is named.
 const NOTHING: &str = "palette: projects, query \"\", 0 results\n  nothing: No other session is running on this computer\n";
 
-/// A door that answers the line `<word> <id>` for any session, and what it was asked: the card's door and the id of the session, in order.
-fn door_saying(word: &'static str) -> (doors::Stand, Arc<Mutex<Vec<(Door, String)>>>) {
-    let asked: Arc<Mutex<Vec<(Door, String)>>> = Arc::default();
+/// What a stand-in door was asked, in order: the card's door and the id of the session.
+type Questions = Arc<Mutex<Vec<(Door, String)>>>;
+
+/// A door that answers the line `<word> <id>` for any session, and what it was asked.
+fn door_saying(word: &'static str) -> (doors::Stand, Questions) {
+    let asked: Questions = Arc::default();
     let record = asked.clone();
     let stand = doors::Stand::new(Duration::ZERO, move |door, row| {
         record.lock().unwrap().push((door, row.id.clone()));
