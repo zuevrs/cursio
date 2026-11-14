@@ -1426,6 +1426,15 @@ pub(super) fn code_shown(total: usize, steps: usize) -> usize {
     total.min(CODE_FIRST + steps * CODE_STEP)
 }
 
+/// From how many lines a block of code says its length in its head. Under it the eye counts the lines at a glance, and a number is only one
+/// more word in the head.
+pub(super) const LENGTH_FROM: usize = 12;
+
+/// What the head of a block of `lines` lines says of its length, after the language (`41 lines`), or nothing for a short block.
+pub(super) fn length_words(lines: usize) -> Option<String> {
+    (lines >= LENGTH_FROM).then(|| format!("{lines} lines"))
+}
+
 /// What the control for more says: how many lines the next step brings.
 pub(super) fn code_more_words(left: usize) -> String {
     let next = left.min(CODE_STEP);
@@ -1564,6 +1573,8 @@ pub(super) struct CodeInside {
     pub(super) lines: AnyElement,
     pub(super) foot: Option<AnyElement>,
     pub(super) ground: gpui_kit::Hsla,
+    /// How many lines the block has in all, those behind the way to more too: what a head says of its length.
+    pub(super) total: usize,
 }
 
 /// The lines of a block of code and the way to more of them. The words are in the colours of `highlight`, and a block of more than
@@ -1663,7 +1674,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
             .children(fewer)
             .into_any_element()
     });
-    CodeInside { lines, foot, ground: plan.palette.ground }
+    CodeInside { lines, foot, ground: plan.palette.ground, total: plan.total }
 }
 
 /// A block of code: a head with the language on the left and the way to copy on the right, then the lines (see `code_inside`).
@@ -1671,6 +1682,10 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
     let dim = dim(theme);
     let row = row_of_part(id);
     let inside = code_inside(lang, code, id, theme, mono, view, cx);
+    let length = length_words(inside.total);
+    if length.is_none() {
+        forget_named(&format!("chat-block-length-{id}"));
+    }
     let copy = Clipboard::new(SharedString::from(format!("copy-block-{id}")))
         .with_size(Size::Small)
         .value(SharedString::from(code.to_string()))
@@ -1695,7 +1710,19 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
                 .border_color(theme.card_border)
                 .text_size(px(META))
                 .text_color(dim)
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(lang.to_string())))
+                // The language, and after it how long the block is: a narrow head cuts the language and keeps the length.
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(S2))
+                        .when(!lang.is_empty(), |cell| cell.child(div().min_w_0().truncate().child(SharedString::from(lang.to_string()))))
+                        .children(length.map(|words| {
+                            named(div().flex_none().whitespace_nowrap().child(SharedString::from(words)), move || format!("chat-block-length-{id}"))
+                        })),
+                )
                 .child(named(div().flex_none().child(copy), move || format!("chat-code-copy-{row}"))),
         )
         .child(inside.lines)

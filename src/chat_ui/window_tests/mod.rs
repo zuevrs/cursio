@@ -413,6 +413,7 @@ mod printed_call;
 mod web_search;
 mod plan_outcome;
 mod code_scroll;
+mod code_length;
 mod rule_block;
 mod remote_picture;
 mod table_copy;

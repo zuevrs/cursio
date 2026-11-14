@@ -6,6 +6,7 @@ mod rows_and_slots;
 mod changed_counts;
 mod slash_values;
 mod code_and_blocks;
+mod code_length;
 mod cards_and_modes;
 mod light_rows;
 mod fold_failures;
