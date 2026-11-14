@@ -17,8 +17,10 @@ const STAND_IN: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- /tmp/stand
 
 /// A folder of its own in the temp folder: the one that holds the places of a test, to be removed at its end.
 fn world(name: &str) -> PathBuf {
-    // The temp folder of a Mac is a link (`/var` is `/private/var`): the places are told as the system tells them.
-    let base = std::env::temp_dir().canonicalize().unwrap_or_else(|_| std::env::temp_dir());
+    // The temp folder of a Mac is a link (`/var` is `/private/var`): the places are told as the system tells them. `std`'s `canonicalize` tells them on Windows in the
+    // long spelling (`\\?\C:\...`), which the worktree that the program makes is never in (it says `C:\...`, `os_fs::canonical`), so the folder of the tasks would be no
+    // prefix of the folder of the worktree: the program's own way of saying a real path is used.
+    let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let dir = base.join(format!("cursio-isolation-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a folder");
