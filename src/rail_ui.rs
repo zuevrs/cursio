@@ -3500,6 +3500,8 @@ mod tests {
     mod lit_plate;
     #[cfg(feature = "offscreen")]
     mod file_drop;
+    #[cfg(feature = "offscreen")]
+    mod tip_key;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
