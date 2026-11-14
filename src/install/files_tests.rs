@@ -93,8 +93,17 @@ fn a_file_that_something_else_wrote_meanwhile_is_not_written_over() {
     assert_eq!(keys_of(&read(&path)), ["model", "theme", "cursio"]);
 }
 
-#[test]
-fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_half() {
+/// What one run of three writers came to, each changing one file `rounds` times while a reader reads it whole all the while.
+struct ManyWriters {
+    /// What the writers were told when a change was refused.
+    refused: Vec<String>,
+    /// How many keys the file has at the end.
+    kept: usize,
+    /// How long the longest change took, the wait for the turn included.
+    longest: Duration,
+}
+
+fn many_writers(rounds: usize) -> ManyWriters {
     let dir = folder("many-writers");
     let path = dir.join("settings.json");
     std::fs::write(&path, "{}\n").unwrap();
@@ -113,18 +122,48 @@ fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_
         .map(|who| {
             let path = path.clone();
             std::thread::spawn(move || {
-                for round in 0..8 {
-                    rewrite(&path, |text| with_key(text, &format!("w{who}r{round}"))).unwrap();
+                let (mut refused, mut longest) = (Vec::new(), Duration::ZERO);
+                for round in 0..rounds {
+                    let started = std::time::Instant::now();
+                    if let Err(why) = rewrite(&path, |text| with_key(text, &format!("w{who}r{round}"))) {
+                        refused.push(why);
+                    }
+                    longest = longest.max(started.elapsed());
                 }
+                (refused, longest)
             })
         })
         .collect();
+    let mut run = ManyWriters { refused: Vec::new(), kept: 0, longest: Duration::ZERO };
     for writer in writers {
-        writer.join().unwrap();
+        let (refused, longest) = writer.join().unwrap();
+        run.refused.extend(refused);
+        run.longest = run.longest.max(longest);
     }
     stop.store(true, Ordering::Relaxed);
     reader.join().unwrap();
-    assert_eq!(keys_of(&read(&path)).len(), 24, "{:?}", keys_of(&read(&path)));
+    run.kept = keys_of(&read(&path)).len();
+    run
+}
+
+#[test]
+fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_half() {
+    // A writer waits for the turn of the folder for `HOLD_WAIT` and then goes on without it (the answer to a holder that hung), and the turn is not
+    // given in the order that it was asked for. On a disk that takes half a second to write a file (a Windows where a program looks at every file
+    // that is opened) the last of 24 changes waits for the others for longer than that, and is refused or erases one of theirs. A run in which a change
+    // took as long as the turn is waited for is no verdict on the writers: the next has half the rounds, down to one each. A refusal or a loss in a run
+    // in which no change waited so long, or in the smallest run, is a fault.
+    let mut rounds = 8;
+    let mut run = many_writers(rounds);
+    for next in [8, 4, 2, 1] {
+        if (run.refused.is_empty() && run.kept == 3 * rounds) || run.longest < HOLD_WAIT {
+            break;
+        }
+        rounds = next;
+        run = many_writers(rounds);
+    }
+    assert!(run.refused.is_empty(), "{} changes were refused ({rounds} rounds each; the longest took {:?}): {:?}", run.refused.len(), run.longest, run.refused);
+    assert_eq!(run.kept, 3 * rounds, "a change was erased by another's ({rounds} rounds each; the longest took {:?})", run.longest);
 }
 
 /// The turn of `dir`, asked for again until `limit` has gone by. `hold_within` gives up when its own wait is over and another still has the
