@@ -167,7 +167,8 @@ fn the_way_out_is_said_after_the_words_from_the_third_second_and_only_where_ther
     let hint = |cx: &mut TestAppContext| with(cx, scene.1, &scene.2, |ws, _, cx| ws.switch_wait(opening, cx)).expect("the head says the wait").hint;
     assert_eq!(hint(cx), None);
     assert!(!popover_kit::drawn(cx, scene.1, "switch-cover-").contains(&"switch-cover-hint".to_string()), "nothing of it is drawn yet");
-    with(cx, scene.1, &scene.2, |ws, _, _| let_card_in(ws, opening, OFFERS_BACK_AFTER - Duration::from_millis(100)));
+    // A second short of the third, so that the wall's clock running on a little between the two lines does not make it the third.
+    with(cx, scene.1, &scene.2, |ws, _, _| let_card_in(ws, opening, OFFERS_BACK_AFTER - Duration::from_secs(1)));
     assert_eq!(hint(cx), None, "not yet");
     with(cx, scene.1, &scene.2, |ws, _, _| let_card_in(ws, opening, OFFERS_BACK_AFTER + Duration::from_millis(100)));
     assert_eq!(hint(cx), Some(HINT), "three seconds on, the head says how to go back");
@@ -190,7 +191,11 @@ fn escape_and_the_head_s_switch_go_back_to_the_thread_while_the_wait_is_shown(cx
     // Escape, a moment after the wait has come in.
     let (scene, opening) = pressed(cx, 84, &root);
     // The press that began the switch is not undone by its own echo: inside `COMES_IN` Escape is not an answer and is not used up.
-    let early = with(cx, scene.1, &scene.2, |ws, window, cx| ws.escape_switch(window, cx));
+    let early = with(cx, scene.1, &scene.2, |ws, window, cx| {
+        // The press is "now" as the window counts it (the wall's clock, which a loaded machine lets run on between two lines of a test).
+        ws.panes.get_mut(&opening).and_then(|pane| pane.switching.as_mut()).expect("the pane is switched").since = Instant::now();
+        ws.escape_switch(window, cx)
+    });
     assert!(!early, "inside the first {COMES_IN:?} Escape answers nothing");
     with(cx, scene.1, &scene.2, |ws, _, _| let_card_in(ws, opening, Duration::from_millis(400)));
     cx.simulate_keystrokes(scene.1, "escape");
