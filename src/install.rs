@@ -527,7 +527,9 @@ fn rewrite_with(
                 // `text` is what was read from the file, and the check just before found it still in the file. A copy that a crash cut
                 // short would be the one that `Backup::First` never makes again (`atomic_file::keep_copy` makes it whole and on the disk).
                 if keep == Backup::Each || !backup.exists() {
-                    crate::atomic_file::keep_copy(&target, &backup, text.as_bytes()).map_err(io)?;
+                    // `text` has no byte-order mark: a Windows editor's, which `os_fs::read_text` takes off, is the person's and stays in the copy.
+                    let was = std::fs::read(&target).unwrap_or_else(|_| text.as_bytes().to_vec());
+                    crate::atomic_file::keep_copy(&target, &backup, &was).map_err(io)?;
                 }
                 Ok(Some(backup))
             }
