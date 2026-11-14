@@ -24,6 +24,11 @@ const RENAMING_MOST: f32 = 260.0;
 const CLOSE_GAP: f32 = 1.0;
 const CLOSE_AFTER: f32 = 3.0;
 
+/// How far the strip's box reaches past its first and its last tab while the tabs fit (design points). The strip clips what it holds to its box, and the
+/// picked tab's pill casts a shadow that falls 2 points and blurs 7 (`design::picked_look`): with the box hugging the tabs that shadow was cut off hard at
+/// the first and the last chip. The room is the sum of the two and a point more, and no more than the gap beside the strip (`BETWEEN_THINGS`, 8) by much.
+const SHADOW_ROOM: f32 = 10.0;
+
 #[cfg(test)]
 std::thread_local! {
     static STRIP_CHIPS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -887,6 +892,7 @@ impl Workspace {
         } else {
             (0.0, bar_height, edges.right, INSET + caption)
         };
+        let shadow_room = self.shadow_room(strip_row.is_empty());
         div()
             .absolute()
             .top(px(row_top))
@@ -945,7 +951,7 @@ impl Workspace {
                             // A strip of no width is still a child of the bar and has a gap on each side of it: one of them is taken back, so that the
                             // list of tabs stands one gap from the sessions' toggle, as it stands from the plus.
                             .when(no_room, |this| this.invisible().w(px(0.0)).ml(px(-controls::SM)).overflow_hidden())
-                            .child(probe::named(
+                            .child(
                                 div()
                                     .id("tab-strip")
                                     .h_full()
@@ -953,6 +959,11 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .gap(px(tabs::GAP))
+                                    // The box reaches `shadow_room` past the tabs on each side, and the margin takes the same back: the strip is as wide in the bar as it was
+                                    // and its tabs stand where they stood; only what it clips to is wider (`SHADOW_ROOM`). Everything that reads the strip's width for room
+                                    // takes the room out again (`strip_room_real`).
+                                    .px(px(shadow_room))
+                                    .mx(px(-shadow_room))
                                     .rounded(px(design::R_SMALL))
                                     .overflow_x_scroll()
                                     .track_scroll(&self.tab_scroll)
@@ -963,9 +974,13 @@ impl Workspace {
                                         cx.stop_propagation();
                                         this.drop_paths_on_strip(dropped.paths(), window, cx);
                                     }))
-                                    .children(strip_row),
-                                || "tab-strip".to_string(),
-                            ))
+                                    .children(strip_row)
+                                    // The name of the strip is at the strip's own place, inside the room: a mark that filled the whole box would be a child as wide as the box, and
+                                    // the scroll counts a box's padding again on top of the extent of its children (it would say the strip scrolls by the room).
+                                    .children(probe::mark(|| "tab-strip".to_string()).map(|mark| {
+                                        div().absolute().top_0().bottom_0().left(px(shadow_room)).right(px(shadow_room)).child(mark)
+                                    })),
+                            )
                             .when(more_before, |this| this.child(edge_fade(ground, true)))
                             .when(more_after, |this| this.child(edge_fade(ground, false))),
                     )
@@ -1346,9 +1361,26 @@ impl Workspace {
         crate::scale::design(self.strip_room_real())
     }
 
-    /// The same room in the window's own points, which is what the gap a folded strip takes back and a chip's room are made of.
+    /// The same room in the window's own points, which is what the gap a folded strip takes back and a chip's room are made of. The strip's box is wider than its place
+    /// by the room it clips shadows with, on both sides (`strip_shadow_room_real`): that is not room for a tab, and it is taken out, so that what is laid out reads the
+    /// room it read before there was any.
     fn strip_room_real(&self) -> f32 {
-        f32::from(self.tab_scroll.bounds().size.width) + self.spare.get()
+        f32::from(self.tab_scroll.bounds().size.width) - 2.0 * self.strip_shadow_room_real() + self.spare.get()
+    }
+
+    /// How far the strip's box reaches past its tabs just now (`SHADOW_ROOM`), in design points: while they fit. A strip that scrolls has tabs out of sight at its edge, and the
+    /// room would show them there past the fade (and `scroll_to_item` would stand a tab it brings into view in it); a strip with no tab has nothing that casts a shadow.
+    /// Whether the tabs fit is read where the strip's own scroll puts it, which does not depend on the room.
+    fn shadow_room(&self, no_tabs: bool) -> f32 {
+        if no_tabs || self.tab_scroll.max_offset().x > px(2.0) { 0.0 } else { SHADOW_ROOM }
+    }
+
+    /// How far the strip's box reached past its tabs in the frame that was drawn last, in the window's own points: from the box's edge to where the first tab stands. It is
+    /// measured and not asked of `shadow_room`, because the box that `bounds` gives is the one of the last frame, and the room it was drawn with is the one that was asked then.
+    pub(super) fn strip_shadow_room_real(&self) -> f32 {
+        let edge = self.tab_scroll.bounds().origin.x;
+        let most = crate::scale::lens(SHADOW_ROOM);
+        self.tab_scroll.bounds_for_item(0).map_or(0.0, |first| f32::from(first.origin.x - edge).clamp(0.0, most))
     }
 
     /// What the list of all tabs takes of the strip's room while it stands, in the window's own points: the gap before it and its width
