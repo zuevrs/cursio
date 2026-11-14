@@ -3074,6 +3074,7 @@ impl Host {
             card.is_some(),
             self.forced,
             self.hovered,
+            false,
         );
         let doings = std::mem::replace(&mut self.doings, rail::doings_version());
         let said_more = doings != self.doings;
