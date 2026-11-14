@@ -15,14 +15,15 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// with Node 22.19, Gemini CLI, Grok and dsh not checked) and, for Claude Code, by the page `claude_setup.html:1748-1793` of the saved pages
 /// (`.local\bin\claude.exe`, `.local\share\claude`, `.claude`, `.claude.json`). Codex and OpenCode are native too, by the npm registry of 2026-11-10: `@openai/codex`
 /// lists `@openai/codex-win32-x64` and `-win32-arm64`, and `opencode-ai` lists `opencode-windows-x64`, `-windows-arm64` and a baseline build (the saved page that
-/// said they ran in WSL2 only was old). Nothing else is known, so nothing else is written: the places of the others stay empty.
+/// said they ran in WSL2 only was old). The folder of Cursor Agent's program is from a real PC (`AppData\Local\cursor-agent`, 2026-11-14). Nothing else is known, so
+/// nothing else is written: the places of the others stay empty.
 /// Mended to the new fact (build264, item 2): the Thread of Claude Code and of Codex starts an npm adapter with `node`, as pi's does, so their cards say they need Node.js.
 const PAGES: [Page; 9] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
     (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
     (VendorId::Omp, Way::Native, &[], &[], None),
     (VendorId::Pi, Way::Native, &[], &[], Some("Node.js 22.19 or newer")),
-    (VendorId::Cursor, Way::Native, &[], &[], None),
+    (VendorId::Cursor, Way::Native, &["AppData\\Local\\cursor-agent"], &[], None),
     (VendorId::OpenCode, Way::Native, &[], &[], None),
     (VendorId::Gemini, Way::Unknown, &[], &[], None),
     (VendorId::Grok, Way::Unknown, &[], &[], None),
@@ -169,7 +170,11 @@ fn the_folders_of_the_cards_come_under_the_profile_whichever_system_reads_them()
     let home = Path::new(if cfg!(windows) { "C:\\Users\\a" } else { "/home/a" });
     assert_eq!(under(home, ".local\\bin"), home.join(".local").join("bin"));
     let cards: Vec<_> = VendorId::ALL.iter().map(|id| id.spec()).collect();
-    assert_eq!(program_dirs_under(home, &cards), vec![home.join(".local").join("bin")], "only Claude Code's page names a folder");
+    assert_eq!(
+        program_dirs_under(home, &cards),
+        vec![home.join(".local").join("bin"), home.join("AppData").join("Local").join("cursor-agent")],
+        "only Claude Code's page and the installer of Cursor Agent name a folder, in the order of the cards"
+    );
     let twice = [VendorId::Claude.spec(), VendorId::Claude.spec()];
     assert_eq!(program_dirs_under(home, &twice).len(), 1, "a folder is listed once");
 }

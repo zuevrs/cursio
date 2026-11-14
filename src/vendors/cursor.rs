@@ -161,10 +161,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help`: `--model <model>` (line 34). It names no flag for how much the model thinks (a thinking model is another model id).
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
-    // The plan's table (section 4): native on Windows. No page that was kept names its folders, so none is written, and none says how the program is put
+    // The plan's table (section 4): native on Windows. No page that was kept names its own files, so none is written, and none says how the program is put
     // there either: its card has a line for a Unix shell only (`curl ... | bash`), so a PC is shown where its page is, with the word that says to look there,
     // and no line (build264). The address is the homepage of the Agents page (`first_hour_words_tests` keeps that).
+    // The folder of its program was seen on a real PC (2026-11-14): its installer puts `cursor-agent.cmd`, `cursor-agent.ps1` and `versions` in
+    // `AppData\Local\cursor-agent` under the profile and that folder on the person's PATH, which a window that began before the install does not have.
     windows: super::windows::OnWindows {
+        program_dirs: &["AppData\\Local\\cursor-agent"],
         install_words: Some("Look at https://cursor.com/cli for how to install it on Windows."),
         ..super::windows::OnWindows::NATIVE
     },
