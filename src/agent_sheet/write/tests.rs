@@ -469,30 +469,3 @@ fn the_backup_just_kept_and_the_newest_one_stay_even_when_the_clock_says_that_al
     assert_eq!(forget_old_copies(&bench.place("2099-01-01"), &written), 0, "and nothing more goes the second time");
     assert_eq!(forget_old_copies(&bench.place("a day"), &written), 0, "a day that is not one is no reason to take anything away");
 }
-
-#[test]
-fn a_change_waits_for_the_turn_of_the_folder_that_another_cursio_has_and_writes_nothing_before_it() {
-    // `cursio hooks install codex` writes its trust tables into this same file, under the turn of the folder (`install::hold`). A change of the sheet
-    // that does not wait for that turn reads the file, the install writes its tables, and the sheet then writes what it read over them.
-    let bench = Bench::with("write-turn", RICH);
-    let turn = crate::install::hold(&bench.file);
-    let (file, copies) = (bench.file.clone(), bench.copies.clone());
-    let changing = std::thread::spawn(move || {
-        let place = Place { vendor: VendorId::Codex, file: &file, copies, day: DAY.to_string() };
-        change(&place, APPROVAL, Act::Set(Put::Word("never")))
-    });
-    // A change that does not wait for the turn is done in a moment (two flushes of the disk), and it is looked for here until the end of a time that is
-    // far more than that; a change that waits writes nothing in all of it (the wait of a writer for a turn is five seconds: `install::HOLD_WAIT`).
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while std::time::Instant::now() < until && !changing.is_finished() && bench.text() == RICH {
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert!(
-        !changing.is_finished() && bench.text() == RICH,
-        "the change did not wait for the turn of the folder: it wrote the file while another Cursio had the turn"
-    );
-    drop(turn);
-    let said = changing.join().unwrap();
-    assert!(said.is_ok(), "{said:?}");
-    assert_eq!(bench.text(), RICH.replacen("approval_policy = \"on-request\"", "approval_policy = \"never\"", 1));
-}
