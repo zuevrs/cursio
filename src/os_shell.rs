@@ -450,6 +450,10 @@ pub fn with_bin_for(shell: &Path, line: &str) -> String {
 /// that file with its ending. npm leaves a script with no ending beside its shim, which the bare name finds, and that is left as it was. `cmd` reads a bare
 /// name as it is, a program that is an `.exe` needs nothing, and a line that is more than one command, or names a way, or is a quote or a variable
 /// (`"$CURSIO_BIN" acp`, spelt by `with_bin_for`) is the person's and goes as it was.
+///
+/// Windows PowerShell 5.1 has no `&&` (`The token '&&' is not a valid statement separator in this version`), and the line that pi's card types to mend an old
+/// version is two commands of npm that `&&` joins. A line of commands that `&&` joins, typed into PowerShell, is spelt with the joiner of that shell
+/// (`Typed::and_then`: the next command only when the one before went well), each command as a line of one would be.
 #[cfg(any(windows, test))]
 pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
     let dialect = dialect_of(shell);
@@ -458,6 +462,12 @@ pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<
         return line.to_string();
     }
     let body = line.trim_end_matches(['\r', '\n']);
+    if dialect == Dialect::PowerShell {
+        let commands = commands_of(body);
+        if commands.len() > 1 {
+            return powershell_chain(&commands, &line[body.len()..], &found).unwrap_or_else(|| line.to_string());
+        }
+    }
     let Some((program, file)) = batch_file(body, &found) else {
         return line.to_string();
     };
@@ -485,6 +495,45 @@ fn batch_file<'a>(command: &'a str, found: &impl Fn(&str) -> Option<PathBuf>) ->
     }
     let is_batch = |path: &PathBuf| path.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| kind.eq_ignore_ascii_case("cmd") || kind.eq_ignore_ascii_case("bat"));
     found(program).filter(is_batch).map(|file| (program, file))
+}
+
+/// The commands of a line as `&&` joins them: where it stands alone between two spaces and is not in a quote. A line that has none is one command.
+#[cfg(any(windows, test))]
+fn commands_of(body: &str) -> Vec<&str> {
+    let mut commands = Vec::new();
+    let (mut from, mut at) = (0, 0);
+    while at < body.len() {
+        let rest = &body[at..];
+        if rest.starts_with(['"', '\'']) {
+            at += quoted_len(rest);
+        } else if rest.starts_with(" && ") {
+            commands.push(&body[from..at]);
+            at += " && ".len();
+            from = at;
+        } else {
+            at += rest.chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    commands.push(&body[from..]);
+    commands
+}
+
+/// A line of `commands` that `&&` joined, as PowerShell is typed it: each command through `cmd /c` where it is a shim (as a line of one is), and the next inside the
+/// braces of the one before it, so that it runs only when that one ran and went well. None when a command is empty or is not a plain one (a list, a pipe, a
+/// redirection, a group): the line is then the person's and goes as it was. `ending` is what the line ended with (its Return).
+#[cfg(any(windows, test))]
+fn powershell_chain(commands: &[&str], ending: &str, found: &impl Fn(&str) -> Option<PathBuf>) -> Option<String> {
+    let mut spelt = Vec::with_capacity(commands.len());
+    for command in commands {
+        let command = command.trim();
+        if command.is_empty() || !crate::agents::one_simple_command(command) {
+            return None;
+        }
+        spelt.push(if batch_file(command, found).is_some() { format!("cmd /c {command}") } else { command.to_string() });
+    }
+    let last = spelt.pop()?;
+    let joined = spelt.iter().rev().fold(last, |after, command| PowerShell.and_then(command, &after));
+    Some(format!("{joined}{ending}"))
 }
 
 /// How a line that is typed into a shell is spelt: a name quoted so that the shell reads it as one word, a folder entered, and two commands
@@ -655,6 +704,9 @@ mod shim_tests;
 /// The line that starts an agent in a Git Bash, where the agent's only file is a `.cmd` (b1551).
 #[cfg(test)]
 mod git_bash_cmd_tests;
+/// The line of more than one command typed into PowerShell (b1552).
+#[cfg(test)]
+mod joiner_tests;
 #[cfg(test)]
 mod outside_tests;
 
