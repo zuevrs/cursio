@@ -219,3 +219,47 @@ fn there_is_nothing_to_ask_where_tmux_or_cursor_agent_is_not() {
     assert_eq!(persistent_in(&[], PATIENT), Reading::Absent);
     assert_eq!(persistent_in(&[PathBuf::from("relative/folder")], PATIENT), Reading::Absent, "a folder that is not given from the root is not looked in");
 }
+
+// ---- a second screen onto one of them (`Join a session...`, build273) ----------------------------------------------------------
+
+/// A session of the list is gone to by the name that tmux gave it, which is what `persist attach` takes; the id of its chat is only how it is found.
+#[test]
+fn a_persistent_session_is_attached_to_by_its_name_and_one_that_is_not_listed_any_more_has_ended() {
+    use super::join::Asked;
+    let ran = |ok: bool, stdout: &str, stderr: &str| Outcome::Ran { ok, stdout: stdout.to_string(), stderr: stderr.to_string() };
+    let listing = list(&[line("cursor-open", "1", "c-open", "Screen open somewhere", "/work/app"), line("cursor-away", "0", "c-away", "No terminal on it", "/work/other")]);
+    assert_eq!(attach_of(ran(true, &listing, ""), "c-away", "cursor-agent"), Asked::Screen("cursor-agent persist attach cursor-away".to_string()));
+    assert_eq!(attach_of(ran(true, &listing, ""), "c-open", "cursor-agent"), Asked::Screen("cursor-agent persist attach cursor-open".to_string()), "a session that a terminal has is one that another can join");
+    // A chat that no session of the list runs ended since the list that was shown was read, and so did a server that is not there any more.
+    assert_eq!(attach_of(ran(true, &listing, ""), "c-gone", "cursor-agent"), Asked::Ended);
+    assert_eq!(attach_of(ran(true, "", ""), "c-away", "cursor-agent"), Asked::Ended);
+    assert_eq!(attach_of(ran(false, "", "no server running on /tmp/tmux-501/cursor-agent"), "c-away", "cursor-agent"), Asked::Ended);
+    // No program to ask is no way there; a tmux that does not answer or answers badly says so in a few clean words, and never says nothing.
+    assert_eq!(attach_of(Outcome::Missing, "c-away", "cursor-agent"), Asked::NotHere);
+    assert_eq!(attach_of(Outcome::TimedOut, "c-away", "cursor-agent"), Asked::Unsaid("it did not answer in time".to_string()));
+    assert_eq!(attach_of(Outcome::Failed("permission denied".to_string()), "c-away", "cursor-agent"), Asked::Unsaid("permission denied".to_string()));
+    assert_eq!(attach_of(ran(false, "", ""), "c-away", "cursor-agent"), Asked::Unsaid("it ended with an error".to_string()));
+    let Asked::Unsaid(why) = attach_of(ran(false, "", &format!("bad\u{1b}[2J\n{}", "long ".repeat(100))), "c-away", "cursor-agent") else { panic!("a line that says why") };
+    assert!(why.chars().count() <= 80 && !why.contains('\n') && !why.contains('\u{1b}'), "{why:?}");
+    // A name that cannot be typed after `attach` is not typed.
+    let odd = list(&[line("cursor away", "0", "c-odd", "A name with a blank", "/work/app")]);
+    assert_eq!(attach_of(ran(true, &odd, ""), "c-odd", "cursor-agent"), Asked::Ended, "a name that Cursor Agent never gives is not a session of its own");
+}
+
+/// The same asked of a tmux that is looked for: one listing, and nothing attached or started.
+#[test]
+fn the_door_of_a_persistent_session_is_one_listing_of_tmux_and_nothing_is_attached() {
+    use super::join::Asked;
+    let dirs = programs(lists_what_is_beside_it());
+    say(&dirs, &list(&[line("cursor-away", "0", "c-away", "No terminal on it", "/work/other")]));
+    assert_eq!(attach_in(&dirs, PATIENT, Product::Cursor, "c-away"), Asked::Screen(format!("{} persist attach cursor-away", Product::Cursor.binary())));
+    assert_eq!(attach_in(&dirs, PATIENT, Product::Cursor, "c-gone"), Asked::Ended);
+    // No tmux, no Cursor Agent and nowhere to look are no way there, and nothing is asked of a program that is not the agent's.
+    let only_the_agent = crate::testkit::scratch::fresh("persistent-attach-no-tmux");
+    crate::testkit::stage::executable(&only_the_agent.join("cursor-agent"), "#!/bin/sh\nexit 0\n");
+    assert_eq!(attach_in(&[only_the_agent], PATIENT, Product::Cursor, "c-away"), Asked::NotHere);
+    let only_tmux = crate::testkit::scratch::fresh("persistent-attach-no-agent");
+    crate::testkit::stage::executable(&only_tmux.join("tmux"), "#!/bin/sh\necho 'it should not have been asked' >&2\nexit 9\n");
+    assert_eq!(attach_in(&[only_tmux], PATIENT, Product::Cursor, "c-away"), Asked::NotHere);
+    assert_eq!(attach_in(&[], PATIENT, Product::Cursor, "c-away"), Asked::NotHere);
+}

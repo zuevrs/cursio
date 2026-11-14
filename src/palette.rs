@@ -2220,8 +2220,8 @@ impl Entry {
     }
 
     /// A session that runs, in the list of `Join a session...`: the session's own name, and a quiet line of whose it is, whether it works or waits for the person, and how
-    /// long ago it began (`workspace/card/join_words.rs` makes the words). A session that waits for the person is listed first and drawn as asking. The agent's mark is the
-    /// picture of the row, as for an earlier session; the folder is in the words that find it and not in the line.
+    /// long ago it began (`workspace/card/join_words.rs` makes the words). A session that waits for the person is drawn as asking, in its place in the list. The agent's mark
+    /// is the picture of the row, as for an earlier session; the folder is in the words that find it and not in the line.
     pub fn join(running: &crate::sessions::Running, title: &str, detail: &str, waiting: bool) -> Entry {
         Entry {
             choice: Choice::Join(Box::new(running.clone())),

@@ -233,7 +233,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // opens was not seen on a Claude Code that runs here, and the pid file of a program in a terminal says `interactive`, which is not one. Remote Control (claude.ai) is the account's
     // own service and no address of it is on this computer. So the door is one that Cursio names and does not open (`screens.tsv` of build273).
     #[cfg(feature = "gui")]
-    join: super::join::Door::Nothing { why: "`claude attach` is for its background sessions and Cursio has not tried it, and a session in a terminal is shown on claude.ai only" },
+    join: super::join::Door::Nothing { why: "its attach command is for the sessions it keeps in the background, and Cursio has not tried it" },
 };
 
 /// What kind each of Claude Code's modes is (`mode_look`), from the adapter's own words for them (the frame of `chat_options.rs`): Default "prompts for dangerous

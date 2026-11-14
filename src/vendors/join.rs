@@ -25,7 +25,7 @@ pub enum Holder {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Door {
     /// No second screen that Cursio opens: the agent has none (a running session can only be gone back to by starting the agent on it again), or the way it has
-    /// is one that Cursio has not been able to try. `why` is the reason, as one clause that a person reads after `has no second screen to join:`.
+    /// is one that Cursio has not been able to try. `why` is the reason, as one clause in plain words that a person reads after `<agent> has no second screen:`.
     Nothing { why: &'static str },
     /// The agent's session is kept by `Holder`, and its own screen goes to it.
     Held(Holder),
