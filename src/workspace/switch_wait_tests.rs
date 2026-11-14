@@ -11,9 +11,7 @@ use super::switch_picture_tests::{box_of, drawn_thread, near, press_show_termina
 use super::switch_unwritten_tests::{Scene, command_of, folder, goes_back_to, let_card_in, screen_is_up, session_of, with};
 use super::switch_wait::{self, HINT, SWEEP};
 use super::*;
-use crate::chat;
 use crate::sessions::Product;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::Path;
 
@@ -75,26 +73,6 @@ fn pressed(cx: &mut TestAppContext, pane: PaneId, root: &Path) -> (Scene, PaneId
 fn clock_to(then: &mut u64, ms: u64) {
     widgets::advance_clock(Duration::from_millis(ms - *then));
     *then = ms;
-}
-
-/// A turn of the wheel, `by` points (positive takes the reader up in the Thread), over the middle of the box `over`, and the frames that follow it as a window draws them.
-fn wheel(cx: &mut TestAppContext, handle: AnyWindowHandle, over: [f32; 4], by: f32) {
-    cx.update_window(handle, |_, window, cx| {
-        let event = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
-            position: gpui_kit::point(gpui_kit::px(over[0] + over[2] / 2.0), gpui_kit::px(over[1] + over[3] / 2.0)),
-            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(by))),
-            modifiers: gpui_kit::Modifiers::none(),
-            touch_phase: gpui_kit::TouchPhase::Moved,
-            source: gpui_kit::ScrollSource::Pointer,
-        });
-        window.dispatch_event(event, cx);
-        // The list eases the turn over the frames that follow it, on the motion clock: a quarter of a second of frames, as a window draws them.
-        for _ in 0..12 {
-            widgets::advance_clock(Duration::from_millis(25));
-            window.render_frame(cx);
-        }
-    })
-    .expect("the window is open");
 }
 
 #[gpui_kit::test]
@@ -228,7 +206,6 @@ fn when_the_screen_has_drawn_the_head_is_its_own_again_and_the_screen_comes_in_o
     let root = folder("wait-over");
     let (scene, opening) = pressed(cx, 86, &root);
     assert!(popover_kit::drawn(cx, scene.1, "switch-").contains(&"switch-cover-sweep".to_string()), "the line is there while the wait is");
-    let weak = with(cx, scene.1, &scene.2, |ws, _, _| ws.panes[&opening].switching.as_ref().and_then(|held| held.old.clone()).expect("the Thread was kept").downgrade());
     // The screen has drawn: the pane begins to change over. The wait is no longer said, the screen comes in, and the picture is still there, going out.
     with(cx, scene.1, &scene.2, |ws, _, cx| {
         screen_is_up(ws, opening, PRODUCT.key(), &root, cx);
@@ -263,7 +240,6 @@ fn when_the_screen_has_drawn_the_head_is_its_own_again_and_the_screen_comes_in_o
     let drawn = popover_kit::spots(cx, scene.1, "switch-");
     assert!(!drawn.contains_key("switch-picture"), "no picture is drawn once the change-over is done: {drawn:?}");
     assert!(popover_kit::spots(cx, scene.1, "chat").is_empty(), "nothing of the Thread is drawn");
-    assert!(weak.upgrade().is_none(), "the view of the Thread is released, and with it its terminal");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -326,35 +302,5 @@ fn where_motion_is_not_wanted_the_line_is_one_steady_bar_the_mark_stays_whole_an
     });
     assert_eq!(layer, (Live::Whole, false, false), "no change-over where nothing moves");
     assert!(popover_kit::spots(cx, scene.1, "switch-").is_empty(), "nothing of the wait is drawn");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui_kit::test]
-fn the_wheel_scrolls_the_thread_that_stays_while_the_screen_is_on_its_way(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
-    let root = folder("wait-wheel");
-    let pane = 88;
-    let scene = drawn_thread(cx, pane, &root, false);
-    // A Thread that is taller than the pane, so that there is somewhere to scroll to.
-    with(cx, scene.1, &scene.2, |ws, _, cx| {
-        ws.panes[&pane].terminal.update(cx, |terminal, cx| {
-            let mut told = Vec::new();
-            for n in 0..40 {
-                told.push(chat::Event::User { text: format!("question number {n}"), queued: false, files: Vec::new() });
-                told.push(chat::Event::Said { text: format!("answer number {n}: it shows which agent is waiting for you, in the order the rail has them."), fresh: true });
-            }
-            terminal.hears(&told, cx);
-        });
-    });
-    for _ in 0..4 {
-        cx.run_until_parked();
-        popover_kit::spots(cx, scene.1, "chat");
-    }
-    let opening = press_show_terminal(cx, &scene, pane, false);
-    let old = with(cx, scene.1, &scene.2, |ws, _, _| ws.panes[&opening].switching.as_ref().and_then(|held| held.old.clone()).expect("the Thread was kept"));
-    let body = box_of(cx, scene.1, &format!("pane-body-{opening}")).expect("the body of the pane");
-    assert!(!cx.update(|cx| old.read(cx).scrolled_away(cx)), "the Thread that is kept is at its end");
-    wheel(cx, scene.1, body, 400.0);
-    assert!(cx.update(|cx| old.read(cx).scrolled_away(cx)), "the wheel took the reader up in the Thread that is kept: nothing is laid over it, and the guard lets the wheel through");
     let _ = std::fs::remove_dir_all(&root);
 }

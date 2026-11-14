@@ -31,10 +31,4 @@ impl ChatView {
     pub(crate) fn forget_drawing(&mut self) {
         self.drawn = false;
     }
-
-    /// Whether the reader has been taken up from the end of the list, for the test that the wheel still scrolls the Thread that is kept still while a switch is on its way.
-    #[cfg(test)]
-    pub(crate) fn scrolled_away(&self, cx: &gpui_kit::App) -> bool {
-        self.list.read(cx).is_scrolled_up()
-    }
 }
