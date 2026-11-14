@@ -1,0 +1,214 @@
+//! What may move (A829: "the work of an agent is told in too many places that move, and the rail's is a circle"). The window tells the work of ONE Thread by ONE thing
+//! that moves, the live line at the end of the Thread (`work_motion`); the marks of its tab and head and the dot of its pill stand still while it does, a tab that is
+//! not in front keeps its dots turning, and the rail turns the tab's own dots. That stays true only if a new thing that moves is looked at when it is made, so every
+//! place of the program that puts something in motion for as long as it is drawn is a row below:
+//!
+//! - what MOVES: a `spinner(` (the arc), a `dot_grid(` or `dot_grid_at(` (the dotted loader), a `Shimmer::new(` (a word with a band that sweeps), a `breathing(` (a
+//!   dot that pulses) or a `.repeat()` (an animation that begins again for as long as it is on the screen), counted in the program of each file;
+//! - what ASKS: a call of `work_motion::dots`, `work_motion::moves_for` or `work_motion::rail_dots`, which says which place of the window it is (`Place::Tab`,
+//!   `Head`, `Pill`, `Line`, `Rail`, `Elsewhere`): those are the places that tell an agent's work and that take the one rule, `moves_for`;
+//! - and the REASON that the thing may move: it asks the rule, or it is no agent's work (a load, a connection, a save), or it is inside the rows of a Thread and is
+//!   listed here for the next look.
+//!
+//! A new mover with no row fails here until its file has one, and a row that says more than its file has fails too: the table only changes with the code. The
+//! unit tests of a file are not read (`programs`), and the tests of this table are not part of the program.
+
+use super::*;
+use std::collections::BTreeMap;
+
+/// The places of the window that tell an agent's work, in the words of `work_motion::Place::slug`: said here too because this table is read in the build that has no
+/// window (`work_motion` is not there), and the test at the end says that the two lists are one.
+const PLACES: &[&str] = &["tab", "head", "pill", "line", "rail", "elsewhere"];
+
+/// The kinds of a thing that moves, and the text that makes each: counted as calls (`is_a_call`: not a method, not a longer name, not a definition, not a comment).
+const MOVERS: &[(&str, &[&str])] = &[
+    ("spinner", &["spinner("]),
+    ("dots", &["dot_grid(", "dot_grid_at("]),
+    ("shimmer", &["Shimmer::new("]),
+    ("breathing", &["breathing("]),
+];
+
+/// An animation that begins again when it ends: counted as the text, in a line that is not a comment.
+const REPEAT: &str = ".repeat()";
+
+/// Every file that moves: its path, what moves in it ("spinner 2, shimmer 1"; `-` for nothing), what it asks of `work_motion` by the place it names
+/// ("tab 3"; `-` for nothing) and the reason.
+const MOVES: &[(&str, &str, &str, &str)] = &[
+    ("src/chat_states.rs", "spinner 1", "-", "the wait of a session that loads, which says that it loads: no agent is at work in it"),
+    ("src/chat_ui/cards.rs", "spinner 1", "-", "the card of an agent that is on its way up: a start, with no live line yet, and the pill's own start is the other"),
+    ("src/chat_ui/isolation.rs", "spinner 1", "-", "a worktree that is being made for the Thread: a job of the machine and not the agent's work"),
+    ("src/chat_ui/live_line.rs", "shimmer 1", "line 1", "the live line: the one thing that moves for the Thread in front"),
+    ("src/chat_ui/omp_settings/sheet.rs", "spinner 1", "-", "a setting of omp that is being saved: a write, not the agent's work"),
+    ("src/chat_ui/rich.rs", "spinner 2, shimmer 1", "-", "inside the rows of a Thread: the verb of a tool that runs, the step of a plan that is doing and the roster of helpers, named for the next look"),
+    ("src/chat_ui/rows.rs", "shimmer 1", "-", "inside the rows of a Thread: the words of a thought that goes on, named for the next look"),
+    ("src/chat_ui/side/card.rs", "breathing 2", "-", "the side Thread is a Thread of its own, asked on the side of another: its own mark pulses while it works"),
+    ("src/chat_ui/side/live.rs", "shimmer 1", "-", "the live line of the side Thread: a second Thread, so a second line that moves is right"),
+    ("src/chat_ui/view_strips.rs", "spinner 2, shimmer 2", "pill 2", "the pill asks the rule (still while the live line stands); the arcs are a computer that reconnects and an agent that starts, which have no live line"),
+    ("src/controls.rs", "spinner 1", "-", "the waiting state of a block of settings that is not ready: not an agent's work"),
+    ("src/design/gallery.rs", "spinner 1", "-", "the page of the design shows the loader beside the other marks of a state"),
+    ("src/machines.rs", "breathing 2", "-", "a computer that connects or reconnects: a link, not an agent's work"),
+    ("src/mark.rs", "-", "elsewhere 1, tab 1", "the tile of a mark asks for a helper, a card or a chip, and the lone mark of a line asks for a tab"),
+    ("src/rail_ui.rs", "-", "rail 3", "the rail's tile, its open tile and the mark of its notch turn the same dots as the tab's mark"),
+    ("src/shell.rs", "breathing 1", "-", "the dot of a computer that is connecting: a link, not an agent's work"),
+    ("src/tsp_view.rs", "breathing 1", "-", "the dot that omp's own screen draws for a document it shows: the program tells its work there, in its own surface"),
+    ("src/widgets.rs", "repeat 2", "-", "the beat of the arc and of the breathing dot, and the cycle of the dotted loader: what every mover above is made of"),
+    ("src/widgets/shimmer.rs", "repeat 1", "-", "the sweep of a shimmer: what every shimmer above is made of"),
+    ("src/work_motion.rs", "dots 2", "-", "the one place that draws the loader that the tabs, the heads, the pill and the rail ask for"),
+    ("src/workspace/browser_view.rs", "breathing 2", "-", "the dot of a page that the agent drives: the browser pane has no live line"),
+    ("src/workspace/empty_window.rs", "repeat 1", "-", "the ripple of the window that has no tab: no agent in it"),
+    ("src/workspace/float/frame.rs", "-", "head 1", "the head of a floating pane asks the rule"),
+    ("src/workspace/pane_view.rs", "-", "head 1", "the head of a pane asks the rule"),
+    ("src/workspace/tab_pulse.rs", "-", "tab 3", "the card of a tab asks the rule for its dots and for its plate that breathes"),
+];
+
+/// How many times a call named `name` stands in a program.
+fn calls_of(text: &str, name: &str) -> usize {
+    text.match_indices(name).filter(|(at, _)| is_a_call(text, *at)).count()
+}
+
+/// What moves in a program, by kind.
+fn movers_in(text: &str) -> BTreeMap<String, usize> {
+    let mut found = BTreeMap::new();
+    for (kind, names) in MOVERS {
+        let count: usize = names.iter().map(|name| calls_of(text, name)).sum();
+        if count > 0 {
+            found.insert((*kind).to_string(), count);
+        }
+    }
+    let repeats: usize = text.lines().filter(|line| !line.trim_start().starts_with("//")).map(|line| line.matches(REPEAT).count()).sum();
+    if repeats > 0 {
+        found.insert("repeat".to_string(), repeats);
+    }
+    found
+}
+
+/// What a program asks of `work_motion`, by the place that the call names (`Place::Tab` is `tab`); `rail_dots` is always the rail's.
+fn asks_in(text: &str) -> BTreeMap<String, usize> {
+    let mut found: BTreeMap<String, usize> = BTreeMap::new();
+    for name in ["work_motion::dots(", "work_motion::moves_for("] {
+        for (at, _) in text.match_indices(name) {
+            if !is_a_call(text, at) {
+                continue;
+            }
+            let rest = text[at + name.len()..].trim_start();
+            let rest = rest.strip_prefix("crate::work_motion::").unwrap_or(rest);
+            if let Some(place) = rest.strip_prefix("Place::") {
+                let word: String = place.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+                *found.entry(word.to_lowercase()).or_default() += 1;
+            }
+        }
+    }
+    let rail = calls_of(text, "work_motion::rail_dots(");
+    if rail > 0 {
+        *found.entry("rail".to_string()).or_default() += rail;
+    }
+    found
+}
+
+/// The words of a row's count as a map: "spinner 2, shimmer 1" is `{spinner: 2, shimmer: 1}`, and `-` is none. A word that is no key of `known`, or a number
+/// that is not one, gives `Err` with what was read.
+fn counts_of(row: &str, known: &[&str]) -> Result<BTreeMap<String, usize>, String> {
+    let mut found = BTreeMap::new();
+    if row.trim() == "-" {
+        return Ok(found);
+    }
+    for part in row.split(',') {
+        let (word, number) = part.trim().split_once(' ').ok_or_else(|| format!("`{part}` is not `word number`"))?;
+        let number = number.trim().parse::<usize>().map_err(|_| format!("`{number}` is not a number"))?;
+        if !known.contains(&word) || number == 0 {
+            return Err(format!("`{word} {number}` is no kind of a thing that moves here, or none of it"));
+        }
+        if found.insert(word.to_string(), number).is_some() {
+            return Err(format!("`{word}` is said twice"));
+        }
+    }
+    Ok(found)
+}
+
+fn kinds() -> Vec<&'static str> {
+    MOVERS.iter().map(|(kind, _)| *kind).chain(["repeat"]).collect()
+}
+
+fn places() -> Vec<&'static str> {
+    PLACES.to_vec()
+}
+
+#[test]
+fn every_thing_that_moves_is_a_row_with_its_reason_and_the_table_follows_the_code() {
+    let kinds = kinds();
+    let places = places();
+    let mut wrong = Vec::new();
+    let mut seen_files = Vec::new();
+    for (file, text) in programs() {
+        let (moves, asks) = (movers_in(&text), asks_in(&text));
+        let row = MOVES.iter().find(|(name, ..)| *name == file);
+        match (row, moves.is_empty() && asks.is_empty()) {
+            (None, true) => {}
+            (None, false) => wrong.push(format!(
+                "{file}: moves {moves:?} and asks {asks:?} and has no row: a new moving thing needs a row and a reason, and a place of the window that tells an agent's work asks `work_motion`"
+            )),
+            (Some(_), true) => wrong.push(format!("{file}: has a row and nothing moves in it any more: take the row out")),
+            (Some((_, said_moves, said_asks, _)), false) => {
+                seen_files.push(file.clone());
+                match (counts_of(said_moves, &kinds), counts_of(said_asks, &places)) {
+                    (Ok(said_moves), Ok(said_asks)) => {
+                        if said_moves != moves {
+                            wrong.push(format!("{file}: moves {moves:?} and the row says {said_moves:?}"));
+                        }
+                        if said_asks != asks {
+                            wrong.push(format!("{file}: asks {asks:?} and the row says {said_asks:?}"));
+                        }
+                    }
+                    (Err(why), _) | (_, Err(why)) => wrong.push(format!("{file}: the row is wrong: {why}")),
+                }
+            }
+        }
+    }
+    for (file, _, _, reason) in MOVES {
+        if !seen_files.iter().any(|seen| seen == file) {
+            wrong.push(format!("{file}: has a row and is no file of the program that moves: take the row out"));
+        }
+        if reason.split_whitespace().count() < 6 {
+            wrong.push(format!("{file}: the reason `{reason}` is too short to say why it may move"));
+        }
+    }
+    let mut files: Vec<&str> = MOVES.iter().map(|(file, ..)| *file).collect();
+    files.sort_unstable();
+    if files.windows(2).any(|pair| pair[0] == pair[1]) {
+        wrong.push("a file has two rows".to_string());
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn every_place_that_tells_an_agents_work_is_asked_by_the_code_that_draws_it() {
+    // A place that the code never asks about is a rule that nothing follows: the table says where each is asked.
+    for place in places() {
+        let asked_by: Vec<&str> = MOVES
+            .iter()
+            .filter(|(_, _, asks, _)| counts_of(asks, &places()).is_ok_and(|asks| asks.contains_key(place)))
+            .map(|(file, ..)| *file)
+            .collect();
+        assert!(!asked_by.is_empty(), "the place `{place}` of `work_motion` is asked by no file of the program");
+    }
+}
+
+#[test]
+fn the_rows_say_only_kinds_and_places_that_exist() {
+    let (kinds, places) = (kinds(), places());
+    for (file, moves, asks, _) in MOVES {
+        assert!(counts_of(moves, &kinds).is_ok(), "{file}: {moves}");
+        assert!(counts_of(asks, &places).is_ok(), "{file}: {asks}");
+    }
+    assert!(counts_of("spinner 1, tab 1", &["spinner"]).is_err(), "a word that is no kind is refused");
+    assert!(counts_of("spinner 0", &["spinner"]).is_err(), "none of a kind is no row");
+    assert!(counts_of("spinner 1, spinner 2", &["spinner"]).is_err(), "a kind is said once");
+    assert_eq!(counts_of("-", &["spinner"]), Ok(BTreeMap::new()));
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn the_places_of_the_table_are_the_places_of_the_code() {
+    let in_code: Vec<&str> = crate::work_motion::Place::ALL.iter().map(|place| place.slug()).collect();
+    assert_eq!(in_code, PLACES, "a place that `work_motion` has and this table has not (or the other way) is a rule that one of them does not know");
+}
