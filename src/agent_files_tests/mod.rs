@@ -25,4 +25,5 @@ mod extension_files_tests;
 mod json_hooks_tests;
 mod mcp_list_tests;
 mod mcp_stand_in_tests;
+mod odd_places_tests;
 mod statusline_tests;
