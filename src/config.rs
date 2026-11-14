@@ -1758,6 +1758,37 @@ impl ThreadBackground {
     }
 }
 
+/// Whether a Thread tells its agent where it runs (`client_prompt`, b1544): a short paragraph, given to Claude Code and Codex as the system prompt of
+/// the session, which says that the agent is in Cursio, with other panes beside it, and which of Cursio's tools it has (`acp::system_paragraph`).
+/// `on` unless the file says `off`; `off` sends none. It is read at each start of a session, so a Thread that runs keeps what it began with.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ClientPrompt {
+    #[default]
+    On,
+    Off,
+}
+
+impl ClientPrompt {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ClientPrompt::On => "on",
+            ClientPrompt::Off => "off",
+        }
+    }
+
+    /// Whether the paragraph is given.
+    pub fn is_on(self) -> bool {
+        self == ClientPrompt::On
+    }
+
+    /// The choice that a switch makes.
+    pub fn of(on: bool) -> ClientPrompt {
+        if on { ClientPrompt::On } else { ClientPrompt::Off }
+    }
+}
+
 /// How big the interface is, in per cent of what it was drawn at before there was a choice: 85 to 140, in steps of 5. The
 /// text of the panes has a size of its own (`font.size`) and does not follow it.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -3273,6 +3304,9 @@ pub struct Config {
     /// `all`. Not said, it follows the Tools page (`ChatTools::of(self.tools.set)`: `panes` by default). A thread
     /// that is running keeps what it began with. Read it through `chat_tools`.
     pub chat_tools: Option<ChatTools>,
+    /// Whether a Thread tells its agent where it runs (`acp::system_paragraph`, b1544): `on` unless the file says `off`. It is a paragraph given as the
+    /// system prompt of the session to the agents that take one (Claude Code and Codex) and read when a session begins or is gone back to.
+    pub client_prompt: ClientPrompt,
     /// What the plus of the bar, the New Tab key, the first button of the window with no tab open and the first tab of a window with nothing
     /// saved open: `thread` (a new tab is the page of tiles that makes it a Thread of the agent chosen on it, or a Terminal; a split of a Thread opens the page too) or `terminal`
     /// (a new tab is a plain shell and there is no page). The other kind has its own key either way. Not said, `thread` (and `terminal` in a window that a script drives). Read it through `new_tab`.
@@ -3706,6 +3740,7 @@ impl Default for Config {
             acp_agents: Vec::new(),
             own_screen_agents: Vec::new(),
             chat_tools: None,
+            client_prompt: ClientPrompt::default(),
             new_tab: None,
             checkpoints: None,
             checkpoints_max_files: None,
@@ -4896,6 +4931,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # at only. "panes": the panes and the browser. "all": those and the screen. A thread
 # that is running keeps what it began with. (The settings, Tools, switch it on or off.)
 # chat_tools = "panes"
+# Whether a thread tells its agent where it runs: a short paragraph, given to Claude Code and Codex as the system
+# prompt of the session, which says that the agent is in Cursio, with other panes beside it, and which of Cursio's
+# tools it has. "on" (the default) or "off" (none is sent). It is read when a session begins or is gone back to; an
+# agent that does not take a system prompt is never sent one. (The settings, Tools, switch it.)
+# client_prompt = "on"
 # What the plus of the bar, the New Tab key (Cmd-T), the first button of the window with no tab open and
 # the first tab of a window with nothing saved start: "thread" (the default; a Thread, with the agent
 # that you used last in the project, and the agent is chosen in the Thread) or "terminal" (a plain shell,
@@ -8400,6 +8440,9 @@ mod rex_rail_tests;
 // The key `thread_background` (`design30_thread_glyph_field`): the default, the template's line, the reference's row and the pick.
 #[cfg(test)]
 mod thread_background_tests;
+// The key `client_prompt` (b1544): the default, the template's line, the reference's row and the pick.
+#[cfg(test)]
+mod client_prompt_tests;
 // What a Tab keeps of the panel at the right is written little and read leniently (`build100_g3`, t1 and t2).
 #[cfg(test)]
 mod panel_state_tests;
