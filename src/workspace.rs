@@ -407,6 +407,9 @@ mod tab_history_tests;
 // The x of the tab in front is drawn at rest (`build96`, t2).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_x_tests;
+// The chip of a tab in the strip holds its mark, name and x in its middle, and the strip keeps the room of the picked pill's shadow (`fix398`).
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_chip_tests;
 // The rows of the one list of tabs: one line, the x under the pointer, one flat step to light a row, the eye's 46 (`build130_tab_list_one_list`).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_list_rows_tests;
