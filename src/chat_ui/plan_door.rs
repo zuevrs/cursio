@@ -211,7 +211,9 @@ impl ChatView {
 
 /// The two buttons under the plan row `ix`, in a row of their own, or none where the door is shut. A script knows them as `chat-plan-door-KEY`,
 /// `chat-plan-copy-KEY` and `chat-plan-implement-KEY`, KEY being `ask-N` for the plan of the ask N and the number of the row for a card of steps.
-pub(super) fn under(key: String, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
+/// `inset` is how far the row is from the left of what it stands under, so that the words of the first button begin where the words above them do (a
+/// button has a padding of its own).
+pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
     let (door, copied) = view
         .read_with(cx, |this, cx| {
             let door = this.terminal.read(cx).chat().map_or(Door::Shut, |log| door_at(log, ix));
@@ -239,7 +241,7 @@ pub(super) fn under(key: String, ix: usize, theme: Theme, view: &WeakEntity<Chat
     );
     Some(
         named(
-            div().id(("plan-door", ix)).w_full().flex().flex_wrap().items_center().gap(px(S1)).pl(px(S1)).child(copy_button).child(implement_button),
+            div().id(("plan-door", ix)).w_full().flex().flex_wrap().items_center().gap(px(S1)).pl(px(inset)).child(copy_button).child(implement_button),
             move || format!("chat-plan-door-{key}"),
         )
         .into_any_element(),
