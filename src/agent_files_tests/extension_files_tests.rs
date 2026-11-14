@@ -3,22 +3,16 @@
 //! found in. Nothing in it is parsed and written again, so the asks are about whose the file is: Cursio's own is replaced and taken away,
 //! and any other is left where it is.
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
-#[cfg(unix)]
 use crate::os_fs::symlink;
-#[cfg(unix)]
 use std::path::PathBuf;
 
 use super::states::*;
 use crate::install::Hooked;
 use crate::plugins::Which;
-#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(unix)]
 enum Ext {
     NoFolder,
     NoFile,
@@ -41,7 +35,6 @@ enum Ext {
     IsAFolder,
 }
 
-#[cfg(unix)]
 const EXTS: [Ext; 17] = [
     Ext::NoFolder,
     Ext::NoFile,
@@ -62,7 +55,6 @@ const EXTS: [Ext; 17] = [
     Ext::IsAFolder,
 ];
 
-#[cfg(unix)]
 impl Ext {
     fn name(self) -> &'static str {
         match self {
@@ -88,10 +80,8 @@ impl Ext {
 }
 
 const OLDER: &str = "// cursio-extension: 0\nexport default function () {}\n";
-#[cfg(unix)]
 const SOMEBODY_ELSES: &str = "export default function () { /* mine */ }\n";
 
-#[cfg(unix)]
 struct Placed {
     folder: PathBuf,
     path: PathBuf,
@@ -100,7 +90,6 @@ struct Placed {
     before: Option<Vec<u8>>,
 }
 
-#[cfg(unix)]
 fn place(which: Which, state: Ext, home: &std::path::Path) -> Placed {
     let folder = which.default_folder_in(home);
     let path = which.file_in(&folder);
@@ -147,7 +136,7 @@ fn place(which: Which, state: Ext, home: &std::path::Path) -> Placed {
         }
         Ext::ReadOnlyOlder => {
             put(OLDER.as_bytes());
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+            crate::os_fs::set_mode(&path, 0o444).unwrap();
         }
         Ext::IsAFolder => std::fs::create_dir_all(&path).unwrap(),
     }
@@ -155,7 +144,6 @@ fn place(which: Which, state: Ext, home: &std::path::Path) -> Placed {
     Placed { folder, path, real, link, before }
 }
 
-#[cfg(unix)]
 fn exercise(which: Which, state: Ext) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-ext");
     let home = scratch.create().to_path_buf();
@@ -255,7 +243,6 @@ fn exercise(which: Which, state: Ext) -> (Broken, String) {
     (broken, outcome)
 }
 
-#[cfg(unix)]
 fn leftovers_in(path: &std::path::Path) -> Vec<String> {
     let mut names = Vec::new();
     for dir in [path.parent()].into_iter().flatten() {
@@ -269,10 +256,13 @@ fn leftovers_in(path: &std::path::Path) -> Vec<String> {
     names
 }
 
-#[cfg(unix)]
 fn run_matrix(which: Which) {
     let mut matrix = Matrix::new(&format!("extension {}", which.word()));
     for state in EXTS {
+        if matches!(state, Ext::LinkToOlder | Ext::LinkToNowhere) && !links_allowed() {
+            eprintln!("CELL extension {} | {} | NOT RUN: no right to make a symbolic link here |", which.word(), state.name());
+            continue;
+        }
         let size = if state == Ext::FiveMegabytes { 5_000_000 } else { 4_000 };
         let times = if state == Ext::FiveMegabytes { 14 } else { 3 };
         matrix.cell_costing(state.name(), size, 1, times, || {
@@ -283,13 +273,11 @@ fn run_matrix(which: Which) {
     matrix.end();
 }
 
-#[cfg(unix)]
 #[test]
 fn pi_extension_against_every_state() {
     run_matrix(Which::Pi);
 }
 
-#[cfg(unix)]
 #[test]
 fn opencode_plugin_against_every_state() {
     run_matrix(Which::OpenCode);

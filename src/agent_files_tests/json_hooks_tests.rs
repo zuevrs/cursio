@@ -4,39 +4,31 @@
 use serde_json::Value;
 
 use super::states::*;
-#[cfg(unix)]
 use crate::install::Hooked;
-#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
-#[cfg(unix)]
 fn read(setup: &Setup) -> Option<Vec<u8>> {
     std::fs::read(&setup.path).ok()
 }
 
-#[cfg(unix)]
 fn parsed(bytes: &Option<Vec<u8>>) -> Option<Value> {
     serde_json::from_slice(bytes.as_deref()?).ok()
 }
 
 /// The agent's own word for "Cursio's hooks are in": Codex without its trust table (these cells never write `config.toml`) says they are in
 /// and not yet trusted.
-#[cfg(unix)]
 fn is_in(kind: &Kind, hooked: &Hooked) -> bool {
     matches!(hooked, Hooked::Yes) || (kind.key == "codex" && matches!(hooked, Hooked::Untrusted(_)))
 }
 
 /// The states whose layout is not the one Cursio writes (two spaces, LF, a final newline): the file comes back with its keys and their order
 /// and in Cursio's layout, which no verb says.
-#[cfg(unix)]
 fn is_restyled(state: State) -> bool {
     matches!(state, State::Crlf | State::Tabs | State::FourSpaces | State::NoFinalNewline | State::OneLine)
 }
 
 /// One cell: `kind` against `state`; what each ask found wrong, and one word for what the writer did.
-#[cfg(unix)]
 fn exercise(kind: &Kind, state: State) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-json");
     let home = scratch.create().to_path_buf();
@@ -224,10 +216,13 @@ fn exercise(kind: &Kind, state: State) -> (Broken, String) {
     (broken, outcome)
 }
 
-#[cfg(unix)]
 fn run_matrix(kind: &Kind) {
     let mut matrix = Matrix::new(&format!("hooks-json {}", kind.key));
     for state in STATES {
+        if state.is_a_link() && !links_allowed() {
+            eprintln!("CELL hooks-json {} | {} | NOT RUN: no right to make a symbolic link here |", kind.key, state.name());
+            continue;
+        }
         let size = if state == State::FiveMegabytes { 5_000_000 } else { 4_000 };
         // The 5 MB file is held whole by the writer, by its copy, and by what this test keeps of it: that is a known cost, said here.
         let times = if state == State::FiveMegabytes { 14 } else { 3 };
@@ -239,31 +234,26 @@ fn run_matrix(kind: &Kind) {
     matrix.end();
 }
 
-#[cfg(unix)]
 #[test]
 fn claude_settings_json_against_every_state() {
     run_matrix(&json_kinds()[0]);
 }
 
-#[cfg(unix)]
 #[test]
 fn codex_hooks_json_against_every_state() {
     run_matrix(&json_kinds()[1]);
 }
 
-#[cfg(unix)]
 #[test]
 fn gemini_settings_json_against_every_state() {
     run_matrix(&json_kinds()[2]);
 }
 
-#[cfg(unix)]
 #[test]
 fn cursor_hooks_json_against_every_state() {
     run_matrix(&json_kinds()[3]);
 }
 
-#[cfg(unix)]
 #[test]
 fn grok_cursio_json_against_every_state() {
     run_matrix(&json_kinds()[4]);

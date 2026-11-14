@@ -2,24 +2,22 @@
 //! "would change" of a file that the real run refuses (a link to nowhere, a file that its owner made read only), and a person who had
 //! looked at what would happen was then refused by the very command that they had looked at.
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
-#[cfg(unix)]
+use super::states::links_allowed;
 use crate::os_fs::symlink;
 
-#[cfg(unix)]
 use crate::install::change;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
-#[cfg(unix)]
 fn says(done: Result<crate::install::Done, String>) -> Option<String> {
     done.err()
 }
 
-#[cfg(unix)]
 #[test]
 fn a_dry_run_of_a_link_to_nowhere_is_refused_in_the_words_of_the_real_run() {
+    if !links_allowed() {
+        eprintln!("NOT RUN: no right to make a symbolic link here");
+        return;
+    }
     let scratch = Scratch::new("agent-files-dry-link");
     let home = scratch.create().to_path_buf();
     let link = home.join("settings.json");
@@ -34,7 +32,6 @@ fn a_dry_run_of_a_link_to_nowhere_is_refused_in_the_words_of_the_real_run() {
     assert!(!nowhere.exists(), "something was made where the link points");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_dry_run_of_a_read_only_file_is_refused_in_the_words_of_the_real_run_when_there_is_something_to_change_and_not_when_there_is_not() {
     let scratch = Scratch::new("agent-files-dry-readonly");
@@ -42,7 +39,7 @@ fn a_dry_run_of_a_read_only_file_is_refused_in_the_words_of_the_real_run_when_th
     let file = home.join("settings.json");
     let text = "{\n  \"model\": \"opus\"\n}\n";
     std::fs::write(&file, text).unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+    crate::os_fs::set_mode(&file, 0o444).unwrap();
     let edit = |_: Option<&str>| -> Result<Option<String>, String> { Ok(Some("{\n  \"model\": \"sonnet\"\n}\n".to_string())) };
     let nothing = |_: Option<&str>| -> Result<Option<String>, String> { Ok(None) };
 
@@ -57,9 +54,12 @@ fn a_dry_run_of_a_read_only_file_is_refused_in_the_words_of_the_real_run_when_th
     assert_eq!(says(change(&file, false, nothing)), None);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_dry_run_of_a_link_into_another_folder_reads_where_the_link_points_and_changes_nothing() {
+    if !links_allowed() {
+        eprintln!("NOT RUN: no right to make a symbolic link here");
+        return;
+    }
     let scratch = Scratch::new("agent-files-dry-through");
     let home = scratch.create().to_path_buf();
     let theirs = home.join("dotfiles").join("settings.json");

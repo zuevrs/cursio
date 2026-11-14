@@ -2,26 +2,16 @@
 //! YAML list of the person's own rows) and half in a file of Cursio's (`cursio-status.mjs`), against the states that the patch file can be
 //! found in. The block is what makes the way back exact, so the ask of the cell is byte for byte where the file is a plain list.
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
-#[cfg(unix)]
 use crate::os_fs::symlink;
-#[cfg(unix)]
 use std::path::PathBuf;
 
-#[cfg(unix)]
 use super::states::*;
-#[cfg(unix)]
 use crate::install::Hooked;
-#[cfg(unix)]
 use crate::plugins::dsh::{PATCH_FILE, PLUGIN, PLUGIN_FILE};
-#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(unix)]
 enum Patch {
     NoFolder,
     NoFile,
@@ -52,7 +42,6 @@ enum Patch {
     IsAFolder,
 }
 
-#[cfg(unix)]
 const PATCHES: [Patch; 27] = [
     Patch::NoFolder,
     Patch::NoFile,
@@ -83,7 +72,6 @@ const PATCHES: [Patch; 27] = [
     Patch::IsAFolder,
 ];
 
-#[cfg(unix)]
 impl Patch {
     fn name(self) -> &'static str {
         match self {
@@ -126,7 +114,6 @@ impl Patch {
     }
 }
 
-#[cfg(unix)]
 fn rows() -> String {
     format!(
         "# my dsh patches, key {SECRET}\n\
@@ -140,7 +127,6 @@ fn rows() -> String {
     )
 }
 
-#[cfg(unix)]
 struct Dsh {
     folder: PathBuf,
     patch: PathBuf,
@@ -150,7 +136,6 @@ struct Dsh {
     wanted: Option<String>,
 }
 
-#[cfg(unix)]
 fn place(state: Patch, home: &std::path::Path) -> Dsh {
     let folder = home.join(".dsh");
     let patch = folder.join(PATCH_FILE);
@@ -284,7 +269,7 @@ fn place(state: Patch, home: &std::path::Path) -> Dsh {
         }
         Patch::ReadOnly => {
             put(base.as_bytes());
-            std::fs::set_permissions(&patch, std::fs::Permissions::from_mode(0o444)).unwrap();
+            crate::os_fs::set_mode(&patch, 0o444).unwrap();
         }
         Patch::IsAFolder => {
             std::fs::create_dir_all(&patch).unwrap();
@@ -297,7 +282,6 @@ fn place(state: Patch, home: &std::path::Path) -> Dsh {
     Dsh { folder, patch, real, link, wanted }
 }
 
-#[cfg(unix)]
 fn exercise(state: Patch) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-dsh");
     let home = scratch.create().to_path_buf();
@@ -412,7 +396,6 @@ fn exercise(state: Patch) -> (Broken, String) {
     (broken, outcome)
 }
 
-#[cfg(unix)]
 impl Patch {
     /// The states whose patch file has no block and that install cannot add one to: `status` does not look at whether it could.
     fn status_is_quiet(self) -> bool {
@@ -424,7 +407,6 @@ impl Patch {
     }
 }
 
-#[cfg(unix)]
 fn leftovers(folder: &std::path::Path, real: &std::path::Path) -> Vec<String> {
     let mut names = Vec::new();
     for dir in [Some(folder), real.parent()].into_iter().flatten() {
@@ -438,11 +420,14 @@ fn leftovers(folder: &std::path::Path, real: &std::path::Path) -> Vec<String> {
     names
 }
 
-#[cfg(unix)]
 #[test]
 fn dsh_patch_file_and_plugin_against_every_state() {
     let mut matrix = Matrix::new("dsh patch");
     for state in PATCHES {
+        if matches!(state, Patch::Link | Patch::LinkToNowhere) && !links_allowed() {
+            eprintln!("CELL dsh | {} | NOT RUN: no right to make a symbolic link here |", state.name());
+            continue;
+        }
         let size = if state == Patch::FiveMegabytes { 5_000_000 } else { 4_000 };
         let times = if state == Patch::FiveMegabytes { 14 } else { 3 };
         matrix.cell_costing(state.name(), size, 1, times, || {
@@ -453,19 +438,22 @@ fn dsh_patch_file_and_plugin_against_every_state() {
     matrix.end();
 }
 
-#[cfg(unix)]
 #[test]
 fn an_install_that_cannot_write_the_patch_file_puts_no_plugin_in_either() {
     // The plugin file goes in first so that the patch never names a file that is not there, and the doc of `dsh_install` says that nothing is
     // written at all when the patch file cannot be added to. A patch file that is read only or a link to nowhere is refused by the change
     // itself, and by then the plugin was in: an inert file that no one asked for.
     for what in ["read-only", "a link to nowhere"] {
+        if what != "read-only" && !links_allowed() {
+            eprintln!("NOT RUN: {what}: no right to make a symbolic link here");
+            continue;
+        }
         let scratch = Scratch::new("agent-files-dsh-nothing-written");
         let dir = scratch.create().to_path_buf();
         let (patch, plugin) = (dir.join(crate::plugins::dsh::PATCH_FILE), dir.join(crate::plugins::dsh::PLUGIN_FILE));
         if what == "read-only" {
             std::fs::write(&patch, rows()).unwrap();
-            std::fs::set_permissions(&patch, std::fs::Permissions::from_mode(0o444)).unwrap();
+            crate::os_fs::set_mode(&patch, 0o444).unwrap();
         } else {
             symlink(dir.join("gone").join("patch.yml"), &patch).unwrap();
         }
