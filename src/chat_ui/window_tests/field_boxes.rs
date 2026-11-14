@@ -182,7 +182,7 @@ fn a_chip_that_differs_and_the_ring_stand_beside_the_model_chip_at_the_right_of_
     }
 }
 
-/// The Thread of an agent that tells no setting, so that the bar of the row is the `+`, the mic and the send and nothing else: the row is made in a pane of 360.
+/// The Thread of an agent that tells no setting: its bar has the `+`, the mic and the send and no chip of a model that was chosen.
 fn a_thread_with_nothing_to_choose() -> Vec<Event> {
     vec![
         Event::User { text: "hello".into(), queued: false, files: Vec::new() },
@@ -194,7 +194,9 @@ fn a_thread_with_nothing_to_choose() -> Vec<Event> {
 #[gpui_kit::test]
 fn the_plus_of_the_row_stands_at_the_left_where_the_words_of_every_row_begin_and_the_words_begin_after_it(cx: &mut TestAppContext) {
     // The owner's A793 («а че это у нас + съехал куда то вправо»): in the one row the `+` is the first thing of the card, `field::SIDE` in from its edge where the
-    // words of every row begin, and the words of the field begin after it; the chips, the mic and the send stay at the right. A row of 360 points has no model's chip.
+    // words of every row begin, and the words of the field begin after it; the chips, the mic and the send stay at the right. Seen at 360, 640 and 900 points: a pane
+    // of 360 is the stacked card (80 high where the row is 44), and the stacked card is not touched, so there the test holds it to what it was: the `+` is the
+    // first of the bar under the text, 8 in.
     for (width, model) in [(360.0f32, None), (640.0, None), (640.0, Some(LONG)), (900.0, None), (900.0, Some(LONG))] {
         let said = match model {
             Some(model) => a_thread_with(model, Vec::new(), false),
@@ -204,8 +206,15 @@ fn the_plus_of_the_row_stands_at_the_left_where_the_words_of_every_row_begin_and
         cx.update_window(handle, |_, window, cx| {
             let boxes = drawn_at(window, cx, width);
             let when = format!("at {width} points{}", model.map_or(String::new(), |model| format!(" with the model's chip `{model}`")));
-            assert!(is_the_row(&boxes), "the card is the one row {when}: {:?}", boxes["chat-field"]);
             let (field, plus, input) = (boxes["chat-field"], boxes["chat-attach"], boxes["chat-input"]);
+            if !is_the_row(&boxes) {
+                assert!(width < 400.0, "the card is the row from a pane of 400 points on, and it is not {when}: {field:?}");
+                assert!(
+                    (plus.0 - (field.0 + field::SIDE_CONTROLS)).abs() <= 0.5 && plus.1 >= input.1 + input.3 - 0.5,
+                    "the `+` of the stacked card is the first of the bar under the text, 8 in from the card's edge {when}: {plus:?} {input:?} {field:?}"
+                );
+                return;
+            }
             assert!(plus.0 < input.0, "the `+` is left of the text {when}: {plus:?} {input:?}");
             assert!(plus.0 + plus.2 <= input.0 + 0.5, "the text begins after the `+` {when}: {plus:?} {input:?}");
             assert!((plus.0 - (field.0 + field::SIDE)).abs() <= 0.5, "the `+` stands {} in from the card's edge {when}: {plus:?} {field:?}", field::SIDE);
