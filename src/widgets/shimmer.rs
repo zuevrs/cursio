@@ -157,10 +157,25 @@ pub(crate) fn painted() -> Vec<f32> {
     PAINTED.with(|painted| std::mem::take(&mut *painted.borrow_mut()))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Where the word stood (the left and the top of its box, in points) at each paint of a `Shimmer` of this thread: a window test counts the words by where they
+    /// are, because a word can be painted more than once in a frame and then stands in the same place each time.
+    static PAINTED_AT: std::cell::RefCell<Vec<(f32, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Where the words stood at each paint of a `Shimmer` on this thread since the last call, oldest first.
+#[cfg(test)]
+pub(crate) fn painted_at() -> Vec<(f32, f32)> {
+    PAINTED_AT.with(|painted| std::mem::take(&mut *painted.borrow_mut()))
+}
+
 impl Glyphs {
     fn paint_highlight(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         #[cfg(test)]
         PAINTED.with(|painted| painted.borrow_mut().push(self.phase));
+        #[cfg(test)]
+        PAINTED_AT.with(|painted| painted.borrow_mut().push((f32::from(bounds.origin.x), f32::from(bounds.origin.y))));
         let masks = std::array::from_fn::<_, LAYERS, _>(|layer| band_bounds(bounds, self.phase, SHIMMER_SPREAD, layer).map(|bounds| ContentMask { bounds }));
         if masks.iter().all(Option::is_none) {
             return;
