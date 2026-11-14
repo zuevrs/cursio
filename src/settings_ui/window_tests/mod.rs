@@ -424,6 +424,8 @@ mod agents_outdated_card;
 mod agent_icons_words;
 // The names over the groups of the list of pages: where each stands, that it is no row, rows of 30 and the whole list in the biggest card (`build242`, item 2).
 mod group_names;
+// The row `Server` of About: what holds the panes, and the one line and the button that stand only where the server is known to be older (`build281_about_server_row`).
+mod about_server_row;
 // The General page, first in the list: its four rows and where scripts find them, and the rows that Appearance no longer has (`build242`, item 3).
 mod general_first;
 // The row `Bar when the list is away` of Appearance: Always or On hover, in the group of the list (`chrome_when_list_away`, design40).

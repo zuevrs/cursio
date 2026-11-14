@@ -173,6 +173,9 @@ pub enum SettingsEvent {
     TrustedLinksChanged,
     /// The switch of the days of the Used block of the Subscriptions page was pressed: the window keeps the choice with its layout (`true` is the last 30 days).
     UsageMonth(bool),
+    /// The `Server` row of About was asked to end all panes and was told yes: the window does what `Quit and End All Panes` does (`Shell::quit_and_end`, which asks again
+    /// where an agent is working), and the settings are put away to let what it says be read.
+    QuitAndEnd,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).

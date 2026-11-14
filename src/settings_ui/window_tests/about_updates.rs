@@ -194,8 +194,9 @@ fn the_new_rows_are_found_by_a_search_and_stand_between_the_look_and_the_file(cx
     let (_guard, _handle, view) = settings_window(cx, Page::About, &Config::default());
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
     let titles: Vec<&str> = rows.iter().map(|row| row.0).collect();
-    // `Press Return for me when I update an agent` (build139, t3) is the agents' own Update and stands after the channel: mended to the new fact.
-    assert_eq!(titles, ["Version", "Look for updates", "Download updates", "Update channel", "Press Return for me when I update an agent", "Settings file"]);
+    // `Press Return for me when I update an agent` (build139, t3) is the agents' own Update and stands after the channel: mended to the new fact. MENDED again
+    // (`build281_about_server_row`): the row `Server` stands under `Version`.
+    assert_eq!(titles, ["Version", "Server", "Look for updates", "Download updates", "Update channel", "Press Return for me when I update an agent", "Settings file"]);
     let words = |title: &str| rows.iter().find(|row| row.0 == title).unwrap().2;
     for (title, typed) in [("Look for updates", "check now"), ("Download updates", "checksum"), ("Download updates", "finder"), ("Update channel", "preview"), ("Update channel", "pre-release")] {
         assert!(words(title).contains(typed.split_whitespace().next().unwrap()), "{title} is found by `{typed}`");

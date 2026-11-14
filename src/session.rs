@@ -203,6 +203,16 @@ pub enum Condition {
     Stuck { short: &'static str, said: String },
 }
 
+/// What holds a window's panes, for the `Server` row of Settings, About (`Session::holder`).
+#[cfg(any(feature = "gui", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Holder {
+    /// The window runs its panes itself, in a server of its own that goes with it: there is no other server to compare.
+    ThisWindow,
+    /// A session server that outlives the window, and what its welcome said of its build against the window's (`Session::server_build_against`).
+    Server(crate::remote::Build),
+}
+
 /// Hands the terminal's events over to the UI thread. Redraw requests are
 /// collapsed: a program that prints a lot produces thousands of them a
 /// second, and one pending is enough.
@@ -1540,21 +1550,29 @@ impl Session {
 
     /// The build of the server this window met, as its welcome said (`Reply::Welcome::build`; `crate::BUILD` is the one of this window). An update leaves the server and its panes
     /// running, so a new window meets the server of the build before it, and this is how it can tell. None where the server is of a build from before the word, which says nothing of it.
-    /// Behind `cfg(test)` until a page of the window tells it (an item that only tests call is not built into the app: `dead_rules.rs`): that page takes the attribute off.
-    #[cfg(test)]
+    /// Built for the window and for tests only: the `Server` row of Settings, About, tells it (`holder`), and a build with no window has no page to tell it on (`dead_rules.rs`: an item
+    /// that only one shape of the build calls is not built into the other).
+    #[cfg(any(feature = "gui", test))]
     pub fn server_build(&self) -> Option<String> {
         lock(&self.shared.build).clone()
     }
 
     /// The server's build against `ours`, in the words that a Computer's is told in (`remote::Build`): the same, another (the id it says), or older where it says none. The ids have no
-    /// order, so `Other` says only that it is not this build, never which of the two is newer. Behind `cfg(test)` for the same reason as `server_build`.
-    #[cfg(test)]
+    /// order, so `Other` says only that it is not this build, never which of the two is newer. Built for the same shapes as `server_build`.
+    #[cfg(any(feature = "gui", test))]
     pub fn server_build_against(&self, ours: &str) -> crate::remote::Build {
         match self.server_build() {
             Some(id) if id == ours => crate::remote::Build::Same,
             Some(id) => crate::remote::Build::Other(crate::graphemes::head(&id, 40).to_string()),
             None => crate::remote::Build::Older,
         }
+    }
+
+    /// What holds this window's panes, as the `Server` row of Settings, About tells it: a window that runs its panes itself (a server of its own that goes with it) has no other
+    /// server to be older than it, and a session server that outlives the window is told by the build it named against this window's.
+    #[cfg(any(feature = "gui", test))]
+    pub fn holder(&self) -> Holder {
+        if self.persistent() { Holder::Server(self.server_build_against(crate::BUILD)) } else { Holder::ThisWindow }
     }
 
     /// Tells the server that the pane floats over its tab, or no more: the word it keeps for `cursio ps` and for a window that comes up later.

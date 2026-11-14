@@ -728,4 +728,9 @@ impl Workspace {
         }
         ended
     }
+
+    /// What holds this window's panes, which the `Server` row of Settings, About tells (`Session::holder`).
+    pub fn server_holder(&self) -> crate::session::Holder {
+        self.session.holder()
+    }
 }

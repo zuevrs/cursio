@@ -5,6 +5,8 @@
 
 use super::*;
 use crate::catalogue::Entry;
+use crate::remote::Build;
+use crate::session::Holder;
 use crate::update_check::download::{self, Standing};
 use crate::update_check::{self, Record};
 use std::path::Path;
@@ -70,6 +72,17 @@ pub(super) const CHECKING_LABEL: &str = "Checking\u{2026}";
 pub(super) const SETTINGS_FILE_DETAIL: &str = "The file these settings are kept in; copy where it is to open it in an editor";
 pub(super) const SETTINGS_FILE_WORDS: &str = "settings file path copy config toml location where folder cursio editor open find paste clipboard";
 
+/// What the row `Server` says, offers and asks (`build281_about_server_row`). An update leaves the session server and its panes running, so a new window meets the server of the build
+/// before it (`docs/INSTALL.md`, section 7). Where the window KNOWS that the server is older than itself the row says so in `SERVER_OLDER`, one plain line, and has `SERVER_END`. The press
+/// asks first, in the row (`SERVER_ASK`, then `SERVER_YES` or `SERVER_NO`), and ends nothing until the yes: then the window does what `Quit and End All Panes` does, which quits the app too
+/// (the app does not start itself again), so the question says it.
+pub(super) const SERVER_OLDER: &str = "This server is older than the window. Panes keep running; new abilities may wait for a new server.";
+pub(super) const SERVER_END: &str = "End all panes and restart server";
+pub(super) const SERVER_ASK: &str = "End all panes and quit Cursio? Open it again to start a new server.";
+pub(super) const SERVER_YES: &str = "Yes, end all panes";
+pub(super) const SERVER_NO: &str = "No";
+pub(super) const SERVER_WORDS: &str = "server session panes end quit restart older build version update window running keep abilities";
+
 /// An agent that has a newer version out, as the Agents page tells it under the agent's row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct AgentNewer {
@@ -91,6 +104,39 @@ impl AgentNewer {
     /// whole line breaks it after `out,` and never leaves the version alone on a line of its own.
     pub(super) fn drawn(&self) -> String {
         format!("{} is out, you\u{a0}have\u{a0}{}", self.newest, self.installed)
+    }
+}
+
+/// What the row `Server` shows, as the window knows it (`server_row`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ServerRow {
+    /// What stands at the right of the title: where the panes run, or the build the server named beside this window's own.
+    pub(super) value: String,
+    /// Whether the window KNOWS that the server is older than itself: then the row says so in one line and offers to end all panes.
+    pub(super) older: bool,
+}
+
+/// The row `Server` from what the window was told of what holds its panes (`told`: none where it was told nothing, which is a server that could not be read) and the build of this
+/// window (`ours`, `crate::BUILD`). A server is older only where it named no build, as a server from before the word does (`Build::Older`): the ids of two builds have no order, so a
+/// server of another build is shown with both ids and no more is said of it, and a server that could not be read is not older either. A person is never told something the window does
+/// not know. This is the one place that says it: counting another build as older is this one arm.
+pub(super) fn server_row(told: Option<&Holder>, ours: &str) -> ServerRow {
+    let (value, older) = match told {
+        None => ("Not known".to_string(), false),
+        Some(Holder::ThisWindow) => ("This window".to_string(), false),
+        Some(Holder::Server(Build::Same)) => (format!("{ours} \u{b7} this window {ours}"), false),
+        Some(Holder::Server(Build::Other(id))) => (format!("{id} \u{b7} this window {ours}"), false),
+        Some(Holder::Server(Build::Older)) => (format!("No build named \u{b7} this window {ours}"), true),
+    };
+    ServerRow { value, older }
+}
+
+/// The words under the title of the row `Server`: the one line that says the server is older, or the question while the row asks; none where there is nothing to say.
+fn server_line(older: bool, asking: bool) -> Option<&'static str> {
+    match (older, asking) {
+        (true, true) => Some(SERVER_ASK),
+        (true, false) => Some(SERVER_OLDER),
+        (false, _) => None,
     }
 }
 
@@ -117,6 +163,11 @@ pub(super) struct About {
     /// What the window last told the page of the updates of agents that it follows (`SettingsView::agent_updates`): a row that has one says its words
     /// in place of the versions (b918). The page keeps it when it is read again.
     pub(super) said: Vec<update_check::follow::Said>,
+    /// What the window last told the page of what holds its panes (`SettingsView::set_server`): none until it is told, and the row `Server` says it does not know then. The page keeps it
+    /// when it is read again.
+    pub(super) server: Option<Holder>,
+    /// Whether the row `Server` has asked "End all panes and quit Cursio?" and waits for the yes or the no. `read` starts it again, so a page that is opened again does not ask.
+    pub(super) ending: bool,
 }
 
 impl About {
@@ -137,6 +188,8 @@ impl About {
             standing: Standing::Nothing,
             told: None,
             said: Vec::new(),
+            server: None,
+            ending: false,
         };
         if !on || !update_check::agents_half_runs(repo.is_some(), update_check::own_run()) {
             return none(installed);
@@ -151,13 +204,20 @@ impl About {
             Some(root) if repo.is_some() => download::standing(&record, &installed, root),
             _ => Standing::Nothing,
         };
-        About { installed, newer, agents, path_copied: false, checked: None, checking: false, standing, told: None, said: Vec::new() }
+        About { installed, newer, agents, path_copied: false, checked: None, checking: false, standing, told: None, said: Vec::new(), server: None, ending: false }
     }
 
     /// `read` again, as a page that is opened again reads it: what the file says now, and what the page itself was told (the sentence of a
-    /// press of `Check now`, and a press that is still out, and what the window said of the updates it follows) kept.
+    /// press of `Check now`, and a press that is still out, what the window said of the updates it follows, and what holds its panes) kept.
     pub(super) fn read_again(&self, config: &Config) -> About {
-        About { checked: self.checked.clone(), checking: self.checking, told: self.told.clone(), said: self.said.clone(), ..About::read(config) }
+        About {
+            checked: self.checked.clone(),
+            checking: self.checking,
+            told: self.told.clone(),
+            said: self.said.clone(),
+            server: self.server.clone(),
+            ..About::read(config)
+        }
     }
 
     /// What is said of the download: the window's own word when it told one, else what the record and the folder say.
@@ -195,6 +255,7 @@ impl SettingsView {
             Item::Row(row) => Item::Row(Row { detail_name: Some("about-update-by-hand"), ..row }),
             other => other,
         }];
+        items.push(self.server_item(cx));
         if let Some((newest, url)) = self.about_newer().cloned() {
             // Where the file is whole the main button shows it in Finder and the page of the release is the quieter one beside it; until then the
             // button is `Update`, which opens the page, as it always did.
@@ -284,6 +345,78 @@ impl SettingsView {
         items
     }
 
+    /// The row `Server`, under the version: what holds this Mac's panes, as the builds of the server and of this window stand side by side. Where the window knows that the server is older
+    /// than itself the row has ONE plain line under its title and a button that ends all panes; the button asks first, in the row, and nothing ends before the yes.
+    fn server_item(&self, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let says = server_row(self.about.server.as_ref(), crate::BUILD);
+        let value = named(div().text_size(px(13.0)).text_color(theme.text_dim).child(SharedString::from(says.value)), || "about-server".to_string());
+        if !says.older {
+            return self.row_told("Server", None, SERVER_WORDS, value);
+        }
+        let asking = self.about.ending;
+        let buttons = if asking {
+            let yes = named(
+                controls::destructive_button("about-server-end-yes", SERVER_YES, true, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.end_the_panes(cx))),
+                || "about-server-end-yes".to_string(),
+            );
+            let no = named(
+                widgets::button("about-server-end-no", SERVER_NO, Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_the_panes(cx))),
+                || "about-server-end-no".to_string(),
+            );
+            div().flex().flex_none().items_center().gap(px(controls::SM)).child(yes).child(no)
+        } else {
+            let end = named(
+                controls::destructive_button("about-server-end", SERVER_END, false, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_to_end_the_panes(cx))),
+                || "about-server-end".to_string(),
+            );
+            div().flex().flex_none().items_center().child(end)
+        };
+        // The builds over the button, right-aligned; in a narrow window the whole goes under the words (as the buttons of a newer version do), so that the row does not change its shape
+        // when the question comes.
+        let control = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .items_end()
+            .gap(px(controls::SM))
+            .when(self.rows_wrap.get(), |control| control.min_w(px(NEWER_UNDER)))
+            .child(value)
+            .child(buttons);
+        let told = server_line(true, asking).map(|line| (SharedString::from(line), theme.text_dim));
+        match self.row_told("Server", told, SERVER_WORDS, control) {
+            Item::Row(row) => Item::Row(Row { detail_name: Some(if asking { "about-server-ask" } else { "about-server-older" }), ..row }),
+            other => other,
+        }
+    }
+
+    /// The window tells the page what holds its panes (`Session::holder`): the row `Server` says it, and where the server is older than the window it says that and has its button.
+    pub fn set_server(&mut self, holder: Holder, cx: &mut Context<Self>) {
+        self.about.server = Some(holder);
+        cx.notify();
+    }
+
+    /// `End all panes and restart server` was pressed: the row asks first, where it stands, and ends nothing.
+    fn ask_to_end_the_panes(&mut self, cx: &mut Context<Self>) {
+        self.about.ending = true;
+        cx.notify();
+    }
+
+    /// `No`: the question goes away and nothing is ended.
+    fn keep_the_panes(&mut self, cx: &mut Context<Self>) {
+        self.about.ending = false;
+        cx.notify();
+    }
+
+    /// `Yes`: the window is asked to do what `Quit and End All Panes` does (`SettingsEvent::QuitAndEnd`), the one way that ends the server and its panes.
+    fn end_the_panes(&mut self, cx: &mut Context<Self>) {
+        self.about.ending = false;
+        cx.emit(SettingsEvent::QuitAndEnd);
+        cx.notify();
+    }
+
     /// What the row `Look for updates` says under its title: what is asked, of whom and when, and under it the sentence of the last press of
     /// `Check now` once there is one.
     fn look_detail(&self) -> String {
@@ -350,6 +483,8 @@ impl SettingsView {
     /// What a search looks through on the page: the same rows, without building a control.
     pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let mut entries = vec![("Version", UPDATE_BY_HAND.to_string(), "about version build number cursio release which", None)];
+        let line = server_line(server_row(self.about.server.as_ref(), crate::BUILD).older, self.about.ending);
+        entries.push(("Server", line.unwrap_or_default().to_string(), SERVER_WORDS, None));
         if let Some((newest, _)) = self.about_newer() {
             entries.push((
                 "A newer version is out",
