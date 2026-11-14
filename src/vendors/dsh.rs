@@ -190,6 +190,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: dsh_running }),
     mode_look: MODE_LOOK,
+    // Its `session/list` says what sessions it has and not which run, and no command opens a second screen onto one that does (`screens.tsv` of build273).
+    #[cfg(feature = "gui")]
+    join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another dsh on it" },
 };
 
 /// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.

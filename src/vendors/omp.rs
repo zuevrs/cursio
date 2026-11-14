@@ -199,6 +199,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: omp_running }),
     mode_look: MODE_LOOK,
+    // `omp ps` lists the programs its daemon supervises, not sessions, and no command opens a second screen onto a session that runs (`screens.tsv` of build273).
+    #[cfg(feature = "gui")]
+    join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another omp on it" },
 };
 
 /// What kind each of omp's two modes is (`mode_look`): `plan` is "read-only planning mode that drafts a plan to a markdown file before any code changes" (its own words,

@@ -145,6 +145,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     running: None,
     mode_look: MODE_LOOK,
+    // No command of Gemini CLI opens a second screen onto a session that runs (`screens.tsv` of build273).
+    #[cfg(feature = "gui")]
+    join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Gemini CLI on it" },
 };
 
 /// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`): Default "prompts for approval", Auto Edit `autoEdit` (the edits
