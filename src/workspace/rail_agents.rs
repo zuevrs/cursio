@@ -56,6 +56,11 @@ impl Workspace {
                         terminal.status.as_ref().and_then(|status| status.doing.as_ref()).and_then(|doing| doing.now.as_ref()),
                     ),
                 );
+                // The page of a new tab is nobody's until the person answers it, though the agent that stands warm under it is a pane that runs
+                // one: the strip names no agent for it (`badges_as`), and the rail, the bar and the lists made from this one do not either.
+                if pane.page {
+                    continue;
+                }
                 // A pane that tells a conversation is an agent's, whatever
                 // program it is that tells it, and whether or not it has
                 // said how it is just now: what it said is let go of when its
