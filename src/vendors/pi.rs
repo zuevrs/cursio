@@ -20,7 +20,7 @@ pub static SESSIONS: PiSessions = PiSessions;
 pub struct PiQuirks;
 pub static QUIRKS: PiQuirks = PiQuirks;
 
-use super::effort_look::{EffortLook, Handle, Hue, Show};
+use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What pi keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders and from `.agents/skills` (its
 /// document `pi_skills.md`), rules as the agent sheet names them, prompts as its commands, extensions (`pi_extensions.md`: `~/.pi/agent/extensions/*.ts`)
 /// as its plugins. It has no subagents on purpose (`pi_readme.md`, line 19: it "skips features like sub-agents and plan mode").
@@ -100,6 +100,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         handle: Handle::Square,
         dark: Hue { base: 0xEE7FB4, glow: 0xFFD6EA },
         light: Hue { base: 0xB03470, glow: 0xE066A0 },
+        ramp: Ramp::Strokes,
     },
     power: POWER,
     // The package that replaced `@mariozechner/pi-coding-agent` (the same one that `install_line` names).

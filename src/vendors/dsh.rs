@@ -18,7 +18,7 @@ pub static HOOKS: DshHooks = DshHooks;
 pub struct DshQuirks;
 pub static QUIRKS: DshQuirks = DshQuirks;
 
-use super::effort_look::{EffortLook, Handle, Hue, Show};
+use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What dsh keeps of the seven kinds of the Customize view (`customize.rs`): its hooks and its skills are read. Its skills are the folders of `<its home>/skills` (the
 /// card's `skills_subdir`: `p3_11_dsh_skills` found it, rank 400 in its own docs; mended in r206, `build172` had written `Unknown` before that fact was in the card and
 /// the two met in the merge). It has no MCP file on its card and no rules file that was looked up; its plugins are named in its `--help` (`dsh plugin`). All of that
@@ -90,6 +90,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         handle: Handle::Disc,
         dark: Hue { base: 0x4D6BFE, glow: 0xA8B9FF },
         light: Hue { base: 0x2144D0, glow: 0x5B7CF8 },
+        ramp: Ramp::Dots,
     },
     // `unknown`: it stops for an approval (its `waiting` event) and its `agent` mode is worded "Default coding agent" and no more
     // (its own `--help`, read on 2026-10-28 for fix120 d2, names no flag of power: `--profile` and `--patch`

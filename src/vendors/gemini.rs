@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 pub struct GeminiHooks;
 pub static HOOKS: GeminiHooks = GeminiHooks;
 
-use super::effort_look::{EffortLook, Handle, Hue, Show};
+use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Gemini CLI keeps of the seven kinds of the Customize view and where (`customize.rs`): rules as the agent sheet names them, commands as TOML
 /// files. Its skills are behind an experimental flag and have no settled folder (the card's own reason); the rest was not looked up.
 const CUSTOMIZE: super::customize::Customize = {
@@ -83,6 +83,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         handle: Handle::Disc,
         dark: Hue { base: 0x45C4D8, glow: 0xD2F7FF },
         light: Hue { base: 0x07788C, glow: 0x2FA9C0 },
+        ramp: Ramp::Dots,
     },
     power: POWER,
     // The npm package that `install_line` names.

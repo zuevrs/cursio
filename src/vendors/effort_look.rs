@@ -38,6 +38,33 @@ impl Show {
     pub const ALL: [Show; 9] = [Show::Comet, Show::Critters, Show::Starfall, Show::Wave, Show::Orbit, Show::Glyphs, Show::Pulse, Show::Scan, Show::Bars];
 }
 
+/// What the fill of the track is made of (`design49_effort_ascii_track`, the owner's words of 2026-11-14): a field of small characters, from the lightest
+/// to the heaviest, that thickens towards the handle. One ramp is one agent's look, so that the field of Claude's slider is not the field of Codex's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Ramp {
+    /// Specks and small crosses: `. : - + x X`. The calm one, and the one a card that has no look of its own takes.
+    Dots,
+    /// Blocks of the keyboard that read as growing squares: `. : = * # @`.
+    Blocks,
+    /// Lines and waves, lightest to heaviest: `. - ~ = + * #`.
+    Strokes,
+}
+
+impl Ramp {
+    /// Every ramp, so that a test can say each is somebody's.
+    pub const ALL: [Ramp; 3] = [Ramp::Dots, Ramp::Blocks, Ramp::Strokes];
+
+    /// The characters from the lightest to the heaviest. All are ASCII, each fills one cell of a monospace font, none is a space (a space is the
+    /// cell with nothing in it) and none repeats in its ramp, so that a character says its own weight.
+    pub const fn chars(self) -> &'static [char] {
+        match self {
+            Ramp::Dots => &['.', ':', '-', '+', 'x', 'X'],
+            Ramp::Blocks => &['.', ':', '=', '*', '#', '@'],
+            Ramp::Strokes => &['.', '-', '~', '=', '+', '*', '#'],
+        }
+    }
+}
+
 /// The two colours of a look on one kind of ground, `0xRRGGBB`: the one that the fill of the track and the dim cells are made of, and the lit
 /// one that the head of the show, the glow and the name are made of (the name is moved only as far as it takes to be read on the card).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +119,8 @@ pub struct EffortLook {
     /// The colours on a dark ground and on a light one.
     pub dark: Hue,
     pub light: Hue,
+    /// The characters that the fill of the track is made of, whatever the level (`Ramp`). Last in the list, like the slices of the card.
+    pub ramp: Ramp,
 }
 
 /// What an agent that has no row of its own in the table takes (a command line that no card knows): a calm comet in slate, which no card of the
@@ -103,4 +132,5 @@ pub const DEFAULT_EFFORT_LOOK: EffortLook = EffortLook {
     handle: Handle::Disc,
     dark: Hue { base: 0x8B93A7, glow: 0xE6E9F2 },
     light: Hue { base: 0x4A5368, glow: 0x7C86A0 },
+    ramp: Ramp::Dots,
 };
