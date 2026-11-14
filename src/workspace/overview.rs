@@ -978,7 +978,7 @@ impl Workspace {
             // What the foot is set in: the colour of what asks for the person, or the quiet one (`FootInk`).
             out.push_str(&format!("      ink: {}\n", self.foot_ink_words(ix, &agents)));
             // Which file two Worktrees share, for a card that says `Same file as NAME` (no line for any other).
-            if let Some(same) = self.session.same_file(self.tabs[ix].focused) {
+            if let Some(same) = self.session.same_file(self.card_pane(ix, &self.card_stand(ix, &agents))) {
                 out.push_str(&format!("      detail: {}\n", steps::same_file_detail(&same.path)));
             }
             // The helpers of the Manager that are over, when this card is the last of its family and carries their block.

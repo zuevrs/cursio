@@ -1016,14 +1016,15 @@ impl Workspace {
         self.select_tab_at(ix, window, cx);
     }
 
-    /// The pane to go to for the question of a card: the one that asks, else the one that failed, else the one in front.
+    /// The pane to go to for the question of a card: the one that asks, else the one that failed, else the one in front of the card's stack, which is the pane that names the tab
+    /// (`naming_pane`, b1471) and not the one that has the keyboard, a page beside a Thread while the person is choosing in it.
     fn board_asking_pane(&self, ix: usize, agents: &[rail::Agent]) -> Option<PaneId> {
         let tab = self.tabs.get(ix)?;
         let badges = self.badges(&self.float.panes(tab), agents);
         [rail::Look::Waiting, rail::Look::Error]
             .into_iter()
             .find_map(|look| badges.iter().find(|badge| badge.look == look).map(|badge| badge.pane))
-            .or(Some(tab.focused))
+            .or(Some(self.naming_pane(tab)))
     }
 
     /// A button of the card of the tab at `ix` was pressed.

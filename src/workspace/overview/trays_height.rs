@@ -53,7 +53,7 @@ impl Workspace {
             .flatten()
             .filter_map(|&ix| {
                 let stand = self.card_stand(ix, agents);
-                let pane = stand.pane.or(Some(self.tabs[ix].focused)).filter(|_| stand.asks)?;
+                let pane = stand.asks.then(|| self.card_pane(ix, &stand))?;
                 self.card_ask_of(pane, agents, cx).filter(Asked::decides).map(|asked| (ix, asked))
             })
             .collect()
