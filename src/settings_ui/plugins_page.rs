@@ -281,6 +281,9 @@ impl SettingsView {
                 if let Some(words) = &plugin.came_from {
                     out.push_str(&format!("  plugins asking from: {words}\n"));
                 }
+                if !plugin.capabilities.is_empty() {
+                    out.push_str(&format!("  plugins asking declares: {} ({})\n", plugin.capabilities.join(", "), crate::plugin_host::needs::NOT_ENFORCED));
+                }
             }
         }
         if let Some(removing) = &self.plugins.removing {
@@ -448,8 +451,8 @@ impl SettingsView {
                         crate::this_computer::in_a_sentence()
                     ))),
             )
-            // How turning it on builds it, and where it came from: two dim lines, each only where its data is (`o5`, L5 of fix103).
-            .when(plugin.build_words.is_some() || plugin.came_from.is_some(), |card| {
+            // How turning it on builds it, where it came from and what it declares: dim lines, each only where its data is (`o5`, L5 of fix103).
+            .when(plugin.build_words.is_some() || plugin.came_from.is_some() || !plugin.capabilities.is_empty(), |card| {
                 let line = |id: &'static str, label: &str, words: &str| {
                     named(div().child(SharedString::from(format!("{label}: {words}"))), move || id.to_string())
                 };
@@ -462,7 +465,19 @@ impl SettingsView {
                         .line_height(px(17.0))
                         .text_color(theme.text_dim)
                         .when_some(plugin.build_words.as_deref(), |lines, words| lines.child(line("plugin-confirm-build", "Build", words)))
-                        .when_some(plugin.came_from.as_deref(), |lines, words| lines.child(line("plugin-confirm-from", "From", words))),
+                        .when_some(plugin.came_from.as_deref(), |lines, words| lines.child(line("plugin-confirm-from", "From", words)))
+                        .when(!plugin.capabilities.is_empty(), |lines| {
+                            // What it says it uses, and in quieter words that nothing of it is checked.
+                            lines.child(named(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.0))
+                                    .child(SharedString::from(format!("Declares: {}", plugin.capabilities.join(", "))))
+                                    .child(div().text_color(theme.text_faint).child(SharedString::from(crate::plugin_host::needs::NOT_ENFORCED))),
+                                || "plugin-confirm-declares".to_string(),
+                            ))
+                        }),
                 )
             })
             .child(

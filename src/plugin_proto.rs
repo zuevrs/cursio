@@ -596,6 +596,10 @@ pub struct PluginManifest {
     /// Files that the plugin opens (`[[openers]]`): `Open with <plugin>` in the menu of the Files panel.
     #[serde(default)]
     pub openers: Vec<PluginOpenerSpec>,
+    /// What the plugin says it uses, as plain words (`capabilities = ["panes.read", "ui.panel"]`), shown on the card that asks to turn it on. Declared and
+    /// not enforced: Cursio checks none of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
     /// Names of unknown top-level keys or tables in `plugin.toml` that were ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknown: Vec<String>,
@@ -1394,6 +1398,10 @@ pub struct PluginSummary {
     /// installed from a source, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came_from: Option<String>,
+    /// What the plugin declares (`capabilities` in its manifest), each word once, in the order it wrote them. Declared and not enforced; empty for a
+    /// plugin that says nothing, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.
