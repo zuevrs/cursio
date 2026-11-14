@@ -6090,8 +6090,7 @@ fn wake_store() -> &'static std::sync::Mutex<
 }
 
 fn disk_wake_map(path: &std::path::Path) -> std::collections::BTreeMap<String, crate::wake::WakeInfo> {
-    std::fs::read_to_string(path)
-        .ok()
+    layout_text_at(path)
         .and_then(|text| serde_json::from_str::<WakeSection>(&text).ok())
         .map(|section| section.wake)
         .unwrap_or_default()
@@ -6165,8 +6164,7 @@ impl State {
         // A layout that cannot be read whole is written again with what can be, and what was left out is kept beside it first,
         // as a save does (`save_to_with`): the wake map must not be the reason that a person's tabs are gone.
         keep_what_cannot_be_read(path);
-        let existing = std::fs::read_to_string(path)
-            .ok()
+        let existing = layout_text_at(path)
             .and_then(|text| serde_json::from_str::<State>(&text).ok().or_else(|| read_what_can_be_read(&text)))
             .filter(|state| state.version <= STATE_VERSION)
             .unwrap_or_default();
@@ -6204,7 +6202,7 @@ impl State {
     /// `load_from`, with what this process knows of the file kept in `synced` (a test of two Cursios on one file gives each its own).
     fn load_from_in(path: &std::path::Path, synced: &Synced) -> State {
         let mut said = None;
-        let state = State::read_from(path, &mut said);
+        let state = State::read_from(path, &mut said, synced);
         // A file that was not read (none, or one that was set aside) is known as the layout that the window begins with.
         if let Some(known) = said.or_else(|| serde_json::to_value(&state).ok()) {
             synced.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), known);
@@ -6214,8 +6212,9 @@ impl State {
 
     /// The layout in the file at `path`, as the window is to have it. `said` is given what the file said (as JSON) when it was read: the
     /// window's memory differs from it where the read puts things right (the projects, see `migrate_projects`), and the first save then
-    /// writes what was put right, as it always did.
-    fn read_from(path: &std::path::Path, said: &mut Option<serde_json::Value>) -> State {
+    /// writes what was put right, as it always did. A file that another program holds for longer than the read waits (`layout_bytes`) is the
+    /// layout that `synced` says this process knew of it, where it knew one, and the file is left as it is.
+    fn read_from(path: &std::path::Path, said: &mut Option<serde_json::Value>, synced: &Synced) -> State {
         let meta = match std::fs::metadata(path) {
             Ok(meta) => meta,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return State::default(),
@@ -6228,7 +6227,11 @@ impl State {
             move_aside_bad(path);
             return State::default();
         }
-        let Ok(bytes) = std::fs::read(path) else {
+        let Ok(bytes) = layout_bytes(path) else {
+            // Held past the wait: a window that began empty would save over the layout that is still in the file (b1625).
+            if let Some(state) = State::known_of(path, synced, said) {
+                return state;
+            }
             keep_what_cannot_be_read(path);
             return State::default();
         };
@@ -6273,6 +6276,17 @@ impl State {
         // What a saved project list holds is brought to the project's own root (copies of a project are not projects).
         state.migrate_projects(crate::procinfo::home().as_deref());
         state
+    }
+
+    /// The layout that this process read or wrote last of the file at `path`, for a window that is to have the layout of a file that cannot be
+    /// read now: none where it read and wrote nothing of it. `said` is given the same layout as JSON, as a read gives it.
+    fn known_of(path: &std::path::Path, synced: &Synced, said: &mut Option<serde_json::Value>) -> Option<State> {
+        let known = synced.lock().unwrap_or_else(|e| e.into_inner()).get(path).cloned()?;
+        let state: State = serde_json::from_value(known.clone()).ok()?;
+        *said = Some(known);
+        let mut state = State { version: 0, restoring: 0, mended: Default::default(), ..state };
+        state.migrate_projects(crate::procinfo::home().as_deref());
+        Some(state)
     }
 
     /// Rewrites copy roots in saved project lists and `kept_with` links to their main project roots, deduplicating in order
@@ -6384,7 +6398,7 @@ impl State {
         if std::fs::metadata(path).ok()?.len() > STATE_MOST_BYTES {
             return None;
         }
-        let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        let file: serde_json::Value = serde_json::from_str(&layout_text_at(path)?).ok()?;
         if file.get("version").and_then(serde_json::Value::as_u64).is_some_and(|version| version > u64::from(STATE_VERSION)) {
             return None;
         }
@@ -6481,13 +6495,70 @@ fn move_aside_bad(path: &std::path::Path) {
 
 /// The text of a layout file, as the layout is read from it: none where the bytes are not UTF-8. The three bytes that a Windows editor puts
 /// in front of the text (and PowerShell 5.1, told `-Encoding UTF8`) are not a part of it: a layout that was whole was set aside whole for
-/// them, with the person's tabs in it (`os_fs::drop_text_mark`). A Unix reads what it always read. Only the read that begins a window takes
-/// the mark off, and the first write of that read leaves the file without it: the readers of a running window (a save, the wake map) still
-/// call a file that has it one that cannot be read, and `keep_what_cannot_be_read` copies it before it is written over.
+/// them, with the person's tabs in it (`os_fs::drop_text_mark`). A Unix reads what it always read. Every reader of the layout file reads it
+/// so, the one that begins a window and the ones of a running window (a save, the wake map, the copy that keeps what cannot be read):
+/// a window that took the mark off at its start and refused it a minute later, once the person had saved the file in an editor, wrote
+/// that file's tabs away (b1625).
 fn layout_text(bytes: Vec<u8>) -> Option<String> {
     let mut text = String::from_utf8(bytes).ok()?;
     crate::os_fs::drop_text_mark(&mut text);
     Some(text)
+}
+
+/// How long a read of the layout file is asked again while another program holds it, and how often: far longer than a virus scanner or
+/// another Cursio's save holds a file, and short enough for a file that is held for good not to hold up a start for long (b1625).
+const HELD_FOR: std::time::Duration = std::time::Duration::from_millis(500);
+const HELD_STEP: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// `HELD_FOR`, but for a test that gives its own thread another: a holder that lets go after a time of the test's choosing is waited for as
+/// long as it takes, which a machine that is loaded does not keep to a number of milliseconds (a holder's thread was late by half a second).
+fn held_for() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(patience) = PATIENCE_OF_THIS_THREAD.with(std::cell::Cell::get) {
+        return patience;
+    }
+    HELD_FOR
+}
+
+#[cfg(test)]
+thread_local! {
+    static PATIENCE_OF_THIS_THREAD: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether a refusal to read is one that a moment mends, as `os_fs::rename_over` asks of the refusals it gets: another program holds the
+/// file (`in use` and `locked`, 32 and 33), or it is being put over (`access denied`). Only a Windows holds a file so: a Unix reads what
+/// is there, and what it says is what it says.
+fn held_for_a_moment(error: &std::io::Error) -> bool {
+    cfg!(windows) && (error.kind() == std::io::ErrorKind::PermissionDenied || matches!(error.raw_os_error(), Some(32 | 33)))
+}
+
+/// `ask`, asked again after a short wait for as long as its refusal is one that `held` says a moment mends and `patience` lasts. The answer
+/// of the last ask is the answer.
+fn again_while_held<T>(
+    mut ask: impl FnMut() -> std::io::Result<T>,
+    held: impl Fn(&std::io::Error) -> bool,
+    patience: std::time::Duration,
+    step: std::time::Duration,
+) -> std::io::Result<T> {
+    let began = std::time::Instant::now();
+    loop {
+        match ask() {
+            Err(error) if held(&error) && began.elapsed() < patience => std::thread::sleep(step),
+            done => return done,
+        }
+    }
+}
+
+/// The bytes of the layout file at `path`: the one read that every reader of the file makes, which is asked again while another program
+/// holds the file (`HELD_FOR`). A start that took a file held for a moment for a layout that is not there began with an empty window
+/// and saved over the tabs (b1625).
+fn layout_bytes(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    again_while_held(|| std::fs::read(path), held_for_a_moment, held_for(), HELD_STEP)
+}
+
+/// The text of the layout file at `path` as a layout is read from it (`layout_text`): none where it cannot be read or is not text.
+fn layout_text_at(path: &std::path::Path) -> Option<String> {
+    layout_bytes(path).ok().and_then(layout_text)
 }
 
 /// A layout file that cannot be read, or is not what this build reads (a newer one wrote it, or a crash cut it), would be taken
@@ -6496,9 +6567,8 @@ fn layout_text(bytes: Vec<u8>) -> Option<String> {
 fn keep_what_cannot_be_read(path: &std::path::Path) {
     let unreadable = match std::fs::metadata(path) {
         Ok(meta) if meta.len() > STATE_MOST_BYTES => true,
-        Ok(_) => match std::fs::read(path) {
-            Ok(bytes) => String::from_utf8(bytes)
-                .ok()
+        Ok(_) => match layout_bytes(path) {
+            Ok(bytes) => layout_text(bytes)
                 .and_then(|text| serde_json::from_str::<State>(&text).ok())
                 .filter(|state| state.version <= STATE_VERSION)
                 .is_none(),
