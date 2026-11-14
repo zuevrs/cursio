@@ -10,7 +10,7 @@
 use super::*;
 use crate::gitops::{Check, Checks, Mergeable, Pr, PrState, Review};
 use crate::theme::schemes;
-use crate::workspace::card::usage_card_tests::settle;
+use crate::workspace::card::scene_tests::settle;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{click, spots, window};
 use gpui_kit::test::TestWindowExt as _;

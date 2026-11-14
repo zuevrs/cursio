@@ -1,6 +1,6 @@
 //! A layer that takes the keyboard when it opens gives it back to the window when it goes, by whichever way it goes: no shortcut is dead after
-//! it. The fault that these guard against is the one of the sheets of a task and of the Usage card (`tasks/click_away_tests.rs`,
-//! `usage_card_away_tests.rs`): a press beside a window-sized layer that tracks a focus handle puts the layer away (the keyboard goes to the pane)
+//! it. The fault that these guard against is the one of the sheets of a task and of the Usage card that stood over the foot of the Sessions panel until
+//! `build280_subscriptions_place` (`tasks/click_away_tests.rs`): a press beside a window-sized layer that tracks a focus handle puts the layer away (the keyboard goes to the pane)
 //! and then GPUI, which gives the focus to a tracked element after the element's own listeners have run, gives it to the handle of the layer that
 //! is gone, and every shortcut is dead until the next click on a pane. Three doors had not been measured, and each is read as a person uses it:
 //!
@@ -16,7 +16,7 @@
 //! keyboard in a handle that is not in the window, nothing happens). The helpers are shared by the three files.
 
 use super::panel_foot_tests::Scaled;
-use super::usage_card_keys_tests::{press, scene};
+use super::scene_tests::{press, scene};
 use super::*;
 use crate::workspace::popover_kit::click;
 use gpui_kit::test::TestWindowExt as _;

@@ -64,6 +64,7 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/settings_ui/notify_grid.rs", "dot 1", "the dot that says which state a row of the notification grid is, 7 points"),
     ("src/settings_ui/plugins_page.rs", "state 1", "the plugin status pill says a state"),
     ("src/settings_ui/presets.rs", "disc 1", "the discs of colour in the swatch of a scheme"),
+    ("src/settings_ui/subscriptions_page/used.rs", "bar 2", "the track and the fill of the share bar of a model or a folder in the Used card, 3 points thick"),
     ("src/settings_ui/tools_page.rs", "disc 1", "the radio ring of a level"),
     ("src/shell.rs", "dot 1", "the breathing dot of a computer that is connecting"),
     ("src/tsp_cards.rs", "dot 1", "a gutter tick of a node card, 4 points wide"),
@@ -76,8 +77,6 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace/card/session_rows.rs", "dot 1", "the dot of a pile of rows"),
     // build51_turn_diff_and_files: the keyboard ring of the turn picker's previous and next buttons, which are round with an icon only (`peek.rs`'s step buttons are the same).
     ("src/workspace/card/turn_group.rs", "icon 1", "the keyboard ring of the turn picker's round previous and next buttons, icon only"),
-    ("src/workspace/card/usage_card.rs", "dot 2", "the 5 point dots of the usage card"),
-    ("src/workspace/card/usage_foot.rs", "bar 2", "the usage bar and its fill"),
     ("src/workspace/empty_window.rs", "disc 2", "the ring about the terminal mark of the window with no tab, and the ripple that goes out of it"),
     ("src/workspace/file_beside.rs", "dot 1", "a hairline to resize by, 1 point"),
     ("src/workspace/files_view.rs", "dot 1", "a hairline to resize by, 1 point"),

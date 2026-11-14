@@ -196,8 +196,6 @@ tab	zed::NoAction	QuickEntry
 shift-tab	zed::NoAction	QuickEntry
 tab	zed::NoAction	Permit
 shift-tab	zed::NoAction	Permit
-tab	zed::NoAction	UsageCard
-shift-tab	zed::NoAction	UsageCard
 tab	zed::NoAction	PickerSheet
 shift-tab	zed::NoAction	PickerSheet
 tab	zed::NoAction	SideCard

@@ -158,6 +158,9 @@ mod term_hostile_window_tests;
 mod term_cancelled_sequence_tests;
 mod thread_title;
 mod thread_usage;
+// What the agents used lately, for the Subscriptions page of the settings (`build280_subscriptions_place`).
+#[cfg(feature = "gui")]
+mod spend_read;
 mod tsp;
 mod tsp_cards;
 mod ttyio;

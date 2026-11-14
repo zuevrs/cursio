@@ -82,8 +82,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in the walk between the person's messages: two lines more, `cmd-up` and `cmd-down` for Go to your previous and your next
     // message in the context of the Thread, put beside the Terminal's two prompt lines where the table binds them: 230 + 2 = 232, and the last line is still the one
     // that it always was, two places later.
+    // Mended again to the new fact in `build280_subscriptions_place`: two lines fewer, the Tab and Shift-Tab that the card over the Usage foot kept (the context `UsageCard`), which
+    // is gone with the foot: 232 - 2 = 230, and the last line is still the one that it always was, two places earlier.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 232);
+    assert_eq!(lines.len(), 230);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[231], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[229], "escape\tcursio::OfferClose\tOffering > Input");
 }

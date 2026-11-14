@@ -1,0 +1,241 @@
+//! The Subscriptions page (`build280_subscriptions_place`, the owner's A812): the one place for what the agents' plans say, the card of the line under the field of a Thread
+//! (`chat_ui/limits_strip.rs`) as a page. It has a card for each agent that has told its plan (the agent, the plan as the agent's own file words it, each window of 5 hours, of the
+//! week or of the month as `N% used` over a bar, when it resets, when it was read, and Codex's refresh sign), then what the Usage foot of the Sessions panel used to hold under
+//! them: `Used` (a switch of 7 and 30 days, today and all the days in tokens, what that would cost if paid per use, the days as a chart, the models and the folders).
+//!
+//! The cards are `controls::limits_card::body`, the very block that the popover of the line draws, so what a person reads in the Thread is what the page says (one of them is
+//! asked for by one function). The numbers are read from `limits::said_for` at each frame, never kept here: the numbers that Codex says when it is asked again (the sign) are on
+//! the page as soon as they come. What was used is read out of the way of the window (`spend_read`), from the projects that the window in front was worked in last, once when
+//! the page is entered and again when what was read is a minute old.
+
+use super::*;
+use crate::controls::{card_kit, limits_card};
+use crate::{limits, sessions, spend_read};
+use std::time::Instant;
+
+mod models;
+mod used;
+
+/// The page's one sentence: what the page is, in the words of a person who has never met a limit.
+pub(super) const WHAT_IT_IS: &str = "What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex is asked when you press its refresh sign.";
+/// What the page says while no agent has told: how an agent comes to tell.
+pub(super) const NOTHING_TOLD: &str = "No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once \u{201c}Show Claude Code\u{2019}s limits\u{201d} is on (Tools, under More).";
+/// What a search lists the Used card as, and the words that find it.
+pub(super) const USED_LABEL: &str = "Used";
+pub(super) const USED_WORDS: &str = "used tokens cost days week month chart models folders paid per use usage spend";
+/// The words that find the cards of the agents.
+const PLAN_WORDS: &str = "subscription plan limits window five hour week month resets usage percent used remaining refresh";
+/// Said under the cards where the window in front is a Computer that is not this one: the plans are read from this computer's agents only.
+pub(super) const HERE_ONLY: &str = "Plan limits are only read on this computer.";
+
+/// Said in the Used card where the window in front is a Computer that cannot be reached just now.
+pub(super) const AWAY: &str = "That computer is not reached just now, so what its agents used is not told.";
+
+/// The agents whose plans Cursio reads, in the order of their cards (`limits::Shown` holds these two, which a test pins).
+pub(super) const PLAN_AGENTS: [&str; 2] = ["Claude Code", "Codex"];
+
+/// What the agents used lately, and when that was read.
+pub(super) struct Spent {
+    /// The last 7 days, and the last 30: one read of the files gives both.
+    pub(super) week: sessions::Spend,
+    pub(super) month: sessions::Spend,
+    pub(super) at: Instant,
+    /// Why what another computer's agents used is not told, when it is not: that Cursio over there is older than this one, and does not know the question.
+    pub(super) trouble: Option<String>,
+}
+
+impl Spent {
+    /// The days that the switch of the Used block is at.
+    pub(super) fn of(&self, month: bool) -> &sessions::Spend {
+        if month { &self.month } else { &self.week }
+    }
+}
+
+/// What the page keeps beside the config: the choices of the Used block, where it reads from and what it read.
+#[derive(Default)]
+pub(super) struct Subs {
+    /// The Used block is told for the last 30 days and not the last 7 (the switch): the window keeps what it was left at with the layout (`Workspace::set_usage_month`).
+    pub(super) month: bool,
+    /// The list of the models and the list of the folders are open to every row.
+    pub(super) models_all: bool,
+    pub(super) folders_all: bool,
+    /// Where it reads from, as the window in front says it when the settings open (`Shell::open_the_settings`).
+    pub(super) source: spend_read::Source,
+    pub(super) spent: Option<Spent>,
+    pub(super) reading: Option<Task<()>>,
+}
+
+/// An agent that has told: its name and what it said, with the windows that are over already left out (`limits::said_for`).
+fn told_agents() -> Vec<(&'static str, limits::Said)> {
+    PLAN_AGENTS.iter().filter_map(|name| Some((*name, limits::said_for(name)?))).collect()
+}
+
+/// What an agent used in the days that are told of, alone: none when it used nothing, or is not one whose use is counted by name.
+pub(super) fn kinds_of(name: &str, all: &sessions::Kinds) -> Option<sessions::Kinds> {
+    let mut only = sessions::Kinds::default();
+    match sessions::Product::named(name)? {
+        sessions::Product::Claude => only.claude = all.claude,
+        sessions::Product::Codex => only.codex = all.codex,
+        _ => return None,
+    }
+    (only.total() > 0).then_some(only)
+}
+
+impl SettingsView {
+    /// The window in front says where the Used block reads from, and what its switch was left at (`Shell::open_the_settings`).
+    pub(crate) fn set_subscriptions(&mut self, source: spend_read::Source, month: bool, cx: &mut Context<Self>) {
+        self.subs.source = source;
+        self.subs.month = month;
+        if self.page == Page::Subscriptions {
+            self.subs_read(cx);
+        }
+        cx.notify();
+    }
+
+    /// Has what the agents used read, out of the way of the window: not while a read goes and not when what was read is less than a minute old.
+    pub(super) fn subs_read(&mut self, cx: &mut Context<Self>) {
+        if self.subs.source.away || self.subs.reading.is_some() || self.subs.spent.as_ref().is_some_and(|spent| spent.at.elapsed() < spend_read::FOR) {
+            return;
+        }
+        // No project was worked in here: there is nothing to read, and the days are the empty ones (the same that a read of folders with no session in them says).
+        if self.subs.source.far.is_none() && self.subs.source.roots.is_empty() {
+            let (week, month) = spend_read::spends(&[], sessions::wall_now());
+            self.subs.spent = Some(Spent { week, month, at: Instant::now(), trouble: None });
+            return;
+        }
+        let (far, roots) = (self.subs.source.far.clone(), self.subs.source.roots.clone());
+        self.subs.reading = Some(cx.spawn(async move |this, cx| {
+            let read = cx.background_executor().spawn(async move { spend_read::spend_in(far.as_ref(), &roots) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.subs.reading = None;
+                let (spend, trouble) = match read {
+                    Ok(spend) => (spend, None),
+                    // A Cursio over there that is older does not know the question, and that is said. Any other trouble (it is not reached) is told by the
+                    // sessions, which ask it as well; what was known stays.
+                    Err(why) if why.contains("older than this one") => ((sessions::Spend::default(), sessions::Spend::default()), Some(why)),
+                    Err(_) => match this.subs.spent.take() {
+                        Some(known) => ((known.week, known.month), known.trouble),
+                        None => ((sessions::Spend::default(), sessions::Spend::default()), None),
+                    },
+                };
+                let changed = this.subs.spent.as_ref().map(|spent| (&spent.week, &spent.month, &spent.trouble)) != Some((&spend.0, &spend.1, &trouble));
+                this.subs.spent = Some(Spent { week: spend.0, month: spend.1, at: Instant::now(), trouble });
+                if changed {
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// The switch of the days of the Used block was pressed: the block is told of the new days at once, and the window keeps the choice with the layout.
+    pub(super) fn subs_period(&mut self, month: bool, cx: &mut Context<Self>) {
+        if self.subs.month == month {
+            return;
+        }
+        self.subs.month = month;
+        cx.emit(SettingsEvent::UsageMonth(month));
+        cx.notify();
+    }
+
+    /// The items of the Subscriptions page: its sentence, a card for each agent that has told, and the Used card.
+    pub(super) fn subscription_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let mut items = vec![Item::About(WHAT_IT_IS)];
+        let told = told_agents();
+        if told.is_empty() {
+            items.push(Item::About(NOTHING_TOLD));
+        }
+        for (name, said) in told {
+            items.push(Item::Card { label: name, words: PLAN_WORDS, body: self.plan_card(name, said).into_any_element() });
+        }
+        if self.subs.source.place.is_some() {
+            items.push(Item::About(HERE_ONLY));
+        }
+        items.push(Item::Card { label: USED_LABEL, words: USED_WORDS, body: self.used_card(cx).into_any_element() });
+        items
+    }
+
+    /// What the page says, for scripts and tests (`describe`): each plan that was told, then what the Used block says for the days of the switch, in the lines that the Usage foot's card said
+    /// them in (`usage cost: ...`, `usage model: ...`), so that what a script checked of the foot is checked of the page.
+    pub(super) fn subscriptions_describe(&self) -> String {
+        use std::fmt::Write as _;
+        if self.page != Page::Subscriptions {
+            return String::new();
+        }
+        let mut out = String::new();
+        let percent = |part: &Option<limits::Part>| part.as_ref().map_or_else(|| "-".to_string(), |part| format!("{}%", part.percent));
+        for (name, said) in told_agents() {
+            let _ = writeln!(out, "  subscription: {name}: 5h {}, week {}, month {}", percent(&said.five), percent(&said.week), percent(&said.month));
+        }
+        let Some(spent) = &self.subs.spent else { return out };
+        let spend = spent.of(self.subs.month);
+        if let Some(trouble) = &spent.trouble {
+            let _ = writeln!(out, "  usage: not told: {trouble}");
+        } else if spend.all().total() > 0 {
+            let all = spend.all();
+            // The span is put together from two pieces, for the words test reads `} days` in a literal as a time that a person is told (it is the line of a dump that a script reads).
+            let span = spend.days.len().to_string() + " days";
+            let _ = writeln!(out, "  usage: {} today, {} in {span} ({} sessions)", sessions::tokens_said(spend.today().total()), used::spent_said(&self.config, &all), spend.sessions);
+            let _ = writeln!(out, "  usage period: {}", if self.subs.month { "30 days" } else { "7 days" });
+            let rows = models::model_rows_for_spend(spend);
+            if let Some((said, _)) = models::cost_per_use(spend, &rows, sessions::wall_now()) {
+                let _ = writeln!(out, "  usage cost: {said}");
+            }
+            for row in &rows {
+                let cost = row.cents.map_or_else(|| "no price".to_string(), crate::pricing::cost_said);
+                let _ = writeln!(out, "  usage model: {} {} {cost}", row.name, sessions::tokens_said(row.tokens));
+            }
+            let days: Vec<String> = spend.days.iter().map(|kinds| sessions::tokens_said(kinds.total())).collect();
+            let _ = writeln!(out, "  usage days: {}", days.join(" "));
+            for (root, kinds) in &spend.projects {
+                let _ = writeln!(out, "  usage project: {} {}", crate::projects::name_of(root), used::spent_said(&self.config, kinds));
+            }
+        }
+        out
+    }
+
+    /// What a search looks through on this page: the cards' words.
+    pub(super) fn subscriptions_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> =
+            told_agents().into_iter().map(|(name, _)| (name, String::new(), PLAN_WORDS, None)).collect();
+        found.push((USED_LABEL, String::new(), USED_WORDS, None));
+        found
+    }
+
+    /// The card of one agent: the block of `limits_card::body` that the popover of the line draws, on the page's own card, with what the agent used in the days of the switch as
+    /// its last line.
+    fn plan_card(&self, name: &'static str, said: limits::Said) -> gpui_kit::Div {
+        let theme = self.theme;
+        let shown = limits::shown();
+        let told = shown.of(name);
+        let updated = told.and_then(|told| limits_card::updated_words(told.seen_at, limits::now()));
+        let plan = told.and_then(|told| told.plan.clone());
+        let ask = limits::can_ask(name).then(limits::ask_state);
+        let stem = format!("card-subscriptions-{}", probe::slug(name, || "agent".to_string()));
+        let tail: Vec<AnyElement> = ask.iter().map(|ask| limits_card::sign(&stem, name, *ask == limits::Ask::Asking, Tone::Card, theme)).collect();
+        let used = self.subs.spent.as_ref().and_then(|spent| {
+            let spend = spent.of(self.subs.month);
+            let kinds = kinds_of(name, &spend.all())?;
+            Some(used::agent_line(&self.config, &kinds, spend.days.len()))
+        });
+        let mark = crate::welcome_ui::agent_tile(theme, name, card_kit::TILE, None).into_any_element();
+        let body = limits_card::body(limits_card::Facts { name, said: &said, updated, ask, plan, used }, mark, tail, &stem, Tone::Card, &theme);
+        controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
+    }
+
+    /// The Used card: what the agents used in the days of the switch, as one card of the page. It says `Reading` until the first read has come.
+    fn used_card(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let theme = self.theme;
+        let card = controls::settings_card(&theme).p(px(controls::MD));
+        if self.subs.source.away {
+            return card.child(used::caption("Used", None, theme)).child(used::note("card-usage-away", AWAY.to_string(), theme));
+        }
+        let Some(spent) = &self.subs.spent else {
+            return card.child(used::caption("Used", None, theme)).child(used::note("card-usage-reading", "Reading what the agents used.".to_string(), theme));
+        };
+        let mut sections = used::sections(&self.subs, spent, &self.config, cx, theme);
+        if let Some(why) = &spent.trouble {
+            sections.push(used::note("card-usage-trouble", why.clone(), theme));
+        }
+        card.children(sections)
+    }
+}

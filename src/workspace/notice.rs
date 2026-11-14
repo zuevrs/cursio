@@ -462,7 +462,6 @@ impl Workspace {
             || self.overview.is_some()
             || self.schedules_open.is_some()
             || self.renaming.is_some()
-            || self.files.card.usage_open()
     }
 
     /// The button was pressed: what it does is done, and the line is over (what it says next, if it says anything, is the line of what

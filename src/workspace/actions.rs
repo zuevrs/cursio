@@ -269,6 +269,7 @@ impl Workspace {
             Command::AddChatAgent => cx.emit(WorkspaceEvent::ChatAgents),
             Command::TeachAgents => cx.emit(WorkspaceEvent::TeachAgents),
             Command::OpenPlugins => cx.emit(WorkspaceEvent::OpenPlugins),
+            Command::OpenSubscriptions => cx.emit(WorkspaceEvent::Subscriptions),
             Command::OpenCustomize => cx.emit(WorkspaceEvent::Customize(None, None)),
             Command::CustomizeSkills => cx.emit(WorkspaceEvent::Customize(Some(crate::vendors::customize::Kind::Skills), None)),
             Command::CustomizeServers => cx.emit(WorkspaceEvent::Customize(Some(crate::vendors::customize::Kind::Servers), None)),

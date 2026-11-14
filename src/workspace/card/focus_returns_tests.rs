@@ -9,8 +9,7 @@
 //!   bar of the Thread opens with the keyboard in it, and not the bar of the terminal behind it, which is not drawn.
 
 use super::panel_foot_tests::Scaled;
-use super::usage_card_keys_tests::{keyboard, press, scene};
-use super::usage_card_tests::settle;
+use super::scene_tests::{keyboard, press, scene, settle};
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};

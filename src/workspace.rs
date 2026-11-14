@@ -1384,6 +1384,8 @@ pub enum WorkspaceEvent {
     /// The settings are to be opened at the Agents page with every agent that Cursio knows listed, the ones that are not installed with the line that installs
     /// each: the last line of the Thread's list of agents, `Add an agent…` (`build162_agent_list_plain`).
     AgentCatalogue,
+    /// The settings are to be opened at the Subscriptions page: what each agent says of its plan, and what the agents used (the palette's row, the `...` menu's line).
+    Subscriptions,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

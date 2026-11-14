@@ -11,7 +11,7 @@ use super::peek::{Peek, Review};
 use super::*;
 use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
-use crate::{asked, diff, family, gitops, limits, pricing, sessions};
+use crate::{asked, diff, family, gitops, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
@@ -40,9 +40,6 @@ pub(in crate::workspace) mod branch_cleanup;
 mod ship_view;
 pub(super) mod turn_group;
 mod review_ask;
-mod usage_card;
-mod usage_foot;
-mod usage_words;
 // The turns of a Thread one at a time (the picker of the Changes side): what was kept, and what one turn changed.
 pub(in crate::workspace) mod turn_pick;
 // The files of the Changes list that a person marked as viewed: what is kept, the walk to the next one, and the tick (`build49_review_remembers`).
@@ -57,17 +54,6 @@ const HEARD_FOR: Duration = Duration::from_secs(20);
 const THERE_FOR: Duration = Duration::from_secs(600);
 const THERE_RETRY: Duration = Duration::from_secs(60);
 
-/// What the agents used is told for this many days (and for `SPEND_MONTH`, which the switch of the Usage block has as its other
-/// choice: one read of the files gives both), of this many projects (the ones worked in last), and is read again when it is this old.
-const SPEND_DAYS: usize = 7;
-const SPEND_MONTH: usize = 30;
-const SPEND_PROJECTS: usize = 12;
-/// The newest so many sessions of a project are read for it: a busy month of one project is a few hundred, and a session that is not
-/// one of these is not counted. A file that has not changed since it was read is not read again, so this is not what a refresh costs.
-const SPEND_SESSIONS: usize = 600;
-const SPEND_FOR: Duration = Duration::from_secs(60);
-/// The most models that the Usage block names, one to a row; the others are one line, "and N more".
-const MODELS_SHOWN: usize = 4;
 /// How long what was counted of the changes is believed.
 const COUNTED_FOR: Duration = Duration::from_secs(6);
 /// The most files of the changes that are listed.
@@ -211,13 +197,8 @@ pub(super) struct Card {
     pub(super) family_open: HashMap<rail::Key, bool>,
     /// A click on a row that waits to see whether a second one comes (a double click names the session).
     pending: Option<Task<()>>,
-    /// What the agents used lately, in the projects that are worked in: read now and then.
-    spend: Option<Spent>,
-    spending: Option<Task<()>>,
-    /// The foot of the sessions and the card that it opens (`usage_foot`).
-    usage: usage_foot::Usage,
-    /// The foot of the sessions is told for the last 30 days and not the last 7 (its switch): what it was left at is kept with the
-    /// layout.
+    /// The Used block of the Subscriptions page is told for the last 30 days and not the last 7 (its switch): what it was left at is kept
+    /// with the layout (the page asks the window to keep it: `Workspace::set_usage_month`).
     usage_month: bool,
     /// The limits of the agents are being read (see `limits`).
     limiting: Option<Task<()>>,
@@ -285,24 +266,6 @@ pub(super) enum ReviewScope {
     StagedOnly,
 }
 
-/// What the agents used lately, and when that was read.
-struct Spent {
-    /// The last 7 days, and the last 30: one read of the files gives both.
-    week: sessions::Spend,
-    month: sessions::Spend,
-    at: Instant,
-    /// Why what another computer's agents used is not told, when it is not: that Cursio over there is
-    /// older than this one, and does not know the question.
-    trouble: Option<String>,
-}
-
-impl Spent {
-    /// The days that the switch of the Usage block is at.
-    fn of(&self, month: bool) -> &sessions::Spend {
-        if month { &self.month } else { &self.week }
-    }
-}
-
 /// What is being given a name in the sessions' panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum NameFor {
@@ -353,13 +316,13 @@ impl Card {
         (self.all_folders, self.chips.iter().cloned().collect())
     }
 
-    /// For how long the Usage block was told when the layout was kept: the last 30 days (true), or the last 7.
+    /// For how long the Used block of the Subscriptions page was told when the layout was kept: the last 30 days (true), or the last 7.
     pub(super) fn with_usage(mut self, month: bool) -> Card {
         self.usage_month = month;
         self
     }
 
-    /// What the layout keeps of the Usage block.
+    /// What the layout keeps of the Used block.
     pub(super) fn usage_saved(&self) -> bool {
         self.usage_month
     }
@@ -419,12 +382,11 @@ impl Card {
         // The number of a list is what the rows' cache is keyed by, so a list that is set by hand takes a fresh one, as a read does
         // (a fixed 1 met the 1 of the first real read of a lone run and the cache answered with the rows of the list before). A
         // read that is still going would put its own list over this one when it ends: it is let go, and the timestamps are put an
-        // hour ahead so that a slow run under load never crosses `MARKS_FOR` (3 s), `EARLIER_FOR` (20 s), `HEARD_FOR` (20 s) or
-        // `SPEND_FOR` (60 s) and replaces the test rows with a disk read of `/tmp/...`.
+        // hour ahead so that a slow run under load never crosses `MARKS_FOR` (3 s), `EARLIER_FOR` (20 s) or `HEARD_FOR` (20 s) and
+        // replaces the test rows with a disk read of `/tmp/...`.
         let at = Instant::now() + Duration::from_secs(3600);
         self.reading = None;
         self.hearing = None;
-        self.spending = None;
         self.limiting = None;
         self.earlier = Some(Earlier {
             id: NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -444,14 +406,6 @@ impl Card {
             at,
         });
         self.marks_at = Some(at);
-        if self.spend.is_none() {
-            self.spend = Some(Spent {
-                week: sessions::Spend::default(),
-                month: sessions::Spend::default(),
-                at,
-                trouble: None,
-            });
-        }
     }
 
     /// The place the sessions are filtered in, when it is made.
@@ -640,63 +594,6 @@ fn count_in(far: Option<&Arc<Far>>, root: &Path, changes: &[crate::disk::Change]
             .ask(Question::Counts { root: far::text_of(root) })
             .map(|told| told.counts)
             .unwrap_or_default(),
-    }
-}
-
-/// What the agents used in the last 7 days and in the last 30, in that order, from the rows of the sessions that were read. A day is
-/// one on the clock of this computer.
-fn spends(rows: &[sessions::Used], now: SystemTime) -> (sessions::Spend, sessions::Spend) {
-    let offset = sessions::utc_offset(now);
-    (sessions::spend(rows, now, offset, SPEND_DAYS), sessions::spend(rows, now, offset, SPEND_MONTH))
-}
-
-/// What the agents used in the last days in these projects, from the sessions that are over: their files
-/// are read (a file that has not changed since it was is not read again), and only those written to in the
-/// days that are told of. For a thread that is not the window's.
-fn spend_read(roots: &[PathBuf]) -> (sessions::Spend, sessions::Spend) {
-    let now = sessions::wall_now();
-    let Some(homes) = sessions::Homes::here() else {
-        return spends(&[], now);
-    };
-    // A day more than are told of: where the day ends depends on the clock. The month is read, and the week is the first days of it.
-    let window = Duration::from_secs((SPEND_MONTH as u64 + 1) * 86_400);
-    let mut rows = Vec::new();
-    let mut disk_ids = std::collections::HashSet::new();
-    for root in roots {
-        for past in sessions::earlier(root, &homes, SPEND_SESSIONS, now) {
-            if now.duration_since(past.at).is_ok_and(|age| age > window) {
-                continue;
-            }
-            let Some(digest) = sessions::digest(&past) else { continue };
-            let Some(usage) = digest.usage else { continue };
-            disk_ids.insert((past.product, past.id));
-            let models = digest.models;
-            rows.push(sessions::Used { product: past.product, root: root.clone(), at: past.at, usage, models, cost_nanos: digest.cost_nanos });
-        }
-    }
-    rows.extend(crate::thread_usage::used_for(roots, &disk_ids, now));
-    spends(&rows, now)
-}
-
-/// What the agents used in the last days in these projects, where the projects are: on this computer, or
-/// on the one that `far` is the way to. The days are those of this computer's clock, for it is what the
-/// user reads the days by: the other computer tells how long ago each session was at work.
-fn spend_in(far: Option<&Arc<Far>>, roots: &[PathBuf]) -> Result<(sessions::Spend, sessions::Spend), String> {
-    match far {
-        None => Ok(spend_read(roots)),
-        Some(far) => {
-            let told = far
-                .ask(Question::Used {
-                    roots: roots.iter().map(|root| far::text_of(root)).collect(),
-                    most: SPEND_SESSIONS,
-                    // A day more than are told of: where the day ends depends on the clock.
-                    days: SPEND_MONTH as u32 + 1,
-                })
-                .map_err(|why| far::explained(&why, far.host()))?;
-            let now = sessions::wall_now();
-            let rows: Vec<sessions::Used> = told.used.iter().filter_map(|row| row.used(now)).collect();
-            Ok(spends(&rows, now))
-        }
     }
 }
 
@@ -941,93 +838,6 @@ fn scope_words(names: &[String]) -> String {
     format!("{who} {} only the folders you opened here", if names.len() == 1 { "shows" } else { "show" })
 }
 
-/// How far the foot of the usage is from the sides of the panel: as far as the list of sessions above it is from the sides, so that the
-/// rows and the foot have one edge.
-const USAGE_INSET: f32 = 6.0;
-
-/// A model of the Models rows: what it is called, what it used, and what that comes to at list prices where there is a price for it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ModelRow {
-    /// The name said short (`sonnet 5.5`), or `other` for the turns that said no model.
-    name: String,
-    /// Every id that this row is of: one model is one row whatever date or route its id ends in. None for the row of `other`.
-    ids: Vec<String>,
-    tokens: u64,
-    /// The price at the list, in cents; none when any of what the row is of has no price.
-    cents: Option<u64>,
-}
-
-impl ModelRow {
-    /// What a tooltip says under the name: the ids that the agents wrote, or what `other` is.
-    fn said_of(&self) -> String {
-        if self.ids.is_empty() {
-            "Turns that did not say which model they ran on.".to_string()
-        } else {
-            self.ids.join(", ")
-        }
-    }
-}
-
-/// What the models of the days used and what was reported for each in nanodollars.
-fn model_rows_for_spend(spend: &sessions::Spend) -> Vec<ModelRow> {
-    let mut reported_nanos: HashMap<Option<String>, u64> = HashMap::new();
-    let all = spend.all();
-    for (product, nanos) in [
-        (sessions::Product::Cursor, all.cursor_cost_nanos),
-        (sessions::Product::OpenCode, all.opencode_cost_nanos),
-        (sessions::Product::Gemini, all.gemini_cost_nanos),
-        (sessions::Product::Dsh, all.dsh_cost_nanos),
-    ] {
-        if nanos > 0 {
-            let key = Some(product.name().to_string());
-            let entry = reported_nanos.entry(key).or_insert(0);
-            *entry = entry.saturating_add(nanos);
-        }
-    }
-    let mut rows = model_rows(&spend.models);
-    for row in &mut rows {
-        if row.cents.is_none()
-            && let Some(id) = row.ids.first()
-            && let Some(&nanos) = reported_nanos.get(&Some(id.clone()))
-            && nanos > 0
-        {
-            row.cents = Some((nanos + 5_000_000) / 10_000_000);
-        }
-    }
-    rows
-}
-
-/// The models of the days as rows, the one that used most first. Ids that are said the same short are one row; the turns that said no
-/// model are the row `other`, which never gets the name of a model, and is last where it ties.
-fn model_rows(models: &[sessions::ByModel]) -> Vec<ModelRow> {
-    let mut rows: Vec<ModelRow> = Vec::new();
-    for part in models {
-        let (name, id) = match &part.model {
-            Some(id) => {
-                let short = match id.as_str() {
-                    "Cursor Agent" | "OpenCode" | "Gemini CLI" | "dsh" => id.clone(),
-                    _ => pricing::short_name(id),
-                };
-                (short, Some(id.clone()))
-            }
-            None => ("other".to_string(), None),
-        };
-        let cents = id.as_deref().and_then(|id| pricing::cost_cents(id, &part.usage));
-        match rows.iter_mut().find(|row| row.name == name && row.ids.is_empty() == id.is_none()) {
-            Some(row) => {
-                row.tokens = row.tokens.saturating_add(part.usage.total());
-                row.cents = row.cents.zip(cents).map(|(sum, more)| sum.saturating_add(more));
-                row.ids.extend(id);
-            }
-            None => rows.push(ModelRow { name, ids: id.into_iter().collect(), tokens: part.usage.total(), cents }),
-        }
-    }
-    rows.sort_by(|a, b| {
-        b.tokens.cmp(&a.tokens).then_with(|| a.ids.is_empty().cmp(&b.ids.is_empty())).then_with(|| a.name.cmp(&b.name))
-    });
-    rows
-}
-
 /// The tile of an agent at the head of a row of the Sessions panel: a small rounded square, the same wherever an agent is shown.
 pub(super) fn session_badge(
     tint: impl Into<widgets::Tint>,
@@ -1208,6 +1018,9 @@ impl Workspace {
         }
         self.files.card.resumed.retain(|(_, pane)| self.panes.contains_key(pane));
         self.card_refresh_peek(false, cx);
+        // The limits of the agents are what the line under the field of a Thread and the Subscriptions page say, so they are read whether the
+        // Sessions panel is open or not (the rail asks for them too: whichever asks first in a minute has them read).
+        self.card_read_limits(cx);
         let Some(root) = root else { return };
         // What is on another computer is asked of it, when it can be.
         if self.machine.is_some() && self.far.is_none() {
@@ -1219,8 +1032,6 @@ impl Workspace {
             self.card_read_earlier(&sessions_root, cx);
             self.card_hear_agents(&sessions_root, cx);
             self.card_read_running(&sessions_root, cx);
-            self.card_read_spend(&sessions_root, cx);
-            self.card_read_limits(cx);
         }
         if self.files.open && self.files.card.view == View::Changes {
             self.card_count_changes(&root, false, cx);
@@ -1267,42 +1078,27 @@ impl Workspace {
 
     // ---- sessions ----------------------------------------------------------
 
-    /// Has what the agents used lately read, out of the way of the window, now and then: the files of this
-    /// computer's agents, or what another computer says of the files it has.
-    fn card_read_spend(&mut self, root: &Path, cx: &mut Context<Self>) {
-        if self.files.card.spending.is_some() || (self.machine.is_some() && self.far.is_none()) {
-            return;
+    /// Where the Subscriptions page reads what the agents used from, and what its switch of the days was left at: the projects that were worked in last and the one in front, on
+    /// this computer or on the one that this window is the way to (`spend_read`). A computer that is not reached is a source that reads nothing.
+    pub(crate) fn spend_source(&self) -> (crate::spend_read::Source, bool) {
+        let mut roots: Vec<PathBuf> = self.projects.recents.list().iter().take(crate::spend_read::PROJECTS).cloned().collect();
+        if let Some(root) = self.sessions_root()
+            && !roots.contains(&root)
+        {
+            roots.push(root);
         }
-        if self.files.card.spend.as_ref().is_some_and(|spent| spent.at.elapsed() < SPEND_FOR) {
-            return;
+        let away = self.machine.is_some() && self.far.is_none();
+        let source = crate::spend_read::Source { far: self.far.clone(), roots: if away { Vec::new() } else { roots }, place: self.machine.as_ref().map(|machine| machine.to_string()), away };
+        (source, self.files.card.usage_month)
+    }
+
+    /// The switch of the days of the Used block of the Subscriptions page was pressed there: the choice is kept with the layout.
+    pub(crate) fn set_usage_month(&mut self, month: bool, cx: &mut Context<Self>) {
+        if self.files.card.usage_month != month {
+            self.files.card.usage_month = month;
+            self.touch(cx);
+            cx.notify();
         }
-        let mut roots: Vec<PathBuf> = self.projects.recents.list().iter().take(SPEND_PROJECTS).cloned().collect();
-        if !roots.iter().any(|known| known == root) {
-            roots.push(root.to_path_buf());
-        }
-        let far = self.far.clone();
-        self.files.card.spending = Some(cx.spawn(async move |this, cx| {
-            let read = cx.background_executor().spawn(async move { spend_in(far.as_ref(), &roots) }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.files.card.spending = None;
-                let (spend, trouble) = match read {
-                    Ok(spend) => (spend, None),
-                    // A Cursio over there that is older does not know the question, and that is said. Any
-                    // other trouble (it is not reached) is told by the sessions, which ask it as well; what
-                    // was known stays.
-                    Err(why) if why.contains("older than this one") => ((sessions::Spend::default(), sessions::Spend::default()), Some(why)),
-                    Err(_) => match this.files.card.spend.take() {
-                        Some(known) => ((known.week, known.month), known.trouble),
-                        None => ((sessions::Spend::default(), sessions::Spend::default()), None),
-                    },
-                };
-                let changed = this.files.card.spend.as_ref().map(|spent| (&spent.week, &spent.month, &spent.trouble)) != Some((&spend.0, &spend.1, &trouble));
-                this.files.card.spend = Some(Spent { week: spend.0, month: spend.1, at: Instant::now(), trouble });
-                if changed {
-                    cx.notify();
-                }
-            });
-        }));
     }
 
     /// Has the limits of the agents read, out of the way of the window: not more than once a minute, whichever of the
@@ -1958,15 +1754,13 @@ impl Workspace {
         Some(rows)
     }
 
-    /// The sessions panel's body: the head (the filter, the scope), the list under it, and the foot of what was used. `rect` is
-    /// where the panel is, which says how much room a title has before it is cut short.
+    /// The sessions panel's body: the head (the filter, the scope) and the list under it. `rect` is where the panel is, which says how much
+    /// room a title has before it is cut short.
     ///
     /// Layout rule: the panel is a column (`flex_col`, `flex_1`, `min_h_0`); the Sessions list is the flexible part (`flex_1`,
-    /// `min_h_0`, `overflow_y_scroll`, scrolling inside itself) and the Usage foot is the fixed line under it (`usage_foot`: `flex_none`,
-    /// 32 points at every height), never `absolute` and never drawn over the list; what it opens is a card over the window and takes no
-    /// room of the panel. The list's last row can always be scrolled to a place where its whole box is above the foot, and when the
-    /// panel shrinks while the list is scrolled down, the scroll offset advances with the reduced viewport so the bottom rows are never
-    /// buried under the foot. Between the list and the foot there is one hairline of `design::divider`, so the two never blend.
+    /// `min_h_0`, `overflow_y_scroll`, scrolling inside itself) and the last row of it is the end of the panel. The Usage foot that stood
+    /// under it is gone (`build280_subscriptions_place`): what the agents' plans say is the line under the field of a Thread and the Subscriptions
+    /// page of the settings.
     pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.sessions_root() else {
@@ -2054,20 +1848,7 @@ impl Workspace {
         // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
         let head = self.sessions_head(&items, window, cx);
         let list = probe::named(widgets::scrolling(list, &self.files.card.scroll_sessions), || "card-sessions-list".to_string());
-        let mut column = div().flex_1().min_h_0().flex().flex_col().child(head).child(list);
-        if let Some(foot) = self.usage_foot(window, cx) {
-            column = column.child(foot);
-        }
-        column.into_any_element()
-    }
-
-    /// What it came to, in tokens and, with prices, in money: `182k`, `182k · $1.20`.
-    fn spent_said(&self, kinds: &sessions::Kinds) -> String {
-        let tokens = sessions::tokens_said(kinds.total());
-        match kinds.cost(self.config.usage.prices()) {
-            Some(cost) => format!("{tokens} \u{b7} {}{cost:.2}", self.config.usage.currency),
-            None => tokens,
-        }
+        div().flex_1().min_h_0().flex().flex_col().child(head).child(list).into_any_element()
     }
 
     /// What an agent at work is called in the list: the name of its tab or the one it was started with (a pane that stands beside its
@@ -2669,8 +2450,6 @@ impl Workspace {
                     // The sessions that run and that no pane here holds: the group over the earlier ones.
                     self.running_describe(root, out, cx);
                 }
-                // What the foot of the sessions says and what the card behind it holds: a line each.
-                out.push_str(&self.usage_describe());
                 if self.machine.is_some() && self.far.is_none() {
                     out.push_str("sessions earlier: not read over there\n");
                 } else {
@@ -3027,27 +2806,10 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/panel_foot_tests.rs"]
 mod panel_foot_tests;
+// The window that the keyboard tests of the panels and of the cards over the panes stand in (they stood in the Usage foot's tests until `build280_subscriptions_place`).
 #[cfg(all(test, feature = "offscreen"))]
-#[path = "card/usage_foot_tests.rs"]
-mod usage_foot_tests;
-#[cfg(all(test, feature = "offscreen"))]
-#[path = "card/usage_card_tests.rs"]
-mod usage_card_tests;
-#[cfg(all(test, feature = "offscreen"))]
-#[path = "card/usage_card_look_tests.rs"]
-mod usage_card_look_tests;
-#[cfg(all(test, feature = "offscreen"))]
-#[path = "card/usage_place_tests.rs"]
-mod usage_place_tests;
-#[cfg(all(test, feature = "offscreen"))]
-#[path = "card/usage_card_keys_tests.rs"]
-mod usage_card_keys_tests;
-#[cfg(all(test, feature = "offscreen"))]
-#[path = "card/usage_card_away_tests.rs"]
-mod usage_card_away_tests;
-#[cfg(all(test, feature = "offscreen"))]
-#[path = "card/usage_card_detail_tests.rs"]
-mod usage_card_detail_tests;
+#[path = "card/scene_tests.rs"]
+mod scene_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/scrim_keyboard_tests.rs"]
 mod scrim_keyboard_tests;

@@ -546,7 +546,7 @@ fn seeded_panel_rows_stay_fresh_past_twenty_seconds_of_wall_clock_and_start_no_d
         let card = &ws.files.card;
         assert!(card.reading.is_none(), "a seeded test panel must not spawn a background disk read of its earlier sessions");
         assert!(card.hearing.is_none(), "a seeded test panel must not spawn a background agent session check");
-        assert!(card.spending.is_none(), "a seeded test panel must not spawn a background token spend scan");
+        // MENDED by build280_subscriptions_place: the third read that stood here (`spending`, the token scan of the Usage foot) is gone with the foot; the Subscriptions page reads it when it is opened.
         assert!(
             card.earlier.as_ref().is_some_and(|earlier| earlier.at > now + Duration::from_secs(1800)),
             "seeded earlier rows stay fresh past EARLIER_FOR (20 s) under gate load"

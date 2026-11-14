@@ -1,5 +1,5 @@
 //! The bar's one menu: what the bar has no button of its own for. The browser, the schedules, the computers and the
-//! settings are here and in the palette; the bar keeps what a person does all day (the tabs, the search, the two panels).
+//! settings are here and in the palette (so are the subscriptions: what each agent says of its plan, `build280_subscriptions_place`); the bar keeps what a person does all day (the tabs, the search, the two panels).
 //! A button that a person hid, or that a narrow bar had no room for, is a line at the top with its key, under its own name
 //! (`bar-new-task`, `bar-board`, `files`), so nothing that is hidden is lost; `Customize View` is the line that dresses the bar.
 //!
@@ -19,6 +19,8 @@ pub(super) enum MoreDo {
     Button(&'static str),
     /// Opens Customize View where the menu was.
     Customize,
+    /// Opens the Subscriptions page of the settings (`build280_subscriptions_place`).
+    Subscriptions,
 }
 
 /// What the lines are made from: how things stand in the window.
@@ -111,6 +113,8 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     let mut rest = vec![
         line("Browser", "bar-browser", MoreDo::Browser, assets::GLOBE, true, None, None),
         line("Automations", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
+        // Where the Usage foot of the Sessions panel went: what each agent says of its plan, and what the agents used.
+        line("Subscriptions", "bar-subscriptions", MoreDo::Subscriptions, assets::SPARKLES, true, None, None),
     ];
     if facts.computers {
         rest.push(line("Computers\u{2026}", "bar-computers", MoreDo::Computers, assets::SERVER, true, None, None));
@@ -208,6 +212,7 @@ impl Workspace {
                 machines.update(cx, |machines, cx| machines.browse(cx));
             }
             MoreDo::Settings => cx.emit(WorkspaceEvent::Settings),
+            MoreDo::Subscriptions => cx.emit(WorkspaceEvent::Subscriptions),
         }
         cx.notify();
     }
@@ -227,14 +232,14 @@ mod tests {
 
     #[test]
     fn the_menu_has_what_the_bar_has_no_button_for_in_the_names_the_buttons_had() {
-        // The browser, the schedules and the settings: one menu, in that order, with no screen pointer. Since build127 Customize View stands
-        // before the settings, and the old lines keep their names.
+        // The browser, the schedules, the subscriptions and the settings: one menu, in that order, with no screen pointer. Since build127 Customize View stands
+        // before the settings, and the old lines keep their names; the Subscriptions line is new in `build280_subscriptions_place` (the Usage foot of the Sessions panel is gone).
         let plain = more_lines(&facts());
-        assert_eq!(keys(&plain), ["bar-browser", "bar-schedules", "bar-customize", "settings"]);
+        assert_eq!(keys(&plain), ["bar-browser", "bar-schedules", "bar-subscriptions", "bar-customize", "settings"]);
         assert!(plain.iter().all(|line| line.key != "point-screen" && !line.label.to_ascii_lowercase().contains("screen")));
         // The line to the computers is there only when there are computers to go to.
         let with = more_lines(&MoreFacts { computers: true, ..facts() });
-        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "bar-computers", "bar-customize", "settings"]);
+        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "bar-subscriptions", "bar-computers", "bar-customize", "settings"]);
         // Each has its own picture, and no name is given twice.
         let mut names = keys(&with);
         names.sort_unstable();
@@ -250,7 +255,7 @@ mod tests {
     fn what_reads_this_macs_screen_cannot_be_done_from_another_computer_and_the_line_says_so() {
         let here = more_lines(&facts());
         let of = |key: &str| here.iter().find(|line| line.key == key).unwrap().clone();
-        for key in ["bar-browser", "bar-schedules", "settings"] {
+        for key in ["bar-browser", "bar-schedules", "bar-subscriptions", "settings"] {
             assert!(of(key).enabled, "{key}");
         }
         assert!(here.iter().all(|line| line.enabled));

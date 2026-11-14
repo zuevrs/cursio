@@ -1072,6 +1072,13 @@ impl Shell {
                 }
                 cx.notify();
             }
+            WorkspaceEvent::Subscriptions => {
+                self.open_settings(window, cx);
+                self.subscriptions_into_settings(cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_subscriptions(window, cx));
+                }
+            }
             WorkspaceEvent::OpenPlugins => {
                 self.open_settings(window, cx);
                 self.show_plugins_in_settings(cx);
@@ -1388,6 +1395,8 @@ impl Shell {
         };
         // The project the front tab is in, for the pages with a setting that a project may say for itself (`This project`).
         let front = self.workspace().and_then(|workspace| workspace.read(cx).front_project());
+        // Where the Subscriptions page reads what the agents used from: the projects of the window in front, here or on its Computer.
+        let subscriptions = self.workspace().map(|workspace| workspace.read(cx).spend_source());
         // The Computer that the front tab runs on: what the sheet of Customize shows is this Mac's whichever it is, and says so.
         let computer = (self.active != 0).then(|| self.list[self.active].name.clone());
         let settings = cx.new(|cx| {
@@ -1396,6 +1405,9 @@ impl Shell {
             view.set_plugins(plugins, hosted, cx);
             view.set_plugin_progress(progress, cx);
             view.set_project(front, cx);
+            if let Some((source, month)) = subscriptions {
+                view.set_subscriptions(source, month, cx);
+            }
             view.set_last_editor(last_editor, cx);
             if let Some((sort, agent)) = sheet {
                 view.show_customize(sort, agent, window, cx);
@@ -1414,6 +1426,13 @@ impl Shell {
         self._settings_events = Some(cx.subscribe_in(&settings, window, Self::on_settings));
         self.settings = Some(settings);
         cx.notify();
+    }
+
+    /// The window in front says where the Subscriptions page reads what the agents used from, and what its switch of the days was left at, when the settings are open.
+    fn subscriptions_into_settings(&self, cx: &mut Context<Self>) {
+        let Some(settings) = &self.settings else { return };
+        let Some((source, month)) = self.workspace().map(|workspace| workspace.read(cx).spend_source()) else { return };
+        settings.update(cx, |settings, cx| settings.set_subscriptions(source, month, cx));
     }
 
     /// The plugins of this Mac, as the server last said, are handed to the settings when they are open: the Plugins page shows them.
@@ -1540,6 +1559,13 @@ impl Shell {
                 self.open_theme_editor(*new, window, cx);
             }
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
+            // The switch of the days of the Used block: the window in front keeps it with its layout.
+            SettingsEvent::UsageMonth(month) => {
+                let month = *month;
+                if let Some(workspace) = self.workspace() {
+                    workspace.update(cx, |workspace, cx| workspace.set_usage_month(month, cx));
+                }
+            }
             SettingsEvent::Plugin(what) => {
                 // The chat of a new plugin is in the window, so the settings are put away to let it be seen.
                 if *what == crate::settings_ui::plugins_page::PluginDo::New {

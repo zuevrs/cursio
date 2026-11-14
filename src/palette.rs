@@ -512,6 +512,9 @@ pub enum Command {
     /// door onto a session that runs; a press on one that cannot be joined says in one line why (`workspace/card/join.rs`, `build273`). It never starts a second agent on a
     /// session. Listed where the window is on this computer. It has no key of its own, and the `+` menu has the same line.
     JoinSession,
+    /// The settings, at the Subscriptions page: what each agent says of its plan (the windows of 5 hours, of a week, of a month, and when each resets), and what the agents
+    /// used (`build280_subscriptions_place`; the Usage foot of the Sessions panel is gone and this is where its facts are). It has no key of its own.
+    OpenSubscriptions,
 }
 
 impl Command {
@@ -711,6 +714,7 @@ impl Command {
         Command::ToggleFullScreen,
         Command::ChromeOnHover,
         Command::JoinSession,
+        Command::OpenSubscriptions,
     ];
 
     pub fn title(self) -> &'static str {
@@ -910,6 +914,7 @@ impl Command {
             Command::ToggleFullScreen => "Enter full screen",
             Command::ChromeOnHover => "Show the top buttons only on hover while the tab list is away",
             Command::JoinSession => "Join a session...",
+            Command::OpenSubscriptions => "Subscriptions",
         }
     }
 
@@ -1150,6 +1155,7 @@ impl Command {
             | Command::ArchivedSessions
             | Command::ChromeOnHover
             | Command::JoinSession
+            | Command::OpenSubscriptions
             | Command::RestartShell
             | Command::ToggleFullScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
@@ -1450,6 +1456,7 @@ impl Command {
             Command::ToggleFullScreen => "full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation",
             Command::ChromeOnHover => "top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet",
             Command::JoinSession => "join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same",
+            Command::OpenSubscriptions => "subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page",
         }
     }
 }

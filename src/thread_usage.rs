@@ -1,4 +1,4 @@
-//! What Threads used (`usage_update`), kept on disk under Cursio's data folder so the Usage foot and card can read
+//! What Threads used (`usage_update`), kept on disk under Cursio's data folder so the Used block of the Subscriptions page can read
 //! agents whose session files are not on disk (Cursor Agent, OpenCode, Gemini CLI) or do not record token usage.
 
 use crate::sessions::{ByModel, Product, Usage, Used, UsedTold};

@@ -58,6 +58,10 @@ mod agents_update;
 mod agents_first_hour;
 mod one_size_rows;
 mod command_line_row;
+// The Subscriptions page: what each agent says of its plan, and what the agents used (`build280_subscriptions_place`).
+mod subscriptions;
+// What the Used block of that page says and how it answers: the lists, the money line, the words a script reads, a computer that cannot tell, the hits (`build280_subscriptions_place`).
+mod subscriptions_used;
 mod project_choice;
 mod rex_rail;
 mod mac_only_rows;

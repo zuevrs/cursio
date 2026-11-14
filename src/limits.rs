@@ -557,14 +557,6 @@ impl Shown {
             _ => None,
         }
     }
-
-    /// Each agent that has told, by its name.
-    pub fn each(&self) -> Vec<(&'static str, &Limits)> {
-        [(Product::Claude, &self.claude), (Product::Codex, &self.codex)]
-            .into_iter()
-            .filter_map(|(product, limits)| Some((product.name(), limits.as_ref()?)))
-            .collect()
-    }
 }
 
 /// Whether the agent of this name can tell how much of its plan is used at all: Claude Code and Codex are the two whose limits are read here (`Shown`),
@@ -806,14 +798,6 @@ impl Said {
     /// The windows alone, and that they are old when they are: `5h 42% · week 15%`.
     pub fn brief(&self) -> String {
         let mut words = self.windows();
-        words.extend(self.old.clone());
-        words.join(" \u{b7} ")
-    }
-
-    /// The same with when the next one resets, as a line of the sessions' panel says it.
-    pub fn text(&self) -> String {
-        let mut words = self.windows();
-        words.extend(self.resets.as_ref().map(|at| format!("resets {at}")));
         words.extend(self.old.clone());
         words.join(" \u{b7} ")
     }
@@ -1541,18 +1525,17 @@ mod tests {
         assert_eq!(said.week.as_ref().unwrap().pace, Pace::Under);
         assert_eq!(said.resets.as_deref(), Some("12:00"));
         assert_eq!(said.old, None, "two minutes is not old");
-        assert_eq!(said.text(), "5h 42% \u{b7} week 15% \u{b7} resets 12:00");
         assert_eq!(said.brief(), "5h 42% \u{b7} week 15%");
         // Long since it was told: said so, last.
         let old = super::said(&Limits { seen_at: TEN - 12 * 60, ..limits.clone() }, TEN, 0).unwrap();
-        assert_eq!(old.text(), "5h 42% \u{b7} week 15% \u{b7} resets 12:00 \u{b7} as of 12m ago");
         assert_eq!(old.brief(), "5h 42% \u{b7} week 15% \u{b7} as of 12m ago");
         // Going faster than the time is said in a word where there are no colours to say it in.
         let fast = super::said(&Limits { five_hour: Some(Window { used: 90.0, resets_at: at(FIVE_HOURS - 60) }), ..limits.clone() }, TEN, 0).unwrap();
-        assert!(fast.text().starts_with("5h 90% (over pace) \u{b7} week 15%"), "{}", fast.text());
+        assert!(fast.brief().starts_with("5h 90% (over pace) \u{b7} week 15%"), "{}", fast.brief());
         // With only the week, it is the week's reset that is said; with a window gone, only the other.
         let week = super::said(&Limits { five_hour: None, ..limits.clone() }, TEN, 0).unwrap();
-        assert_eq!(week.text(), "week 15% \u{b7} resets Thu 10:00");
+        assert_eq!(week.brief(), "week 15%");
+        assert_eq!(week.resets.as_deref(), Some("Thu 10:00"));
         let gone = super::said(&Limits { five_hour: Some(Window { used: 99.0, resets_at: TEN - 1 }), ..limits.clone() }, TEN, 0).unwrap();
         assert!(gone.five.is_none() && gone.week.is_some());
         assert_eq!(super::said(&Limits { week: None, five_hour: gone.five.map(|_| window(1.0, 1)), ..limits }, TEN, 0), None);
@@ -1565,9 +1548,6 @@ mod tests {
         assert_eq!(shown.of("claude").unwrap().week.unwrap().used, 2.0);
         assert_eq!(shown.of("Codex").unwrap().five_hour.unwrap().used, 3.0);
         assert!(shown.of("omp").is_none() && shown.of("Gemini CLI").is_none());
-        assert_eq!(shown.each().iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["Claude Code", "Codex"]);
-        assert!(Shown::default().each().is_empty());
-        assert_eq!(Shown { codex: shown.codex.clone(), claude: None }.each().len(), 1);
     }
 
     #[test]

@@ -2,11 +2,11 @@
 //! away (Esc and its Close, Cancel and cross buttons do), so such a press only moves the keyboard to what was pressed and the sheet stays; and
 //! however it goes, the keyboard is back in the pane and no shortcut is dead. If a press beside it is ever to close it, its press listener must
 //! say `window.prevent_default()` (GPUI gives the focus to a tracked element after the element's own listeners) and the first test here must
-//! read the keyboard after it, as `usage_card_away_tests.rs` does. The helpers are in `scrim_keyboard_tests.rs`.
+//! read the keyboard after it, as the test of the menu of marks does (`scrim_keyboard_tests.rs`, which has the helpers).
 
 use super::scrim_keyboard_tests::{Layer, at, assert_shortcuts_work, back_to_the_pane, drawn, press_at};
 use super::panel_foot_tests::Scaled;
-use super::usage_card_keys_tests::{press, scene};
+use super::scene_tests::{press, scene};
 use super::*;
 use crate::workspace::popover_kit::{click, spots};
 use gpui_kit::{AnyWindowHandle, MouseButton, TestAppContext};

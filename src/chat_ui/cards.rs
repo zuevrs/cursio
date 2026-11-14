@@ -714,13 +714,15 @@ pub(super) struct LeftChip {
     pub(super) who: String,
     /// How long ago it told it, in the words of an age (`4m ago`), where that is known (`limits_card::updated_words`).
     pub(super) updated: Option<String>,
+    /// The plan as the agent's own file words it (`plus`), where it says it: the card's head says it before the age.
+    pub(super) plan: Option<String>,
 }
 
 /// The chip for what an agent has told of its plan, which is none where it has told nothing. It knows neither who told nor when: `setup_with` says.
 pub(super) fn left_chip(said: Option<&crate::limits::Said>) -> Option<LeftChip> {
     let said = said?;
     let danger = crate::rail::Level::of(crate::limits::tightest(said)?) == crate::rail::Level::Danger;
-    Some(LeftChip { words: crate::limits::left_words(said)?, tip: crate::limits::left_tip(said)?, danger, said: said.clone(), who: String::new(), updated: None })
+    Some(LeftChip { words: crate::limits::left_words(said)?, tip: crate::limits::left_tip(said)?, danger, said: said.clone(), who: String::new(), updated: None, plan: None })
 }
 
 /// The ink and the fill of that chip: quiet words on no fill, as a label of the bar is, and where the plan is nearly gone the colour that

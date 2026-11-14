@@ -6,7 +6,7 @@ use super::*;
 use crate::disk::Change;
 use crate::gitops::{Branch, File, Kind, Status};
 use crate::palette::{Choice, Command};
-use crate::workspace::card::usage_card_keys_tests::press;
+use crate::workspace::card::scene_tests::press;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::peek::Looked;
 use crate::workspace::popover_kit::{click, spots, window};

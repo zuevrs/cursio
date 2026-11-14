@@ -10,7 +10,7 @@
 use super::*;
 use crate::gitops::{Branch, File, Status};
 use crate::testkit::scratch::Scratch;
-use crate::workspace::card::usage_card_tests::settle;
+use crate::workspace::card::scene_tests::settle;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 #[cfg(unix)]
 use crate::workspace::popover_kit::{click, spots};
